@@ -730,9 +730,9 @@ private actor IPTVPlaybackSessions {
         return http
     }
 
-    /// Pre-authenticates Xtream (0 stream slots) and warms the pooled playback URLSession's
-    /// DNS/TCP/TLS keep-alive connection on the bare Xtream origin so the first channel tune
-    /// starts already connected without sending credentials or hitting playlist URLs.
+    /// Probes configured IPTV server origins in parallel (0 stream slots) on bare origins without
+    /// credentials or redirects to rank by RTT, keep the fastest healthy server's TCP/TLS
+    /// connection warm, and pre-authenticate account-based providers before the first channel tune.
     func warmConnection() async {
         if let warmupTask {
             await warmupTask.value
@@ -742,17 +742,12 @@ private actor IPTVPlaybackSessions {
         let now = ProcessInfo.processInfo.systemUptime
         if let lastWarmedAt, now - lastWarmedAt < 30 { return }
         let credential = await client.credential
-        guard credential.mode == .xtream else { return }
+        guard credential.mode != .file,
+              credential.mode != .playlist || !credential.alternateAddresses.isEmpty else { return }
         let pooledHTTP = playbackHTTP(sensitiveValues: [credential.password])
         let id = UUID()
-        let task = Task { [client, pooledHTTP, credential] in
-            do {
-                try await client.authenticate()
-            } catch {
-                return
-            }
-            guard !Task.isCancelled else { return }
-            await pooledHTTP.warmOrigin(credential.address)
+        let task = Task { [client, pooledHTTP] in
+            await client.warmPortals(using: pooledHTTP)
         }
         warmupID = id
         warmupTask = task
@@ -784,15 +779,18 @@ private actor IPTVPlaybackSessions {
             let credential = await client.credential
             let pooledHTTP = playbackHTTP(sensitiveValues: [credential.password])
             task = Task { [client, pooledHTTP, cachedRecord, isLive = entry.isLive] in
-                let (url, headers, formatHint): (URL, [String: String], MediaFormatHint)
+                let delivery: IPTVStreamDelivery
                 if let cachedRecord {
-                    (url, headers, formatHint) = try await client.delivery(for: cachedRecord)
+                    delivery = try await client.delivery(for: cachedRecord)
                 } else {
-                    (url, headers, formatHint) = try await client.delivery(locator.itemID)
+                    delivery = try await client.delivery(locator.itemID)
                 }
                 let proxy = try IPTVPlaybackProxy(
-                    origin: url, headers: headers, formatHint: formatHint,
+                    origin: delivery.url, headers: delivery.headers, formatHint: delivery.formatHint,
                     sharedHTTP: pooledHTTP,
+                    originPortal: delivery.originPortal,
+                    alternateOrigins: delivery.alternateOrigins,
+                    portalPool: client.portalPool,
                     sensitiveValues: [credential.password], content: isLive ? .live : .onDemand
                 )
                 do { return try await Delivery(url: proxy.start(), proxy: proxy) }

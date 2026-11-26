@@ -26,6 +26,10 @@ actor IPTVPlaybackProxy {
     }
     private let listener: NWListener
     private let origin: URL
+    private let originPortal: URL?
+    private let alternateOrigins: [IPTVStreamDelivery.AlternateOrigin]
+    private let portalPool: IPTVPortalPool?
+    private var activeOrigin: URL
     private let headers: [String: String]
     private let formatHint: MediaFormatHint
     private let http: IPTVHTTP
@@ -62,11 +66,18 @@ actor IPTVPlaybackProxy {
         origin: URL, headers: [String: String], formatHint: MediaFormatHint = .init(),
         configuration: URLSessionConfiguration? = nil,
         sharedHTTP: IPTVHTTP? = nil,
+        originPortal: URL? = nil,
+        alternateOrigins: [IPTVStreamDelivery.AlternateOrigin] = [],
+        portalPool: IPTVPortalPool? = nil,
         sensitiveValues: [String] = [], content: PlaybackFailureDiagnostic.Content = .live,
         diagnostics: PlaybackFailureDiagnostics = .shared,
         uptime: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
     ) throws {
         self.origin = origin
+        self.originPortal = originPortal
+        self.alternateOrigins = alternateOrigins
+        self.portalPool = portalPool
+        self.activeOrigin = origin
         self.headers = headers
         self.formatHint = formatHint
         isLive = content == .live
@@ -214,7 +225,7 @@ actor IPTVPlaybackProxy {
                 guard let text = String(data: body, encoding: .utf8) else { throw IPTVError.malformed }
                 evidence.playlist(Self.playlistEvidence(text))
                 diagnosticStage = .manifest
-                let rewritten = try rewrite(text, baseURL: response.url ?? origin)
+                let rewritten = try rewrite(text, baseURL: response.url ?? activeOrigin)
                 try Task.checkCancellation()
                 if hasManifestHeader { livePlaylistURL = response.url }
                 let data = Data(rewritten.utf8)
@@ -771,8 +782,17 @@ actor IPTVPlaybackProxy {
         url: URL, forwardedHeaders: [String: String], method: String,
         evidence: IPTVPlaybackResponseEvidence
     ) async throws -> (IPTVHTTPChunkStream, HTTPURLResponse) {
-        func fetch(_ target: URL) async throws -> (IPTVHTTPChunkStream, HTTPURLResponse) {
-            let scoped = IPTVCredential.sameOrigin(origin, target) ? headers : [:]
+        let failoverTimeout: TimeInterval = 8
+        func scopedHeaders(for target: URL) -> [String: String] {
+            if IPTVCredential.sameOrigin(activeOrigin, target)
+                || IPTVCredential.sameOrigin(origin, target)
+                || alternateOrigins.contains(where: { IPTVCredential.sameOrigin($0.url, target) }) {
+                return headers
+            }
+            return [:]
+        }
+        func fetch(_ target: URL, timeout: TimeInterval? = nil) async throws -> (IPTVHTTPChunkStream, HTTPURLResponse) {
+            let scoped = scopedHeaders(for: target)
             diagnosticSequence = min(1_000_000, diagnosticSequence + 1)
             var request = PlaybackDeliveryEvidence.Request(
                 sequence: diagnosticSequence, resource: url == origin ? .root : .child,
@@ -783,12 +803,77 @@ actor IPTVPlaybackProxy {
             )
             request.rangeRequested = forwardedHeaders.keys.contains { $0.lowercased() == "range" }
             evidence.begin(request, delivery: deliveryFailure)
+            let currentOrigin = activeOrigin
             return try await http.chunks(
-                url: target, headers: scoped.merging(forwardedHeaders) { _, forwarded in forwarded }, method: method,
+                url: target, headers: scoped.merging(forwardedHeaders) { _, forwarded in forwarded },
+                method: method, timeout: timeout,
                 receivedResponse: { response in
-                    evidence.record(response: response, target: target, origin: self.origin)
+                    evidence.record(response: response, target: target, origin: currentOrigin)
                 }
             )
+        }
+        if url == origin, !alternateOrigins.isEmpty {
+            let redirectedLive = isLive ? livePlaylistURL : nil
+            struct Attempt {
+                let portal: URL?
+                let url: URL
+                let isRedirectedLive: Bool
+            }
+            var attempts: [Attempt] = []
+            var seenURLs = Set<URL>()
+            if let redirectedLive {
+                attempts.append(.init(portal: originPortal, url: redirectedLive, isRedirectedLive: true))
+                seenURLs.insert(redirectedLive)
+            }
+            if seenURLs.insert(activeOrigin).inserted {
+                let activePortal = activeOrigin == origin
+                    ? originPortal
+                    : alternateOrigins.first(where: { $0.url == activeOrigin })?.portal
+                attempts.append(.init(portal: activePortal, url: activeOrigin, isRedirectedLive: false))
+            }
+            for alternate in alternateOrigins where seenURLs.insert(alternate.url).inserted {
+                attempts.append(.init(portal: alternate.portal, url: alternate.url, isRedirectedLive: false))
+            }
+            var didFailOver = false
+            for (index, attempt) in attempts.enumerated() {
+                let isLast = index == attempts.count - 1
+                let timeout: TimeInterval? = isLast ? nil : failoverTimeout
+                do {
+                    let result = try await fetch(attempt.url, timeout: timeout)
+                    if !attempt.isRedirectedLive {
+                        if attempt.url != activeOrigin {
+                            activeOrigin = attempt.url
+                            livePlaylistURL = nil
+                        }
+                    }
+                    if didFailOver, let portal = attempt.portal {
+                        await portalPool?.recordSuccess(portal)
+                        PlozzLog.playback.info("IPTV_PORTAL event=streamFailoverSucceeded")
+                        HandoffDiagnostics.emit("IPTV_PORTAL event=streamFailoverSucceeded")
+                    }
+                    return result
+                } catch {
+                    if attempt.isRedirectedLive, !Task.isCancelled, !(error is CancellationError),
+                       let status = evidence.snapshot.status, [401, 403, 404, 410].contains(status) {
+                        evidence.finish(outcome: .upstreamFailure, receivedBytes: 0)
+                        livePlaylistURL = nil
+                        evidence.reset()
+                        PlozzLog.playback.debug("Renewing expired IPTV live delivery")
+                        continue
+                    }
+                    guard !isLast, !Task.isCancelled, !(error is CancellationError),
+                          IPTVPortalPool.shouldFailOver(after: error, httpStatus: evidence.snapshot.status) else {
+                        throw error
+                    }
+                    if let portal = attempt.portal {
+                        await portalPool?.recordFailure(portal)
+                    }
+                    didFailOver = true
+                    evidence.finish(outcome: .upstreamFailure, receivedBytes: 0)
+                    evidence.reset()
+                    PlozzLog.playback.info("IPTV_PORTAL event=streamFailoverRetrying")
+                }
+            }
         }
         let target = isLive && url == origin ? livePlaylistURL ?? url : url
         do {

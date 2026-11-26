@@ -101,37 +101,61 @@ final class IPTVHTTP: Sendable {
     /// Establishes a warm DNS/TCP/TLS keep-alive socket to `url`'s bare origin without
     /// sending credentials, query parameters, custom headers, or following redirects.
     func warmOrigin(_ url: URL) async {
-        guard !Task.isCancelled,
-              var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return }
+        _ = try? await probeOriginHead(url, timeout: 5)
+    }
+
+    /// Lightweight `HEAD` reachability and RTT probe on `url`'s bare origin root using this
+    /// pooled session without sending credentials, query parameters, custom headers, or following
+    /// redirects. Leaves the underlying TCP/TLS keep-alive socket warm and returns the HTTP status.
+    func probeOriginHead(_ url: URL, timeout: TimeInterval = 3.0) async throws -> Int {
+        try Task.checkCancellation()
+        guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+            throw IPTVError.invalidAddress
+        }
         components.path = "/"
         components.query = nil
         components.fragment = nil
         components.user = nil
         components.password = nil
         guard let originRoot = components.url,
-              LiveTVPlaylistSource.isSupportedURL(originRoot) else { return }
+              LiveTVPlaylistSource.isSupportedURL(originRoot) else {
+            throw IPTVError.invalidAddress
+        }
         var request = URLRequest(url: originRoot)
         request.httpMethod = "HEAD"
-        request.timeoutInterval = 5
+        request.timeoutInterval = timeout
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         let id = UUID()
         let noRedirects = IPTVNoRedirectDelegate()
-        let task: Task<Void, Never>? = lifecycle.withLock { state in
-            guard !state.closed else { return nil }
+        let resultBox = OSAllocatedUnfairLock<Result<Int, Error>?>(initialState: nil)
+        let task: Task<Void, Never> = try lifecycle.withLock { state in
+            guard !state.closed else { throw CancellationError() }
             let task = Task<Void, Never> { [session] in
-                guard !Task.isCancelled else { return }
-                _ = try? await session.data(for: request, delegate: noRedirects)
+                do {
+                    try Task.checkCancellation()
+                    let (_, response) = try await session.data(for: request, delegate: noRedirects)
+                    try Task.checkCancellation()
+                    guard let http = response as? HTTPURLResponse else {
+                        resultBox.withLock { $0 = .failure(IPTVError.malformed) }
+                        return
+                    }
+                    resultBox.withLock { $0 = .success(http.statusCode) }
+                } catch {
+                    resultBox.withLock { $0 = .failure(error) }
+                }
             }
             state.warmups[id] = task
             return task
         }
-        guard let task else { return }
         defer { finishWarmup(id) }
         await withTaskCancellationHandler {
             await task.value
         } onCancel: {
             task.cancel()
         }
+        if Task.isCancelled { throw CancellationError() }
+        guard let result = resultBox.withLock({ $0 }) else { throw CancellationError() }
+        return try result.get()
     }
 
     /// Streams raw `Data` chunks directly from `URLSessionDataDelegate` with bounded backpressure,
