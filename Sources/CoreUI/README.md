@@ -1538,8 +1538,10 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   Missing sections leave no reserved grid cells. Cast rails lazily show the complete
   supplied cast on both platforms, without a separate More button or dialog,
   and keep person navigation bound to the owning source. The shared
-  `MediaPersonCredit` presentation starts with seven billed actors, then up to four
-  key-crew portraits, then the remaining actors and crew. The preview takes the
+  `MediaPersonCredit` presentation moves the first director to the front of the
+  rail, retaining a single card for a director who also acts. All other credits
+  keep their order: seven billed actors, featured crew, then remaining actors and crew.
+  Without a director, the order is unchanged. The preview takes the
   first available person for directing/creation, writing, production and music;
   one person's combined roles cover those groups without adding more preview slots.
   Seven is a presentation breakpoint, not a principal-cast classification.

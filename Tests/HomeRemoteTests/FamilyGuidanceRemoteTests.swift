@@ -159,21 +159,23 @@ final class FamilyGuidanceRemoteTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["detail-more-title"].exists)
     }
 
-    func testBoundedCrewFollowsSevenActorsAndKeepsPersonNavigation() throws {
+    func testDirectorLeadsCastAndKeepsPersonNavigation() throws {
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         app.launchArguments = ["--detail-information-fixture", "--detail-cast-crew"]
         app.launch()
         defer { app.terminate() }
-        let first = app.buttons["Person 1"].firstMatch
+        // The circular control exposes its final caption as the focused AX node.
+        let first = app.buttons["Director"].firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 15))
         XCTAssertTrue(isFocused(first), app.debugDescription)
-        for _ in 0..<7 { XCUIRemote.shared.press(.right) }
-        // The circular control exposes its final caption as the focused AX node.
-        XCTAssertTrue(isFocused(app.buttons["Director"].firstMatch), app.debugDescription)
         XCTAssertTrue(app.buttons["Film Director"].exists)
-        recordScreenshot(app, name: "director-after-seven-actors")
+        recordScreenshot(app, name: "director-first-in-cast-and-crew")
         XCUIRemote.shared.press(.select)
         XCTAssertEqual(app.staticTexts["selected-cast-person"].label, "Film Director")
+        for index in 1...7 {
+            XCUIRemote.shared.press(.right)
+            XCTAssertTrue(isFocused(app.buttons["Person \(index)"].firstMatch), app.debugDescription)
+        }
         for (name, focusLabel) in [("Film Writer", "Writer"), ("Film Producer", "Producer"),
                                    ("Film Composer", "Composer"), ("Person 8", "Person 8")] {
             XCUIRemote.shared.press(.right)
@@ -193,13 +195,13 @@ final class FamilyGuidanceRemoteTests: XCTestCase {
         app.launchArguments = ["--detail-information-fixture", "--detail-cast-multiple-roles"]
         app.launch()
         defer { app.terminate() }
-        XCTAssertTrue(app.buttons["Person 1"].firstMatch.waitForExistence(timeout: 15))
-        for _ in 0..<7 { XCUIRemote.shared.press(.right) }
+        XCTAssertTrue(app.buttons["James Cameron"].firstMatch.waitForExistence(timeout: 15))
         XCTAssertTrue(isFocused(app.buttons["Director, Writer, Producer"].firstMatch), app.debugDescription)
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "James Cameron")).count, 1)
         recordScreenshot(app, name: "one-cameron-three-roles")
         XCUIRemote.shared.press(.select)
         XCTAssertEqual(app.staticTexts["selected-cast-person"].label, "James Cameron")
+        for _ in 0..<7 { XCUIRemote.shared.press(.right) }
         XCUIRemote.shared.press(.right)
         XCTAssertTrue(isFocused(app.buttons["Composer"].firstMatch), app.debugDescription)
         XCUIRemote.shared.press(.right)
