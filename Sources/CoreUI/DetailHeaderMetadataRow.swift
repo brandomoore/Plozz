@@ -21,7 +21,7 @@ public struct HeaderReviewScoreCountPicker: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        SettingsDescribedControl {
             #if os(tvOS)
             SettingsStepper(
                 options: Array(DetailPageSettings.headerRatingCountRange),
@@ -39,14 +39,8 @@ public struct HeaderReviewScoreCountPicker: View {
             }
             .accessibilityIdentifier("maximum-ratings-shown")
             #endif
+        } description: {
             Text("Shows fewer when fewer ratings are available.")
-                #if os(tvOS)
-                .font(SettingsRowMetrics.helperFont)
-                #else
-                .font(.footnote)
-                #endif
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

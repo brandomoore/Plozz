@@ -1326,6 +1326,8 @@ watch history and planning-list behavior are documented in
   controls; neither is hidden behind a generic Appearance label.
   The shared rating-count picker is visibly labeled **Maximum ratings shown**:
   it caps available scores rather than promising every title has that many.
+  It uses `SettingsDescribedControl` so its explanation has the same clearance
+  from the divider as other Settings rows with help.
   **Hero content sources** is the source-selection page; its link summarizes the
   currently permitted selections using the current app locale for both source
   labels and list formatting. Library, collection, Watchlist variety, and
