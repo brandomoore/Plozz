@@ -21,27 +21,23 @@ public struct HeaderReviewScoreCountPicker: View {
     }
 
     public var body: some View {
-        SettingsDescribedControl {
-            #if os(tvOS)
-            SettingsStepper(
-                options: Array(DetailPageSettings.headerRatingCountRange),
-                selection: $settings.maxHeaderRatings,
-                compact: true,
-                label: "Maximum ratings shown",
-                verbatimTitle: { $0.formatted(.number.locale(locale)) }
-            )
-            .accessibilityIdentifier("maximum-ratings-shown")
-            #else
-            Picker("Maximum ratings shown", selection: $settings.maxHeaderRatings) {
-                ForEach(Array(DetailPageSettings.headerRatingCountRange), id: \.self) { count in
-                    Text(count, format: .number).tag(count)
-                }
+        #if os(tvOS)
+        SettingsStepper(
+            options: Array(DetailPageSettings.headerRatingCountRange),
+            selection: $settings.maxHeaderRatings,
+            compact: true,
+            label: "Maximum ratings shown",
+            verbatimTitle: { $0.formatted(.number.locale(locale)) }
+        )
+        .accessibilityIdentifier("maximum-ratings-shown")
+        #else
+        Picker("Maximum ratings shown", selection: $settings.maxHeaderRatings) {
+            ForEach(Array(DetailPageSettings.headerRatingCountRange), id: \.self) { count in
+                Text(count, format: .number).tag(count)
             }
-            .accessibilityIdentifier("maximum-ratings-shown")
-            #endif
-        } description: {
-            Text("Shows fewer when fewer ratings are available.")
         }
+        .accessibilityIdentifier("maximum-ratings-shown")
+        #endif
     }
 }
 

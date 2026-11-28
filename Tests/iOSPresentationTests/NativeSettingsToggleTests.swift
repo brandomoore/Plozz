@@ -1902,7 +1902,7 @@ final class NativeSettingsToggleTests: XCTestCase {
             XCTAssertTrue(ratings.contains("Show ratings"), ratings)
             XCTAssertTrue(ratings.contains("Show Common Sense age"), ratings)
             XCTAssertTrue(ratings.contains("Maximum ratings shown"), ratings)
-            XCTAssertTrue(ratings.contains("Shows fewer when fewer ratings are available"), ratings)
+            XCTAssertFalse(ratings.contains("Shows fewer when fewer ratings are available"), ratings)
             let showRatings = try XCTUnwrap(listedSwitches(in: window).min {
                 $0.convert($0.bounds, to: window).minY < $1.convert($1.bounds, to: window).minY
             })
