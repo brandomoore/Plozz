@@ -57,6 +57,13 @@ actor IPTVPlaybackProxy {
     private var preconnectTask: Task<Void, Never>?
     private var diagnosticSequence = 0
     private let diagnosticStarted = ProcessInfo.processInfo.systemUptime
+    #if DEBUG
+    private var beforeFormatProbeSendForTesting: (@Sendable () async -> Void)?
+
+    func setBeforeFormatProbeSendForTesting(_ hook: (@Sendable () async -> Void)?) {
+        beforeFormatProbeSendForTesting = hook
+    }
+    #endif
 
     init(
         origin: URL, headers: [String: String], formatHint: MediaFormatHint = .init(),
@@ -197,9 +204,25 @@ actor IPTVPlaybackProxy {
                 throw AppError.invalidResponse
             }
             let contentType = response.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
-            let prefixText = String(decoding: prefix.prefix(32), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            let hasManifestHeader = prefixText.hasPrefix("#EXTM3U") || prefixText.hasPrefix("\u{FEFF}#EXTM3U")
-            if contentType.contains("mpegurl") || hasManifestHeader {
+            var hasManifestHeader = Self.hasManifestHeader(prefix)
+            let isManifestInitial = contentType.contains("mpegurl") || hasManifestHeader
+            if !isManifestInitial {
+                let targetBytes = mediaSuffix(for: origin).isEmpty
+                    ? Self.formatProbeMaxBytes : Self.minimumTransportPrefixBytes
+                if mediaSuffix(for: origin).isEmpty || Self.looksLikeTransportStreamStart(prefix) {
+                    while prefix.count < targetBytes,
+                          !Self.hasTransportStreamSync(prefix),
+                          !Self.hasManifestHeader(prefix),
+                          let chunk = try await stream.nextChunk() {
+                        try Task.checkCancellation()
+                        prefix.append(chunk)
+                        receivedBytes += chunk.count
+                    }
+                    evidence.received(receivedBytes)
+                    hasManifestHeader = Self.hasManifestHeader(prefix)
+                }
+            }
+            if isManifestInitial || hasManifestHeader {
                 evidence.detect(.hls)
                 var body = prefix
                 while let chunk = try await stream.nextChunk() {
@@ -223,18 +246,6 @@ actor IPTVPlaybackProxy {
                 guard !stopped else { return }
                 cachedManifestHandoff = (data, uptime() + Self.handoffTTLSeconds)
                 return
-            }
-            let targetBytes = mediaSuffix(for: origin).isEmpty
-                ? Self.formatProbeMaxBytes : Self.minimumTransportPrefixBytes
-            if mediaSuffix(for: origin).isEmpty || Self.looksLikeTransportStreamStart(prefix) {
-                while prefix.count < targetBytes,
-                      !Self.hasTransportStreamSync(prefix),
-                      let chunk = try await stream.nextChunk() {
-                    try Task.checkCancellation()
-                    prefix.append(chunk)
-                    receivedBytes += chunk.count
-                }
-                evidence.received(receivedBytes)
             }
             try Task.checkCancellation()
             guard !stopped else { throw CancellationError() }
@@ -280,6 +291,12 @@ actor IPTVPlaybackProxy {
         guard let held = heldStreamHandoff, held.token == token else { return }
         heldStreamHandoff = nil
         held.stream.cancel()
+    }
+
+    private static func hasManifestHeader(_ prefix: Data) -> Bool {
+        let text = String(decoding: prefix.prefix(256), as: UTF8.self)
+            .drop(while: { $0.isWhitespace || $0 == "\u{FEFF}" })
+        return text.utf8.starts(with: "#EXTM3U".utf8)
     }
 
     private static func looksLikeTransportStreamStart(_ prefix: Data) -> Bool {
@@ -413,6 +430,7 @@ actor IPTVPlaybackProxy {
         }
         defer { deadline.cancel() }
         var sentResponse = false
+        var handedOff = false
         var diagnosticStage: PlaybackFailureDiagnostic.Stage?
         var rejectedBody = false
         var activeEvidence = IPTVPlaybackResponseEvidence()
@@ -484,13 +502,11 @@ actor IPTVPlaybackProxy {
                 return
             }
             if canSharePreconnect, let failed = cachedFailureHandoff {
+                cachedFailureHandoff = nil
                 if uptime() < failed.expiresAt {
-                    if !isFormatProbe { cachedFailureHandoff = nil }
                     try await Self.send(connection, data: Self.failureHead(failed.status))
                     sentResponse = true
                     return
-                } else {
-                    cachedFailureHandoff = nil
                 }
             }
             // Fast path 1: serve a preconnected/probed rewritten manifest. A format probe leaves
@@ -541,7 +557,6 @@ actor IPTVPlaybackProxy {
                     url: url, forwardedHeaders: outgoing, method: String(request[0]), evidence: activeEvidence
                 )
             }
-            var handedOff = false
             defer { if !handedOff { stream.cancel() } }
             try await withTaskCancellationHandler {
                 if request[0] == "HEAD" {
@@ -573,10 +588,21 @@ actor IPTVPlaybackProxy {
                     }
                 }
                 let contentType = response.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
-                let prefixText = String(decoding: prefix.prefix(32), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-                let hasManifestHeader = prefixText.hasPrefix("#EXTM3U")
-                    || prefixText.hasPrefix("\u{FEFF}#EXTM3U")
-                let manifest = adoptedHandoff == nil && (contentType.contains("mpegurl") || hasManifestHeader)
+                var hasManifestHeader = Self.hasManifestHeader(prefix)
+                if !contentType.contains("mpegurl"), !hasManifestHeader,
+                   adoptedHandoff == nil, isLiveRootGet, isFormatProbe, startsAtByteZero {
+                    while prefix.count < Self.formatProbeMaxBytes,
+                          !Self.hasTransportStreamSync(prefix),
+                          !Self.hasManifestHeader(prefix),
+                          let chunk = try await stream.nextChunk() {
+                        try Task.checkCancellation()
+                        prefix.append(chunk)
+                        receivedBytes += chunk.count
+                    }
+                    activeEvidence.received(receivedBytes)
+                    hasManifestHeader = Self.hasManifestHeader(prefix)
+                }
+                let manifest = contentType.contains("mpegurl") || hasManifestHeader
                 if manifest {
                     activeEvidence.detect(.hls)
                     var body = prefix
@@ -600,7 +626,7 @@ actor IPTVPlaybackProxy {
                     let data = Data(rewritten.utf8)
                     activeEvidence.finish(outcome: .complete, receivedBytes: receivedBytes)
                     diagnosticStage = nil
-                    if isLiveRootGet, isFormatProbe, !stopped {
+                    if isLiveRootGet, isFormatProbe, startsAtByteZero, !stopped {
                         cachedManifestHandoff = (data, uptime() + Self.handoffTTLSeconds)
                     }
                     try await Self.send(connection, data: Data(
@@ -608,7 +634,7 @@ actor IPTVPlaybackProxy {
                     ))
                     sentResponse = true
                     try await Self.send(connection, data: data)
-                } else if isLiveRootGet, isFormatProbe {
+                } else if isLiveRootGet, isFormatProbe, startsAtByteZero {
                     while prefix.count < Self.formatProbeMaxBytes,
                           !Self.hasTransportStreamSync(prefix),
                           let chunk = try await stream.nextChunk() {
@@ -632,6 +658,9 @@ actor IPTVPlaybackProxy {
                         )
                         handedOff = true
                     }
+                    #if DEBUG
+                    await beforeFormatProbeSendForTesting?()
+                    #endif
                     let probeSlice = prefix.prefix(Self.formatProbeMaxBytes)
                     diagnosticStage = nil
                     try await Self.send(connection, data: Data(
@@ -677,11 +706,13 @@ actor IPTVPlaybackProxy {
                 }
             } onCancel: { if !handedOff { stream.cancel() } }
         } catch {
-            _ = recordUpstreamFailure(
-                error, stage: diagnosticStage, rejectedBody: rejectedBody,
-                evidence: activeEvidence, receivedBytes: receivedBytes
-            )
-            if !Task.isCancelled { PlozzLog.playback.error("Authenticated IPTV delivery failed") }
+            if !handedOff {
+                _ = recordUpstreamFailure(
+                    error, stage: diagnosticStage, rejectedBody: rejectedBody,
+                    evidence: activeEvidence, receivedBytes: receivedBytes
+                )
+                if !Task.isCancelled { PlozzLog.playback.error("Authenticated IPTV delivery failed") }
+            }
             if !sentResponse {
                 do {
                     let status = activeEvidence.snapshot.status
@@ -963,15 +994,16 @@ actor IPTVPlaybackProxy {
         let expression = Self.uriAttributeRegex
         let normalized = manifest.hasPrefix("\u{FEFF}") ? String(manifest.dropFirst()) : manifest
         return try normalized.components(separatedBy: .newlines).map { line in
-            if line.trimmingCharacters(in: .whitespaces).isEmpty { return line }
-            if !line.hasPrefix("#") {
-                guard let url = URL(string: line.trimmingCharacters(in: .whitespaces), relativeTo: baseURL)?.absoluteURL else {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty { return line }
+            if !trimmed.hasPrefix("#") {
+                guard let url = URL(string: trimmed, relativeTo: baseURL)?.absoluteURL else {
                     throw IPTVError.malformed
                 }
                 return try address(for: url).absoluteString
             }
-            var result = line
-            for match in expression.matches(in: line, range: NSRange(line.startIndex..., in: line)).reversed() {
+            var result = trimmed == "#EXTM3U" ? trimmed : line
+            for match in expression.matches(in: result, range: NSRange(result.startIndex..., in: result)).reversed() {
                 guard let range = Range(match.range(at: 1), in: result),
                       let url = URL(string: String(result[range]), relativeTo: baseURL)?.absoluteURL else {
                     throw IPTVError.malformed

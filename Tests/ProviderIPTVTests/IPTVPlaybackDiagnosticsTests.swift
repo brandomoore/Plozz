@@ -520,6 +520,104 @@ final class IPTVPlaybackDiagnosticsTests: XCTestCase {
         XCTAssertEqual(recorded.outcome, .upstreamFailure)
         XCTAssertEqual(recorded.receivedBytes, 1_024)
     }
+
+    func testEarlyFormatProbeDisconnectAfterHandoffPreservesReceivingEvidenceForPlayer() async throws {
+        var payload = Data(repeating: 0x00, count: 16_384)
+        for index in stride(from: 0, to: payload.count, by: 188) { payload[index] = 0x47 }
+        let releaseStream = IPTVDiagnosticsReleaseGate()
+        let source = try IPTVTestHTTPServer(
+            beforeBodyChunk: {
+                await releaseStream.waitAfterFirstChunk()
+            },
+            respond: { _ in
+                .init(data: payload, headers: ["Content-Type": "application/octet-stream"], chunkSize: 1_024)
+            }
+        )
+        let origin = try await source.start().appendingPathComponent("channel")
+        addTeardownBlock {
+            await releaseStream.release()
+            await source.stop()
+        }
+        let proxy = try IPTVPlaybackProxy(origin: origin, headers: [:])
+        addTeardownBlock { await proxy.stop() }
+        let url = try await proxy.start()
+        let state = try XCTUnwrap(PlaybackDeliveryFailure.state(for: url))
+
+        let handoffReady = expectation(description: "probe handed off stream before sending probeSlice")
+        let probeCancelledInServe = expectation(description: "probe serve task observed client disconnect")
+        let probeDisconnectDone = IPTVDiagnosticsReleaseGate()
+        addTeardownBlock { await probeDisconnectDone.release() }
+        await proxy.setBeforeFormatProbeSendForTesting {
+            handoffReady.fulfill()
+            await withTaskCancellationHandler {
+                await probeDisconnectDone.wait()
+            } onCancel: {
+                probeCancelledInServe.fulfill()
+                Task { await probeDisconnectDone.release() }
+            }
+        }
+
+        let probeSession = URLSession(configuration: .ephemeral)
+        var probeRequest = URLRequest(url: url)
+        probeRequest.setValue("1", forHTTPHeaderField: "X-Plozz-Format-Probe")
+        let probeTask = Task { try await probeSession.data(for: probeRequest) }
+
+        await fulfillment(of: [handoffReady], timeout: 5)
+        probeTask.cancel()
+        probeSession.invalidateAndCancel()
+        _ = await probeTask.result
+        await fulfillment(of: [probeCancelledInServe], timeout: 5)
+        await proxy.setBeforeFormatProbeSendForTesting(nil)
+
+        // Player now adopts the handed-off stream while upstream is still alive (blocked on chunk #2).
+        // Because liveRootRequest serializes root requests, starting the player also guarantees the
+        // cancelled probe's serve() task has exited its catch block and released the root slot.
+        let playerSession = URLSession(configuration: .ephemeral)
+        defer { playerSession.invalidateAndCancel() }
+        let playerTask = Task { try await playerSession.data(from: url) }
+
+        let adoptDeadline = ContinuousClock.now + .seconds(5)
+        while state.evidence.recent.last?.receivedBytes ?? 0 == 0, ContinuousClock.now < adoptDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        // Let the player send the handed-off prefix and block on chunk #2.
+        try await Task.sleep(for: .milliseconds(50))
+
+        XCTAssertEqual(
+            state.evidence.recent.last?.outcome, .receiving,
+            "An early probe disconnect after handoff must not mark the live handed-off stream as consumerClosed."
+        )
+
+        await releaseStream.release()
+        let (streamData, _) = try await playerTask.value
+        XCTAssertEqual(streamData, payload)
+        let requestCount = await source.requestCount
+        XCTAssertEqual(requestCount, 1)
+    }
+}
+
+private actor IPTVDiagnosticsReleaseGate {
+    private var chunksSeen = 0
+    private var released = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func waitAfterFirstChunk() async {
+        chunksSeen += 1
+        if chunksSeen <= 1 || released { return }
+        await wait()
+    }
+
+    func wait() async {
+        guard !released else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func release() {
+        released = true
+        let pending = waiters
+        waiters.removeAll()
+        pending.forEach { $0.resume() }
+    }
 }
 
 private final class ProxyDiagnosticBuffer: @unchecked Sendable {

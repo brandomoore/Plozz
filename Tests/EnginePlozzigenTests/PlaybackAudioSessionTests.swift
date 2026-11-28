@@ -60,6 +60,56 @@ final class PlaybackAudioSessionTests: XCTestCase {
         }
     }
 
+    func testLiveAudioSessionActivationSkipsWhenAttemptInvalidatedOrCancelled() async {
+        let lock = NSLock()
+        var activationCount = 0
+
+        // Invalidated live attempt (e.g. engine.stop() raced activation) must not call setActive(true).
+        do {
+            try await PlozzigenVideoEngine.activateLiveAudioSession(
+                isStillCurrent: { false },
+                activate: { lock.withLock { activationCount += 1 } }
+            )
+            XCTFail("Stale live attempt must throw CancellationError instead of activating audio session.")
+        } catch is CancellationError {
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+        XCTAssertEqual(lock.withLock { activationCount }, 0)
+
+        // Parent task cancellation must propagate to the detached task before setActive(true) runs.
+        let gate = DispatchSemaphore(value: 0)
+        let entered = expectation(description: "detached activation closure entered")
+        var checkCalls = 0
+        let task = Task.detached {
+            try await PlozzigenVideoEngine.activateLiveAudioSession(
+                isStillCurrent: {
+                    let call = lock.withLock { () -> Int in
+                        checkCalls += 1
+                        return checkCalls
+                    }
+                    if call == 2 {
+                        entered.fulfill()
+                        gate.wait()
+                    }
+                    return true
+                },
+                activate: { lock.withLock { activationCount += 1 } }
+            )
+        }
+        await fulfillment(of: [entered], timeout: 5)
+        task.cancel()
+        gate.signal()
+        do {
+            try await task.value
+            XCTFail("Cancelled live audio session activation must throw CancellationError.")
+        } catch is CancellationError {
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+        XCTAssertEqual(lock.withLock { activationCount }, 0)
+    }
+
     private var requestWithoutSource: PlaybackRequest {
         // Exercise the real load entry points without starting decoding or network I/O.
         var request = PlaybackRequest(

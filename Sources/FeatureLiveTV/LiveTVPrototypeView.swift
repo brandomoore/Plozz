@@ -1064,17 +1064,26 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     }
 
     private var connectionWarmupKey: LiveTVConnectionWarmupKey? {
-        guard loadsCatalog, isProfileAuthorized(), !sourceApplicationFailed, sources?.hasLoaded != false,
-              sources == nil || appliedSourceAuthorizationID != nil else { return nil }
+        guard LiveTVConnectionWarmupPolicy.shouldWarm(
+            activation: catalogActivation,
+            allowsPlayback: allowsPlayback,
+            isBackground: scenePhase == .background,
+            hasLoadedSources: sources?.hasLoaded != false,
+            hasAppliedSources: sources == nil || appliedSourceAuthorizationID != nil,
+            sourceApplicationFailed: sourceApplicationFailed
+        ) else { return nil }
+        let accounts = imports.configuration.warmupAccountIDs(for: serverChoices)
+        guard !accounts.isEmpty else { return nil }
         return LiveTVConnectionWarmupKey(
             authorization: serverAuthorizationID,
-            accounts: imports.configuration.warmupAccountIDs(for: serverChoices)
+            accounts: accounts
         )
     }
 
     private func warmServerConnections() async {
         guard !Task.isCancelled, let key = connectionWarmupKey else { return }
-        let providers = key.accounts.compactMap { serverProviderResolver($0)?.provider }
+        let providers = key.accounts.compactMap { playbackResolvers.provider(for: $0)?.provider }
+        guard !providers.isEmpty else { return }
         await withTaskGroup(of: Void.self) { group in
             for provider in providers {
                 group.addTaskUnlessCancelled(priority: .utility) {

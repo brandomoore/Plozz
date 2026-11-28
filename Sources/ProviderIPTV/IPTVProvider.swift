@@ -320,7 +320,7 @@ public final class IPTVProvider: MediaProvider, CapabilityReporting, MediaSortFi
             .guideFetch, provider: .iptv, metrics: .init(items: channelIDs.count)
         )
         let metrics = performance == nil ? nil : IPTVPerformanceMetrics()
-        let diagnostics = IPTVGuideDiagnostics(credential: await client.credential, channels: channelIDs.count)
+        let diagnostics = IPTVGuideDiagnostics(credential: client.credential, channels: channelIDs.count)
         do {
             let programmes = try await IPTVHTTP.$performanceMetrics.withValue(metrics) {
                 try await retrieveGuide(channelIDs: channelIDs, from: from, to: to, diagnostics: diagnostics)
@@ -348,7 +348,7 @@ public final class IPTVProvider: MediaProvider, CapabilityReporting, MediaSortFi
     private func retrieveGuide(
         channelIDs: [String], from: Date, to: Date, diagnostics: IPTVGuideDiagnostics
     ) async throws -> [ServerLiveTVProgramme] {
-        let credential = await client.credential
+        let credential = client.credential
         guard credential.mode == .xtream, credential.explicitGuideURLs.isEmpty else {
             return try await xmlTVGuide(channelIDs: channelIDs, from: from, to: to, diagnostics: diagnostics)
         }
@@ -464,7 +464,7 @@ public final class IPTVProvider: MediaProvider, CapabilityReporting, MediaSortFi
         var result: [ServerLiveTVProgramme] = []
         var covered = Set<String>()
         var successfulURLs = Set<URL>()
-        let credential = await client.credential
+        let credential = client.credential
         let canRecoverMissingGuide = credential.mode == .xtream && !credential.explicitGuideURLs.isEmpty
         var missingGuide = false
         var firstFailure: (any Error)?
@@ -619,6 +619,12 @@ public final class IPTVProvider: MediaProvider, CapabilityReporting, MediaSortFi
         await playback.warmConnection()
     }
 
+    #if DEBUG
+    var hasSharedPlaybackHTTPForTesting: Bool {
+        get async { await playback.hasSharedPlaybackHTTPForTesting }
+    }
+    #endif
+
     public func teardown() async {
         await guideIndex?.cancel()
         await client.cancel()
@@ -713,7 +719,12 @@ private actor IPTVPlaybackSessions {
     private var lastWarmedAt: TimeInterval?
     private var warmupTask: Task<Void, Never>?
     private var warmupID: UUID?
+    private var isClosed = false
     private var entries: [String: Entry] = [:]
+
+    #if DEBUG
+    var hasSharedPlaybackHTTPForTesting: Bool { sharedPlaybackHTTP != nil }
+    #endif
 
     init(client: IPTVClient, configuration: URLSessionConfiguration?) {
         self.client = client
@@ -734,6 +745,7 @@ private actor IPTVPlaybackSessions {
     /// DNS/TCP/TLS keep-alive connection on the bare Xtream origin so the first channel tune
     /// starts already connected without sending credentials or hitting playlist URLs.
     func warmConnection() async {
+        guard !isClosed else { return }
         if let warmupTask {
             await warmupTask.value
             return
@@ -741,7 +753,7 @@ private actor IPTVPlaybackSessions {
         guard !entries.values.contains(where: { $0.isLive }) else { return }
         let now = ProcessInfo.processInfo.systemUptime
         if let lastWarmedAt, now - lastWarmedAt < 30 { return }
-        let credential = await client.credential
+        let credential = client.credential
         guard credential.mode == .xtream else { return }
         let pooledHTTP = playbackHTTP(sensitiveValues: [credential.password])
         let id = UUID()
@@ -760,18 +772,20 @@ private actor IPTVPlaybackSessions {
         if warmupID == id {
             warmupID = nil
             warmupTask = nil
-            if !task.isCancelled {
+            if !isClosed, !task.isCancelled {
                 lastWarmedAt = ProcessInfo.processInfo.systemUptime
             }
         }
     }
 
     func register(_ locator: AuthenticatedHTTPPlaybackLocator, isLive: Bool, record: IPTVRecord? = nil) throws {
+        guard !isClosed else { throw CancellationError() }
         guard let id = locator.playSessionID, entries.count < 32 else { throw AppError.invalidResponse }
         entries[id] = Entry(locator: locator, isLive: isLive, record: record)
     }
 
     func resolve(_ locator: AuthenticatedHTTPPlaybackLocator) async throws -> URL {
+        guard !isClosed else { throw CancellationError() }
         guard let id = locator.playSessionID, let entry = entries[id], entry.locator == locator else {
             throw AppError.unauthorized
         }
@@ -781,7 +795,7 @@ private actor IPTVPlaybackSessions {
         else {
             let cachedRecord = entry.record
             entries[id]?.record = nil
-            let credential = await client.credential
+            let credential = client.credential
             let pooledHTTP = playbackHTTP(sensitiveValues: [credential.password])
             task = Task { [client, pooledHTTP, cachedRecord, isLive = entry.isLive] in
                 let (url, headers, formatHint): (URL, [String: String], MediaFormatHint)
@@ -809,7 +823,7 @@ private actor IPTVPlaybackSessions {
             await close(id)
             throw error
         }
-        guard entries[id] != nil, !Task.isCancelled else {
+        guard !isClosed, entries[id] != nil, !Task.isCancelled else {
             await delivery.proxy?.stop()
             await close(id)
             throw CancellationError()
@@ -844,6 +858,7 @@ private actor IPTVPlaybackSessions {
     }
 
     func closeAll() async {
+        isClosed = true
         let pendingWarmup = warmupTask
         warmupID = nil
         warmupTask = nil

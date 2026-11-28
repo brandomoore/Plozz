@@ -31,11 +31,23 @@ final class IPTVHTTP: Sendable {
     private typealias RequestTask = Task<(URLSession.AsyncBytes, URLResponse), Error>
     private struct Lifecycle {
         var closed = false
+        var invalidated = false
         var starting: [UUID: RequestTask] = [:]
         var activeStreams: [UUID: IPTVHTTPChunkStream] = [:]
         var warmups: [UUID: Task<Void, Never>] = [:]
     }
     private let lifecycle = OSAllocatedUnfairLock(initialState: Lifecycle())
+    #if DEBUG
+    private let sessionInvalidations = OSAllocatedUnfairLock(initialState: 0)
+    var sessionInvalidationCountForTesting: Int { sessionInvalidations.withLock { $0 } }
+    #endif
+
+    private func invalidateSession() {
+        #if DEBUG
+        sessionInvalidations.withLock { $0 += 1 }
+        #endif
+        session.invalidateAndCancel()
+    }
 
     init(
         configuration: URLSessionConfiguration? = nil, resourceTimeout: TimeInterval = 1_800,
@@ -61,41 +73,48 @@ final class IPTVHTTP: Sendable {
             guard !state.closed else { return ([], [], [], false) }
             state.closed = true
             let streams = Array(state.activeStreams.values)
-            state.activeStreams.removeAll()
             let warmups = Array(state.warmups.values)
-            return (
-                Array(state.starting.values), streams, warmups,
-                state.starting.isEmpty && streams.isEmpty && warmups.isEmpty
-            )
+            let invalidate = !state.invalidated && state.starting.isEmpty && streams.isEmpty && warmups.isEmpty
+            if invalidate { state.invalidated = true }
+            return (Array(state.starting.values), streams, warmups, invalidate)
         }
         for task in shutdown.tasks { task.cancel() }
         for stream in shutdown.streams { stream.cancel() }
         for warmup in shutdown.warmups { warmup.cancel() }
-        if shutdown.invalidate { session.invalidateAndCancel() }
+        if shutdown.invalidate { invalidateSession() }
     }
 
     private func finishStarting(_ id: UUID) {
-        let invalidate = lifecycle.withLock { state in
+        let invalidate = lifecycle.withLock { state -> Bool in
             state.starting.removeValue(forKey: id)
-            return state.closed && state.starting.isEmpty && state.activeStreams.isEmpty && state.warmups.isEmpty
+            guard state.closed, !state.invalidated,
+                  state.starting.isEmpty, state.activeStreams.isEmpty, state.warmups.isEmpty else { return false }
+            state.invalidated = true
+            return true
         }
-        if invalidate { session.invalidateAndCancel() }
+        if invalidate { invalidateSession() }
     }
 
     private func finishStream(_ id: UUID) {
-        let invalidate = lifecycle.withLock { state in
+        let invalidate = lifecycle.withLock { state -> Bool in
             state.activeStreams.removeValue(forKey: id)
-            return state.closed && state.starting.isEmpty && state.activeStreams.isEmpty && state.warmups.isEmpty
+            guard state.closed, !state.invalidated,
+                  state.starting.isEmpty, state.activeStreams.isEmpty, state.warmups.isEmpty else { return false }
+            state.invalidated = true
+            return true
         }
-        if invalidate { session.invalidateAndCancel() }
+        if invalidate { invalidateSession() }
     }
 
     private func finishWarmup(_ id: UUID) {
-        let invalidate = lifecycle.withLock { state in
+        let invalidate = lifecycle.withLock { state -> Bool in
             state.warmups.removeValue(forKey: id)
-            return state.closed && state.starting.isEmpty && state.activeStreams.isEmpty && state.warmups.isEmpty
+            guard state.closed, !state.invalidated,
+                  state.starting.isEmpty, state.activeStreams.isEmpty, state.warmups.isEmpty else { return false }
+            state.invalidated = true
+            return true
         }
-        if invalidate { session.invalidateAndCancel() }
+        if invalidate { invalidateSession() }
     }
 
     /// Establishes a warm DNS/TCP/TLS keep-alive socket to `url`'s bare origin without
