@@ -101,8 +101,12 @@ public struct HeroLogoSizeControl: View {
         #else
         VStack(alignment: .leading, spacing: 20) {
             preview
+                #if os(iOS)
+                .clipShape(RoundedRectangle(cornerRadius: MobileSettingsMetrics.groupCornerRadius - MobileSettingsMetrics.rowInset))
+                #else
                 .frame(maxWidth: 720)
                 .clipShape(RoundedRectangle(cornerRadius: PlozzTheme.Metrics.Radius.content))
+                #endif
             slider(
                 "Logo size", position: position, count: HeroLogoSize.allSizes.count,
                 isDefault: size == .default, identifier: "logo-size-adjustment"
@@ -117,7 +121,7 @@ public struct HeroLogoSizeControl: View {
             }
         }
         #if os(iOS)
-        .padding(.bottom, MobileSettingsMetrics.rowInset - MobileSettingsMetrics.controlVerticalInset)
+        .padding(.vertical, MobileSettingsMetrics.rowInset - MobileSettingsMetrics.controlVerticalInset)
         #endif
         .accessibilityElement(children: .contain)
         #endif

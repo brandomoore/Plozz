@@ -653,7 +653,9 @@ vertical navigation reaches the size controls even from the preview's side.
 Artwork shares the layout picker's backdrop: Showcase fades in from the right,
 while Home and detail previews use edge-to-edge artwork.
 On iPhone and iPad, the Hero preview stacks above the native size sliders.
-The last slider has the same inset below it as the preview has on either side.
+Its top and side insets match the space below the last slider, with concentric
+card and artwork corners. The wordmark, details, and actions share the center
+on compact screens and the leading edge on regular-width screens.
 No artwork lookup is needed for these fictional previews.
 
 On iPhone and iPad, **Rating sources & order** keeps the switches and native

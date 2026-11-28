@@ -35,7 +35,7 @@ final class NativeSettingsToggleTests: XCTestCase {
         func resolve(_ locator: AuthenticatedHTTPPlaybackLocator) async throws -> URL { throw AppError.notFound }
     }
 
-    func testDetailHeroTextSizeHasRoomBelowTheLastSlider() async throws {
+    func testDetailHeroArtworkFillsTheInsetPreviewAndLeavesRoomBelowTheLastSlider() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene)
@@ -60,12 +60,54 @@ final class NativeSettingsToggleTests: XCTestCase {
         window.rootViewController = UIHostingController(rootView: card)
         window.makeKeyAndVisible()
         try await settle(window)
-        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
         add(XCTAttachment(image: image))
         let text = try XCTUnwrap(HeroTextInk.frames(in: image, terms: ["Text size"])["Text size"])
         XCTAssertGreaterThanOrEqual(cardBounds.maxY - text.maxY, MobileSettingsMetrics.rowInset)
+        let inset = MobileSettingsMetrics.rowInset
+        func isSky(_ x: CGFloat, _ y: CGFloat) throws -> Bool {
+            let rgb = try pixel(image, CGPoint(x: x, y: y))
+            return rgb[2] - rgb[0] > 25
+        }
+        XCTAssertFalse(try isSky(cardBounds.midX, cardBounds.minY + inset - 2))
+        XCTAssertTrue(try isSky(cardBounds.midX, cardBounds.minY + inset + 2))
+        for edge in [cardBounds.minX + inset, cardBounds.maxX - inset] {
+            let inward: CGFloat = edge < cardBounds.midX ? 2 : -2
+            XCTAssertTrue(try isSky(edge + inward, cardBounds.minY + inset + 24))
+            XCTAssertFalse(try isSky(edge - inward, cardBounds.minY + inset + 24))
+        }
+    }
+
+    func testRegularHeroPreviewAlignsVisibleWordmarkWithActionsAsLogoSizeChanges() throws {
+        for size in [HeroLogoSize.default, try XCTUnwrap(HeroLogoSize.allSizes.last)] {
+            let preview = HeroLogoSizePreview(size: size, surface: .detail, layout: .regular)
+                .frame(width: 820, height: 360)
+            let image = try XCTUnwrap(ImageRenderer(content: preview).cgImage)
+            // Only the leading strip is needed; exclude the sun from the artwork.
+            let strip = try XCTUnwrap(image.cropping(to: CGRect(x: 0, y: 0, width: 80, height: image.height)))
+            var bytes = [UInt8](repeating: 0, count: strip.width * strip.height * 4)
+            try bytes.withUnsafeMutableBytes { buffer in
+                let context = try XCTUnwrap(CGContext(
+                    data: buffer.baseAddress, width: strip.width, height: strip.height, bitsPerComponent: 8,
+                    bytesPerRow: strip.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+                ))
+                context.draw(strip, in: CGRect(x: 0, y: 0, width: strip.width, height: strip.height))
+            }
+            func leadingInk(in rows: Range<Int>) throws -> Int {
+                try XCTUnwrap((0..<strip.width).first { x in
+                    rows.contains { y in bytes[(y * strip.width + x) * 4] > 208 }
+                })
+            }
+            let divide = strip.height * 2 / 3
+            let logo = try leadingInk(in: 0..<divide)
+            let action = try leadingInk(in: divide..<strip.height)
+            XCTAssertLessThanOrEqual(abs(logo - action), 2, "Logo: \(logo), action: \(action), size: \(size)")
+        }
     }
 
     func testVideoUpscalingShowsProfileSelectionOnPhoneAndTablet() async throws {
@@ -722,6 +764,19 @@ final class NativeSettingsToggleTests: XCTestCase {
         XCTAssertLessThan(later[1].strength, first[1].strength)
     }
 
+    private func pixel(_ image: UIImage, _ point: CGPoint) throws -> [Int] {
+        let crop = try XCTUnwrap(image.cgImage?.cropping(to:
+            CGRect(x: point.x.rounded(.down), y: point.y.rounded(.down), width: 1, height: 1)))
+        var bytes = [UInt8](repeating: 0, count: 4)
+        let context = try XCTUnwrap(CGContext(
+            data: &bytes, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.draw(crop, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return bytes.prefix(3).map(Int.init)
+    }
+
     func testSearchGlowMovesNeutrallyAndRespectsReducedEffects() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
@@ -739,19 +794,6 @@ final class NativeSettingsToggleTests: XCTestCase {
             return UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
                 XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
             }
-        }
-
-        func pixel(_ image: UIImage, _ point: CGPoint) throws -> [Int] {
-            let crop = try XCTUnwrap(image.cgImage?.cropping(to:
-                CGRect(x: point.x.rounded(.down), y: point.y.rounded(.down), width: 1, height: 1)))
-            var bytes = [UInt8](repeating: 0, count: 4)
-            let context = try XCTUnwrap(CGContext(
-                data: &bytes, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            ))
-            context.draw(crop, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-            return bytes.prefix(3).map(Int.init)
         }
 
         for (light, reducedMotion, reducedEffects, active) in [
