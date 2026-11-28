@@ -3553,7 +3553,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         XCUIRemote.shared.press(.select)
         try focus(app.buttons["settings-page-title-details"], in: app)
         XCUIRemote.shared.press(.select)
-        let showScores = app.switches["Show review scores"]
+        let showScores = app.switches["Show ratings"]
         XCTAssertTrue(showScores.waitForExistence(timeout: 5), app.debugDescription)
         let back = pageBack(in: app)
         XCTAssertTrue(back.exists)

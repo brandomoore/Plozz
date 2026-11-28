@@ -2371,8 +2371,8 @@ private struct PlozziOSDetailPageSettingsView: View {
                 .settingsSearchAnchor("detail-size")
             }
             .settingsSearchGroup(["detail-size", "detail-logo-size", "detail-text-size"])
-            SettingsSectionGroup("Review scores") {
-                Toggle("Show review scores", isOn: $detailPage.settings.showsHeaderRatings)
+            SettingsSectionGroup("Ratings") {
+                Toggle("Show ratings", isOn: $detailPage.settings.showsHeaderRatings)
                     .settingsSearchAnchor(
                         "detail-ratings",
                         fallbackFor: detailPage.settings.showsHeaderRatings ? [] : ["detail-rating-count"]
