@@ -2716,6 +2716,25 @@ final class PlozziOSAppModel {
                           let provider = accountsProviders.provider(forAccountID: accountID) else { return nil }
                     return try await provider.item(id: itemID).taggingSource(accountID)
                 },
+                loadLogoArtwork: { item, policy in
+                    try await PlozziOSDownloadArtwork.load(for: item, policy: policy, role: .logo) { @MainActor account, id in
+                        guard !OfflineMode.shared.isEnabled,
+                              let viewer = accountsProviders.downloadUserID(for: account, profileID: namespace),
+                              let provider = accountsProviders.provider(forAccountID: account) else { throw CancellationError() }
+                        let parent: MediaItem?
+                        do {
+                            parent = try await provider.item(id: id).taggingSource(account)
+                        } catch AppError.notFound {
+                            parent = nil
+                        }
+                        try Task.checkCancellation()
+                        guard !OfflineMode.shared.isEnabled,
+                              accountsProviders.downloadUserID(for: account, profileID: namespace) == viewer else {
+                            throw CancellationError()
+                        }
+                        return parent
+                    }
+                },
                 managedURLResolver: {
                     source,
                     sourceUserID,

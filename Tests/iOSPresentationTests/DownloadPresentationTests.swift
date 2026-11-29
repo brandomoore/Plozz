@@ -1711,8 +1711,29 @@ final class DownloadPresentationTests: XCTestCase {
         let store = InMemoryDownloadedMediaStore(.init(records: [download.identityKey: download]))
         let probe = ArtworkProbe(data: imageData())
         let posters = ArtworkProbe(data: posterData())
+        let originalLogo = folder.appendingPathComponent("original-logo.png")
+        let logoData = UIGraphicsImageRenderer(size: CGSize(width: 120, height: 45)).pngData { context in
+            context.cgContext.setFillColor(UIColor.white.cgColor)
+            context.cgContext.fillEllipse(in: CGRect(x: 2, y: 1, width: 116, height: 43))
+        }
+        try logoData.write(to: originalLogo)
+        let source = MediaItem(id: "episode", title: "Episode", kind: .episode,
+                               parentTitle: "Show", seriesID: "show", logoURL: originalLogo,
+                               allowsTitleBasedMetadataMatching: false)
+        XCTAssertEqual(PlozziOSDownloadArtwork.references(for: source, role: .logo), [.remote(originalLogo)])
+        var childWithoutLogo = source
+        childWithoutLogo.logoURL = nil
+        childWithoutLogo.sourceAccountID = "emby"
+        let parent = MediaItem(id: "show", title: "Show", kind: .series, logoURL: originalLogo,
+                               allowsTitleBasedMetadataMatching: false, sourceAccountID: "emby")
+        let logos = ArtworkProbe(data: try await PlozziOSDownloadArtwork.load(for: childWithoutLogo, role: .logo) { account, id in
+            XCTAssertEqual(account, "emby")
+            XCTAssertEqual(id, "show")
+            return parent
+        })
         let model = makeModel(
-            registry: DownloadedMediaRegistry(store: store), storage: storage, probe: probe, posterProbe: posters
+            registry: DownloadedMediaRegistry(store: store), storage: storage, probe: probe,
+            posterProbe: posters, logoProbe: logos
         )
         defer { model.beginProfileTransition() }
         try await waitUntil { model.records.count == 1 }
@@ -1724,6 +1745,9 @@ final class DownloadPresentationTests: XCTestCase {
         await model.refreshArtwork()
         let repaired = try XCTUnwrap(model.records.first)
         let poster = try XCTUnwrap(model.artworkURL(for: repaired, role: .poster))
+        let logo = try XCTUnwrap(model.artworkURL(for: repaired, role: .logo))
+        XCTAssertEqual(logo.pathExtension, "png")
+        XCTAssertEqual(try Data(contentsOf: logo).prefix(8), Data([137, 80, 78, 71, 13, 10, 26, 10]))
         XCTAssertEqual(model.artworkURL(for: repaired), landscape)
         XCTAssertNotEqual(poster, landscape)
         XCTAssertEqual(repaired.status, .completed)
@@ -1736,7 +1760,8 @@ final class DownloadPresentationTests: XCTestCase {
 
         OfflineMode.shared.setEnabled(true)
         let reopened = makeModel(
-            registry: DownloadedMediaRegistry(store: store), storage: storage, probe: probe, posterProbe: posters
+            registry: DownloadedMediaRegistry(store: store), storage: storage, probe: probe,
+            posterProbe: posters, logoProbe: logos
         )
         defer { reopened.beginProfileTransition() }
         try await waitUntil { reopened.records.count == 1 }
@@ -1748,6 +1773,16 @@ final class DownloadPresentationTests: XCTestCase {
             id: "show", title: "Show", kind: .series, sourceAccountID: "emby"
         )))
         XCTAssertEqual(show.posterURL, poster)
+        XCTAssertEqual(show.logoURL, logo)
+        XCTAssertEqual(item.logoURL, logo)
+        let offlineLogo = await HeroUIKitLogoRenderer.render(
+            references: [.remote(logo)], asyncFallbackURL: { XCTFail("Pinned logo must resolve locally"); return nil },
+            prefersOnlineArtwork: false
+        )
+        let decodedLogo = try XCTUnwrap(offlineLogo?.image.cgImage)
+        XCTAssertTrue([CGImageAlphaInfo.premultipliedFirst, .premultipliedLast, .first, .last].contains(decodedLogo.alphaInfo))
+        let logoCalls = await logos.calls
+        XCTAssertEqual(logoCalls, 1)
         let painted = await ArtworkImageCache.shared.image(for: poster, variant: .posterCard)
         XCTAssertLessThan(try XCTUnwrap(painted).size.width, try XCTUnwrap(painted).size.height)
         let reopenedCalls = await posters.calls
@@ -1984,7 +2019,7 @@ final class DownloadPresentationTests: XCTestCase {
         XCTAssertTrue(removed.isEmpty)
 
         storage.reset()
-        let written = try await index.write(imageData(), for: download, storage: storage)
+        let written = try await index.write(imageData(), for: download, role: .landscape, storage: storage)
         XCTAssertEqual(storage.calls.total, 1)
         XCTAssertEqual(storage.calls.main, 0)
         XCTAssertTrue(FileManager.default.fileExists(atPath: written.path))
@@ -2264,6 +2299,7 @@ final class DownloadPresentationTests: XCTestCase {
         profileID: String? = nil,
         sourceUserID: (@MainActor @Sendable (String) -> String?)? = nil,
         posterProbe: ArtworkProbe? = nil,
+        logoProbe: ArtworkProbe? = nil,
         providerKind: ProviderKind = .emby,
         preferredAudioLanguages: [String] = [],
         saveSubtitles: DownloadQueue.SubtitleSaver? = nil
@@ -2284,6 +2320,10 @@ final class DownloadPresentationTests: XCTestCase {
             loadPosterArtwork: { item in
                 if let posterProbe { return try await posterProbe.load(item) }
                 return poster
+            },
+            loadLogoArtwork: { item, _ in
+                guard let logoProbe else { throw PlozziOSDownloadArtwork.Failure.unavailable }
+                return try await logoProbe.load(item)
             },
             managedURLResolver: { _, _, _, _ in throw CancellationError() },
             saveSubtitles: saveSubtitles

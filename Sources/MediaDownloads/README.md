@@ -43,14 +43,15 @@ from their downloaded episodes; absent episodes and non-downloaded versions are
 not advertised. Artwork and subtitle references must be local. No online provider
 is used as a fallback, even when the local catalog is empty.
 
-Downloads pin both landscape artwork and a separate movie/series poster in their
-own folder. Home, Watchlist, search, and detail reuse those local files; episodes
-retain their landscape image while portrait cards use the owning show's poster.
-Any authorized downloaded episode or version can supply a missing parent poster.
+Each download keeps landscape artwork, a separate movie/series poster, and a
+transparent title logo when available. Home, Watchlist, search, and detail reuse
+those local files; episodes retain their landscape image while portrait cards
+use the owning show's poster.
+Any authorized downloaded episode or version can supply a missing show poster or logo.
 Existing downloads repair missing or damaged images when Plozz is active, online,
 and the download network policy permits it. Offline Mode never fetches artwork;
-previously unsaved posters need an allowed online opportunity before going offline.
-Artwork repair and quality replacement preserve downloaded media and both image
+previously unsaved artwork needs an allowed online opportunity before going offline.
+Artwork repair and quality replacement preserve downloaded media and all image
 roles across registry reloads.
 
 `PinnedMediaSnapshot.sourceUserID` captures the source identity when downloading.

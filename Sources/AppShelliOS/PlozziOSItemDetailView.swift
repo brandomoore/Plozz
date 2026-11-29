@@ -2165,7 +2165,7 @@ private struct PlozziOSSeriesDownloadPicker: View {
     var body: some View {
         let seasonList = self.seasonList
         NavigationStack {
-            List {
+            SettingsGroupedSheetList {
                 SeriesDownloadActions(
                     hasDownloads: presentation.hasLibraryDownloads,
                     canRequestSeasons: presentation.canRequestSeasons,
@@ -2221,7 +2221,6 @@ private struct PlozziOSSeriesDownloadPicker: View {
                     }
                 }
             }
-            .listStyle(.insetGrouped)
             .contentMargins(.top, 12, for: .scrollContent)
             .listSectionSpacing(16)
             .navigationTitle("Seasons")
@@ -2289,7 +2288,7 @@ private struct PlozziOSSeriesDownloadPicker: View {
     private func seasonDestination(_ row: SeriesDownloadSeason) -> some View {
         if row.librarySeasons.count > 1
             || (!row.librarySeasons.isEmpty && !row.looseEpisodes.isEmpty) {
-            List {
+            SettingsGroupedSheetList {
                 NavigationLink("All Episodes and Versions") {
                     seasonPicker(row)
                 }
@@ -2802,7 +2801,7 @@ private struct PlozziOSSeasonDownloadPicker: View {
                 )
                 let downloadable = downloadableEpisodes(in: episodes)
                 let entries = episodeEntries(in: episodes)
-                List {
+                SettingsGroupedSheetList {
                     Section {
                         if !downloadable.isEmpty {
                             PlozziOSSeasonDownloadAction(
@@ -2880,7 +2879,6 @@ private struct PlozziOSSeasonDownloadPicker: View {
                         }
                     }
                 }
-                .listStyle(.insetGrouped)
                 .contentMargins(.top, 12, for: .scrollContent)
                 .listSectionSpacing(16)
             }

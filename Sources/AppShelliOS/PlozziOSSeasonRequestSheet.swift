@@ -20,7 +20,7 @@ struct PlozziOSSeasonRequestSheet: View {
             librarySeasons: [], looseEpisodes: [], requestAvailability: availability
         )
         NavigationStack {
-            List {
+            SettingsGroupedSheetList {
                 SeriesDownloadActions(
                     hasDownloads: false, canRequestSeasons: true,
                     availability: seasons.requestAvailability,
@@ -42,7 +42,6 @@ struct PlozziOSSeasonRequestSheet: View {
                     }
                 }
             }
-            .listStyle(.insetGrouped)
             .contentMargins(.top, 12, for: .scrollContent)
             .listSectionSpacing(16)
             .navigationTitle("Seasons")
