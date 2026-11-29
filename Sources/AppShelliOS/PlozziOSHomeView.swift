@@ -466,7 +466,7 @@ struct PlozziOSHomeView: View {
         .plozziOSTracksHeroContainerHeight()
         .artworkGradientBackground(
             scope: ObjectIdentifier(viewModel), isVisible: homeIsFrontmost && homeHasAppeared,
-            tintSaturation: AmbientGradientBackground.fullscreenHeroTintSaturation
+            tintSaturation: AmbientGradientBackground.fullscreenHeroTintSaturation, isHome: true
         )
         .onAppear { homeHasAppeared = true }
         .plozzOnPageAppearanceChange { visible in

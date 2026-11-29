@@ -16,6 +16,7 @@ public extension EnvironmentValues {
         diagnosticSubmissionForm = source.diagnosticSubmissionForm
         episodeRailDiagnostics = source.episodeRailDiagnostics
         gradientBackgroundsEnabled = source.gradientBackgroundsEnabled
+        homeAmbientBackdrop = source.homeAmbientBackdrop
         plozzShowsContentRatings = source.plozzShowsContentRatings
         artworkGradientTintSaturation = source.artworkGradientTintSaturation
         plozzMetrics = source.plozzMetrics

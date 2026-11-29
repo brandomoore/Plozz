@@ -58,11 +58,11 @@ public struct AmbientGradientBackground: View {
             }
     }
 
-    static func mesh(colors: [Color]) -> MeshGradient {
+    static func mesh(colors: [Color], points: [SIMD2<Float>] = AmbientGradientBackground.points) -> MeshGradient {
         MeshGradient(width: 3, height: 3, points: points, colors: colors, smoothsColors: true)
     }
 
-    private static let points: [SIMD2<Float>] = [
+    fileprivate static let points: [SIMD2<Float>] = [
         [0, 0], [0.5, 0], [1, 0],
         [0, 0.5], [0.58, 0.55], [1, 0.45],
         [0, 1], [0.45, 1], [1, 1]
@@ -218,7 +218,14 @@ private struct ArtworkGradientTintSaturationKey: EnvironmentKey {
     static let defaultValue = 1.0
 }
 
+@MainActor @Observable
+final class HomeAmbientPalette {
+    var tint: [Color]?
+}
+
 extension EnvironmentValues {
+    @Entry var homeAmbientBackdrop: HomeAmbientPalette?
+
     var artworkGradientTintSaturation: Double {
         get { self[ArtworkGradientTintSaturationKey.self] }
         set { self[ArtworkGradientTintSaturationKey.self] = newValue }
@@ -238,19 +245,79 @@ public extension EnvironmentValues {
 }
 
 public extension View {
-    /// Scope the tint and its cache to one page identity, never the app root.
-    func artworkGradientBackground(
-        scope: ObjectIdentifier, isVisible: Bool, tintSaturation: Double = 1
-    ) -> some View {
-        modifier(ArtworkGradientHost(scope: scope, isVisible: isVisible, tintSaturation: tintSaturation))
+    /// Share only Home's existing artwork palette with companion screens in this account/profile scope.
+    func homeAmbientGradientScope(_ key: String) -> some View {
+        modifier(HomeAmbientGradientScope(key: key))
     }
 
+    /// Scope the tint and its cache to one page identity, never the app root.
+    func artworkGradientBackground(
+        scope: ObjectIdentifier, isVisible: Bool, tintSaturation: Double = 1, isHome: Bool = false
+    ) -> some View {
+        modifier(ArtworkGradientHost(scope: scope, isVisible: isVisible, tintSaturation: tintSaturation, isHome: isHome))
+    }
+}
+
+private struct HomeAmbientGradientScope: ViewModifier {
+    let key: String
+    @State private var models = LazyViewState<HomeAmbientPalette>()
+
+    func body(content: Content) -> some View {
+        content.environment(\.homeAmbientBackdrop, models.value(forKey: key) { HomeAmbientPalette() })
+    }
+}
+
+/// A quietly drifting version of the active Home palette, without requesting an image or starting Home.
+public struct HomeAmbientMeshBackground: View {
+    let isActive: Bool
+    @Environment(\.homeAmbientBackdrop) private var home
+    @Environment(\.themePalette) private var palette
+    @Environment(\.gradientBackgroundsEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.scenePhase) private var phase
+
+    public init(isActive: Bool) { self.isActive = isActive }
+
+    public var body: some View {
+        if enabled {
+            let tint = home?.tint
+            let colors = Self.colors(tint: tint, palette: palette)
+            Group {
+                if isActive && phase == .active && !reduceMotion {
+                    TimelineView(.animation(minimumInterval: 1.0 / 15)) { context in
+                        let t = context.date.timeIntervalSinceReferenceDate
+                        var points = AmbientGradientBackground.points
+                        points[4] += SIMD2(Float(sin(t / 9)) * 0.12, Float(cos(t / 13)) * 0.10)
+                        points[1].x += Float(sin(t / 14)) * 0.10
+                        points[7].x += Float(cos(t / 11)) * 0.10
+                        return AmbientGradientBackground.mesh(colors: colors, points: points)
+                    }
+                } else {
+                    AmbientGradientBackground.mesh(colors: colors)
+                }
+            }
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+
+    static func colors(tint: [Color]?, palette: ThemePalette) -> [Color] {
+        var colors = AmbientGradientBackground.meshColors(
+            tint: tint, palette: palette, tintSaturation: AmbientGradientBackground.fullscreenHeroTintSaturation)
+        if tint?.isEmpty != false {
+            colors[0] = colors[0].mix(with: ThemePalette.brandBlue, by: palette == .pureBlack ? 0.02 : 0.09)
+        }
+        return colors
+    }
 }
 
 private struct ArtworkGradientHost: ViewModifier {
     let scope: ObjectIdentifier
     let isVisible: Bool
     let tintSaturation: Double
+    let isHome: Bool
+    @Environment(\.homeAmbientBackdrop) private var home
     @State private var model = AmbientBackdropModel()
     #if canImport(UIKit)
     @State private var artwork = HeroArtworkDisplayState()
@@ -259,7 +326,7 @@ private struct ArtworkGradientHost: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background {
-                ArtworkGradientPaint(model: model, isVisible: isVisible)
+                ArtworkGradientPaint(model: model, isVisible: isVisible, home: isHome ? home : nil)
                     #if canImport(UIKit)
                     .environment(\.heroArtworkDisplayState, artwork)
                     #endif
@@ -281,6 +348,7 @@ private struct ArtworkGradientHost: ViewModifier {
 private struct ArtworkGradientPaint: View {
     let model: AmbientBackdropModel
     let isVisible: Bool
+    let home: HomeAmbientPalette?
     @Environment(\.themePalette) private var palette
     @Environment(\.gradientBackgroundsEnabled) private var enabled
     #if canImport(UIKit)
@@ -312,6 +380,7 @@ private struct ArtworkGradientPaint: View {
                     await model.update(owner: owner, key: displayed.key) {
                         await AmbientPaletteSampler.sample(displayed)
                     }
+                    if !Task.isCancelled { home?.tint = model.colors }
                 }
                 #endif
         }

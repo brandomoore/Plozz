@@ -927,7 +927,8 @@ public struct HomeView: View {
         .artworkGradientBackground(
             scope: ObjectIdentifier(viewModel), isVisible: heroIsFrontmost,
             tintSaturation: carouselSettings?.isActive == true
-                ? AmbientGradientBackground.fullscreenHeroTintSaturation : 1
+                ? AmbientGradientBackground.fullscreenHeroTintSaturation : 1,
+            isHome: true
         )
         .background(
             HomeShareScanRefreshObserver(

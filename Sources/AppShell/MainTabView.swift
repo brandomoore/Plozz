@@ -2040,6 +2040,7 @@ struct MainTabView: View {
         let _ = plozzPrintChanges { Self._printChanges() }
         let _ = PlozzBodyRate.tick("MainTabView")
         return playbackShell
+        .homeAmbientGradientScope(homeRuntime.scopeKey)
         .environment(\.profileSourceGuideStore, { id in
             guard sourceProfiles?.activeProfileID == id, activeProfile.id == id else { return nil }
             return LiveTVSourceStorage.approvalAwareStore(profileID: id, namespace: liveTVPreferencesNamespace)

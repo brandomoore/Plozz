@@ -106,7 +106,7 @@ final class LiveTVSourceNavigationSmokeTests: XCTestCase {
     func testEmptySetupOpensPlaylistFormAndBackWithoutLoadingSources() {
         let app = launchFixture()
         defer { app.terminate() }
-        let welcome = app.staticTexts["Add your channels"]
+        let welcome = app.staticTexts["Set up Live TV"]
         XCTAssertTrue(welcome.waitForExistence(timeout: 10))
         assertNoPublicChannelOffer(in: app)
         XCTAssertFalse(app.staticTexts["No guide? No problem."].exists)
@@ -124,14 +124,14 @@ final class LiveTVSourceNavigationSmokeTests: XCTestCase {
     func testServerSetupExplainsMissingAccountsWithoutOfferingChannels() {
         let app = launchFixture()
         defer { app.terminate() }
-        XCTAssertTrue(app.staticTexts["Add your channels"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Set up Live TV"].waitForExistence(timeout: 10))
 
         assertNoPublicChannelOffer(in: app)
         guard select(app.buttons["live-tv-setup-server"], in: app) else { return }
         XCTAssertTrue(app.staticTexts["No connected Live TV servers"].waitForExistence(timeout: 5))
         assertNoPublicChannelOffer(in: app)
         XCUIRemote.shared.press(.menu)
-        XCTAssertTrue(app.staticTexts["Add your channels"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Set up Live TV"].waitForExistence(timeout: 5))
         assertNoSourcesOrNetwork(in: app)
     }
 
@@ -191,24 +191,25 @@ final class LiveTVSourceNavigationSmokeTests: XCTestCase {
     }
 
     @MainActor
-    func testSetupCardsHaveEqualSizesAndAllActionsAreReachable() {
+    func testSetupHeadingSitsBesideThreeReachableRows() {
         let app = launchFixture(arguments: ["--setup-cards"])
         defer { app.terminate() }
         let cards = ["playlist", "server", "library"].map { app.buttons["live-tv-setup-\($0)"] }
         for card in cards { XCTAssertTrue(card.waitForExistence(timeout: 5)) }
-        XCTAssertEqual(cards[2].label, "Enable Plozz channels")
+        XCTAssertEqual(cards[1].label, "Jellyfin, Emby, Plex")
+        XCTAssertEqual(cards[2].label, "Automatically generate channels from your libraries")
         XCTAssertFalse(app.buttons["Create channel"].exists)
-        guard focus(cards[1], in: app) else { return }
-        let firstSize = cards[0].frame.size
-        guard focus(cards[0], in: app) else { return }
-        let sizes = [firstSize] + cards.dropFirst().map { $0.frame.size }
-        for size in sizes.dropFirst() {
-            XCTAssertEqual(size.width, sizes[0].width, accuracy: 2)
-            XCTAssertEqual(size.height, sizes[0].height, accuracy: 2)
+        let heading = app.staticTexts["Set up Live TV"]
+        XCTAssertTrue(heading.exists)
+        XCTAssertLessThan(heading.frame.maxX, cards[0].frame.minX)
+        XCTAssertEqual(heading.frame.midY, (cards[0].frame.minY + cards[2].frame.maxY) / 2, accuracy: 10,
+                       "The two-line heading should be centered beside the group of choices.")
+        for (upper, lower) in zip(cards, cards.dropFirst()) {
+            XCTAssertGreaterThanOrEqual(lower.frame.minY - upper.frame.maxY, 20)
+            XCTAssertGreaterThanOrEqual(upper.frame.height, 100)
+            XCTAssertEqual(upper.frame.midX, lower.frame.midX, accuracy: 2)
         }
-        XCTAssertLessThan(cards[0].frame.maxX, cards[1].frame.minX)
-        XCTAssertLessThan(cards[1].frame.maxX, cards[2].frame.minX)
-        capture("live-setup-three-cards", in: app)
+        capture("live-setup-source-panel", in: app)
         for action in ["playlist", "server", "library"] {
             guard select(app.buttons["live-tv-setup-\(action)"], in: app) else { return }
             XCTAssertEqual(app.staticTexts["fixture-setup-action"].label, action)
@@ -217,13 +218,16 @@ final class LiveTVSourceNavigationSmokeTests: XCTestCase {
     }
 
     @MainActor
-    func testSetupCardsStackAtNarrowWidthsAndAccessibilitySizes() {
+    func testSetupHeadingStacksAboveRowsAtNarrowWidthsAndAccessibilitySizes() {
         for arguments in [["--setup-compact"], ["--setup-accessibility"]] {
             let app = launchFixture(arguments: ["--setup-cards"] + arguments)
             let playlist = app.buttons["live-tv-setup-playlist"]
             let server = app.buttons["live-tv-setup-server"]
             XCTAssertTrue(playlist.waitForExistence(timeout: 5))
             XCTAssertTrue(server.exists)
+            let heading = app.staticTexts["Set up Live TV"]
+            XCTAssertTrue(heading.exists)
+            XCTAssertLessThan(heading.frame.maxY, playlist.frame.minY)
             XCTAssertLessThan(playlist.frame.maxY, server.frame.minY)
             XCTAssertEqual(playlist.frame.midX, server.frame.midX, accuracy: 2)
             capture(arguments[0], in: app)
@@ -238,14 +242,17 @@ final class LiveTVSourceNavigationSmokeTests: XCTestCase {
     }
 
     @MainActor
-    func testSetupCardsMirrorInRightToLeftAndRemainReadableInLightTheme() {
+    func testSetupPanelMirrorsColumnsButPreservesRowOrderInRightToLeft() {
         let app = launchFixture(arguments: ["--setup-cards", "--rtl", "--light"])
         defer { app.terminate() }
         let playlist = app.buttons["live-tv-setup-playlist"]
         let library = app.buttons["live-tv-setup-library"]
         XCTAssertTrue(playlist.waitForExistence(timeout: 5))
         XCTAssertTrue(library.exists)
-        XCTAssertGreaterThan(playlist.frame.minX, library.frame.maxX)
+        let heading = app.staticTexts["Set up Live TV"]
+        XCTAssertTrue(heading.exists)
+        XCTAssertGreaterThan(heading.frame.minX, playlist.frame.maxX)
+        XCTAssertLessThan(playlist.frame.maxY, library.frame.minY)
         capture("live-setup-light-rtl", in: app)
         guard select(library, in: app) else { return }
         XCTAssertEqual(app.staticTexts["fixture-setup-action"].label, "library")
