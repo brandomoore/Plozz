@@ -719,6 +719,7 @@ private actor IPTVPlaybackSessions {
     private var lastWarmedAt: TimeInterval?
     private var warmupTask: Task<Void, Never>?
     private var warmupID: UUID?
+    private var warmupWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     private var isClosed = false
     private var entries: [String: Entry] = [:]
 
@@ -745,36 +746,69 @@ private actor IPTVPlaybackSessions {
     /// DNS/TCP/TLS keep-alive connection on the bare Xtream origin so the first channel tune
     /// starts already connected without sending credentials or hitting playlist URLs.
     func warmConnection() async {
-        guard !isClosed else { return }
-        if let warmupTask {
-            await warmupTask.value
-            return
+        guard !isClosed, !Task.isCancelled else { return }
+        if warmupTask == nil {
+            guard !entries.values.contains(where: { $0.isLive }) else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            if let lastWarmedAt, now - lastWarmedAt < 30 { return }
+            let credential = client.credential
+            guard credential.mode == .xtream else { return }
+            let pooledHTTP = playbackHTTP(sensitiveValues: [credential.password])
+            let id = UUID()
+            warmupID = id
+            warmupTask = Task { [client, pooledHTTP, credential] in
+                let recordTimestamp: Bool
+                do {
+                    try await client.authenticate()
+                    if !Task.isCancelled {
+                        await pooledHTTP.warmOrigin(credential.address)
+                        recordTimestamp = !Task.isCancelled
+                    } else {
+                        recordTimestamp = false
+                    }
+                } catch {
+                    recordTimestamp = !Task.isCancelled && !(error is CancellationError)
+                }
+                await self.finishWarmup(id: id, recordTimestamp: recordTimestamp)
+            }
         }
-        guard !entries.values.contains(where: { $0.isLive }) else { return }
-        let now = ProcessInfo.processInfo.systemUptime
-        if let lastWarmedAt, now - lastWarmedAt < 30 { return }
-        let credential = client.credential
-        guard credential.mode == .xtream else { return }
-        let pooledHTTP = playbackHTTP(sensitiveValues: [credential.password])
-        let id = UUID()
-        let task = Task { [client, pooledHTTP, credential] in
-            do {
-                try await client.authenticate()
-            } catch {
+        await waitForWarmup()
+    }
+
+    private func finishWarmup(id: UUID, recordTimestamp: Bool) {
+        guard warmupID == id else { return }
+        warmupID = nil
+        warmupTask = nil
+        if !isClosed, recordTimestamp {
+            lastWarmedAt = ProcessInfo.processInfo.systemUptime
+        }
+        let waiters = warmupWaiters.values
+        warmupWaiters.removeAll()
+        for waiter in waiters { waiter.resume() }
+    }
+
+    private func waitForWarmup() async {
+        guard warmupTask != nil, !isClosed else { return }
+        let waiterID = UUID()
+        await withTaskCancellationHandler {
+            if Task.isCancelled {
+                cancelWarmupWaiter(waiterID)
                 return
             }
-            guard !Task.isCancelled else { return }
-            await pooledHTTP.warmOrigin(credential.address)
-        }
-        warmupID = id
-        warmupTask = task
-        await task.value
-        if warmupID == id {
-            warmupID = nil
-            warmupTask = nil
-            if !isClosed, !task.isCancelled {
-                lastWarmedAt = ProcessInfo.processInfo.systemUptime
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                warmupWaiters[waiterID] = continuation
             }
+        } onCancel: {
+            Task { await self.cancelWarmupWaiter(waiterID) }
+        }
+    }
+
+    private func cancelWarmupWaiter(_ waiterID: UUID) {
+        warmupWaiters.removeValue(forKey: waiterID)?.resume()
+        if warmupWaiters.isEmpty {
+            warmupID = nil
+            warmupTask?.cancel()
+            warmupTask = nil
         }
     }
 
@@ -863,6 +897,9 @@ private actor IPTVPlaybackSessions {
         warmupID = nil
         warmupTask = nil
         lastWarmedAt = nil
+        let waiters = warmupWaiters.values
+        warmupWaiters.removeAll()
+        for waiter in waiters { waiter.resume() }
         pendingWarmup?.cancel()
         await pendingWarmup?.value
         for id in Array(entries.keys) { await close(id) }

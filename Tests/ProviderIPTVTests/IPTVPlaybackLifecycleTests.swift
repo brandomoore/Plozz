@@ -254,6 +254,37 @@ final class IPTVPlaybackLifecycleTests: XCTestCase {
         XCTAssertEqual(count, 1)
     }
 
+    func testPreconnectOnExtensionlessHLSWithLeadingBlankLinesAndBOMRewritesCleanHeader() async throws {
+        let playlist = Data(("\n\r\n   \u{FEFF}#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2.0,\nseg0.ts\n").utf8)
+        let source = try IPTVTestHTTPServer { _ in
+            .init(data: playlist, headers: ["Content-Type": "application/octet-stream"], chunkSize: 16)
+        }
+        let origin = try await source.start().appendingPathComponent("channel")
+        addTeardownBlock { await source.stop() }
+        let proxy = try IPTVPlaybackProxy(origin: origin, headers: [:])
+        addTeardownBlock { await proxy.stop() }
+        let url = try await proxy.start()
+
+        await proxy.preconnectDirectLive()
+        try await waitUntil { await source.requestCount == 1 }
+
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let (playerData, playerResponse) = try await session.data(from: url)
+        let http = try XCTUnwrap(playerResponse as? HTTPURLResponse)
+        XCTAssertEqual(http.statusCode, 200)
+        XCTAssertTrue(http.value(forHTTPHeaderField: "Content-Type")?.lowercased().contains("mpegurl") == true)
+        let body = try XCTUnwrap(String(data: playerData, encoding: .utf8))
+        XCTAssertTrue(
+            body.hasPrefix("#EXTM3U\n"),
+            "Rewritten HLS manifest must strip leading blank lines, whitespace, and BOM before #EXTM3U."
+        )
+        XCTAssertTrue(body.contains("http://127.0.0.1:"), "Relative segment URI must be rewritten to loopback.")
+        XCTAssertFalse(body.contains("\nseg0.ts"))
+        let count = await source.requestCount
+        XCTAssertEqual(count, 1)
+    }
+
     func testPreconnectFailureHandoffIsConsumedByExtensionlessFormatProbeSoRetryContactsUpstream() async throws {
         let attemptLock = NSLock()
         var attempts = 0

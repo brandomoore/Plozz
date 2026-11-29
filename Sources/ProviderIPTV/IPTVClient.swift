@@ -995,6 +995,15 @@ actor IPTVClient: ApplicationStorageParticipant {
     }
 
     #if DEBUG
+    private var beforeBackgroundAuthFailureCommitForTesting: (@Sendable () async -> Void)?
+
+    func setBeforeBackgroundAuthFailureCommitForTesting(_ hook: (@Sendable () async -> Void)?) {
+        beforeBackgroundAuthFailureCommitForTesting = hook
+    }
+
+    var isAuthenticatedForTesting: Bool { authenticatedAt != nil }
+    var hasBackgroundAuthRetryAfterForTesting: Bool { backgroundAuthRetryAfter != nil }
+
     func backdateAuthenticationForTesting(by seconds: TimeInterval) {
         authenticatedAt = authenticatedAt?.addingTimeInterval(-seconds)
         backgroundAuthRetryAfter = nil
@@ -1038,11 +1047,19 @@ actor IPTVClient: ApplicationStorageParticipant {
         } catch is CancellationError {
             return
         } catch IPTVError.authentication, IPTVError.expired, AppError.unauthorized, AppError.invalidCredentials {
+            #if DEBUG
+            await beforeBackgroundAuthFailureCommitForTesting?()
+            #endif
+            guard !isClosed, !Task.isCancelled, backgroundAuthID == id else { return }
             authenticatedAt = nil
             backgroundAuthRetryAfter = nil
         } catch {
             let nsError = error as NSError
             if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled { return }
+            #if DEBUG
+            await beforeBackgroundAuthFailureCommitForTesting?()
+            #endif
+            guard !isClosed, !Task.isCancelled, backgroundAuthID == id else { return }
             backgroundAuthRetryAfter = Date().addingTimeInterval(15)
         }
     }

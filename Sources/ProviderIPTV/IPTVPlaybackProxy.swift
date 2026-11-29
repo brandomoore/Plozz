@@ -635,14 +635,6 @@ actor IPTVPlaybackProxy {
                     sentResponse = true
                     try await Self.send(connection, data: data)
                 } else if isLiveRootGet, isFormatProbe, startsAtByteZero {
-                    while prefix.count < Self.formatProbeMaxBytes,
-                          !Self.hasTransportStreamSync(prefix),
-                          let chunk = try await stream.nextChunk() {
-                        try Task.checkCancellation()
-                        prefix.append(chunk)
-                        receivedBytes += chunk.count
-                    }
-                    activeEvidence.received(receivedBytes)
                     if !stopped, !Task.isCancelled, !prefix.isEmpty {
                         let token = UUID()
                         let ttl = Self.handoffTTLSeconds
@@ -992,7 +984,10 @@ actor IPTVPlaybackProxy {
 
     func rewrite(_ manifest: String, baseURL: URL) throws -> String {
         let expression = Self.uriAttributeRegex
-        let normalized = manifest.hasPrefix("\u{FEFF}") ? String(manifest.dropFirst()) : manifest
+        let trimmedStart = manifest.drop(while: { $0.isWhitespace || $0 == "\u{FEFF}" })
+        let normalized = trimmedStart.utf8.starts(with: "#EXTM3U".utf8)
+            ? String(trimmedStart)
+            : (manifest.hasPrefix("\u{FEFF}") ? String(manifest.dropFirst()) : manifest)
         return try normalized.components(separatedBy: .newlines).map { line in
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.isEmpty { return line }
