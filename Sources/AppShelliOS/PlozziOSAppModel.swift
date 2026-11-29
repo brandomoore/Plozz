@@ -807,7 +807,12 @@ final class PlozziOSAppModel {
         return reconciler
     }
 
-    var accountError: String?
+    enum AccountErrorMessage {
+        case copy(LocalizedStringResource)
+        case diagnostic(String)
+    }
+
+    var accountError: AccountErrorMessage?
 
     init(
         appAdmissionStore: any AppAdmissionStoring = AppAdmissionStore(),
@@ -1062,7 +1067,7 @@ final class PlozziOSAppModel {
                 "An interrupted network-share update could not be recovered."
             )
         }
-        accountError = launchErrors.isEmpty ? nil : launchErrors.joined(separator: "\n")
+        accountError = launchErrors.isEmpty ? nil : .diagnostic(launchErrors.joined(separator: "\n"))
         accountsProviders.reloadAccounts()
         refreshOfflineProviders()
         if plexHomeUsers.restoreAutomaticSignInAtLaunch() {
@@ -1449,7 +1454,7 @@ final class PlozziOSAppModel {
             try accountStore.clearAll()
         } catch {
             PlozzLog.auth.error("First-run reset could not remove every account")
-            accountError = error.localizedDescription
+            accountError = .diagnostic(error.localizedDescription)
             return false
         }
         // Clear cross-device sync state too, so a debug reset is a truly clean slate
@@ -1472,7 +1477,7 @@ final class PlozziOSAppModel {
             )
         } catch {
             PlozzLog.app.error("First-run reset could not erase Live TV last-seen rows")
-            accountError = error.localizedDescription
+            accountError = .diagnostic(error.localizedDescription)
             return false
         }
         plexHomeUsers.resetAllForDebug()
@@ -1481,7 +1486,7 @@ final class PlozziOSAppModel {
             else { profiles.resetToPristineDefaultForDebugging() }
         } catch {
             PlozzLog.sync.error("First-run reset could not remove every profile")
-            accountError = error.localizedDescription
+            accountError = .diagnostic(error.localizedDescription)
             return false
         }
         resetLiveTVPortableSync()
@@ -3102,7 +3107,7 @@ final class PlozziOSAppModel {
                 isKids: isKids
             )
             guard (try? profiles.confirmPersistedProfile(created)) != nil else {
-                accountError = String(localized: "Couldn’t save this profile. Try again.")
+                accountError = .copy("Couldn’t save this profile. Try again.")
                 return
             }
             // Claimed BEFORE the switch: `performSelectProfile` schedules a
@@ -3227,7 +3232,7 @@ final class PlozziOSAppModel {
                 adding: enabled ? [accountID] : [], removing: enabled ? [] : [accountID], for: profileID
             )
         } catch {
-            accountError = error.localizedDescription
+            accountError = .diagnostic(error.localizedDescription)
             return
         }
         watchReconcilers[profileID] = nil
@@ -3315,7 +3320,7 @@ final class PlozziOSAppModel {
         } catch {
             PlozzLog.auth.error("Unable to save authenticated accounts")
             reloadAccountsAndCrashContext()
-            accountError = error.localizedDescription
+            accountError = .diagnostic(error.localizedDescription)
             return false
         }
     }
@@ -3476,7 +3481,7 @@ final class PlozziOSAppModel {
                 return
             } catch {
                 guard generation == plexUserSelectionGeneration, plexHomeUsers.ownsOnboardingRequest(request) else { return }
-                accountError = String(localized: (error as? AppError ?? .serverUnreachable).userMessage)
+                accountError = .copy((error as? AppError ?? .serverUnreachable).userMessage)
             }
         }
     }
@@ -3516,7 +3521,7 @@ final class PlozziOSAppModel {
             pending.ignore(id)
             accountError = nil
         } catch {
-            accountError = error.localizedDescription
+            accountError = .diagnostic(error.localizedDescription)
         }
     }
 
@@ -3545,7 +3550,7 @@ final class PlozziOSAppModel {
             accountError = nil
             return true
         } catch {
-            accountError = error.localizedDescription
+            accountError = .diagnostic(error.localizedDescription)
             return false
         }
     }
@@ -3579,7 +3584,7 @@ final class PlozziOSAppModel {
             accountError = nil
             return true
         } catch {
-            accountError = error.localizedDescription
+            accountError = .diagnostic(error.localizedDescription)
             return false
         }
     }
@@ -3607,7 +3612,7 @@ final class PlozziOSAppModel {
             accountError = nil
             return true
         } catch {
-            accountError = error.localizedDescription
+            accountError = .diagnostic(error.localizedDescription)
             return false
         }
     }
@@ -3641,7 +3646,7 @@ final class PlozziOSAppModel {
             accountError = nil
             return true
         } catch {
-            accountError = error.localizedDescription
+            accountError = .diagnostic(error.localizedDescription)
             return false
         }
     }
@@ -3667,7 +3672,7 @@ final class PlozziOSAppModel {
             accountError = nil
             return true
         } catch {
-            accountError = error.localizedDescription
+            accountError = .diagnostic(error.localizedDescription)
             return false
         }
     }

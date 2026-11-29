@@ -1232,7 +1232,7 @@ private struct PlozziOSSettingsCompactMenu: View {
 
                 if let accountError = appModel.accountError {
                     SettingsSectionGroup {
-                        Label(accountError, systemImage: "exclamationmark.triangle.fill")
+                        Label { accountError.text } icon: { Image(systemName: "exclamationmark.triangle.fill") }
                             .labelStyle(.titleAndIcon)
                             .foregroundStyle(.red)
                     }

@@ -5,6 +5,15 @@ import CoreUI
 import ProviderShare
 import SwiftUI
 
+extension PlozziOSAppModel.AccountErrorMessage {
+    var text: Text {
+        switch self {
+        case .copy(let resource): Text(resource)
+        case .diagnostic(let message): Text(verbatim: message)
+        }
+    }
+}
+
 /// iOS/iPadOS "Add a Media Share" — a native port of the tvOS unified flow. Reuses
 /// the shared `UnifiedAddShareModel` (all discovery / connect / verify / location
 /// logic) for SMB, WebDAV, NFS, SFTP and FTP/FTPS with native iOS idioms:
@@ -26,7 +35,7 @@ struct PlozziOSUnifiedAddShareView: View {
     private let onComplete: (() -> Void)?
     @State private var viewModel = UnifiedAddShareModel()
     @State private var wired = false
-    @State private var saveError: String?
+    @State private var saveError: PlozziOSAppModel.AccountErrorMessage?
 
     init(
         appModel: PlozziOSAppModel,
@@ -70,7 +79,7 @@ struct PlozziOSUnifiedAddShareView: View {
                         finish()
                     } else {
                         saveError = appModel.accountError
-                            ?? "Couldn’t save this SMB share."
+                            ?? .copy("Couldn’t save this SMB share.")
                     }
                 }
                 viewModel.onWebDAVConfigured = { config in
@@ -86,7 +95,7 @@ struct PlozziOSUnifiedAddShareView: View {
                         finish()
                     } else {
                         saveError = appModel.accountError
-                            ?? "Couldn’t save this WebDAV share."
+                            ?? .copy("Couldn’t save this WebDAV share.")
                     }
                 }
                 viewModel.onMediaShareConfigured = { result in
@@ -126,7 +135,7 @@ struct PlozziOSUnifiedAddShareView: View {
                         finish()
                     } else {
                         saveError = appModel.accountError
-                            ?? "Couldn’t save this network share."
+                            ?? .copy("Couldn’t save this network share.")
                     }
                 }
             }
@@ -417,7 +426,7 @@ struct PlozziOSUnifiedAddShareView: View {
         .safeAreaInset(edge: .bottom) {
             if let saveError {
                 Label {
-                    Text(verbatim: saveError)
+                    saveError.text
                 } icon: {
                     Image(systemName: "exclamationmark.triangle.fill")
                 }

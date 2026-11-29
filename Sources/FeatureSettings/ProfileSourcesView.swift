@@ -168,7 +168,7 @@ public struct ProfileSourcesView: View {
         let libraries = (scope.discoveredLibraries.value ?? []).filter { $0.accountID == account.id }
         var names = libraries.map { $0.library.displayName(in: locale) }
         if enrolledNames[account.id] != nil {
-            names.append(String(localized: "Live TV", locale: locale))
+            names.append(String(localized: "Live TV", locale: locale)) // l10n:content - Format the mixed library-name list in the current view locale on each render.
         }
         let provider = account.server.provider.displayName
         return Text(verbatim: names.isEmpty ? provider : provider + " · " + names.formatted(.list(type: .and, width: .narrow).locale(locale)))
