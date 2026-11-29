@@ -851,6 +851,18 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
                 for choice in ["playlist or Xtream", "Jellyfin", "Emby", "Plex", "Plozz channels"] {
                     XCTAssertTrue(text.contains(choice), "\(choice) must be visible without scrolling: \(text)")
                 }
+                if direction == .leftToRight {
+                    let title = try XCTUnwrap(request.results?.first {
+                        $0.topCandidates(1).first?.string.contains("Xtream") == true
+                    }).boundingBox
+                    let leading = title.minX * image.size.width
+                    let y = (1 - title.midY) * image.size.height
+                    let row = try pixel(image, at: CGPoint(x: leading - 8, y: y))
+                    let panel = try pixel(image, at: CGPoint(x: leading - 24, y: y))
+                    for (inside, outside) in zip(row, panel) {
+                        XCTAssertEqual(inside, outside, accuracy: 5, "Setup rows must share the panel's surface.")
+                    }
+                }
             }
         }
     }

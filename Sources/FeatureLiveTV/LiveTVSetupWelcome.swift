@@ -24,7 +24,7 @@ struct LiveTVSetupWelcome: View {
                     #if os(tvOS)
                     let width = min(geometry.size.width - 2 * PlozzTheme.Spacing.xLarge, 1560)
                     let wide = width >= 980 && !typeSize.isAccessibilitySize
-                    let layout = wide ? AnyLayout(HStackLayout(spacing: PlozzTheme.Spacing.xxxLarge))
+                    let layout = wide ? AnyLayout(HStackLayout(spacing: PlozzTheme.Spacing.large))
                         : AnyLayout(VStackLayout(alignment: .leading, spacing: PlozzTheme.Spacing.large))
                     layout {
                         VStack(alignment: .leading, spacing: PlozzTheme.Spacing.small) {
@@ -34,6 +34,10 @@ struct LiveTVSetupWelcome: View {
                                 .accessibilityAddTraits(.isHeader)
                         }
                         .frame(width: wide ? width * 0.34 : nil, alignment: .leading)
+                        if wide {
+                            HStack { Divider() }
+                                .accessibilityHidden(true)
+                        }
                         choices
                     }
                     .padding(wide ? PlozzTheme.Spacing.xxxLarge : PlozzTheme.Spacing.large)
@@ -74,9 +78,15 @@ struct LiveTVSetupWelcome: View {
 
     private var panel: some View {
         Color.clear
-            .plozzGlassPanel(cornerRadius: PlozzTheme.Metrics.mediumCardCornerRadius, scrimOpacity: 0)
+            .plozzGlassPanel(cornerRadius: PlozzTheme.Metrics.Radius.panel + PlozzTheme.Spacing.medium, scrimOpacity: 0)
             .environment(\.plozzReduceTransparency, reduceTransparency || reducePanelGlass)
             .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    private var choiceDivider: some View {
+        Divider()
+            .padding(.horizontal, PlozzTheme.Spacing.medium)
             .accessibilityHidden(true)
     }
 
@@ -86,11 +96,12 @@ struct LiveTVSetupWelcome: View {
         #else
         let gap = PlozzTheme.Spacing.small
         #endif
-        return VStack(spacing: gap) {
+        return VStack(spacing: gap / 2) {
             LiveTVSetupRow(action: addPlaylist) {
                 Text("M3U playlist or Xtream")
             }
             .accessibilityIdentifier("live-tv-setup-playlist")
+            choiceDivider
             LiveTVSetupRow(detail: "Use your server’s live channels.", action: useServer) {
                 LiveTVSetupProviderNames()
             }
@@ -98,6 +109,7 @@ struct LiveTVSetupWelcome: View {
             .accessibilityHint(Text("Use your server’s live channels."))
             .accessibilityIdentifier("live-tv-setup-server")
             if let createChannel {
+                choiceDivider
                 LiveTVSetupRow(detail: "Automatically generate channels from your library.", action: createChannel) {
                     Text("Plozz channels")
                 }
@@ -107,6 +119,11 @@ struct LiveTVSetupWelcome: View {
                 .accessibilityIdentifier("live-tv-setup-library")
             }
         }
+        #if os(tvOS)
+        .buttonStyle(SettingsFocusButtonStyle(size: .contained))
+        #else
+        .buttonStyle(.plain)
+        #endif
     }
 
     @ViewBuilder private var feedback: some View {
@@ -141,25 +158,27 @@ private struct LiveTVSetupRow<Title: View>: View {
                 VStack(alignment: .leading, spacing: PlozzTheme.Spacing.xxSmall) {
                     title().font(.headline)
                     if let detail {
-                        Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                        Text(detail).font(.subheadline).settingsRowSecondary()
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.forward").font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.secondary).accessibilityHidden(true)
+                    .settingsRowSecondary().accessibilityHidden(true)
             }
             .multilineTextAlignment(.leading)
+            .padding(.horizontal, PlozzTheme.Spacing.medium)
             #if os(tvOS)
-            .padding(.horizontal, PlozzTheme.Spacing.small)
             .padding(.vertical, PlozzTheme.Spacing.medium)
-            .frame(minHeight: 94)
+            .frame(minHeight: 112)
             #else
-            .padding(.vertical, PlozzTheme.Spacing.xSmall)
-            .frame(minHeight: 52)
+            .padding(.vertical, PlozzTheme.Spacing.medium)
+            .frame(minHeight: 64)
             #endif
+            .contentShape(.rect(cornerRadius: PlozzTheme.Metrics.Radius.panel))
         }
-        .buttonStyle(.bordered)
-        .buttonBorderShape(.roundedRectangle(radius: SettingsRowMetrics.formRowCornerRadius))
+        #if os(tvOS)
+        .clipShape(.rect(cornerRadius: PlozzTheme.Metrics.Radius.panel))
+        #endif
     }
 }
 

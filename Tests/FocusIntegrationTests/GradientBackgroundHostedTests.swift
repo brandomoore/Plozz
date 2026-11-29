@@ -113,6 +113,17 @@ final class GradientBackgroundHostedTests: XCTestCase {
                     for label in ["M3U playlist or Xtream", "Jellyfin", "Emby", "Plex", "Plozz channels"] {
                         XCTAssertTrue(text.contains(label), "\(name), reduced=\(reduced): \(text)")
                     }
+                    let playlist = try XCTUnwrap(request.results?.first {
+                        $0.topCandidates(1).first?.string.contains("Xtream") == true
+                    }).boundingBox
+                    let leading = playlist.minX * image.size.width
+                    let y = (1 - playlist.midY) * image.size.height
+                    // Compare blank space inside the resting row's leading padding to the adjacent glass.
+                    let row = try pixel(image, at: CGPoint(x: leading - 8, y: y))
+                    let panel = try pixel(image, at: CGPoint(x: leading - 72, y: y))
+                    for (inside, outside) in zip(row, panel) {
+                        XCTAssertEqual(inside, outside, accuracy: 6, "Unfocused choices must not paint a filled card.")
+                    }
                 }
                 let focused = try XCTUnwrap(UIFocusSystem.focusSystem(for: window)?.focusedItem)
                 let frame = try DetailTintFocusProbe.nativeFocusFrame(focused, in: window)

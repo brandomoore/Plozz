@@ -1046,9 +1046,10 @@ outline stays fully visible, including in right-to-left layouts.
 An empty configuration does not contact a public feed or play an unsolicited
 channel. Add your own M3U playlist or use an authorized
 connected server. Plozz does not provide or offer a public channel catalog.
-On Apple TV, one glass panel places **Add your channels** beside spaced buttons.
-Each has a visible resting surface and a forward chevron before it receives focus;
-narrow widths and accessibility text sizes put the heading above the rows.
+On Apple TV, a vertical divider separates **Add your channels** from the choices
+inside one rounded glass panel. Rows have plain forward chevrons and inset
+dividers; only the focused row gets a filled highlight. Narrow widths and
+accessibility text sizes put the heading above the rows without a vertical divider.
 Choose **M3U playlist or Xtream**, a connected **Jellyfin, Emby, or Plex** server
 (one action), or **Plozz channels** to generate a lineup from the library when
 available. Custom channel creation remains secondary.
@@ -1176,8 +1177,9 @@ reported as received, not interpreted as proof that an IPTV trial expired.
 When embedded in a native List, the iPhone/iPad Sources pane clears its row's
 background, separator, and extra insets, so the shared settings gradient and
 group keylines continue through the whole page rather than an opaque inner panel.
-The mobile welcome screen places its heading above the same full-width buttons
-in one glass panel. IPTV setup uses the same settings-page background
+The mobile welcome screen places its heading above a single rounded glass panel.
+Inset dividers separate full-width buttons without adding row backgrounds or
+shadows. IPTV setup uses the same settings-page background
 as the other setup sheets. The media-server choice identifies Jellyfin, Emby, and
 Plex without implying Plex is limited to guide listings. Actual server setup,
 permissions, and playback availability are checked during enrollment and tuning.
