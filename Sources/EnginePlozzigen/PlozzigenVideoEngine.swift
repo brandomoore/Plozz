@@ -1253,6 +1253,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         )
         // Plozz displays server thumbnails or extracts a frame on demand; it never uses the idle preview cache.
         options.generatesBackgroundScrubPreviews = false
+        // The fork supports wider A/V offsets than upstream's progressive VOD path was tested with.
+        options.progressiveSegmentDelivery = false
         options.objectAudioRendering = .off
         options.readsContainerAttachmentsAtOpen = true
         options.preferDualLayerDolbyVision = false
