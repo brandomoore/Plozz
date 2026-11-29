@@ -24,28 +24,17 @@ struct LiveTVSetupWelcome: View {
                     #if os(tvOS)
                     let width = min(geometry.size.width - 2 * PlozzTheme.Spacing.xLarge, 1560)
                     let wide = width >= 980 && !typeSize.isAccessibilitySize
-                    let layout = wide ? AnyLayout(HStackLayout(spacing: PlozzTheme.Spacing.large))
+                    let layout = wide ? AnyLayout(HStackLayout(spacing: PlozzTheme.Spacing.xxxLarge))
                         : AnyLayout(VStackLayout(alignment: .leading, spacing: PlozzTheme.Spacing.large))
                     layout {
-                        VStack(alignment: .leading, spacing: PlozzTheme.Spacing.small) {
-                            Text("Live TV").font(.headline).foregroundStyle(palette.secondaryText)
-                            Text("Add your channels").font(.largeTitle.weight(.semibold))
-                                .foregroundStyle(palette.primaryText)
-                                .accessibilityAddTraits(.isHeader)
-                        }
-                        .frame(width: wide ? width * 0.34 : nil, alignment: .leading)
-                        if wide {
-                            HStack { Divider() }
-                                .accessibilityHidden(true)
-                        }
+                        heading(stacked: wide)
+                            .frame(width: wide ? width * 0.28 : nil)
                         choices
                     }
                     .padding(wide ? PlozzTheme.Spacing.xxxLarge : PlozzTheme.Spacing.large)
                     .background { panel }
                     #else
-                    Text("Set up Live TV").font(.largeTitle.weight(.semibold))
-                        .foregroundStyle(palette.primaryText)
-                        .accessibilityAddTraits(.isHeader)
+                    heading()
                     choices
                         .padding(PlozzTheme.Spacing.medium)
                         .background { panel }
@@ -76,6 +65,18 @@ struct LiveTVSetupWelcome: View {
         .accessibilityIdentifier("live-tv-source-welcome")
     }
 
+    private func heading(stacked: Bool = false) -> some View {
+        let title = stacked
+            ? Text("Set up\nLive TV", comment: "Wide TV setup heading. Break the phrase across two balanced lines.")
+            : Text("Set up Live TV")
+        return title
+            .font(.largeTitle.weight(.semibold))
+            .foregroundStyle(palette.primaryText)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel(Text("Set up Live TV"))
+            .accessibilityAddTraits(.isHeader)
+    }
+
     private var panel: some View {
         Color.clear
             .plozzGlassPanel(cornerRadius: PlozzTheme.Metrics.Radius.panel + PlozzTheme.Spacing.medium, scrimOpacity: 0)
@@ -102,20 +103,21 @@ struct LiveTVSetupWelcome: View {
             }
             .accessibilityIdentifier("live-tv-setup-playlist")
             choiceDivider
-            LiveTVSetupRow(detail: "Use your server’s live channels.", action: useServer) {
+            LiveTVSetupRow(action: useServer) {
                 LiveTVSetupProviderNames()
             }
-            .accessibilityLabel(Text("Jellyfin, Emby, or Plex"))
+            .accessibilityLabel(Text("Jellyfin, Emby, Plex"))
             .accessibilityHint(Text("Use your server’s live channels."))
             .accessibilityIdentifier("live-tv-setup-server")
             if let createChannel {
                 choiceDivider
-                LiveTVSetupRow(detail: "Automatically generate channels from your library.", action: createChannel) {
-                    Text("Plozz channels")
+                LiveTVSetupRow(action: createChannel) {
+                    if automaticChannels?.enabled == true {
+                        Text("Manage Plozz channels")
+                    } else {
+                        Text("Automatically generate channels from your libraries")
+                    }
                 }
-                .accessibilityLabel(automaticChannels?.enabled == true
-                    ? Text("Manage Plozz channels") : Text("Enable Plozz channels"))
-                .accessibilityHint(Text("Automatically generate channels from your library."))
                 .accessibilityIdentifier("live-tv-setup-library")
             }
         }
@@ -148,30 +150,25 @@ struct LiveTVSetupWelcome: View {
 }
 
 private struct LiveTVSetupRow<Title: View>: View {
-    var detail: LocalizedStringResource?
     let action: () -> Void
     @ViewBuilder let title: () -> Title
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: PlozzTheme.Spacing.small) {
-                VStack(alignment: .leading, spacing: PlozzTheme.Spacing.xxSmall) {
-                    title().font(.headline)
-                    if let detail {
-                        Text(detail).font(.subheadline).settingsRowSecondary()
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+                title()
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "chevron.forward").font(.subheadline.weight(.semibold))
                     .settingsRowSecondary().accessibilityHidden(true)
             }
             .multilineTextAlignment(.leading)
             .padding(.horizontal, PlozzTheme.Spacing.medium)
-            #if os(tvOS)
             .padding(.vertical, PlozzTheme.Spacing.medium)
+            #if os(tvOS)
             .frame(minHeight: 112)
             #else
-            .padding(.vertical, PlozzTheme.Spacing.medium)
             .frame(minHeight: 64)
             #endif
             .contentShape(.rect(cornerRadius: PlozzTheme.Metrics.Radius.panel))
@@ -192,12 +189,21 @@ private struct LiveTVSetupProviderNames: View {
     }()
 
     var body: some View {
-        WrappingHStackLayout(spacing: PlozzTheme.Spacing.small, lineSpacing: PlozzTheme.Spacing.xxSmall) {
+        #if os(tvOS)
+        let spacing = PlozzTheme.Spacing.small
+        #else
+        let spacing = PlozzTheme.Spacing.xSmall
+        #endif
+        WrappingHStackLayout(spacing: spacing, lineSpacing: PlozzTheme.Spacing.xxSmall) {
             ForEach([ProviderKind.jellyfin, .emby, .plex], id: \.self) { provider in
                 HStack(spacing: PlozzTheme.Spacing.xxSmall) {
                     ProviderBrandMark(provider: provider, size: markSize, showsBackground: false)
                         .accessibilityHidden(true)
-                    Text(verbatim: provider.displayName)
+                    if provider == .plex {
+                        Text(verbatim: provider.displayName)
+                    } else {
+                        Text("\(provider.displayName),")
+                    }
                 }
             }
         }

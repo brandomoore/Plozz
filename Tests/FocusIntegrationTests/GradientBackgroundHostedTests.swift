@@ -110,9 +110,17 @@ final class GradientBackgroundHostedTests: XCTestCase {
                     try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
                     let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
                         .joined(separator: " ")
-                    for label in ["M3U playlist or Xtream", "Jellyfin", "Emby", "Plex", "Plozz channels"] {
+                    for label in ["M3U playlist or Xtream", "Jellyfin", "Emby", "Plex",
+                                  "Automatically generate channels from your libraries"] {
                         XCTAssertTrue(text.contains(label), "\(name), reduced=\(reduced): \(text)")
                     }
+                    let headingLines = try ["Set up", "Live TV"].map { line in
+                        try XCTUnwrap(request.results?.first {
+                            $0.topCandidates(1).first?.string == line
+                        }, "Expected its own heading line: \(line). Visible: \(text)").boundingBox
+                    }
+                    XCTAssertGreaterThan(headingLines[0].minY, headingLines[1].maxY)
+                    XCTAssertEqual(headingLines[0].minX, headingLines[1].minX, accuracy: 0.01)
                     let playlist = try XCTUnwrap(request.results?.first {
                         $0.topCandidates(1).first?.string.contains("Xtream") == true
                     }).boundingBox

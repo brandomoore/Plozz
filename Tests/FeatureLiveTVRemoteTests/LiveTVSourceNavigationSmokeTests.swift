@@ -106,7 +106,7 @@ final class LiveTVSourceNavigationSmokeTests: XCTestCase {
     func testEmptySetupOpensPlaylistFormAndBackWithoutLoadingSources() {
         let app = launchFixture()
         defer { app.terminate() }
-        let welcome = app.staticTexts["Add your channels"]
+        let welcome = app.staticTexts["Set up Live TV"]
         XCTAssertTrue(welcome.waitForExistence(timeout: 10))
         assertNoPublicChannelOffer(in: app)
         XCTAssertFalse(app.staticTexts["No guide? No problem."].exists)
@@ -124,14 +124,14 @@ final class LiveTVSourceNavigationSmokeTests: XCTestCase {
     func testServerSetupExplainsMissingAccountsWithoutOfferingChannels() {
         let app = launchFixture()
         defer { app.terminate() }
-        XCTAssertTrue(app.staticTexts["Add your channels"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Set up Live TV"].waitForExistence(timeout: 10))
 
         assertNoPublicChannelOffer(in: app)
         guard select(app.buttons["live-tv-setup-server"], in: app) else { return }
         XCTAssertTrue(app.staticTexts["No connected Live TV servers"].waitForExistence(timeout: 5))
         assertNoPublicChannelOffer(in: app)
         XCUIRemote.shared.press(.menu)
-        XCTAssertTrue(app.staticTexts["Add your channels"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Set up Live TV"].waitForExistence(timeout: 5))
         assertNoSourcesOrNetwork(in: app)
     }
 
@@ -196,11 +196,14 @@ final class LiveTVSourceNavigationSmokeTests: XCTestCase {
         defer { app.terminate() }
         let cards = ["playlist", "server", "library"].map { app.buttons["live-tv-setup-\($0)"] }
         for card in cards { XCTAssertTrue(card.waitForExistence(timeout: 5)) }
-        XCTAssertEqual(cards[2].label, "Enable Plozz channels")
+        XCTAssertEqual(cards[1].label, "Jellyfin, Emby, Plex")
+        XCTAssertEqual(cards[2].label, "Automatically generate channels from your libraries")
         XCTAssertFalse(app.buttons["Create channel"].exists)
-        let heading = app.staticTexts["Add your channels"]
+        let heading = app.staticTexts["Set up Live TV"]
         XCTAssertTrue(heading.exists)
         XCTAssertLessThan(heading.frame.maxX, cards[0].frame.minX)
+        XCTAssertEqual(heading.frame.midY, (cards[0].frame.minY + cards[2].frame.maxY) / 2, accuracy: 10,
+                       "The two-line heading should be centered beside the group of choices.")
         for (upper, lower) in zip(cards, cards.dropFirst()) {
             XCTAssertGreaterThanOrEqual(lower.frame.minY - upper.frame.maxY, 20)
             XCTAssertGreaterThanOrEqual(upper.frame.height, 100)
@@ -222,7 +225,7 @@ final class LiveTVSourceNavigationSmokeTests: XCTestCase {
             let server = app.buttons["live-tv-setup-server"]
             XCTAssertTrue(playlist.waitForExistence(timeout: 5))
             XCTAssertTrue(server.exists)
-            let heading = app.staticTexts["Add your channels"]
+            let heading = app.staticTexts["Set up Live TV"]
             XCTAssertTrue(heading.exists)
             XCTAssertLessThan(heading.frame.maxY, playlist.frame.minY)
             XCTAssertLessThan(playlist.frame.maxY, server.frame.minY)
@@ -246,7 +249,7 @@ final class LiveTVSourceNavigationSmokeTests: XCTestCase {
         let library = app.buttons["live-tv-setup-library"]
         XCTAssertTrue(playlist.waitForExistence(timeout: 5))
         XCTAssertTrue(library.exists)
-        let heading = app.staticTexts["Add your channels"]
+        let heading = app.staticTexts["Set up Live TV"]
         XCTAssertTrue(heading.exists)
         XCTAssertGreaterThan(heading.frame.minX, playlist.frame.maxX)
         XCTAssertLessThan(playlist.frame.maxY, library.frame.minY)

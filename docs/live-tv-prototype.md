@@ -1046,13 +1046,14 @@ outline stays fully visible, including in right-to-left layouts.
 An empty configuration does not contact a public feed or play an unsolicited
 channel. Add your own M3U playlist or use an authorized
 connected server. Plozz does not provide or offer a public channel catalog.
-On Apple TV, a vertical divider separates **Add your channels** from the choices
-inside one rounded glass panel. Rows have plain forward chevrons and inset
-dividers; only the focused row gets a filled highlight. Narrow widths and
-accessibility text sizes put the heading above the rows without a vertical divider.
-Choose **M3U playlist or Xtream**, a connected **Jellyfin, Emby, or Plex** server
-(one action), or **Plozz channels** to generate a lineup from the library when
-available. Custom channel creation remains secondary.
+On wide Apple TV layouts, **Set up Live TV** spans two lines, centered vertically
+beside the choices inside one rounded glass panel. At narrow widths and
+accessibility text sizes the heading sits above them without a forced line break.
+Each choice has one label and a plain forward chevron. Inset dividers separate
+the rows; only the focused row gets a filled highlight. Choose **M3U playlist
+or Xtream**, **Jellyfin, Emby, Plex** (one server action), or **Automatically
+generate channels from your libraries** when library setup is available.
+Custom channel creation remains secondary.
 Enabled sources are combined;
 adding one does not replace another. Channels become available before guide
 loading finishes. There is one unified

@@ -836,7 +836,7 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
                 )
                 window.makeKeyAndVisible()
                 try await waitForHostedLayout(window)
-                let image = snapshot(window)
+                let image = snapshot(window, scale: scene.screen.scale)
                 let attachment = XCTAttachment(image: image)
                 attachment.name = "tablet-onboarding-\(Int(width))-\(direction)"
                 attachment.lifetime = .keepAlways
@@ -848,8 +848,18 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
                 try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
                 let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
                     .joined(separator: " ")
-                for choice in ["playlist or Xtream", "Jellyfin", "Emby", "Plex", "Plozz channels"] {
+                for choice in ["playlist or Xtream", "Jellyfin", "Emby", "Plex",
+                               "Automatically generate channels from your libraries"] {
                     XCTAssertTrue(text.contains(choice), "\(choice) must be visible without scrolling: \(text)")
+                }
+                let providerLines = try ["Jellyfin", "Emby", "Plex"].map { name in
+                    try XCTUnwrap(request.results?.first {
+                        $0.topCandidates(1).first?.string.contains(name) == true
+                    }).boundingBox
+                }
+                for line in providerLines.dropFirst() {
+                    XCTAssertEqual(line.midY, providerLines[0].midY, accuracy: line.height / 2,
+                                   "Provider names should fit together at standard text size and width \(width).")
                 }
                 if direction == .leftToRight {
                     let title = try XCTUnwrap(request.results?.first {
@@ -957,9 +967,9 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
         window.layoutIfNeeded()
     }
 
-    private func snapshot(_ window: UIWindow) -> UIImage {
+    private func snapshot(_ window: UIWindow, scale: CGFloat = 1) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
+        format.scale = scale
         return UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
             XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
         }
@@ -1005,7 +1015,8 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
     }
 
     private func pixel(_ image: UIImage, at point: CGPoint) throws -> [Int] {
-        let crop = try XCTUnwrap(image.cgImage?.cropping(to: CGRect(origin: point, size: CGSize(width: 1, height: 1))))
+        let origin = CGPoint(x: point.x * image.scale, y: point.y * image.scale)
+        let crop = try XCTUnwrap(image.cgImage?.cropping(to: CGRect(origin: origin, size: CGSize(width: 1, height: 1))))
         var bytes = [UInt8](repeating: 0, count: 4)
         try bytes.withUnsafeMutableBytes {
             let context = try XCTUnwrap(CGContext(
