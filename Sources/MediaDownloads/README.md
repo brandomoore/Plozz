@@ -74,8 +74,9 @@ Settings → Downloads. A missing network path displays a separate status withou
 enabling downloaded-only browsing; a connected path does not prove that the
 internet or a particular server is reachable. The dismissible status uses the
 same adaptive placement as guide progress, yielding to guide and action messages.
-Dismissal persists across pages until the mode or connectivity episode changes;
-it never disables the mode.
+Tap **Offline Mode** to confirm turning it off. Cancel keeps the notice and mode;
+the separate dismiss button hides only the notice until the mode or connectivity
+episode changes. The network-loss notice has no mode action.
 
 Download settings use short control labels. Background-speed and converted-quality
 limitations remain beside the relevant choices, without an About Downloads section.

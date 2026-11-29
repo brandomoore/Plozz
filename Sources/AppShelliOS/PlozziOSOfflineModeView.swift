@@ -114,9 +114,11 @@ private struct PlozziOSOfflineStatusOverlay: ViewModifier {
     func body(content: Content) -> some View {
         content.adaptiveStatusOverlay(isPresented: notice != nil) {
             if let notice {
-                PlozziOSOfflineStatusNotice(notice: notice, palette: palette) {
-                    appModel.offlineMode.dismissNotice()
-                }
+                PlozziOSOfflineStatusNotice(
+                    notice: notice, palette: palette, isChangingMode: appModel.isChangingOfflineMode,
+                    onTurnOff: { Task { await appModel.setOfflineMode(false) } },
+                    onDismiss: { appModel.offlineMode.dismissNotice() }
+                )
                 .frame(maxWidth: 520)
                 .padding(.horizontal, 16)
             }
@@ -130,12 +132,33 @@ private struct PlozziOSOfflineStatusOverlay: ViewModifier {
 struct PlozziOSOfflineStatusNotice: View {
     let notice: PlozziOSOfflineModeModel.Notice
     let palette: ThemePalette
+    var isChangingMode = false
+    let onTurnOff: () -> Void
     let onDismiss: () -> Void
+    @State private var confirmsTurnOff = false
+
+    private var label: some View {
+        Label { Text(notice.title) } icon: { Image(systemName: "wifi.slash") }
+            .fixedSize(horizontal: false, vertical: true)
+    }
 
     var body: some View {
         HStack(spacing: 8) {
-            Label { Text(notice.title) } icon: { Image(systemName: "wifi.slash") }
-                .fixedSize(horizontal: false, vertical: true)
+            if notice == .offlineMode {
+                Button { confirmsTurnOff = true } label: {
+                    label.frame(minHeight: 44).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(isChangingMode)
+                .accessibilityHint("Offers to turn off Offline Mode.")
+                .accessibilityIdentifier("offline-status-action")
+                .alert("Turn Off Offline Mode?", isPresented: $confirmsTurnOff) {
+                    Button("Cancel", role: .cancel) {}
+                    Button("Turn Off", action: onTurnOff)
+                }
+            } else {
+                label
+            }
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
                     .frame(width: 44, height: 44)
@@ -149,7 +172,6 @@ struct PlozziOSOfflineStatusNotice: View {
         .foregroundStyle(palette.primaryText)
         .tint(palette.primaryText)
         .transientStatusSurface(palette: palette, style: .compact)
-        .accessibilityIdentifier("offline-status")
     }
 }
 

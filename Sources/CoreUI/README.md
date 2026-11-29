@@ -1260,8 +1260,9 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   the optimistic local change, not lingering progress wording. A failed save
   replaces that confirmation with "Couldn't update Watchlist".
   Ordinary feedback and guide-progress toasts share `transientStatusSurface`:
-  an 18-point rounded rectangle, 24-point horizontal / 16-point vertical insets,
-  and the lighter `ThemePalette.toast` surface rather than modal overlay colors.
+  an 18-point rounded rectangle with 24-point horizontal / 16-point vertical insets.
+  Its native glass backing (regular material before OS 26) becomes the opaque
+  `ThemePalette.toast` surface when either the profile or OS reduces transparency.
   The opt-in `.compact` surface is for short dismissible notices: content-sized
   width, a 16-point leading inset, and 4-point top/bottom/trailing insets around
   a centered 44-by-44 dismissal target. A normal one-line notice is 52 points

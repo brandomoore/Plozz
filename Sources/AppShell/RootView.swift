@@ -981,6 +981,10 @@ public struct RootView: View {
 
     private var themedContent: some View {
         AnyView(setupContent)
+        .transientStatusOverlay(
+            presenter: appState.transientStatusPresenter,
+            palette: resolvedPalette
+        )
         // `dynamicTypeSize` is read here on purpose: PlozzMetrics samples its
         // typography once at construction, so this dependency is what makes the
         // whole table rebuild when the reader changes their text size. Without it
@@ -1063,10 +1067,6 @@ public struct RootView: View {
         let _ = plozzPrintChanges { Self._printChanges() }
         let requests = presentationRequests
         return AnyView(themedContent)
-        .transientStatusOverlay(
-            presenter: appState.transientStatusPresenter,
-            palette: resolvedPalette
-        )
         // Resumes setup that was abandoned part-way — quit mid-flow, or synced
         // from a device where it was never finished. The gate is persisted, so a
         // profile left behind it would otherwise never import a watchlist at all.

@@ -18,7 +18,8 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         let state = ToastNavigationFixtureState()
-        let host = UIHostingController(rootView: ToastNavigationFixture(state: state))
+        let host = UIHostingController(rootView: ToastNavigationFixture(state: state)
+            .environment(\.plozzReduceTransparency, true))
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer {
@@ -82,6 +83,7 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
         window.frame = scene.coordinateSpace.bounds
         let state = ToastSheetFixtureState()
         let host = UIHostingController(rootView: ToastSheetFixture(app: app, state: state)
+            .environment(\.plozzReduceTransparency, true)
             .environment(AppLanguageSettingsModel())
             .environment(\.locale, Locale(identifier: "en_US")))
         window.rootViewController = host
@@ -191,6 +193,7 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
                             .font(.headline)
                             .foregroundStyle(.white)
                             .transientStatusSurface(palette: .dark)
+                            .environment(\.plozzReduceTransparency, true)
                     }
             )
             host.view.semanticContentAttribute = direction
@@ -241,6 +244,7 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
                             .transientStatusSurface(palette: .dark)
                     }
                     .environment(\._accessibilityReduceMotion, reduceMotion)
+                    .environment(\.plozzReduceTransparency, true)
             )
             host.tabBarItem = UITabBarItem(title: "Live TV", image: UIImage(systemName: "tv"), tag: 0)
             let tabs = UITabBarController()
@@ -325,7 +329,6 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
         }
         for theme in [AppTheme.dark, .pureBlack, .light] {
             app.settings.theme.theme = theme
-            let palette = ThemePalette.palette(for: theme, systemColorScheme: .dark)
             for (width, textSize) in [
                 (CGFloat(390), DynamicTypeSize.large),
                 (CGFloat(320), DynamicTypeSize.large),
@@ -359,10 +362,6 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
                     CGPoint(x: searchFrame.midX, y: searchFrame.midY), with: nil
                 ))
                 XCTAssertTrue(target === search || target.isDescendant(of: search), "Search must remain tappable.")
-                let sample = try pixel(image, at: CGPoint(x: width / 2, y: caption.maxY + 8))
-                if !palette.isLight {
-                    XCTAssertGreaterThan(sample.min() ?? 0, 50, "Dark feedback must not use the near-black modal surface.")
-                }
                 app.transientStatusPresenter.present(icon: "bookmark", text: "Added to Watchlist")
                 try await settle(window)
                 let feedbackImage = snapshot(window)
@@ -375,6 +374,38 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
                 app.transientStatusPresenter.dismiss()
                 try await settle(window)
                 XCTAssertNotNil(app.guidePreparation.notificationStatus)
+            }
+        }
+    }
+
+    func testToastShowsBackdropOnlyWhenBothTransparencySettingsAllowIt() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        defer { window.isHidden = true; previous?.makeKeyAndVisible() }
+        for (appReduces, systemReduces) in [(false, false), (true, false), (false, true)] {
+            window.rootViewController = UIHostingController(rootView:
+                HStack(spacing: 0) { Color.red; Color.blue }
+                    .ignoresSafeArea()
+                    .overlay {
+                        Text("Offline Mode").foregroundStyle(.white)
+                            .frame(width: 230, height: 48)
+                            .transientStatusSurface(palette: .dark)
+                    }
+                    .environment(\.plozzReduceTransparency, appReduces)
+                    .environment(\._accessibilityReduceTransparency, systemReduces)
+            )
+            window.makeKeyAndVisible()
+            try await settle(window)
+            let image = snapshot(window)
+            let left = try pixel(image, at: CGPoint(x: window.bounds.midX - 100, y: window.bounds.midY))
+            let right = try pixel(image, at: CGPoint(x: window.bounds.midX + 100, y: window.bounds.midY))
+            if appReduces || systemReduces {
+                XCTAssertEqual(left, right, "Neither backdrop should show through the opaque toast.")
+                XCTAssertTrue(left.allSatisfy { (50...110).contains($0) }, "Expected the dark theme toast fill: \(left)")
+            } else {
+                XCTAssertGreaterThan(left[0], right[0], "Glass should pick up the red backdrop.")
+                XCTAssertGreaterThan(right[2], left[2], "Glass should pick up the blue backdrop.")
             }
         }
     }

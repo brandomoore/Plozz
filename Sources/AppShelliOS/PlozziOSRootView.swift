@@ -122,6 +122,12 @@ public struct PlozziOSRootView: View {
                 .environment(\.colorScheme, resolvedPalette.isLight ? .light : .dark)
             } else {
                 appContent
+                    .environment(
+                        \.plozzReduceTransparency,
+                        appModel.settings.transparency.preference.reducesTransparency(
+                            systemReduceTransparency: systemReduceTransparency
+                        )
+                    )
                     .task { consumeDeferredPairingURL() }
             }
         }
@@ -536,12 +542,6 @@ public struct PlozziOSRootView: View {
         // See the note in RootView: drives whether an unowned title's corner mark
         // reads as information or as an invitation to request it.
         .environment(\.plozzSeerConnected, appModel.seerService.isConfigured)
-        .environment(
-            \.plozzReduceTransparency,
-            appModel.settings.transparency.preference.reducesTransparency(
-                systemReduceTransparency: systemReduceTransparency
-            )
-        )
         .environment(
             \.colorScheme,
             resolvedPalette.isLight ? .light : .dark

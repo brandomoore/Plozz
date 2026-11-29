@@ -33,13 +33,31 @@ final class OfflineModeInteractionTests: XCTestCase {
         launch(page: "home")
         let dismiss = app.buttons["offline-status-dismiss"]
         XCTAssertTrue(dismiss.waitForExistence(timeout: 5))
-        XCTAssertGreaterThanOrEqual(dismiss.frame.width, 44)
-        XCTAssertGreaterThanOrEqual(dismiss.frame.height, 44)
+        XCTAssertEqual(dismiss.frame.width, 44, accuracy: 0.01)
+        XCTAssertEqual(dismiss.frame.height, 44, accuracy: 0.01)
         XCTAssertFalse(app.buttons["home-add-source"].exists)
         dismiss.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.1)).tap()
         XCTAssertFalse(app.buttons["offline-status-dismiss"].exists)
+        XCTAssertFalse(app.alerts.firstMatch.exists)
         XCTAssertTrue(app.staticTexts["No Downloads"].exists)
         XCTAssertFalse(app.buttons["home-add-source"].exists)
+    }
+
+    func testModeNoticeRequiresConfirmationToLeaveOfflineBrowsing() {
+        launch(page: "home")
+        let action = app.buttons["offline-status-action"]
+        XCTAssertTrue(action.isHittable)
+        XCTAssertGreaterThanOrEqual(action.frame.height, 44)
+        action.tap()
+        let alert = app.alerts["Turn Off Offline Mode?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 3))
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(action.waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["No Downloads"].exists)
+        action.tap()
+        alert.buttons["Turn Off"].tap()
+        XCTAssertTrue(action.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["No Downloads"].waitForNonExistence(timeout: 5))
     }
 
     private func launch(page: String) {
