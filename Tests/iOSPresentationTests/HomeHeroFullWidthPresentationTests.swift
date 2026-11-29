@@ -935,6 +935,7 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
         )
         app.accountsProviders.registry.register(.jellyfin) { _ in provider }
         try app.accountsProviders.accountStore.add(account, token: "fixture")
+        try app.accountsProviders.connectAuthenticatedSource(account)
         app.accountsProviders.reloadAccounts()
         XCTAssertNotNil(app.accountsProviders.provider(forAccountID: account.id))
     }
@@ -1271,6 +1272,13 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
                     }
                     let tabs = try XCTUnwrap(findController(UITabBarController.self, in: host))
                     XCTAssertFalse(tabs.tabBar.isHidden)
+                    let content = tabs.view.convert(tabs.contentLayoutGuide.layoutFrame, to: window)
+                    if !reduced, window.bounds.maxX - content.maxX > 40 {
+                        let point = CGPoint(x: window.bounds.maxX - 8, y: window.bounds.height * 0.3)
+                        let behindSideBar = try pixel(image, at: point)
+                        XCTAssertGreaterThan(Int(behindSideBar[2]) - Int(behindSideBar[0]), 50,
+                                             "The pushed detail backdrop must continue behind the native side bar.")
+                    }
                     let navigation = try XCTUnwrap(findController(UINavigationController.self, in: tabs))
                     XCTAssertEqual(navigation.viewControllers.count, 2, "Exercise a pushed page, not the tab's root.")
                 }

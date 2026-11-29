@@ -839,6 +839,7 @@ struct PlozziOSHeroStage<Foreground: View>: View {
                 .background(alignment: .top) {
                     if showsBackdrop {
                         background.frame(height: height)
+                            .ignoresSafeArea(.container, edges: .horizontal)
                     }
                 }
             } else {

@@ -37,6 +37,7 @@
             "Plex subtitle search could return the wrong episode. Missing Jellyfin and Emby episodes could appear playable.",
             "Some SMB 3.1.1 shares rejected the connection after sign-in.",
             "On-demand playback could read ahead through an entire file for unrequested preview thumbnails.",
+            {"text": "On the iPhone Duo outer screen, title artwork stopped short of the right-hand navigation bar.", "platforms": ["iOS"]},
             {"text": "Focus could get stuck on More in Live TV. Subtitles could shift sideways as the picture changed.", "platforms": ["tvOS"]}
           ]
         }

@@ -816,6 +816,8 @@ reflected. The metadata, actions and following row do not wait for the picture.
 The Home artwork, legibility scrim, and dissolve mask share window-wide bounds,
 including behind native side chrome. The title, actions, paging, and touch targets
 retain their safe-area layout; extending the artwork does not extend hit testing.
+On compact title pages, the backdrop also extends behind the native side bar.
+The title and actions stay inside the safe area, and the artwork moves with the page during a back swipe.
 On devices using a native vertical toolbar, root pages keep the profile/settings
 avatar in that rail, including Search and Live TV. The system's toolbar-edge
 environment selects this layout; ordinary iPhone and iPad placement is unchanged.
