@@ -2,6 +2,96 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/076",
+      "version": "2026.11.29",
+      "marketingVersion": "2026.11.29",
+      "build": 76,
+      "releasedAt": "2026-11-29",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            "Manage media sources and Live TV playlists separately for each profile. Connect a Plex server to one or all Plex Home users.",
+            "Choose HLS or MPEG-TS for each Xtream source when the server offers both.",
+            "Use Volume Boost in the player’s Audio menu when supported.",
+            "Send a diagnostic report directly from playback error details.",
+            {"text": "Each Apple TV user can have their own Top Shelf.", "platforms": ["tvOS"]},
+            {"text": "Turn off Offline Mode from its notice, or sign back in to an expired source from Home.", "platforms": ["iOS"]}
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            "Simpler Live TV setup and fewer connection steps when opening IPTV channels.",
+            "Media rows fit the screen, switching profiles has a new transition, and Cast & Crew lists the director first.",
+            "Watchlist keeps titles from your library, and online posters favor your language when available.",
+            {"text": "Showcase loads large Home pages in stages, and Home cards better respect Apple TV Text Size.", "platforms": ["tvOS"]},
+            {"text": "Native Player shows the embedded title when available for direct-play MKV files.", "platforms": ["tvOS"]},
+            {"text": "Downloads keep show posters and title logos for offline browsing when available.", "platforms": ["iOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            "Plex personal videos could show the wrong thumbnail, and some Plex artwork could fail to load.",
+            "Plex subtitle search could return the wrong episode. Missing Jellyfin and Emby episodes could appear playable.",
+            "Some SMB 3.1.1 shares rejected the connection after sign-in.",
+            "On-demand playback could read ahead through an entire file for unrequested preview thumbnails.",
+            {"text": "Focus could get stuck on More in Live TV. Subtitles could shift sideways as the picture changed.", "platforms": ["tvOS"]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "release/075.1",
+      "version": "2026.11.29",
+      "marketingVersion": "2026.11.23",
+      "build": "75.1",
+      "releasedAt": "2026-11-29",
+      "sections": [
+        {
+          "category": "Fixed",
+          "items": [
+            {"text": "In Live TV, focus could get stuck on the More button when opening a channel.", "platforms": ["tvOS"]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "release/075",
+      "version": "2026.11.23",
+      "marketingVersion": "2026.11.23",
+      "build": 75,
+      "releasedAt": "2026-11-23",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            "2-way sync is now supported for all watch-history trackers on media shares (experimental). Plex, Emby, Silo, and Jellyfin still sync one way: from Plozz to your tracker.",
+            "PublicMetaDB tracker support."
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            "Reorganized Settings.",
+            "Search results stay visible while refreshing.",
+            "The IPTV guide reuses saved listings when you reopen it."
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            "Silo playback could lose access after an account refresh or forget your selected subtitle.",
+            {"text": "The iPad app could fail to launch on some Macs running macOS 15.", "platforms": ["iOS"]},
+            {"text": "Spoiler protection could miss episode titles and artwork.", "platforms": ["iOS"]},
+            {"text": "Profile setup could disappear after creating a profile.", "platforms": ["iOS"]},
+            {"text": "Opening Settings from a title page could take extra remote presses.", "platforms": ["tvOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/074.1",
       "version": "2026.11.21",
       "marketingVersion": "2026.11.20",
