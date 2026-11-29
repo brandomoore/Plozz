@@ -42,6 +42,7 @@ final class HomeMultiServerLoadingTests: XCTestCase {
         XCTAssertEqual(app.settings.discoveredLibraries.failures[account.id], .unauthorized)
         XCTAssertTrue(app.allowsHomeContentLoading, app.liveTVAdmissionDiagnostic)
         let notice = try XCTUnwrap(app.homeSignInNotice, "offline=\(app.isOfflineMode), connected=\(String(describing: app.offlineMode.hasNetworkConnection))")
+        XCTAssertEqual(notice.provider, .plex)
         let router = ManagedProviderSetupRouter()
         app.openHomeSignIn(notice, using: router)
         XCTAssertEqual(router.reauthenticationAccount?.id, account.id)

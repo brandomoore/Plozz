@@ -59,7 +59,9 @@ struct OfflineModeReviewFixture: View {
             let account = Account(
                 id: accountID,
                 server: .init(id: accountID, name: "Home server", baseURL: URL(string: "https://fixture.invalid")!,
-                              provider: needsSignIn ? .emby : (isPlex ? .plex : .jellyfin)),
+                              provider: needsSignIn
+                                ? (ProcessInfo.processInfo.arguments.contains("--offline-plex-source") ? .plex : .emby)
+                                : (isPlex ? .plex : .jellyfin)),
                 userID: "owner", userName: "Alex", deviceID: "preview"
             )
             try accounts.add(account, token: "FIXTURE")

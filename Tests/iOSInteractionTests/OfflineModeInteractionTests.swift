@@ -84,6 +84,20 @@ final class OfflineModeInteractionTests: XCTestCase {
         XCTAssertTrue(release.isHittable)
     }
 
+    func testPlexRecoveryKeepsTheNamedActionAccessibleAtLargeTextSizes() {
+        app.launchArguments = ["--offline-review-fixture", "--offline-page=home-sign-in", "--offline-plex-source", "--offline-large-text"]
+        app.launch()
+        let action = app.buttons["home-sign-in-action"]
+        XCTAssertTrue(action.waitForExistence(timeout: 12))
+        XCTAssertEqual(action.label, "Sign in to Home server again")
+        XCTAssertTrue(action.isHittable)
+        XCTAssertTrue(app.buttons["home-sign-in-dismiss"].isHittable)
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = "Plex Home sign-in notice at large text size"
+        image.lifetime = .keepAlways
+        add(image)
+    }
+
     private func launch(page: String) {
         app.launchArguments = ["--offline-review-fixture", "--offline-page=\(page)"]
         app.launch()

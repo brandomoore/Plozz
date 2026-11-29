@@ -55,6 +55,7 @@ private struct HomeSignInOverlay: ViewModifier {
     let isVisible: Bool
     @Environment(\.managedProviderSetupRouter) private var router
     @Environment(\.themePalette) private var palette
+    @ScaledMetric(relativeTo: .subheadline) private var logoSize = 24.0
 
     func body(content: Content) -> some View {
         let notice = isVisible && router != nil && router?.reauthenticationAccount == nil
@@ -66,10 +67,15 @@ private struct HomeSignInOverlay: ViewModifier {
                     appModel.dismissHomeSignIn(notice)
                 }) {
                     Button { appModel.openHomeSignIn(notice, using: router) } label: {
-                        Label { Text(notice.title) } icon: { Image(systemName: "person.crop.circle.badge.exclamationmark") }
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
+                        Label {
+                            Text(notice.title)
+                        } icon: {
+                            ProviderBrandMark(provider: notice.provider, size: logoSize, showsBackground: false)
+                                .accessibilityHidden(true)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("home-sign-in-action")
