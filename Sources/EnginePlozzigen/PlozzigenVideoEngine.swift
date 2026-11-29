@@ -1251,6 +1251,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             matchContentEnabled: true,
             audioBridgeMode: losslessAudioEnabled ? .lossless : .surroundCompat
         )
+        // Plozz displays server thumbnails or extracts a frame on demand; it never uses the idle preview cache.
+        options.generatesBackgroundScrubPreviews = false
         options.objectAudioRendering = .off
         options.readsContainerAttachmentsAtOpen = true
         options.preferDualLayerDolbyVision = false

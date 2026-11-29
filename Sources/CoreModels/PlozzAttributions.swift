@@ -192,7 +192,7 @@ public enum PlozzAttributions {
                 "SMB network shares use SMBClient by Kishikawa Katsumi, "
                 + "with Plozz's SMB3 and connection-handling changes. "
                 + "Upstream: https://github.com/kishikawakatsumi/SMBClient. "
-                + "Source: https://github.com/thatcube/SMBClient/tree/c778237de5e2525a46005241dc5e7926703bddcf.",
+                + "Source: https://github.com/thatcube/SMBClient/tree/1a3cea5931e78fa8fb45d8dd3b617d537ae1e237.",
             licenses: [.init("MIT", family: .mit)]
         ),
         PlozzAttribution(

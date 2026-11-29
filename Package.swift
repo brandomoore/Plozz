@@ -312,7 +312,8 @@ let package = Package(
         // This pin also consumes connection completion once across queued
         // network-state callbacks, including failure after a successful connect.
         // Its checked share-list decoder handles Windows replies with null fields.
-        .package(url: "https://github.com/thatcube/SMBClient.git", revision: "c778237de5e2525a46005241dc5e7926703bddcf"),
+        // Authenticated, unencrypted SMB 3.1.1 share connections are always signed.
+        .package(url: "https://github.com/thatcube/SMBClient.git", revision: "1a3cea5931e78fa8fb45d8dd3b617d537ae1e237"),
 
         // swift-nio-ssh — Apple's pure-Swift SSH protocol implementation
         // (Apache-2.0), used ONLY by the isolated **MediaTransportSFTP** adapter.

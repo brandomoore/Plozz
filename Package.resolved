@@ -1,5 +1,5 @@
 {
-  "originHash" : "3cccbc6e3f7c16c3991e6ad338778f129877e1180bd29f7d9da935f7c73c8e9f",
+  "originHash" : "4d111d75369f3d3abb98e7830a6e6d3b777b18f35bf400540be40e9e639409d8",
   "pins" : [
     {
       "identity" : "aetherengine",
@@ -41,7 +41,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/thatcube/SMBClient.git",
       "state" : {
-        "revision" : "c778237de5e2525a46005241dc5e7926703bddcf"
+        "revision" : "1a3cea5931e78fa8fb45d8dd3b617d537ae1e237"
       }
     },
     {
