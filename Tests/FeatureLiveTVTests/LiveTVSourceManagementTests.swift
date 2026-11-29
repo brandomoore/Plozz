@@ -7,6 +7,19 @@ import XCTest
 
 @MainActor
 final class LiveTVSourceManagementTests: XCTestCase {
+    func testWarmupRequiresBothAnActiveAccountAndAnEnabledGuideEnrollment() {
+        let choices = ["watching", "disabled", "never-enrolled"].map {
+            LiveTVServerChoice(id: $0, name: "Server", userName: "", kind: .iptv)
+        }
+        let saved = LiveTVSourcesConfiguration(servers: [
+            .init(id: "first", name: "One", accountID: "watching"),
+            .init(id: "second", name: "Two", accountID: "disabled", isEnabled: false),
+            .init(id: "third", name: "Three", accountID: "other-profile")
+        ])
+        XCTAssertEqual(LiveTVSourcesConfiguration.empty.warmupAccountIDs(for: choices), [])
+        XCTAssertEqual(saved.warmupAccountIDs(for: choices), ["watching"])
+    }
+
     func testSourceListUsesOnlyEligibleAccountsAndKeepsGuideNamesWithoutAnOverride() {
         let playlist = source("playlist")
         let saved = LiveTVSourcesConfiguration(playlists: [playlist], servers: [

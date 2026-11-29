@@ -1034,10 +1034,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         .task(id: catalogActivation.taskID(reloadRequest: reloadRequest)) {
             await reloadCatalog()
         }
-        .task(id: LiveTVConnectionWarmupKey(
-            active: isActive, preloads: preloadsCatalog, authorization: serverAuthorizationID,
-            accounts: serverChoices.map(\.id)
-        )) {
+        .task(id: connectionWarmupKey) {
             await warmServerConnections()
         }
         .task(id: preview.pendingRequest) {
@@ -1062,22 +1059,25 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     }
 
     private struct LiveTVConnectionWarmupKey: Equatable {
-        let active: Bool
-        let preloads: Bool
         let authorization: String
         let accounts: [String]
     }
 
+    private var connectionWarmupKey: LiveTVConnectionWarmupKey? {
+        guard loadsCatalog, isProfileAuthorized(), !sourceApplicationFailed, sources?.hasLoaded != false,
+              sources == nil || appliedSourceAuthorizationID != nil else { return nil }
+        return LiveTVConnectionWarmupKey(
+            authorization: serverAuthorizationID,
+            accounts: imports.configuration.warmupAccountIDs(for: serverChoices)
+        )
+    }
+
     private func warmServerConnections() async {
-        guard (isActive || preloadsCatalog), isProfileAuthorized(), !serverChoices.isEmpty else { return }
-        let disabledAccountIDs = Set(imports.configuration.servers.filter { !$0.isEnabled }.map(\.accountID))
-        let providers = serverChoices
-            .filter { !disabledAccountIDs.contains($0.id) }
-            .compactMap { serverProviderResolver($0.id)?.provider }
-        guard !providers.isEmpty else { return }
+        guard !Task.isCancelled, let key = connectionWarmupKey else { return }
+        let providers = key.accounts.compactMap { serverProviderResolver($0)?.provider }
         await withTaskGroup(of: Void.self) { group in
             for provider in providers {
-                group.addTask(priority: .utility) {
+                group.addTaskUnlessCancelled(priority: .utility) {
                     await provider.warmLiveTVConnection()
                 }
             }

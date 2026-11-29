@@ -17,6 +17,11 @@ public struct LiveTVPlaylistAccountRecovery {
 }
 
 extension LiveTVSourcesConfiguration {
+    func warmupAccountIDs(for choices: [LiveTVServerChoice]) -> [String] {
+        let enabled = Set(servers.lazy.filter(\.isEnabled).map(\.accountID))
+        return choices.map(\.id).filter(enabled.contains)
+    }
+
     /// Management starts with the stored setup; browsing starts with the approval-filtered setup.
     /// Neither may present enrollment left behind by a no-longer-selected account.
     func presented(for choices: [LiveTVServerChoice], names: [String: String]?) -> Self {

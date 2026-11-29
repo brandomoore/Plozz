@@ -10,7 +10,31 @@ public struct ProfileSourcesView: View {
     @Environment(\.profileSourceGuideStore) private var guideStore
     @Environment(\.locale) private var locale
     @Environment(ProfilesModel.self) private var profiles: ProfilesModel?
+    @Environment(SettingsSearchRequest.self) private var searchRequest: SettingsSearchRequest?
     @State private var enrolledNames = [String: String]()
+    @State private var resolvedFormatSearchScope: FormatSearchScope?
+    @State private var formatSearchState = FormatSearchState.pending
+
+    private struct FormatSearchScope: Equatable {
+        let profileID: String
+        let accounts: [Account]
+        let isAuthorized: Bool
+        let targetID: String?
+    }
+
+    private enum FormatSearchState {
+        case pending, found(String), unavailable, failed(AppError)
+
+        var accountID: String? {
+            if case .found(let id) = self { return id }
+            return nil
+        }
+
+        var allowsAddSourceFallback: Bool {
+            if case .unavailable = self { return true }
+            return false
+        }
+    }
 
     public init(scope: ProfileLibrariesScope, canManage: @escaping @MainActor () -> Bool) {
         self.scope = scope
@@ -19,8 +43,15 @@ public struct ProfileSourcesView: View {
 
     public var body: some View {
         let accounts = scope.accounts.filter { scope.isAccountIncludedInActiveProfile($0.id) }
+        let formatScope = FormatSearchScope(
+            profileID: scope.activeProfile.id,
+            accounts: accounts.filter { $0.server.provider == .iptv },
+            isAuthorized: canManage() && profiles?.activeProfileID == scope.activeProfile.id,
+            targetID: searchRequest?.targetID
+        )
+        let formatState = resolvedFormatSearchScope == formatScope ? formatSearchState : .pending
         GroupedSettingsPage(title: SettingsCopy.sources, backIdentifier: "sources-back") {
-            if canManage(), let profile = profiles?.activeProfile, profile.id == scope.activeProfile.id {
+            if formatScope.isAuthorized, let profile = profiles?.activeProfile {
                 if !accounts.isEmpty, let destination {
                     SettingsSectionGroup {
                         ForEach(accounts) { account in
@@ -46,11 +77,26 @@ public struct ProfileSourcesView: View {
                             .settingsWorkspaceEntry(accounts.first?.id == account.id)
                             .accessibilityIdentifier("profile-source-\(account.id)")
                             .settingsSearchAnchor("profile-source-\(account.id)", fallbackFor:
-                                searchTargets(for: account, in: accounts))
+                                searchTargets(for: account, in: accounts, formatAccountID: formatState.accountID))
                         }
                     }
                 }
                 playlists?()
+                if formatScope.targetID == "source-live-stream-format" {
+                    switch formatState {
+                    case .pending:
+                        ProgressView()
+                    case .failed(let error):
+                        SettingsSectionGroup {
+                            InlineErrorMessage(Text(error.userMessage))
+                            Button("Retry") { resolveFormatSearch(formatScope) }
+                                .settingsActionRow()
+                                .settingsSearchAnchor("source-live-stream-format")
+                        }
+                    case .found, .unavailable:
+                        EmptyView()
+                    }
+                }
                 SettingsSectionGroup {
                     Button {
                         guard canManage(), profiles?.activeProfileID == profile.id else { return }
@@ -63,12 +109,21 @@ public struct ProfileSourcesView: View {
                     .accessibilityIdentifier("sources-add-source")
                     .settingsSearchAnchor("sources-add-source", fallbackFor:
                         SettingsSearchCatalog.targets(on: .accountLibraries).filter { target in
-                            !accounts.contains { searchTargets(for: $0, in: accounts).contains(target) }
+                            if target == "source-live-stream-format" {
+                                return formatState.allowsAddSourceFallback
+                            }
+                            return !accounts.contains {
+                                searchTargets(for: $0, in: accounts, formatAccountID: formatState.accountID).contains(target)
+                            }
                         })
                 }
             } else {
                 ContentUnavailableView("Sources unavailable", systemImage: "lock")
             }
+        }
+        .task(id: formatScope) {
+            guard resolvedFormatSearchScope != formatScope else { return }
+            resolveFormatSearch(formatScope)
         }
         .task(id: scope.activeProfile.id) {
             enrolledNames = [:]
@@ -82,6 +137,33 @@ public struct ProfileSourcesView: View {
         }
     }
 
+    private func resolveFormatSearch(_ requestScope: FormatSearchScope) {
+        guard requestScope.targetID == "source-live-stream-format",
+              requestScope.isAuthorized, canManage(),
+              profiles?.activeProfileID == requestScope.profileID,
+              scope.activeProfile.id == requestScope.profileID,
+              !Task.isCancelled else { return }
+        resolvedFormatSearchScope = requestScope
+        formatSearchState = .pending
+        searchRequest?.revealed = false
+        do {
+            for account in requestScope.accounts {
+                guard let loadMode = scope.connectedIPTVMode else {
+                    throw AppError.unknown("Source format lookup is unavailable.")
+                }
+                if try loadMode(account.id) == .xtream {
+                    formatSearchState = .found(account.id)
+                    return
+                }
+            }
+            formatSearchState = .unavailable
+        } catch is CancellationError {
+            formatSearchState = .failed(.cancelled)
+        } catch {
+            formatSearchState = .failed(error as? AppError ?? .unknown("Source format lookup failed."))
+        }
+    }
+
     private func subtitle(for account: Account) -> Text {
         let libraries = (scope.discoveredLibraries.value ?? []).filter { $0.accountID == account.id }
         var names = libraries.map { $0.library.displayName(in: locale) }
@@ -92,11 +174,16 @@ public struct ProfileSourcesView: View {
         return Text(verbatim: names.isEmpty ? provider : provider + " · " + names.formatted(.list(type: .and, width: .narrow).locale(locale)))
     }
 
-    private func searchTargets(for account: Account, in accounts: [Account]) -> [String] {
+    private func searchTargets(for account: Account, in accounts: [Account], formatAccountID: String?) -> [String] {
         var targets = [String]()
-        if accounts.first?.id == account.id { targets += ["profile-source-inclusion", "profile-library-inclusion"] }
+        if accounts.first?.id == account.id { targets.append("profile-source-inclusion") }
+        let libraryAccount = accounts.first { candidate in
+            scope.discoveredLibraries.value?.contains { $0.accountID == candidate.id } == true
+        } ?? accounts.first
+        if libraryAccount?.id == account.id { targets.append("profile-library-inclusion") }
         if accounts.first(where: { $0.server.provider == .plex })?.id == account.id { targets.append("watcher-plex-user") }
         if accounts.first(where: { $0.server.provider.usesMediaBrowserAPI })?.id == account.id { targets.append("watcher-server-user") }
+        if formatAccountID == account.id { targets.append("source-live-stream-format") }
         return targets
     }
 }
@@ -155,6 +242,7 @@ public struct ProfileSourceDetail<LiveControls: View>: View {
                                            ?? account.userName)
                         }
                         .settingsActionRow()
+                        .settingsSearchAnchor("watcher-plex-user")
                     }
                 } else if account.server.provider.usesMediaBrowserAPI {
                     SettingsSectionGroup {
@@ -162,7 +250,9 @@ public struct ProfileSourceDetail<LiveControls: View>: View {
                         Button("Sign in as another user") {
                             guard let (scope, _, account) = current else { return }
                             scope.onAddUser(account.server)
-                        }.settingsActionRow()
+                        }
+                        .settingsActionRow()
+                        .settingsSearchAnchor("watcher-server-user")
                     }
                 }
                 liveControls()
@@ -288,8 +378,10 @@ public struct ProfileSourceDetail<LiveControls: View>: View {
         return Group {
             #if os(tvOS)
             Menu { options } label: { label }.menuStyle(.button)
+                .settingsSearchAnchor("source-live-stream-format")
             #else
             SettingsControlMenu { options } label: { label }
+                .settingsSearchAnchor("source-live-stream-format")
             #endif
         }
         .accessibilityLabel(Text("Live stream format"))
@@ -318,6 +410,8 @@ public struct ProfileSourceDetail<LiveControls: View>: View {
                     }
                     .accessibilityAddTraits(scope.homeVisibility.isVisibleOnHome(library) ? .isSelected : [])
                     .settingsActionRow()
+                    .settingsSearchAnchor(library.key == libraries.first?.key
+                        ? "profile-library-inclusion" : "profile-library-\(library.key)")
                 }
             }
         }

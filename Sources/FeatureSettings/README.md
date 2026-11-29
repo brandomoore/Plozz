@@ -367,6 +367,16 @@ PublicMetaDB results lead to the current profile's Connect, Retry, or **Use Publ
 Search never starts pairing or grants device-local consent. **2-way sync** stays in the selected tracker:
 its grant, eligible media shares, and supported categories depend on that connection.
 Individual histories, transfers, contributions, and list contents are not indexed.
+Source-specific results reveal an appropriate source in the current profile's
+Sources list without opening or selecting an account automatically. Included
+libraries prefers a source with discovered libraries; Live stream format points
+to a connected Xtream source, or Add Source when none is available.
+Format discovery runs only for that search request, outside view rendering, and
+is scoped to the authorized profile and current account credential revisions.
+Lookup failures show an error and Retry instead of claiming no source exists.
+Source editors anchor the identity, library choices, and format menu itself, not its
+unopened options. Connection, rename, removal, and retry actions retain their
+normal authorization and confirmation flow rather than becoming search actions.
 On mobile, custom quality keeps its normal modal editor: Cancel discards the draft, Apply
 updates only the selected network, and either action returns to the search.
 

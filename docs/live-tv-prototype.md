@@ -490,6 +490,10 @@ authorization and warms the recovered listings without requiring another source
 reload. Old imported-file accounts whose guide addresses were
 never retained require a replacement file or a custom guide URL.
 
+When the guide loads, only enabled server enrollments for the current viewer
+are eligible for connection warmup. Xtream can authenticate and warm its origin;
+playlist URLs and imported files are not fetched for warmup.
+
 Xtream and playlist playback follow provider-issued HTTP(S) redirects to
 delivery servers automatically, including changing hosts/ports and URLs carrying
 account credentials. No provider domain or delivery IP is hardcoded, and no

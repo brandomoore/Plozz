@@ -1820,6 +1820,10 @@ final class NativeSettingsToggleTests: XCTestCase {
     func testHeroRootUsesInlineControlsAndShowsPageStatesAtPhoneAndTabletWidths() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
+        let suite = "HeroPageStates-\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let music = ThemeMusicSettingsModel(store: ThemeMusicSettingsStore(defaults: defaults))
         let previous = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene)
         defer {
@@ -1833,6 +1837,7 @@ final class NativeSettingsToggleTests: XCTestCase {
             hero.settings.autoAdvance = false
             hero.settings.showsRatings = false
             background.settings.homeTrailerEnabled = false
+            background.settings.detailMode = .off
             window.frame = CGRect(x: 0, y: 0, width: width, height: 1200)
             window.rootViewController = UIHostingController(rootView: NavigationStack {
                 SettingsPageList {
@@ -1842,6 +1847,7 @@ final class NativeSettingsToggleTests: XCTestCase {
             }
             .environment(hero)
             .environment(background)
+            .environment(music)
             .environment(\.locale, Locale(identifier: "en_US"))
             .environment(\.colorScheme, .dark))
             window.makeKeyAndVisible()
@@ -1855,13 +1861,30 @@ final class NativeSettingsToggleTests: XCTestCase {
                           "Play trailer behind the hero", "Start muted"] {
                 XCTAssertFalse(root.contains(label), root)
             }
-            let controls = listedSwitches(in: window).sorted {
-                $0.convert($0.bounds, to: window).minY < $1.convert($1.bounds, to: window).minY
+            let list = try XCTUnwrap(settingsList(in: window))
+            let originalOffset = list.contentOffset
+            // The wider preview can put the two switches in different List viewports.
+            var switchRows = [IndexPath: [Bool]]()
+            let bottom = max(originalOffset.y, list.contentSize.height - list.bounds.height + list.adjustedContentInset.bottom)
+            for offset in [originalOffset.y, bottom] {
+                list.setContentOffset(CGPoint(x: originalOffset.x, y: offset), animated: false)
+                try await settle(window)
+                for cell in list.visibleCells {
+                    if let path = list.indexPath(for: cell) {
+                        switchRows[path] = switches(in: cell).map(\.isOn)
+                    }
+                }
             }
-            XCTAssertEqual(controls.count, 2, "Only enable and automatic changes are switches on the root.")
-            let automatic = try XCTUnwrap(controls.indices.contains(1) ? controls[1] : nil)
+            XCTAssertEqual(switchRows.values.flatMap { $0 }.sorted { !$0 && $1 }, [false, true],
+                           "Only enable and automatic changes are switches on the root.")
+            let automaticPath = try XCTUnwrap(switchRows.first { $0.value.contains(false) }?.key)
+            list.scrollToItem(at: automaticPath, at: .centeredVertically, animated: false)
+            try await settle(window)
+            let automaticCell = try XCTUnwrap(list.cellForItem(at: automaticPath))
+            let automatic = try XCTUnwrap(switches(in: automaticCell).first { !$0.isOn })
             automatic.setOn(true, animated: false)
             automatic.sendActions(for: .valueChanged)
+            list.setContentOffset(originalOffset, animated: false)
             try await settle(window)
             XCTAssertTrue(hero.settings.autoAdvance)
             let advanced = try await captureScrollableText(window, name: "hero-automatic-mobile-\(Int(width))")
@@ -1894,6 +1917,7 @@ final class NativeSettingsToggleTests: XCTestCase {
             }
             .environment(hero)
             .environment(background)
+            .environment(music)
             .environment(\.locale, Locale(identifier: "en_US"))
             .environment(\.colorScheme, .dark))
             try await settle(window)
@@ -1917,12 +1941,13 @@ final class NativeSettingsToggleTests: XCTestCase {
             }
             .environment(hero)
             .environment(background)
+            .environment(music)
             .environment(\.locale, Locale(identifier: "en_US"))
             .environment(\.colorScheme, .dark))
             try await settle(window)
             XCTAssertEqual(listedSwitches(in: window).count, 2)
             let trailers = try captureText(window, name: "hero-trailers-mobile-\(Int(width))")
-            XCTAssertTrue(trailers.contains("Play trailer behind the hero"), trailers)
+            XCTAssertTrue(trailers.contains("Home autoplay"), trailers)
             XCTAssertTrue(trailers.contains("Start muted"), trailers)
             let playTrailer = try XCTUnwrap(listedSwitches(in: window).min {
                 $0.convert($0.bounds, to: window).minY < $1.convert($1.bounds, to: window).minY
@@ -2448,12 +2473,13 @@ final class NativeSettingsToggleTests: XCTestCase {
         return lines.joined(separator: " ")
     }
 
+    private func settingsList(in view: UIView) -> UICollectionView? {
+        if let list = view as? UICollectionView { return list }
+        return view.subviews.lazy.compactMap { self.settingsList(in: $0) }.first
+    }
+
     private func captureScrollableText(_ window: UIWindow, name: String) async throws -> String {
-        func list(in view: UIView) -> UICollectionView? {
-            if let list = view as? UICollectionView { return list }
-            return view.subviews.lazy.compactMap { list(in: $0) }.first
-        }
-        let scroll = try XCTUnwrap(list(in: window))
+        let scroll = try XCTUnwrap(settingsList(in: window))
         let original = scroll.contentOffset
         let top = try captureText(window, name: "\(name)-top")
         scroll.setContentOffset(CGPoint(
