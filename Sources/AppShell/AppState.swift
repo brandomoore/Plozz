@@ -1788,7 +1788,8 @@ public final class AppState {
             authorizationID: accountsProviders.liveTVAuthorizationID,
             accounts: accountsProviders.resolvedActiveAccounts,
             isAuthorized: isActiveProfileAuthorized,
-            resolver: authenticatedHTTPResolver
+            resolver: authenticatedHTTPResolver,
+            matroskaTitle: PlozzigenMatroskaTitle.read(from:)
         )
     }
 

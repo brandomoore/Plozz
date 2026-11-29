@@ -35,12 +35,14 @@ public struct ExternalPlaybackContext {
     public let resolver: any AuthenticatedHTTPResourceResolving
     public let offlineResolver: (any OfflinePlaybackResolving)?
     public let networkFileResolver: (any MediaTransportNetworkFileResolving)?
+    public let matroskaTitle: (@Sendable (URL) async -> String?)?
 
     public init(
         profileID: String, authorizationID: String, accounts: [ResolvedAccount],
         isAuthorized: Bool, resolver: any AuthenticatedHTTPResourceResolving,
         offlineResolver: (any OfflinePlaybackResolving)? = nil,
-        networkFileResolver: (any MediaTransportNetworkFileResolving)? = nil
+        networkFileResolver: (any MediaTransportNetworkFileResolving)? = nil,
+        matroskaTitle: (@Sendable (URL) async -> String?)? = nil
     ) {
         self.profileID = profileID
         self.authorizationID = authorizationID
@@ -49,6 +51,7 @@ public struct ExternalPlaybackContext {
         self.resolver = resolver
         self.offlineResolver = offlineResolver
         self.networkFileResolver = networkFileResolver
+        self.matroskaTitle = matroskaTitle
     }
 
     public var identity: String {
@@ -389,9 +392,15 @@ public final class ExternalPlaybackRuntime {
                     if subtitles.count == 8 { break }
                 }
             }
+            var title = request.sourceFileName ?? request.item.title
+            if selection.player == .nativePlayer, let readTitle = initial.matroskaTitle,
+               Self.isDirectMatroska(request, url: mediaURL) {
+                title = await readTitle(mediaURL) ?? title
+                try checkCurrent()
+            }
             let link = try ExternalPlayerURL.make(
                 settings: selection, mediaURL: mediaURL,
-                title: request.sourceFileName ?? request.item.title,
+                title: title,
                 position: settings.resumeRewindInterval.applied(to: startPosition ?? request.startPosition),
                 subtitles: subtitles, callbackScheme: callbackScheme, nonce: nonce, allowPassword: allowPassword,
                 ownedLocalURLs: preparedRelay.map { Set([$0.mediaURL] + $0.subtitleURLs) } ?? []
@@ -443,6 +452,17 @@ public final class ExternalPlaybackRuntime {
             }
             throw error
         }
+    }
+
+    private static func isDirectMatroska(_ request: PlaybackRequest, url: URL) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        guard request.deliveryMode == .directPlay, !request.isTranscoding, !request.isManifestStream,
+              request.playbackSource?.isManifestStream != true, !["m3u8", "mpd"].contains(ext)
+        else { return false }
+        if let container = request.sourceMetadata?.container, !container.isEmpty {
+            return ["mkv", "matroska"].contains(container.lowercased())
+        }
+        return (request.sourceFileName as NSString?)?.pathExtension.lowercased() == "mkv" || ext == "mkv"
     }
 
     private func resolveURL(

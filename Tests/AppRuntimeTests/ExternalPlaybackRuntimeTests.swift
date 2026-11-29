@@ -239,6 +239,68 @@ final class ExternalPlaybackRuntimeTests: XCTestCase {
         XCTAssertFalse(fixture.runtime.consumeForegroundDeparture(forProfile: fixture.profileID))
     }
 
+    #if os(tvOS)
+    func testNativePlayerTitleUsesSelectedFileThenOriginalFilenameThenLibraryTitle() async throws {
+        for (tag, filename, expected) in [
+            ("Aurora & Observatory", "Camera-Reel-17.mkv", "Aurora & Observatory"),
+            (nil, "Camera-Reel-18.mkv", "Camera-Reel-18.mkv"),
+            (nil, nil, "Fixture movie")
+        ] {
+            let fixture = ExternalPlaybackFixture()
+            defer { fixture.cleanup() }
+            fixture.selection.player = .nativePlayer
+            let selected = try XCTUnwrap(URL(string: "https://server.test/library/parts/selected/file"))
+            fixture.request.streamURL = selected
+            fixture.request.sourceMetadata = .init(container: "mkv")
+            fixture.request.sourceFileName = filename
+            fixture.matroskaTitle = { url in
+                XCTAssertEqual(url, selected)
+                return tag
+            }
+            _ = try await fixture.launch()
+            let query = try XCTUnwrap(URLComponents(url: try XCTUnwrap(fixture.opened.last),
+                                                   resolvingAgainstBaseURL: false)?.queryItems)
+            XCTAssertEqual(query.first { $0.name == "filename" }?.value, expected)
+            XCTAssertEqual(query.first { $0.name == "url" }?.value, selected.absoluteString)
+        }
+    }
+
+    func testOtherPlayersAndNonFileDeliveriesDoNotReadContainerTitle() async throws {
+        for (player, mode, container, ext) in [
+            (ExternalPlayer.infuse, PlaybackDiagnostics.PlaybackMode.directPlay, "mkv", "mkv"),
+            (.vlc, .directPlay, "mkv", "mkv"), (.nativePlayer, .directPlay, "mp4", "mp4"),
+            (.nativePlayer, .remux, "mkv", "mkv"), (.nativePlayer, .transcode, "mkv", "mkv"),
+            (.nativePlayer, .directPlay, "mkv", "m3u8")
+        ] {
+            let fixture = ExternalPlaybackFixture()
+            defer { fixture.cleanup() }
+            fixture.selection.player = player
+            fixture.request.streamURL = fixture.media.deletingPathExtension().appendingPathExtension(ext)
+            fixture.request.deliveryMode = mode
+            fixture.request.sourceMetadata = .init(container: container)
+            fixture.matroskaTitle = { _ in XCTFail("Unexpected title lookup"); return nil }
+            let opened = try await fixture.launch()
+            XCTAssertTrue(opened)
+        }
+    }
+
+    func testProfileChangeDuringTitleReadNeverOpensPlayer() async throws {
+        let fixture = ExternalPlaybackFixture()
+        defer { fixture.cleanup() }
+        fixture.selection.player = .nativePlayer
+        fixture.matroskaTitle = { _ in
+            await MainActor.run { fixture.profileID = "another-profile" }
+            return "Previous profile title"
+        }
+        do {
+            _ = try await fixture.launch()
+            XCTFail("A superseded launch must cancel")
+        } catch is CancellationError {}
+        XCTAssertTrue(fixture.opened.isEmpty)
+        XCTAssertNil(fixture.runtime.receipt)
+    }
+    #endif
+
     func testUnavailableAndOpenFailureFallBackWithoutChangingTheSelection() async throws {
         for installed in [false, true] {
             let fixture = ExternalPlaybackFixture()
@@ -1092,6 +1154,7 @@ private final class ExternalPlaybackFixture {
     var beforeItem: (@MainActor () -> Void)?
     var offlineResolver: (any OfflinePlaybackResolving)?
     var networkFileResolver: (any MediaTransportNetworkFileResolving)?
+    var matroskaTitle: (@Sendable (URL) async -> String?)?
     let execution = TestExternalExecution()
 
     func enableLocalRelay() throws -> ExternalRelayTestResolver {
@@ -1130,7 +1193,7 @@ private final class ExternalPlaybackFixture {
             profileID: profileID, authorizationID: "authorization", accounts: [
                 ResolvedAccount(account: account, provider: ExternalPlaybackProvider(session: session, fixture: self))
             ], isAuthorized: authorized, resolver: ExternalPlaybackResolver(url: media),
-            offlineResolver: offlineResolver, networkFileResolver: networkFileResolver
+            offlineResolver: offlineResolver, networkFileResolver: networkFileResolver, matroskaTitle: matroskaTitle
         )
     }
     func launch() async throws -> Bool {
