@@ -306,7 +306,8 @@ when choosing between a plain control, a group footer, and `SettingsDescribedCon
 The shared components own helper typography, spacing, and separators.
 Seerr appears with its monochrome logo in the active profile's category list
 on TV and mobile, not under Manage Plozz. It edits only that profile's
-connections; the existing Kids-profile restrictions still apply.
+connections; the existing Kids-profile restrictions still apply. The full-bleed
+mark is sized against the Language globe without changing the icon column.
 Downloads follows Libraries in the mobile profile card and uses that profile's
 existing download model. It remains hidden for Kids profiles and unavailable on tvOS.
 On mobile, the active profile's avatar and name form the first row of this same

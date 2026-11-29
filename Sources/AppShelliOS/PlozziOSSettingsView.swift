@@ -880,19 +880,6 @@ struct PlozziOSSignOutSettingsSection: View {
     }
 }
 
-private struct SettingsBrandIcon: View {
-    let name: String
-    @ScaledMetric(relativeTo: .body) private var iconSize = 22
-
-    var body: some View {
-        Image(decorative: name)
-            .renderingMode(.template)
-            .resizable()
-            .scaledToFit()
-            .frame(width: iconSize, height: iconSize)
-    }
-}
-
 struct PlozziOSCommunitySettingsSection: View {
     var body: some View {
         SettingsSectionGroup("Community") {
