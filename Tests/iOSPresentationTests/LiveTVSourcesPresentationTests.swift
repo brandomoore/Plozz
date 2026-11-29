@@ -585,6 +585,7 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(.white)
                     .environment(\.colorScheme, .light)
+                    .environment(\.themePalette, .light)
                     .environment(\.locale, Locale(identifier: "en_US"))
             )
             try await settle(window)
