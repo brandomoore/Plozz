@@ -37,10 +37,12 @@ struct DownloadsInteractionFixture: View {
             )
         }
         let count = ProcessInfo.processInfo.arguments.contains("--download-scroll") ? 24 : 12
+        let transferStatus: DownloadStatus = ProcessInfo.processInfo.arguments.contains("--download-paused")
+            ? .paused : .downloading
         var records = (1...count).map { index in
             DownloadedMediaRecord(
                 identity: .external(source: "plozz-account:fixture", value: "episode-\(index)"),
-                sourceKind: .managedHTTP, status: index == 1 ? .downloading : .completed,
+                sourceKind: .managedHTTP, status: index == 1 ? transferStatus : .completed,
                 localFileName: "episode-\(index).mkv",
                 bytesDownloaded: index == 1 ? 38_000_000 : 100_000_000,
                 totalBytes: 100_000_000,
@@ -96,10 +98,12 @@ struct DownloadsInteractionFixture: View {
     var body: some View {
         NavigationStack {
             PlozziOSDownloadsView(model: downloads, appModel: appModel, onShowSettings: {})
+                .background { AppBackground(palette: .dark) }
         }
         .environment(appModel)
         .environment(trailer)
         .environment(sidebar)
+        .tint(ThemePalette.dark.primaryText)
         .environment(\.locale, Locale(identifier: "en"))
         .environment(\.themePalette, .dark)
         .environment(\.plozzMetrics, .touch(density: .standard))

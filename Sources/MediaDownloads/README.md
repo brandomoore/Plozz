@@ -78,6 +78,8 @@ Tap **Offline Mode** to confirm turning it off. Cancel keeps the notice and mode
 the separate dismiss button hides only the notice until the mode or connectivity
 episode changes. The network-loss notice has no mode action.
 
+The active-transfer summary on the Downloads tab uses the same themed card
+surface as Settings → Downloads, for both running and paused transfers.
 Download settings use short control labels. Background-speed and converted-quality
 limitations remain beside the relevant choices, without an About Downloads section.
 Download selection shows quality-specific track guidance and automatic text-subtitle

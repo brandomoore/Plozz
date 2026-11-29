@@ -1351,6 +1351,30 @@ final class DownloadPresentationTests: XCTestCase {
         XCTAssertEqual((record.localFileName as NSString).pathExtension, "movpkg")
     }
 
+    func testActiveDownloadSummaryMatchesDownloadSettingsCardSurface() throws {
+        for palette in [ThemePalette.dark, .light, .pureBlack] {
+            for gradient in [false, true] {
+                func sample(_ card: some View) throws -> Data {
+                    let renderer = ImageRenderer(content: card
+                        .frame(width: 350)
+                        .background(Color(white: 0.18))
+                        .environment(\.themePalette, palette)
+                        .environment(\.gradientBackgroundsEnabled, gradient))
+                    renderer.scale = 1
+                    // Compare the top inset, away from text, controls and rounded corners.
+                    let patch = try XCTUnwrap(renderer.cgImage?.cropping(to: CGRect(x: 160, y: 4, width: 30, height: 4)))
+                    return try XCTUnwrap(UIImage(cgImage: patch).pngData())
+                }
+                let expected = try sample(SettingsSectionGroup { Text(verbatim: "Reference") })
+                let actual = try sample(PlozziOSActiveDownloadsSummary(
+                    count: 1, isRunning: false, bytesPerSecond: 0,
+                    remaining: nil, limitDescription: "No speed limit", onToggle: {}
+                ))
+                XCTAssertEqual(actual, expected, "\(palette), gradient: \(gradient)")
+            }
+        }
+    }
+
     func testActiveDownloadSummaryKeepsMetricsAndActionStableAsValuesChange() throws {
         for width in [280.0, 350.0, 728.0] {
             var heights: [Int] = []
