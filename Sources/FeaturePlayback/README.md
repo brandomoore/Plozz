@@ -279,7 +279,9 @@ bounded language-match/accessibility flags without track titles or URLs.
   PNG/JPG tiles + Plex BIF). When the server has neither,
   `GeneratedScrubThumbnailLoader` decodes keyframe stills on the device from
   the original file through `ScrubStillExtracting`, which Plozzigen supplies
-  via `EngineFactory.makeScrubStillExtractor`. Pending requests in the same
+  via `EngineFactory.makeScrubStillExtractor`. On-demand playback disables the
+  engine's separate background preview reader so it does not fetch distant
+  parts of the file for thumbnails nobody requested. Pending requests in the same
   two-second cell share one decode. The shared preview coordinator completes
   one request at a time and retains only the latest pending position, so
   continuous scanning cannot starve the decoder. Cache hits remain immediate;
