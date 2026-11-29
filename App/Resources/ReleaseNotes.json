@@ -2,6 +2,21 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/075.1",
+      "version": "2026.11.29",
+      "marketingVersion": "2026.11.23",
+      "build": "75.1",
+      "releasedAt": "2026-11-29",
+      "sections": [
+        {
+          "category": "Fixed",
+          "items": [
+            {"text": "In Live TV, focus could get stuck on the More button when opening a channel.", "platforms": ["tvOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/075",
       "version": "2026.11.23",
       "marketingVersion": "2026.11.23",
