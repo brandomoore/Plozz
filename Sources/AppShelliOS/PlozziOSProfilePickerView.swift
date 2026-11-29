@@ -203,6 +203,7 @@ struct PlozziOSProfilePickerView: View {
     @State private var hasAppeared = false
     @State private var hasRevealedProfiles = false
     @State private var showsVerificationProgress = false
+    @Environment(\.gradientBackgroundsEnabled) private var gradientEnabled
     @Environment(\.plozziOSPickerFlight) private var hostedFlight
     @State private var localFlight = PlozziOSProfileAvatarFlight()
     private var avatarFlight: PlozziOSProfileAvatarFlight { hostedFlight ?? localFlight }
@@ -288,7 +289,15 @@ struct PlozziOSProfilePickerView: View {
                     if !hasFlight { centeredCaption }
                 }
             }
-            .background { AppBackground(palette: palette) }
+            .background {
+                palette.backgroundBase
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.8), value: palette.backgroundBase)
+                    .overlay {
+                        if gradientEnabled { AmbientGradientBackground(palette: palette).transition(.opacity) }
+                    }
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.8), value: gradientEnabled)
+                    .ignoresSafeArea()
+            }
             .toolbar(manager != nil || offlineMode != nil || onCancel != nil ? .visible : .automatic, for: .navigationBar)
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
@@ -347,7 +356,7 @@ struct PlozziOSProfilePickerView: View {
                 // Cover the navigation chrome and any grid scrolling under the home indicator
                 // with the same compositor layer. Only the flight ignores the safe area.
                 PlozziOSAvatarFlightSurface(flight: avatarFlight, selected: selectedProfileID,
-                    showing: centersSelection, backdrop: UIColor(palette.backgroundBase))
+                    showing: centersSelection, backdrop: UIColor(palette.backgroundBase), reduceMotion: reduceMotion)
                     .accessibilityHidden(true)
                     .overlay { if hasFlight { centeredCaption } }
                     .ignoresSafeArea(.container)

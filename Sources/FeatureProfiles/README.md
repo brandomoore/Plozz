@@ -188,7 +188,9 @@ household multi-user UI on top of `CoreModels.ProfileStore`.
   parental/profile/Plex PIN steps on one opaque surface until authorization
   finishes. When the selected avatar moves to the center, one window-filling
   layer dissolves over the grid, status bar background, and home-indicator area
-  together. The picker controls keep their normal safe-area insets.
+  together. Switching themes fades to the new profile's color, even between
+  Black and Dark or when the palette changes after the avatar lands. Reduce
+  Motion applies the new color immediately. The picker controls keep their normal safe-area insets.
   A pending PIN never opens automatically when the picker appears: only a
   profile tap starts authorization, including when a restored profile is locked.
   The modal owner sits outside the profile-scoped shell identity;

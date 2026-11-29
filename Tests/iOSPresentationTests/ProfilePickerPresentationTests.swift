@@ -86,27 +86,32 @@ final class ProfilePickerPresentationTests: XCTestCase {
         }
     }
 
-    @Observable fileprivate final class FlightSelection { var id: String? }
+    @Observable fileprivate final class FlightSelection {
+        var id: String?
+        var palette = ThemePalette.dark
+    }
+
+    private struct Picker: View {
+        let flight: PlozziOSProfileAvatarFlight
+        let selection: FlightSelection
+        let profiles: [Profile]
+        var gradient = true
+        @Namespace private var identity
+
+        var body: some View {
+            PlozziOSProfilePickerView(
+                profiles: profiles, activeProfileID: profiles[0].id, onSelect: { _ in },
+                onCancel: {}, identityNamespace: identity, selectedProfileID: selection.id,
+                centersSelection: selection.id != nil
+            )
+            .environment(\.plozziOSPickerFlight, flight)
+            .environment(\.themePalette, selection.palette)
+            .environment(\.gradientBackgroundsEnabled, gradient)
+            .background(Color(uiColor: .magenta).ignoresSafeArea())
+        }
+    }
 
     func testSelectionBackdropCoversTheWindowDuringFlightAndHold() async throws {
-        struct Picker: View {
-            let flight: PlozziOSProfileAvatarFlight
-            let selection: FlightSelection
-            let profiles: [Profile]
-            @Namespace private var identity
-
-            var body: some View {
-                PlozziOSProfilePickerView(
-                    profiles: profiles, activeProfileID: profiles[0].id, onSelect: { _ in },
-                    onCancel: {}, identityNamespace: identity, selectedProfileID: selection.id,
-                    centersSelection: selection.id != nil
-                )
-                .environment(\.plozziOSPickerFlight, flight)
-                .environment(\.themePalette, .dark)
-                .environment(\.gradientBackgroundsEnabled, true)
-                .background(Color(uiColor: .magenta).ignoresSafeArea())
-            }
-        }
         let selection = FlightSelection(), flight = PlozziOSProfileAvatarFlight()
         let profiles = (1...30).map {
             Profile(id: "viewer-\($0)", name: "Viewer \($0)", avatarSymbol: "star.fill", colorIndex: 1)
@@ -132,7 +137,9 @@ final class ProfilePickerPresentationTests: XCTestCase {
             surface.layer.speed = 0
             selection.id = selected.id
             try await Task.sleep(for: .milliseconds(100))
-            let dissolve = try XCTUnwrap(surface.layer.animation(forKey: "picker-dissolve"))
+            let dissolve = try XCTUnwrap(surface.layer.sublayers?.compactMap {
+                $0.animation(forKey: "picker-dissolve")
+            }.first)
             surface.layer.timeOffset = dissolve.beginTime + dissolve.duration / 2
             let during = self.capture(window, name: "profile-flight-midpoint")
             surface.layer.timeOffset = dissolve.beginTime + 1
@@ -154,16 +161,60 @@ final class ProfilePickerPresentationTests: XCTestCase {
         }
     }
 
+    func testProfileThemesFadeAcrossTheWindowOnTheGridAndCenteredAvatar() async throws {
+        let selection = FlightSelection(), flight = PlozziOSProfileAvatarFlight()
+        selection.palette = .pureBlack
+        let viewer = Profile(id: "viewer", name: "Viewer", avatarSymbol: "star.fill", colorIndex: 1)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        try await withWindow(Picker(flight: flight, selection: selection, profiles: [viewer], gradient: false),
+                             size: scene.coordinateSpace.bounds.size) { window in
+            try await Task.sleep(for: .seconds(1))
+            // The palette may arrive while verifying, during travel, or after landing.
+            for (step, palette) in [ThemePalette.dark, .pureBlack, .dark].enumerated() {
+                let outgoing = try self.brightness(self.capture(window), x: 8, y: 8)
+                if step == 1 {
+                    let layout = PlozziOSProfilePickerLayout(width: window.bounds.width, itemCount: 1, usesAccessibleText: false)
+                    flight.prepare(profileID: viewer.id, avatarSize: layout.avatarSize, targetSize: 88, reduceMotion: false) { _ in
+                        ImageRenderer(content: Text(viewer.name)).uiImage
+                    }
+                    XCTAssertEqual(flight.profileID, viewer.id)
+                    selection.id = viewer.id
+                }
+                selection.palette = palette
+                var samples: [Int] = []
+                let end = ContinuousClock.now.advanced(by: .seconds(1))
+                repeat {
+                    try await Task.sleep(for: .milliseconds(20))
+                    let frame = self.capture(window, afterUpdates: false)
+                    let middle = try self.brightness(frame, x: 8, y: Int(window.bounds.midY))
+                    for y in [4, Int(window.bounds.maxY) - 4] {
+                        XCTAssertEqual(try self.brightness(frame, x: 8, y: y), middle, accuracy: 1)
+                    }
+                    samples.append(middle)
+                } while ContinuousClock.now < end
+                let incoming = try XCTUnwrap(samples.last)
+                let swatch = try XCTUnwrap(ImageRenderer(content: palette.backgroundBase.frame(width: 4, height: 4)).uiImage)
+                XCTAssertEqual(incoming, try self.brightness(swatch, x: 2, y: 2), accuracy: 1)
+                XCTAssertGreaterThan(abs(incoming - outgoing), 20)
+                let intermediate = samples.filter { $0 > min(incoming, outgoing) + 1 && $0 < max(incoming, outgoing) - 1 }
+                XCTAssertGreaterThanOrEqual(Set(intermediate).count, 3,
+                    "Expected a visible theme fade, step=\(step), frames=\(samples)")
+            }
+        }
+    }
+
     func testCenteredFlightKeepsItsCaptionVisibleBelowTheAvatar() async throws {
         struct Surface: View {
             let flight: PlozziOSProfileAvatarFlight
             let selection: FlightSelection
             var body: some View {
                 PlozziOSAvatarFlightSurface(flight: flight, selected: selection.id,
-                                            showing: selection.id != nil, backdrop: .black)
+                                            showing: selection.id != nil, backdrop: UIColor(selection.palette.backgroundBase),
+                                            reduceMotion: true)
             }
         }
         let selection = FlightSelection()
+        selection.palette = .pureBlack
         let flight = PlozziOSProfileAvatarFlight()
         let caption = UIGraphicsImageRenderer(size: CGSize(width: 60, height: 18)).image { context in
             UIColor.white.setFill()
@@ -191,6 +242,12 @@ final class ProfilePickerPresentationTests: XCTestCase {
             let x = Int(size.width / 2), y = Int(size.height / 2 + 40 + 10 + 9)
             XCTAssertGreaterThan(try self.brightness(image, x: x, y: y), 200)
             XCTAssertLessThan(try self.brightness(image, x: x + 40, y: y), 15)
+            selection.palette = .dark
+            try await Task.sleep(for: .milliseconds(80))
+            let swatch = try XCTUnwrap(ImageRenderer(content: ThemePalette.dark.backgroundBase.frame(width: 4, height: 4)).uiImage)
+            XCTAssertEqual(try self.brightness(self.capture(window), x: 8, y: 8),
+                           try self.brightness(swatch, x: 2, y: 2), accuracy: 1,
+                           "Reduce Motion must apply the selected palette without a fade.")
         }
     }
 
