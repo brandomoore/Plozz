@@ -26,6 +26,7 @@ struct PlozziOSProfileSelectionView: View {
     private struct PendingTap: Equatable {
         let profileID: String
         let generation: Int
+        let startsHomeFlight: Bool
     }
 
     private var hasPendingAuthorization: Bool {
@@ -91,7 +92,10 @@ struct PlozziOSProfileSelectionView: View {
                     selectionAllowsManagement = !appModel.managementRequiresParentalPIN
                     selectedProfileID = profile.id
                     hasPresentedAuthorization = false
-                    pendingTap = PendingTap(profileID: profile.id, generation: appModel.profiles.selectionGeneration)
+                    pendingTap = PendingTap(
+                        profileID: profile.id, generation: appModel.profiles.selectionGeneration,
+                        startsHomeFlight: appModel.canStartHomeFlightOnTap(for: profile)
+                    )
                 },
                 manager: pickerManager,
                 onCancel: onCancel,
@@ -103,7 +107,7 @@ struct PlozziOSProfileSelectionView: View {
                 identityNamespace: profileIdentity,
                 selectedProfileID: selectedProfileID,
                 isCovered: presentsAuthorization,
-                centersSelection: selectedProfileID != nil && !presentsAuthorization && !isCheckingOnPicker,
+                centersSelection: pendingTap?.startsHomeFlight ?? selectionCompleted,
                 showsPINLock: appModel.accountsProviders.profileShowsPINLock,
                 offlineMode: appModel.isOfflineModeAvailable ? Binding(
                     get: { appModel.isOfflineMode },

@@ -195,8 +195,9 @@ household multi-user UI on top of `CoreModels.ProfileStore`.
   launch keeps that identity stable through PIN entry and cancellation.
   Cancelling a PIN returns to the retained picker, not Home. Authorization
   still belongs to the existing profile/Plex models.
-  When Plex is the first gate, the profile tiles stay in place while Plex checks
-  the selected user. The check is cancellable; only a slower response shows
+  When Plex is the first gate, the profile tiles stay in place from the tap
+  until Plex checks the selected user; the animation toward Home does not start
+  and then reverse while the check is pending. The check is cancellable; only a slower response shows
   progress in the toolbar. A PIN-free user goes straight from the picker to Home
   after authorization. When a PIN is required, the other tiles fade and native
   matched geometry carries the Plozz avatar and name into the PIN screen. PIN

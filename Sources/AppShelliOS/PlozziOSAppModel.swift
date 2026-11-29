@@ -1802,6 +1802,16 @@ final class PlozziOSAppModel {
         requestProfileSelection(id)
     }
 
+    /// Presentation only. Don't start a Home-bound animation that a PIN or live Plex check
+    /// would immediately reverse. An enabled binding can require verification even without a lock badge.
+    func canStartHomeFlightOnTap(for target: Profile) -> Bool {
+        !target.isLocked
+            && !profiles.requiresParentalPIN(switchingFrom: gate.parentalFallThrough ?? profiles.activeProfile, to: target)
+            && !accountsProviders.activeAccountIDs(forProfile: target.id).contains {
+                target.homeUserBinding(forPlexAccount: $0) != nil
+            }
+    }
+
     private func requestProfileSelection(_ id: String) {
         guard let target = profiles.profiles.first(where: { $0.id == id }) else {
             performSelectProfile(id)

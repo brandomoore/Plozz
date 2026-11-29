@@ -12,6 +12,27 @@ import XCTest
 
 @MainActor
 final class ProfileSwitchAuthorizationTests: XCTestCase {
+    func testHomeFlightWaitsForAnEnabledPlexBindingEvenWithoutALockBadge() throws {
+        let app = try makeApp()
+        try app.accountStore.add(Account(
+            id: "plex", server: .init(id: "fixture", name: "Home",
+                                      baseURL: URL(string: "https://plex.example")!, provider: .plex),
+            userID: "owner", userName: "Owner", deviceID: "fixture"
+        ), token: "FIXTURE-OWNER")
+        app.accountsProviders.reloadAccounts()
+        let viewer = app.profiles.add(name: "Family", isAwaitingSetup: false).settingHomeUserBinding(
+            .init(homeUserID: "family", name: "Family", requiresPIN: false, pinRequirementVerified: true),
+            forPlexAccount: "plex"
+        )
+        app.profiles.update(viewer)
+        app.profiles.setActiveAccountIDs(["plex"], for: viewer.id)
+        XCTAssertFalse(app.accountsProviders.profileShowsPINLock(viewer))
+        XCTAssertFalse(app.canStartHomeFlightOnTap(for: viewer))
+        app.profiles.setActiveAccountIDs([], for: viewer.id)
+        XCTAssertTrue(app.canStartHomeFlightOnTap(for: viewer))
+        XCTAssertFalse(app.canStartHomeFlightOnTap(for: try addLockedProfile(app)))
+    }
+
     func testPendingHomeEntranceDoesNotMatchAfterSwitchingAwayAndBack() throws {
         let app = try makeApp()
         let original = app.profiles.activeProfileID
