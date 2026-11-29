@@ -26,7 +26,14 @@ final class IPTVSetupInteractionTests: XCTestCase {
 
     func testPlaylistStartsQuietAndDisclosureDoesNotActAsASwitch() {
         launch()
-        XCTAssertTrue(app.textFields["Playlist URL"].exists)
+        let address = app.textFields["Playlist URL"]
+        let browse = app.buttons["iptv-choose-file"]
+        XCTAssertTrue(address.exists)
+        XCTAssertEqual(browse.label, "Choose playlist file")
+        XCTAssertGreaterThanOrEqual(browse.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(browse.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(browse.frame.minX, address.frame.maxX)
+        XCTAssertEqual(browse.frame.midY, address.frame.midY, accuracy: 1)
         XCTAssertTrue(app.textFields["Name (optional)"].exists)
         XCTAssertFalse(authentication.exists)
         XCTAssertTrue(app.textFields["EPG URL (optional)"].exists)
@@ -94,15 +101,15 @@ final class IPTVSetupInteractionTests: XCTestCase {
         XCTAssertTrue(app.buttons["iptv-connect"].isEnabled)
         reveal(advanced)
         advanced.tap()
-        let connection = app.buttons["iptv-connection-type"]
-        reveal(connection)
-        connection.tap()
-        app.buttons["Xtream account"].tap()
+        let connection = app.segmentedControls["iptv-connection-type"]
+        reveal(connection.buttons["Xtream"])
+        connection.buttons["Xtream"].tap()
+        XCTAssertFalse(app.buttons["iptv-choose-file"].exists)
         XCTAssertTrue(username.exists)
         XCTAssertEqual(username.value as? String, "fixture-user")
         XCTAssertEqual(advanced.value as? String, "Collapsed")
-        connection.tap()
-        app.buttons["Playlist URL"].tap()
+        connection.buttons["Playlist"].tap()
+        XCTAssertTrue(app.buttons["iptv-choose-file"].exists)
         XCTAssertEqual(advanced.value as? String, "Expanded")
         XCTAssertTrue(authentication.exists)
         XCTAssertEqual(username.value as? String, "fixture-user")

@@ -59,7 +59,6 @@
     "LiveTVGuidePreferences",
     "LiveTVPlaylistGuideSettings",
     "LiveTVPlaylistSourceDetails",
-    "LiveTVServerSourceDetails",
     "MetadataDiagnosticsCachePanel",
     "MetadataSettingsDetailView",
     "MobileSubtitleBackgroundView",
@@ -101,8 +100,11 @@
     "ProfileDetailView",
     "ProfileEditorView",
     "ProfileNameField",
+    "ProfileSourceDetail",
+    "ProfileSourcesView",
     "SeerDetailView",
     "ServerUserDetailView",
+    "SMBProfileLibrarySection",
     "SettingsView",
     "SkipMarkerCommunityControl",
     "SkipMarkerContentControls",
@@ -506,9 +508,9 @@
     },
     "SendDiagnosticsCard": {
       "kind": "presentation",
-      "reason": "Explicit diagnostic submission, not a preference; opening search must not send a report.",
+      "reason": "Explicit diagnostic submission, not a preference; opening search must not send a report. The same optional note has separate iOS multiline and tvOS text-field declarations.",
       "controls": {
-        "Sources/FeatureSettings/SendDiagnosticsCard.swift|SendDiagnosticsCard|body|TextField|<dynamic>": 1
+        "Sources/FeatureSettings/SendDiagnosticsCard.swift|SendDiagnosticsCard|body|TextField|<dynamic>": 2
       }
     },
     "DiagnosticsSendButton": {
@@ -1545,46 +1547,6 @@
       "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
       "covered_by": []
     },
-    "Sources/AppShelliOS/PlozziOSServerSettingsViews.swift|PlozziOSServerSettingsDetailView|body|Button|HStack(spacing: 12) { VStack(alignment: .leading, spacing: 2) { Text(account.userName.isEmpty ? \"Guest\" : account.userName) Text(account.server.baseURL.host() ?? account.server.baseURL.absoluteString) .font(.caption) .plozzForeground(.secondary) } Spacer(minLength: 0) Image(systemName: \"chevron.forward\") .font(.footnote.weight(.semibold)) .plozzForeground(.tertiary) } .contentShape(Rectangle())": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSServerSettingsViews.swift|PlozziOSServerSettingsDetailView|body|Button|\"Edit connection\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSServerSettingsViews.swift|PlozziOSServerSettingsDetailView|body|Button|\"Remove Server\"": {
-      "count": 2,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSServerSettingsViews.swift|PlozziOSServerSettingsDetailView|body|Button|\"Remove Everywhere\"": {
-      "count": 2,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSServerSettingsViews.swift|PlozziOSServerSettingsDetailView|body|Button|\"Remove from This \\(deviceName)\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSServerSettingsViews.swift|PlozziOSServerSettingsDetailView|body|Button|\"Cancel\"": {
-      "count": 2,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSServerSettingsViews.swift|PlozziOSServersSettingsView|body|Button|<dynamic>": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSServerSettingsViews.swift|PlozziOSServersSettingsView|body|Button|serverRowLabel(group)": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
     "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSAccountDetailView|body|SettingsPageLink|Label(\"Plex User\", systemImage: \"person.crop.circle\")": {
       "count": 1,
       "reason": "Navigation to an existing editor; its controls are independently discovered.",
@@ -1751,11 +1713,6 @@
       "covered_by": []
     },
     "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSSettingsCompactMenu|body|SettingsPageLink|Label( KidsProfileCopy.manageProfile, systemImage: isParentalSealed ? \"lock.fill\" : \"person.crop.circle\" )": {
-      "count": 1,
-      "reason": "Navigation to an existing editor; its controls are independently discovered.",
-      "covered_by": []
-    },
-    "Sources/AppShelliOS/PlozziOSSettingsView.swift|PlozziOSSettingsCompactMenu|body|SettingsPageLink|Label { Text(SettingsCopy.sources) } icon: { Image(systemName: \"externaldrive.connected.to.line.below\") }": {
       "count": 1,
       "reason": "Navigation to an existing editor; its controls are independently discovered.",
       "covered_by": []
@@ -2390,36 +2347,6 @@
       "covered_by": []
     },
     "Sources/FeatureLiveTV/LiveTVSourcesView.swift|LiveTVPlaylistSourceDetails|body|Button|\"Remove source\"": {
-      "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
-      "covered_by": []
-    },
-    "Sources/FeatureLiveTV/LiveTVSourcesView.swift|LiveTVServerSourceDetails|body|SettingsPageLink|SettingsRowLabel(icon: \"pencil\", title: \"Rename source\", trailing: { LiveTVSourceChevron() })": {
-      "count": 1,
-      "reason": "Navigation to an existing editor; its controls are independently discovered.",
-      "covered_by": []
-    },
-    "Sources/FeatureLiveTV/LiveTVSourcesView.swift|LiveTVServerSourceDetails|body|Button|SettingsRowLabel(icon: \"arrow.clockwise\", title: \"Refresh guide\")": {
-      "count": 1,
-      "reason": "Source-scoped guide refresh action; does not change a preference or source selection.",
-      "covered_by": []
-    },
-    "Sources/FeatureLiveTV/LiveTVSourcesView.swift|LiveTVServerSourceDetails|body|Button|SettingsRowLabel(icon: \"trash\", title: \"Remove source\")": {
-      "count": 1,
-      "reason": "destructive_action: Keep confirmation and authorization.",
-      "covered_by": []
-    },
-    "Sources/FeatureLiveTV/LiveTVSourcesView.swift|LiveTVServerSourceDetails|body|Button|\"Remove source\"": {
-      "count": 1,
-      "reason": "destructive_action: Keep confirmation and authorization.",
-      "covered_by": []
-    },
-    "Sources/FeatureLiveTV/LiveTVSourcesView.swift|LiveTVServerSourceRename|body|TextField|\"Source name\"": {
-      "count": 1,
-      "reason": "connection_metadata: Runtime source identity; may be reached through source editor, not indexed by value.",
-      "covered_by": []
-    },
-    "Sources/FeatureLiveTV/LiveTVSourcesView.swift|LiveTVServerSourceRename|body|Button|\"Save name\"": {
       "count": 1,
       "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
       "covered_by": []
@@ -3501,12 +3428,59 @@
         "circadian-off"
       ]
     },
-    "Sources/FeatureSettings/PlexLinkedUserDetailView.swift|PlexLinkedUserDetailView|addAccountPanel|Button|Label(\"Add Another Plex Account\", systemImage: \"person.badge.plus\") .frame(maxWidth: .infinity, alignment: .leading) .padding(.vertical, 14) .padding(.horizontal, 14) .contentShape(Rectangle())": {
+    "Sources/FeatureSettings/ProfileSourcesView.swift|ProfileSourceDetail|body|Button|\"Edit connection\"": {
       "count": 1,
-      "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
+      "reason": "Opens credential setup for the selected IPTV account; search must not start or populate a connection.",
       "covered_by": []
     },
-    "Sources/FeatureSettings/PlexLinkedUserDetailView.swift|PlexLinkedUserDetailView|body|Button|Label(\"No Plex account\", systemImage: \"person.crop.circle.badge.xmark\")": {
+    "Sources/FeatureSettings/ProfileSourcesView.swift|ProfileSourceDetail|body|Button|Label(\"Rename source\", systemImage: \"pencil\")": {
+      "count": 1,
+      "reason": "Opens the selected source's profile-local display-name editor; this is contextual source metadata, not an indexed preference.",
+      "covered_by": []
+    },
+    "Sources/FeatureSettings/ProfileSourcesView.swift|ProfileSourceDetail|body|Button|Label(\"Sign In Again\", systemImage: \"person.crop.circle\")": {
+      "count": 1,
+      "reason": "Explicit reauthentication for the selected account; search must preserve the normal credential flow.",
+      "covered_by": []
+    },
+    "Sources/FeatureSettings/ProfileSourcesView.swift|ProfileSourceDetail|body|Button|Label(\"Remove source\", systemImage: \"trash\")": {
+      "count": 1,
+      "reason": "Opens confirmation to remove the selected source from this profile; not a directly searchable mutation.",
+      "covered_by": []
+    },
+    "Sources/FeatureSettings/ProfileSourcesView.swift|ProfileSourceDetail|body|TextField|\"Source name\"": {
+      "count": 1,
+      "reason": "Draft display name for the selected source in this profile; runtime source metadata is not indexed by value.",
+      "covered_by": []
+    },
+    "Sources/FeatureSettings/ProfileSourcesView.swift|ProfileSourceDetail|body|Button|\"Save\"": {
+      "count": 1,
+      "reason": "Commits the selected source's draft display name after validation and authorization; search must not submit the editor.",
+      "covered_by": []
+    },
+    "Sources/FeatureSettings/ProfileSourcesView.swift|ProfileSourceDetail|body|Button|\"Remove source\"": {
+      "count": 1,
+      "reason": "Confirms profile-local source removal; retains the current-profile and source-membership authorization checks.",
+      "covered_by": []
+    },
+    "Sources/FeatureSettings/ProfileSourcesView.swift|ProfileSourceDetail|formatPicker.options|Picker|\"Live stream format\"": {
+      "count": 1,
+      "reason": "Choices inside the indexed format menu; the visible tvOS and mobile menu triggers own the landing anchors.",
+      "covered_by": [
+        "source-live-stream-format"
+      ]
+    },
+    "Sources/FeatureSettings/ProfileSourcesView.swift|ProfileSourceDetail|librarySection|Button|\"Retry\"": {
+      "count": 1,
+      "reason": "Retries library discovery for the current authorized source; does not change library visibility.",
+      "covered_by": []
+    },
+    "Sources/FeatureSettings/SMBProfileLibrarySection.swift|SMBProfileLibrarySection|body|Button|\"Retry\"": {
+      "count": 1,
+      "reason": "Retries discovery of an included SMB root after a reported failure; does not change source or library inclusion.",
+      "covered_by": []
+    },
+    "Sources/FeatureSettings/PlexLinkedUserDetailView.swift|PlexLinkedUserDetailView|addAccountPanel|Button|Label(\"Add Another Plex Account\", systemImage: \"person.badge.plus\") .frame(maxWidth: .infinity, alignment: .leading) .padding(.vertical, 14) .padding(.horizontal, 14) .contentShape(Rectangle())": {
       "count": 1,
       "reason": "Reviewed navigation, connection, credential, confirmation, recovery or content-management action; not a preference value.",
       "covered_by": []

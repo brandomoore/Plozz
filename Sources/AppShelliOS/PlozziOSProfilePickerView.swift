@@ -26,6 +26,7 @@ struct PlozziOSProfileSelectionView: View {
     private struct PendingTap: Equatable {
         let profileID: String
         let generation: Int
+        let startsHomeFlight: Bool
     }
 
     private var hasPendingAuthorization: Bool {
@@ -91,7 +92,10 @@ struct PlozziOSProfileSelectionView: View {
                     selectionAllowsManagement = !appModel.managementRequiresParentalPIN
                     selectedProfileID = profile.id
                     hasPresentedAuthorization = false
-                    pendingTap = PendingTap(profileID: profile.id, generation: appModel.profiles.selectionGeneration)
+                    pendingTap = PendingTap(
+                        profileID: profile.id, generation: appModel.profiles.selectionGeneration,
+                        startsHomeFlight: appModel.canStartHomeFlightOnTap(for: profile)
+                    )
                 },
                 manager: pickerManager,
                 onCancel: onCancel,
@@ -103,7 +107,7 @@ struct PlozziOSProfileSelectionView: View {
                 identityNamespace: profileIdentity,
                 selectedProfileID: selectedProfileID,
                 isCovered: presentsAuthorization,
-                centersSelection: selectedProfileID != nil && !presentsAuthorization && !isCheckingOnPicker,
+                centersSelection: pendingTap?.startsHomeFlight ?? selectionCompleted,
                 showsPINLock: appModel.accountsProviders.profileShowsPINLock,
                 offlineMode: appModel.isOfflineModeAvailable ? Binding(
                     get: { appModel.isOfflineMode },
@@ -199,9 +203,11 @@ struct PlozziOSProfilePickerView: View {
     @State private var hasAppeared = false
     @State private var hasRevealedProfiles = false
     @State private var showsVerificationProgress = false
+    @Environment(\.gradientBackgroundsEnabled) private var gradientEnabled
     @Environment(\.plozziOSPickerFlight) private var hostedFlight
     @State private var localFlight = PlozziOSProfileAvatarFlight()
     private var avatarFlight: PlozziOSProfileAvatarFlight { hostedFlight ?? localFlight }
+    private var hasFlight: Bool { selectedProfileID != nil && avatarFlight.profileID == selectedProfileID }
     @Namespace private var localIdentityNamespace
     @Environment(\.themePalette) private var palette
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -217,7 +223,6 @@ struct PlozziOSProfilePickerView: View {
     var body: some View {
         NavigationStack {
             GeometryReader { geometry in
-                let hasFlight = selectedProfileID != nil && avatarFlight.profileID == selectedProfileID
                 let layout = PlozziOSProfilePickerLayout(
                     width: geometry.size.width,
                     itemCount: profiles.count + (manager != nil ? 2 : 0),
@@ -272,35 +277,22 @@ struct PlozziOSProfilePickerView: View {
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                     }
+                    // Retire the source tiles before revealing Home, including rows under the safe area.
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.36)) { content in
+                        content.opacity(centersSelection && hasFlight ? 0 : 1)
+                    }
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .accessibilityHidden(centersSelection)
-                // The flight backdrop covers the grid, but cannot hide it once
-                // the whole picker becomes translucent. Fade the source page too.
-                .animation(reduceMotion ? nil : .easeInOut(duration: 0.36)) { page in
-                    page.opacity(centersSelection && hasFlight ? 0 : 1)
-                }
                 .overlay {
-                    if identityNamespace != nil {
-                        PlozziOSAvatarFlightSurface(flight: avatarFlight, selected: selectedProfileID,
-                            showing: centersSelection, backdrop: UIColor(palette.backgroundBase))
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .overlay {
-                    if centersSelection, let profile = profiles.first(where: { $0.id == selectedProfileID }) {
-                        PlozziOSCenteredProfileCaption(
-                            profile: profile, showsLock: showsPINLock(profile),
-                            flightCaptionSpace: hasFlight ? avatarFlight.captionSpace : nil,
-                            identity: PINProfileTransition(
-                                profileID: profile.id, namespace: identityNamespace ?? localIdentityNamespace
-                            )
-                        )
-                    }
+                    // An uncaptured tile moves within the grid's coordinate space.
+                    if !hasFlight { centeredCaption }
                 }
             }
-            .background { AppBackground(palette: palette) }
+            .background {
+                PlozziOSPickerBackground(palette: palette, gradient: gradientEnabled, reduceMotion: reduceMotion)
+                    .ignoresSafeArea()
+            }
             .toolbar(manager != nil || offlineMode != nil || onCancel != nil ? .visible : .automatic, for: .navigationBar)
             .toolbarBackground(.hidden, for: .navigationBar)
             .toolbar {
@@ -354,11 +346,33 @@ struct PlozziOSProfilePickerView: View {
                 destination(for: route)
             }
         }
+        .overlay {
+            if identityNamespace != nil {
+                // Cover the navigation chrome and any grid scrolling under the home indicator
+                // with the same compositor layer. Only the flight ignores the safe area.
+                PlozziOSAvatarFlightSurface(flight: avatarFlight, selected: selectedProfileID,
+                    showing: centersSelection, backdrop: UIColor(palette.backgroundBase), reduceMotion: reduceMotion)
+                    .accessibilityHidden(true)
+                    .overlay { if hasFlight { centeredCaption } }
+                    .ignoresSafeArea(.container)
+                    .allowsHitTesting(false)
+            }
+        }
         .task(id: onCancelVerification != nil) {
             showsVerificationProgress = false
             guard onCancelVerification != nil else { return }
             do { try await Task.sleep(for: .milliseconds(800)) } catch { return }
             showsVerificationProgress = true
+        }
+    }
+
+    @ViewBuilder private var centeredCaption: some View {
+        if centersSelection, let profile = profiles.first(where: { $0.id == selectedProfileID }) {
+            PlozziOSCenteredProfileCaption(
+                profile: profile, showsLock: showsPINLock(profile),
+                flightCaptionSpace: hasFlight ? avatarFlight.captionSpace : nil,
+                identity: PINProfileTransition(profileID: profile.id, namespace: identityNamespace ?? localIdentityNamespace)
+            )
         }
     }
 

@@ -50,6 +50,50 @@ private struct HomeEntranceReadiness: ViewModifier {
     }
 }
 
+private struct HomeSignInOverlay: ViewModifier {
+    let appModel: PlozziOSAppModel
+    let isVisible: Bool
+    @Environment(\.managedProviderSetupRouter) private var router
+    @Environment(\.themePalette) private var palette
+    @ScaledMetric(relativeTo: .subheadline) private var logoSize = 24.0
+
+    func body(content: Content) -> some View {
+        let notice = isVisible && router != nil && router?.reauthenticationAccount == nil
+            && appModel.transientStatusPresenter.message == nil && appModel.guidePreparation.notificationStatus == nil
+            ? appModel.homeSignInNotice : nil
+        content.adaptiveStatusOverlay(isPresented: notice != nil) {
+            if let notice, let router {
+                PlozziOSDismissibleStatusNotice(palette: palette, dismissIdentifier: "home-sign-in-dismiss", onDismiss: {
+                    appModel.dismissHomeSignIn(notice)
+                }) {
+                    Button { appModel.openHomeSignIn(notice, using: router) } label: {
+                        Label {
+                            Text(notice.title)
+                        } icon: {
+                            ProviderBrandMark(provider: notice.provider, size: logoSize, showsBackground: false)
+                                .accessibilityHidden(true)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("home-sign-in-action")
+                }
+                .frame(maxWidth: 520)
+                .padding(.horizontal, 16)
+            }
+        }
+        .onChange(of: notice, initial: true) { _, notice in
+            if let notice {
+                AccessibilityNotification.Announcement(
+                    String(localized: notice.title) // l10n:content — resolved for an immediate spoken announcement
+                ).post()
+            }
+        }
+    }
+}
+
 extension PlozziOSAppModel {
     var plozziOSSeasonRequestContextID: String {
         let actor: String
@@ -410,6 +454,7 @@ struct PlozziOSHomeView: View {
             seedHeroFromCachedRowsIfNeeded()
         }
         .modifier(HomeEntranceReadiness(profileID: entranceProfileID, ready: !hasScrollingContent))
+        .modifier(HomeSignInOverlay(appModel: appModel, isVisible: homeIsFrontmost && homePageIsVisible))
         .modifier(
             HomePresentationDiagnostics(
                 frameKey: FanoutDiagnostics.isEnabled ? frameTelemetryKey : nil,

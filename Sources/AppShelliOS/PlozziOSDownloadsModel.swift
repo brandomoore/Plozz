@@ -87,6 +87,7 @@ final class PlozziOSDownloadsModel {
         } else {
             local.posterURL = poster ?? local.posterURL
         }
+        local.logoURL = matches.lazy.compactMap { self.artworkURL(for: $0, role: .logo) }.first
         local.isFavorite = true
         local.allowsTitleBasedMetadataMatching = false
         return local
@@ -221,6 +222,7 @@ final class PlozziOSDownloadsModel {
     private let resolveArtworkItem: @MainActor (DownloadedMediaRecord) async throws -> MediaItem?
     private let loadArtwork: @Sendable (MediaItem, ArtworkPresentationPolicy) async throws -> Data
     private let loadPosterArtwork: @Sendable (MediaItem, ArtworkPresentationPolicy) async throws -> Data
+    private let loadLogoArtwork: @Sendable (MediaItem, ArtworkPresentationPolicy) async throws -> Data
     @ObservationIgnored
     private var verifiedArtwork: Set<String> = []
     @ObservationIgnored
@@ -261,6 +263,7 @@ final class PlozziOSDownloadsModel {
         resolveArtworkItem: @escaping @MainActor (DownloadedMediaRecord) async throws -> MediaItem? = { _ in nil },
         loadArtwork: (@Sendable (MediaItem) async throws -> Data)? = nil,
         loadPosterArtwork: (@Sendable (MediaItem) async throws -> Data)? = nil,
+        loadLogoArtwork: (@Sendable (MediaItem, ArtworkPresentationPolicy) async throws -> Data)? = nil,
         managedURLResolver:
             @escaping PlozziOSBackgroundHTTPDownloadEngine.URLResolver,
         saveSubtitles: DownloadQueue.SubtitleSaver? = nil,
@@ -335,6 +338,9 @@ final class PlozziOSDownloadsModel {
         self.loadPosterArtwork = { item, policy in
             if let loadPosterArtwork { return try await loadPosterArtwork(item) }
             return try await PlozziOSDownloadArtwork.load(for: item, policy: policy, role: .poster)
+        }
+        self.loadLogoArtwork = loadLogoArtwork ?? { item, policy in
+            try await PlozziOSDownloadArtwork.load(for: item, policy: policy, role: .logo)
         }
         self.allowsCellular = policy.allowsExpensiveNetwork
         self.pausesOnLowDataMode = policy.pausesOnConstrainedNetwork
@@ -441,6 +447,7 @@ final class PlozziOSDownloadsModel {
         self.resolveArtworkItem = { _ in nil }
         self.loadArtwork = { try await PlozziOSDownloadArtwork.load(for: $0, policy: $1) }
         self.loadPosterArtwork = { try await PlozziOSDownloadArtwork.load(for: $0, policy: $1, role: .poster) }
+        self.loadLogoArtwork = { try await PlozziOSDownloadArtwork.load(for: $0, policy: $1, role: .logo) }
         self.allowsCellular = false
         self.pausesOnLowDataMode = true
         self.downloadQuality = .original
@@ -755,7 +762,11 @@ final class PlozziOSDownloadsModel {
 
     func artworkURL(for record: DownloadedMediaRecord, role: PinnedMediaSnapshot.ArtworkRole) -> URL? {
         guard let entry = artworkFiles[record.identityKey], entry.matches(record) else { return nil }
-        return role == .poster ? entry.posterURL : entry.url
+        return switch role {
+        case .landscape: entry.url
+        case .poster: entry.posterURL
+        case .logo: entry.logoURL
+        }
     }
 
     func detailItem(for record: DownloadedMediaRecord) -> MediaItem? {
@@ -786,6 +797,7 @@ final class PlozziOSDownloadsModel {
                 ? artworkURL(for: record) : artworkURL(for: record, role: .poster) ?? artworkURL(for: record),
             seriesPosterURL: record.snapshot.kind == .episode ? artworkURL(for: record, role: .poster) : nil,
             backdropURL: artworkURL(for: record),
+            logoURL: artworkURL(for: record, role: .logo),
             providerIDs: record.snapshot.providerIDs,
             allowsTitleBasedMetadataMatching: !OfflineMode.shared.isEnabled,
             sourceAccountID: accountID,
@@ -1208,7 +1220,11 @@ final class PlozziOSDownloadsModel {
                       artworkNetworkConditions.map(policy.allows) == true,
                       let current = await registry.record(forKey: identityKey),
                       current.createdAt == record.createdAt, recordIsAuthorized(current) else { return }
-                let load = role == .poster ? loadPosterArtwork : loadArtwork
+                let load = switch role {
+                case .landscape: loadArtwork
+                case .poster: loadPosterArtwork
+                case .logo: loadLogoArtwork
+                }
                 let data: Data
                 if let item = resolvedItem {
                     do {
@@ -1232,7 +1248,7 @@ final class PlozziOSDownloadsModel {
                       recordIsAuthorized(current), artworkNetworkConditions.map(policy.allows) == true else {
                     throw CancellationError()
                 }
-                let url = try await artworkIndex.write(data, for: record, storage: storage)
+                let url = try await artworkIndex.write(data, for: record, role: role, storage: storage)
                 unattachedFile = url
                 try Task.checkCancellation()
                 guard acceptsNewWork, applicationIsActive, !OfflineMode.shared.isEnabled,
@@ -1247,6 +1263,9 @@ final class PlozziOSDownloadsModel {
             } catch is CancellationError {
                 if let unattachedFile { await artworkIndex.removeUnattachedFile(at: unattachedFile) }
                 return
+            } catch PlozziOSDownloadArtwork.Failure.unavailable where role == .logo {
+                // A title need not have a wordmark. Recheck on the next active artwork refresh.
+                continue
             } catch {
                 complete = false
                 if let unattachedFile { await artworkIndex.removeUnattachedFile(at: unattachedFile) }

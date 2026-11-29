@@ -232,6 +232,8 @@ extension SettingsSearchCatalog {
               keywords: "account profile sources libraries watching as server user"),
         .init("profile-library-inclusion", page: .accountLibraries, title: "Included libraries",
               keywords: "account profile sources libraries watching as server user"),
+        .init("source-live-stream-format", page: .accountLibraries, title: "Live stream format",
+              keywords: "live television IPTV Xtream HLS MPEG TS stream format"),
         .init("watcher-server-user", page: .accountLibraries, title: "Watching as",
               keywords: "account profile sources libraries watching as server user"),
         .init("watcher-plex-user", page: .accountLibraries, title: "Plex Home user",

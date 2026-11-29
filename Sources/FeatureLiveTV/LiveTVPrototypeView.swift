@@ -107,6 +107,9 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     @State private var topRequest = 0
     @State private var nowRequest = 0
     @State private var channelSequence = LiveTVChannelSequence(channels: [])
+    @State private var channelSequenceTask: Task<Void, Never>?
+    @State private var channelSequenceBuilder: (@Sendable () -> LiveTVChannelSequence)?
+    @State private var channelSequenceRevision = 0
     @State private var controlsActive = false
     @State private var categorySidebarCollapsed = false
     @State private var categorySidebarRevealing = false
@@ -127,6 +130,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     @State private var pendingIPTVPlaylist: LiveTVPlaylistSource?
     @State private var pendingIPTVMode: IPTVCredential.Mode = .playlist
     @Environment(\.managedProviderSetupRouter) private var providerSetupRouter
+    @Environment(ProfilesModel.self) private var profiles: ProfilesModel?
     @State private var externalPlayback: PrototypeExternalPlayback?
     @State private var multiviewSelection: LiveTVMultiviewSelection?
     @State private var multiviewEditingInsets: EdgeInsets?
@@ -617,7 +621,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             })
             .toolbar {
                 PrototypeTouchBrowseToolbar(
-                    model: model, configuration: imports.configuration,
+                    model: model, configuration: browseConfiguration,
                     isSearching: isSearching || searchRetainsToolbar,
                     showsDirectory: usesCategoryDirectory(layout),
                     hasSidebar: layout.sidebarWidth > 0,
@@ -811,7 +815,8 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     private var tuningLineup: [LiveTVPrototypeChannel] {
         let visible = model.visibleChannels
         let visibleIDs = Set(visible.map(\.id))
-        let sequenced = channelSequence.channelIDs.filter(visibleIDs.contains).compactMap { model.channel(id: $0) }
+        let sequence = channelSequenceBuilder?() ?? channelSequence
+        let sequenced = sequence.channelIDs.filter(visibleIDs.contains).compactMap { model.channel(id: $0) }
         return sequenced.isEmpty ? visible : sequenced
     }
 
@@ -1029,6 +1034,9 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         .task(id: catalogActivation.taskID(reloadRequest: reloadRequest)) {
             await reloadCatalog()
         }
+        .task(id: connectionWarmupKey) {
+            await warmServerConnections()
+        }
         .task(id: preview.pendingRequest) {
             await preparePendingPreview()
         }
@@ -1046,6 +1054,32 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             while isActive && !Task.isCancelled {
                 model.synchronizeClock()
                 try? await Task.sleep(for: .seconds(30))
+            }
+        }
+    }
+
+    private struct LiveTVConnectionWarmupKey: Equatable {
+        let authorization: String
+        let accounts: [String]
+    }
+
+    private var connectionWarmupKey: LiveTVConnectionWarmupKey? {
+        guard loadsCatalog, isProfileAuthorized(), !sourceApplicationFailed, sources?.hasLoaded != false,
+              sources == nil || appliedSourceAuthorizationID != nil else { return nil }
+        return LiveTVConnectionWarmupKey(
+            authorization: serverAuthorizationID,
+            accounts: imports.configuration.warmupAccountIDs(for: serverChoices)
+        )
+    }
+
+    private func warmServerConnections() async {
+        guard !Task.isCancelled, let key = connectionWarmupKey else { return }
+        let providers = key.accounts.compactMap { serverProviderResolver($0)?.provider }
+        await withTaskGroup(of: Void.self) { group in
+            for provider in providers {
+                group.addTaskUnlessCancelled(priority: .utility) {
+                    await provider.warmLiveTVConnection()
+                }
             }
         }
     }
@@ -1212,9 +1246,10 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             #endif
             updatePreviewAvailability()
         }
-        .onChange(of: sheet?.id) { _, _ in
+        .onChange(of: sheet?.id) { previous, _ in
             if sheet != nil { playback.cancelWatch() }
             else {
+                if previous == PrototypeSheet.sources.id, isProfileAuthorized() { model.reloadPreferences() }
                 managesLibraryChannels = false
                 showsScanSources = false
             }
@@ -1261,6 +1296,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 pendingTuneID = nil
                 pendingMultiviewFavorite = nil
                 sheet = nil
+                cancelChannelSequenceTask()
                 if !hasAuthorizedExternalPlayback {
                     leaveMultiview()
                     multiview.setActive(false)
@@ -1305,6 +1341,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         #endif
         let preservesFullscreen = isActive && isProfileAuthorized() && usesNativeFullscreen && preview.isExpanded
         guard !preservesFullscreen, !hasAuthorizedExternalPlayback else { return }
+        cancelChannelSequenceTask()
         enrollment.invalidate()
         leaveMultiview()
         multiview.setActive(false)
@@ -1354,7 +1391,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                     }
                 }
             } else if showsSourceEmptyState, let sources,
-                      sources.configuration.playlists.isEmpty && sources.configuration.servers.isEmpty {
+                      sources.configuration.playlists.isEmpty && browseConfiguration.servers.isEmpty {
                 HomeAmbientMeshBackground(isActive: isActive && isGuidePresented && sheet == nil && !showsPreviewIntroduction)
                 PrototypeGuidePlacement(frame: layout.contentFrame, canvasWidth: canvasWidth) {
                     LiveTVSetupWelcome(
@@ -1364,7 +1401,9 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                         },
                         useServer: { sheet = .serverSetup },
                         issue: sources.mutationIssue?.message,
-                        serverStatuses: enrollment.statuses.filter { $0.phase != .idle },
+                        serverStatuses: enrollment.statuses.filter { status in
+                            status.phase != .idle && serverChoices.contains { $0.id == status.id }
+                        },
                         retryServers: requestCatalogRefresh,
                         createChannel: canManageLibraryChannels ? {
                             managesLibraryChannels = true
@@ -1375,7 +1414,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 }
             } else if showsSourceEmptyState, let sources,
                       !sources.configuration.playlists.contains(where: \.isEnabled),
-                      !sources.configuration.servers.contains(where: \.isEnabled) {
+                      !browseConfiguration.servers.contains(where: \.isEnabled) {
                 PrototypeGuidePlacement(frame: layout.contentFrame, canvasWidth: canvasWidth) {
                     ContentUnavailableView {
                         Label("Your sources are paused", systemImage: "pause.circle")
@@ -1474,6 +1513,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                         selectBrowseSource(sourceID)
                         sheet = nil
                     },
+                    isProfileAuthorized: { isActive && isProfileAuthorized() },
                     didConfigurePlaylist: didConfigurePlaylist,
                     createChannel: canManageLibraryChannels ? { managesLibraryChannels = true } : nil,
                     scanChannels: { showsScanSources = true },
@@ -1799,7 +1839,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 PrototypeLoadingSidebar()
             } else {
                 PrototypeBrowseSidebar(
-                    model: model, configuration: imports.configuration, active: $controlsActive,
+                    model: model, configuration: browseConfiguration, active: $controlsActive,
                     lastFocusedControl: $sidebarLastFocusedControl,
                     focusRequest: toolbarFocusRequest, isSearching: isSearching,
                     categoryFocusRequest: categoryFocusRequest,
@@ -2373,11 +2413,16 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     }
     #endif
 
+    private var browseConfiguration: LiveTVSourcesConfiguration {
+        guard isProfileAuthorized(), !sourceApplicationFailed else { return .empty }
+        return imports.configuration.presented(for: serverChoices, names: profiles?.activeProfile.sourceNames)
+    }
+
     private func selectBrowseSource(_ sourceID: String?) {
         guard isActive, scenePhase == .active, isProfileAuthorized(), !sourceApplicationFailed,
               sources == nil || applySourceConfiguration(),
-              sourceID == nil || imports.configuration.playlists.contains(where: { $0.id == sourceID && $0.isEnabled })
-                || imports.configuration.servers.contains(where: { $0.id == sourceID && $0.isEnabled }) else { return }
+              sourceID == nil || browseConfiguration.playlists.contains(where: { $0.id == sourceID && $0.isEnabled })
+                || browseConfiguration.servers.contains(where: { $0.id == sourceID && $0.isEnabled }) else { return }
         model.source = nil
         model.configuredSourceID = sourceID
         if let category = model.category, !model.browsingCategories.contains(where: { $0.name == category }) {
@@ -2498,22 +2543,70 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             finishMultiviewSelection()
             return
         }
-        if !preview.isExpanded {
-            let channels: [LiveTVPrototypeChannel]
+        let selectedOrigin = !preview.isExpanded && selectedRowID?.channelID == id ? selectedRowID : nil
+        let shouldUpdateSequence = !preview.isExpanded
+        // Kick off playback preparation immediately; compute large channel-up/down sequences off
+        // @MainActor so scanning thousands of channels never delays player launch or load.
+        playback.watch(id, origin: origin ?? selectedOrigin, expandsPlayer: expandsPlayer)
+        if shouldUpdateSequence {
+            cancelChannelSequenceTask()
+            let revision = channelSequenceRevision
             #if os(tvOS)
-            if isSearching && searchScope == .programs {
-                let allowed = model.programmeSearchChannelIDs
-                channels = model.unhiddenCatalogChannels.filter { allowed.contains($0.id) }
-            } else {
-                channels = model.guideChannels.map(\.channel)
+            let isProgramSearch = isSearching && searchScope == .programs
+            let programSearchAllowed = isProgramSearch ? model.programmeSearchChannelIDs : []
+            let unhiddenCatalog = isProgramSearch ? model.unhiddenCatalogChannels : []
+            let guideSnapshot = isProgramSearch ? [] : model.guideChannels
+            let rowCount = isProgramSearch ? unhiddenCatalog.count : guideSnapshot.count
+            let builder: @Sendable () -> LiveTVChannelSequence = {
+                let channels: [LiveTVPrototypeChannel]
+                if isProgramSearch {
+                    channels = unhiddenCatalog.filter { programSearchAllowed.contains($0.id) }
+                } else {
+                    channels = guideSnapshot.map(\.channel)
+                }
+                return LiveTVChannelSequence(channels: channels)
             }
             #else
-            channels = model.guideChannels.map(\.channel)
+            let guideSnapshot = model.guideChannels
+            let rowCount = guideSnapshot.count
+            let builder: @Sendable () -> LiveTVChannelSequence = {
+                LiveTVChannelSequence(channels: guideSnapshot.map(\.channel))
+            }
             #endif
-            channelSequence = LiveTVChannelSequence(channels: channels)
+            if rowCount <= 512 {
+                channelSequence = builder()
+            } else {
+                channelSequenceBuilder = builder
+                channelSequenceTask = Task.detached(priority: .userInitiated) {
+                    guard !Task.isCancelled else { return }
+                    let sequence = builder()
+                    guard !Task.isCancelled else { return }
+                    await MainActor.run {
+                        guard !Task.isCancelled, channelSequenceRevision == revision else { return }
+                        channelSequence = sequence
+                        channelSequenceTask = nil
+                        channelSequenceBuilder = nil
+                    }
+                }
+            }
         }
-        let selectedOrigin = !preview.isExpanded && selectedRowID?.channelID == id ? selectedRowID : nil
-        playback.watch(id, origin: origin ?? selectedOrigin, expandsPlayer: expandsPlayer)
+    }
+
+    private func cancelChannelSequenceTask() {
+        channelSequenceTask?.cancel()
+        channelSequenceTask = nil
+        channelSequenceBuilder = nil
+        channelSequenceRevision &+= 1
+    }
+
+    private func resolvedChannelSequence() -> LiveTVChannelSequence {
+        if let builder = channelSequenceBuilder {
+            cancelChannelSequenceTask()
+            let sequence = builder()
+            channelSequence = sequence
+            return sequence
+        }
+        return channelSequence
     }
 
     private func handleWatchAcceptance() {
@@ -2534,7 +2627,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     }
 
     private func changeChannel(by offset: Int) {
-        guard let id = channelSequence.neighbor(
+        guard let id = resolvedChannelSequence().neighbor(
             of: playback.pendingWatchChannelID ?? playback.preparation.current?.channel.id,
             offset: offset, visibleChannels: model.visibleChannels
         ) else { return }

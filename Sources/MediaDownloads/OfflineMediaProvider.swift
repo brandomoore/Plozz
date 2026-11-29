@@ -42,6 +42,7 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
         try await authorize()
         var catalog = Catalog()
         var posters: [String: URL] = [:]
+        var logos: [String: URL] = [:]
         let records = await registry.all().sorted { $0.updatedAt > $1.updatedAt }
         for record in records {
             try Task.checkCancellation()
@@ -57,6 +58,7 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
                 ?? (snapshot.kind == .movie ? "offline.movies" : "offline.series")
             let landscape = artworkURL(for: record)
             let poster = artworkURL(for: record, role: .poster)
+            let logo = artworkURL(for: record, role: .logo)
             var item = MediaItem(
                 id: id, title: snapshot.title, kind: snapshot.kind,
                 overview: snapshot.overview, parentTitle: snapshot.seriesTitle,
@@ -78,8 +80,10 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
                 item.seasonID = seasonID
                 posters[seriesID] = posters[seriesID] ?? poster
                 posters[seasonID] = posters[seasonID] ?? poster
+                logos[seriesID] = logos[seriesID] ?? logo
             } else {
                 posters[id] = posters[id] ?? poster
+                logos[id] = logos[id] ?? logo
             }
             if let versionID = record.versionID {
                 item.versions = [MediaVersion(
@@ -121,8 +125,9 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
             }
             catalog.items[id] = item
         }
-        // Any authorized episode/version can supply a missing parent poster.
+        // Any authorized episode/version can supply missing show artwork.
         for (id, var item) in catalog.items {
+            item.logoURL = logos[item.seriesID ?? id]
             if item.kind == .episode {
                 item.seriesPosterURL = item.seriesID.flatMap { posters[$0] }
             } else {

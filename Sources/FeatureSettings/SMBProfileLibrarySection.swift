@@ -40,15 +40,17 @@ public struct SMBProfileLibrarySection: View {
             }
             ForEach(group.accounts) { account in
                 let name = account.server.mediaShareLibraryConfiguration?.name ?? account.server.name
+                let choices = AggregatedLibrary.smbPickerChoices(libraries[account.id] ?? [], rootName: name)
+                let firstVisibleChoice = choices.first { choices.count > 1 || !visibility.isEnabled($0.key) }
                 Toggle(isOn: Binding(get: { included(account.id) }, set: { setIncluded(account.id, $0) })) {
                     Text(verbatim: name)
                 }
                 .settingsWorkspaceEntry(first && account.id == group.accounts.first?.id)
                 .settingsSearchAnchor(first && account.id == group.accounts.first?.id
                     ? "profile-source-inclusion" : "profile-source-\(account.id)",
-                    fallbackFor: first && account.id == group.accounts.first?.id ? ["profile-library-inclusion"] : [])
+                    fallbackFor: first && account.id == group.accounts.first?.id
+                        && (!included(account.id) || firstVisibleChoice == nil) ? ["profile-library-inclusion"] : [])
                 if included(account.id) {
-                    let choices = AggregatedLibrary.smbPickerChoices(libraries[account.id] ?? [], rootName: name)
                     ForEach(choices) { choice in
                         // Keep disabled legacy selections recoverable. A single
                         // enabled category needs no duplicate row beneath its root.
@@ -58,6 +60,9 @@ public struct SMBProfileLibrarySection: View {
                                                  prominence: .secondary, flushLeading: false) {
                                 visibility.setEnabled(!visibility.isEnabled(choice.key), for: choice.key)
                             }
+                            .settingsSearchAnchor(first && account.id == group.accounts.first?.id
+                                && choice.key == firstVisibleChoice?.key
+                                ? "profile-library-inclusion" : "profile-library-\(choice.key)")
                         }
                     }
                     if let failure = failures[account.id] {
@@ -70,6 +75,7 @@ public struct SMBProfileLibrarySection: View {
             SettingsLibraryUpdateStatus(shareIDs: Set(group.accounts.filter { included($0.id) }.map(\.id)))
             #endif
         }
+        .settingsSearchGroup(first ? ["profile-source-inclusion", "profile-library-inclusion"] : [])
     }
 }
 #endif

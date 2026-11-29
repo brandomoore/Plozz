@@ -121,7 +121,17 @@ struct ProfileSelectionInteractionFixture: View {
         } catch {
             preconditionFailure("Could not create synthetic account: \(error)")
         }
+        if arguments.contains("--switch-profile-theme") {
+            profiles.markFirstRunProfileSetupComplete()
+            let incoming = ThemeSettingsStore(namespace: protected.settingsNamespace(isDefault: false))
+            incoming.save(.dark)
+            incoming.saveGradientEnabled(arguments.contains("--incoming-gradient"))
+        }
         let model = PlozziOSAppModel(accountStore: accounts, profileStore: store)
+        if arguments.contains("--switch-profile-theme") {
+            model.settings.theme.theme = .pureBlack
+            model.settings.theme.gradientEnabled = false
+        }
         let slowCheck = ProcessInfo.processInfo.arguments.contains("--slow-plex-check")
         let failedCheck = ProcessInfo.processInfo.arguments.contains("--failed-plex-check")
         model.plexHomeUsers.plexHomeUsersFetch = { _, _ in
@@ -151,6 +161,14 @@ struct ProfileSelectionInteractionFixture: View {
     }
 
     var body: some View {
+        if arguments.contains("--switch-profile-theme") {
+            PlozziOSRootView(appModel: appModel)
+        } else {
+            selectionFixture
+        }
+    }
+
+    private var selectionFixture: some View {
         Group {
             if usesLaunchPicker, needsLaunchPicker {
                 PlozziOSProfileSelectionView(

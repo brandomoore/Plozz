@@ -68,13 +68,15 @@ struct PlozziOSSettingsView: View {
         }
         .environment(appModel.profiles)
         .environment(appModel.settings.themeMusic)
+        .modifier(MobileProfileSourceRoutes(appModel: appModel, onAdd: showAddServer, onAddUser: showAddUser(on:)))
         .environment(\.managedProviderSetupRouter, providerSetupRouter)
         .plozzSheet(item: $providerSetupRouter.addressAccount) { account in
             let profileID = appModel.profiles.activeProfileID
             ServerAddressesView(
                 account: account, store: appModel.accountStore,
                 isAuthorized: {
-                    appModel.profiles.activeProfileID == profileID && !appModel.managementRequiresParentalPIN
+                    appModel.profiles.activeProfileID == profileID && appModel.isActiveProfileAuthorized
+                        && !appModel.managementRequiresParentalPIN && appModel.accountsProviders.activeAccountIDs.contains(account.id)
                 },
                 onChanged: { appModel.accountsProviders.reloadAccounts(updatingServerAddressesFor: account.id) }
             )
@@ -170,7 +172,8 @@ struct PlozziOSSettingsView: View {
             appModel.transientStatusPresenter.present(icon: "wifi.slash", text: "Unavailable in Offline Mode.")
             return
         }
-        appModel.beginManagedServerPresentation()
+        if let addUserServer { appModel.beginAddingUser(on: addUserServer) }
+        else { appModel.beginManagedServerPresentation() }
         showingAddServer = true
     }
 
@@ -306,7 +309,13 @@ struct PlozziOSSettingsCategoryLabel: View {
                 }
             }
         } icon: {
-            Image(systemName: isSealed ? "lock.fill" : category.symbol)
+            if isSealed {
+                Image(systemName: "lock.fill")
+            } else if let asset = category.assetIcon {
+                SettingsBrandIcon(name: asset)
+            } else {
+                Image(systemName: category.symbol)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
@@ -410,7 +419,8 @@ private struct PlozziOSProfileSettingsPage: View {
             .id(appModel.profiles.activeProfile.id)
         case .libraries:
             PlozziOSMyLibrariesSettingsView(
-                appModel: appModel, onAddServer: onAddServer, onAddUser: onAddUser
+                appModel: appModel, onAddServer: onAddServer, onAddUser: onAddUser,
+                parentalAccess: { canManageProviders }
             )
         case .downloads:
             PlozziOSDownloadSettingsView(model: appModel.downloads, appModel: appModel)
@@ -548,7 +558,7 @@ private struct PlozziOSSettingsSplitView: View {
                         SettingsSectionGroup(KidsProfileCopy.parentalControls) {
                             sealableRow(
                                 .myLibraries,
-                                title: SettingsCopy.libraries,
+                                title: SettingsCopy.sources,
                                 systemImage: "rectangle.stack"
                             )
                             sealableRow(
@@ -570,11 +580,6 @@ private struct PlozziOSSettingsSplitView: View {
                     // shared section needs no caption. See the tvOS twin.
                     if !appModel.profiles.activeProfile.isKids {
                         SettingsSectionGroup(deviceSettingsTitle) {
-                            settingsRow(
-                                .servers,
-                                title: SettingsCopy.sources,
-                                systemImage: "externaldrive.connected.to.line.below"
-                            )
                             Button {
                                 selection = .profiles
                             } label: {
@@ -804,7 +809,7 @@ private struct PlozziOSSettingsSplitView: View {
         case .profiles:
             PlozziOSProfilesView(appModel: appModel, onClose: onClose, onSwitchTo: onSwitchTo)
         case .servers:
-            PlozziOSServersSettingsView(
+            PlozziOSMyLibrariesSettingsView(
                 appModel: appModel,
                 onAddServer: onAddServer
             )
@@ -835,7 +840,7 @@ private struct PlozziOSSettingsSplitView: View {
             PlozziOSMyLibrariesSettingsView(
                 appModel: appModel,
                 onAddServer: onAddServer,
-                onAddUser: onAddUser
+                onAddUser: onAddUser, parentalAccess: { !isParentalSealed }
             )
         case .profile(let category):
             PlozziOSProfileSettingsPage(
@@ -876,8 +881,6 @@ struct PlozziOSSignOutSettingsSection: View {
 }
 
 struct PlozziOSCommunitySettingsSection: View {
-    @ScaledMetric(relativeTo: .body) private var iconSize = 22
-
     var body: some View {
         SettingsSectionGroup("Community") {
             communityLink(
@@ -899,12 +902,7 @@ struct PlozziOSCommunitySettingsSection: View {
                 Label {
                     title
                 } icon: {
-                    Image(icon)
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: iconSize, height: iconSize)
-                        .accessibilityHidden(true)
+                    SettingsBrandIcon(name: icon)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 Image(systemName: "arrow.up.forward")
@@ -1099,7 +1097,7 @@ private struct PlozziOSSettingsCompactMenu: View {
                                 PlozziOSMyLibrariesSettingsView(
                                     appModel: appModel,
                                     onAddServer: onAddServer,
-                                    onAddUser: onAddUser
+                                    onAddUser: onAddUser, parentalAccess: { !isParentalSealed }
                                 )
                             }
                         } label: {
@@ -1143,19 +1141,6 @@ private struct PlozziOSSettingsCompactMenu: View {
                 // everything).
                 if !appModel.profiles.activeProfile.isKids {
                     SettingsSectionGroup(deviceSettingsTitle) {
-                        SettingsPageLink {
-                            PlozziOSServersSettingsView(
-                                appModel: appModel,
-                                onAddServer: onAddServer
-                            )
-                        } label: {
-                            Label {
-                                Text(SettingsCopy.sources)
-                            } icon: {
-                                Image(systemName: "externaldrive.connected.to.line.below")
-                            }
-                        }
-                        .settingsActionRow()
                         SettingsPageLink {
                             PlozziOSProfilesView(
                                 appModel: appModel,
@@ -1247,7 +1232,7 @@ private struct PlozziOSSettingsCompactMenu: View {
 
                 if let accountError = appModel.accountError {
                     SettingsSectionGroup {
-                        Label(accountError, systemImage: "exclamationmark.triangle.fill")
+                        Label { accountError.text } icon: { Image(systemName: "exclamationmark.triangle.fill") }
                             .labelStyle(.titleAndIcon)
                             .foregroundStyle(.red)
                     }
@@ -2373,8 +2358,8 @@ private struct PlozziOSDetailPageSettingsView: View {
                 .settingsSearchAnchor("detail-size")
             }
             .settingsSearchGroup(["detail-size", "detail-logo-size", "detail-text-size"])
-            SettingsSectionGroup("Review scores") {
-                Toggle("Show review scores", isOn: $detailPage.settings.showsHeaderRatings)
+            SettingsSectionGroup("Ratings") {
+                Toggle("Show ratings", isOn: $detailPage.settings.showsHeaderRatings)
                     .settingsSearchAnchor(
                         "detail-ratings",
                         fallbackFor: detailPage.settings.showsHeaderRatings ? [] : ["detail-rating-count"]
@@ -2415,45 +2400,75 @@ private struct PlozziOSDetailPageSettingsView: View {
 
 private struct PlozziOSDetailRatingPriorityView: View {
     @Bindable var model: DetailPageSettingsModel
+    @State private var measuredListHeight: CGFloat?
+    @Environment(\.themePalette) private var palette
 
     var body: some View {
-        List {
-            Section {
-                ForEach(model.settings.orderedSources, id: \.self) { source in
-                    Toggle(isOn: Binding(
-                        get: { model.settings.enabledRatingSources.contains(source) },
-                        set: { enabled in
-                            if enabled {
-                                model.settings.enabledRatingSources.insert(source)
-                            } else {
-                                model.settings.enabledRatingSources.remove(source)
-                            }
-                        }
-                    )) {
-                        switch source {
-                        case .community: Text("Community")
-                        case .critic: Text("Critics")
-                        default: Text(verbatim: source.displayName)
-                        }
+        let sources = model.settings.orderedSources
+        SettingsPageScroll {
+            VStack(alignment: .leading, spacing: 8) {
+                List {
+                    ForEach(sources, id: \.self) { source in
+                        ratingToggle(source, first: source == sources.first)
+                            .listRowSeparator(.hidden, edges: source == sources.last ? .bottom : [])
+                            .listRowSeparatorTint(palette.separator)
+                            .listRowInsets(EdgeInsets(
+                                top: MobileSettingsMetrics.controlVerticalInset, leading: MobileSettingsMetrics.rowInset,
+                                bottom: MobileSettingsMetrics.controlVerticalInset, trailing: MobileSettingsMetrics.rowInset
+                            ))
+                            .settingsSearchGroup(
+                                ["rating-source-\(source.rawValue)"] + (source == sources.first ? ["rating-source-enabled"] : [])
+                            )
                     }
-                    .settingsSearchAnchor(
-                        "rating-source-\(source.rawValue)",
-                        fallbackFor: source == model.settings.orderedSources.first ? ["rating-source-enabled"] : []
-                    )
+                    .onMove { offsets, destination in
+                        var order = sources
+                        order.move(fromOffsets: offsets, toOffset: destination)
+                        model.settings.ratingSourceOrder = order
+                    }
                 }
-                .onMove { offsets, destination in
-                    var order = model.settings.orderedSources
-                    order.move(fromOffsets: offsets, toOffset: destination)
-                    model.settings.ratingSourceOrder = order
+                .listStyle(.plain)
+                .listRowSpacing(0)
+                .scrollContentBackground(.hidden)
+                .contentMargins(.vertical, 0, for: .scrollContent)
+                .environment(\.defaultMinListRowHeight, MobileSettingsMetrics.rowMinHeight)
+                .scrollDisabled(true)
+                // The page scrolls as one piece; let native rows grow for larger text and edit handles.
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, height in
+                    if height > 0 { measuredListHeight = height }
                 }
-            } footer: {
+                .frame(height: measuredListHeight ?? CGFloat(sources.count) * MobileSettingsMetrics.rowMinHeight)
+                .clipShape(RoundedRectangle(cornerRadius: MobileSettingsMetrics.groupCornerRadius))
+                .settingsGroupSurface(cornerRadius: MobileSettingsMetrics.groupCornerRadius)
                 Text("Enable as many sources as you want, then tap Edit to set their priority. Not every title has every score. The header shows the first available enabled sources, up to your chosen maximum. AniList is used only for anime.")
+                    .settingsHelperText()
+                    .padding(.horizontal, MobileSettingsMetrics.rowInset)
             }
         }
-        .toggleStyle(SettingsSwitchToggleStyle())
-        .settingsPageSurface()
         .navigationTitle("Rating sources & order")
         .toolbar { EditButton().settingsSearchAnchor("rating-source-order") }
+    }
+
+    private func ratingToggle(_ source: RatingSource, first: Bool) -> some View {
+        Toggle(isOn: Binding(
+            get: { model.settings.enabledRatingSources.contains(source) },
+            set: { enabled in
+                if enabled {
+                    model.settings.enabledRatingSources.insert(source)
+                } else {
+                    model.settings.enabledRatingSources.remove(source)
+                }
+            }
+        )) {
+            switch source {
+            case .community: Text("Community")
+            case .critic: Text("Critics")
+            default: Text(verbatim: source.displayName)
+            }
+        }
+        .settingsSearchAnchor(
+            "rating-source-\(source.rawValue)", fallbackFor: first ? ["rating-source-enabled"] : [],
+            clearListRowBackground: true
+        )
     }
 }
 

@@ -368,7 +368,7 @@ struct DetailPageDetailView: View {
             }, at: 0)
             rows.append(SettingsSplitRow(
                 id: "detail-page-header-ratings",
-                title: "Review scores"
+                title: "Ratings"
             ) {
                 DetailHeaderRatingsSettingsForm(model: detailHeaderSettings)
             })
@@ -402,7 +402,7 @@ private struct DetailHeaderRatingsSettingsForm: View {
 
     var body: some View {
         SettingsControlRows(nonTVSpacing: SettingsMetrics.sectionSpacing) {
-            Toggle("Show review scores", isOn: $model.settings.showsHeaderRatings)
+            Toggle("Show ratings", isOn: $model.settings.showsHeaderRatings)
                 .settingsSearchAnchor(
                     "detail-ratings", fallbackFor: model.settings.showsHeaderRatings ? [] : ["detail-rating-count"]
                 )

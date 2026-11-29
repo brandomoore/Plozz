@@ -1,6 +1,7 @@
 import CoreModels
 import CoreUI
 import FeatureAuth
+import FeatureHomeCore
 import SwiftUI
 import UIKit
 @testable import AppRuntime
@@ -22,8 +23,9 @@ struct OfflineModeReviewFixture: View {
             return
         }
         SyncSetupFeatureFlag().isEnabled = false
-        UserDefaults.standard.set(true, forKey: OfflineMode.preferenceKey)
-        OfflineMode.shared.setEnabled(true)
+        let needsSignIn = page == "home-sign-in"
+        UserDefaults.standard.set(!needsSignIn, forKey: OfflineMode.preferenceKey)
+        OfflineMode.shared.setEnabled(!needsSignIn)
         let defaults = UserDefaults(suiteName: populated ? "OfflinePopulatedReview" : "OfflineReview.\(UUID())")!
         let accounts = AccountStore(secureStore: InMemorySecureStore())
         let profileStore = ProfileStore(defaults: defaults)
@@ -47,6 +49,7 @@ struct OfflineModeReviewFixture: View {
             )
         }
         profiles.update(profile)
+        if needsSignIn { profiles.setActiveAccountIDs([accountID], for: profile.id) }
         profiles.markFirstRunProfileSetupComplete()
         if !profiles.profiles.contains(where: { $0.name == "Sam" }) {
             _ = profiles.add(name: "Sam", avatarSymbol: "person.fill", colorIndex: 2, isAwaitingSetup: false)
@@ -56,7 +59,9 @@ struct OfflineModeReviewFixture: View {
             let account = Account(
                 id: accountID,
                 server: .init(id: accountID, name: "Home server", baseURL: URL(string: "https://fixture.invalid")!,
-                              provider: isPlex ? .plex : .jellyfin),
+                              provider: needsSignIn
+                                ? (ProcessInfo.processInfo.arguments.contains("--offline-plex-source") ? .plex : .emby)
+                                : (isPlex ? .plex : .jellyfin)),
                 userID: "owner", userName: "Alex", deviceID: "preview"
             )
             try accounts.add(account, token: "FIXTURE")
@@ -77,6 +82,15 @@ struct OfflineModeReviewFixture: View {
             runtimeFeatureFlags: featureFlags
         )
         model.settings.theme.theme = .dark
+        if needsSignIn {
+            model.accountsProviders.tokenResolver = { _ in nil }
+            model.settings.homeVisibility.useRowDefaults(.combined)
+            let rows: [HomeRowID] = [.global(.comingSoon)]
+            model.settings.homeVisibility.applyRows(
+                .init(enabled: rows, disabled: HomeRowChoice.shared.map(\.id).filter { !rows.contains($0) }),
+                choices: HomeRowChoice.shared
+            )
+        }
         model.selectProfile(profile.id)
         let available = NavigationDestinationDefaults.iOS
         let enabled = [
@@ -110,6 +124,16 @@ struct OfflineModeReviewFixture: View {
                 }
                 .environment(app.profiles)
                 .transientStatusOverlay(presenter: status, palette: .dark)
+            } else if page == "home-sign-in" {
+                PlozziOSRootView(appModel: app)
+                    .environment(\.plozziOSUpcomingFeedLoader, { _ in
+                        let item = MediaItem(id: "upcoming", title: "Northern Lights", kind: .movie,
+                                             allowsTitleBasedMetadataMatching: false)
+                        return UpcomingFeedSnapshot(releases: [
+                            UpcomingRelease(id: item.id, titleKey: item.id, item: item, date: Date.now.addingTimeInterval(86_400),
+                                            datePrecision: .dateOnly, kind: .digital, interests: [.watchlist])
+                        ])
+                    })
             } else {
                 PlozziOSRootView(appModel: app)
             }
@@ -120,6 +144,7 @@ struct OfflineModeReviewFixture: View {
         .environment(\.dynamicTypeSize, ProcessInfo.processInfo.arguments.contains("--offline-large-text")
             ? .accessibility3 : .large)
         .task {
+            guard page != "home-sign-in" else { return }
             do {
                 try await Task.sleep(for: .seconds(1))
                 if ProcessInfo.processInfo.arguments.contains("--offline-populated") {

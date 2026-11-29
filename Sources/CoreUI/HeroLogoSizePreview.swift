@@ -163,45 +163,33 @@ public struct HeroLogoSizePreview: View {
         let detailsHeight: CGFloat = 18 * metadataScale + (2 * 18 + (showsActions ? 3 : 2) * 22) * textScale
             + (showsActions ? 76 : 0)
         let baseline: CGFloat = mobile ? 205 : min(showsActions ? 640 : 300, railTop - 32 - detailsHeight - 28)
-        let x = layout == .compact ? (screen.width - fitted.width) / 2 : leading
+        let alignment: HorizontalAlignment = layout == .compact ? .center : .leading
         return ZStack(alignment: .topLeading) {
-            if mobile {
-                Color(white: 0.06)
-                HomePreviewArtwork()
-                    .frame(width: screen.width * 0.75, height: screen.height)
-                    .offset(x: screen.width * 0.25)
-                LinearGradient(
-                    colors: [.black.opacity(0.8), .clear],
-                    startPoint: .leading, endPoint: .trailing
-                )
-                LinearGradient(
-                    colors: [.clear, .black.opacity(0.92)],
-                    startPoint: .top, endPoint: .bottom
-                )
-            } else {
-                HomePreviewBackdrop(style: surface == .showcase ? .followsFocus : .carousel, size: screen)
-            }
-            wordmark
-                .offset(x: x, y: baseline - fitted.height)
-            VStack(alignment: .leading, spacing: (mobile ? 10 : 22) * textScale) {
-                Capsule().fill(.white.opacity(0.5))
-                    .frame(width: (mobile ? 160 : 300) * metadataScale, height: (mobile ? 5 : 18) * metadataScale)
-                Capsule().fill(.white.opacity(0.3))
-                    .frame(width: (mobile ? 250 : 480) * descriptionScale, height: (mobile ? 5 : 18) * textScale)
-                Capsule().fill(.white.opacity(0.3))
-                    .frame(width: (mobile ? 210 : 400) * descriptionScale, height: (mobile ? 5 : 18) * textScale)
-                if surface != .showcase {
-                    HStack(spacing: mobile ? 12 : 24) {
-                        Capsule().fill(.white.opacity(0.85))
-                            .frame(width: mobile ? 92 : 168, height: mobile ? 32 : 64)
-                        Circle().fill(.white.opacity(0.25))
-                            .frame(width: mobile ? 32 : 64, height: mobile ? 32 : 64)
+            HomePreviewBackdrop(style: surface == .showcase ? .followsFocus : .carousel, size: screen)
+            VStack(alignment: alignment, spacing: 0) {
+                wordmark
+                    .padding(.bottom, mobile ? 16 : 28)
+                VStack(alignment: alignment, spacing: (mobile ? 10 : 22) * textScale) {
+                    Capsule().fill(.white.opacity(0.5))
+                        .frame(width: (mobile ? 160 : 300) * metadataScale, height: (mobile ? 5 : 18) * metadataScale)
+                    Capsule().fill(.white.opacity(0.3))
+                        .frame(width: (mobile ? 250 : 480) * descriptionScale, height: (mobile ? 5 : 18) * textScale)
+                    Capsule().fill(.white.opacity(0.3))
+                        .frame(width: (mobile ? 210 : 400) * descriptionScale, height: (mobile ? 5 : 18) * textScale)
+                    if surface != .showcase {
+                        HStack(spacing: mobile ? 12 : 24) {
+                            Capsule().fill(.white.opacity(0.85))
+                                .frame(width: mobile ? 92 : 168, height: mobile ? 32 : 64)
+                            Circle().fill(.white.opacity(0.25))
+                                .frame(width: mobile ? 32 : 64, height: mobile ? 32 : 64)
+                        }
+                        .padding(.top, mobile ? 4 : 12)
                     }
-                    .padding(.top, mobile ? 4 : 12)
                 }
             }
-            .offset(x: layout == .compact ? (screen.width - 250 * descriptionScale) / 2 : leading,
-                    y: baseline + (mobile ? 16 : 28))
+            .frame(width: availableWidth, alignment: Alignment(horizontal: alignment, vertical: .top))
+            .padding(.horizontal, leading)
+            .offset(y: baseline - fitted.height)
             if !mobile {
                 HStack(spacing: 32) {
                     ForEach(0..<5) { _ in
@@ -303,7 +291,7 @@ struct HeroLogoPreviewWordmark: View {
             .tracking(4)
             .foregroundStyle(.white)
             .fixedSize()
-            .frame(width: 600, height: 110)
+            .frame(width: 600, height: 110, alignment: layout == .regular ? .leading : .center)
             .scaleEffect(fittedSize.width / 600, anchor: .topLeading)
             .frame(width: fittedSize.width, height: fittedSize.height, alignment: .topLeading)
     }

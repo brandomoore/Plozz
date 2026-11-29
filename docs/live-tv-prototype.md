@@ -78,7 +78,21 @@ treatment, including lightening near-black monochrome ink on dark plates.
 Large preview artwork, mobile logo sizing,
 and custom-focus backing treatments keep their existing presentation.
 
-Source details offers **Refresh guide**, which revalidates the guide without
+Settings → Sources and the guide's account-backed source rows open the same
+profile source editor. **Show in guide** changes only that enrollment, not the
+account's library selection. **Manage channels** shows only channels belonging
+to that enrollment and edits this profile's visibility preferences. The disclosure
+and refresh actions use the shared Settings rows. The last refresh time sits
+beneath the guide status, on the same text keyline rather than in a separate row.
+On Apple TV, the status row uses the same content insets as the neighboring
+controls, including the trailing channel count.
+Guide lists use a profile's source label when set, otherwise the saved Live TV name. An
+account no longer available to the profile is not listed. Standalone URL and
+file playlists keep their own editors and parental approval controls. Eligible
+legacy playlist accounts can be restored explicitly from Settings → Sources;
+displaying a saved enrollment does not grant account access.
+
+An enrolled IPTV account offers **Refresh guide**, which revalidates the guide without
 refreshing the playlist or interrupting playback. Existing listings survive a
 failed refresh. Completion distinguishes missing guide configuration, no current
 listings, successful matching and failure; displayed matching counts cover the
@@ -474,6 +488,10 @@ normal retry backoff. Once discovery finishes, the active guide rechecks source
 authorization and warms the recovered listings without requiring another source
 reload. Old imported-file accounts whose guide addresses were
 never retained require a replacement file or a custom guide URL.
+
+When the guide loads, only enabled server enrollments for the current viewer
+are eligible for connection warmup. Xtream can authenticate and warm its origin;
+playlist URLs and imported files are not fetched for warmup.
 
 Xtream and playlist playback follow provider-issued HTTP(S) redirects to
 delivery servers automatically, including changing hosts/ports and URLs carrying

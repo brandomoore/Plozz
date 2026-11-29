@@ -177,7 +177,21 @@ final class SettingsCommunityPresentationTests: XCTestCase {
                 compatibleWith: UITraitCollection(preferredContentSizeCategory:
                     textSize == .accessibility3 ? .accessibilityExtraLarge : .large)
             )
-            let titles = try ["Playback", "Subtitles", "Live TV", "Libraries", "Appearance",
+            func iconInk(_ category: ProfileSettingsCategory) throws -> Double {
+                let top = try XCTUnwrap(ProfileSettingsCategory.allCases.firstIndex(of: category)) * 180
+                var ink = 0.0
+                for y in top..<(top + 180) {
+                    for x in 0..<Int(iconColumnWidth) {
+                        ink += Double(pixels[(y * image.width + x) * 4]) / 255
+                    }
+                }
+                return ink
+            }
+            let globe = try iconInk(.language)
+            XCTAssertGreaterThan(globe, 0)
+            XCTAssertEqual(try iconInk(.seerr), globe, accuracy: globe * 0.25,
+                           "The filled Seerr mark should carry similar visual weight to the Language globe.")
+            let titles = try ["Playback", "Subtitles", "Live TV", "Sources", "Downloads", "Appearance",
                               "Screens", "Trackers", "Seerr", "Language"].enumerated().map { index, title in
                 // Recognize each row at native resolution rather than downsampling the tall category list.
                 let rowTop = index * 180

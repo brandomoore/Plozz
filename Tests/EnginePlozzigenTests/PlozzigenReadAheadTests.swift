@@ -10,6 +10,7 @@ final class PlozzigenReadAheadTests: XCTestCase {
             let options = PlozzigenVideoEngine.onDemandLoadOptions(readAhead: choice)
             XCTAssertEqual(options.forwardBufferSegments, segments)
             XCTAssertEqual(options.sessionCacheByteBudget, choice == .automatic ? nil : Int.max)
+            XCTAssertFalse(options.generatesBackgroundScrubPreviews)
             XCTAssertEqual(options.softwarePacketCacheStorage, .automatic)
             XCTAssertNil(options.liveEdgeCushionSeconds)
             XCTAssertFalse(options.isLive)

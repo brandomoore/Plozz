@@ -704,6 +704,7 @@ final class DownloadQueueTests: XCTestCase {
         var completed = try DownloadTestFactory.record(status: .completed)
         completed.snapshot.artworkFileName = "landscape.jpg"
         completed.snapshot.posterArtworkFileName = "poster.jpg"
+        completed.snapshot.logoArtworkFileName = "logo.png"
         _ = try await registry.beginDownload(completed)
         try await registry.markCompleted(
             identityKey: completed.identityKey,
@@ -715,7 +716,7 @@ final class DownloadQueueTests: XCTestCase {
             withIntermediateDirectories: true
         )
         try Data("offline-copy".utf8).write(to: originalURL)
-        for name in ["landscape.jpg", "poster.jpg"] {
+        for name in ["landscape.jpg", "poster.jpg", "logo.png"] {
             try Data(name.utf8).write(to: originalURL.deletingLastPathComponent().appendingPathComponent(name))
         }
 
@@ -728,7 +729,8 @@ final class DownloadQueueTests: XCTestCase {
         XCTAssertEqual(replacement?.status, .failed)
         XCTAssertEqual(replacement?.snapshot.artworkFileName, "landscape.jpg")
         XCTAssertEqual(replacement?.snapshot.posterArtworkFileName, "poster.jpg")
-        for name in ["landscape.jpg", "poster.jpg"] {
+        XCTAssertEqual(replacement?.snapshot.logoArtworkFileName, "logo.png")
+        for name in ["landscape.jpg", "poster.jpg", "logo.png"] {
             XCTAssertEqual(
                 try Data(contentsOf: originalURL.deletingLastPathComponent().appendingPathComponent(name)),
                 Data(name.utf8)

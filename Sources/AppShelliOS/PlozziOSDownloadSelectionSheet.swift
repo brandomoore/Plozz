@@ -317,7 +317,7 @@ struct PlozziOSDownloadSelectionContent: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            SettingsGroupedSheetList {
                 Section {
                     if supportsReducedQuality {
                         Picker("Quality", selection: $quality) {
@@ -477,7 +477,7 @@ struct PlozziOSDownloadSelectionContent: View {
     }
 
     private func versions(for episode: EpisodeDownloadSelection.Episode) -> some View {
-        List {
+        SettingsGroupedSheetList {
             Section {
                 versionRows(for: episode)
             } footer: {

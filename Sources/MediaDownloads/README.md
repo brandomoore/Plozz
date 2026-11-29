@@ -43,14 +43,15 @@ from their downloaded episodes; absent episodes and non-downloaded versions are
 not advertised. Artwork and subtitle references must be local. No online provider
 is used as a fallback, even when the local catalog is empty.
 
-Downloads pin both landscape artwork and a separate movie/series poster in their
-own folder. Home, Watchlist, search, and detail reuse those local files; episodes
-retain their landscape image while portrait cards use the owning show's poster.
-Any authorized downloaded episode or version can supply a missing parent poster.
+Each download keeps landscape artwork, a separate movie/series poster, and a
+transparent title logo when available. Home, Watchlist, search, and detail reuse
+those local files; episodes retain their landscape image while portrait cards
+use the owning show's poster.
+Any authorized downloaded episode or version can supply a missing show poster or logo.
 Existing downloads repair missing or damaged images when Plozz is active, online,
 and the download network policy permits it. Offline Mode never fetches artwork;
-previously unsaved posters need an allowed online opportunity before going offline.
-Artwork repair and quality replacement preserve downloaded media and both image
+previously unsaved artwork needs an allowed online opportunity before going offline.
+Artwork repair and quality replacement preserve downloaded media and all image
 roles across registry reloads.
 
 `PinnedMediaSnapshot.sourceUserID` captures the source identity when downloading.
@@ -73,9 +74,12 @@ Settings → Downloads. A missing network path displays a separate status withou
 enabling downloaded-only browsing; a connected path does not prove that the
 internet or a particular server is reachable. The dismissible status uses the
 same adaptive placement as guide progress, yielding to guide and action messages.
-Dismissal persists across pages until the mode or connectivity episode changes;
-it never disables the mode.
+Tap **Offline Mode** to confirm turning it off. Cancel keeps the notice and mode;
+the separate dismiss button hides only the notice until the mode or connectivity
+episode changes. The network-loss notice has no mode action.
 
+The active-transfer summary on the Downloads tab uses the same themed card
+surface as Settings → Downloads, for both running and paused transfers.
 Download settings use short control labels. Background-speed and converted-quality
 limitations remain beside the relevant choices, without an About Downloads section.
 Download selection shows quality-specific track guidance and automatic text-subtitle
