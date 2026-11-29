@@ -1267,6 +1267,9 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   width, a 16-point leading inset, and 4-point top/bottom/trailing insets around
   a centered 44-by-44 dismissal target. A normal one-line notice is 52 points
   tall; longer or accessibility-sized text can wrap without shrinking the target.
+  On iPhone and iPad, Home also uses this compact notice when an active source
+  needs sign-in. Tapping the source opens its sign-in sheet over Home; closing
+  the notice leaves the source unchanged and recovery available in Settings.
   Standard feedback and multi-line guide progress retain their existing spacing.
   Guide progress uses a leading spinner centered beside a left-aligned title and
   detail column, with dismissal centered at the trailing edge. Determinate

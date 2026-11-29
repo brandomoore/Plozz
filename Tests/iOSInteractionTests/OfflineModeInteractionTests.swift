@@ -60,6 +60,30 @@ final class OfflineModeInteractionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["No Downloads"].waitForNonExistence(timeout: 5))
     }
 
+    func testExpiredSourceOffersSignInOverHomeWithoutReplacingComingSoon() {
+        app.launchArguments = ["--offline-review-fixture", "--offline-page=home-sign-in"]
+        app.launch()
+        let action = app.buttons["home-sign-in-action"]
+        let release = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Northern Lights")).firstMatch
+        XCTAssertTrue(action.waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertEqual(action.label, "Sign in to Home server again")
+        XCTAssertTrue(release.waitForExistence(timeout: 8), app.debugDescription)
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = "Home sign-in notice"
+        image.lifetime = .keepAlways
+        add(image)
+        action.tap()
+        XCTAssertTrue(app.textFields["server-sign-in-username"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Home server"].exists)
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5), app.debugDescription)
+        cancel.tap()
+        XCTAssertTrue(action.waitForExistence(timeout: 5))
+        app.buttons["home-sign-in-dismiss"].tap()
+        XCTAssertTrue(action.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(release.isHittable)
+    }
+
     private func launch(page: String) {
         app.launchArguments = ["--offline-review-fixture", "--offline-page=\(page)"]
         app.launch()

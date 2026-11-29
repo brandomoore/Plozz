@@ -143,7 +143,7 @@ struct PlozziOSOfflineStatusNotice: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        PlozziOSDismissibleStatusNotice(palette: palette, dismissIdentifier: "offline-status-dismiss", onDismiss: onDismiss) {
             if notice == .offlineMode {
                 Button { confirmsTurnOff = true } label: {
                     label.frame(minHeight: 44).contentShape(Rectangle())
@@ -159,6 +159,19 @@ struct PlozziOSOfflineStatusNotice: View {
             } else {
                 label
             }
+        }
+    }
+}
+
+struct PlozziOSDismissibleStatusNotice<Content: View>: View {
+    let palette: ThemePalette
+    let dismissIdentifier: String
+    let onDismiss: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        HStack(spacing: 8) {
+            content()
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
                     .frame(width: 44, height: 44)
@@ -166,7 +179,7 @@ struct PlozziOSOfflineStatusNotice: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Dismiss")
-            .accessibilityIdentifier("offline-status-dismiss")
+            .accessibilityIdentifier(dismissIdentifier)
         }
         .font(.subheadline)
         .foregroundStyle(palette.primaryText)

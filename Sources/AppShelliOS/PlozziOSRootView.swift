@@ -14,6 +14,13 @@ import Foundation
 import SwiftUI
 import UIKit
 
+typealias PlozziOSUpcomingFeedLoader =
+    @Sendable (@escaping @MainActor @Sendable ([UpcomingRelease]) -> Void) async throws -> UpcomingFeedSnapshot
+
+extension EnvironmentValues {
+    @Entry var plozziOSUpcomingFeedLoader: PlozziOSUpcomingFeedLoader?
+}
+
 @MainActor
 private enum PlozziOSProcessComposition {
     static let appModel = PlozziOSAppModel()
@@ -1265,8 +1272,7 @@ struct PlozziOSTabShell: View {
     @State private var hasChosenNavigationDestination = false
     @State private var scrollToTopRequest = 0
     let homeViewModelBox: LazyViewState<HomeViewModel>
-    var upcomingFeedLoader:
-        (@Sendable (@escaping @MainActor @Sendable ([UpcomingRelease]) -> Void) async throws -> UpcomingFeedSnapshot)?
+    @Environment(\.plozziOSUpcomingFeedLoader) private var upcomingFeedLoader
     var sharedHomeViewModel: HomeViewModel {
         homeViewModelBox.value(forKey: homeContentIdentity, onDiscard: { $0.invalidate() }) {
             Self.makeHomeViewModel(appModel: appModel)
