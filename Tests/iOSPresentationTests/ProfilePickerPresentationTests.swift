@@ -88,6 +88,72 @@ final class ProfilePickerPresentationTests: XCTestCase {
 
     @Observable fileprivate final class FlightSelection { var id: String? }
 
+    func testSelectionBackdropCoversTheWindowDuringFlightAndHold() async throws {
+        struct Picker: View {
+            let flight: PlozziOSProfileAvatarFlight
+            let selection: FlightSelection
+            let profiles: [Profile]
+            @Namespace private var identity
+
+            var body: some View {
+                PlozziOSProfilePickerView(
+                    profiles: profiles, activeProfileID: profiles[0].id, onSelect: { _ in },
+                    onCancel: {}, identityNamespace: identity, selectedProfileID: selection.id,
+                    centersSelection: selection.id != nil
+                )
+                .environment(\.plozziOSPickerFlight, flight)
+                .environment(\.themePalette, .dark)
+                .environment(\.gradientBackgroundsEnabled, true)
+                .background(Color(uiColor: .magenta).ignoresSafeArea())
+            }
+        }
+        let selection = FlightSelection(), flight = PlozziOSProfileAvatarFlight()
+        let profiles = (1...30).map {
+            Profile(id: "viewer-\($0)", name: "Viewer \($0)", avatarSymbol: "star.fill", colorIndex: 1)
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        try await withWindow(Picker(flight: flight, selection: selection, profiles: profiles),
+                             size: scene.coordinateSpace.bounds.size) { window in
+            try await Task.sleep(for: .seconds(1.2))
+            func viewport(in view: UIView) -> PlozziOSProfileAvatarFlight.Viewport? {
+                if let surface = view as? PlozziOSProfileAvatarFlight.Viewport { return surface }
+                return view.subviews.lazy.compactMap { viewport(in: $0) }.first
+            }
+            let surface = try XCTUnwrap(viewport(in: window))
+            let before = self.capture(window)
+            let selected = profiles[1]
+            flight.prepare(profileID: selected.id, avatarSize: PlozziOSProfilePickerLayout(
+                width: window.bounds.width, itemCount: profiles.count, usesAccessibleText: false
+            ).avatarSize, targetSize: 88, reduceMotion: false) { _ in
+                ImageRenderer(content: Text(selected.name).foregroundStyle(.white)).uiImage
+            }
+            XCTAssertEqual(flight.profileID, selected.id)
+            // Hold the real composited flight mid-dissolve, rather than racing the simulator's frame clock.
+            surface.layer.speed = 0
+            selection.id = selected.id
+            try await Task.sleep(for: .milliseconds(100))
+            let dissolve = try XCTUnwrap(surface.layer.animation(forKey: "picker-dissolve"))
+            surface.layer.timeOffset = dissolve.beginTime + dissolve.duration / 2
+            let during = self.capture(window, name: "profile-flight-midpoint")
+            surface.layer.timeOffset = dissolve.beginTime + 1
+            let held = self.capture(window, name: "profile-flight-held")
+            let swatch = try XCTUnwrap(ImageRenderer(content: ThemePalette.dark.backgroundBase.frame(width: 4, height: 4)).uiImage)
+            let expected = try self.brightness(swatch, x: 2, y: 2)
+            let x = 8, width = Int(window.bounds.width), maxY = Int(window.bounds.height) - 1
+            for y in [2, maxY - 2] {
+                for x in [8, width / 4, width / 2, width * 3 / 4, width - 8] {
+                    XCTAssertEqual(try self.brightness(held, x: x, y: y), expected, accuracy: 1, "Held edge at \(x),\(y)")
+                }
+            }
+            for y in [2, Int(window.safeAreaInsets.top) + 2, maxY / 2, maxY - 2] {
+                let initial = try self.brightness(before, x: x, y: y)
+                let midway = try self.brightness(during, x: x, y: y)
+                XCTAssertEqual(try self.brightness(held, x: x, y: y), expected, accuracy: 1)
+                XCTAssertEqual(Double(midway), Double(initial + expected) / 2, accuracy: 3, "Dissolve at y=\(y)")
+            }
+        }
+    }
+
     func testCenteredFlightKeepsItsCaptionVisibleBelowTheAvatar() async throws {
         struct Surface: View {
             let flight: PlozziOSProfileAvatarFlight
