@@ -189,8 +189,10 @@ household multi-user UI on top of `CoreModels.ProfileStore`.
   finishes. When the selected avatar moves to the center, one window-filling
   layer dissolves over the grid, status bar background, and home-indicator area
   together. Switching themes fades to the new profile's color, even between
-  Black and Dark or when the palette changes after the avatar lands. Reduce
-  Motion applies the new color immediately. The picker controls keep their normal safe-area insets.
+  Black and Dark or when the palette changes after the avatar lands. When
+  verification keeps the grid on screen, switching between a solid background
+  and a gradient also crossfades. Reduce Motion applies the new appearance
+  immediately. The picker controls keep their normal safe-area insets.
   A pending PIN never opens automatically when the picker appears: only a
   profile tap starts authorization, including when a restored profile is locked.
   The modal owner sits outside the profile-scoped shell identity;

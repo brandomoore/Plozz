@@ -1,9 +1,62 @@
 #if os(iOS)
+import CoreNetworking
+import CoreUI
 import SwiftUI
 import UIKit
 
 extension EnvironmentValues {
     @Entry var plozziOSPickerFlight: PlozziOSProfileAvatarFlight?
+}
+
+/// Keep both profiles' backgrounds on the compositor while activation is working
+/// on the main thread. Inserting a SwiftUI mesh for the incoming profile can snap.
+struct PlozziOSPickerBackground: UIViewRepresentable {
+    let palette: ThemePalette
+    let gradient: Bool
+    let reduceMotion: Bool
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.isOpaque = true
+        return view
+    }
+
+    final class Coordinator {
+        var palette: ThemePalette?
+        var gradient: Bool?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        let previous = context.coordinator
+        if reduceMotion { view.layer.removeAnimation(forKey: "profile-background") }
+        guard previous.palette != palette || previous.gradient != gradient else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if previous.palette != nil, !reduceMotion {
+            let fade = CATransition()
+            fade.type = .fade
+            fade.duration = 0.8
+            fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            view.layer.add(fade, forKey: "profile-background")
+        }
+        view.backgroundColor = UIColor(palette.backgroundBase)
+        if gradient {
+            // The stock mesh uses unit coordinates, so the same texture fills any viewport.
+            let renderer = ImageRenderer(content: AmbientGradientBackground(palette: palette)
+                .frame(width: 256, height: 256))
+            let image = renderer.cgImage
+            if image == nil { PlozzLog.app.error("Could not render the profile picker's gradient background") }
+            view.layer.contents = image
+        } else {
+            view.layer.contents = nil
+        }
+        previous.palette = palette
+        previous.gradient = gradient
+        CATransaction.commit()
+    }
 }
 
 /// The name and artwork share one presentation layer throughout the flight.

@@ -89,13 +89,13 @@ final class ProfilePickerPresentationTests: XCTestCase {
     @Observable fileprivate final class FlightSelection {
         var id: String?
         var palette = ThemePalette.dark
+        var gradient = true
     }
 
     private struct Picker: View {
         let flight: PlozziOSProfileAvatarFlight
         let selection: FlightSelection
         let profiles: [Profile]
-        var gradient = true
         @Namespace private var identity
 
         var body: some View {
@@ -106,7 +106,7 @@ final class ProfilePickerPresentationTests: XCTestCase {
             )
             .environment(\.plozziOSPickerFlight, flight)
             .environment(\.themePalette, selection.palette)
-            .environment(\.gradientBackgroundsEnabled, gradient)
+            .environment(\.gradientBackgroundsEnabled, selection.gradient)
             .background(Color(uiColor: .magenta).ignoresSafeArea())
         }
     }
@@ -164,9 +164,10 @@ final class ProfilePickerPresentationTests: XCTestCase {
     func testProfileThemesFadeAcrossTheWindowOnTheGridAndCenteredAvatar() async throws {
         let selection = FlightSelection(), flight = PlozziOSProfileAvatarFlight()
         selection.palette = .pureBlack
+        selection.gradient = false
         let viewer = Profile(id: "viewer", name: "Viewer", avatarSymbol: "star.fill", colorIndex: 1)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        try await withWindow(Picker(flight: flight, selection: selection, profiles: [viewer], gradient: false),
+        try await withWindow(Picker(flight: flight, selection: selection, profiles: [viewer]),
                              size: scene.coordinateSpace.bounds.size) { window in
             try await Task.sleep(for: .seconds(1))
             // The palette may arrive while verifying, during travel, or after landing.
@@ -199,6 +200,37 @@ final class ProfilePickerPresentationTests: XCTestCase {
                 let intermediate = samples.filter { $0 > min(incoming, outgoing) + 1 && $0 < max(incoming, outgoing) - 1 }
                 XCTAssertGreaterThanOrEqual(Set(intermediate).count, 3,
                     "Expected a visible theme fade, step=\(step), frames=\(samples)")
+            }
+        }
+    }
+
+    func testVerificationGridFadesWhenIncomingProfileEnablesGradients() async throws {
+        let selection = FlightSelection()
+        selection.palette = .pureBlack
+        selection.gradient = false
+        let viewer = Profile(id: "viewer", name: "Viewer", avatarSymbol: "star.fill", colorIndex: 1)
+        try await withWindow(Picker(flight: .init(), selection: selection, profiles: [viewer]),
+                             size: .init(width: 390, height: 844)) { window in
+            try await Task.sleep(for: .seconds(1))
+            let ys = [4, Int(window.bounds.midY), Int(window.bounds.maxY) - 4]
+            @MainActor func levels() throws -> [Int] {
+                let frame = self.capture(window, afterUpdates: false)
+                return try ys.map { try self.brightness(frame, x: 8, y: $0) }
+            }
+            let before = try levels()
+            selection.gradient = true
+            selection.palette = .dark
+            var frames = [[Int]]()
+            let end = ContinuousClock.now.advanced(by: .seconds(1))
+            repeat {
+                try await Task.sleep(for: .milliseconds(20))
+                frames.append(try levels())
+            } while ContinuousClock.now < end
+            let after = try XCTUnwrap(frames.last)
+            XCTAssertGreaterThan(abs(after[0] - after[2]), 5, "The mesh must survive the transition.")
+            for index in ys.indices {
+                let middle = frames.map { $0[index] }.filter { $0 > before[index] + 1 && $0 < after[index] - 1 }
+                XCTAssertGreaterThanOrEqual(Set(middle).count, 3, "Gradient snapped at y=\(ys[index]).")
             }
         }
     }

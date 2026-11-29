@@ -290,12 +290,7 @@ struct PlozziOSProfilePickerView: View {
                 }
             }
             .background {
-                palette.backgroundBase
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.8), value: palette.backgroundBase)
-                    .overlay {
-                        if gradientEnabled { AmbientGradientBackground(palette: palette).transition(.opacity) }
-                    }
-                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.8), value: gradientEnabled)
+                PlozziOSPickerBackground(palette: palette, gradient: gradientEnabled, reduceMotion: reduceMotion)
                     .ignoresSafeArea()
             }
             .toolbar(manager != nil || offlineMode != nil || onCancel != nil ? .visible : .automatic, for: .navigationBar)
