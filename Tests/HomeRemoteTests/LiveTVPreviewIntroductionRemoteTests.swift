@@ -170,7 +170,11 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         let playlist = app.buttons["live-tv-setup-playlist"]
         XCTAssertTrue(playlist.waitForExistence(timeout: 10))
         assertFocused(playlist)
-        XCUIRemote.shared.press(.right)
+        let appearance = XCTAttachment(screenshot: app.screenshot())
+        appearance.name = "live-tv-setup-first-choice-focused"
+        appearance.lifetime = .keepAlways
+        add(appearance)
+        XCUIRemote.shared.press(.down)
         assertFocused(app.buttons["live-tv-setup-server"])
         XCUIRemote.shared.press(.menu)
         assertFocused(navigation)

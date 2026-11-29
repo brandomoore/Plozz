@@ -294,6 +294,7 @@ private struct SetupCardsFixture: View {
             createChannel: { selectedAction = "library" }
         )
         .frame(width: arguments.contains("--setup-compact") ? 720 : nil)
+        .background { HomeAmbientMeshBackground(isActive: false) }
         .settingsPageBackground()
         .environment(\.layoutDirection, arguments.contains("--rtl") ? .rightToLeft : .leftToRight)
         .environment(\.themePalette, arguments.contains("--light") ? .light : .dark)

@@ -44,6 +44,7 @@ public struct RetainedFullscreenWorkspace<Content: View>: UIViewControllerRepres
                 .environment(\.dynamicTypeSize, environment.dynamicTypeSize)
                 .environment(\.colorScheme, environment.colorScheme)
                 .environment(\.themePalette, environment.themePalette)
+                .environment(\.homeAmbientBackdrop, environment.homeAmbientBackdrop)
                 .environment(\.gradientBackgroundsEnabled, environment.gradientBackgroundsEnabled)
                 .environment(\.plozzReduceTransparency, environment.plozzReduceTransparency)
                 .environment(\.plozzReducePanelGlass, environment.plozzReducePanelGlass)

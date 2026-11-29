@@ -844,14 +844,13 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
                 let request = VNRecognizeTextRequest()
                 request.recognitionLevel = .accurate
                 request.recognitionLanguages = ["en-US"]
-                request.customWords = ["IPTV", "Plozz"]
+                request.customWords = ["M3U", "Xtream", "Jellyfin", "Emby", "Plex", "Plozz"]
                 try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
                 let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
                     .joined(separator: " ")
-                for choice in ["IPTV provider", "Media server", "Plozz channels"] {
+                for choice in ["playlist or Xtream", "Jellyfin", "Emby", "Plex", "Plozz channels"] {
                     XCTAssertTrue(text.contains(choice), "\(choice) must be visible without scrolling: \(text)")
                 }
-                XCTAssertTrue(text.contains("Experimental"), "Setup must disclose Live TV's status: \(text)")
             }
         }
     }
@@ -1154,9 +1153,7 @@ private struct SetupBackgroundFixture: View {
             let layout = PrototypePreviewLayout(size: geometry.size, safeAreaInsets: geometry.safeAreaInsets)
             ZStack(alignment: .topLeading) {
                 AppBackground(palette: palette)
-                PrototypePreviewScrim(layout: layout, reduceTransparency: false)
-                    .frame(width: layout.bounds.width, height: layout.bounds.height)
-                    .position(x: layout.bounds.midX, y: layout.bounds.midY)
+                HomeAmbientMeshBackground(isActive: false)
                 if showsWelcome {
                     PrototypeGuidePlacement(frame: layout.contentFrame, canvasWidth: geometry.size.width) {
                         LiveTVSetupWelcome(addPlaylist: {}, useServer: {}, createChannel: {})

@@ -1995,6 +1995,7 @@ struct MainTabView: View {
         let _ = plozzPrintChanges { Self._printChanges() }
         let _ = PlozzBodyRate.tick("MainTabView")
         return playbackShell
+        .homeAmbientGradientScope(homeRuntime.scopeKey)
         #if os(tvOS)
         .background(
             TVProfilePlaybackPresence(

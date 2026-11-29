@@ -1355,6 +1355,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 }
             } else if showsSourceEmptyState, let sources,
                       sources.configuration.playlists.isEmpty && sources.configuration.servers.isEmpty {
+                HomeAmbientMeshBackground(isActive: isActive && isGuidePresented && sheet == nil && !showsPreviewIntroduction)
                 PrototypeGuidePlacement(frame: layout.contentFrame, canvasWidth: canvasWidth) {
                     LiveTVSetupWelcome(
                         addPlaylist: {

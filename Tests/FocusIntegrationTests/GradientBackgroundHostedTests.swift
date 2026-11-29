@@ -12,7 +12,7 @@ import FeatureLiveTVCore
 
 @MainActor
 final class GradientBackgroundHostedTests: XCTestCase {
-    func testLiveTVSetupSharesOneBackdropWithHorizontalNavigationAndCards() async throws {
+    func testLiveTVSetupUsesHomeTintBehindThePanelWithoutStealingNavigationFocus() async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while !UIApplication.shared.connectedScenes.contains(where: { $0.activationState == .foregroundActive }),
               ContinuousClock.now < deadline {
@@ -44,6 +44,8 @@ final class GradientBackgroundHostedTests: XCTestCase {
         }
         for (name, palette) in [("dark", ThemePalette.dark), ("black", .pureBlack), ("light", .light)] {
             for (gradient, reduced) in [(true, false), (false, false), (true, true)] {
+                let home = HomeAmbientPalette()
+                if !reduced { home.tint = [.purple, .blue, .green, .pink] }
                 host.rootView = AnyView(
                     TopBarNavigation(
                         destinations: [.home, .liveTV, .search], selection: .constant(.liveTV),
@@ -65,6 +67,7 @@ final class GradientBackgroundHostedTests: XCTestCase {
                     .environment(\.themePalette, palette)
                     .environment(\.colorScheme, palette.isLight ? .light : .dark)
                     .environment(\.gradientBackgroundsEnabled, gradient)
+                    .environment(\.homeAmbientBackdrop, home)
                     .environment(\.plozzReduceTransparency, reduced)
                     .environment(\.locale, Locale(identifier: "en"))
                     .environment(\.navigationStartupFocusAllowed, false)
@@ -79,14 +82,17 @@ final class GradientBackgroundHostedTests: XCTestCase {
                 add(attachment)
                 let renderer = ImageRenderer(content:
                     SettingsPageBackground()
+                        .overlay { HomeAmbientMeshBackground(isActive: false) }
                         .frame(width: 1920, height: 1080)
                         .environment(\.themePalette, palette)
+                        .environment(\.homeAmbientBackdrop, home)
                         .environment(\.gradientBackgroundsEnabled, gradient)
                         .environment(\.colorScheme, palette.isLight ? .light : .dark)
                 )
                 let reference = try XCTUnwrap(renderer.uiImage)
-                for x in [CGFloat(80), 1840] {
-                    for y in stride(from: CGFloat(140), through: 1000, by: 20) {
+                // Corners keep their colors as the interior mesh vertices drift.
+                for x in [CGFloat(8), 1912] {
+                    for y in [CGFloat(8), 1072] {
                         let point = CGPoint(x: x, y: y)
                         let actual = try pixel(image, at: point)
                         let expected = try pixel(reference, at: point)
@@ -96,65 +102,21 @@ final class GradientBackgroundHostedTests: XCTestCase {
                         }
                     }
                 }
-                let cards = nativeCards(in: window)
-                XCTAssertEqual(cards.count, 3, "Setup must use the shared native detail-card controls.")
-                if name == "dark", gradient, !reduced {
-                    let server = try XCTUnwrap(cards.sorted {
-                        $0.convert($0.bounds, to: window).minX < $1.convert($1.bounds, to: window).minX
-                    }.dropFirst().first)
-                    let cgImage = try XCTUnwrap(image.cgImage)
-                    let scale = CGFloat(cgImage.width) / window.bounds.width
-                    let frame = server.contentView.convert(server.contentView.bounds, to: window)
-                    let crop = try XCTUnwrap(cgImage.cropping(to: frame
-                        .applying(CGAffineTransform(scaleX: scale, y: scale))))
+                if gradient {
                     let request = VNRecognizeTextRequest()
                     request.recognitionLevel = .accurate
                     request.recognitionLanguages = ["en"]
-                    try VNImageRequestHandler(cgImage: crop).perform([request])
+                    request.customWords = ["M3U", "Xtream", "Jellyfin", "Emby", "Plex", "Plozz"]
+                    try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
                     let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
                         .joined(separator: " ")
-                    XCTAssertTrue(text.contains("Live TV from Jellyfin, Emby, or Plex."), text)
-                    XCTAssertFalse(text.localizedCaseInsensitiveContains("guide only"), text)
-                }
-                let cardRenderer = ImageRenderer(content:
-                    SettingsPageBackground()
-                        .overlay {
-                            (palette.isLight ? Color.black : .white).opacity(0.05)
-                        }
-                        .frame(width: 1920, height: 1080)
-                        .environment(\.themePalette, palette)
-                        .environment(\.gradientBackgroundsEnabled, gradient)
-                        .environment(\.colorScheme, palette.isLight ? .light : .dark)
-                )
-                let cardReference = try XCTUnwrap(cardRenderer.uiImage)
-                for card in cards where !card.isFocused {
-                    if !gradient || reduced {
-                        // TVUIKit dims disabled opaque cards; validate their semantic
-                        // fill instead of comparing them with enabled-card pixels.
-                        XCTAssertEqual(card.cardBackgroundColor, UIColor(palette.raised.fill))
-                        XCTAssertTrue(descendants(NativeGradientCardFill.View.self, in: card).allSatisfy(\.isHidden))
-                        continue
-                    }
-                    let point = card.contentView.convert(CGPoint(
-                        x: card.contentView.bounds.width * 0.9,
-                        y: card.contentView.bounds.height * 0.65
-                    ), to: window)
-                    let actual = try pixel(image, at: point)
-                    let expected = try pixel(cardReference, at: point)
-                    for channel in 0..<3 {
-                        XCTAssertLessThanOrEqual(abs(actual[channel] - expected[channel]), 3,
-                            "Card \(name), gradient=\(gradient), reduced=\(reduced): \(actual) vs \(expected)")
+                    for label in ["M3U playlist or Xtream", "Jellyfin", "Emby", "Plex", "Plozz channels"] {
+                        XCTAssertTrue(text.contains(label), "\(name), reduced=\(reduced): \(text)")
                     }
                 }
-                let focus = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
-                XCTAssertNotNil(focus.focusedItem)
-                for card in cards {
-                    let center = card.convert(CGPoint(x: card.bounds.midX, y: card.bounds.midY), to: window)
-                    let hit = window.hitTest(center, with: nil)
-                    XCTAssertTrue(card.isEnabled, "The navigation gate must not dim resting setup cards.")
-                    XCTAssertFalse(hit?.isDescendant(of: card) == true, "Setup actions must wait for explicit content entry.")
-                    XCTAssertFalse(card.isFocused, "Setup must not steal focus from horizontal navigation.")
-                }
+                let focused = try XCTUnwrap(UIFocusSystem.focusSystem(for: window)?.focusedItem)
+                let frame = try DetailTintFocusProbe.nativeFocusFrame(focused, in: window)
+                XCTAssertLessThan(frame.midY, window.bounds.height / 4, "Focus must stay in the top navigation.")
             }
         }
     }
@@ -638,10 +600,19 @@ final class GradientBackgroundHostedTests: XCTestCase {
         let returned = try pixel(capture(window), at: CGPoint(x: 600, y: 400))
         XCTAssertNil(fill.layer.animation(forKey: "gradientPalette"),
                      "Native cards must not continue a stock-to-artwork fade after returning.")
-        for (actual, expected) in zip(returned, red) {
+        for (actual, expected) in zip(returned, inactive) {
             XCTAssertEqual(actual, expected, accuracy: 2,
                            "Returning Home must restore its palette before the transition cover lifts.")
         }
+        state.visible = false
+        state.showsSetup = true
+        try await waitForHostedLayout(window)
+        let borrowed = try pixel(capture(window), at: CGPoint(x: 80, y: 80))
+        XCTAssertGreaterThan(borrowed[0], borrowed[2] + 8, "Setup must borrow the displayed red artwork.")
+        state.profile = "other"
+        try await waitForHostedLayout(window)
+        let fallback = try pixel(capture(window), at: CGPoint(x: 80, y: 80))
+        XCTAssertGreaterThan(fallback[2], fallback[0], "A different profile must get the stock Plozz tint.")
     }
 
     private func capture(_ window: UIWindow) throws -> UIImage {
@@ -784,6 +755,8 @@ private struct GradientEmptyLibraryChannels: LibraryChannelDefinitionStoring {
 private final class GradientFixtureState {
     var enabled = true
     var visible = true
+    var showsSetup = false
+    var profile = "original"
 }
 @MainActor
 private final class GradientBodyCounter { var evaluations = 0 }
@@ -808,7 +781,11 @@ private struct GradientHomeFixture: View {
                 .frame(width: 48, height: 48)
             }
             .heroArtworkSource(id: "artwork", isActive: state.visible)
-            .artworkGradientBackground(scope: ObjectIdentifier(state), isVisible: state.visible)
+            .artworkGradientBackground(scope: ObjectIdentifier(state), isVisible: state.visible, isHome: true)
+            .overlay {
+                if state.showsSetup { HomeAmbientMeshBackground(isActive: false) }
+            }
+            .homeAmbientGradientScope(state.profile)
             .background { AppBackground(palette: .dark) }
             .environment(\.themePalette, .dark)
             .environment(\.gradientBackgroundsEnabled, state.enabled)

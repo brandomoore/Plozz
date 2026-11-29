@@ -1894,6 +1894,7 @@ struct PlozziOSTabShell: View {
                 Color.clear
             } else {
                 contentAwareTabs
+                    .homeAmbientGradientScope(homeContentIdentity)
                     .overlay {
                         if let music = appModel.music, music.authorizationID != nil {
                             MusicPlayerOverlay(

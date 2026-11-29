@@ -1,3 +1,4 @@
+import CoreModels
 import CoreUI
 import FeatureLiveTVCore
 import SwiftUI
@@ -13,96 +14,174 @@ struct LiveTVSetupWelcome: View {
     var automaticChannels: LiveTVAutomaticChannelsState? = nil
     @Environment(\.themePalette) private var palette
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.plozzReduceTransparency) private var reduceTransparency
+    @Environment(\.plozzReducePanelGlass) private var reducePanelGlass
 
     var body: some View {
         GeometryReader { geometry in
-            let inset = geometry.size.width >= 900 ? PlozzTheme.Spacing.xxxLarge : PlozzTheme.Spacing.large
-            #if os(iOS)
-            let maximumWidth: CGFloat = 640
-            let choiceSpacing = PlozzTheme.Spacing.medium
-            let fitsRow = false
-            #else
-            let maximumWidth = PlozzTheme.Metrics.settingsContentMaxWidth
-            let choiceSpacing = PlozzTheme.Spacing.large
-            let contentWidth = min(
-                maximumWidth, geometry.size.width - inset * 2)
-            let choiceCount = createChannel == nil ? 2 : 3
-            let fitsRow = contentWidth >= CGFloat(choiceCount) * 320
-                + CGFloat(choiceCount - 1) * PlozzTheme.Spacing.large
-                && !typeSize.isAccessibilitySize
-            #endif
             ScrollView {
-                VStack(alignment: .leading, spacing: PlozzTheme.Spacing.xLarge) {
-                    LiveTVSetupIntroduction()
-                    let layout = fitsRow
-                        ? AnyLayout(HStackLayout(alignment: .top, spacing: choiceSpacing))
-                        : AnyLayout(VStackLayout(alignment: .leading, spacing: choiceSpacing))
+                VStack(alignment: .leading, spacing: PlozzTheme.Spacing.large) {
+                    #if os(tvOS)
+                    let width = min(geometry.size.width - 2 * PlozzTheme.Spacing.xLarge, 1560)
+                    let wide = width >= 980 && !typeSize.isAccessibilitySize
+                    let layout = wide ? AnyLayout(HStackLayout(spacing: PlozzTheme.Spacing.xxxLarge))
+                        : AnyLayout(VStackLayout(alignment: .leading, spacing: PlozzTheme.Spacing.large))
                     layout {
-                        LiveTVSetupChoice(
-                            title: "IPTV provider",
-                            detail: "M3U playlists and Xtream accounts.",
-                            actionTitle: "Connect provider",
-                            symbol: "list.bullet.rectangle",
-                            action: addPlaylist
-                        )
-                        .accessibilityIdentifier("live-tv-setup-playlist")
-                        LiveTVSetupChoice(
-                            title: "Media server",
-                            detail: LocalizedStringResource(
-                                "Live TV from Jellyfin, Emby, or Plex.",
-                                comment: "Media-server setup choice for live channels from a configured server. Separate from generated channels using the user's media library."
-                            ),
-                            actionTitle: "Choose server",
-                            symbol: "server.rack",
-                            action: useServer
-                        )
-                        .accessibilityIdentifier("live-tv-setup-server")
-                        if let createChannel {
-                            LiveTVSetupChoice(
-                                title: "Plozz channels",
-                                detail: "Turn your library into TV channels.",
-                                actionTitle: automaticChannels?.enabled == true
-                                    ? "Manage channels" : "Enable channels",
-                                symbol: "sparkles.tv",
-                                action: createChannel
-                            )
-                            .accessibilityIdentifier("live-tv-setup-library")
-                            .accessibilityLabel(automaticChannels?.enabled == true
-                                ? Text("Manage Plozz channels") : Text("Enable Plozz channels"))
+                        VStack(alignment: .leading, spacing: PlozzTheme.Spacing.small) {
+                            Text("Live TV").font(.headline).foregroundStyle(palette.secondaryText)
+                            Text("Add your channels").font(.largeTitle.weight(.semibold))
+                                .foregroundStyle(palette.primaryText)
+                                .accessibilityAddTraits(.isHeader)
                         }
+                        .frame(width: wide ? width * 0.34 : nil, alignment: .leading)
+                        choices
                     }
-                    .plozzAdaptiveCardSurface()
-                    .fixedSize(horizontal: false, vertical: true)
-                    if let automaticChannels, automaticChannels.needsEmptyState {
-                        LiveTVAutomaticChannelsStatusView(state: automaticChannels)
-                    }
-                    if let issue {
-                        Label {
-                            Text(issue)
-                        } icon: {
-                            Image(systemName: "exclamationmark.triangle")
-                        }
-                        if let retryLibrary {
-                            Button("Retry Plozz channels", action: retryLibrary)
-                                .plozzActionButton(role: .secondary)
-                        }
-                    }
-                    ForEach(serverStatuses) { status in
-                        LiveTVEnrollmentStatusRow(status: status)
-                    }
-                    if serverStatuses.contains(where: { $0.failure != nil }), let retryServers {
-                        Button("Retry", action: retryServers)
-                            .plozzActionButton(role: .secondary)
-                    }
+                    .padding(wide ? PlozzTheme.Spacing.xxxLarge : PlozzTheme.Spacing.large)
+                    .background { panel }
+                    #else
+                    Text("Set up Live TV").font(.largeTitle.weight(.semibold))
+                        .foregroundStyle(palette.primaryText)
+                        .accessibilityAddTraits(.isHeader)
+                    choices
+                        .padding(PlozzTheme.Spacing.medium)
+                        .background { panel }
+                    #endif
+                    Text("Connect channels you are authorized to access. Plozz does not provide TV content or channel subscriptions.")
+                        .font(.footnote)
+                        .foregroundStyle(palette.secondaryText)
+                        #if os(tvOS)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                        #endif
+                    feedback
                 }
-                .frame(maxWidth: maximumWidth, alignment: .leading)
-                .padding(inset)
-                .frame(maxWidth: .infinity, alignment: .center)
+                .fixedSize(horizontal: false, vertical: true)
+                #if os(tvOS)
+                .frame(maxWidth: 1560)
+                .padding(PlozzTheme.Spacing.xLarge)
+                .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+                #else
+                .frame(maxWidth: 640)
+                .padding(PlozzTheme.Spacing.medium)
+                .frame(maxWidth: .infinity)
+                #endif
             }
             .scrollIndicators(.hidden)
         }
-        .foregroundStyle(palette.primaryText)
+        .tint(palette.accent)
         .accessibilityIdentifier("live-tv-source-welcome")
+    }
+
+    private var panel: some View {
+        Color.clear
+            .plozzGlassPanel(cornerRadius: PlozzTheme.Metrics.mediumCardCornerRadius, scrimOpacity: 0)
+            .environment(\.plozzReduceTransparency, reduceTransparency || reducePanelGlass)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+
+    private var choices: some View {
+        #if os(tvOS)
+        let gap = PlozzTheme.Spacing.large
+        #else
+        let gap = PlozzTheme.Spacing.small
+        #endif
+        return VStack(spacing: gap) {
+            LiveTVSetupRow(action: addPlaylist) {
+                Text("M3U playlist or Xtream")
+            }
+            .accessibilityIdentifier("live-tv-setup-playlist")
+            LiveTVSetupRow(detail: "Use your server’s live channels.", action: useServer) {
+                LiveTVSetupProviderNames()
+            }
+            .accessibilityLabel(Text("Jellyfin, Emby, or Plex"))
+            .accessibilityHint(Text("Use your server’s live channels."))
+            .accessibilityIdentifier("live-tv-setup-server")
+            if let createChannel {
+                LiveTVSetupRow(detail: "Automatically generate channels from your library.", action: createChannel) {
+                    Text("Plozz channels")
+                }
+                .accessibilityLabel(automaticChannels?.enabled == true
+                    ? Text("Manage Plozz channels") : Text("Enable Plozz channels"))
+                .accessibilityHint(Text("Automatically generate channels from your library."))
+                .accessibilityIdentifier("live-tv-setup-library")
+            }
+        }
+    }
+
+    @ViewBuilder private var feedback: some View {
+        if let automaticChannels, automaticChannels.needsEmptyState {
+            LiveTVAutomaticChannelsStatusView(state: automaticChannels)
+        }
+        if let issue {
+            Label { Text(issue) } icon: { Image(systemName: "exclamationmark.triangle") }
+            if let retryLibrary {
+                Button("Retry Plozz channels", action: retryLibrary)
+                    .plozzActionButton(role: .secondary)
+            }
+        }
+        ForEach(serverStatuses) { status in
+            LiveTVEnrollmentStatusRow(status: status)
+        }
+        if serverStatuses.contains(where: { $0.failure != nil }), let retryServers {
+            Button("Retry", action: retryServers)
+                .plozzActionButton(role: .secondary)
+        }
+    }
+}
+
+private struct LiveTVSetupRow<Title: View>: View {
+    var detail: LocalizedStringResource?
+    let action: () -> Void
+    @ViewBuilder let title: () -> Title
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: PlozzTheme.Spacing.small) {
+                VStack(alignment: .leading, spacing: PlozzTheme.Spacing.xxSmall) {
+                    title().font(.headline)
+                    if let detail {
+                        Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.forward").font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+            .multilineTextAlignment(.leading)
+            #if os(tvOS)
+            .padding(.horizontal, PlozzTheme.Spacing.small)
+            .padding(.vertical, PlozzTheme.Spacing.medium)
+            .frame(minHeight: 94)
+            #else
+            .padding(.vertical, PlozzTheme.Spacing.xSmall)
+            .frame(minHeight: 52)
+            #endif
+        }
+        .buttonStyle(.bordered)
+        .buttonBorderShape(.roundedRectangle(radius: SettingsRowMetrics.formRowCornerRadius))
+    }
+}
+
+private struct LiveTVSetupProviderNames: View {
+    @ScaledMetric(relativeTo: .headline) private var markSize: CGFloat = {
+        #if os(tvOS)
+        32
+        #else
+        20
+        #endif
+    }()
+
+    var body: some View {
+        WrappingHStackLayout(spacing: PlozzTheme.Spacing.small, lineSpacing: PlozzTheme.Spacing.xxSmall) {
+            ForEach([ProviderKind.jellyfin, .emby, .plex], id: \.self) { provider in
+                HStack(spacing: PlozzTheme.Spacing.xxSmall) {
+                    ProviderBrandMark(provider: provider, size: markSize, showsBackground: false)
+                        .accessibilityHidden(true)
+                    Text(verbatim: provider.displayName)
+                }
+            }
+        }
     }
 }
 
@@ -134,137 +213,5 @@ private struct LiveTVEnrollmentStatusRow: View {
             Rectangle().fill(palette.separator).frame(height: 1)
         }
         #endif
-    }
-}
-
-private struct LiveTVSetupIntroduction: View {
-    @Environment(\.themePalette) private var palette
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: PlozzTheme.Spacing.medium) {
-            Label("Live TV", systemImage: "antenna.radiowaves.left.and.right")
-                .font(.headline)
-                #if os(iOS)
-                .foregroundStyle(palette.accent)
-                #else
-                .foregroundStyle(palette.secondaryText)
-                #endif
-            Text("Add your channels")
-                .font(.largeTitle.weight(.semibold))
-                .fixedSize(horizontal: false, vertical: true)
-            Text("Connect channels you are authorized to access. Plozz does not provide TV content or channel subscriptions.")
-                .font(.callout)
-                .foregroundStyle(palette.secondaryText)
-                .fixedSize(horizontal: false, vertical: true)
-            Text("Experimental")
-                .font(.caption)
-                .foregroundStyle(palette.secondaryText)
-        }
-    }
-}
-
-private struct LiveTVSetupChoice: View {
-    let title: LocalizedStringResource
-    let detail: LocalizedStringResource
-    let actionTitle: LocalizedStringResource
-    let symbol: String
-    let action: () -> Void
-    @Environment(\.themePalette) private var palette
-    @Environment(\.dynamicTypeSize) private var typeSize
-
-    var body: some View {
-        Button(action: action) {
-            #if os(iOS)
-            HStack(alignment: .top, spacing: 16) {
-                if !typeSize.isAccessibilitySize { sourceIcon }
-                VStack(alignment: .leading, spacing: 6) {
-                    if typeSize.isAccessibilitySize {
-                        HStack {
-                            sourceIcon
-                            Spacer()
-                            chevron
-                        }
-                        .padding(.bottom, 8)
-                    }
-                    Text(title).font(.headline)
-                    Text(detail)
-                        .font(.subheadline)
-                        .foregroundStyle(palette.secondaryText)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if !typeSize.isAccessibilitySize { chevron.padding(.top, 5) }
-            }
-            .foregroundStyle(palette.primaryText)
-            .multilineTextAlignment(.leading)
-            .padding(20)
-            #else
-            VStack(alignment: .leading, spacing: PlozzTheme.Spacing.large) {
-                Image(systemName: symbol)
-                    .resizable()
-                    .scaledToFit()
-                    .font(.title2.weight(.medium))
-                    .frame(width: PlozzTheme.Spacing.xxLarge, height: PlozzTheme.Spacing.xxLarge)
-                    .frame(width: 64, height: 64)
-                    .background(palette.fillSubtle, in: RoundedRectangle(
-                        cornerRadius: PlozzTheme.Spacing.medium, style: .continuous))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: PlozzTheme.Spacing.small) {
-                    Text(title)
-                        .font(.title3.weight(.semibold))
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text(detail)
-                        .font(.callout)
-                        .foregroundStyle(palette.secondaryText)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-                HStack(spacing: PlozzTheme.Spacing.small) {
-                    Text(actionTitle)
-                        .font(.callout.weight(.semibold))
-                    Spacer(minLength: 0)
-                    Image(systemName: "arrow.forward")
-                        .font(.callout.weight(.semibold))
-                        .accessibilityHidden(true)
-                }
-                .padding(.top, PlozzTheme.Spacing.medium)
-                .overlay(alignment: .top) {
-                    Rectangle()
-                        .fill(palette.separator)
-                        .frame(height: 1)
-                }
-            }
-            .foregroundStyle(palette.primaryText)
-            .multilineTextAlignment(.leading)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .padding(PlozzTheme.Spacing.large)
-            #endif
-        }
-        #if os(tvOS)
-        .plozzCardButton(
-            cornerRadius: PlozzTheme.Metrics.mediumCardCornerRadius,
-            focusedScale: PlozzTheme.Metrics.readOnlyFocusedCardScale
-        )
-        #else
-        .buttonStyle(SettingsCardButtonStyle())
-        #endif
-        .accessibilityLabel(actionTitle)
-        .accessibilityHint(detail)
-    }
-
-    private var sourceIcon: some View {
-        Image(systemName: symbol)
-            .font(.system(size: 22, weight: .regular))
-            .foregroundStyle(palette.accent)
-            .frame(width: 44, height: 44)
-            .background(palette.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-            .accessibilityHidden(true)
-    }
-
-    private var chevron: some View {
-        Image(systemName: "chevron.forward")
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(palette.secondaryText)
-            .accessibilityHidden(true)
     }
 }
