@@ -127,15 +127,40 @@ final class PersonCreditsDedupeTests: XCTestCase {
         XCTAssertEqual(model.libraryCredits.map(\.id), ids)
         XCTAssertEqual(model.libraryCredits.map(\.title), ["Juego de tronos"])
     }
+
+    func testReappearingPersonPageResumesCancelledCreditsInTheSelectedLanguage() async {
+        let (requests, started) = AsyncStream<Void>.makeStream()
+        let (gate, release) = AsyncStream<Void>.makeStream()
+        defer { started.finish() }
+        let source = TranslatedCredits {
+            started.yield(())
+            for await _ in gate {}
+        }
+        let model = PersonDetailViewModel(person: MediaPerson(id: "actor", name: "Peter Dinklage"),
+                                          provider: nil, creditsProviders: [source])
+        await model.updateMetadataLanguage("es")
+        let first = Task { await model.load() }
+        var iterator = requests.makeAsyncIterator()
+        _ = await iterator.next()
+        first.cancel()
+        release.finish()
+        await first.value
+
+        await model.load()
+        XCTAssertTrue(model.creditsAreFinal)
+        XCTAssertEqual(model.libraryCredits.map(\.title), ["Juego de tronos"])
+    }
 }
 
 private struct TranslatedCredits: PersonCreditsProviding {
     let attribution: String? = nil
+    var beforeLookup: @Sendable () async -> Void = {}
     func credits(for name: String, limit: Int) async -> [MediaItem] {
         [MediaItem(id: "tmdb:tv:1399", title: "Game of Thrones", kind: .series, providerIDs: ["Tmdb": "1399"])]
     }
     func localizedCredits(for name: String, limit: Int, language: String) async -> [PersonCredit] {
-        await credits(for: name, limit: limit).map {
+        await beforeLookup()
+        return await credits(for: name, limit: limit).map {
             PersonCredit(item: $0, preferredTitle: LanguageMatch.matches(language, "es") ? "Juego de tronos" : $0.title)
         }
     }

@@ -193,9 +193,7 @@ public enum UpcomingFeedLoader {
         isCurrent: @escaping @MainActor @Sendable () -> Bool
     ) async throws -> (items: [MediaItem], failed: Bool) {
         try await checkScope(isCurrent)
-        let libraries = try await account.provider.libraries().filter {
-            !$0.isMusic && [.movie, .series, .mixedLibrary, .folder, .unknown].contains($0.kind)
-        }
+        let libraries = try await account.provider.libraries().filter(\.supportsUpcomingReleases)
         guard !libraries.isEmpty else { return ([], false) }
         var series: [MediaItem] = []
         var failed = false

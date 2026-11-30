@@ -34,7 +34,8 @@ cached episode.
 On a person page, **Known for** and the owned-library shelves use the same
 credit. A matching catalog ID connects translated titles without changing the
 library item that opens. Catalog names follow the display language with English
-as fallback; custom library names and server artwork stay intact.
+as fallback; custom library names and server artwork stay intact. Returning to a
+person page resumes an interrupted catalog lookup without reloading owned credits.
 
 Ordinary Search, Home, Continue Watching, library and recommendation navigation
 use the same source-ranking policy. A library origin identifies an otherwise

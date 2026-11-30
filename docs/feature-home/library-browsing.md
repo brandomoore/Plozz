@@ -14,6 +14,8 @@ lists movies and series together, including titles nested in folders. Emby
 pages this list within the selected library; movies open as movies and series
 open as shows. Choose **Folders** to see the server's original hierarchy.
 Opening a folder lists its immediate children, even when it contains only one movie.
+An enabled Mixed Content library also keeps Upcoming available, even when it is
+the profile's only library.
 Ordinary folders and music libraries keep their existing behavior.
 
 ## Inline library collections

@@ -432,14 +432,11 @@ public final class PersonDetailViewModel {
     }
 
     public func load() async {
-        guard state == .loading else { return }
-        // Settled on EVERY exit, including the early ones.
-        //
-        // Surfaces wait on this before drawing a row, so a path that returns
-        // without setting it leaves them on a spinner forever — and the paths
-        // that do return early are the failure ones, which is exactly when that
-        // is least acceptable. A `defer` makes it structural rather than
-        // something each new branch has to remember.
+        guard state == .loading else {
+            // A retained page can reappear after its external lookup was cancelled.
+            if serverCredits != nil, !creditsAreFinal { await refreshKnownFor() }
+            return
+        }
         defer { if serverCredits == nil { creditsAreFinal = true } }
         let started = Date()
         func elapsed(_ from: Date) -> Int { Int(Date().timeIntervalSince(from) * 1000) }

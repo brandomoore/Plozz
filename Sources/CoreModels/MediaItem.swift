@@ -1642,6 +1642,10 @@ public struct MediaLibrary: Codable, Hashable, Identifiable, Sendable {
         kind == .collection && synthesizedName == .collections && collectionSourceTitle == nil
     }
 
+    public var supportsUpcomingReleases: Bool {
+        !isMusic && [.movie, .series, .mixedLibrary, .folder, .unknown].contains(kind)
+    }
+
     public var localizedTitle: LocalizedStringResource? {
         if synthesizedName == .collections, let collectionSourceTitle {
             return "Collections in \(collectionSourceTitle)"
