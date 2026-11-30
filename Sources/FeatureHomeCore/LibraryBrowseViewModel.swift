@@ -240,6 +240,10 @@ public final class LibraryBrowseViewModel {
         }
     }
 
+    public func childFolderLibrary(for item: MediaItem) -> MediaLibrary? {
+        MediaFolderNavigation.library(for: item, providerKind: provider.kind, browsingKind: browseKind)
+    }
+
     private var currentSortKeySuffix: String? {
         contentMode == .titles ? sortKeySuffix : nil
     }

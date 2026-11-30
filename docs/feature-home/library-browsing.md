@@ -8,6 +8,7 @@ Mixed Content libraries appear in Settings → Libraries. By default, Browse
 lists movies and series together, including titles nested in folders. Emby
 pages this list within the selected library; movies open as movies and series
 open as shows. Choose **Folders** to see the server's original hierarchy.
+Opening a folder lists its immediate children, even when it contains only one movie.
 Ordinary folders and music libraries keep their existing behavior.
 
 ## Inline library collections

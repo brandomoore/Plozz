@@ -452,6 +452,7 @@ struct PlozziOSLibraryGridView: View {
                             style: viewModel.gridStyle == .landscape ? .landscape : .poster,
                             provider: provider,
                             isCombinedLibrary: isCombinedLibrary,
+                            childFolderLibrary: viewModel.childFolderLibrary(for:),
                             playlistOrigin: { viewModel.playlistOrigin(at: index) },
                             onAppear: { await viewModel.itemAppeared(at: index, generation: generation) },
                             onDisappear: { viewModel.itemDisappeared(at: index, generation: generation) }
@@ -640,6 +641,7 @@ private struct PlozziOSLibraryItemCell: View {
     var style: PosterCardView.Style = .poster
     let provider: any MediaProvider
     var isCombinedLibrary = false
+    let childFolderLibrary: (MediaItem) -> MediaLibrary?
     let playlistOrigin: () -> VideoPlaylistPlaybackOrigin?
     let onAppear: () async -> Void
     let onDisappear: () -> Void
@@ -656,10 +658,7 @@ private struct PlozziOSLibraryItemCell: View {
                         card
                     }
                     .buttonStyle(.plain)
-                } else if let library = MediaFolderNavigation.library(
-                    for: item,
-                    providerKind: provider.kind
-                ) {
+                } else if let library = childFolderLibrary(item) {
                     NavigationLink(
                         value: PlozziOSLibraryRoute(
                             library: library,
