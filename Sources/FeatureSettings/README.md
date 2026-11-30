@@ -274,7 +274,8 @@ details toggle is not offered on mobile.
 
 Metadata Providers → Custom uses the shared reorder list. Drag a provider across
 Disabled or use its context menu to disable or re-enable it. The Disabled area
-remains visible even when all providers are enabled.
+remains visible even when all providers are enabled. On mobile, the empty
+drop area's dotted outline sits equally far from the card's sides and bottom.
 
 Ordinary Settings text inputs use CoreUI's `SettingsInputRow` with a native
 placeholder and a persistent accessible name, not a caption above the field.

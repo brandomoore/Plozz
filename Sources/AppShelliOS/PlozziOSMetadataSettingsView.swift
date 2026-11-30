@@ -132,6 +132,7 @@ struct PlozziOSMetadataSettingsView: View {
                 onChange: { providers.settings.setLists(enabled: $0.enabled, disabled: $0.disabled) }
             )
             .settingsSearchAnchor("metadata-provider-priority-enabled")
+            .settingsRowInsets(horizontal: 12, vertical: 6)
         } footer: {
             Text("Drag to reorder, or touch and hold a provider for options.")
         }

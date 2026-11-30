@@ -100,12 +100,20 @@ public extension View {
 
     @ViewBuilder func settingsPreviewRow() -> some View {
         #if os(iOS)
-        padding(MobileSettingsMetrics.previewGridInset)
-            .containerValue(\.settingsContentOwnsInsets, true)
+        settingsRowInsets(horizontal: MobileSettingsMetrics.previewGridInset, vertical: MobileSettingsMetrics.previewGridInset)
         #else
         self
         #endif
     }
+
+    #if os(iOS)
+    /// Replaces the group's default insets for a row that lays out its own content.
+    func settingsRowInsets(horizontal: CGFloat, vertical: CGFloat) -> some View {
+        padding(.horizontal, horizontal)
+            .padding(.vertical, vertical)
+            .containerValue(\.settingsContentOwnsInsets, true)
+    }
+    #endif
 
     /// Use inside a control's label when it shares a row with other controls.
     @ViewBuilder func settingsControlTarget() -> some View {

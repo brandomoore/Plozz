@@ -1813,6 +1813,14 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertTrue(empty.isHittable)
         capture("metadata-provider-disabled-drop-target")
 
+        let section = app.collectionViews.cells.containing(.table, identifier: nil).firstMatch
+        let footer = section.staticTexts["Drag to reorder, or touch and hold a provider for options."]
+        let target = empty.frame
+        let sideInset = target.minX - section.frame.minX
+        XCTAssertEqual(section.frame.maxX - target.maxX, sideInset, accuracy: 1)
+        // The section cell includes its footer, separated from the card by an 8-point gap.
+        XCTAssertEqual(footer.frame.minY - 8 - target.maxY, sideInset, accuracy: 1)
+
         let reorder = NSPredicate(format: "label BEGINSWITH 'Reorder'")
         let destinationCell = app.tables.cells.containing(.staticText, identifier: empty.label).firstMatch
         XCTAssertTrue(destinationCell.exists)
