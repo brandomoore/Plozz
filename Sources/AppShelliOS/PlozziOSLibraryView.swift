@@ -204,6 +204,7 @@ struct PlozziOSLibraryCard: View {
 struct PlozziOSLibraryGridView: View {
     @Environment(PlozziOSAppModel.self) private var appModel
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.plozzMetrics) private var metrics
     @Environment(\.themePalette) private var palette
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -460,7 +461,7 @@ struct PlozziOSLibraryGridView: View {
                         .id(index)
                     }
                 }
-                .padding(.horizontal, horizontalInset - posterArtworkInset)
+                .padding(.horizontal, gridInset)
                 .accessibilityIdentifier("library-grid")
             }
         case let .failed(error):
@@ -503,6 +504,13 @@ struct PlozziOSLibraryGridView: View {
                     horizontalSizeClass: horizontalSizeClass, isRunningOnMac: metrics.usesDesktopSizing
                 )
             }
+            if viewModel.browseScope == .library, settings.density.density == .standard,
+               UIDevice.current.userInterfaceIdiom == .phone, horizontalSizeClass == .compact, verticalSizeClass == .regular {
+                // Fit three whole columns from a 375-point phone up, keeping both artwork keylines.
+                let gap: CGFloat = 12
+                let minimum = (375 - 2 * gridInset - 2 * gap) / 3
+                return [GridItem(.adaptive(minimum: minimum), spacing: gap)]
+            }
             return settings.density.density.iOSPosterGridColumns(
                 horizontalSizeClass: horizontalSizeClass, isRunningOnMac: metrics.usesDesktopSizing
             )
@@ -543,6 +551,8 @@ struct PlozziOSLibraryGridView: View {
     private var horizontalInset: CGFloat {
         PlozziOSPageLayout.horizontalInset(for: horizontalSizeClass)
     }
+
+    private var gridInset: CGFloat { horizontalInset - posterArtworkInset }
 
     private var sortControl: some View {
         BrowseSortMenu(sort: viewModel.sort, fields: viewModel.availableSortFields) { sort in

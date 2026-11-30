@@ -2,6 +2,11 @@
 
 [Home task map](../../Sources/FeatureHome/README.md#where-to-look-first)
 
+In portrait at standard density, iPhone Library Browse fits three whole posters
+across on typical phones (375–440 pt wide). A short row starts at the same
+leading edge without enlarging its posters. Accessibility text sizes keep a
+single column.
+
 ## Emby Mixed Content
 
 Mixed Content libraries appear in Settings → Libraries. By default, Browse

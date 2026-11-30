@@ -297,6 +297,38 @@ final class LibraryPresentationTests: XCTestCase {
         }
     }
 
+    func testPhoneBrowseFitsThreePostersWithoutStretchingASparseRow() async throws {
+        let artwork = try await seedArtwork(edgeMarkers: true)
+        let appModel = PlozziOSAppModel()
+        let items = (0..<3).map {
+            MediaItem(id: "poster-\($0)", title: "Poster \($0)", kind: .movie, posterURL: artwork,
+                      allowsTitleBasedMetadataMatching: false)
+        }
+        let width: CGFloat = 402
+        let inset = PlozziOSPageLayout.horizontalInset(for: .compact)
+        var fullRow = CGRect.null
+        for count in [3, 2] {
+            let provider = LibraryPresentationProvider(artwork: artwork, titleItems: Array(items.prefix(count)))
+            try await withLibrary(provider: provider, appModel: appModel, size: CGSize(width: width, height: 874),
+                                  sizeClass: .compact) { window, model in
+                await model.setContentMode(.titles)
+                try await waitForHostedLayout(window)
+                let image = try self.captureImage(window, name: "phone-browse-\(count)-posters")
+                let (_, _, _, bounds) = try self.artworkPixelCounts(in: image)
+                XCTAssertEqual(bounds.minX, inset, accuracy: 2)
+                if count == 3 {
+                    XCTAssertEqual(bounds.maxX, width - inset, accuracy: 2)
+                    XCTAssertLessThan(bounds.height, width / 2, "All three posters must fit on one row.")
+                    fullRow = bounds
+                } else {
+                    XCTAssertEqual(bounds.height, fullRow.height, accuracy: 1)
+                    XCTAssertGreaterThan(bounds.maxX, width / 2)
+                    XCTAssertLessThan(bounds.maxX, width * 2 / 3, "The third slot must stay empty.")
+                }
+            }
+        }
+    }
+
     func testPersonalVideosUseLandscapeGridAndMixedRecentlyAddedSlots() async throws {
         let url = try await seedArtwork(size: CGSize(width: 400, height: 225), edgeMarkers: true)
         let item = MediaItem(id: UUID().uuidString, title: "Personal video", kind: .movie, isPersonalVideo: true, posterURL: url)
