@@ -154,7 +154,7 @@ struct PlozziOSMetadataSettingsView: View {
 
     @ViewBuilder
     private var tmdbSection: some View {
-        SettingsSectionGroup("Your Own TMDB Key") {
+        SettingsSectionGroup("Optional: Use your own TMDB key") {
             if tmdbKey.isConfigured {
                 Label("A TMDB key is saved on this device.", systemImage: "checkmark.seal")
                     .font(.callout)
@@ -199,8 +199,6 @@ struct PlozziOSMetadataSettingsView: View {
                 }
                 .settingsActionRow()
             }
-        } footer: {
-            Text("Optional. Use your own TMDB read token so lookups run under your account's rate limit.")
         }
     }
 
