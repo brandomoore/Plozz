@@ -77,6 +77,12 @@ is not proof that cold-encoder buffering has finished. The server's returned
 range is recorded rather than assumed to be SDR from a request parameter.
 Each owned encoding session and test login is released, including on failure.
 
+The mid-title quality-switch regression uses `PLOZZ_LIVE_EMBY_SWITCH_CONFIGURATION`
+with the same JSON shape, but exactly one disposable 1080p title longer than
+26:40. It starts at 25:09 and switches through the player's 720p and 480p
+controls, checking resume position and decoded-frame continuity for 20 seconds
+at each quality. It restores the test user's item data before logging out.
+
 The native presenting layer must be ready and attached to the active player.
 Where the OS supports PiP, the test also starts and stops the real controller.
 Where it does not, the evidence explicitly records that limitation; layer

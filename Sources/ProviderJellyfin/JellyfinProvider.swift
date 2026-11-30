@@ -1523,7 +1523,7 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
         }
         if let streaming, source.TranscodingUrl != nil {
             source.TranscodingUrl = try source.boundedTranscodingURL(
-                streaming, supportsHEVC: client.canRequestHEVC, forceVideoTranscode: mustConvert
+                streaming, supportsHEVC: client.canRequestHEVC, forceVideoTranscode: mustConvert, provider: kind
             )
         }
 

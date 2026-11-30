@@ -20,6 +20,10 @@ final class ServerLiveTranscodingTests: XCTestCase {
         try await verify(codec: .preferH264)
     }
 
+    func testEmbyMidTitleQualitySwitch() async throws {
+        try await verify(codec: .preferH264, midTitleSwitch: true)
+    }
+
     func testEmbyHEVCCapableProfileRealMediaPlaybackAndPictureInPicture() async throws {
         try await verify(codec: .preferHEVC)
     }
@@ -485,9 +489,10 @@ final class ServerLiveTranscodingTests: XCTestCase {
         let Policy: UserPolicy
     }
 
-    private func verify(codec: StreamingCodecPreference) async throws {
-        guard let input = ProcessInfo.processInfo.environment["PLOZZ_LIVE_EMBY_CONFIGURATION"] else {
-            throw XCTSkip("Set PLOZZ_LIVE_EMBY_CONFIGURATION for authorized real-media testing.")
+    private func verify(codec: StreamingCodecPreference, midTitleSwitch: Bool = false) async throws {
+        let key = midTitleSwitch ? "PLOZZ_LIVE_EMBY_SWITCH_CONFIGURATION" : "PLOZZ_LIVE_EMBY_CONFIGURATION"
+        guard let input = ProcessInfo.processInfo.environment[key] else {
+            throw XCTSkip("Set \(key) for authorized real-media testing.")
         }
         let configuration = try JSONDecoder().decode(Configuration.self, from: Data(input.utf8))
         guard !configuration.itemIDs.isEmpty, configuration.itemIDs.count <= 3,
@@ -531,7 +536,7 @@ final class ServerLiveTranscodingTests: XCTestCase {
                 server: .init(id: serverID, name: "Internal verification", baseURL: configuration.baseURL, provider: .emby),
                 userID: auth.userID, userName: auth.userName, deviceID: deviceID, accessToken: auth.token
             ),
-            hybridEngineEnabled: true, playbackRequests: .init()
+            hybridEngineEnabled: !midTitleSwitch, playbackRequests: .init()
         )
         let resolver = ManagedAuthenticatedHTTPResolver()
         resolver.configure { _ in
@@ -542,6 +547,15 @@ final class ServerLiveTranscodingTests: XCTestCase {
         }
         for (index, itemID) in configuration.itemIDs.enumerated() {
             let item = try await provider.playbackItem(id: itemID)
+            if midTitleSwitch {
+                guard configuration.itemIDs.count == 1, (item.runtime ?? 0) > 1600 else {
+                    throw LivePlaybackConfigurationError("Provide one 1080p fixture longer than 26:40.")
+                }
+                let itemURL = configuration.baseURL.appendingPathComponent("Users/\(auth.userID)/Items/\(itemID)")
+                try await preserveEmbyUserData(itemURL: itemURL, token: auth.token)
+                try await measureQualitySwitch(item: item, provider: provider, resolver: resolver)
+                continue
+            }
             let options = StreamingPlaybackOptions(quality: .hd720, codec: codec, forceTranscoding: true)
             let request: PlaybackRequest
             if codec == .preferHEVC {
@@ -560,7 +574,7 @@ final class ServerLiveTranscodingTests: XCTestCase {
                     XCTAssertNil(info.ErrorCode)
                     var source = try XCTUnwrap(info.MediaSources.first)
                     source.TranscodingUrl = try source.boundedTranscodingURL(
-                        options, supportsHEVC: true, forceVideoTranscode: true
+                        options, supportsHEVC: true, forceVideoTranscode: true, provider: .emby
                     )
                     try source.requestSDRForH264Transcode(provider: .emby, forceVideoTranscode: true)
                     let locator = try provider.authenticatedPlaybackLocator(
@@ -596,6 +610,119 @@ final class ServerLiveTranscodingTests: XCTestCase {
                 throw error
             }
         }
+    }
+
+    private func preserveEmbyUserData(itemURL: URL, token: String) async throws {
+        var request = URLRequest(url: itemURL, timeoutInterval: 30)
+        request.setValue(token, forHTTPHeaderField: "X-Emby-Token")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let item = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let baseline = item["UserData"] as? [String: Any], baseline["Played"] != nil else {
+            throw LivePlaybackConfigurationError("Could not preserve fixture watch history.")
+        }
+        var restore = URLRequest(url: itemURL.appendingPathComponent("UserData"), timeoutInterval: 30)
+        restore.httpMethod = "POST"
+        restore.setValue(token, forHTTPHeaderField: "X-Emby-Token")
+        restore.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        restore.httpBody = try JSONSerialization.data(withJSONObject: baseline)
+        addTeardownBlock { [restore] in
+            let (_, response) = try await URLSession.shared.data(for: restore)
+            XCTAssertTrue((200..<300).contains((response as? HTTPURLResponse)?.statusCode ?? 0), "Restore fixture watch history.")
+        }
+    }
+
+    private func measureQualitySwitch(
+        item: MediaItem, provider: JellyfinProvider, resolver: ManagedAuthenticatedHTTPResolver
+    ) async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let host = UIViewController()
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        let engine = NativeVideoEngine(authenticatedHTTPResolver: resolver, startsMuted: true)
+        let start = 1509.0
+        let model = PlayerViewModel(
+            provider: provider, itemID: item.id, episodeItem: item, playbackSettings: .init(resumeRewindInterval: .off),
+            streamingOptions: .init(quality: .original, codec: .preferH264), startPosition: start,
+            engineFactory: .init(makeNative: { _ in engine }), authenticatedHTTPResolver: resolver
+        )
+        do {
+            for quality in [StreamingQuality.original, .hd720, .sd480] {
+                let wallStart = CACurrentMediaTime()
+                let previousItem = engine.underlyingPlayer?.currentItem
+                let expectedPosition: TimeInterval
+                if quality == .original {
+                    expectedPosition = start
+                    await model.load()
+                } else {
+                    expectedPosition = try XCTUnwrap(engine.underlyingPlayer).currentTime().seconds
+                    model.changeStreamingOptions(.init(quality: quality, codec: .preferH264))
+                }
+                try await waitUntil(seconds: 90, stage: "mid-title \(quality) playback") {
+                    let surface = engine.makeVideoOutputView()
+                    if surface.superview !== host.view {
+                        surface.frame = host.view.bounds
+                        host.view.addSubview(surface)
+                    }
+                    return model.phase == .ready && engine.hasPresentedVideoFrame &&
+                        engine.underlyingPlayer?.currentItem !== previousItem &&
+                        engine.underlyingPlayer?.timeControlStatus == .playing
+                }
+                let player = try XCTUnwrap(engine.underlyingPlayer)
+                let active = try XCTUnwrap(player.currentItem)
+                let baseline = player.currentTime().seconds
+                let started = CACurrentMediaTime()
+                let video = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
+                active.add(video)
+                defer { active.remove(video) }
+                var lastFrameAt = started
+                var longestGap = 0.0
+                while CACurrentMediaTime() - started < 20 {
+                    try await Task.sleep(for: .milliseconds(100))
+                    let now = CACurrentMediaTime()
+                    let t = video.itemTime(forHostTime: now)
+                    if video.hasNewPixelBuffer(forItemTime: t),
+                       video.copyPixelBuffer(forItemTime: t, itemTimeForDisplay: nil) != nil {
+                        longestGap = max(longestGap, now - lastFrameAt)
+                        lastFrameAt = now
+                    }
+                }
+                longestGap = max(longestGap, CACurrentMediaTime() - lastFrameAt)
+                let access = active.accessLog()?.events.last
+                let request = try XCTUnwrap(model.trackRequest)
+                let progress = player.currentTime().seconds - baseline
+                let attachment = XCTAttachment(string:
+                    "quality=\(quality) delivery=\(request.deliveryMode) size=\(active.presentationSize) "
+                    + "position=\(baseline) expected=\(expectedPosition) startup=\(started - wallStart) "
+                    + "progress=\(progress) wall=\(CACurrentMediaTime() - started) maxFrameGap=\(longestGap) "
+                    + "stalls=\(access?.numberOfStalls ?? -1) dropped=\(access?.numberOfDroppedVideoFrames ?? -1)"
+                )
+                attachment.name = "mid-title-\(quality)"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+                XCTAssertEqual(baseline, expectedPosition, accuracy: 2)
+                XCTAssertEqual(progress, 20, accuracy: 2)
+                XCTAssertLessThan(longestGap, 2)
+                if quality != .original {
+                    XCTAssertTrue(request.isTranscoding)
+                    XCTAssertEqual(engine.streamingOutputVideoCodec, .h264)
+                    XCTAssertGreaterThan(active.presentationSize.height, 0)
+                    XCTAssertLessThanOrEqual(active.presentationSize.height, CGFloat(try XCTUnwrap(quality.maximumHeight)))
+                }
+            }
+        } catch {
+            await model.stop()
+            throw error
+        }
+        await model.stop()
     }
 
     private func play(

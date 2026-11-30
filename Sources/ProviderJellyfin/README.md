@@ -519,6 +519,13 @@ Swiftfin's ordered
 `JellyfinPlaybackNegotiationTests` covers both backends, including cancellation
 against a transport that requires an uncancelled cleanup request.
 
+For managed H.264/AAC HLS, Plozz requests MPEG-TS segments instead of
+Emby's fMP4 segments. After a mid-title switch, Emby 4.10.2.0 returned
+consecutive fMP4 fragments whose audio and video timestamps restarted at zero;
+the same segments in MPEG-TS had continuous timestamps. This changes neither
+the selected quality nor stream-copy policy. Direct files, HEVC, other audio
+formats, and Jellyfin keep their existing delivery.
+
 ## Transcode dynamic range
 
 Full H.264 video conversions request SDR independently of the eight-bit depth
