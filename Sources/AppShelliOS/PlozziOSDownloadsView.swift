@@ -1103,7 +1103,7 @@ struct DownloadArtwork: View {
             return "tv"
         case .movie, .video:
             return "film"
-        case .collection, .playlist, .folder, .unknown:
+        case .collection, .playlist, .mixedLibrary, .folder, .unknown:
             return "photo"
         }
     }

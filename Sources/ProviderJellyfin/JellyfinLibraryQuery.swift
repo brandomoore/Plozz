@@ -15,7 +15,7 @@ extension JellyfinProvider: MediaLibraryQueryProviding {
         var nativeFilters: Set<LibraryFilter> = [.all, .unwatched, .inProgress]
         var fields = Set(supportedSortFields(in: containerID, kind: kind))
         fields.remove(.progress)
-        if kind == .series {
+        if kind == .series || kind == .mixedLibrary {
             nativeFilters.remove(.inProgress)
             fields.remove(.plays)
             if self.kind == .emby { fields.remove(.lastPlayed) }

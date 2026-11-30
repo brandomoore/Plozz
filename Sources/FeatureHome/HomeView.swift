@@ -340,7 +340,7 @@ public struct HomeView: View {
         heroRandomProvider: @escaping RandomLibraryContentProviding = HeroRandomProvider.none,
         heroArtworkProvider: @escaping HeroArtworkProviding = { item in
             switch item.kind {
-            case .folder, .collection, .unknown:
+            case .mixedLibrary, .folder, .collection, .unknown:
                 return nil
             default:
                 return await ArtworkRouter.shared.artworkURL(.hero, for: item)

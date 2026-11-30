@@ -2050,7 +2050,7 @@ struct DetailHeroView: View, Equatable {
     private var tmdbLogoFallback: HeroLogoFallback? {
         let source = backdrop
         switch source.kind {
-        case .folder, .collection, .unknown:
+        case .mixedLibrary, .folder, .collection, .unknown:
             return nil
         default:
             break

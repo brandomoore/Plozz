@@ -97,7 +97,7 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
             MediaLibrary(
                 id: dto.Id,
                 title: dto.Name ?? "Library",
-                kind: Self.kind(forCollectionType: dto.CollectionType),
+                kind: libraryKind(for: dto),
                 // A view with no name of its own gets ours, so it is copy.
                 synthesizedName: dto.Name == nil ? .generic : nil,
                 imageURL: Self.imageURL(for: dto, kind: .primary, maxWidth: 400, client: client),
@@ -1332,6 +1332,7 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
         switch kind {
         case .movie: return (true, ["Movie"])
         case .series: return (true, ["Series"])
+        case .mixedLibrary: return (true, ["Movie", "Series"])
         case .episode: return (true, ["Episode"])
         default: return (false, [])
         }
@@ -2996,11 +2997,13 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
         }
     }
 
-    private static func kind(forCollectionType type: String?) -> MediaItemKind {
-        switch type {
+    private func libraryKind(for view: BaseItemDto) -> MediaItemKind {
+        switch view.CollectionType?.lowercased() {
         case "movies": return .movie
         case "tvshows": return .series
         case "boxsets": return .collection
+        case nil, "", "mixed":
+            return kind == .emby && view.Type == "CollectionFolder" ? .mixedLibrary : .folder
         default: return .folder
         }
     }

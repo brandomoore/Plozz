@@ -45,7 +45,7 @@ enum HomeHeroArtwork {
 
     static func backdropFallback(for item: MediaItem, language: String) -> (@Sendable () async -> URL?)? {
         switch item.kind {
-        case .folder, .collection, .unknown: return nil
+        case .mixedLibrary, .folder, .collection, .unknown: return nil
         default: break
         }
         // The resolver keeps an online poster as a last resort, after checking
@@ -60,7 +60,7 @@ enum HomeHeroArtwork {
 
     static func logoFallback(for item: MediaItem) -> HeroLogoFallback? {
         switch item.kind {
-        case .folder, .collection, .unknown: return nil
+        case .mixedLibrary, .folder, .collection, .unknown: return nil
         default: break
         }
         return HeroLogoFallback(for: item, localizedResolve: { language in

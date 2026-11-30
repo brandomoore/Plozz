@@ -2,6 +2,14 @@
 
 [Home task map](../../Sources/FeatureHome/README.md#where-to-look-first)
 
+## Emby Mixed Content
+
+Mixed Content libraries appear in Settings → Libraries. By default, Browse
+lists movies and series together, including titles nested in folders. Emby
+pages this list within the selected library; movies open as movies and series
+open as shows. Choose **Folders** to see the server's original hierarchy.
+Ordinary folders and music libraries keep their existing behavior.
+
 ## Inline library collections
 
 Movie Browse follows the server's collection presentation automatically under

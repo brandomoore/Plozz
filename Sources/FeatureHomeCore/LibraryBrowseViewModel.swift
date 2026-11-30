@@ -134,7 +134,7 @@ public final class LibraryBrowseViewModel {
 
     public var supportsRecommendations: Bool {
         browseScope == .library && provider.kind != .mediaShare
-            && (containerKind == .movie || containerKind == .series || containerKind == .video)
+            && [.movie, .series, .video, .mixedLibrary].contains(containerKind)
     }
 
     public var supportsCollections: Bool {
@@ -148,7 +148,8 @@ public final class LibraryBrowseViewModel {
     }
 
     public var supportedContentModes: [LibraryContentMode] {
-        (supportsRecommendations ? [.recommended] : []) + [.titles]
+        if browseScope == .library && containerKind == .mixedLibrary { return [.titles, .folders, .recommended] }
+        return (supportsRecommendations ? [.recommended] : []) + [.titles]
             + (supportsCollections ? [.collections] : [])
             + (supportsPlaylists ? [.playlists] : [])
     }
@@ -166,7 +167,7 @@ public final class LibraryBrowseViewModel {
         if browseScope == .playlistMembers { return "This playlist is empty." }
         switch contentMode {
         case .recommended: return "No recommendations in this library."
-        case .titles: return filters.isEmpty ? "This library is empty." : "No titles match these filters."
+        case .titles, .folders: return filters.isEmpty ? "This library is empty." : "No titles match these filters."
         case .collections: return "No collections in this library."
         case .playlists: return "No playlists in this library."
         }
@@ -223,7 +224,7 @@ public final class LibraryBrowseViewModel {
         _ = capabilitiesRevision
         if browseScope != .library || contentMode == .recommended { return [] }
         if browseKind == .collection { return [.name, .dateAdded] }
-        if browseKind == .playlist { return [.name] }
+        if browseKind == .playlist || contentMode == .folders { return [.name] }
         return (provider as? any MediaSortFieldProviding)?
             .supportedSortFields(in: containerID, kind: containerKind)
             ?? SortField.legacyFields
@@ -235,6 +236,7 @@ public final class LibraryBrowseViewModel {
         case .titles: containerKind
         case .collections: .collection
         case .playlists: .playlist
+        case .folders: .folder
         }
     }
 
@@ -1321,7 +1323,7 @@ public final class LibraryBrowseViewModel {
             case .collections: section = .collections
             case .playlists: section = .playlists
             case .recommended: section = .recommendations
-            case .titles: section = .browse
+            case .titles, .folders: section = .browse
             }
         }
         let diagnostic = LibraryLoadDiagnostic(provider: provider.kind, operation: .libraryBrowse, failures: [
@@ -1563,6 +1565,9 @@ public final class LibraryBrowseViewModel {
             }
             if contentMode == .playlists {
                 return try await provider.videoPlaylists(in: containerID, page: request)
+            }
+            if contentMode == .folders {
+                return try await provider.items(in: containerID, kind: .folder, page: request)
             }
             return try await querySession.page(request, progress: progress)
         }

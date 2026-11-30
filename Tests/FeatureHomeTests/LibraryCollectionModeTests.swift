@@ -122,6 +122,19 @@ final class LibraryCollectionModeTests: XCTestCase {
         }
     }
 
+    func testMixedLibraryDefaultsToTitlesAndCanReturnFromDirectFolders() async {
+        let provider = LibraryModeProvider(kind: .emby)
+        let mixed = model(provider, kind: .mixedLibrary)
+        XCTAssertEqual(mixed.contentMode, .titles)
+        await mixed.loadFirstPageIfNeeded()
+        await mixed.setContentMode(.folders)
+        await mixed.setContentMode(.titles)
+        let requests = await provider.requests
+        XCTAssertEqual(requests.map(\.kind), [.mixedLibrary, .folder, .mixedLibrary])
+        XCTAssertEqual(Set(requests.map(\.containerID)), ["real-library"])
+        XCTAssertFalse(model(provider, kind: .folder).availableContentModes.contains(.folders))
+    }
+
     func testRecommendedRowsStayScopedAndHaveDistinctPresentationIDs() async {
         let watching = MediaItem(id: "watching", title: "Watching", kind: .movie)
             .taggingLibrary("real-library")

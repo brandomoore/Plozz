@@ -3190,7 +3190,7 @@ struct PlozziOSHeroMetadata: View {
     /// own are excluded rather than searched for one that cannot exist.
     static func tmdbLogoFallback(for item: MediaItem) -> HeroLogoFallback? {
         switch item.kind {
-        case .folder, .collection, .playlist, .unknown:
+        case .mixedLibrary, .folder, .collection, .playlist, .unknown:
             return nil
         default:
             return HeroLogoFallback(for: item, localizedResolve: { language in

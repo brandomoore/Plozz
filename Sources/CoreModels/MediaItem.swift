@@ -8,6 +8,8 @@ public enum MediaItemKind: String, Codable, Sendable {
     case episode
     case video
     case folder
+    /// A library root whose title inventory includes both movies and series.
+    case mixedLibrary
     case collection
     case playlist
     case unknown
@@ -981,7 +983,7 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
         guard !isPersonalVideo else { return false }
         return switch kind {
         case .folder: artworkLookupSubject?.isSupported == true
-        case .collection, .unknown: false
+        case .mixedLibrary, .collection, .unknown: false
         default: true
         }
     }

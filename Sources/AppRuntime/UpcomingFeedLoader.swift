@@ -194,12 +194,12 @@ public enum UpcomingFeedLoader {
     ) async throws -> (items: [MediaItem], failed: Bool) {
         try await checkScope(isCurrent)
         let libraries = try await account.provider.libraries().filter {
-            !$0.isMusic && [.movie, .series, .folder, .unknown].contains($0.kind)
+            !$0.isMusic && [.movie, .series, .mixedLibrary, .folder, .unknown].contains($0.kind)
         }
         guard !libraries.isEmpty else { return ([], false) }
         var series: [MediaItem] = []
         var failed = false
-        for library in libraries where library.kind == .series || library.kind == .folder || library.kind == .unknown {
+        for library in libraries where [.series, .mixedLibrary, .folder, .unknown].contains(library.kind) {
             do {
                 var offset = 0
                 var seen = Set<String>()
