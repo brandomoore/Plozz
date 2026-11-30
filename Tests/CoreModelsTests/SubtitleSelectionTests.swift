@@ -99,10 +99,14 @@ final class SubtitleSelectionTests: XCTestCase {
         )
     }
 
-    func testForcedOnlyFallsBackToAnyForced() {
-        let candidates = [sub(0, "en"), sub(1, "fr", forced: true)]
+    func testForcedOnlyDoesNotSelectEnglishWhenFrenchForcedIsMissing() {
+        let candidates = [sub(0, "fra"), sub(1, "eng", forced: true)]
         XCTAssertEqual(
-            SubtitleSelector.decide(candidates: candidates, mode: .forcedOnly, preferredLanguage: "en"),
+            SubtitleSelector.decide(candidates: candidates, mode: .forcedOnly, preferredLanguage: "fr-CA"),
+            .none
+        )
+        XCTAssertEqual(
+            SubtitleSelector.decide(candidates: candidates, mode: .forcedOnly, preferredLanguage: nil),
             .select(id: 1)
         )
     }

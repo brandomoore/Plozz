@@ -201,6 +201,34 @@ final class HeroCuratorTests: XCTestCase {
         XCTAssertEqual(result[0].ratings.map(\.source), [.tmdb])
     }
 
+    func testFourSlideBannerBackfillsWhenTwoSourcesResolveToOneTitle() async {
+        let curator = HeroCurator()
+        let result = await curator.curateResult(
+            settings: settings(sources: [.watchlist, .recentlyAdded], maxItems: 4),
+            continueWatching: [], watchlist: [item("saved"), item("another"), item("spare")],
+            recentlyAdded: [item("recent"), item("new")]
+        )
+        XCTAssertEqual(result.items.map(\.id), ["saved", "recent", "another", "new"])
+        var batches: [[String]] = []
+        let enriched = await curator.enrichingLineup(result) { items in
+            batches.append(items.map(\.id))
+            return items.map { item in
+                var enriched = item
+                if ["saved", "recent"].contains(item.id) { enriched.providerIDs["Tmdb"] = "42" }
+                return enriched
+            }
+        }
+        XCTAssertEqual(batches, [["saved", "recent", "another", "new"], ["spare"]])
+        XCTAssertEqual(curator.deduplicating(enriched).map(\.id), ["saved", "another", "new", "spare"])
+
+        batches.removeAll()
+        _ = await curator.enrichingLineup(result) { items in
+            batches.append(items.map(\.id))
+            return items
+        }
+        XCTAssertEqual(batches, [["saved", "recent", "another", "new"]])
+    }
+
     func testFinalDedupeMergesIdentityBridgeTransitively() {
         let tmdbOnly = MediaItem(
             id: "tmdb-copy",

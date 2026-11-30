@@ -70,6 +70,49 @@ final class EpisodeDownloadSelectionTests: XCTestCase {
         XCTAssertTrue(model.selectedOptions.allSatisfy { $0.item.selectedVersionID == "file-1" })
     }
 
+    @MainActor
+    func testSeasonDownloadReplacesSparseAndStaleChildrenWithExactVersionsInBoundedBatches() async throws {
+        var children = (1...51).map { episode(String($0), number: $0) }
+        children[1].versions = [.init(id: "removed-hd"), .init(id: "removed-sd")]
+        let detail = [
+            MediaVersion(id: "hd-file", height: 1080), MediaVersion(id: "uhd-file", height: 2160)
+        ]
+        var batches: [[String]] = []
+        let refreshed = try await EpisodeDownloadSelection.resolvingBulkVersions(for: children) { ids in
+            batches.append(ids)
+            return ids.reversed().map { id in
+                MediaItem(id: id, title: "Detail", kind: .episode, versions: id == "1" ? detail : [])
+            }
+        }
+        XCTAssertEqual(batches.map(\.count), [50, 1])
+        XCTAssertEqual(batches.flatMap { $0 }.sorted(), children.map(\.id).sorted())
+        XCTAssertEqual(refreshed.map(\.stablePresentationID), children.map(\.stablePresentationID))
+        var model = selection(refreshed)
+        let first = try XCTUnwrap(model.episodes.first)
+        XCTAssertEqual(Set(first.options.compactMap(\.item.selectedVersionID)), ["hd-file", "uhd-file"])
+        XCTAssertEqual(model.episodes[1].options.count, 1, "Removed files must not survive the refresh.")
+        let uhd = try XCTUnwrap(first.options.first { $0.item.selectedVersionID == "uhd-file" })
+        model.setSelected(false, episode: first)
+        model.setSelected(true, optionID: uhd.id)
+        let selected = try XCTUnwrap(model.selectedOptions.first)
+        XCTAssertEqual(selected.item.selectedVersionID, "uhd-file")
+        XCTAssertEqual(selected.originID, children[0].stablePresentationID)
+        XCTAssertEqual(model.selectedOptions.count, 51)
+    }
+
+    @MainActor
+    func testSeasonDownloadRejectsMissingAndForeignEpisodeDetailsInsteadOfOfferingFallbackFiles() async {
+        let child = episode("1")
+        for details in [[], [episode("1", account: "other")], [episode("2")]] {
+            do {
+                _ = try await EpisodeDownloadSelection.resolvingBulkVersions(for: [child]) { _ in details }
+                XCTFail("The picker must not invent a default download for an unconfirmed episode.")
+            } catch {
+                XCTAssertEqual(error as? AppError, details.isEmpty ? .notFound : .invalidResponse)
+            }
+        }
+    }
+
     func testGroupingPreservesAccountSeriesSeasonRangesAndConflictingMetadata() {
         let base = episode("a")
         var otherShow = episode("b"); otherShow.seriesID = "other"

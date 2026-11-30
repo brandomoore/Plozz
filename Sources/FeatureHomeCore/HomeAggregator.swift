@@ -808,7 +808,8 @@ public struct HomeAggregator: Sendable {
                         } else {
                             items = try await provider.homeContinueWatching(
                                 limit: continueWatchingLimit, inLibraries: nil,
-                                separateNextUp: visibility.separatesNextUp
+                                separateNextUp: provider.kind == .mediaShare
+                                    || visibility.separatesNextUp
                                     || visibility.rowCustomization?.resolvedDefaults?
                                         .fallbackAccountIDs.contains(resolved.account.id) == true
                             )

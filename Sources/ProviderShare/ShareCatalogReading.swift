@@ -55,6 +55,7 @@ public protocol ShareCatalogReading: Sendable {
     /// season and *logical* episode, so a season container's played state can be
     /// rolled up from its episodes in one pass instead of a query per season.
     func episodeWatchIdentities(seriesKey: String) async -> [(season: Int, logicalKey: String, fileID: String)]
+    func seriesKeys(containingFiles ids: [String]) async -> Set<String>
     func libraryQueryFacets(in library: CatalogLibrary) async throws -> LibraryQueryFacets
     func libraryQueryEpisodes(in library: CatalogLibrary, offset: Int, limit: Int) async throws -> MediaPage
 

@@ -1252,7 +1252,6 @@ public struct HomeView: View {
                 artworkValidator: heroArtworkValidator
             )
         }
-        var items = result.items
         guard !Task.isCancelled else {
             let elapsedMS = Int(Date().timeIntervalSince(started) * 1_000)
             PlozzLog.boot("HomeHero.curate CANCEL ms=\(elapsedMS)")
@@ -1274,7 +1273,7 @@ public struct HomeView: View {
             candidates: heroRuntime.cachedItems, supportingCandidates: result.candidatePool
         )
         heroRuntime.sourceEligibility = fallbackEligibility
-        if items.isEmpty,
+        if result.items.isEmpty,
            !freshIsAuthoritative,
            seedMatchesConfiguration,
            !fallbackEligibility.filtering(heroRuntime.cachedItems).isEmpty {
@@ -1293,14 +1292,13 @@ public struct HomeView: View {
         // metadata—including shared cached ratings—is complete, then publish once.
         // This prevents badges and labels changing underneath the viewer.
         let enrichMetadata = heroMetadataEnricher
-        let enrichmentItems = items
         let runtime = heroRuntime
         let enriched = await HeroMetadataEnricher.withPinnedSeries({
             (runtime.items + runtime.cachedItems).filter {
                 $0.kind == .series && runtime.pinnedItemIDs.contains($0.id)
             }
         }) {
-            await enrichMetadata(enrichmentItems)
+            await heroCurator.enrichingLineup(result, enrich: enrichMetadata)
         }
         guard !Task.isCancelled else { return }
         let stableItems = heroCurator.reconcile(

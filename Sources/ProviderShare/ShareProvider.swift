@@ -248,6 +248,28 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
     }
 
     public func continueWatching(limit: Int) async throws -> [MediaItem] {
+        try await homeContinueWatching(limit: limit, inLibraries: nil, separateNextUp: false)
+    }
+
+    public func continueWatching(limit: Int, inLibraries libraryIDs: [String]?) async throws -> [MediaItem] {
+        try await homeContinueWatching(limit: limit, inLibraries: libraryIDs, separateNextUp: false)
+    }
+
+    public func homeNextUp(libraryID: String, limit: Int) async throws -> [MediaItem] {
+        guard limit > 0, [ShareCatalogID.tvLibrary, ShareCatalogID.animeLibrary].contains(libraryID) else { return [] }
+        let items = try await watchState.nextUp(from: watchState.allCanonicalRecords())
+        return Array(items.filter { $0.libraryID == libraryID }.sorted(by: Self.byWatchRecency).prefix(limit))
+    }
+
+    private static func byWatchRecency(_ lhs: MediaItem, _ rhs: MediaItem) -> Bool {
+        if lhs.lastPlayedAt == rhs.lastPlayedAt { return lhs.id < rhs.id }
+        return (lhs.lastPlayedAt ?? .distantPast) > (rhs.lastPlayedAt ?? .distantPast)
+    }
+
+    public func homeContinueWatching(
+        limit: Int, inLibraries libraryIDs: [String]?, separateNextUp: Bool
+    ) async throws -> [MediaItem] {
+        guard limit > 0 else { return [] }
         // Canonicalize ALL stored state before filtering/limiting so several legacy
         // file-version records collapse to one movie without pushing distinct
         // titles off the row.
@@ -264,10 +286,10 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
         }
         let ranked = resumable
             .sorted { $0.value.updatedAt > $1.value.updatedAt }
-            .prefix(limit)
 
         var items: [MediaItem] = []
         for (itemID, record) in ranked {
+            try Task.checkCancellation()
             // Resolve through the CATALOG first (indexed → carries series/season
             // linkage, including the `seasonID` the player's neighbour resolver
             // needs to offer Up Next / auto-advance), falling back to the raw
@@ -286,12 +308,19 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
             } else {
                 continue
             }
-            items.append(ShareWatchStateService.stamped(base, with: record))
+            if libraryIDs?.contains(base.libraryID ?? ShareLibraryStore.rootLibraryID) != false {
+                items.append(ShareWatchStateService.stamped(base, with: record))
+                if items.count == limit { break }
+            }
+        }
+        if !separateNextUp, !isPersonalVideos {
+            let suggestions = try await watchState.nextUp(from: byCanonical)
+            items += suggestions.filter { libraryIDs?.contains($0.libraryID ?? ShareLibraryStore.rootLibraryID) != false }
         }
         // Device-observable (in-app log ring) so a missing Continue Watching row
         // can be traced to "no resumable state on disk" vs "rebuild dropped it".
         PlozzLog.playback.info("share.continueWatching account=\(localMediaContext.accountID) resumable=\(resumable.count) folded=\(byCanonical.count) rebuilt=\(items.count)")
-        return items
+        return Array(items.sorted(by: Self.byWatchRecency).prefix(limit))
     }
 
     public func latest(limit: Int) async throws -> [MediaItem] {

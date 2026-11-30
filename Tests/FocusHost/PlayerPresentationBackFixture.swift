@@ -48,6 +48,10 @@ struct PlayerPresentationBackFixture: View {
                 versionPreferences: state.preferences,
                 prepareVersion: { choice, item in
                     state.choice = choice
+                    if state.rateLimitNextPreparation {
+                        state.rateLimitNextPreparation = false
+                        throw AppError.rateLimited(retryAfter: nil)
+                    }
                     do {
                         return try await choice.prepare(
                             item,
@@ -116,6 +120,7 @@ private final class PlayerPresentationBackState {
     var choice: PlaybackVersionChoiceModel?
     var makeCount = 0
     var preparationCancelled = false
+    var rateLimitNextPreparation = ProcessInfo.processInfo.arguments.contains("--player-rate-limited")
     var surfaceFocused = false
 
     init() {

@@ -85,6 +85,9 @@ limitations remain beside the relevant choices, without an About Downloads secti
 Download selection shows quality-specific track guidance and automatic text-subtitle
 saving before confirmation; Original-only sources identify that restriction there,
 not in global settings. Automatic downloads still honor Ask Each Time being off.
+On Plex, opening a season or show download refreshes episode file versions by
+exact rating key in batches of up to 50. Browsing alone makes no additional
+requests. A missing episode or failed batch does not queue a partial selection.
 The notification toggle is labeled **Season or Show Complete**. Active system download
 Live Activities include **Cancel to pause** beside their progress, since the system's
 Cancel action pauses rather than deletes downloads.

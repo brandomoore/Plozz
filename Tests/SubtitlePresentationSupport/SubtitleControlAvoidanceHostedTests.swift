@@ -10,6 +10,45 @@ import XCTest
 @MainActor
 final class SubtitleControlAvoidanceHostedTests: XCTestCase {
     #if os(iOS)
+    func testTransparentDeviceStylePaintsEveryLineOfEnlargedSRTCue() async throws {
+        let scene = try await activeScene()
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        let lines = ["First caption", "Middle caption", "Final caption"]
+        let cues = SubtitleCueParser.parseCues("1\n00:00:00,000 --> 00:01:00,000\n" + lines.joined(separator: "\n"))
+        let cue = try XCTUnwrap(cues.first)
+        for scale in [1.0, 1.5] {
+            var appearance = SystemCaptionAppearance.current()
+            appearance.relativeSize = scale
+            appearance.background = .clear
+            appearance.windowColor = .clear
+            appearance.textColor = .init(red: 1, green: 1, blue: 1, alpha: 1)
+            let style = appearance.applied(to: .profileDefault)
+            let host = UIHostingController(rootView: SubtitleOverlayView(primary: [cue], style: style)
+                .background(.black).ignoresSafeArea())
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            try await waitUntil { !self.frames(in: host.view, relativeTo: window).isEmpty }
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
+            }
+            let attachment = XCTAttachment(image: image)
+            attachment.name = "Three-line device caption at \(scale)x"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            let request = VNRecognizeTextRequest()
+            request.recognitionLanguages = ["en-US"]
+            try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
+            let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+            for line in lines { XCTAssertTrue(text.contains(line), "At scale \(scale) only saw: \(text)") }
+        }
+    }
+
     func testMobileAvoidanceSwitchEditsTextAndBitmapStyles() async throws {
         let scene = try await activeScene()
         let previous = scene.windows.first(where: \.isKeyWindow)

@@ -262,8 +262,7 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
 
     public func search(query: String, limit: Int, excludingLibraries disabled: [String]) async throws -> [MediaItem] {
         guard limit > 0 else { return [] }
-        var result: [MediaItem] = []
-        var seen = Set<String>()
+        var groups: [[MediaItem]] = []
         let available = try await libraries()
         let diagnostic = SearchDiagnosticJournal.currentSource
         diagnostic?.libraries(available: available.count, excluded: available.filter { disabled.contains($0.id) }.count)
@@ -272,9 +271,17 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
             let matches = try await catalogItems(
                 [URLQueryItem(name: "library_id", value: library.id),
                  URLQueryItem(name: "q", value: query)],
-                limit: limit - result.count, libraryID: library.id)
-            for item in matches where seen.insert(item.id).inserted { result.append(item) }
-            if result.count >= limit { break }
+                limit: limit, libraryID: library.id)
+            if !matches.isEmpty { groups.append(matches) }
+        }
+        var result: [MediaItem] = []
+        var seen = Set<String>()
+        for offset in 0..<(groups.map(\.count).max() ?? 0) {
+            for group in groups where group.indices.contains(offset) {
+                let item = group[offset]
+                if seen.insert(item.id).inserted { result.append(item) }
+                if result.count == limit { return result }
+            }
         }
         return result
     }

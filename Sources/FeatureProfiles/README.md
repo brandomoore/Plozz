@@ -148,6 +148,9 @@ household multi-user UI on top of `CoreModels.ProfileStore`.
   stale server credential do not authorize an owner sign-in.
   Import preserves existing profiles and their customization. New profiles have
   non-authorizing Plex Home import provenance (owner and Home-user identity).
+  Before sign-out, older profiles with local bindings acquire this provenance
+  only if every bound account identifies the same owner and Home user. A later
+  sign-in can reuse that profile without matching names or bypassing its PIN.
   It syncs with the profile so an explicit import on another device can reuse
   that profile without matching names or transferring authentication. Existing
   device-local bindings take precedence; changing the mapped Home user clears

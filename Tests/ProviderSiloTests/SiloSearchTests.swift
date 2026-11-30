@@ -172,7 +172,7 @@ extension SiloProviderTests {
         XCTAssertEqual(items.map(\.libraryID), ["1", "2"])
         let requests = await http.requests.filter { $0.path == "/api/v2/catalog" }
         XCTAssertEqual(requests.map { $0.value(for: "library_id") }, ["1", "2"])
-        XCTAssertEqual(requests.map { $0.value(for: "limit") }, ["3", "2"])
+        XCTAssertEqual(requests.map { $0.value(for: "limit") }, ["3", "3"])
     }
 
     func testSearchKeepsCursorPageSizeWhenServerReturnsAShortPage() async throws {
@@ -205,17 +205,17 @@ extension SiloProviderTests {
         XCTAssertEqual(requests.map { $0.value(for: "limit") }, ["200", "200"])
     }
 
-    func testSearchStopsAtLimitWithoutRequestingAnotherLibrary() async throws {
+    func testMovieMatchesCannotCrowdALaterTVLibraryOutOfSearch() async throws {
         let raw = try credential().encoded()
-        let http = SiloSearchHTTP(catalogs: ["1": searchCards(count: 5), "2": searchCards(count: 5)])
+        let show = #"{"content_id":"series-tvdb-7","type":"series","title":"Movie Stars"}"#
+        let http = SiloSearchHTTP(catalogs: ["1": searchCards(count: 45), "2": [show]])
         let provider = try SiloProvider(context: context(raw), credentials: SiloCredentialStub(raw), http: http)
 
-        let items = try await provider.search(query: "Movie", limit: 2)
+        let items = try await provider.search(query: "Movie", limit: 40)
 
-        XCTAssertEqual(items.count, 2)
-        let requests = await http.requests.filter { $0.path == "/api/v2/catalog" }
-        XCTAssertEqual(requests.count, 1)
-        XCTAssertEqual(requests.first?.value(for: "library_id"), "1")
+        XCTAssertEqual(items.count, 40)
+        XCTAssertEqual(items.prefix(2).map(\.id), ["movie-tmdb-1", "series-tvdb-7"])
+        XCTAssertEqual(items.prefix(2).map(\.libraryID), ["1", "2"])
     }
 
     func testSearchWithAllLibrariesDisabledDoesNotQueryCatalog() async throws {

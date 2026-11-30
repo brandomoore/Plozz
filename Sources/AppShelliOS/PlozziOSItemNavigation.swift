@@ -160,14 +160,19 @@ struct PlozziOSItemPage: View {
     let item: MediaItem
 
     var body: some View {
+        let accounts = appModel.accountsProviders.resolvedActiveAccounts
+        let scope = LibraryMatchScope(
+            accountIDs: Set(accounts.map(\.account.id)), disabledKeys: appModel.settings.homeVisibility.visibility.disabledKeys
+        )
+        let index = scope.scopedIndex(appModel.identityIndex.identitySourcesProvider)
         let target = PlaybackSourceSelection.bestDetailItem(
             item,
-            accounts: appModel.accountsProviders.resolvedActiveAccounts,
-            identitySources: appModel.identityIndex.identitySourcesProvider
+            accounts: accounts,
+            identitySources: index
         )
         let provider = appModel.provider(for: target)
         if provider != nil || DetailOpenEnvironment.isDiscovery(
-            target, identitySources: appModel.identityIndex.identitySourcesProvider
+            target, identitySources: index
         ) {
             PlozziOSItemDetailView(
                 appModel: appModel,

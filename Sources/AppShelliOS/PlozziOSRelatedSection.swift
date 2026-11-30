@@ -79,14 +79,22 @@ struct PlozziOSRelatedSection: View {
                 browser?.invalidate()
                 browser = nil
             }
+            .onChange(of: appModel.settings.homeVisibility.visibility.disabledKeys) { _, _ in
+                browser?.invalidate()
+                browser = nil
+            }
         }
     }
 
     static func makeBrowser(entries: [RelatedEntry], appModel: PlozziOSAppModel) -> HomeRowBrowseModel {
         let scope = appModel.navigationLibrariesScopeKey
+        let disabledKeys = appModel.settings.homeVisibility.visibility.disabledKeys
         return HomeRowBrowseModel(
             title: "Related", localizedTitle: "Related", snapshot: entries.map(\.item),
-            isCurrent: { appModel.navigationLibrariesScopeKey == scope }
+            isCurrent: {
+                appModel.navigationLibrariesScopeKey == scope
+                    && appModel.settings.homeVisibility.visibility.disabledKeys == disabledKeys
+            }
         )
     }
 

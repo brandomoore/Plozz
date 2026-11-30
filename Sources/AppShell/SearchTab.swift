@@ -366,13 +366,20 @@ struct SearchTab: View {
     private var detailEnvironment: DetailOpenEnvironment {
         let accounts = self.accounts
         let identitySources = self.identitySources
+        let accountIDs = Set(accounts.map(\.account.id))
+        let profileID = profilesModel?.activeProfileID
+        let scope = LibraryMatchScope(accountIDs: accountIDs, disabledKeys: homeVisibility.visibility.disabledKeys)
+        let libraryScope: @MainActor @Sendable () -> LibraryMatchScope? = { [profilesModel, isProfileAuthorized, homeVisibility] in
+            guard isProfileAuthorized(), profilesModel?.activeProfileID == profileID else { return nil }
+            return LibraryMatchScope(accountIDs: accountIDs, disabledKeys: homeVisibility.visibility.disabledKeys)
+        }
         let seer = self.seer
         let metadataLanguage = locale.identifier
         return DetailOpenEnvironment(
             resolveProvider: { try resolveProvider($0, in: accounts) },
             resolveOptionalProvider: { resolveOptionalProvider($0, in: accounts) },
-            identitySources: identitySources,
-            crossServerSourceResolver: crossServerSourceResolver(in: accounts, identitySources: identitySources),
+            identitySources: scope.scopedIndex(identitySources),
+            crossServerSourceResolver: crossServerSourceResolver(in: accounts, identitySources: identitySources, libraryScope: libraryScope),
             continueWatchingSnapshot: continueWatchingSnapshot,
             ratingsProvider: ratingsProvider,
             metadataLanguage: metadataLanguage,
@@ -387,6 +394,7 @@ struct SearchTab: View {
                 makeRelatedTitlesLoader(
                     in: accounts,
                     identitySources: identitySources,
+                    libraryScope: libraryScope,
                     displayMode: $0
                 )
             },

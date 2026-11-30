@@ -53,13 +53,19 @@ public final class RelatedTitlesLoader {
         case libraryOnly
         case includeExternal
     }
-    public private(set) var entries: [RelatedEntry] = []
+    private var publishedEntries: [RelatedEntry] = []
+    public var entries: [RelatedEntry] { loadScope == libraryScope ? publishedEntries : [] }
     public private(set) var isLoading = false
     /// Whether a load has finished for the current item. Distinguishes "still
     /// working" from "finished, and there is genuinely nothing" — the row reserves
     /// its space for the first and collapses for the second, so the page below it
     /// doesn't jump once results land.
-    public private(set) var hasResolved = false
+    private var didResolve = false
+    public var hasResolved: Bool { didResolve && loadScope == libraryScope }
+
+    private let currentLibraryScope: @MainActor () -> LibraryMatchScope?
+    public var libraryScope: LibraryMatchScope? { currentLibraryScope() }
+    private var loadScope: LibraryMatchScope?
 
     private let resolver: RelatedTitlesResolver
     private let store: RelatedTitlesStore
@@ -84,6 +90,7 @@ public final class RelatedTitlesLoader {
         indexedLibrarySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef] = { _ in [] },
         loadIndexedItem: (@Sendable (MediaSourceRef) async -> MediaItem?)? = nil,
         loadIndexedBatches: [String: @Sendable ([String]) async -> [MediaItem]] = [:],
+        libraryScope: @escaping @MainActor () -> LibraryMatchScope? = { .unrestricted },
         displayMode: DisplayMode = .libraryOnly,
         now: @escaping @Sendable () -> Date = Date.init
     ) {
@@ -93,6 +100,7 @@ public final class RelatedTitlesLoader {
         self.indexedLibrarySources = indexedLibrarySources
         self.loadIndexedItem = loadIndexedItem
         self.loadIndexedBatches = loadIndexedBatches
+        self.currentLibraryScope = libraryScope
         self.displayMode = displayMode
         self.now = now
     }
@@ -128,29 +136,31 @@ public final class RelatedTitlesLoader {
     /// Safe to call on every open: a fresh record skips the provider chain
     /// entirely, and re-entering the same page is a no-op.
     public func load(for item: MediaItem, displayMode override: DisplayMode? = nil) async {
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, let scope = libraryScope else { return }
         guard item.allowsTitleBasedMetadataMatching else {
             cancelRecommendationPreparation()
             activeLoadID = nil
             loadedSeedKey = nil
-            entries = []
+            loadScope = scope
+            publishedEntries = []
             isLoading = false
-            hasResolved = true
+            didResolve = true
             return
         }
         let mode = override ?? displayMode
         let query = MetadataQuery(item).seriesScoped
         let seedKey = query.enrichmentCacheKey
         let key = "\(seedKey)#\(mode == .libraryOnly ? "library" : "external")"
-        guard loadedSeedKey != key else {
+        guard loadedSeedKey != key || loadScope != scope else {
             cancelRecommendationPreparation()
             return
         }
         let loadID = UUID()
         activeLoadID = loadID
         loadedSeedKey = key
-        entries = []
-        hasResolved = false
+        loadScope = scope
+        publishedEntries = []
+        didResolve = false
         isLoading = true
         // Finalising is guarded on still being the current load. A superseded load
         // can finish first — its searches were already in flight — and an
@@ -160,14 +170,14 @@ public final class RelatedTitlesLoader {
             if activeLoadID == loadID {
                 activeLoadID = nil
                 isLoading = false
-                hasResolved = !Task.isCancelled
-                if Task.isCancelled { loadedSeedKey = nil }
+                didResolve = !Task.isCancelled && libraryScope == scope
+                if !didResolve { loadedSeedKey = nil }
             }
         }
 
         let titles = await resolvedTitles(for: query, key: seedKey)
         guard !titles.isEmpty else { return }
-        guard !Task.isCancelled, activeLoadID == loadID else { return }
+        guard !Task.isCancelled, activeLoadID == loadID, libraryScope == scope else { return }
         if mode == .includeExternal {
             // Resolve against the eager identity index before publishing. Destination
             // routing used to do this only after selection, so an owned title wore an
@@ -175,20 +185,20 @@ public final class RelatedTitlesLoader {
             // lookup keeps this path network-free while making card state and routing
             // agree.
             let capabilities = MediaCapabilities.detected()
-            entries = Self.collapsingExternalDuplicates(titles)
+            publishedEntries = Self.collapsingExternalDuplicates(titles)
                 .prefix(Self.maximumEntries)
                 .map {
                     RelatedEntry(
                         related: $0,
                         libraryItem: indexedLibraryItem(
                             for: $0,
-                            capabilities: capabilities
+                            capabilities: capabilities, scope: scope
                         )
                     )
                 }
             return
         }
-        await matchToLibrary(titles, loadID: loadID)
+        await matchToLibrary(titles, loadID: loadID, scope: scope)
     }
 
     /// The owner cancels its task and invalidates publication before a page can
@@ -199,7 +209,7 @@ public final class RelatedTitlesLoader {
         activeLoadID = nil
         loadedSeedKey = nil
         isLoading = false
-        hasResolved = false
+        didResolve = false
     }
 
     /// Builds a validated library item from the shared identity index. Related
@@ -207,7 +217,7 @@ public final class RelatedTitlesLoader {
     /// rejected because a wrong ownership match can route playback to another work.
     private func indexedLibraryItem(
         for related: RelatedTitle,
-        capabilities: MediaCapabilities
+        capabilities: MediaCapabilities, scope: LibraryMatchScope
     ) -> MediaItem? {
         // One shared retarget, used by a person's credits too — same strong-id
         // requirement, same kind scoping, same "clear the provider's availability".
@@ -215,7 +225,7 @@ public final class RelatedTitlesLoader {
         // the external item's own id is a provider id like `related:tmdb:tv:456`.
         RelatedEntry(related: related, libraryItem: nil).item
             .retargetedToOwnedLibraryCopy(
-                indexedSources: indexedLibrarySources,
+                indexedSources: scope.scopedIndex(indexedLibrarySources),
                 capabilities: capabilities
             )
     }
@@ -271,7 +281,7 @@ public final class RelatedTitlesLoader {
     /// supply a verified copy. Both paths share the same bounded work budget.
     private func matchToLibrary(
         _ titles: [RelatedTitle],
-        loadID: UUID
+        loadID: UUID, scope: LibraryMatchScope
     ) async {
         let search = self.search
         let loadIndexedItem = self.loadIndexedItem
@@ -280,12 +290,10 @@ public final class RelatedTitlesLoader {
         let ordered = Array(titles.prefix(Self.maximumLookups))
         let sources = ordered.map { related -> MediaSourceRef? in
             guard loadIndexedItem != nil || !loadIndexedBatches.isEmpty,
-                  let item = indexedLibraryItem(for: related, capabilities: capabilities) else { return nil }
+                  let item = indexedLibraryItem(for: related, capabilities: capabilities, scope: scope) else { return nil }
             return item.sources.first { $0.accountID == item.sourceAccountID && $0.itemID == item.id }
         }
         var matched: [Int: MediaItem] = [:]
-        let clock = ContinuousClock()
-        var lastPublish = clock.now
 
         func resolvedEntries() -> (entries: [RelatedEntry], lastIndex: Int?) {
             var seen = Set<String>()
@@ -321,7 +329,7 @@ public final class RelatedTitlesLoader {
                     if let source, let loadIndexedItem {
                         let native = await loadIndexedItem(source)
                         guard !Task.isCancelled else { return result }
-                        if let native = Self.validatedNativeItem(native, for: related, source: source) {
+                        if let native = Self.validatedNativeItem(native, for: related, source: source, scope: scope) {
                             result.items[index] = native
                             return result
                         }
@@ -330,7 +338,8 @@ public final class RelatedTitlesLoader {
                         guard !Task.isCancelled else { return result }
                         let hits = await search(query, Self.searchLimit)
                         guard !Task.isCancelled else { return result }
-                        if let hit = RelatedTitleMatcher.match(related, in: hits) {
+                        let eligible = hits.filter { scope.allows(accountID: $0.sourceAccountID, libraryID: $0.libraryID) }
+                        if let hit = RelatedTitleMatcher.match(related, in: eligible) {
                             result.items[index] = hit
                             return result
                         }
@@ -372,7 +381,7 @@ public final class RelatedTitlesLoader {
                             for index in indices {
                                 guard let source = sources[index] else { continue }
                                 let item = items.first { $0.id == source.itemID }
-                                if let native = Self.validatedNativeItem(item, for: ordered[index], source: source) {
+                                if let native = Self.validatedNativeItem(item, for: ordered[index], source: source, scope: scope) {
                                     result.items[index] = native
                                 } else {
                                     result.retries.append(index)
@@ -387,30 +396,11 @@ public final class RelatedTitlesLoader {
                 }
             }
             schedule(([], nil))
-            func schedulePublication() {
-                group.addTask {
-                    do { try await Task.sleep(for: Self.publishInterval) }
-                    catch { return LibraryLookupResult(indices: [], isPublicationTick: true) }
-                    return LibraryLookupResult(indices: [], isPublicationTick: true)
-                }
-            }
-            if activeTasks > 0 { schedulePublication() }
             for await result in group {
-                if result.isPublicationTick {
-                    guard !Task.isCancelled, activeLoadID == loadID, activeTasks > 0 else {
-                        group.cancelAll()
-                        return
-                    }
-                    let batch = resolvedEntries().entries
-                    if entries != batch { entries = batch }
-                    lastPublish = clock.now
-                    schedulePublication()
-                    continue
-                }
                 activeTasks -= 1
                 pending.subtract(result.indices)
                 indexedPending.subtract(result.indices)
-                guard !Task.isCancelled, activeLoadID == loadID else {
+                guard !Task.isCancelled, activeLoadID == loadID, libraryScope == scope else {
                     group.cancelAll()
                     return
                 }
@@ -424,40 +414,30 @@ public final class RelatedTitlesLoader {
                    !pending.contains(where: { $0 < lastIndex }),
                    !retries.contains(where: { $0 < lastIndex }),
                    !remaining.contains(where: { $0 < lastIndex }) {
-                    if entries != batch { entries = batch }
+                    publishedEntries = batch
                     group.cancelAll()
                     return
                 }
-                // Known copies reserve slots to avoid speculative tail searches.
-                // Unknown candidates keep bounded lookahead: a slow search must
-                // not prevent faster later matches from filling the row.
+                // Continue bounded lookahead, but don't insert or replace cards
+                // on screen while earlier candidates can still change this row.
                 schedule(resolved)
                 if activeTasks == 0 {
-                    if entries != batch { entries = batch }
+                    publishedEntries = batch
                     group.cancelAll()
                     return
                 }
-                let now = clock.now
-                // Fast index-backed rows publish together as soon as complete.
-                // Slow fallback searches retain bounded progressive publication.
-                guard full || pending.isEmpty || lastPublish.duration(to: now) >= Self.publishInterval else {
-                    continue
-                }
-                lastPublish = now
-                if entries != batch { entries = batch }
             }
         }
     }
 
     private struct LibraryLookupResult: Sendable {
         let indices: [Int]
-        var isPublicationTick = false
         var items: [Int: MediaItem] = [:]
         var retries: [Int] = []
     }
 
     private nonisolated static func validatedNativeItem(
-        _ item: MediaItem?, for related: RelatedTitle, source: MediaSourceRef
+        _ item: MediaItem?, for related: RelatedTitle, source: MediaSourceRef, scope: LibraryMatchScope
     ) -> MediaItem? {
         guard let item else { return nil }
         let expected = RelatedEntry(related: related, libraryItem: nil).item
@@ -467,7 +447,9 @@ public final class RelatedTitlesLoader {
             PlozzLog.app.error("Related: stale or unverified indexed copy; falling back to library search.")
             return nil
         }
-        return item
+        let libraryID = item.libraryID ?? source.libraryID
+        guard scope.allows(accountID: source.accountID, libraryID: libraryID) else { return nil }
+        return item.taggingLibrary(libraryID)
     }
 
     /// Maximum candidate budget, including indexed lookups and search fallbacks.
@@ -478,10 +460,6 @@ public final class RelatedTitlesLoader {
     /// verifies TMDb ids and not AniList ones, so a budget sized to the visible row
     /// would be spent entirely on candidates that can never match.
     static let maximumLookups = 24
-    /// Coalesces incomplete fallback matches; a full or finished row publishes
-    /// immediately rather than waiting for this interval.
-    private static let publishInterval: Duration = .milliseconds(400)
-
     /// The most entries the row will show, once matching has filtered the rest.
     static let maximumEntries = 12
     /// Concurrent batch/individual lookups and searches, bounded for busy servers.

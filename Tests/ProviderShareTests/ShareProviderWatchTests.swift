@@ -251,6 +251,7 @@ final class ShareProviderWatchTests: XCTestCase {
                 duration: 3_600
             )
         }
+
         await watch.setResume(120, itemID: "f:Dismissed.mkv", capturedAt: old)
         await watch.dismissFromContinueWatching(itemID: "f:Dismissed.mkv", at: old.addingTimeInterval(1))
         await watch.setPlayed(true, itemID: "f:Finished.mkv", capturedAt: old)
@@ -267,6 +268,40 @@ final class ShareProviderWatchTests: XCTestCase {
         XCTAssertFalse(all.contains { $0.id == "f:Dismissed.mkv" || $0.id == "f:Finished.mkv" })
         let limited = try await provider.continueWatching(limit: 10)
         XCTAssertEqual(limited.map(\.id), Array(all.prefix(10)).map(\.id))
+    }
+
+    func testCompletedShareEpisodeOffersNextSeasonUntilDismissedOrResumed() async throws {
+        let catalog = try makeCatalog()
+        let session = makeSession(baseURL: URL(string: "https://nas.local/Media")!)
+        let store = try makeDurableStore()
+        func provider() -> ShareProvider {
+            ShareProvider(session: session, durableLocalStateStore: store, catalogStore: catalog)
+        }
+        let paths = ["S01E08.mkv", "S01E08-4K.mkv", "S02E01.mkv"]
+        await catalog.upsert(paths.enumerated().map { index, path in
+            CatalogAsset(relPath: path, basename: path, size: 1000, modifiedAt: Date(),
+                         kind: .episode, library: .tv, title: path, seriesTitle: "Show",
+                         seriesKey: "show", season: index == 2 ? 2 : 1, episode: index == 2 ? 1 : 8)
+        }, scanID: 1)
+        let completed = Date().addingTimeInterval(-60)
+        try await provider().setPlayed(true, itemID: "f:S01E08.mkv", capturedAt: completed)
+        let nextID = "f:S02E01.mkv"
+        let combined = try await provider().continueWatching(limit: 10)
+        XCTAssertEqual(combined.map(\.id), [nextID])
+        XCTAssertNil(combined.first?.resumePosition)
+        let separate = try await provider().homeContinueWatching(limit: 10, inLibraries: nil, separateNextUp: true)
+        XCTAssertTrue(separate.isEmpty)
+        let row = try await provider().homeNextUp(libraryID: ShareCatalogID.tvLibrary, limit: 10)
+        XCTAssertEqual(row.map(\.id), [nextID])
+        let moviesOnly = try await provider().continueWatching(limit: 10, inLibraries: [ShareCatalogID.moviesLibrary])
+        XCTAssertTrue(moviesOnly.isEmpty)
+        try await provider().removeFromContinueWatching(itemID: nextID)
+        let dismissed = try await provider().continueWatching(limit: 10)
+        XCTAssertTrue(dismissed.isEmpty)
+        try await provider().setResumePosition(120, itemID: nextID, capturedAt: Date().addingTimeInterval(1))
+        let resumed = try await provider().continueWatching(limit: 10)
+        XCTAssertEqual(resumed.map(\.id), [nextID])
+        XCTAssertEqual(resumed.first?.resumePosition, 120)
     }
 
     func testProgressTickPersistsAcrossRelaunch() async throws {

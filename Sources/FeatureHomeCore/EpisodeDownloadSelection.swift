@@ -87,6 +87,41 @@ public struct EpisodeDownloadSelection: Sendable {
         alwaysAsk || isBulk || episodes.count != 1 || episodes.first?.options.count != 1
     }
 
+    /// Season children are browse snapshots, not proof that a file is the only
+    /// version. Refresh exact IDs on demand without one request per episode.
+    @MainActor
+    public static func resolvingBulkVersions(
+        for items: [MediaItem],
+        load: ([String]) async throws -> [MediaItem]
+    ) async throws -> [MediaItem] {
+        guard let first = items.first else { return [] }
+        guard items.allSatisfy({ $0.kind == .episode && $0.sourceAccountID == first.sourceAccountID }) else {
+            throw AppError.invalidResponse
+        }
+        var result = items
+        for start in stride(from: 0, to: items.count, by: 50) {
+            try Task.checkCancellation()
+            let range = start..<min(start + 50, items.count)
+            let ids = Set(items[range].map(\.id))
+            let details = try await load(ids.sorted())
+            try Task.checkCancellation()
+            var byID: [String: MediaItem] = [:]
+            for detail in details {
+                guard ids.contains(detail.id), detail.kind == .episode,
+                      detail.sourceAccountID == nil || detail.sourceAccountID == first.sourceAccountID,
+                      byID.updateValue(detail, forKey: detail.id) == nil else { throw AppError.invalidResponse }
+            }
+            for index in range {
+                guard let detail = byID[items[index].id] else { throw AppError.notFound }
+                result[index] = PlayerVersionSelection.item(
+                    opened: items[index], resolved: detail, authoritativeVersions: true
+                )
+                result[index].mediaInfo = detail.mediaInfo ?? items[index].mediaInfo
+            }
+        }
+        return result
+    }
+
     public mutating func setSelected(_ selected: Bool, optionID: String) {
         guard episodes.contains(where: { $0.options.contains(where: { $0.id == optionID }) }) else { return }
         if selected {

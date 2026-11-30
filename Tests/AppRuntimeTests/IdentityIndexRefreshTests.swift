@@ -26,6 +26,7 @@ final class IdentityIndexRefreshTests: XCTestCase {
         for index in 0..<200 {
             let sources = result.model.identitySnapshot.sourceRefs(for: Self.movie(index))
             XCTAssertEqual(Set(sources.map(\.accountID)), expectedAccounts)
+            XCTAssertEqual(Set(sources.compactMap(\.libraryID)), ["movies"])
             memberships += sources.count
         }
         XCTAssertEqual(memberships, 4_000)
@@ -148,7 +149,7 @@ final class IdentityIndexRefreshTests: XCTestCase {
         for account in accounts {
             await seed.beginRebuild(for: account.account.id)
             await seed.ingest((0..<200).map(Self.movie), accountID: account.account.id,
-                              serverInfo: info[account.account.id])
+                              serverInfo: info[account.account.id], libraryID: "movies")
             await seed.finishRebuild(for: account.account.id)
         }
         return Fixture(accounts: accounts, providers: providers, persisted: await seed.export())

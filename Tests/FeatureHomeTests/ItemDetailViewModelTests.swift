@@ -5865,6 +5865,37 @@ final class DetailReturnRefreshTests: XCTestCase {
         XCTAssertEqual(vm.preselectedSeasonID, season1.id)
     }
 
+    func testStaleSeasonAndResumeReadsCannotRewindLocalEpisodePlayback() async throws {
+        let series = MediaItem(id: "show", title: "Show", kind: .series)
+        let season = MediaItem(id: "s1", title: "Season", kind: .season, seriesID: series.id)
+        let first = MediaItem(id: "e1", title: "First", kind: .episode,
+                              seasonNumber: 1, episodeNumber: 1, seriesID: series.id, seasonID: season.id)
+        let second = MediaItem(id: "e2", title: "Next", kind: .episode,
+                               seasonNumber: 1, episodeNumber: 2, seriesID: series.id, seasonID: season.id)
+        let provider = SeriesResumeFakeProvider(allItems: [series, season, first, second], accountID: "plex")
+        provider.childrenByParent = [series.id: [season], season.id: [first, second]]
+        provider.resumeHandler = { _ in first }
+        let vm = ItemDetailViewModel(provider: provider, itemID: series.id, sourceAccountID: "plex",
+                                     onlineTrailerResolver: { _ in [] })
+        defer { vm.suspendEnrichment() }
+        await vm.load()
+        await vm.loadEpisodes(for: season.id)
+        for finished in [false, true] {
+            vm.applyWatchedState(.init(itemIDs: [first.id], scopedItemIDs: ["plex:e1"], played: finished,
+                                       resumePosition: finished ? 0 : 600, playedPercentage: finished ? 1 : 0.4))
+            await vm.refreshSeriesContextAfterReturn()
+            let pool = try XCTUnwrap(vm.episodes(for: season.id))
+            XCTAssertEqual(pool.first?.isPlayed, finished)
+            XCTAssertEqual(pool.first?.resumePosition, finished ? nil : 600)
+            XCTAssertEqual(vm.serverResumeEpisode?.isPlayed, finished)
+            let opening = SeriesEpisodeEntry.resolvedOpeningEpisode(
+                initialEpisode: nil, initialSeasonID: nil, resumeEpisode: vm.serverResumeEpisode, in: pool
+            )
+            XCTAssertEqual((opening ?? SeriesResume.nextUp(in: pool))?.id, finished ? second.id : first.id)
+            XCTAssertEqual(opening?.resumePosition, finished ? nil : 600)
+        }
+    }
+
     func testFailedSeriesRefreshPreservesContextButSuccessfulEmptyResumeClearsIt() async {
         let series = MediaItem(id: "series", title: "Series", kind: .series)
         let episode = MediaItem(id: "episode", title: "Episode", kind: .episode, seriesID: series.id)

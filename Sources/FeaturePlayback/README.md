@@ -107,6 +107,10 @@ preference to embedded tracks and external files, including network shares and
 offline playback. Prefer SDH falls back to regular subtitles in the chosen
 language; Only SDH is strict, including remote search/download. Full dialogue
 still outranks forced-only passages unless the subtitle mode is Forced Only.
+Forced Only leaves subtitles off when no forced track matches the preferred language.
+Remembering a forced track keeps that choice on resume and later episodes, even
+when the track number changes. An older language-only choice still respects
+the current title's Forced Only mode, including on server-transcoded playback.
 Manual choices and remembered Off take precedence. Server conversion, native
 rendition matching, and bitmap-engine routing preserve the selected SDH class.
 Provider flags and explicit SDH/CC track titles identify accessibility tracks;
@@ -269,10 +273,13 @@ bounded language-match/accessibility flags without track titles or URLs.
   `SubtitleHLSComposer` / `SubtitleInjectingResourceLoader` for remote non-HLS
   sources; real provider HLS, trailer audio composition, and Plozzigen are unchanged.
   Saved sidecars use the in-app overlay, not native PiP/AirPlay caption injection.
-  When a local asset has no provider audio inventory, the native engine discovers
-  its audible selection group asynchronously and updates the existing track menu.
-  Selection uses the exact local option index, including unnamed and same-language
-  tracks; preferred-language startup selection and teardown remain item-scoped.
+  For original playback, each native audio row selects its exact audible option.
+  Unambiguous provider matches keep their IDs and labels; otherwise the menu
+  uses the asset’s own choices without assuming provider order. A manual choice
+  takes precedence over startup language preferences. Multi-track diagnostics
+  follow AVFoundation’s confirmed selection, including while paused. A field
+  that cannot be attributed to that option stays unknown. Managed server
+  rendition changes and live-stream sampling retain their separate paths.
 - **Trickplay scrubbing** — `ScrubGeometry`, `ScrubThumbnailProviding`,
   `TrickplayThumbnailLoader`, `PlexBIFThumbnailLoader`: focus-driven
   scrub bar with per-provider thumbnail loaders (Jellyfin "trickplay"

@@ -502,6 +502,62 @@ final class ShowcaseNavigationTests: XCTestCase {
         XCTAssertEqual(focusedCard(in: app).frame.minY, before.minY, accuracy: 0.5)
     }
 
+    func testDiscoverHeadingClearsFocusedTitlesRatingBadge() throws {
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = [
+            "--production-home-fixture", "--pinned-home", "--immersive-home",
+            "--showcase-discover-fixture", "--cached-showcase-discover", "--showcase-rated-discover"
+        ]
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.staticTexts["Production Home ready"].waitForExistence(timeout: 30))
+        try enterMediaRow(in: app)
+        XCUIRemote.shared.press(.down)
+        waitForStableCard(in: app)
+        let badge = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH[c] %@", "IMDb rating")).firstMatch
+        let heading = app.staticTexts["Discovery"]
+        XCTAssertTrue(badge.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(heading.exists)
+        let gap = heading.frame.minY - badge.frame.maxY
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = "showcase-ratings-to-discover"
+        image.lifetime = .keepAlways
+        add(image)
+        XCTAssertGreaterThanOrEqual(gap, 39, "Expected Home's 40-point metadata clearance; measured \(gap)")
+    }
+
+    func testLargestSeriesPostersKeepRatingAndGenresAboveEachShowcaseHeading() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--production-home-fixture", "--pinned-home", "--hero-showcase-home",
+                               "--cached-home-hero", "--cw-density=extraLarge", "--showcase-series-hubs",
+                               "--home-artwork-cache-namespace=series-hubs"]
+        app.launch()
+        defer { app.terminate() }
+        let hero = app.buttons["home-hero-action-row"]
+        XCTAssertTrue(hero.waitForExistence(timeout: 30))
+        XCTAssertTrue(hero.wait(for: \.hasFocus, toEqual: true, timeout: 8))
+        for (index, row, genre) in [(0, "Start Watching", "Comedy"), (24, "Rediscover", "Crime")] {
+            XCUIRemote.shared.press(.down)
+            waitForStableCard(in: app)
+            XCTAssertEqual(focusedCard(in: app).label, "Fixture movie \(index)")
+            let heading = app.staticTexts[row]
+            let metadata = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", genre)).firstMatch
+            let badge = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "TV-MA")).firstMatch
+            XCTAssertTrue(app.images["showcase-title-logo"].firstMatch.waitForExistence(timeout: 8),
+                          "Measure the decoded wordmark, not the fallback title.")
+            XCTAssertTrue(metadata.waitForExistence(timeout: 8), app.debugDescription)
+            XCTAssertTrue(heading.exists && badge.exists, app.debugDescription)
+            let gap = heading.frame.minY - max(metadata.frame.maxY, badge.frame.maxY)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "\(row) at largest poster size (\(Int(gap))pt clearance)"
+            shot.lifetime = .keepAlways
+            add(shot)
+            XCTAssertGreaterThanOrEqual(gap, 39, "\(row): metadata-to-heading gap \(gap)")
+        }
+    }
+
     func testDiscoverReservesItsHeadingBeforeAnUncachedRequestFinishes() throws {
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         let notification = "com.thatcube.Plozz.HomeFixtureDiscover.\(UUID().uuidString)"

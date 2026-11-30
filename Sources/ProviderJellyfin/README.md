@@ -452,7 +452,9 @@ started negotiation responses still reach playback-session cleanup.
 An ambiguous timeout, connection failure, invalid response (including HTTP 5xx),
 or decoding failure stops queued requests and rejects new ones for at least
 30 seconds; longer numeric Retry-After values are safely bounded and honored.
-Nothing retries automatically when that pause expires. Inventory GET also disables address-failover
+Only a rate-limited inventory GET can retry once after a pause of up to 30 seconds.
+Negotiations, ambiguous failures and longer waits do not retry automatically.
+Inventory GET also disables address-failover
 replay, so a lost response cannot trigger a second probe through the same server's
 other address.
 

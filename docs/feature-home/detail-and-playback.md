@@ -155,6 +155,12 @@ strong catalog identity; native titles, artwork and watch state remain intact.
 Missing, stale or unavailable index entries fall back to the existing verified
 search. Index membership alone is not enough to display a synthetic library card.
 
+Ownership considers only active accounts and enabled libraries, in both display
+modes. The index retains each copy's library from its scan; fallback searches
+pass the account's own exclusions to its provider. Unknown library provenance
+cannot establish ownership on an account with disabled libraries. A discovery
+recommendation without an eligible copy remains external, rather than disappearing.
+
 Plex, Jellyfin and Emby fetch known copies in exact-ID batches scoped to the
 authenticated account, including when several accounts use the same provider.
 Silo, shares and other providers without the optional `LibraryItemBatchProviding`
@@ -165,12 +171,10 @@ Raw item IDs never identify an account or combine different servers' responses.
 At most six batch/individual lookup or search jobs run concurrently, with a 24-candidate budget and
 twelve distinct displayed results. Known indexed copies reserve display slots,
 so a full indexed row does not initiate searches for unused later recommendations.
-Unknown candidates retain bounded lookahead so a slow early search cannot hold
-back a full set of later matches.
-Provider order and continuation priority remain intact. Fast rows publish as a
-batch immediately on completion; slower fallbacks retain 400-ms coalesced progress.
-A cancellable publication timer exposes ready cards even when another server is
-still pending and no further result arrives to trigger publication.
+Unknown candidates retain bounded lookahead. Both shells publish the ordered
+card identities together when twelve results are settled or candidates run out.
+A slow earlier candidate can delay the first card, but cannot insert into the
+visible row or displace its last card. Poster images still load independently.
 The detail model owns cancellation, including native lookups, and resumes an
 interrupted row when returning. Cancelled recommendation responses do not enter
 the public cache. Discovery's external-inclusive mode remains network-free after
@@ -351,7 +355,9 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   Explicit episode entries retain that episode as the hero's watched-action
   target. The opening card selects identity, not ongoing watch state: TV and
   mobile resolve the loaded episode with live resume data, never reapplying the
-  original card's watched flag after a toggle.
+  original card's watched flag after a toggle. A returned season keeps the
+  local playback checkpoint if the server still reports the old episode state.
+  Completing an automatically selected episode releases Play to the next one.
   Playback resume reconciliation excludes sources of another media kind. A
   series page's source inventory must not clear its hero episode's saved position
   or contribute the show's watched state; eligible episode sources still use

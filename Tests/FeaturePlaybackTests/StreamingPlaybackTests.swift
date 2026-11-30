@@ -1672,6 +1672,32 @@ final class StreamingPlaybackTests: XCTestCase {
         }
     }
 
+    func testRememberedForcedSubtitleReachesServerBeforeRenditionSelection() async throws {
+        let suite = "StreamingForcedSubtitle-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let item = MediaItem(id: "episode", title: "Next episode", kind: .episode, seriesID: "show")
+        let store = SeriesTrackPreferenceStore(defaults: defaults)
+        let memory = SeriesTrackMemory(store: store, accountFallbackID: "test", rememberAudio: false, rememberSubtitle: true)
+        memory.recordSubtitleSelection(.language("deu", forced: true), for: item)
+        let provider = QualityPlaybackProvider()
+        let engine = QualityEngine()
+        let model = PlayerViewModel(provider: provider, itemID: item.id, episodeItem: item,
+                                    streamingOptions: .init(quality: .hd720),
+                                    seriesTrackStore: SeriesTrackPreferenceStore(defaults: defaults),
+                                    seriesAccountFallbackID: "test", engineFactory: .init(makeNative: { _ in engine }))
+        await model.load()
+        let calls = await provider.calls
+        let options = try XCTUnwrap(calls.first?.options)
+        let full = MediaTrack(id: 1, kind: .subtitle, displayTitle: "Deutsch", language: "de")
+        var forced = full
+        forced.id = 7
+        forced.isForced = true
+        XCTAssertEqual(options.selectedSubtitle(in: [full, forced])?.id, 7)
+        XCTAssertNil(options.selectedSubtitle(in: [full]))
+        await model.stop()
+    }
+
     func testRenditionSwitchRetainsManualAudioAndSubtitleSelections() async {
         let (model, engine, provider) = make(options: .init(quality: .original))
         await model.load()
