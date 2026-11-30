@@ -17,6 +17,19 @@ public struct CastRowView: View {
     private let onFocusEntered: (() -> Void)?
 
     @Environment(\.plozzMetrics) private var metrics
+    #if os(tvOS)
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @State private var castHasFocus = false
+    @State private var lastFocusedCreditID: String?
+
+    private var entryCreditID: String? {
+        guard !castHasFocus, !voiceOver else { return nil }
+        if let lastFocusedCreditID, credits.contains(where: { $0.id == lastFocusedCreditID }) {
+            return lastFocusedCreditID
+        }
+        return credits.first?.id
+    }
+    #endif
 
     public init(
         title: LocalizedStringResource? = "Cast",
@@ -33,6 +46,9 @@ public struct CastRowView: View {
     public var body: some View {
         if !credits.isEmpty {
             let trailingInset = max(PlozzTheme.Metrics.screenPadding, metrics.circleFocusPadding)
+            #if os(tvOS)
+            let entryID = entryCreditID
+            #endif
             VStack(alignment: .leading, spacing: metrics.sectionTitleSpacing) {
                 if let title {
                     Text(title)
@@ -43,7 +59,15 @@ public struct CastRowView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: metrics.cardSpacing) {
                         ForEach(credits) { credit in
-                            CastMemberCard(credit: credit, onFocusEntered: onFocusEntered)
+                            CastMemberCard(credit: credit) {
+                                #if os(tvOS)
+                                lastFocusedCreditID = credit.id
+                                #endif
+                                onFocusEntered?()
+                            }
+                            #if os(tvOS)
+                            .disabled(entryID != nil && entryID != credit.id)
+                            #endif
                         }
                     }
                     .scrollTargetLayout()
@@ -58,6 +82,12 @@ public struct CastRowView: View {
                 .contentMargins(.trailing, trailingInset, for: .scrollContent)
                 #if os(tvOS)
                 .ignoresSafeArea(.container, edges: .trailing)
+                .background {
+                    NativeFocusRegionObserver(
+                        onFocusExited: { castHasFocus = false },
+                        onFocusEntered: { castHasFocus = true }
+                    )
+                }
                 #endif
                 .fittingSpecialtyMediaRail(leadingInset: leadingInset, spacing: metrics.cardSpacing,
                                            horizontalContentMargins: leadingInset + trailingInset)

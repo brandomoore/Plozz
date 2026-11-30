@@ -427,7 +427,9 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   state cannot relock the page during rapid Up/Down reversals.
   Cast & Crew precedes Related, as on iOS. Each populated rail owns a full-width
   native focus section, so Down from a horizontally distant episode reaches
-  even a single cast member. Without credits, focus can go straight to Related.
+  even a single cast member. First entry lands on the first listed person;
+  after browsing Cast, re-entry returns to the last focused person. Without
+  credits, focus can go straight to Related.
   Empty and loading Related rows add no focus stop.
   Leaving for lower details also re-arms the episode entry gate. Returning
   through a different Cast column, even while rapidly passing through to

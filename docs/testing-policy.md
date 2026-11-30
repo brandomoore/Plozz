@@ -1375,8 +1375,10 @@ row, across all three focus styles. The final focused item must be fully visible
 its page destination correct, and scrolling enabled. These exact-target bursts
 exercise animation races, not directional candidate selection.
 `DetailReturnFocusRemoteTests.testEpisodeCastDirectionsRevealTheFocusedRow`
-separately uses actual remote Up/Down on the production series detail. Remote
-calls may wait for idle; the hosted burst matrix supplies the rapid timing.
+separately uses actual remote Up/Down on the production series detail. First
+entry must focus the first cast member; after one Right, re-entry must focus
+the second. Remote calls may wait for idle; the hosted burst matrix supplies
+the rapid timing.
 Its sparse-row cases use real remote directions from left, middle, right, and
 horizontally scrolled episode positions. A single cast member must receive
 focus before Related; without cast, a single Related card must be reachable.
