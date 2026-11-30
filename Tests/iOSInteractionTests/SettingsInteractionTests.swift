@@ -1770,6 +1770,48 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["fixture-erasure-count"].label, "Erasures: 0")
     }
 
+    func testCustomMetadataProvidersCanDisableAndReenableFromTheRow() throws {
+        openSettingsPage("Metadata Providers", verifyTitleLayout: false,
+                         arguments: ["--all-metadata-providers-enabled"])
+        let provider = app.staticTexts["TMDB"].firstMatch
+        let neighbor = app.staticTexts["TheTVDB"].firstMatch
+        XCTAssertTrue(provider.waitForExistence(timeout: 5))
+        XCTAssertLessThan(abs(provider.frame.midY - neighbor.frame.midY), 60)
+        provider.press(forDuration: 1)
+        let disable = app.buttons["Disable"]
+        XCTAssertTrue(disable.waitForExistence(timeout: 3))
+        disable.tap()
+
+        let divider = app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Disabled'")).firstMatch
+        for _ in 0..<4 where !provider.isHittable || provider.frame.maxY > app.frame.height * 0.85 {
+            scrollPageDown()
+        }
+        XCTAssertTrue(divider.isHittable)
+        XCTAssertTrue(provider.isHittable)
+        XCTAssertGreaterThan(provider.frame.midY, divider.frame.midY)
+        provider.press(forDuration: 1)
+        let enable = app.buttons["Enable"]
+        XCTAssertTrue(enable.waitForExistence(timeout: 3))
+        enable.tap()
+        let empty = app.staticTexts["Drag a provider here to turn it off"]
+        for _ in 0..<4 where !empty.isHittable || empty.frame.maxY > app.frame.height * 0.85 {
+            scrollPageDown()
+        }
+        XCTAssertTrue(empty.isHittable)
+        XCTAssertLessThan(provider.frame.midY, divider.frame.midY)
+        capture("metadata-provider-disabled-drop-target")
+
+        let handles = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reorder '"))
+        let rowY = provider.frame.midY
+        let handle = try XCTUnwrap(handles.allElementsBoundByIndex.first { abs($0.frame.midY - rowY) < 1 })
+        XCTAssertTrue(handle.isHittable)
+        let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let target = start.withOffset(CGVector(dx: 0, dy: empty.frame.midY - handle.frame.midY))
+        start.press(forDuration: 0.5, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.5)
+        XCTAssertTrue(empty.waitForNonExistence(timeout: 3))
+        XCTAssertGreaterThan(provider.frame.midY, divider.frame.midY)
+    }
+
     func testMetadataArtworkLinkReturnsWithoutStackingDuplicatePages() {
         openSettingsPage("Metadata Providers", verifyTitleLayout: false)
         let hadBackButton = app.navigationBars.buttons["BackButton"].exists

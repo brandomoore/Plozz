@@ -17,6 +17,10 @@ import CoreModels
 /// **iOS/iPadOS interaction** — the native always-editing `List` drag handle over
 /// the same flattened model, with the divider immovable.
 public struct LiftableReorderList<Element: Hashable>: View {
+    public enum VisibilityActions {
+        case showHide, enableDisable
+    }
+
     /// What one row shows. Kept as a small value (rather than a `@ViewBuilder`) so
     /// the row chrome — focus card, rank, handle, dim/lift treatment — is owned
     /// here and can never drift between the surfaces that use this control.
@@ -58,6 +62,7 @@ public struct LiftableReorderList<Element: Hashable>: View {
     private let disabledPlaceholder: LocalizedStringResource
     private let requiredEnabled: Set<Element>
     private let allowsHiding: Bool
+    private let visibilityActions: VisibilityActions
     private let removeTitle: LocalizedStringResource
     /// Mirrors "a row is currently lifted" outward so the host page can disable its
     /// other controls while a reorder is in progress.
@@ -85,6 +90,7 @@ public struct LiftableReorderList<Element: Hashable>: View {
         isLifting: Binding<Bool>,
         requiredEnabled: Set<Element> = [],
         allowsHiding: Bool = true,
+        visibilityActions: VisibilityActions = .showHide,
         removeTitle: LocalizedStringResource = "Remove section",
         onRemove: ((Element) -> Void)? = nil,
         onMove: ((Element) -> Void)? = nil,
@@ -99,6 +105,7 @@ public struct LiftableReorderList<Element: Hashable>: View {
         self._isLifting = isLifting
         self.requiredEnabled = allowsHiding ? requiredEnabled : requiredEnabled.union(sections.enabled)
         self.allowsHiding = allowsHiding
+        self.visibilityActions = visibilityActions
         self.removeTitle = removeTitle
         self.row = row
         self.onChange = onChange
@@ -270,6 +277,8 @@ public struct LiftableReorderList<Element: Hashable>: View {
             }
         }
         .listStyle(.plain)
+        // The enclosing Settings list spaces *cards*, not the rows inside this card.
+        .listRowSpacing(0)
         .scrollContentBackground(.hidden)
         .contentMargins(.vertical, 0, for: .scrollContent)
         .contentMargins(.horizontal, 0, for: .scrollContent)
@@ -366,12 +375,16 @@ public struct LiftableReorderList<Element: Hashable>: View {
             }
         }
         if allowsHiding, sections.enabled.contains(element) {
-            Button("Hide", systemImage: "eye.slash") { perform(.hide, on: element) }
-                .disabled(requiredEnabled.contains(element))
+            Button(
+                visibilityActions == .enableDisable ? LocalizedStringResource("Disable") : "Hide",
+                systemImage: visibilityActions == .enableDisable ? "minus.circle" : "eye.slash"
+            ) { perform(.hide, on: element) }
+            .disabled(requiredEnabled.contains(element))
         } else if allowsHiding {
             Button(
-                LocalizedStringResource("Show", comment: "Action verb: unhide a navigation item. Not the noun meaning a TV series."),
-                systemImage: "eye"
+                visibilityActions == .enableDisable ? LocalizedStringResource("Enable")
+                    : LocalizedStringResource("Show", comment: "Action verb: unhide a navigation item. Not the noun meaning a TV series."),
+                systemImage: visibilityActions == .enableDisable ? "plus.circle" : "eye"
             ) { perform(.show, on: element) }
         }
         Button("Move Up", systemImage: "arrow.up") { perform(.moveUp, on: element) }

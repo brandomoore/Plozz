@@ -1544,7 +1544,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 let lines = try await self.capture(window, name: "Home row edit profile \(currentProfile)")
                 XCTAssertEqual(fields(window).count, currentProfile ? 1 : 0)
                 if currentProfile {
-                    XCTAssertTrue(lines.contains { $0.0.localizedCaseInsensitiveContains("Row name") })
+                    XCTAssertEqual(fields(window).first?.placeholder, "Watchlist")
                 } else {
                     XCTAssertTrue(lines.contains { $0.0.contains("Setting unavailable") })
                 }
@@ -3395,7 +3395,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         #endif
     }
 
-    func testSettingsInputsKeepLabelsAndNativeEditingTraits() async throws {
+    func testSettingsInputsUsePlaceholdersAndKeepNativeEditingTraits() async throws {
         let state = SettingsInputFixtureState()
         try await withWindow {
             @Bindable var state = state
@@ -3412,16 +3412,15 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                         .accessibilityIdentifier("input-address")
                 }
                 SettingsInputRow("API key") {
-                    SecureField("API key", text: $state.key, prompt: Text(""))
+                    SecureField("API key", text: $state.key)
                         .textContentType(.password)
                         .accessibilityIdentifier("input-key")
                 }
             }
         } inspect: { window in
-            let lines = try await self.capture(window, name: "Shared settings input labels")
-            for label in ["Row name", "Server address", "API key"] {
-                XCTAssertTrue(lines.contains { $0.0.contains(label) }, lines.map(\.0).joined(separator: " | "))
-            }
+            let lines = try await self.capture(window, name: "Shared settings input placeholders")
+            XCTAssertFalse(lines.contains { $0.0.contains("Row name") || $0.0.contains("Server address") })
+            XCTAssertTrue(lines.contains { $0.0.contains("API key") })
             #if os(iOS)
             func fields(_ view: UIView) -> [UITextField] {
                 (view as? UITextField).map { [$0] } ?? view.subviews.flatMap(fields)
@@ -3432,6 +3431,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             XCTAssertEqual(address.autocapitalizationType, .none)
             XCTAssertEqual(address.autocorrectionType, .no)
             let key = try XCTUnwrap(controls.first(where: \.isSecureTextEntry))
+            XCTAssertEqual(key.placeholder, "API key")
             XCTAssertEqual(key.textContentType, .password)
             XCTAssertTrue(address.becomeFirstResponder())
             address.selectAll(nil)
@@ -3443,16 +3443,16 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             XCTAssertTrue(fields(window).contains { $0 === address }, "Editing must retain the native field.")
             address.resignFirstResponder()
             let edited = try await self.capture(window, name: "Settings labels after typing")
-            XCTAssertTrue(edited.contains { $0.0.contains("Server address") })
+            XCTAssertFalse(edited.contains { $0.0.contains("Server address") })
             #endif
         }
     }
 
-    func testSettingsInputLabelWrapsAtAccessibleTextSize() async throws {
+    func testSettingsInputUsesNativeSecurePlaceholderAtAccessibleTextSize() async throws {
         try await withWindow(size: CGSize(width: 390, height: 844)) {
             SettingsSectionGroup {
                 SettingsInputRow("TMDB v4 API Read Access Token") {
-                    SecureField("TMDB v4 API Read Access Token", text: .constant(""), prompt: Text(""))
+                    SecureField("TMDB v4 API Read Access Token", text: .constant(""))
                 }
             }
             .padding(.horizontal, 24)
@@ -3462,7 +3462,12 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             let lines = try await self.capture(window, name: "Settings input accessible text")
             let text = lines.map(\.0).joined(separator: " ")
             XCTAssertTrue(text.contains("TMDB"), text)
-            XCTAssertTrue(text.contains("Access Token"), text)
+            // A single-line placeholder may truncate visually without losing its full text.
+            func secureField(in view: UIView) -> UITextField? {
+                if let field = view as? UITextField, field.isSecureTextEntry { return field }
+                return view.subviews.lazy.compactMap { secureField(in: $0) }.first
+            }
+            XCTAssertEqual(try XCTUnwrap(secureField(in: window)).placeholder, "TMDB v4 API Read Access Token")
             for (_, bounds) in lines {
                 XCTAssertGreaterThanOrEqual(bounds.minX, 0)
                 XCTAssertLessThanOrEqual(bounds.maxX, 1)
@@ -3536,7 +3541,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             XCTAssertTrue(lines.contains { $0.0.contains("Movie night") }, lines.map(\.0).joined(separator: " | "))
             #if os(iOS)
             XCTAssertFalse(lines.contains { $0.0.contains("Save changes") })
-            XCTAssertTrue(lines.contains { $0.0.localizedCaseInsensitiveContains("Row name") })
+            XCTAssertFalse(lines.contains { $0.0.localizedCaseInsensitiveContains("Row name") })
             let field = try XCTUnwrap(fields(window).first)
             XCTAssertEqual(field.text, "Movie night")
             XCTAssertEqual(field.returnKeyType, .done)

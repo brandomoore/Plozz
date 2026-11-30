@@ -387,8 +387,9 @@ final class ProfileSeerrSetupPresentationTests: XCTestCase {
                 let lines = try self.recognize(image, size: size)
                 XCTAssertEqual(lines.filter { $0.text == "Email" }.count, 1)
                 XCTAssertEqual(lines.filter { $0.text == "Password" }.count, 1)
-                XCTAssertTrue(lines.contains { $0.text == "Library name" },
-                              "Ordinary settings must retain their visible labels")
+                XCTAssertTrue(lines.contains { $0.text == "Movies" })
+                XCTAssertFalse(lines.contains { $0.text == "Library name" },
+                               "Filled settings inputs should not repeat the field name above the value")
                 let fields = self.textFields(in: window)
                 let email = try XCTUnwrap(fields.first { $0.textContentType == .emailAddress })
                 let password = try XCTUnwrap(fields.first { $0.isSecureTextEntry })

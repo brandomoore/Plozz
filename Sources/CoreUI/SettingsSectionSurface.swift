@@ -6,10 +6,6 @@ extension ContainerValues {
 }
 
 #if os(iOS)
-private extension EnvironmentValues {
-    @Entry var settingsUsesSignInFields = false
-}
-
 private struct SettingsSignInTextFieldStyle: TextFieldStyle {
     func _body(configuration: TextField<Self._Label>) -> some View {
         configuration
@@ -86,8 +82,7 @@ public extension View {
     /// Simple credential forms keep native placeholders and persistent accessible names.
     @ViewBuilder func settingsSignInFields() -> some View {
         #if os(iOS)
-        environment(\.settingsUsesSignInFields, true)
-            .textFieldStyle(SettingsSignInTextFieldStyle())
+        textFieldStyle(SettingsSignInTextFieldStyle())
         #else
         self
         #endif
@@ -161,16 +156,12 @@ public struct SettingsMenuValue: View {
     }
 }
 
-/// A persistent label for a native settings input. The surrounding group owns its surface and insets.
+/// A native settings input with a persistent accessible name and optional save status.
 public struct SettingsInputRow<Input: View>: View {
     private let title: LocalizedStringResource
     private let status: Text?
     private let axis: Axis
     private let input: Input
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    #if os(iOS)
-    @Environment(\.settingsUsesSignInFields) private var usesSignInFields
-    #endif
 
     public init(
         _ title: LocalizedStringResource, status: Text? = nil, axis: Axis = .vertical,
@@ -183,24 +174,7 @@ public struct SettingsInputRow<Input: View>: View {
     }
 
     public var body: some View {
-        #if os(iOS)
-        if usesSignInFields {
-            VStack(alignment: .leading, spacing: 4) {
-                input
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityLabel(Text(title))
-                if let status { status.font(SettingsRowMetrics.descriptionFont) }
-            }
-        } else {
-            labeledInput
-        }
-        #else
-        labeledInput
-        #endif
-    }
-
-    @ViewBuilder private var labeledInput: some View {
-        if axis == .horizontal && !dynamicTypeSize.isAccessibilitySize {
+        if axis == .horizontal {
             LabeledContent {
                 VStack(alignment: .trailing, spacing: 4) {
                     input
@@ -219,27 +193,12 @@ public struct SettingsInputRow<Input: View>: View {
             }
             .settingsFormRowLayout()
         } else {
-            stackedInput
-        }
-    }
-
-    private var stackedInput: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(title)
-                    .plozzForeground(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityHidden(true)
-                if let status {
-                    Spacer()
-                    status
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+            VStack(alignment: .leading, spacing: 4) {
+                input
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .accessibilityLabel(Text(title))
+                if let status { status.font(SettingsRowMetrics.descriptionFont) }
             }
-            .font(SettingsRowMetrics.descriptionFont)
-            input
-                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                .accessibilityLabel(Text(title))
         }
     }
 }
