@@ -1167,6 +1167,8 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   It respects Reduce Motion when revealing a new selection and re-reveals after
   viewport, text-size, or option changes. Callers supply localized or verbatim
   labels and page keylines; native app tabs and tvOS focus controls are separate.
+  A series page shows its seasons this way only while all of them fit; otherwise
+  `PlozziOSSeasonPicker` replaces the row with a menu.
 - **Container covers** — collection, playlist, and folder cards accept landscape
   and square primary covers on mobile and tvOS. Collection covers fill the shared
   card footprint proportionally, cropping excess artwork rather than leaving gaps.

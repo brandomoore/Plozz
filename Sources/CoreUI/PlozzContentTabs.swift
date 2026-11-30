@@ -1,6 +1,13 @@
 #if os(iOS)
 import SwiftUI
 
+/// Shared with callers that need the row's full width before choosing it.
+public enum PlozzContentTabsLayout {
+    public static let spacing: CGFloat = 4
+    public static let minimumLabelHeight: CGFloat = 24
+    public static let verticalInset: CGFloat = 4
+}
+
 /// Touch navigation within a page, shared by library modes and series seasons.
 public struct PlozzContentTabs<Option, ID: Hashable>: View {
     private let options: [Option]
@@ -40,7 +47,7 @@ public struct PlozzContentTabs<Option, ID: Hashable>: View {
     public var body: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
-                HStack(spacing: 4) {
+                HStack(spacing: PlozzContentTabsLayout.spacing) {
                     ForEach(options, id: id) { option in
                         let isSelected = selection == option[keyPath: id]
                         Button {
@@ -51,7 +58,7 @@ public struct PlozzContentTabs<Option, ID: Hashable>: View {
                                 .minimumScaleFactor(0.5)
                                 .frame(maxWidth: labelWidthLimit)
                                 .fixedSize(horizontal: false, vertical: true)
-                                .frame(minHeight: 24)
+                                .frame(minHeight: PlozzContentTabsLayout.minimumLabelHeight)
                         }
                         .buttonStyle(PlozzSeasonTabStyle(isSelected: isSelected))
                         .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -61,7 +68,7 @@ public struct PlozzContentTabs<Option, ID: Hashable>: View {
                 }
             }
             .contentMargins(.horizontal, horizontalInset, for: .scrollContent)
-            .contentMargins(.vertical, 4, for: .scrollContent)
+            .contentMargins(.vertical, PlozzContentTabsLayout.verticalInset, for: .scrollContent)
             .scrollIndicators(.hidden)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { viewportWidth = $0 }
             .onChange(of: selection, initial: true) { old, new in
