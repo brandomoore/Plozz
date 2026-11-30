@@ -414,7 +414,7 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   the leading edge when focus moves to Seasons, the hero, or lower details.
   Ratings and Details count as leaving the browser, so returning restores its
   full vertical stage without replacing the browsed card with a loading slot.
-  Direct returns from Related to an episode restore that stage during UIKit's
+  Direct returns from a lower row to an episode restore that stage during UIKit's
   focus handoff. A SwiftUI focus-entry scroll alone can be
   overwritten by the native card's reveal, leaving actual focus offscreen.
   The page return starts its own 0.6-second ease-in/ease-out animation immediately,
@@ -425,11 +425,12 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   with Reduce Motion. Leaving the browser releases its scroll guard during the
   native focus handoff, before UIKit reveals the next row; stale SwiftUI reveal
   state cannot relock the page during rapid Up/Down reversals.
-  A populated Related rail owns a full-width native focus section, so Down from
-  a horizontally distant episode reaches even a single Related card before
-  Cast. Empty and loading Related rows add no focus stop.
+  Cast & Crew precedes Related, as on iOS. Each populated rail owns a full-width
+  native focus section, so Down from a horizontally distant episode reaches
+  even a single cast member. Without credits, focus can go straight to Related.
+  Empty and loading Related rows add no focus stop.
   Leaving for lower details also re-arms the episode entry gate. Returning
-  through a different Related column, even while rapidly passing through to
+  through a different Cast column, even while rapidly passing through to
   the hero, preserves the last browsed episode instead of remembering a
   geometrically closer card encountered in transit.
   The compact logo above Seasons fits wholly inside its 200pt slot, including

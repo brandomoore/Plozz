@@ -148,6 +148,7 @@ private final class EpisodeBreadcrumbModel {
             hasBrowser: arguments.contains("--series-navigation"),
             delaysChildren: arguments.contains("--delayed-series-entry"),
             isDiscovery: arguments.contains("--request-primary"),
+            castCount: arguments.contains("--cast-empty") ? 0 : (arguments.contains("--cast-single") ? 1 : 12),
             relatedCount: arguments.contains("--related-empty") ? 0 : (arguments.contains("--related-single") ? 1 : 3)
         )
         episode = Self.detail(provider.episode, provider: provider)
@@ -300,6 +301,7 @@ private struct EpisodeBreadcrumbProvider: MediaProvider {
     let hasBrowser: Bool
     let delaysChildren: Bool
     let isDiscovery: Bool
+    let castCount: Int
     let relatedCount: Int
 
     var kind: ProviderKind { .jellyfin }
@@ -316,8 +318,9 @@ private struct EpisodeBreadcrumbProvider: MediaProvider {
                              sourceAccountID: "breadcrumb-account")
         item.locallyValidatedPlayableSource = !isDiscovery
         if hasBrowser {
-            item.people = (1...12).map {
-                MediaPerson(id: "actor-\($0)", name: "Fixture Actor \($0)", role: "Character \($0)")
+            item.people = (0..<castCount).map { index in
+                let i = index + 1
+                return MediaPerson(id: "actor-\(i)", name: "Fixture Actor \(i)", role: "Character \(i)")
             }
         }
         return item

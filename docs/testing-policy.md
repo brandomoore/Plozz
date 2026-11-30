@@ -1374,15 +1374,15 @@ Nine-move native-focus bursts at 0, 30, 80, 150, and 300ms intervals end on each
 row, across all three focus styles. The final focused item must be fully visible,
 its page destination correct, and scrolling enabled. These exact-target bursts
 exercise animation races, not directional candidate selection.
-`DetailReturnFocusRemoteTests.testEpisodeRelatedDirectionsRevealTheFocusedRow`
+`DetailReturnFocusRemoteTests.testEpisodeCastDirectionsRevealTheFocusedRow`
 separately uses actual remote Up/Down on the production series detail. Remote
 calls may wait for idle; the hosted burst matrix supplies the rapid timing.
 Its sparse-row cases use real remote directions from left, middle, right, and
-horizontally scrolled episode positions with one or three Related cards and a
-competing Cast row. Every populated Related row must receive focus before Cast;
-an empty Related row must allow direct Cast entry. Both directions and all card
-focus styles are covered.
-`testRapidPassThroughEpisodesPreservesTheBrowsedEpisode` moves among Related
+horizontally scrolled episode positions. A single cast member must receive
+focus before Related; without cast, a single Related card must be reachable.
+An empty Related row must not block Cast. Both directions and all card focus
+styles are covered.
+`testRapidPassThroughEpisodesPreservesTheBrowsedEpisode` moves among Cast
 columns, immediately sends three Up presses through Episodes and Seasons to the
 hero, then returns Down. Across every focus style, actual native focus must
 return to Episode 1 (then a deliberately browsed Episode 4), rather than
