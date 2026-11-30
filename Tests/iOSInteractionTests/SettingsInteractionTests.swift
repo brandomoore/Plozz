@@ -1770,7 +1770,7 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["fixture-erasure-count"].label, "Erasures: 0")
     }
 
-    func testCustomMetadataProvidersCanDisableAndReenableFromTheRow() throws {
+    func testCustomMetadataProvidersCanDisableAndReenableFromTheRow() {
         openSettingsPage("Metadata Providers", verifyTitleLayout: false,
                          arguments: ["--all-metadata-providers-enabled"])
         let provider = app.staticTexts["TMDB"].firstMatch
@@ -1799,17 +1799,41 @@ final class SettingsInteractionTests: XCTestCase {
         }
         XCTAssertTrue(empty.isHittable)
         XCTAssertLessThan(provider.frame.midY, divider.frame.midY)
+    }
+
+    func testMetadataProviderCanBeDraggedIntoAndOutOfTheEmptyDropTarget() {
+        openSettingsPage("Metadata Providers", verifyTitleLayout: false,
+                         arguments: ["--all-metadata-providers-enabled"])
+        let provider = app.staticTexts["MusicBrainz"].firstMatch
+        let divider = app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Disabled'")).firstMatch
+        let empty = app.staticTexts["Drag a provider here to turn it off"]
+        for _ in 0..<4 where !empty.isHittable || empty.frame.maxY > app.frame.height * 0.85 {
+            scrollPageDown()
+        }
+        XCTAssertTrue(empty.isHittable)
         capture("metadata-provider-disabled-drop-target")
 
-        let handles = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Reorder '"))
-        let rowY = provider.frame.midY
-        let handle = try XCTUnwrap(handles.allElementsBoundByIndex.first { abs($0.frame.midY - rowY) < 1 })
-        XCTAssertTrue(handle.isHittable)
-        let start = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-        let target = start.withOffset(CGVector(dx: 0, dy: empty.frame.midY - handle.frame.midY))
-        start.press(forDuration: 0.5, thenDragTo: target, withVelocity: .slow, thenHoldForDuration: 0.5)
+        let reorder = NSPredicate(format: "label BEGINSWITH 'Reorder'")
+        let destinationCell = app.tables.cells.containing(.staticText, identifier: empty.label).firstMatch
+        XCTAssertTrue(destinationCell.exists)
+        XCTAssertFalse(destinationCell.buttons.matching(reorder).firstMatch.exists,
+                       "The empty destination must not have a reorder handle.")
+        func dragProvider(to target: XCUIElement) {
+            let grip = app.tables.cells.containing(.staticText, identifier: "MusicBrainz")
+                .buttons.matching(reorder).firstMatch
+            XCTAssertTrue(grip.isHittable)
+            let center = CGVector(dx: 0.5, dy: 0.5)
+            grip.coordinate(withNormalizedOffset: center).press(
+                forDuration: 1, thenDragTo: target.coordinate(withNormalizedOffset: center),
+                withVelocity: .slow, thenHoldForDuration: 0.5
+            )
+        }
+        dragProvider(to: empty)
         XCTAssertTrue(empty.waitForNonExistence(timeout: 3))
         XCTAssertGreaterThan(provider.frame.midY, divider.frame.midY)
+        dragProvider(to: app.staticTexts["Deezer"].firstMatch)
+        XCTAssertTrue(empty.waitForExistence(timeout: 3))
+        XCTAssertLessThan(provider.frame.midY, divider.frame.midY)
     }
 
     func testMetadataArtworkLinkReturnsWithoutStackingDuplicatePages() {
@@ -3036,7 +3060,9 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testHomeRowNativeDragReordersAndPersists() {
-        openSettingsPage("Customize Home")
+        openSettingsPage("Screens & Navigation")
+        app.buttons["screens-home"].tap()
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 3))
         let hero = app.buttons["home-section-hero"]
         let heroLabel = hero.label
         openHomeSections()

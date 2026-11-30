@@ -621,6 +621,8 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   enabled entries only and keeps them enabled through native dragging, remote
   lift-and-move and context-menu movement. It has no Hidden divider or Hide/Show
   actions. Existing callers keep the reorder-and-hide behavior by default.
+  On mobile, an empty hidden or disabled section is a dotted drop target with
+  a centered hint. Only items have reorder handles, never the heading or hint.
   Rows can opt into `providerMarkInSubtitle` to place their provider/transport
   mark beside the secondary source name; other callers retain leading marks.
   Menu edge moves stay within the item's current section and preserve peer order.
