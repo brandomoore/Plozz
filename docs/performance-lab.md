@@ -836,8 +836,7 @@ main-thread sample showed substantial RenderBox `SurfacePool::wait_image_queue`
 sleeping; it does not attribute those waits to the loader. These simulator results
 therefore do not prove smooth physical-TV scrolling or universally immediate
 appearance. Slow/cold recommendation services and cold/stale library indexes can
-still require network work. This measurement predates the
-[single-publication Related row](feature-home/detail-and-playback.md#related-loading).
+still require network work; the fallback remains progressive.
 
 Baseline/candidate evidence remains under `.build/performance/runs/`:
 `3e6f4ca18f98411cbe9ae11ecd61581f` / `f277e0aa501948c1927b24f73d72f59c`

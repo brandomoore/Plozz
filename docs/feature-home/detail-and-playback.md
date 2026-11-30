@@ -171,10 +171,10 @@ Raw item IDs never identify an account or combine different servers' responses.
 At most six batch/individual lookup or search jobs run concurrently, with a 24-candidate budget and
 twelve distinct displayed results. Known indexed copies reserve display slots,
 so a full indexed row does not initiate searches for unused later recommendations.
-Unknown candidates retain bounded lookahead. Both shells publish the ordered
-card identities together when twelve results are settled or candidates run out.
-A slow earlier candidate can delay the first card, but cannot insert into the
-visible row or displace its last card. Poster images still load independently.
+Fast rows appear together as soon as matching finishes. When a lookup stalls,
+both shells publish verified matches in recommendation order at 400-ms intervals,
+even if no other server responds. A full row can appear sooner. A late
+higher-ranked match can move ahead of earlier results. Posters load independently.
 The detail model owns cancellation, including native lookups, and resumes an
 interrupted row when returning. Cancelled recommendation responses do not enter
 the public cache. Discovery's external-inclusive mode remains network-free after

@@ -1,7 +1,6 @@
 import CoreModels
 import Foundation
 import MetadataKit
-import Observation
 import XCTest
 @testable import FeatureHomeCore
 
@@ -167,7 +166,7 @@ final class RelatedTitlesLoaderTests: XCTestCase {
         XCTAssertLessThanOrEqual(searches.count, 14 + RelatedTitlesLoader.concurrentLookups - 1)
     }
 
-    func testColdIndexDoesNotPublishAFullRowThatAnEarlierMatchWouldReorder() async {
+    func testSlowColdIndexSearchDoesNotHoldBackAFullRow() async throws {
         let laterMatches = expectation(description: "Twelve later matches found")
         laterMatches.expectedFulfillmentCount = 12
         let release = Gate()
@@ -183,7 +182,7 @@ final class RelatedTitlesLoaderTests: XCTestCase {
         })
         let task = Task { await loader.load(for: seed) }
         await fulfillment(of: [laterMatches], timeout: 2)
-        await assertRowHasNotPublished(loader)
+        try await assertVisibleWhileLoading(Array(copies[1...12]), in: loader)
         await release.open()
         await task.value
         XCTAssertEqual(loader.entries.map(\.item.id), copies.prefix(12).map(\.id))
@@ -408,7 +407,7 @@ final class RelatedTitlesLoaderTests: XCTestCase {
         XCTAssertEqual(Set(fetched), Set(copies.dropFirst().map(\.id)))
     }
 
-    func testSlowAccountDoesNotInsertItsCardsIntoAnAlreadyVisibleRow() async {
+    func testSlowServerCannotHideReadyCardsFromAnotherAccount() async throws {
         let fastFinished = expectation(description: "Fast batch returned")
         let gate = Gate()
         let copies = (0..<12).map { index -> MediaItem in
@@ -429,22 +428,19 @@ final class RelatedTitlesLoaderTests: XCTestCase {
         )
         let task = Task { await loader.load(for: seed) }
         await fulfillment(of: [fastFinished], timeout: 2)
-        await assertRowHasNotPublished(loader)
+        try await assertVisibleWhileLoading(Array(copies.suffix(6)), in: loader)
         await gate.open()
         await task.value
         XCTAssertEqual(loader.entries.map(\.item), copies)
     }
 
-    private func assertRowHasNotPublished(_ loader: RelatedTitlesLoader) async {
-        XCTAssertTrue(loader.isLoading)
-        let changed = expectation(description: "Row identities changed before final matches")
-        changed.isInverted = true
-        withObservationTracking {
-            XCTAssertTrue(loader.entries.isEmpty)
-        } onChange: {
-            changed.fulfill()
+    private func assertVisibleWhileLoading(_ items: [MediaItem], in loader: RelatedTitlesLoader) async throws {
+        let deadline = ContinuousClock.now + .seconds(2)
+        while loader.entries.map(\.item) != items, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
         }
-        await fulfillment(of: [changed], timeout: 0.6)
+        XCTAssertEqual(loader.entries.map(\.item), items)
+        XCTAssertTrue(loader.isLoading)
     }
 
     func testBatchCancellationDoesNotBeginIndividualOrSearchFallback() async {

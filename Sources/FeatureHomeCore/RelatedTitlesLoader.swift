@@ -294,6 +294,8 @@ public final class RelatedTitlesLoader {
             return item.sources.first { $0.accountID == item.sourceAccountID && $0.itemID == item.id }
         }
         var matched: [Int: MediaItem] = [:]
+        let clock = ContinuousClock()
+        var lastPublish = clock.now
 
         func resolvedEntries() -> (entries: [RelatedEntry], lastIndex: Int?) {
             var seen = Set<String>()
@@ -396,14 +398,29 @@ public final class RelatedTitlesLoader {
                 }
             }
             schedule(([], nil))
+            func schedulePublication() {
+                group.addTask {
+                    do { try await Task.sleep(for: Self.publishInterval) }
+                    catch { return LibraryLookupResult(indices: [], isPublicationTick: true) }
+                    return LibraryLookupResult(indices: [], isPublicationTick: true)
+                }
+            }
+            if activeTasks > 0 { schedulePublication() }
             for await result in group {
-                activeTasks -= 1
-                pending.subtract(result.indices)
-                indexedPending.subtract(result.indices)
                 guard !Task.isCancelled, activeLoadID == loadID, libraryScope == scope else {
                     group.cancelAll()
                     return
                 }
+                if result.isPublicationTick {
+                    let batch = resolvedEntries().entries
+                    if publishedEntries != batch { publishedEntries = batch }
+                    lastPublish = clock.now
+                    schedulePublication()
+                    continue
+                }
+                activeTasks -= 1
+                pending.subtract(result.indices)
+                indexedPending.subtract(result.indices)
                 matched.merge(result.items, uniquingKeysWith: { _, fresh in fresh })
                 retries.append(contentsOf: result.retries)
                 retries.sort()
@@ -414,24 +431,27 @@ public final class RelatedTitlesLoader {
                    !pending.contains(where: { $0 < lastIndex }),
                    !retries.contains(where: { $0 < lastIndex }),
                    !remaining.contains(where: { $0 < lastIndex }) {
-                    publishedEntries = batch
+                    if publishedEntries != batch { publishedEntries = batch }
                     group.cancelAll()
                     return
                 }
-                // Continue bounded lookahead, but don't insert or replace cards
-                // on screen while earlier candidates can still change this row.
                 schedule(resolved)
                 if activeTasks == 0 {
-                    publishedEntries = batch
+                    if publishedEntries != batch { publishedEntries = batch }
                     group.cancelAll()
                     return
                 }
+                let now = clock.now
+                guard full || lastPublish.duration(to: now) >= Self.publishInterval else { continue }
+                lastPublish = now
+                if publishedEntries != batch { publishedEntries = batch }
             }
         }
     }
 
     private struct LibraryLookupResult: Sendable {
         let indices: [Int]
+        var isPublicationTick = false
         var items: [Int: MediaItem] = [:]
         var retries: [Int] = []
     }
@@ -460,6 +480,8 @@ public final class RelatedTitlesLoader {
     /// verifies TMDb ids and not AniList ones, so a budget sized to the visible row
     /// would be spent entirely on candidates that can never match.
     static let maximumLookups = 24
+    /// Coalesce partial rows without waiting for another library response.
+    private static let publishInterval: Duration = .milliseconds(400)
     /// The most entries the row will show, once matching has filtered the rest.
     static let maximumEntries = 12
     /// Concurrent batch/individual lookups and searches, bounded for busy servers.
