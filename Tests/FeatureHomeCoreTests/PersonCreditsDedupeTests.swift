@@ -1,15 +1,8 @@
 import CoreModels
+import MetadataKit
 import XCTest
 @testable import FeatureHomeCore
 
-/// Covers the dedupe of a SINGLE server's credits answer.
-///
-/// The cross-server merge deduped every other server's list against the first
-/// one's, but took the first one's raw — so a title one server returned twice
-/// reached the row twice. It showed up as Deadpool and Deadpool 2 appearing
-/// twice each on Ryan Reynolds' page, both copies carrying an identical
-/// `movie|deadpool 2|2018` key, i.e. never compared rather than compared and
-/// kept.
 @MainActor
 final class PersonCreditsDedupeTests: XCTestCase {
     private func movie(
@@ -87,5 +80,63 @@ final class PersonCreditsDedupeTests: XCTestCase {
             series
         ])
         XCTAssertEqual(collapsed.count, 2)
+    }
+
+    func testLocalizedCreditKeepsTheRankAndRoutesToTheOwnedSeries() throws {
+        let native = MediaItem(id: "library-series", title: "女士的法則", kind: .series,
+                               providerIDs: ["Tmdb": "201628"], sourceAccountID: "server")
+        var catalog = MediaItem(id: "tmdb:tv:201628", title: "Lady of Law",
+                                originalTitle: "女士的法則", kind: .series, providerIDs: ["Tmdb": "201628"])
+        catalog.availability = .unknown
+        let homonym = MediaItem(id: "other", title: "Lady of Law", kind: .series,
+                                providerIDs: ["Tmdb": "2"])
+        let film = MediaItem(id: "movie", title: "Lady of Law", kind: .movie,
+                             providerIDs: ["Tmdb": "201628"])
+        let ranked = PersonDetailViewModel.rankedCredits(
+            owned: [homonym, film, native],
+            external: [PersonCredit(item: catalog, preferredTitle: "Lady of Law")]
+        )
+        XCTAssertEqual(ranked.map(\.id), ["library-series", "other", "movie"])
+        let series = try XCTUnwrap(ranked.first)
+        XCTAssertEqual(series.title, "Lady of Law")
+        XCTAssertEqual(series.sourceAccountID, "server")
+        XCTAssertNil(series.availability)
+    }
+
+    func testTranslationDoesNotOverrideACuratedNameOrBorrowOwnershipOnAWeakMatch() {
+        let catalog = MediaItem(id: "tmdb:tv:1399", title: "Game of Thrones",
+                                originalTitle: "Game of Thrones", kind: .series, providerIDs: ["Tmdb": "1399"])
+        let translated = PersonCredit(item: catalog, preferredTitle: "Juego de tronos")
+        var owned = catalog
+        owned.title = "My curated name"
+        XCTAssertEqual(PersonDetailViewModel.rankedCredits(owned: [owned], external: [translated]).first?.title,
+                       "My curated name")
+        let weak = MediaItem(id: "local", title: "Game of Thrones", kind: .series)
+        let result = PersonDetailViewModel.rankedCredits(owned: [weak], external: [translated])
+        XCTAssertEqual(result.map(\.id), ["local"])
+        XCTAssertEqual(result.first?.title, "Game of Thrones")
+    }
+
+    func testLanguageChangePublishesNewTitleEvenWhenRankAndIdentityDoNotChange() async {
+        let model = PersonDetailViewModel(person: MediaPerson(id: "actor", name: "Peter Dinklage"),
+                                          provider: nil, creditsProviders: [TranslatedCredits()])
+        await model.load()
+        let ids = model.libraryCredits.map(\.id)
+        XCTAssertEqual(model.libraryCredits.map(\.title), ["Game of Thrones"])
+        await model.updateMetadataLanguage("es_ES")
+        XCTAssertEqual(model.libraryCredits.map(\.id), ids)
+        XCTAssertEqual(model.libraryCredits.map(\.title), ["Juego de tronos"])
+    }
+}
+
+private struct TranslatedCredits: PersonCreditsProviding {
+    let attribution: String? = nil
+    func credits(for name: String, limit: Int) async -> [MediaItem] {
+        [MediaItem(id: "tmdb:tv:1399", title: "Game of Thrones", kind: .series, providerIDs: ["Tmdb": "1399"])]
+    }
+    func localizedCredits(for name: String, limit: Int, language: String) async -> [PersonCredit] {
+        await credits(for: name, limit: limit).map {
+            PersonCredit(item: $0, preferredTitle: LanguageMatch.matches(language, "es") ? "Juego de tronos" : $0.title)
+        }
     }
 }

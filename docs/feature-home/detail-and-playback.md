@@ -31,6 +31,11 @@ cached episode.
 
 ## Consistent navigation
 
+On a person page, **Known for** and the owned-library shelves use the same
+credit. A matching catalog ID connects translated titles without changing the
+library item that opens. Catalog names follow the display language with English
+as fallback; custom library names and server artwork stay intact.
+
 Ordinary Search, Home, Continue Watching, library and recommendation navigation
 use the same source-ranking policy. A library origin identifies an otherwise
 untagged seed's account; it is not a source preference. Equivalent sources use

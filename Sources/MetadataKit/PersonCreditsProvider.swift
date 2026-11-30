@@ -2,6 +2,17 @@
 import Foundation
 import CoreModels
 
+public struct PersonCredit: Sendable {
+    /// Keep the catalog's fallback name available for matching keyless providers.
+    public let item: MediaItem
+    public let preferredTitle: String?
+
+    public init(item: MediaItem, preferredTitle: String? = nil) {
+        self.item = item
+        self.preferredTitle = preferredTitle
+    }
+}
+
 /// Titles featuring a person, from somewhere OTHER than the viewer's servers.
 ///
 /// The last rung of the credits ladder, and the only one that can answer for a
@@ -13,11 +24,18 @@ import CoreModels
 public protocol PersonCreditsProviding: Sendable {
     /// Best-effort. A provider that cannot identify the person returns `[]`.
     func credits(for name: String, limit: Int) async -> [MediaItem]
+    func localizedCredits(for name: String, limit: Int, language: String) async -> [PersonCredit]
 
     /// Shown in the UI when this provider's results are displayed. TVmaze's
     /// CC BY-SA licence requires attribution; a provider that needs none returns
     /// `nil`.
     var attribution: String? { get }
+}
+
+public extension PersonCreditsProviding {
+    func localizedCredits(for name: String, limit: Int, language: String) async -> [PersonCredit] {
+        await credits(for: name, limit: limit).map { PersonCredit(item: $0) }
+    }
 }
 
 /// TVmaze — keyless, no account, no registration.
@@ -100,10 +118,9 @@ public struct TVmazePersonCreditsProvider: PersonCreditsProviding {
                   let name = show.name,
                   let id = show.href.split(separator: "/").last.flatMap({ Int($0) })
             else { return nil }
-            // The episode's airdate, not the show's premiere, which this shape
-            // does not carry. For a guest part that is the more useful date
-            // anyway: it says when the viewer would have seen them.
-            return item(id: id, title: name, year: episode.airdate, image: nil)
+            // This response dates the guest episode, not the series. Feeding that
+            // year to title matching can split a long-running show from its premiere.
+            return item(id: id, title: name, year: nil, image: nil)
         }
     }
 
@@ -143,9 +160,8 @@ public struct TVmazePersonCreditsProvider: PersonCreditsProviding {
         enum CodingKeys: String, CodingKey { case embedded = "_embedded" }
         struct Embedded: Decodable { let episode: Episode? }
         struct Episode: Decodable {
-            let airdate: String?
             let links: Links?
-            enum CodingKeys: String, CodingKey { case airdate, links = "_links" }
+            enum CodingKeys: String, CodingKey { case links = "_links" }
             struct Links: Decodable { let show: Show? }
             struct Show: Decodable {
                 let href: String
@@ -372,15 +388,22 @@ public struct TMDbPersonCreditsProvider: PersonCreditsProviding {
     }
 
     public func credits(for name: String, limit: Int) async -> [MediaItem] {
+        await localizedCredits(for: name, limit: limit, language: "en").map(\.item)
+    }
+
+    public func localizedCredits(for name: String, limit: Int, language: String) async -> [PersonCredit] {
         guard access.isEnabled else { return [] }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
         guard let personID = await resolvePerson(name: trimmed) else { return [] }
-        guard let url = URL(string: "\(apiBase)/3/person/\(personID)/combined_credits"),
-              let response = await MetadataHTTP.get(CreditsResponse.self, url: url, headers: authHeaders)
-        else { return [] }
-
-        return (response.cast ?? [])
+        var displayLocale = Locale.Components()
+        displayLocale.languageComponents = Locale.Components(identifier: language).languageComponents
+        let tag = Locale(components: displayLocale).identifier(.bcp47)
+        async let fallback = cast(personID: personID, language: "en")
+        let localized = tag == "en" || tag == "en-US" ? nil : await cast(personID: personID, language: tag)
+        let english = await fallback
+        let byID = Dictionary((localized ?? []).map { ($0.workID, $0) }, uniquingKeysWith: { first, _ in first })
+        return (english ?? localized ?? [])
             .filter { $0.qualifies }
             .sorted { $0.knownForScore > $1.knownForScore }
             .prefix(max(1, limit))
@@ -390,6 +413,7 @@ public struct TMDbPersonCreditsProvider: PersonCreditsProviding {
                 var item = MediaItem(
                     id: "tmdb:\(isTV ? "tv" : "movie"):\(credit.id)",
                     title: title,
+                    originalTitle: credit.originalTitle ?? credit.originalName,
                     kind: isTV ? .series : .movie
                 )
                 // The id TMDb itself gave us, stamped where enrichment looks for
@@ -412,8 +436,16 @@ public struct TMDbPersonCreditsProvider: PersonCreditsProviding {
                 }
                 item.availability = .unknown
                 item.locallyValidatedPlayableSource = false
-                return item
+                let localized = byID[credit.workID]?.preferredTitle(language: tag, english: title)
+                return PersonCredit(item: item, preferredTitle: localized ?? title)
             }
+    }
+
+    private func cast(personID: Int, language: String) async -> [Credit]? {
+        var components = URLComponents(string: "\(apiBase)/3/person/\(personID)/combined_credits")
+        components?.queryItems = [URLQueryItem(name: "language", value: language)]
+        guard let url = components?.url else { return nil }
+        return await MetadataHTTP.get(CreditsResponse.self, url: url, headers: authHeaders)?.cast
     }
 
     private func resolvePerson(name: String) async -> Int? {
@@ -448,6 +480,9 @@ public struct TMDbPersonCreditsProvider: PersonCreditsProviding {
         let id: Int
         let title: String?
         let name: String?
+        let originalTitle: String?
+        let originalName: String?
+        let originalLanguage: String?
         let mediaType: String?
         let order: Int?
         let episodeCount: Int?
@@ -458,12 +493,26 @@ public struct TMDbPersonCreditsProvider: PersonCreditsProviding {
 
         enum CodingKeys: String, CodingKey {
             case id, title, name, order
+            case originalTitle = "original_title"
+            case originalName = "original_name"
+            case originalLanguage = "original_language"
             case mediaType = "media_type"
             case episodeCount = "episode_count"
             case voteCount = "vote_count"
             case posterPath = "poster_path"
             case releaseDate = "release_date"
             case firstAirDate = "first_air_date"
+        }
+
+        var workID: String { "\(mediaType ?? ""):\(id)" }
+
+        func preferredTitle(language: String, english: String) -> String {
+            guard let displayTitle else { return english }
+            // TMDb returns the original name when it has no translation.
+            if displayTitle == (originalTitle ?? originalName), !LanguageMatch.matches(originalLanguage, language) {
+                return english
+            }
+            return displayTitle
         }
 
         var displayTitle: String? {
