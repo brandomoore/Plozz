@@ -296,6 +296,62 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         capture("native-search-and-destination-return", in: app)
     }
 
+    func testSavedGuideStartsFocusedWithoutARemotePress() {
+        let suite = "GuideEntry.\(UUID().uuidString)"
+        let first = launch(suite: suite, reset: true, nativeSidebar: true)
+        assertFocused(first.buttons["live-tv-preview-enable"])
+        XCUIRemote.shared.press(.menu)
+        assertStatus("chosen-off; playback=false", in: first)
+        first.terminate()
+        let app = launch(suite: suite, nativeSidebar: true)
+        defer { app.terminate() }
+        assertGuideEntry(in: app)
+    }
+
+    func testReturningAfterChangingCategoriesToGuideStartsInGuide() {
+        exerciseChangingStartView(topBar: false)
+    }
+
+    func testRetainedTopBarDestinationHonorsChangedGuidePreference() {
+        exerciseChangingStartView(topBar: true)
+    }
+
+    private func exerciseChangingStartView(topBar: Bool) {
+        let app = launch(suite: "ChangeGuideEntry.\(UUID().uuidString)", reset: true,
+                         nativeSidebar: !topBar, nativeTopBar: topBar, changesStartView: true)
+        defer { app.terminate() }
+        let panelFocused = NSPredicate { _, _ in
+            self.containsFocus(app.buttons["All categories"]) || self.containsFocus(app.buttons["live-tv-source"])
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: panelFocused, object: nil)],
+                                      timeout: 10), .completed, app.debugDescription)
+        let menu = app.collectionViews["Sidebar"]
+        XCUIRemote.shared.press(.menu)
+        let liveTV = topBar ? app.buttons["top-navigation-liveTV"]
+            : menu.cells.containing(.button, identifier: "Live TV").firstMatch
+        assertFocused(liveTV)
+        XCUIRemote.shared.press(topBar ? .left : .up)
+        assertFocused(topBar ? app.buttons["top-navigation-home"]
+                      : menu.cells.containing(.button, identifier: "Home").firstMatch)
+        XCUIRemote.shared.press(.select)
+        let setting = app.buttons["Open to Guide"]
+        assertFocused(setting)
+        XCUIRemote.shared.press(.select)
+        XCUIRemote.shared.press(.menu)
+        XCUIRemote.shared.press(topBar ? .right : .down)
+        assertFocused(liveTV)
+        XCUIRemote.shared.press(.select)
+        assertGuideEntry(in: app)
+    }
+
+    private func assertGuideEntry(in app: XCUIApplication) {
+        assertFocused(app.buttons["live-tv-channel-content-channels-1-whole"])
+        // A collapsed sidebar can still be present offscreen in the native accessibility tree.
+        let logo = app.buttons["live-tv-channel-channels-1"]
+        XCTAssertLessThan(logo.frame.minX, app.frame.width * 0.1)
+        capture("guide-focused-categories-collapsed", in: app)
+    }
+
     private func exerciseNativeSidebar(rtl: Bool, preview: Bool = false, topBar: Bool = false) {
         let app = launch(
             suite: "PreviewIntroduction.\(UUID().uuidString)", reset: true, rtl: rtl,
@@ -542,7 +598,7 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
     private func launch(
         suite: String, reset: Bool = false, secondProfile: Bool = false, rtl: Bool = false,
         nativeSidebar: Bool = false, savedMultiviews: Bool = false, nativeTopBar: Bool = false,
-        refreshCatalog: Bool = false, emptySources: Bool = false
+        refreshCatalog: Bool = false, emptySources: Bool = false, changesStartView: Bool = false
     ) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
@@ -551,6 +607,7 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
             "-AppleLanguages", "(en)", "-AppleLocale", "en_US"
         ] + (reset ? ["--reset-preview-choice"] : [])
           + (secondProfile ? ["--second-preview-profile"] : [])
+          + (changesStartView ? ["--change-live-tv-start-view"] : [])
           + (rtl ? ["--preview-rtl"] : [])
           + (nativeSidebar ? ["--preview-native-sidebar"] : [])
           + (savedMultiviews ? ["--preview-saved-multiviews"] : [])

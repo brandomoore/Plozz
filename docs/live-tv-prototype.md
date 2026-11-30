@@ -1260,7 +1260,11 @@ is no prior in-memory history to migrate on the first updated launch.
 
 - Browse, search names/numbers/categories/sources, filter and sort.
   Live TV opens to Categories by default. The profile-scoped **Live TV opens to**
-  preference in Settings > Live TV can select Guide instead.
+  preference in Settings > Live TV can select Guide instead. On Apple TV this
+  applies when returning from another destination, even if the guide stayed
+  mounted. Guide restores an available selected channel without an extra remote
+  press; opening and closing app navigation without changing destinations
+  preserves the current focus.
   Narrow windows show a grid of category tiles and an All channels tile, each
   with its eligible channel count. Selecting a tile opens that category's guide
   without tuning; Categories returns to the directory and its previous position.
