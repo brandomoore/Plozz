@@ -38,6 +38,25 @@ final class SeerBrowseTests: XCTestCase {
         }
     }
 
+    func testDiscoverSendsOnlyTheSelectedDisplayLanguage() async throws {
+        let http = SeerRecordingHTTPClient()
+        let client = SeerClient(config: SeerConfig(
+            baseURL: URL(string: "https://requests.example")!, apiKey: "fixture"
+        ), http: http)
+        let cases: [(DiscoverFeed, String, String, String)] = [
+            (.trending, "trending", "en@rg=uszzzz", "en"),
+            (.upcomingMovies, "movies/upcoming", "pt_BR@rg=uszzzz", "pt-BR"),
+            (.upcomingSeries, "tv/upcoming", "zh_Hant_TW@rg=uszzzz", "zh-Hant-TW")
+        ]
+        for (feed, path, locale, expected) in cases {
+            http.stub(pathSuffix: "/discover/\(path)", json: """
+            {"page":1,"totalPages":0,"totalResults":0,"results":[]}
+            """)
+            _ = try await client.discover(feed, page: 1, language: locale)
+            XCTAssertEqual(http.sent.last?.queryItems.first { $0.name == "language" }?.value, expected)
+        }
+    }
+
     func testPopularRoutesDoNotFilterByRegionalOrBareDisplayLanguage() async throws {
         let http = SeerRecordingHTTPClient()
         let client = SeerClient(config: SeerConfig(

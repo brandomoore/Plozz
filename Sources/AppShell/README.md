@@ -151,7 +151,9 @@ registry.
   rail, never a spinner below it. Empty filtered pages continue while visible,
   and failures retain an explicit retry action. Seerr's Popular endpoints use
   its configured locale: their `language` query is an original-language filter,
-  so Plozz must not send its display locale through that parameter.
+  so Plozz must not send its display locale through that parameter. Trending and
+  both Upcoming feeds send the selected display language (for example `pt-BR`)
+  without the device's date and number formatting overrides.
 
 - **Mobile Settings does not require an inherited language model.** The mobile
   app model owns the existing app-wide language preference and passes that same

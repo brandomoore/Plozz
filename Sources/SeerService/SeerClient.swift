@@ -80,9 +80,11 @@ struct SeerClient: Sendable {
         // These two routes treat `language` as an original-language filter,
         // not a display locale. Their translated metadata uses Seerr's locale.
         if path != "/api/v1/discover/movies", path != "/api/v1/discover/tv" {
-            queryItems.append(URLQueryItem(
-                name: "language", value: language.replacingOccurrences(of: "_", with: "-")
-            ))
+            // The UI locale can include a separate formatting region (e.g. pt_BR@rg=uszzzz).
+            var displayLocale = Locale.Components()
+            displayLocale.languageComponents = Locale.Components(identifier: language).languageComponents
+            let tag = Locale(components: displayLocale).identifier(.bcp47)
+            queryItems.append(URLQueryItem(name: "language", value: tag))
         }
         let endpoint = Endpoint(
             method: .get,
