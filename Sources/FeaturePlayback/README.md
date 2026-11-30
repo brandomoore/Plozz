@@ -940,6 +940,11 @@ playback has moved the opening grace window into whatever begins there, so a
 marker starting where the skipped one ended cannot appear as a second press of the
 same gesture.
 
+On tvOS, Down on any focused segment-skip button dismisses that window and
+opens the last-used player tab (initially Info) without seeking. Up or Menu
+dismisses to the video instead. None of these dismissals pause playback or
+leave a pending automatic skip.
+
 Separate credits windows remain separate: a mid-credits scene is not a duplicate
 marker. Up Next owns only a credits window that reaches the known playback
 duration. A finite earlier window retains its normal Skip Credits behavior and
