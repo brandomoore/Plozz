@@ -1816,7 +1816,7 @@ struct PlozziOSInlineSeriesBrowser: View {
     /// The season the resting target was settled from, so browsing elsewhere
     /// leaves the hero where the viewer actually is.
     @State private var resolvedSeasonID: String?
-    /// Set only for an explicit opening route or a season-tab tap. Scrolling the
+    /// Set only for an explicit opening route or a season choice. Scrolling the
     /// episode rail is browsing, not a season choice, so a return refresh may
     /// still move to the server's current resume season.
     @State private var hasExplicitSeasonSelection: Bool
@@ -1877,17 +1877,13 @@ struct PlozziOSInlineSeriesBrowser: View {
                         }
                     }
                 if !seasons.isEmpty {
-                    PlozzContentTabs(
-                        options: seasons, id: \.id, selection: selectedSeasonID,
-                        horizontalInset: pageInset,
-                        title: { Text(verbatim: $0.title) },
-                        tabIdentifier: { "season-\($0.id)" }
+                    PlozziOSSeasonPicker(
+                        seasons: seasons, selection: selectedSeasonID,
+                        horizontalInset: pageInset
                     ) { season in
                         hasExplicitSeasonSelection = true
                         selectedSeasonID = season.id
                     }
-                    .accessibilityLabel("Season")
-                    .accessibilityIdentifier("series-season-tabs")
                 }
 
                 PlozziOSInlineEpisodeRail(

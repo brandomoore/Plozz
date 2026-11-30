@@ -363,6 +363,19 @@ private struct ContinueWatchingDetailsProvider: MediaProvider, SeriesResumeProvi
             item = .init(id: id, title: "Season 1", kind: .season)
             item.seriesID = "series"
             item.seasonNumber = 1
+        case _ where id.hasPrefix("season-"):
+            let number = Int(id.dropFirst("season-".count))
+            item = .init(id: id, title: number == 0 ? "Specials" : "Season \(number ?? -1)", kind: .season)
+            item.seriesID = "series"
+            item.seasonNumber = number
+        case _ where id.hasPrefix("first-of-season-"):
+            let number = Int(id.dropFirst("first-of-season-".count))
+            item = .init(id: id, title: "Opening of season \(number ?? -1)", kind: .episode)
+            item.parentTitle = "Fixture show"
+            item.seriesID = "series"
+            item.seasonID = "season-\(number ?? -1)"
+            item.seasonNumber = number
+            item.episodeNumber = 1
         default:
             throw AppError.notFound
         }
@@ -375,7 +388,18 @@ private struct ContinueWatchingDetailsProvider: MediaProvider, SeriesResumeProvi
         return item
     }
     func children(of itemID: String) async throws -> [MediaItem] {
-        if itemID == "series" { return [try await item(id: "season")] }
+        if itemID == "series" {
+            guard let flag = ProcessInfo.processInfo.arguments.firstIndex(of: "--season-count"),
+                  let count = ProcessInfo.processInfo.arguments.dropFirst(flag + 1).first.flatMap(Int.init)
+            else { return [try await item(id: "season")] }
+            // Specials take the last place, as a server that sorts them after the run sends them.
+            var seasons = [try await item(id: "season")]
+            for number in 2..<count { seasons.append(try await item(id: "season-\(number)")) }
+            return seasons + [try await item(id: "season-0")]
+        }
+        if itemID.hasPrefix("season-") {
+            return [try await item(id: "first-of-\(itemID)")]
+        }
         if itemID == "season" { return [try await item(id: "episode"), try await item(id: "recent-episode")] }
         return []
     }

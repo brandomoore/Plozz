@@ -112,6 +112,41 @@ final class ContinueWatchingDetailsInteractionTests: XCTestCase {
         XCTAssertTrue(app.buttons["detail-hero-play"].label.contains("E2"), app.debugDescription)
     }
 
+    func testSeasonsThatDoNotFitSwitchFromAMenuInServerOrder() {
+        // More than the widest iPad can show as tabs.
+        launch(["--season-count", "16"])
+        openCard("E3")
+        let menu = app.buttons["series-season-menu"]
+        XCTAssertTrue(menu.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.descendants(matching: .any)["series-season-tabs"].exists)
+        XCTAssertEqual(menu.value as? String, "Season 1")
+        for _ in 0..<3 where !menu.isHittable { app.swipeUp() }
+        menu.tap()
+        let options = ["Season 1", "Season 2", "Season 3"].map { title in
+            app.collectionViews.buttons.matching(NSPredicate(format: "label == %@", title)).firstMatch
+        }
+        for option in options { XCTAssertTrue(option.waitForExistence(timeout: 5), app.debugDescription) }
+        XCTAssertEqual(options.map(\.frame.minY), options.map(\.frame.minY).sorted())
+        XCTAssertTrue(options[0].isSelected, app.debugDescription)
+        options[2].tap()
+        let switched = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in menu.value as? String == "Season 3" }, object: nil
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [switched], timeout: 10), .completed, app.debugDescription)
+        XCTAssertTrue(
+            app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Opening of season 3"))
+                .firstMatch.waitForExistence(timeout: 10), app.debugDescription
+        )
+        XCTAssertTrue(app.buttons["detail-hero-play"].label.contains("E2"), app.debugDescription)
+    }
+
+    func testSeasonsThatFitKeepTheTabs() {
+        launch(["--season-count", "2"])
+        openCard("E3")
+        XCTAssertTrue(app.descendants(matching: .any)["series-season-tabs"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.buttons["series-season-menu"].exists)
+    }
+
     func testSearchAndStaleContinueWatchingShowTheSameFrenchSeriesAndResume() {
         for options in [[], ["--plex"], ["--details-search"], ["--details-search", "--plex"]] {
             app.launchArguments = ["--continue-watching-details-fixture", "--detail-route-parity"] + options
