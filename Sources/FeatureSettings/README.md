@@ -266,6 +266,9 @@ static TV Top Shelf banners are shared and don't follow this choice. On mobile,
 the final Appearance section shows app-icon-sized previews in a single horizontal
 row. Each icon is centered in a square above its label for equal top and side
 padding. The default icon keeps the framing and silhouette of its iOS export.
+tvOS declares its alternate image stacks as an array in `CFBundleIcons`.
+Keep Xcode's alternate app icon names setting on iOS only; it generates a
+dictionary that App Store Connect rejects on tvOS.
 To regenerate the artwork on macOS, install `tools/brand/requirements.txt` in a
 Python environment and run `python3 tools/generate_brand_assets.py` from that environment.
 

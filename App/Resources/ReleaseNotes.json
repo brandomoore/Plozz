@@ -2,6 +2,35 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/076.3",
+      "version": "2026.12.1",
+      "marketingVersion": "2026.11.29",
+      "build": "76.3",
+      "releasedAt": "2026-12-01",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            {"text": "Choose the new Plozz logo, Plozzy, or the Classic app icon in Settings → Appearance. Artwork in the app follows your choice.", "platforms": ["tvOS"]}
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            {"text": "Refreshed the About section in Settings.", "platforms": ["tvOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            {"text": "Discover could miss movies and shows in your Plex library or leave filtered rows empty.", "platforms": ["tvOS"]},
+            {"text": "Large Live TV libraries could stop syncing even when their data fit within the storage limit.", "platforms": ["tvOS"]},
+            "An interrupted upgrade could lose a viewer profile’s saved source selections."
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/076.2",
       "version": "2026.12.1",
       "marketingVersion": "2026.11.29",
