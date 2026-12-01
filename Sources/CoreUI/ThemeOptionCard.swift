@@ -44,14 +44,9 @@ struct ThemePreviewColors {
     )
 }
 
-/// A tiny mock "Home screen" painted with a fixed `ThemePreviewColors`: a title
-/// bar and two wide poster tiles that fill the rest of the window. Insets
-/// shrink with the smallest Settings swatches; the tiles fill the
-/// remaining height, so they stay proportionate at the full onboarding size, the
-/// compact Settings size, and at half width (each side of the System split).
+/// A miniature Home screen for the larger onboarding and TV previews.
 private struct MiniPreview: View {
     let colors: ThemePreviewColors
-    @Environment(\.gradientBackgroundsEnabled) private var gradientEnabled
 
     var body: some View {
         GeometryReader { geo in
@@ -93,32 +88,46 @@ private struct MiniPreview: View {
             }
             .padding(pad)
             .frame(width: w, height: h, alignment: .topLeading)
-            .background {
-                if gradientEnabled {
-                    // Render the shared mesh without registering a miniature tvOS backdrop viewport.
-                    AmbientGradientBackground.mesh(
-                        colors: AmbientGradientBackground.meshColors(tint: nil, palette: colors.palette)
-                    )
-                } else {
-                    colors.palette.backgroundBase
-                }
-            }
         }
     }
 }
 
 /// The per-theme preview graphic. Light, Dark, and Pure Black show their own fixed look;
-/// System is one UI split light | dark down the middle (so the centre poster
-/// card straddles the seam) to signal "follows your device." Fills whatever
+/// System splits the same graphic between light and dark to signal "follows your device." Fills whatever
 /// frame the caller gives it, so it scales for both the full onboarding card
 /// and the compact Settings card.
 public struct ThemeSwatch: View {
     private let theme: AppTheme
     private let cornerRadius: CGFloat
+    private let compact: Bool
+    @Environment(\.gradientBackgroundsEnabled) private var gradientEnabled
 
-    public init(theme: AppTheme, cornerRadius: CGFloat = 16) {
+    public init(theme: AppTheme, cornerRadius: CGFloat = 16, compact: Bool = false) {
         self.theme = theme
         self.cornerRadius = cornerRadius
+        self.compact = compact
+    }
+
+    private func preview(_ colors: ThemePreviewColors) -> some View {
+        ZStack {
+            if gradientEnabled {
+                AmbientGradientBackground.mesh(
+                    colors: AmbientGradientBackground.meshColors(tint: nil, palette: colors.palette)
+                )
+            } else {
+                colors.palette.backgroundBase
+            }
+            if compact {
+                Image(systemName: "textformat")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 24, maxHeight: 18)
+                    .foregroundStyle(colors.textPrimary)
+                    .accessibilityHidden(true)
+            } else {
+                MiniPreview(colors: colors)
+            }
+        }
     }
 
     public var body: some View {
@@ -131,22 +140,22 @@ public struct ThemeSwatch: View {
                 // the dark layer) to avoid a hairline gap.
                 GeometryReader { geo in
                     ZStack {
-                        MiniPreview(colors: .light)
+                        preview(.light)
                             .mask(alignment: .leading) {
                                 Rectangle().frame(width: geo.size.width / 2 + 0.5)
                             }
-                        MiniPreview(colors: .dark)
+                        preview(.dark)
                             .mask(alignment: .trailing) {
                                 Rectangle().frame(width: geo.size.width / 2)
                             }
                     }
                 }
             case .light:
-                MiniPreview(colors: .light)
+                preview(.light)
             case .dark:
-                MiniPreview(colors: .dark)
+                preview(.dark)
             case .pureBlack:
-                MiniPreview(colors: .pureBlack)
+                preview(.pureBlack)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))

@@ -40,13 +40,13 @@ public struct CompactThemePicker: View {
     private func option(_ theme: AppTheme) -> some View {
         PreviewCard(
             title: theme.displayName, isSelected: selection == theme,
-            accent: palette.accent, compact: true, swatchHeight: 32,
+            accent: palette.accent, compact: true, swatchHeight: 44,
             titleLineLimit: nil, titleSizeGroup: AppTheme.pickerOrder.map(\.displayName),
             cornerRadius: MobileSettingsMetrics.previewCardCornerRadius,
             contentInset: MobileSettingsMetrics.previewCardInset,
             action: { selection = theme }
         ) {
-            ThemeSwatch(theme: theme, cornerRadius: MobileSettingsMetrics.previewContentCornerRadius)
+            ThemeSwatch(theme: theme, cornerRadius: MobileSettingsMetrics.previewContentCornerRadius, compact: true)
                 .frame(minWidth: 44 - 2 * MobileSettingsMetrics.previewCardInset)
         }
         .accessibilityLabel(Text(theme.displayName))

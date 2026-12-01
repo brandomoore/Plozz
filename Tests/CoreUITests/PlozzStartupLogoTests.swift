@@ -156,11 +156,11 @@ final class PlozzStartupLogoTests: XCTestCase {
         }
     }
 
-    func testNewIdentitiesRenderDistinctExpressionsInBothPalettes() throws {
+    func testDefaultAndMascotShareEveryExpressionInBothPalettes() throws {
         var images: Set<Data> = []
-        for brand in [PlozzBrand.standard, .mascot] {
-            for palette in [ThemePalette.dark, .light] {
-                for expression in [nil, .wink, .delight, .surprise] as [PlozzStartupExpression?] {
+        for palette in [ThemePalette.dark, .light] {
+            for expression in [nil, .wink, .delight, .surprise] as [PlozzStartupExpression?] {
+                func rendered(_ brand: PlozzBrand) throws -> Data {
                     let renderer = ImageRenderer(content: PlozzStartupLogoArtwork(
                         pose: expression == nil ? .rest : .init(primaryOpacity: 1),
                         expression: expression ?? .wink
@@ -168,9 +168,11 @@ final class PlozzStartupLogoTests: XCTestCase {
                     .environment(\.plozzBrand, brand)
                     .environment(\.themePalette, palette)
                     .frame(width: 128, height: 128))
-                    let data = try XCTUnwrap(renderer.uiImage?.pngData())
-                    XCTAssertTrue(images.insert(data).inserted, "Each identity, palette and pose needs its own art")
+                    return try XCTUnwrap(renderer.uiImage?.pngData())
                 }
+                let mascot = try rendered(.mascot)
+                XCTAssertEqual(try rendered(.standard), mascot)
+                XCTAssertTrue(images.insert(mascot).inserted, "Each palette and expression must remain distinct")
             }
         }
     }

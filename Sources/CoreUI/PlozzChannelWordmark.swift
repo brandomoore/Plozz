@@ -42,7 +42,7 @@ struct PlozzChannelWordmark: View {
                 if brand == .classic {
                     classicSignature
                 } else {
-                    brand.artwork("Wordmark", isLight: palette.isLight)
+                    PlozzBrand.modernArtwork("Wordmark", isLight: palette.isLight)
                         .renderingMode(.template).resizable().scaledToFit()
                         .frame(height: 20 * scale)
                 }

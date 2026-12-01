@@ -90,7 +90,7 @@ public struct PlozzBrandArtwork: View {
         if brand == .classic {
             classicImage.resizable().interpolation(.none).scaledToFit()
         } else {
-            brand.artwork(role.rawValue, isLight: palette.isLight)
+            PlozzBrand.modernArtwork(role.rawValue, isLight: palette.isLight)
                 .renderingMode(.original).resizable().scaledToFit()
         }
     }
@@ -105,8 +105,8 @@ public struct PlozzBrandArtwork: View {
 }
 
 extension PlozzBrand {
-    func artwork(_ role: String, isLight: Bool) -> Image {
-        let family = self == .mascot && role != "Wordmark" ? "Tv" : ""
+    static func modernArtwork(_ role: String, isLight: Bool) -> Image {
+        let family = role == "Wordmark" ? "" : "Tv"
         return Image("Brand\(family)\(role)\(isLight ? "Cobalt" : "Pastel")", bundle: .module)
     }
 }
