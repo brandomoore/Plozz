@@ -307,6 +307,80 @@ private final class InMemorySecureStoringDouble: SecureStoring, @unchecked Senda
 
 @MainActor
 final class ProfilesModelTests: XCTestCase {
+    func testRetryAfterAnotherModelFinishesCutoverUsesDurableViewerSelections() throws {
+        let store = ProfileStore(defaults: makeDefaults())
+        let viewer = Profile(name: "Existing")
+        let removed = Profile(name: "Removed")
+        store.saveProfiles([viewer, removed])
+        store.setActiveAccountIDs(["old"], forProfile: removed.id)
+        let waiting = ProfilesModel(store: store)
+        XCTAssertThrowsError(try waiting.prepareSourceMemberships { throw CocoaError(.fileReadUnknown) })
+
+        let writer = ProfilesModel(store: store)
+        try writer.prepareSourceMemberships { (["plex"], []) }
+        writer.clearActiveAccountIDs(for: removed.id)
+        try waiting.prepareSourceMemberships { XCTFail("Must not inherit again"); return (["different"], []) }
+        XCTAssertEqual(waiting.storedActiveAccountIDs(for: viewer.id), ["plex"])
+        XCTAssertNil(waiting.storedActiveAccountIDs(for: removed.id))
+        XCTAssertEqual(try waiting.confirmedAccountMemberships(), [viewer.id: ["plex"]])
+        XCTAssertEqual(waiting.captureAccountMembership(for: viewer.id, fallback: nil), CanonicalJSON.encode(["plex"]))
+        XCTAssertNil(waiting.captureAccountMembership(for: removed.id, fallback: nil))
+    }
+
+    func testAdoptingCompletedCutoverCannotRestoreAGrantPendingRemoval() throws {
+        let secure = InMemorySecureStoringDouble()
+        let store = ProfileStore(defaults: makeDefaults(), secureStore: secure)
+        let waiting = ProfilesModel(store: store, defaultActiveAccountIDs: ["plex"])
+        let id = waiting.activeProfileID
+        let writer = ProfilesModel(store: store)
+        secure.failWrites = true
+        waiting.setActiveAccountIDs([], for: id)
+        secure.failWrites = false
+        try writer.prepareSourceMemberships { (["plex"], []) }
+        try waiting.prepareSourceMemberships { XCTFail("Already converted"); return ([], []) }
+        XCTAssertEqual(waiting.unconfirmedAccountSelectionProfileIDs, [id])
+        XCTAssertEqual(waiting.storedActiveAccountIDs(for: id), [])
+        XCTAssertNil(waiting.captureAccountMembership(for: id, fallback: nil))
+        writer.setActiveAccountIDs([], for: id)
+        XCTAssertTrue(waiting.retryUnconfirmedAccountSelections())
+        XCTAssertEqual(waiting.captureAccountMembership(for: id, fallback: nil), CanonicalJSON.encode([String]()))
+    }
+
+    func testInterruptedCutoverDoesNotSyncAnUnmigratedSelectionAsADeletion() throws {
+        let secure = InMemorySecureStoringDouble()
+        let store = ProfileStore(defaults: makeDefaults(), secureStore: secure)
+        let viewer = Profile(name: "Existing")
+        let optedOut = Profile(name: "Opted out")
+        store.saveProfiles([viewer, optedOut])
+        let model = ProfilesModel(store: store)
+        secure.unreadableMembershipIDs = [viewer.id]
+        XCTAssertThrowsError(try model.prepareSourceMemberships { (["plex"], []) })
+        secure.unreadableMembershipIDs = []
+
+        let membership = SyncRecordKey(kind: .membership, id: viewer.id).recordName
+        let profile = SyncRecordKey(kind: .profile, id: viewer.id).recordName
+        let bytes = try XCTUnwrap(CanonicalJSON.encode(["plex"]))
+        let profileBytes = try XCTUnwrap(CanonicalJSON.encode(ProfileSyncDTO(profile: viewer)))
+        var ledger = SyncLedger()
+        _ = ledger.applyFetched(saved: [
+            .init(recordName: membership, value: bytes, editedAt: 1, systemFields: Data()),
+            .init(recordName: profile, value: profileBytes, editedAt: 1, systemFields: Data())
+        ], deleted: [], now: 1)
+        var capture = [profile: profileBytes]
+        capture[membership] = model.captureAccountMembership(for: viewer.id, fallback: ledger.syncedValues()[membership])
+        let plan = ledger.reconcileLocal(desired: capture, now: 2)
+        XCTAssertTrue(plan.deletes.isEmpty)
+        XCTAssertTrue(plan.uploads.isEmpty)
+        XCTAssertEqual(capture[membership], bytes)
+        XCTAssertTrue(model.activeAccountIDs(for: viewer.id, fallback: ["plex"]).isEmpty)
+
+        store.setActiveAccountIDs([], forProfile: optedOut.id)
+        XCTAssertEqual(model.captureAccountMembership(for: optedOut.id, fallback: bytes), CanonicalJSON.encode([String]()))
+        try model.prepareSourceMemberships { XCTFail("Must use the frozen plan"); return ([], []) }
+        XCTAssertEqual(model.storedActiveAccountIDs(for: viewer.id), ["plex"])
+        XCTAssertEqual(model.storedActiveAccountIDs(for: optedOut.id), [])
+    }
+
     func testInterruptedCutoverFreezesLegacyScopeAndPreservesExplicitAndAbsentIDs() throws {
         let secure = InMemorySecureStoringDouble()
         let store = ProfileStore(defaults: makeDefaults(), secureStore: secure)
@@ -320,6 +394,9 @@ final class ProfilesModelTests: XCTestCase {
         XCTAssertThrowsError(try model.prepareSourceMemberships { (["old"], []) })
         let added = model.add(name: "New")
         model.clearActiveAccountIDs(for: cleared.id)
+        let fallback = try XCTUnwrap(CanonicalJSON.encode(["old"]))
+        XCTAssertNil(model.captureAccountMembership(for: cleared.id, fallback: fallback))
+        XCTAssertEqual(model.captureAccountMembership(for: added.id, fallback: fallback), CanonicalJSON.encode([String]()))
         secure.unreadableMembershipIDs = []
         let resumed = ProfilesModel(store: store)
         try resumed.prepareSourceMemberships { XCTFail("Must use the frozen snapshot"); return (["old", "new"], []) }
