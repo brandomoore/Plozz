@@ -831,6 +831,9 @@ actor IPTVPlaybackProxy {
                     : alternateOrigins.first(where: { $0.url == activeOrigin })?.portal
                 attempts.append(.init(portal: activePortal, url: activeOrigin, isRedirectedLive: false))
             }
+            if seenURLs.insert(origin).inserted {
+                attempts.append(.init(portal: originPortal, url: origin, isRedirectedLive: false))
+            }
             for alternate in alternateOrigins where seenURLs.insert(alternate.url).inserted {
                 attempts.append(.init(portal: alternate.portal, url: alternate.url, isRedirectedLive: false))
             }

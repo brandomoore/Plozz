@@ -303,6 +303,36 @@ final class IPTVPortalFailoverTests: XCTestCase {
         XCTAssertEqual(remainingPortal, limitPortal)
     }
 
+    func testLiveProxyReturnsToOriginalServerWhenBackupFails() async throws {
+        let primary = try XCTUnwrap(URL(string: "https://primary.test"))
+        let backup = try XCTUnwrap(URL(string: "https://backup.test"))
+        let primaryRecovered = OSAllocatedUnfairLock(initialState: false)
+        let attempts = OSAllocatedUnfairLock(initialState: [String]())
+        let payload = Data(repeating: 0x47, count: 188 * 4)
+        let config = PortalFailoverURLProtocol.configuration { request in
+            let host = try XCTUnwrap(request.url?.host)
+            attempts.withLock { $0.append(host) }
+            let healthyHost = primaryRecovered.withLock { $0 } ? primary.host : backup.host
+            guard host == healthyHost else { return (502, [:], Data()) }
+            return (200, ["Content-Type": "video/mp2t"], payload)
+        }
+        let proxy = try IPTVPlaybackProxy(
+            origin: primary.appendingPathComponent("channel.ts"), headers: [:], configuration: config,
+            originPortal: primary,
+            alternateOrigins: [.init(portal: backup, url: backup.appendingPathComponent("channel.ts"))]
+        )
+        addTeardownBlock { await proxy.stop() }
+        let url = try await proxy.start()
+        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+        let (first, _) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual(first, payload)
+
+        primaryRecovered.withLock { $0 = true }
+        let (second, _) = try await URLSession.shared.data(for: request)
+        XCTAssertEqual(second, payload)
+        XCTAssertEqual(attempts.withLock { $0 }, ["primary.test", "backup.test", "backup.test", "primary.test"])
+    }
+
     func testPlaylistProviderFailsOverAcrossBackupServerAddressesForImportAndStream() async throws {
         let m3u = Data("""
         #EXTM3U

@@ -103,9 +103,8 @@ actor IPTVClient: ApplicationStorageParticipant {
         self.liveFormatPreference = liveFormatPreference
         portalPool = IPTVPortalPool(portals: credential.portalAddresses)
         self.storageLifecycle = storageLifecycle
-        artworkSecrets = credential.portalAddresses.flatMap {
-            IPTVRedirectPolicy.protectedValues(url: $0, headers: credential.headers)
-        } + [credential.password].filter { !$0.isEmpty }
+        artworkSecrets = IPTVRedirectPolicy.protectedValues(url: credential.address, headers: credential.headers)
+            + [credential.password].filter { !$0.isEmpty }
         self.progress = progress
         http = IPTVHTTP(configuration: configuration, sensitiveValues: [credential.password])
         let directory = directory ?? (credential.mode == .file
