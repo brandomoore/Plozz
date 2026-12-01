@@ -120,16 +120,20 @@ public struct ThemeSwatch: View {
             if compact {
                 VStack(alignment: .leading, spacing: 3) {
                     Capsule().fill(colors.textPrimary).frame(width: 14, height: 2)
-                    HStack(spacing: 3) {
-                        ForEach(0..<2, id: \.self) { _ in
-                            let tile = RoundedRectangle(cornerRadius: 2)
-                            tile.fill(colors.card)
-                                .overlay(tile.strokeBorder(colors.textSecondary, lineWidth: 0.75))
+                    HStack(spacing: 5) {
+                        ForEach(0..<2, id: \.self) { index in
+                            VStack(alignment: .leading, spacing: 2) {
+                                let tile = RoundedRectangle(cornerRadius: 2)
+                                tile.fill(colors.card)
+                                    .overlay(tile.strokeBorder(colors.textSecondary, lineWidth: 0.75))
+                                    .frame(height: 17)
+                                Capsule().fill(colors.textSecondary)
+                                    .frame(width: index == 0 ? 9 : 7, height: 1.5)
+                            }
                         }
                     }
-                    .frame(height: 17)
                 }
-                .frame(maxWidth: 30)
+                .frame(maxWidth: 32)
                 .padding(.horizontal, 6)
                 .accessibilityHidden(true)
             } else {
