@@ -130,6 +130,15 @@ final class DownloadsInteractionTests: XCTestCase {
         XCTAssertFalse(settings.isHittable)
     }
 
+    func testAvailableNowCanContinuePastEmptyPagesWithoutScrolling() {
+        app.terminate()
+        app.launchArguments = ["--discover-fixture", "--sparse-owned-discover"]
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", "Title 61")
+        ).firstMatch.waitForExistence(timeout: 10))
+    }
+
     func testDownloadsHeadingRemainsVisibleWithoutLibraryContent() {
         for (argument, message) in [
             ("--download-empty", "No Downloads"), ("--download-unavailable", "Downloads Unavailable")

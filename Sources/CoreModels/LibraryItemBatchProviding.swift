@@ -9,3 +9,9 @@ public protocol LibraryItemBatchProviding: MediaProvider {
     /// This must not discover playback inventory or probe media.
     func libraryItems(ids: [String]) async throws -> [MediaItem]
 }
+
+/// A library can suggest local records for a page of catalog titles in one
+/// request. A title hit is not proof of identity or playback access.
+public protocol LibraryTitleBatchProviding: MediaProvider {
+    func libraryCandidates(titles: [String], kind: MediaItemKind) async throws -> [MediaItem]
+}

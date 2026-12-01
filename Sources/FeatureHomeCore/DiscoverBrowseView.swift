@@ -62,13 +62,16 @@ public struct DiscoverBrowseView<RowContent: View, PageActions: View>: View {
                         DiscoverRowFooter(
                             row: row, isEmpty: items.isEmpty,
                             isFiltered: model.filters.activeCount > 0,
-                            isActive: isActive,
                             onClearFilters: { model.filters = .init() },
                             onLoadMore: { await model.loadMore(row.feed) }
                         )
                         .padding(.leading, horizontalInset + navigationInset)
                         .padding(.trailing, horizontalInset)
                     }
+                    .modifier(EmptyDiscoverPagination(
+                        nextPage: isActive && items.isEmpty && row.error == nil && row.nextPage != 1 ? row.nextPage : nil,
+                        load: { await model.loadMore(row.feed) }
+                    ))
                     .accessibilityIdentifier("discover-row-\(row.feed.rawValue)")
                 }
             }
@@ -128,15 +131,28 @@ public struct DiscoverBrowseView<RowContent: View, PageActions: View>: View {
     }
 }
 
+/// A rail can be on screen while the footer under its placeholders is still off screen.
+private struct EmptyDiscoverPagination: ViewModifier {
+    let nextPage: Int?
+    let load: () async -> Void
+    @State private var isVisible = false
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollVisibilityChange(threshold: 0.1) { isVisible = $0 }
+            .task(id: isVisible ? nextPage : nil) {
+                if isVisible, nextPage != nil { await load() }
+            }
+    }
+}
+
 private struct DiscoverRowFooter: View {
     let row: DiscoverRow
     let isEmpty: Bool
     let isFiltered: Bool
-    let isActive: Bool
     let onClearFilters: () -> Void
     let onLoadMore: () async -> Void
     @State private var request = 0
-    @State private var isVisible = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -154,13 +170,7 @@ private struct DiscoverRowFooter: View {
                         Text("No titles yet.").foregroundStyle(.secondary)
                     }
                 }
-            } else if isEmpty, row.nextPage != nil {
-                Color.clear.frame(height: 1)
             }
-        }
-        .onScrollVisibilityChange(threshold: 0.1) { isVisible = $0 }
-        .task(id: emptyPage) {
-            if emptyPage != nil { await onLoadMore() }
         }
         .task(id: request) {
             if request > 0 {
@@ -168,9 +178,5 @@ private struct DiscoverRowFooter: View {
                 request = 0
             }
         }
-    }
-
-    private var emptyPage: Int? {
-        isActive && isVisible && isEmpty && row.error == nil && row.nextPage != 1 ? row.nextPage : nil
     }
 }

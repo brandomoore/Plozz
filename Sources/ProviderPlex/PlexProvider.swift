@@ -7,7 +7,7 @@ import CoreNetworking
 /// Holds an authenticated `PlexClient` and maps Plex `Metadata`/`Directory`
 /// onto the provider-agnostic `CoreModels` types. Feature modules depend only on
 /// `MediaProvider`; this is the single place Plex specifics live.
-public struct PlexProvider: LibraryItemBatchProviding, AuthenticatedHTTPOriginProviding, ServerAddressUpdating {
+public struct PlexProvider: LibraryItemBatchProviding, LibraryTitleBatchProviding, AuthenticatedHTTPOriginProviding, ServerAddressUpdating {
     public let kind: ProviderKind = .plex
     public let session: UserSession
     public let accountID: String
@@ -680,6 +680,17 @@ public struct PlexProvider: LibraryItemBatchProviding, AuthenticatedHTTPOriginPr
             }
         }
         return await stampExtras(metadata.map { map(metadata: $0) })
+    }
+
+    public func libraryCandidates(titles: [String], kind: MediaItemKind) async throws -> [MediaItem] {
+        try Task.checkCancellation()
+        guard !titles.isEmpty else { return [] }
+        guard titles.count <= 20, titles.allSatisfy({ !$0.isEmpty }),
+              kind == .movie || kind == .series,
+              let type = Self.sectionType(forContainerKind: kind) else { throw AppError.invalidResponse }
+        // PMS can report tmdb:// in the record but return nothing for that GUID
+        // filter. Its comma-separated title filter finds candidate rating keys.
+        return try await client.libraryCandidates(titles: titles, type: type).map(map(metadata:))
     }
 
     public func item(id: String) async throws -> MediaItem {

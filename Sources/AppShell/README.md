@@ -148,8 +148,9 @@ registry.
   retryable errors rather than silently switching services.
   Rails fetch the next page automatically near the visible trailing edge; there
   is no manual pagination button. Loading appends skeleton cards inside the
-  rail, never a spinner below it. Empty filtered pages continue while visible,
-  and failures retain an explicit retry action. Seerr's Popular endpoints use
+  rail, never a spinner below it. A visible empty rail keeps loading filtered
+  pages even when its footer is below the screen; failures retain an explicit
+  retry action. Seerr's Popular endpoints use
   its configured locale: their `language` query is an original-language filter,
   so Plozz must not send its display locale through that parameter. Trending and
   both Upcoming feeds send the selected display language (for example `pt-BR`)
