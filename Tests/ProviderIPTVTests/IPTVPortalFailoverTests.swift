@@ -399,6 +399,72 @@ final class IPTVPortalFailoverTests: XCTestCase {
         XCTAssertTrue(hostsSeen.withLock { $0 }.contains("GET:backup-playlist.test/live/stream-1.ts"))
     }
 
+    func testSameHostAccountsUseTheirOwnBackupListsAndHeaders() async throws {
+        let primary = try XCTUnwrap(URL(string: "https://shared.test/list.m3u"))
+        let playlist = Data("""
+        #EXTM3U
+        #EXTINF:-1 tvg-id="news",News
+        https://shared.test/live/news.ts
+        """.utf8)
+        let payload = Data(repeating: 0x47, count: 188 * 4)
+        let attempts = OSAllocatedUnfairLock(initialState: [String]())
+        let config = PortalFailoverURLProtocol.configuration { request in
+            let url = try XCTUnwrap(request.url)
+            if url == primary { return (200, [:], playlist) }
+            guard url.path == "/live/news.ts" else { throw URLError(.unsupportedURL) }
+            let host = try XCTUnwrap(url.host)
+            let auth = request.value(forHTTPHeaderField: "Authorization") ?? "missing"
+            attempts.withLock { $0.append("\(host) \(auth)") }
+            switch (host, auth) {
+            case ("a.test", "Bearer fixture-a"), ("b3.test", "Bearer fixture-b"):
+                return (200, ["Content-Type": "video/mp2t"], payload)
+            default:
+                return (502, [:], Data())
+            }
+        }
+        let root = temporaryDirectory()
+        func account(_ id: String, backups: [String]) async throws -> IPTVProvider {
+            let credential = try IPTVCredential(
+                mode: .playlist, address: primary, headers: ["Authorization": "Bearer fixture-\(id)"],
+                alternateAddresses: try backups.map { try XCTUnwrap(URL(string: "https://\($0).test")) }
+            )
+            let session = try await IPTVProvider.signIn(
+                credential: credential, name: id, deviceID: "fixture", cacheDirectory: root, configuration: config
+            )
+            let provider = try IPTVProvider(context: .init(
+                session: session, accountID: id, credentialRevision: .init(),
+                localMediaContext: .init(accountID: id, profileID: "shared-viewer", profileNamespace: nil)
+            ), cacheDirectory: root, configuration: config)
+            addTeardownBlock { await provider.teardown() }
+            return provider
+        }
+        func play(_ provider: IPTVProvider) async throws {
+            let channels = try await provider.liveTVChannels()
+            let channel = try XCTUnwrap(channels.first)
+            let lease = try await provider.openLiveTVChannel(id: channel.id)
+            guard case .authenticatedHTTP(let locator) = lease.playbackSource else {
+                await lease.close()
+                return XCTFail("Expected authenticated playback")
+            }
+            let url = try await provider.resolveHTTPResource(locator)
+            let (body, response) = try await URLSession.shared.data(from: url)
+            await lease.close()
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+            XCTAssertEqual(body, payload)
+        }
+
+        let a = try await account("a", backups: ["a"])
+        let b = try await account("b", backups: ["b1", "b2", "b3"])
+        try await play(a)
+        try await play(b)
+        try await play(a) // B's promotion must not replace A's preferred server.
+        XCTAssertEqual(attempts.withLock { $0 }, [
+            "shared.test Bearer fixture-a", "a.test Bearer fixture-a",
+            "shared.test Bearer fixture-b", "b1.test Bearer fixture-b", "b2.test Bearer fixture-b", "b3.test Bearer fixture-b",
+            "a.test Bearer fixture-a"
+        ])
+    }
+
     private func temporaryDirectory() -> URL {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("plozz-iptv-portal-failover-\(UUID().uuidString)", isDirectory: true)
