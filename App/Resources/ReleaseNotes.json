@@ -2,6 +2,34 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/076.2",
+      "version": "2026.12.1",
+      "marketingVersion": "2026.11.29",
+      "build": "76.2",
+      "releasedAt": "2026-12-01",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            "Choose the new Plozz logo, Plozzy, or the Classic app icon in Settings → Appearance. Artwork in the app follows your choice."
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            {"text": "Theme previews show miniature posters, and Cards settings have more even spacing.", "platforms": ["iOS"]},
+            {"text": "Refreshed the About section in Settings.", "platforms": ["tvOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            "Discover could miss movies and shows in your Plex library or leave filtered rows empty."
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/076.1",
       "version": "2026.11.30",
       "marketingVersion": "2026.11.29",
