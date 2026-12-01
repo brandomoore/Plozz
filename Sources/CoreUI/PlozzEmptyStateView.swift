@@ -11,12 +11,12 @@ import SwiftUI
 /// (it resolves from the main bundle, matching the app's other brand marks).
 public struct PlozzEmptyStateView: View {
     private let message: LocalizedStringResource
-    private let imageName: String
+    private let imageName: String?
     private let imageSize: CGFloat
 
     public init(
         _ message: LocalizedStringResource,
-        imageName: String = "PlozzLogoSad",
+        imageName: String? = nil,
         imageSize: CGFloat = 140
     ) {
         self.message = message
@@ -26,11 +26,15 @@ public struct PlozzEmptyStateView: View {
 
     public var body: some View {
         VStack(spacing: 28) {
-            Image(imageName)
-                .resizable()
-                .interpolation(.none)
-                .scaledToFit()
-                .frame(width: imageSize, height: imageSize)
+            Group {
+                if let imageName {
+                    Image(imageName).resizable().interpolation(.none).scaledToFit()
+                } else {
+                    PlozzBrandArtwork(.sad)
+                }
+            }
+            .frame(width: imageSize, height: imageSize)
+            .accessibilityHidden(true)
             Text(message)
                 // ~30% smaller than the old .title2 empty-state text.
                 .font(.system(size: 27, weight: .regular))

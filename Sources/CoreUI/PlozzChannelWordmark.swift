@@ -25,6 +25,7 @@ struct PlozzChannelWordmark: View {
     var usesControlBackground = false
     @Environment(\.themePalette) private var palette
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.plozzBrand) private var brand
 
     private var scale: CGFloat { size.height / 128 }
 
@@ -37,13 +38,14 @@ struct PlozzChannelWordmark: View {
                 .minimumScaleFactor(0.44)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            HStack(spacing: 5 * scale) {
-                PlozzChannelPixelMascot()
-                    .fill(style: FillStyle(eoFill: true))
-                    .frame(width: 20 * scale, height: 20 * scale)
-                Text(verbatim: "plozz")
-                    .font(.system(size: 10 * scale, weight: .semibold))
-                    .tracking(0.3 * scale)
+            Group {
+                if brand == .classic {
+                    classicSignature
+                } else {
+                    brand.artwork("Wordmark", isLight: palette.isLight)
+                        .renderingMode(.template).resizable().scaledToFit()
+                        .frame(height: 20 * scale)
+                }
             }
             .foregroundStyle(palette.primaryText.opacity(contrast == .increased ? 1 : 0.65))
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -69,6 +71,17 @@ struct PlozzChannelWordmark: View {
             }
         }
         .accessibilityHidden(true)
+    }
+
+    private var classicSignature: some View {
+        HStack(spacing: 5 * scale) {
+            PlozzChannelPixelMascot()
+                .fill(style: FillStyle(eoFill: true))
+                .frame(width: 20 * scale, height: 20 * scale)
+            Text(verbatim: "plozz")
+                .font(.system(size: 10 * scale, weight: .semibold))
+                .tracking(0.3 * scale)
+        }
     }
 }
 

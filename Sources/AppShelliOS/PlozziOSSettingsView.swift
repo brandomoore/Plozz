@@ -1956,6 +1956,10 @@ struct PlozziOSAppearanceSettingsView: View {
                 }
             }
             .settingsSearchGroup(["theme", "gradient-backgrounds", "liquid-glass"])
+            SettingsSectionGroup("Plozz logo") {
+                PlozzLogoPicker().settingsSearchAnchor("plozz-logo")
+            }
+            .settingsSearchGroup(["plozz-logo"])
             SettingsSectionGroup {
                 ForEach([Page.cards, .artwork, .circadian]) { page in
                     Button { destination = page } label: {

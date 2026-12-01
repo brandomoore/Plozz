@@ -60,9 +60,7 @@ struct SettingsAboutSection: View {
 
     private var compactIdentity: some View {
         HStack(spacing: 16) {
-            Image("PlozzLogo")
-                .resizable()
-                .scaledToFit()
+            PlozzBrandArtwork(.neutral)
                 .frame(width: 44, height: 44)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
@@ -81,10 +79,7 @@ struct SettingsAboutSection: View {
         VStack(spacing: 24) {
             SettingsPanel {
                 VStack(alignment: .leading, spacing: 16) {
-                    Image("PlozzLogo")
-                        .resizable()
-                        .interpolation(.none)
-                        .scaledToFit()
+                    PlozzBrandArtwork(.neutral)
                         .frame(width: 72, height: 72)
 
                     if let onActivate {

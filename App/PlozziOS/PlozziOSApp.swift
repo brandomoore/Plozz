@@ -69,6 +69,7 @@ struct PlozziOSApp: App {
                 }
             }
             .diagnosticRecordingStatus()
+            .plozzBrandScope()
         }
     }
 }

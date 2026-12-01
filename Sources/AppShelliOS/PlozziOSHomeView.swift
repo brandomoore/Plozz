@@ -151,11 +151,7 @@ struct PlozziOSHomeEmptyState: View {
             ScrollView {
                 VStack(spacing: 28) {
                     VStack(spacing: 16) {
-                        Image("PlozzLogo")
-                            .renderingMode(.original)
-                            .resizable()
-                            .interpolation(.none)
-                            .scaledToFit()
+                        PlozzBrandArtwork(.neutral)
                             .frame(width: 64, height: 64)
                             .accessibilityHidden(true)
                         VStack(spacing: 8) {

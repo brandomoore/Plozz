@@ -1,14 +1,9 @@
 #!/usr/bin/env python3
 """Generate Plozz app icons and tvOS Top Shelf images.
 
-Source art is the Plozz pixel-art logo (a smiling TV in Jellyfin blue). The
-background is a smooth radial gradient — a dark off-black grey with a subtle
-(~5%) glow of the brand light blue (#00A4DC) blooming from the centre — with the
-colour logo floating on top. The icon is composed as three parallax layers — the
-gradient back, plus two identical logo layers (Middle and Front) that the Apple
-TV separates on focus for a parallax depth effect. Top Shelf images use the same
-gradient banner with the centered logo. (The earlier pixel-art "static" texture
-has been removed and must not be reintroduced.)
+The Default exports live in tools/brand. Classic uses the existing pixel TV
+and its original gradient and parallax treatment. Render on macOS with
+the dependencies in tools/brand/requirements.txt.
 
 Run from the repo root:  python3 tools/generate_brand_assets.py
 """
@@ -16,10 +11,16 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
+import tempfile
+import xml.etree.ElementTree as ET
+from copy import deepcopy
+from pathlib import Path
 
 import cairosvg
 import numpy as np
+import resvg_py
 from PIL import Image
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -33,6 +34,11 @@ IOS_LOGO_SVG = os.path.join(
     REPO,
     "App/PlozziOS/Assets.xcassets/PlozzLogo.imageset/plozz_logo.svg",
 )
+ART = Path(__file__).with_name("brand")
+IN_APP = Path(REPO) / "Sources/CoreUI/Resources/BrandAssets.xcassets"
+SVG = "{http://www.w3.org/2000/svg}"
+ET.register_namespace("", SVG[1:-1])
+ET.register_namespace("xlink", "http://www.w3.org/1999/xlink")
 
 # Brand background: a smooth, premium radial gradient. The surface is a dark
 # off-black grey with a subtle (~5%) glow of Plozz's brand light blue
@@ -48,6 +54,7 @@ GLOW_STRENGTH = 0.09         # peak blend toward ACCENT_BLUE at the centre
 # prior 0.688 so the TV mark reads bigger on the tvOS home row.
 ICON_LOGO_FRAC = 0.79
 TOPSHELF_LOGO_FRAC = 0.635
+LAUNCHER_FOREGROUND_SCALE = 0.825
 
 
 def render_logo(px: int) -> Image.Image:
@@ -114,14 +121,12 @@ def icon_layers(w: int, h: int):
     return logo.copy(), logo.copy(), back
 
 
-def write_imagestack(stack_name: str, base_w: int, base_h: int, scales):
-    """Write a 3-layer .imagestack with Front/Middle/Back at the given scales."""
-    layer_names = ["Front", "Middle", "Back"]
+def write_imagestack(stack_name, base_w, base_h, scales, render_layers, layer_names):
     save_json(os.path.join(BRAND, stack_name, "Contents.json"), {
         "info": {"author": "xcode", "version": 1},
         "layers": [{"filename": f"{n}.imagestacklayer"} for n in layer_names],
     })
-    rendered = {s: icon_layers(base_w * s, base_h * s) for s in scales}
+    rendered = {s: render_layers(base_w * s, base_h * s) for s in scales}
     multi = len(scales) > 1
     for idx, name in enumerate(layer_names):
         layer_rel = os.path.join(stack_name, f"{name}.imagestacklayer")
@@ -139,12 +144,12 @@ def write_imagestack(stack_name: str, base_w: int, base_h: int, scales):
                   {"images": images, "info": {"author": "xcode", "version": 1}})
 
 
-def write_top_shelf(name: str, w: int, h: int, file_prefix: str):
+def write_top_shelf(name: str, w: int, h: int, file_prefix: str, wordmark):
     """Write a 2-scale Top Shelf imageset (radial-gradient banner + centered logo)."""
     images = []
     for s in (1, 2):
-        bg = radial_background(w * s, h * s)
-        bg.alpha_composite(centered_logo(w * s, h * s, logo_frac=TOPSHELF_LOGO_FRAC))
+        bg = wordmark_background(w * s, h * s)
+        bg.alpha_composite(wordmark_layer(bg.size, wordmark, TOPSHELF_LOGO_FRAC))
         fname = f"{file_prefix}@{s}x.png"
         save_png(bg, f"{name}.imageset", fname)
         images.append({"filename": fname, "idiom": "tv", "scale": f"{s}x"})
@@ -152,13 +157,93 @@ def write_top_shelf(name: str, w: int, h: int, file_prefix: str):
               {"images": images, "info": {"author": "xcode", "version": 1}})
 
 
-def write_ios_icon():
-    """Write the opaque 1024-square iOS marketing icon."""
-    icon = radial_background(1024, 1024)
-    icon.alpha_composite(centered_logo(1024, 1024, logo_frac=ICON_LOGO_FRAC))
-    os.makedirs(os.path.dirname(IOS_ICON), exist_ok=True)
-    icon.convert("RGB").save(IOS_ICON)
-    print("wrote", os.path.relpath(IOS_ICON, REPO), icon.size)
+def wordmark_background(w, h):
+    gradient = Image.radial_gradient("L").resize((w, h))
+    return Image.merge("RGB", (gradient,) * 3).point(lambda x: round(26 - 5 * x / 255)).convert("RGBA")
+
+
+def wordmark_layer(size, wordmark, fraction):
+    img = Image.new("RGBA", size)
+    height = round(size[1] * fraction)
+    logo = wordmark.resize((round(height * wordmark.width / wordmark.height), height), Image.Resampling.LANCZOS)
+    img.alpha_composite(logo, ((img.width - logo.width) // 2, (img.height - height) // 2))
+    return img
+
+
+def write_image(catalog, name, image):
+    directory = catalog / f"{name}.imageset"
+    save_json(directory / "Contents.json", {
+        "images": [{"filename": "art.png", "idiom": "universal"}],
+        "info": {"author": "xcode", "version": 1},
+    })
+    image.save(directory / "art.png")
+
+
+def render_svg(root, box, scale=1):
+    x, y, w, h = box
+    root = deepcopy(root)
+    root.attrib.update(width=str(w * scale), height=str(h * scale), viewBox=f"{x} {y} {w} {h}")
+    rect = root.find(SVG + "rect")
+    if rect is not None:
+        root.remove(rect)
+    if root.find(".//" + SVG + "filter") is not None:
+        # sips paints the pastel wordmark's masked stroke without its blur.
+        png = resvg_py.svg_to_bytes(svg_string=ET.tostring(root, encoding="unicode"),
+                                    skip_system_fonts=True)
+        with Image.open(io.BytesIO(png)) as image:
+            return image.convert("RGBA")
+    with tempfile.TemporaryDirectory() as tmp:
+        src, out = Path(tmp) / "art.svg", Path(tmp) / "art.png"
+        ET.ElementTree(root).write(src, encoding="utf-8")
+        subprocess.run(["sips", "-s", "format", "png", str(src), "--out", str(out)],
+                       check=True, stdout=subprocess.DEVNULL)
+        with Image.open(out) as image:
+            return image.convert("RGBA")
+
+
+def write_in_app_art():
+    save_json(IN_APP / "Contents.json", {"info": {"author": "xcode", "version": 1}})
+    cobalt = ET.parse(ART / "wordmark-cobalt.svg").getroot()
+    word_box = (146, 274, 732, 476)
+    pastel = render_svg(ET.parse(ART / "wordmark-pastel.svg").getroot(), word_box, scale=2)
+    write_image(IN_APP, "BrandWordmarkPastel", pastel.resize(word_box[2:], Image.Resampling.LANCZOS))
+    write_image(IN_APP, "BrandWordmarkCobalt", render_svg(cobalt, word_box))
+    for pose in ["neutral", "wink", "delight", "surprised", "sad",
+                 "tv-neutral", "tv-wink", "tv-delight", "tv-surprised", "tv-sad"]:
+        face = ET.parse(ART / f"{pose}.svg").getroot()
+        # All poses share one crop so eyes and mouth don't jump during crossfades.
+        box = (0, 0, 1024, 1024) if pose.startswith("tv-") else (312, 330, 400, 400)
+        name = "Brand" + "".join(part.capitalize() for part in pose.split("-"))
+        write_image(IN_APP, name + "Pastel", render_svg(face, box))
+        paints = list(cobalt.iter(SVG + "linearGradient"))
+        for i, gradient in enumerate(face.iter(SVG + "linearGradient")):
+            paint = paints[i % len(paints)]
+            gradient[:] = deepcopy(list(paint))
+        layers = cobalt.findall(SVG + "use")
+        for i, layer in enumerate(face.findall(SVG + "use")):
+            paint = layers[i % len(layers)]
+            layer.set("fill-opacity", paint.get("fill-opacity", "1"))
+        write_image(IN_APP, name + "Cobalt", render_svg(face, box))
+    return pastel
+
+
+def mobile_wordmark_icon():
+    # Subtract the backdrop per scanline so both highlights and dark bevels
+    # move with the letters. A luminance mask leaves the original outline behind.
+    tile = Image.new("RGBA", (1024, 1024), (21, 21, 21, 255))
+    with Image.open(ART / "launcher.png") as launcher:
+        tile.alpha_composite(launcher.convert("RGBA"))
+    pixels = np.array(tile.convert("RGB"), dtype=np.float32)
+    background = np.median(pixels[:, 96:120], axis=1, keepdims=True)
+    box = pixels[240:784, 112:912]
+    ink = box - background[240:784]
+    box[:] = background[240:784]
+    h, w = (round(n * LAUNCHER_FOREGROUND_SCALE) for n in ink.shape[:2])
+    x, y = (tile.width - w) // 2, (tile.height - h) // 2
+    for channel in range(3):
+        resized = Image.fromarray(ink[:, :, channel]).resize((w, h), Image.Resampling.LANCZOS)
+        pixels[y:y+h, x:x+w, channel] += np.asarray(resized)
+    return Image.fromarray(np.clip(pixels.round(), 0, 255).astype(np.uint8))
 
 
 def sync_ios_logo():
@@ -188,11 +273,44 @@ def main():
         "info": {"author": "xcode", "version": 1},
     })
 
-    write_imagestack("App Icon.imagestack", 400, 240, scales=(1, 2))
-    write_imagestack("App Icon - App Store.imagestack", 1280, 768, scales=(1,))
-    write_top_shelf("Top Shelf Image", 1920, 720, "top")
-    write_top_shelf("Top Shelf Image Wide", 2320, 720, "wide")
-    write_ios_icon()
+    wordmark = write_in_app_art()
+    def default_layers(w, h):
+        return wordmark_layer((w, h), wordmark, 0.66 * LAUNCHER_FOREGROUND_SCALE), wordmark_background(w, h)
+
+    mascot = Image.open(IN_APP / "BrandTvNeutralPastel.imageset/art.png").convert("RGBA")
+    root = ET.parse(ART / "tv-neutral.svg").getroot()
+    for layer in root.findall(SVG + "use"):
+        root.remove(layer)
+    backdrop = Image.open(io.BytesIO(cairosvg.svg2png(bytestring=ET.tostring(root)))).convert("RGBA")
+    def mascot_layers(w, h):
+        return wordmark_layer((w, h), mascot, LAUNCHER_FOREGROUND_SCALE), backdrop.resize((w, h), Image.Resampling.LANCZOS)
+
+    tv_catalog = Path(BRAND).parent
+    write_imagestack(tv_catalog / "Classic.imagestack", 400, 240, (1, 2), icon_layers, ["Front", "Middle", "Back"])
+    write_imagestack(tv_catalog / "Mascot.imagestack", 400, 240, (1, 2), mascot_layers, ["Front", "Back"])
+    write_imagestack("App Icon.imagestack", 400, 240, (1, 2), default_layers, ["Front", "Back"])
+    write_imagestack("App Icon - App Store.imagestack", 1280, 768, (1,), default_layers, ["Front", "Back"])
+    write_top_shelf("Top Shelf Image", 1920, 720, "top", wordmark)
+    write_top_shelf("Top Shelf Image Wide", 2320, 720, "wide", wordmark)
+    classic = radial_background(1024, 1024)
+    classic.alpha_composite(centered_logo(1024, 1024, ICON_LOGO_FRAC))
+    primary = Path(IOS_ICON)
+    face, tv_tile = mascot_layers(1024, 1024)
+    tv_tile.alpha_composite(face)
+    for label, icon in [("Classic", classic), ("Mascot", tv_tile)]:
+        alternate = primary.parent.with_name(label + ".appiconset")
+        alternate.mkdir(exist_ok=True)
+        shutil.copyfile(primary.with_name("Contents.json"), alternate / "Contents.json")
+        icon.convert("RGB").save(alternate / primary.name)
+    tile = mobile_wordmark_icon()
+    tile.convert("RGB").save(primary)
+    for label, icon in [("Default", tile), ("Mascot", tv_tile), ("Classic", classic)]:
+        write_image(primary.parent.parent, "BrandPreview" + label, icon.resize((240, 240), Image.Resampling.LANCZOS))
+    for label, render in [("Default", default_layers), ("Mascot", mascot_layers), ("Classic", icon_layers)]:
+        *foreground, back = render(400, 240)
+        for layer in reversed(foreground):
+            back.alpha_composite(layer)
+        write_image(tv_catalog, "BrandPreview" + label, back)
     print("done")
 
 

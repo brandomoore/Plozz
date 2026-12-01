@@ -82,6 +82,40 @@ final class PlozzStartupLogoTests: XCTestCase {
     }
 
     #if canImport(UIKit)
+    func testBrandFollowsTheInstalledIconAcrossChangesAndFailures() async throws {
+        var installed: String? = "Classic"
+        var refuse = false
+        let selection = PlozzBrandSelection(read: { installed }, change: { name in
+            if refuse { throw CocoaError(.userCancelled) }
+            installed = name
+        })
+        XCTAssertEqual(selection.current, .classic)
+        try await selection.select(.mascot)
+        XCTAssertEqual(installed, "Mascot")
+        XCTAssertEqual(selection.current, .mascot)
+        refuse = true
+        do {
+            try await selection.select(.standard)
+            XCTFail("An OS refusal must reach the picker.")
+        } catch { XCTAssertEqual((error as NSError).code, NSUserCancelledError) }
+        XCTAssertEqual(selection.current, .mascot)
+        XCTAssertFalse(selection.changing)
+        refuse = false
+        try await selection.select(.standard)
+        XCTAssertNil(installed)
+        XCTAssertEqual(selection.current, .standard)
+    }
+
+    func testIconReadbackCanConfirmAChangeDespiteACompletionError() async throws {
+        var installed: String?
+        let selection = PlozzBrandSelection(read: { installed }, change: { name in
+            installed = name
+            throw CocoaError(.fileWriteUnknown)
+        })
+        try await selection.select(.classic)
+        XCTAssertEqual(selection.current, .classic)
+    }
+
     func testOriginalFacesRenderAtPixelAlignedSizes() throws {
         var renderedImages: Set<Data> = []
         for (name, pose, expression) in [
@@ -92,6 +126,7 @@ final class PlozzStartupLogoTests: XCTestCase {
         ] {
             let renderer = ImageRenderer(
                 content: PlozzStartupLogoArtwork(pose: pose, expression: expression)
+                    .environment(\.plozzBrand, .classic)
                     .frame(width: 192, height: 192)
             )
             renderer.scale = 1
@@ -118,6 +153,25 @@ final class PlozzStartupLogoTests: XCTestCase {
             let image = try XCTUnwrap(renderer.uiImage?.pngData())
             if let smile { XCTAssertEqual(image, smile) }
             smile = image
+        }
+    }
+
+    func testNewIdentitiesRenderDistinctExpressionsInBothPalettes() throws {
+        var images: Set<Data> = []
+        for brand in [PlozzBrand.standard, .mascot] {
+            for palette in [ThemePalette.dark, .light] {
+                for expression in [nil, .wink, .delight, .surprise] as [PlozzStartupExpression?] {
+                    let renderer = ImageRenderer(content: PlozzStartupLogoArtwork(
+                        pose: expression == nil ? .rest : .init(primaryOpacity: 1),
+                        expression: expression ?? .wink
+                    )
+                    .environment(\.plozzBrand, brand)
+                    .environment(\.themePalette, palette)
+                    .frame(width: 128, height: 128))
+                    let data = try XCTUnwrap(renderer.uiImage?.pngData())
+                    XCTAssertTrue(images.insert(data).inserted, "Each identity, palette and pose needs its own art")
+                }
+            }
         }
     }
     #endif
