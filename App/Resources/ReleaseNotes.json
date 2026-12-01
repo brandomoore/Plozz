@@ -24,7 +24,8 @@
         {
           "category": "Fixed",
           "items": [
-            "Discover could miss movies and shows in your Plex library or leave filtered rows empty."
+            "Discover could miss movies and shows in your Plex library or leave filtered rows empty.",
+            "Large Live TV libraries could stop syncing even when their data fit within the storage limit."
           ]
         }
       ]
