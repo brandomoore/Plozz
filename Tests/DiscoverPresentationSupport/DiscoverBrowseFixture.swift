@@ -10,6 +10,7 @@ import FeatureAuth
 struct DiscoverBrowseFixture: View {
     @State private var model: DiscoverBrowseModel
     @State private var selection: MediaItem?
+    private let sparse: Bool
     #if os(iOS)
     private let appModel: PlozziOSAppModel
     #endif
@@ -21,6 +22,9 @@ struct DiscoverBrowseFixture: View {
         let failedPage = ProcessInfo.processInfo.arguments.contains("--failed-page-discover")
         let shortPage = ProcessInfo.processInfo.arguments.contains("--short-discover")
         let slowPage = ProcessInfo.processInfo.arguments.contains("--slow-page-discover")
+        let sparse = ProcessInfo.processInfo.arguments.contains("--sparse-owned-discover")
+        self.sparse = sparse
+        if sparse { DiscoverFiltersStore(defaults: defaults).save(.init(availableNow: true)) }
         _model = State(initialValue: DiscoverBrowseModel(
             store: .init(defaults: defaults), isCurrent: { true }
         ) { feed, page in
@@ -35,9 +39,9 @@ struct DiscoverBrowseFixture: View {
                     kind: feed.kind ?? .movie,
                     isPlayed: index % 3 == 2,
                     availability: index % 3 == 1 ? .unknown : nil,
-                    locallyValidatedPlayableSource: index % 3 != 1
+                    locallyValidatedPlayableSource: sparse ? page == 4 : index % 3 != 1
                 )
-            }, nextPage: page < 3 ? page + 1 : nil)
+            }, nextPage: page < (sparse ? 4 : 3) ? page + 1 : nil)
         })
         #if os(iOS)
         SyncSetupFeatureFlag().isEnabled = false
@@ -73,6 +77,8 @@ struct DiscoverBrowseFixture: View {
             }
             #if os(iOS)
             .toolbar(.hidden, for: .navigationBar)
+            // Leave part of the first rail visible, but not its footer.
+            .frame(height: sparse ? 240 : nil)
             #endif
             .background { AppBackground(palette: .dark) }
             .navigationDestination(item: $selection) { item in

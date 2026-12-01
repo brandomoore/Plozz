@@ -26,6 +26,11 @@ It participates alongside the other
 
 ## Invariants
 
+- Discover checks missing index entries against the active Plex viewer's
+  library in batches of titles. A title hit only identifies a candidate rating
+  key: the live local record must still match the catalog ID, media kind and
+  library visibility before the card loses its Add mark or enters Available Now.
+
 - On-demand episode subtitle search keeps Plex's item-specific ranking, excluding
   release names that identify another series or episode. When that leaves no
   results, it retries with the series title and accepts only releases identifying

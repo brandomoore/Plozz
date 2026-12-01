@@ -582,6 +582,16 @@ public struct PlexClient: Sendable {
         ).MediaContainer.Metadata ?? []
     }
 
+    func libraryCandidates(titles: [String], type: Int) async throws -> [PlexMetadata] {
+        let query = containerQuery(start: 0, size: 100) + [
+            URLQueryItem(name: "type", value: String(type)),
+            URLQueryItem(name: "title", value: titles.joined(separator: ","))
+        ]
+        return try await decode(PlexMediaContainerResponse.self,
+                                Endpoint(path: "/library/all", queryItems: query, headers: headers))
+            .MediaContainer.Metadata ?? []
+    }
+
     /// `GET /library/all?{field}={id}` — everything in the library on which a
     /// person worked. `type=1,2` keeps the result to whole movies and shows
     /// rather than individual episodes, matching the Jellyfin side.

@@ -248,6 +248,7 @@ struct HomeTab: View {
     private var discoverRoot: some View {
         if heroSettings.allowsDiscovery, isProfileAuthorized() {
             let profileID = profilesModel?.activeProfileID
+            let scope = upcomingScopeKey
             let visibility = homeVisibility.visibility
             DiscoverBrowseView(model: DiscoverRuntime.makeModel(
                 namespace: libraryPreferencesNamespace,
@@ -260,6 +261,7 @@ struct HomeTab: View {
                 isCurrent: {
                     heroSettings.allowsDiscovery && isProfileAuthorized()
                         && profilesModel?.activeProfileID == profileID
+                        && upcomingScopeKey == scope
                         && homeVisibility.visibility == visibility
                 }
             ), isActive: isActiveTab && path.isEmpty) { feed, items, loading, loadMore in
@@ -272,7 +274,7 @@ struct HomeTab: View {
                 )
                 .loadingMore(loadMore)
             }
-            .id("\(seer.connectionRevision)|\(locale.identifier)|\(visibility.disabledKeys.sorted())")
+            .id("\(scope)|\(visibility.disabledKeys.sorted())")
         }
     }
 
