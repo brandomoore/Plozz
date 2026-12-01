@@ -11,26 +11,29 @@ from tools import generate_brand_assets as brand
 class BrandWordmarkTests(unittest.TestCase):
     def test_mobile_wordmarks_keep_the_supplied_composition_and_profile(self):
         primary = Path(brand.IOS_ICON)
-        for name, export in (("AppIcon", "launcher.png"), ("Legible", "launcher-legible.png")):
+        for name, export in (("AppIcon", "launcher.png"), ("Legible", "launcher-legible.png"),
+                             ("Filled", "launcher-filled.png")):
             path = primary.parent.with_name(name + ".appiconset") / primary.name
             with self.subTest(name=name), Image.open(path) as tile, Image.open(brand.ART / export) as source:
                 self.assertEqual(tile.mode, "RGB")
                 self.assertEqual(tile.size, source.size)
-                self.assertEqual(tile.info["icc_profile"], source.info["icc_profile"])
+                color_key = "icc_profile" if "icc_profile" in source.info else "srgb"
+                self.assertEqual(tile.info[color_key], source.info[color_key])
                 opaque = np.asarray(source.getchannel("A")) == 255
                 np.testing.assert_array_equal(np.asarray(tile)[opaque], np.asarray(source.convert("RGB"))[opaque])
                 self.assertEqual(tile.getpixel((0, 0)), (21, 21, 21))
+                label = "Default" if name == "AppIcon" else name
+                with Image.open(primary.parent.parent / f"BrandPreview{label}.imageset/art.png") as preview:
+                    np.testing.assert_array_equal(preview, source.resize((240, 240), Image.Resampling.LANCZOS))
+                    self.assertEqual(preview.info[color_key], source.info[color_key])
 
     def test_mobile_picker_icons_share_the_supplied_launcher_silhouette(self):
         catalog = Path(brand.IOS_ICON).parent.parent
         with Image.open(brand.ART / "launcher.png") as source:
             expected = source.resize((240, 240), Image.Resampling.LANCZOS)
-            for name in ("Default", "Legible", "Mascot", "Classic"):
+            for name in ("Mascot", "Classic"):
                 with self.subTest(name=name), Image.open(catalog / f"BrandPreview{name}.imageset/art.png") as preview:
                     np.testing.assert_array_equal(preview.getchannel("A"), expected.getchannel("A"))
-                    if name == "Default":
-                        np.testing.assert_array_equal(preview, expected)
-                        self.assertEqual(preview.info["icc_profile"], source.info["icc_profile"])
 
     def test_tall_letter_keeps_the_soft_highlight_from_the_supplied_preview(self):
         source = ET.parse(brand.ART / "wordmark-pastel.svg").getroot()

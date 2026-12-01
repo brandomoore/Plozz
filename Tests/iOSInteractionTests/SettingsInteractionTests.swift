@@ -1907,13 +1907,13 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertGreaterThan(icon.width, 0)
         XCTAssertEqual(icon.minY - first.frame.minY, icon.minX - first.frame.minX, accuracy: 1)
         XCTAssertEqual(icon.midX, first.frame.midX, accuracy: 1)
-        for name in ["Legible", "Mascot", "Classic"] {
+        for name in ["Legible", "Filled", "Mascot", "Classic"] {
             let frame = app.buttons["plozz-logo-\(name)"].frame
             XCTAssertEqual(frame.minY, first.frame.minY, accuracy: 1)
             XCTAssertGreaterThan(frame.minX, first.frame.minX)
         }
         let strip = app.scrollViews.containing(.button, identifier: "plozz-logo-Default").firstMatch
-        for name in ["Legible", "Mascot", "Classic", "Default"] {
+        for name in ["Legible", "Filled", "Mascot", "Classic", "Default"] {
             let option = app.buttons["plozz-logo-\(name)"]
             if option.frame.maxX > strip.frame.maxX { strip.swipeLeft() }
             if option.frame.minX < strip.frame.minX { strip.swipeRight() }
@@ -1936,7 +1936,7 @@ final class SettingsInteractionTests: XCTestCase {
             }
             XCTAssertTrue(option.wait(for: \.isSelected, toEqual: true, timeout: 10), app.debugDescription)
             capture("logo-picker-\(name)")
-            if name == "Legible" || name == "Mascot" {
+            if ["Legible", "Filled", "Mascot"].contains(name) {
                 app.terminate()
                 launch()
                 showPicker()

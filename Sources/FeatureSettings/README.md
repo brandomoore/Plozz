@@ -257,17 +257,16 @@ Theme previews on mobile and TV update immediately with Gradient Backgrounds,
 using the app's shared ambient mesh or the theme's flat background. System
 continues to preview both light and dark.
 
-**Plozz logo** chooses the Home Screen icon: Default uses the original wordmark,
-Legible uses the alternate lettering, Plozzy uses the outlined TV, and Classic
-keeps the pixel art. Legible also changes the in-app wordmark. Default, Legible
-and Plozzy share the outlined mascot for in-app expressions; Classic keeps its
-pixel expressions. UIKit's alternate icon is the source of truth for the whole
+**Plozz logo** chooses the Home Screen icon. Default, Legible and Filled use
+the original, open-letter and filled-letter wordmarks, respectively, and show
+the same lettering in the app. Plozzy uses the outlined TV icon. All four share
+the outlined mascot for expressions; Classic keeps its pixel icon and
+expressions. UIKit's alternate icon is the source of truth for the whole
 installation, not a profile or iCloud preference. The App Store image and
 static TV Top Shelf banners are shared and don't follow this choice. On mobile,
 the final Appearance section shows app-icon-sized previews in a single horizontal
 row. Each icon is centered in a square above its label for equal top and side
-padding. All previews use the supplied iOS icon silhouette; both wordmark icons
-keep their original framing.
+padding. The wordmark icons keep the framing and silhouette of their iOS exports.
 To regenerate the artwork on macOS, install `tools/brand/requirements.txt` in a
 Python environment and run `python3 tools/generate_brand_assets.py` from that environment.
 

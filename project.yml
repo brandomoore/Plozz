@@ -285,7 +285,7 @@ targets:
         # tvOS "Brand Assets" providing the layered app icon and Top Shelf
         # images (required by App Store Connect for any upload, incl. TestFlight).
         ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
-        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "Legible Mascot Classic"
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "Legible Filled Mascot Classic"
         # App Group entitlement shared with the Top Shelf extension so both can
         # exchange the published snapshot.
         # Canonical uses the full entitlements; a --branded per-branch build swaps
@@ -468,7 +468,7 @@ targets:
         PRODUCT_NAME: Plozz
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "Legible Mascot Classic"
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "Legible Filled Mascot Classic"
         # Canonical uses the full entitlements; a --branded per-branch build swaps
         # in the stripped variant (the empty ${PLOZZ_IOS_APP_ENTITLEMENTS} default
         # keeps the canonical path). Mirrors the tvOS target above.
@@ -595,7 +595,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.thatcube.Plozz.PresentationHost
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "Legible Mascot Classic"
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "Legible Filled Mascot Classic"
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES

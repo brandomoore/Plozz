@@ -16,12 +16,13 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from copy import deepcopy
+from functools import partial
 from pathlib import Path
 
 import cairosvg
 import numpy as np
 import resvg_py
-from PIL import Image
+from PIL import Image, PngImagePlugin
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOGO_SVG = os.path.join(REPO, "App/Resources/Assets.xcassets/PlozzLogo.imageset/plozz_logo.svg")
@@ -35,6 +36,7 @@ IOS_LOGO_SVG = os.path.join(
     "App/PlozziOS/Assets.xcassets/PlozzLogo.imageset/plozz_logo.svg",
 )
 ART = Path(__file__).with_name("brand")
+ALTERNATE_WORDMARKS = ("Legible", "Filled")
 IN_APP = Path(REPO) / "Sources/CoreUI/Resources/BrandAssets.xcassets"
 SVG = "{http://www.w3.org/2000/svg}"
 ET.register_namespace("", SVG[1:-1])
@@ -170,13 +172,13 @@ def wordmark_layer(size, wordmark, fraction):
     return img
 
 
-def write_image(catalog, name, image):
+def write_image(catalog, name, image, **png_options):
     directory = catalog / f"{name}.imageset"
     save_json(directory / "Contents.json", {
         "images": [{"filename": "art.png", "idiom": "universal"}],
         "info": {"author": "xcode", "version": 1},
     })
-    image.save(directory / "art.png")
+    image.save(directory / "art.png", **png_options)
 
 
 def render_svg(root, box, scale=1):
@@ -227,21 +229,21 @@ def write_in_app_art():
     return pastel
 
 
-def write_legible_wordmark():
-    source = ET.parse(ART / "wordmark-legible.svg").getroot()
+def write_alternate_wordmark(label):
+    source = ET.parse(ART / f"wordmark-{label.lower()}.svg").getroot()
     box = (0, 0, 1024, 1024)
     pastel = render_svg(source, box)
     bounds = pastel.getchannel("A").getbbox()
     if not bounds:
-        raise ValueError("Legible wordmark rendered empty")
+        raise ValueError(f"{label} wordmark rendered empty")
     pastel = pastel.crop(bounds)
-    write_image(IN_APP, "BrandLegibleWordmarkPastel", pastel)
+    write_image(IN_APP, f"Brand{label}WordmarkPastel", pastel)
     # Keep the new letter silhouettes, but paint them with the existing light-theme finish.
     cobalt = ET.parse(ART / "wordmark-cobalt.svg").getroot()
     shape = cobalt.find(".//" + SVG + "path")
     shape.set("d", " ".join(path.attrib["d"] for path in source.iter(SVG + "path")))
     shape.set("fill-rule", "evenodd")
-    write_image(IN_APP, "BrandLegibleWordmarkCobalt", render_svg(cobalt, box).crop(bounds))
+    write_image(IN_APP, f"Brand{label}WordmarkCobalt", render_svg(cobalt, box).crop(bounds))
     return pastel
 
 
@@ -250,17 +252,24 @@ def write_mobile_launcher(tile_path, label, source):
         # iOS masks opaque launcher assets. Settings uses the exported icon silhouette.
         tile = Image.new("RGB", launcher.size, (21, 21, 21))
         tile.paste(launcher.convert("RGB"), mask=launcher.getchannel("A"))
-        tile.save(tile_path, icc_profile=launcher.info["icc_profile"])
+        if "srgb" in launcher.info:
+            metadata = PngImagePlugin.PngInfo()
+            metadata.add(b"sRGB", bytes([launcher.info["srgb"]]))
+            color = {"pnginfo": metadata}
+        else:
+            color = {"icc_profile": launcher.info["icc_profile"]}
+        tile.save(tile_path, **color)
         write_image(tile_path.parent.parent, "BrandPreview" + label,
-                    launcher.resize((240, 240), Image.Resampling.LANCZOS))
+                    launcher.resize((240, 240), Image.Resampling.LANCZOS), **color)
 
 
 def write_mobile_icons(primary, mascot, classic):
     write_mobile_launcher(primary, "Default", "launcher.png")
-    alternate = primary.parent.with_name("Legible.appiconset")
-    alternate.mkdir(exist_ok=True)
-    shutil.copyfile(primary.with_name("Contents.json"), alternate / "Contents.json")
-    write_mobile_launcher(alternate / primary.name, "Legible", "launcher-legible.png")
+    for label in ALTERNATE_WORDMARKS:
+        alternate = primary.parent.with_name(label + ".appiconset")
+        alternate.mkdir(exist_ok=True)
+        shutil.copyfile(primary.with_name("Contents.json"), alternate / "Contents.json")
+        write_mobile_launcher(alternate / primary.name, label, f"launcher-{label.lower()}.png")
     with Image.open(ART / "launcher.png") as launcher:
         mask = launcher.getchannel("A")
         for label, icon in [("Mascot", mascot), ("Classic", classic)]:
@@ -298,14 +307,13 @@ def main():
     })
 
     wordmark = write_in_app_art()
-    legible = write_legible_wordmark()
     def default_layers(w, h):
         return wordmark_layer((w, h), wordmark, 0.66 * LAUNCHER_FOREGROUND_SCALE), wordmark_background(w, h)
 
-    def legible_layers(w, h):
-        # Match Default's width so the wider lettering keeps the same TV safe area.
-        fraction = 0.66 * LAUNCHER_FOREGROUND_SCALE * (wordmark.width / wordmark.height) / (legible.width / legible.height)
-        return wordmark_layer((w, h), legible, fraction), wordmark_background(w, h)
+    def alternate_layers(art, w, h):
+        # Match Default's width so all lettering keeps the same TV safe area.
+        fraction = 0.66 * LAUNCHER_FOREGROUND_SCALE * (wordmark.width / wordmark.height) / (art.width / art.height)
+        return wordmark_layer((w, h), art, fraction), wordmark_background(w, h)
 
     mascot = Image.open(IN_APP / "BrandTvNeutralPastel.imageset/art.png").convert("RGBA")
     root = ET.parse(ART / "tv-neutral.svg").getroot()
@@ -316,7 +324,9 @@ def main():
         return wordmark_layer((w, h), mascot, LAUNCHER_FOREGROUND_SCALE), backdrop.resize((w, h), Image.Resampling.LANCZOS)
 
     tv_catalog = Path(BRAND).parent
-    write_imagestack(tv_catalog / "Legible.imagestack", 400, 240, (1, 2), legible_layers, ["Front", "Back"])
+    alternates = {label: partial(alternate_layers, write_alternate_wordmark(label)) for label in ALTERNATE_WORDMARKS}
+    for label, render in alternates.items():
+        write_imagestack(tv_catalog / f"{label}.imagestack", 400, 240, (1, 2), render, ["Front", "Back"])
     write_imagestack(tv_catalog / "Classic.imagestack", 400, 240, (1, 2), icon_layers, ["Front", "Middle", "Back"])
     write_imagestack(tv_catalog / "Mascot.imagestack", 400, 240, (1, 2), mascot_layers, ["Front", "Back"])
     write_imagestack("App Icon.imagestack", 400, 240, (1, 2), default_layers, ["Front", "Back"])
@@ -334,7 +344,7 @@ def main():
         shutil.copyfile(primary.with_name("Contents.json"), alternate / "Contents.json")
         icon.convert("RGB").save(alternate / primary.name)
     write_mobile_icons(primary, tv_tile, classic)
-    for label, render in [("Default", default_layers), ("Legible", legible_layers),
+    for label, render in [("Default", default_layers), *alternates.items(),
                           ("Mascot", mascot_layers), ("Classic", icon_layers)]:
         *foreground, back = render(400, 240)
         for layer in reversed(foreground):

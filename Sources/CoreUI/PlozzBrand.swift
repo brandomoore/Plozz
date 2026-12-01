@@ -6,12 +6,13 @@ import UIKit
 #endif
 
 public enum PlozzBrand: String, CaseIterable, Identifiable {
-    case standard = "Default", legible = "Legible", mascot = "Mascot", classic = "Classic"
+    case standard = "Default", legible = "Legible", filled = "Filled", mascot = "Mascot", classic = "Classic"
     public var id: Self { self }
     public var title: LocalizedStringResource {
         switch self {
         case .standard: "Default"
         case .legible: "Legible"
+        case .filled: "Filled"
         case .mascot: "Plozzy"
         case .classic: "Classic"
         }
@@ -107,7 +108,11 @@ public struct PlozzBrandArtwork: View {
 
 extension PlozzBrand {
     func modernArtwork(_ role: String, isLight: Bool) -> Image {
-        let family = role == "Wordmark" ? (self == .legible ? "Legible" : "") : "Tv"
+        let wordmarkFamily = switch self {
+        case .legible, .filled: rawValue
+        case .standard, .mascot, .classic: ""
+        }
+        let family = role == "Wordmark" ? wordmarkFamily : "Tv"
         return Image("Brand\(family)\(role)\(isLight ? "Cobalt" : "Pastel")", bundle: .module)
     }
 }
