@@ -3,14 +3,18 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
+enum SkipDismissDestination {
+    case surface, info
+}
+
 /// The focusable "Skip Intro" / "Skip Credits" button shown in the lower-right,
 /// lifted to sit just above the scrub bar, while playback is inside a
 /// server-detected intro/credits segment. Hosted in its own UIKit focus context
 /// (`PlayerInputViewController`) so it can take Siri-Remote focus the moment a
 /// segment begins, like the Apple TV app's skip affordance.
 ///
-/// Select → seek past the segment (`actions.skipSegment`). Menu / swipe-up →
-/// dismiss without seeking (`actions.dismissSkip`). The button only renders when
+/// Select seeks past the segment. Down dismisses into the player tabs; Up and
+/// Menu dismiss to the video. The button only renders when
 /// `model.skipSegments.isPresentingButton` is true and no menu is open
 /// (`!controlBarVisible`) — i.e. the container has actually presented it for the
 /// active segment — so it collapses to nothing between segments and never draws
@@ -22,7 +26,7 @@ struct SkipSegmentButton: View {
     let model: PlayerControlsModel
     let palette: ThemePalette
     let onSkip: () -> Void
-    let onDismiss: () -> Void
+    let onDismiss: (SkipDismissDestination) -> Void
     let onPlayPause: () -> Void
     @FocusState private var focused: Bool
     @Environment(\.plozzReducePanelGlass) private var reducePanelGlass
@@ -68,15 +72,17 @@ struct SkipSegmentButton: View {
         .focused($focused)
         #if os(tvOS)
         button
-            .onExitCommand { onDismiss() }
+            .onExitCommand { onDismiss(.surface) }
         // Play/Pause works while the button holds focus: toggle playback in place
         // (the ring freezes because it tracks playback position) without leaving
         // the affordance. Matches Brandon's ask — pause without losing the button.
             .onPlayPauseCommand { onPlayPause() }
             .onMoveCommand { direction in
-                // An upward swipe dismisses the affordance, matching the player's
-                // other Up gestures (which surface the transport / leave the button).
-                if direction == .up { onDismiss() }
+                switch direction {
+                case .up: onDismiss(.surface)
+                case .down: onDismiss(.info)
+                default: break
+                }
             }
         #else
         button

@@ -9,3 +9,7 @@ public protocol LibraryItemBatchProviding: MediaProvider {
     /// This must not discover playback inventory or probe media.
     func libraryItems(ids: [String]) async throws -> [MediaItem]
 }
+
+/// Exact metadata batches include the same physical file versions as per-item
+/// detail. Only these providers can use a card batch as a download inventory.
+public protocol DownloadVersionBatchProviding: LibraryItemBatchProviding {}

@@ -16,6 +16,10 @@ struct ContentRefreshReturnFixture: View {
     private let provider: RefreshReturnProvider
     @State private var coordinator: ContentRefreshCoordinator
     @State private var covered = false
+    @State private var playedItem: MediaItem?
+    @State private var stops = 0
+    private let staleEpisodeReads = ProcessInfo.processInfo.arguments.contains("--stale-episode-reads")
+    private let explicitFourthEpisode = ProcessInfo.processInfo.arguments.contains("--refresh-enter-fourth-episode")
     @State private var trailer = HeroTrailerController()
     @State private var background = HeroBackgroundSettingsModel(store: InMemoryHeroBackgroundSettingsStore(
         HeroBackgroundSettings(homeTrailerEnabled: false, detailMode: .off)
@@ -81,9 +85,26 @@ struct ContentRefreshReturnFixture: View {
                 }
                 #endif
                 .navigationDestination(isPresented: $covered) {
-                    Button("Return to title") { covered = false }
+                    VStack {
+                        if let playedItem, staleEpisodeReads || explicitFourthEpisode {
+                            Text(verbatim: "\(playedItem.id)@\(Int(playedItem.resumePosition ?? 0))")
+                                .accessibilityIdentifier("refresh-play-receipt")
+                        }
+                        Button("Return to title") {
+                            if staleEpisodeReads, let playedItem {
+                                stops += 1
+                                let finished = stops > 1
+                                MediaItemMutation(
+                                    itemIDs: [playedItem.id], scopedItemIDs: ["refresh-fixture:\(playedItem.id)"],
+                                    played: finished, resumePosition: finished ? 0 : 600,
+                                    playedPercentage: finished ? 1 : 0.33, item: playedItem
+                                ).post()
+                            }
+                            covered = false
+                        }
                         .accessibilityIdentifier("refresh-return")
-                        .onAppear { provider.advanceServerState() }
+                    }
+                    .onAppear { if !staleEpisodeReads { provider.advanceServerState() } }
                 }
         }
         .environment(coordinator)
@@ -101,7 +122,10 @@ struct ContentRefreshReturnFixture: View {
     @ViewBuilder
     private var detailContent: some View {
         #if os(tvOS)
-        ItemDetailView(viewModel: detail, onPlay: { _ in covered = true }, onSelectChild: { _ in })
+        ItemDetailView(viewModel: detail, onPlay: { item in
+            playedItem = item
+            covered = true
+        }, onSelectChild: { _ in }, initialEpisode: explicitFourthEpisode ? provider.episode(4, advanced: false) : nil)
         #else
         PlozziOSItemDetailView(appModel: app, provider: provider, item: provider.seed)
             .environment(app)
@@ -136,7 +160,7 @@ private final class RefreshReturnProvider: MediaProvider, SeriesResumeProviding,
             runtime: 1800, allowsTitleBasedMetadataMatching: false, sourceAccountID: "refresh-fixture"
         )
     }
-    private func episode(_ number: Int, advanced: Bool) -> MediaItem {
+    func episode(_ number: Int, advanced: Bool) -> MediaItem {
         MediaItem(
             id: "episode-\(number)", title: "Episode \(number)", kind: .episode,
             seasonNumber: 1, episodeNumber: number, seriesID: seed.id, seasonID: "season",
@@ -164,7 +188,7 @@ private final class RefreshReturnProvider: MediaProvider, SeriesResumeProviding,
         }
         guard itemID == "season" else { throw AppError.notFound }
         let advanced = lock.withLock { advanced }
-        return [episode(1, advanced: advanced), episode(2, advanced: advanced)]
+        return (1...4).map { episode($0, advanced: advanced) }
     }
     func resumeEpisode(inSeries seriesID: String) async throws -> MediaItem? {
         let advanced = lock.withLock { advanced }

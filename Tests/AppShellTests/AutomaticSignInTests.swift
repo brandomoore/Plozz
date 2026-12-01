@@ -256,7 +256,7 @@ final class AutomaticSignInTests: XCTestCase {
         let next = launch(house)
         next.flow.prepareLaunchPicker()
         let other = next.profiles.add(
-            name: "Other", avatarSymbol: "person", colorIndex: 1,
+            name: "Other", avatarSymbol: "person", colorIndex: 1, activeAccountIDs: ["account"],
             plexHomeUserID: "parent", plexHomeUserName: "Parent",
             plexHomeUserAccountID: "account", plexHomeUserRequiresPIN: true
         )
@@ -593,6 +593,7 @@ final class AutomaticSignInTests: XCTestCase {
         second.id = "second-account"
         second.credentialRevision = CredentialRevision()
         try house.accounts.add(second, token: "second-owner")
+        initial.profiles.setActiveAccountIDs([original.id, second.id], for: initial.profiles.activeProfileID)
         let env = launch(house)
         await authenticatePlex(env)
         env.plex.setPlexHomeUserForActiveProfile(

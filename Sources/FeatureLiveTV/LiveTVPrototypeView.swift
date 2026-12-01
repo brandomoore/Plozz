@@ -1301,6 +1301,9 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                     leaveMultiview()
                     multiview.setActive(false)
                     playback.stop()
+                    #if os(tvOS)
+                    if wasActive { preview.resetDestinationEntryFocus() }
+                    #endif
                 }
             }
             HandoffDiagnostics.emit("LIVE_TV event=destinationActive active=\(active) channels=\(model.channels.count)")
@@ -2148,7 +2151,8 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             return
         }
         guard let row = preview.requestInitialGuideFocus(
-            isActive: isActive, hasOverlay: isSearching || sheet != nil || needsPreviewChoice
+            isActive: isActive, hasOverlay: isSearching || sheet != nil || needsPreviewChoice,
+            preferredRow: selectedRowID
         ) else { return }
         selectedRowID = row
         selectedChannelID = row.channelID

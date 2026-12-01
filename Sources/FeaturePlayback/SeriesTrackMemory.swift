@@ -117,8 +117,8 @@ struct SeriesTrackMemory {
         switch selection {
         case .off:
             normalized = .off
-        case .language(let code):
-            normalized = .language(LanguageMatch.normalized(code) ?? code)
+        case .language(let code, let forced):
+            normalized = .language(LanguageMatch.normalized(code) ?? code, forced: forced)
         }
         for key in preferenceKeys(for: item) {
             store.setSubtitle(normalized, forKey: key)

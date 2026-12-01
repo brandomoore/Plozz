@@ -1716,9 +1716,11 @@ struct PlozziOSHomeView: View {
         // List records can carry an overview but omit their tagline. Publish only
         // after the full hero metadata is ready, otherwise selecting a slide starts
         // a detail fetch that visibly replaces the overview with the tagline.
-        let enriched = await heroMetadataEnricher.enrich(result.items, preservingPinnedSeries: {
-            heroItems.filter { $0.kind == .series && heroPinnedItemIDs.contains($0.id) }
-        })
+        let enriched = await curator.enrichingLineup(result) { batch in
+            await heroMetadataEnricher.enrich(batch, preservingPinnedSeries: {
+                heroItems.filter { $0.kind == .series && heroPinnedItemIDs.contains($0.id) }
+            })
+        }
         guard !Task.isCancelled else { return }
         let curated = curator.reconcile(
             curator.deduplicating(enriched), settings: settings, watchMutations: pendingMutations

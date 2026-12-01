@@ -8,7 +8,6 @@ import FeaturePlayback
 import MediaDownloads
 import MetadataKit
 import SeerService
-import TraktService
 import SwiftUI
 
 private struct PlozziOSDetailViewModelKey: Hashable {
@@ -167,6 +166,15 @@ struct PlozziOSItemDetailView: View {
     private var detailEnvironment: DetailOpenEnvironment {
         let accounts = appModel.accountsProviders.homeAccounts
         let identitySources = appModel.identityIndex.identitySourcesProvider
+        let accountIDs = Set(accounts.map(\.account.id))
+        let owner = appModel.navigationLibrariesScopeKey
+        let libraryScope: @MainActor @Sendable () -> LibraryMatchScope? = { [appModel] in
+            guard appModel.allowsHomeContentAccess, appModel.navigationLibrariesScopeKey == owner else { return nil }
+            return LibraryMatchScope(accountIDs: accountIDs, disabledKeys: appModel.settings.homeVisibility.visibility.disabledKeys)
+        }
+        let scope = LibraryMatchScope(
+            accountIDs: accountIDs, disabledKeys: appModel.settings.homeVisibility.visibility.disabledKeys
+        )
         let language = locale.identifier
         return DetailOpenEnvironment(
             resolveProvider: { accountID in
@@ -180,8 +188,8 @@ struct PlozziOSItemDetailView: View {
                 return provider
             },
             resolveOptionalProvider: { appModel.accountsProviders.provider(forAccountID: $0) },
-            identitySources: identitySources,
-            crossServerSourceResolver: crossServerSourceResolver(in: accounts, identitySources: identitySources),
+            identitySources: scope.scopedIndex(identitySources),
+            crossServerSourceResolver: crossServerSourceResolver(in: accounts, identitySources: identitySources, libraryScope: libraryScope),
             continueWatchingSnapshot: { homeViewModel?.continueWatchingForDetail ?? [] },
             ratingsProvider: appModel.ratingsProvider,
             metadataLanguage: language,
@@ -199,18 +207,9 @@ struct PlozziOSItemDetailView: View {
                 return await seer.seasonEpisodeRoster(for: item, seasonNumber: number)
             },
             makeRelatedTitlesLoader: { mode in
-                guard !appModel.isOfflineMode, let search = relatedTitleLibrarySearch(in: accounts) else { return nil }
-                return RelatedTitlesLoader(
-                    resolver: .production(traktClientID: TraktConfig.resolved().clientID),
-                    search: search,
-                    indexedLibrarySources: identitySources,
-                    loadIndexedItem: relatedTitleLibraryItemLoader(in: accounts),
-                    loadIndexedBatches: relatedTitleLibraryBatchLoaders(in: accounts),
-                    // The iOS detail page always offers recommendations. Owned
-                    // matches open in place; the rest stay requestable. Keep the
-                    // core loader's library-only policy for callers/tests that
-                    // explicitly ask for it.
-                    displayMode: .includeExternal
+                guard !appModel.isOfflineMode else { return nil }
+                return makeRelatedTitlesLoader(
+                    in: accounts, identitySources: identitySources, libraryScope: libraryScope, displayMode: mode
                 )
             },
             snapshotCache: appModel.detailSnapshotCache
@@ -409,6 +408,9 @@ private struct PlozziOSCanonicalItemDetailView: View {
         .onDisappear {
             isPageVisible = false
             viewModel.suspendEnrichment()
+        }
+        .onChange(of: viewModel.relatedTitlesLoader?.libraryScope) { _, _ in
+            if isPageVisible { viewModel.refreshRelatedLibraryScope() }
         }
         .themeMusicPlayback(
             playbackID: viewModel.themeMusicPlaybackID,

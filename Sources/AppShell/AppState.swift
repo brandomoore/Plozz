@@ -2701,6 +2701,7 @@ public final class AppState {
     public func removeAccount(id: String) {
         let removedAccount = accountsProviders.accounts.first { $0.id == id }
         let shareAccountKey = mediaShare.accountService.mediaShareAccountKey(for: removedAccount)
+        plexHomeUsers.preserveLegacyOrigins(beforeRemoving: [id])
         do {
             try accountsProviders.accountStore.remove(id: id)
         } catch {
@@ -2743,6 +2744,7 @@ public final class AppState {
     public func signOutAll() {
         let removedAccounts = accountsProviders.accounts
         let shareAccountKeys = mediaShare.accountService.mediaShareAccountKeys(in: removedAccounts)
+        plexHomeUsers.preserveLegacyOrigins(beforeRemoving: Set(removedAccounts.map(\.id)))
         do {
             try accountsProviders.accountStore.clearAll()
         } catch {

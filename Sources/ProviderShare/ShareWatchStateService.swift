@@ -213,6 +213,43 @@ struct ShareWatchStateService: Sendable {
 
     // MARK: Record lookup
 
+    /// Only hydrate the proposed successor, not every watched episode's art and metadata.
+    func nextUp(from records: [String: ShareWatchStore.Record]) async throws -> [MediaItem] {
+        guard usesCatalogClassification else { return [] }
+        let completed = records.compactMap { $0.value.played ? $0.key : nil }
+        guard !completed.isEmpty else { return [] }
+        let catalog = await catalog()
+        var suggestions: [MediaItem] = []
+        for key in await catalog.seriesKeys(containingFiles: completed) {
+            try Task.checkCancellation()
+            let files = await catalog.episodeWatchIdentities(seriesKey: key)
+            // Resume the active file instead, including when the viewer has hidden it.
+            guard !files.contains(where: {
+                guard let record = records[$0.fileID] else { return false }
+                return !record.played && record.position > 1
+            }) else { continue }
+            let numbered = files.compactMap { file -> (season: Int, episode: Int, id: String)? in
+                guard file.season > 0, let episode = Int(file.logicalKey), episode > 0 else { return nil }
+                return (file.season, episode, file.fileID)
+            }.sorted { ($0.season, $0.episode, $0.id) < ($1.season, $1.episode, $1.id) }
+            let watched = numbered.compactMap { file -> (Int, Int, Date)? in
+                guard let record = records[file.id], record.played else { return nil }
+                return (file.season, file.episode, record.updatedAt)
+            }
+            guard let last = watched.max(by: { ($0.2, $0.0, $0.1) < ($1.2, $1.0, $1.1) }) else { continue }
+            let played = Set(watched.map { "\($0.0):\($0.1)" })
+            guard let next = numbered.first(where: {
+                ($0.season, $0.episode) > (last.0, last.1) && !played.contains("\($0.season):\($0.episode)")
+            }), !numbered.contains(where: {
+                $0.season == next.season && $0.episode == next.episode
+                    && records[$0.id]?.isDismissedFromContinueWatching == true
+            }), var item = await catalog.item(id: next.id) else { continue }
+            item.lastPlayedAt = last.2
+            suggestions.append(item)
+        }
+        return suggestions
+    }
+
     /// Full-history fold used only by Continue Watching, which inherently needs all
     /// resumable state before sorting/limiting.
     func allCanonicalRecords() async -> [String: ShareWatchStore.Record] {

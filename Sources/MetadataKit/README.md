@@ -33,7 +33,8 @@ load-bearing.
   - **Music artwork** (`MusicArtworkProviders`) — Deezer artist
     `picture_xl` + Cover Art Archive / MusicBrainz album covers.
   - **TMDb** (`TMDbMetadataProvider`) — optional Tier-2 source for backdrops
-    / posters / per-episode stills / logos, used only when configured.
+    / posters / per-episode stills / logos, used only when configured. Within
+    each language tier, wide heroes prefer HD originals before comparing votes.
 - `MetadataDiskCache` — small persistent KV cache for resolved URLs so a
   library is enriched with a one-time burst of calls, then effectively
   none.

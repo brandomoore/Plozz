@@ -3,24 +3,24 @@ import ObjectiveC.runtime
 
 @MainActor
 final class DetailReturnFocusRemoteTests: XCTestCase {
-    func testSingleRelatedItemCannotBeSkippedForCast() throws {
-        try checkRelatedEntry(arguments: ["--related-single"], hasRelated: true)
+    func testSingleCastMemberCannotBeSkippedForRelated() throws {
+        try checkLowerRowEntry(arguments: ["--cast-single"])
     }
 
     func testEmptyRelatedRowDoesNotBlockCastEntry() throws {
-        try checkRelatedEntry(arguments: ["--related-empty"], hasRelated: false)
+        try checkLowerRowEntry(arguments: ["--related-empty"], hasRelated: false)
     }
 
-    func testShortRelatedRowCannotBeSkippedForCast() throws {
-        try checkRelatedEntry(arguments: [], hasRelated: true)
+    func testAbsentCastAllowsDirectEntryIntoSingleRelatedCard() throws {
+        try checkLowerRowEntry(arguments: ["--cast-empty", "--related-single"], hasCast: false)
     }
 
     func testRapidPassThroughEpisodesPreservesTheBrowsedEpisode() throws {
-        try checkRelatedEntry(arguments: [], hasRelated: true, passesThroughHero: true)
+        try checkLowerRowEntry(arguments: [], passesThroughHero: true)
     }
 
-    private func checkRelatedEntry(
-        arguments: [String], hasRelated: Bool, passesThroughHero: Bool = false
+    private func checkLowerRowEntry(
+        arguments: [String], hasCast: Bool = true, hasRelated: Bool = true, passesThroughHero: Bool = false
     ) throws {
         continueAfterFailure = false
         for style in ["system", "highlight", "outlined"] {
@@ -39,12 +39,13 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
             XCUIRemote.shared.press(.down)
             if app.buttons["Season 2"].hasFocus { XCUIRemote.shared.press(.down) }
             assertSeriesRowFocused("Fixture Episode", in: app)
-            let nextRow = hasRelated ? "Related Show" : "Character"
+            let nextRow = hasCast ? "Character" : "Related Show"
             XCTAssertTrue(app.descendants(matching: .any).matching(
                 NSPredicate(format: "label CONTAINS %@", nextRow)
             ).firstMatch.waitForExistence(timeout: 10))
-            let focused = app.descendants(matching: .any).matching(focus).firstMatch
+            var focused: XCUIElement { app.descendants(matching: .any).matching(focus).firstMatch }
             let horizontalMoves = passesThroughHero ? [0, 0, 3, 0] : [0, 2, 1, 5]
+            var castMember = 1
             for (roundTrip, moves) in horizontalMoves.enumerated() {
                 for _ in 0..<moves { XCUIRemote.shared.press(.right) }
                 assertSeriesRowFocused("Fixture Episode", in: app)
@@ -53,9 +54,14 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
                 if passesThroughHero { assertSeriesRowFocused(rememberedEpisode, in: app) }
                 XCUIRemote.shared.press(.down)
                 assertSeriesRowFocused(nextRow, in: app)
-                assertSeriesFocusVisible(focused, in: app)
+                assertSeriesFocusVisible(in: app)
                 if passesThroughHero {
-                    for _ in 0..<(roundTrip % 3) { XCUIRemote.shared.press(.right) }
+                    XCTAssertEqual(focused.label, "Character \(castMember)")
+                    for _ in 0..<(roundTrip % 3) {
+                        XCUIRemote.shared.press(.right)
+                        castMember += 1
+                        XCTAssertEqual(focused.label, "Character \(castMember)")
+                    }
                     XCUIRemote.shared.press(.up)
                     XCUIRemote.shared.press(.up)
                     XCUIRemote.shared.press(.up)
@@ -63,26 +69,26 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
                     XCUIRemote.shared.press(.down)
                     if app.buttons["Season 2"].hasFocus { XCUIRemote.shared.press(.down) }
                     assertSeriesRowFocused(rememberedEpisode, in: app)
-                    assertSeriesFocusVisible(focused, in: app)
+                    assertSeriesFocusVisible(in: app)
                     continue
                 }
                 XCUIRemote.shared.press(.up)
                 assertSeriesRowFocused("Fixture Episode", in: app)
-                assertSeriesFocusVisible(focused, in: app)
+                assertSeriesFocusVisible(in: app)
             }
-            if hasRelated {
-                XCUIRemote.shared.press(.down)
-                assertSeriesRowFocused("Related Show", in: app)
+            if hasCast && hasRelated {
                 XCUIRemote.shared.press(.down)
                 assertSeriesRowFocused("Character", in: app)
-                XCUIRemote.shared.press(.up)
+                XCUIRemote.shared.press(.down)
                 assertSeriesRowFocused("Related Show", in: app)
-                assertSeriesFocusVisible(focused, in: app)
+                XCUIRemote.shared.press(.up)
+                assertSeriesRowFocused("Character", in: app)
+                assertSeriesFocusVisible(in: app)
             }
         }
     }
 
-    func testEpisodeRelatedDirectionsRevealTheFocusedRow() throws {
+    func testEpisodeCastDirectionsRevealTheFocusedRow() throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         app.launchArguments = ["--episode-breadcrumb-fixture", "--series-navigation"]
@@ -97,25 +103,38 @@ final class DetailReturnFocusRemoteTests: XCTestCase {
         ), .completed)
         XCUIRemote.shared.press(.down)
         if app.buttons["Season 2"].hasFocus { XCUIRemote.shared.press(.down) }
-        let focused = app.descendants(matching: .any).matching(focus).firstMatch
+        var focused: XCUIElement { app.descendants(matching: .any).matching(focus).firstMatch }
         assertSeriesRowFocused("Fixture Episode", in: app)
         XCTAssertTrue(app.descendants(matching: .any).matching(
-            NSPredicate(format: "label CONTAINS %@", "Related Show")
+            NSPredicate(format: "label CONTAINS %@", "Character")
         ).firstMatch.waitForExistence(timeout: 10))
-        for _ in 0..<4 {
+        for trip in 0..<4 {
             XCUIRemote.shared.press(.down)
-            assertSeriesRowFocused("Related Show", in: app)
-            assertSeriesFocusVisible(focused, in: app)
+            assertSeriesRowFocused("Character", in: app)
+            assertSeriesFocusVisible(in: app)
+            let person = trip == 0 ? 1 : 2
+            XCTAssertEqual(focused.label, "Character \(person)")
+            if trip == 0 {
+                let attachment = XCTAttachment(screenshot: app.screenshot())
+                attachment.name = "detail-cast-before-related"
+                attachment.lifetime = .keepAlways
+                add(attachment)
+                XCUIRemote.shared.press(.right)
+                XCTAssertEqual(focused.label, "Character 2")
+            }
             XCUIRemote.shared.press(.up)
             assertSeriesRowFocused("Fixture Episode", in: app)
-            assertSeriesFocusVisible(focused, in: app)
+            assertSeriesFocusVisible(in: app)
         }
     }
 
     private func assertSeriesFocusVisible(
-        _ focused: XCUIElement, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
+        in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line
     ) {
-        let visible = NSPredicate { _, _ in focused.exists && app.frame.contains(focused.frame) }
+        let visible = NSPredicate { _, _ in
+            let focused = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch
+            return focused.exists && app.frame.contains(focused.frame)
+        }
         XCTAssertEqual(XCTWaiter.wait(
             for: [XCTNSPredicateExpectation(predicate: visible, object: nil)], timeout: 2
         ), .completed, "The focused row must come fully onscreen.", file: file, line: line)

@@ -684,6 +684,22 @@ struct CatalogReadQueries {
         return out
     }
 
+    func seriesKeys(containingFiles ids: [String]) -> Set<String> {
+        var keys = Set<String>()
+        forEachQueryBatch(ids.compactMap(ShareCatalogID.relPath(forFileID:))) { paths in
+            let placeholders = Array(repeating: "?", count: paths.count).joined(separator: ",")
+            query("""
+            SELECT DISTINCT series_key FROM assets
+            WHERE kind='episode' AND series_key IS NOT NULL AND rel_path IN (\(placeholders));
+            """, bind: { stmt in
+                for (offset, path) in paths.enumerated() { self.bindText(stmt, Int32(offset + 1), path) }
+            }) { stmt in
+                if let key = self.columnText(stmt, 0) { keys.insert(key) }
+            }
+        }
+        return keys
+    }
+
     /// Season container items for a series (distinct season numbers; a `NULL`
     /// season is treated as season 1).
     func seasons(seriesKey: String) -> [MediaItem] {

@@ -497,7 +497,8 @@ final class IdentityIndexTests: XCTestCase {
         var clock = Date(timeIntervalSince1970: 10_000)
         let source = IdentityIndex(now: { clock })
         let info = SourceServerInfo(providerKind: .jellyfin, serverName: "JF", accountName: "me")
-        await source.ingest([movie("j1", account: "jf", tmdb: "42")], accountID: "jf", serverInfo: info)
+        await source.ingest([movie("j1", account: "jf", tmdb: "42")], accountID: "jf",
+                            serverInfo: info, libraryID: "movies")
         await source.ingest([movie("p1", account: "plex", tmdb: "42")], accountID: "plex",
                             serverInfo: SourceServerInfo(providerKind: .plex))
         await source.finishRebuild(for: "jf")
@@ -518,6 +519,7 @@ final class IdentityIndexTests: XCTestCase {
         let refs = snapshot.sourceRefs(for: movie("probe", account: "jf", tmdb: "42"))
         XCTAssertEqual(Set(refs.map(\.id)), ["jf:j1", "plex:p1"],
                        "A restored index must expose the same cross-server union it persisted")
+        XCTAssertEqual(refs.first { $0.accountID == "jf" }?.libraryID, "movies")
         XCTAssertEqual(snapshot.crossServerIdentityCount, 1)
         // Restored accounts are warm so the first post-boot stop fans out immediately.
         let jfWarm = await restored.isWarm("jf")

@@ -19,9 +19,7 @@ import SwiftUI
 struct RelatedRowView: View {
     let entries: [RelatedEntry]
     /// Whether resolution has finished. While it hasn't, the row holds its space
-    /// with placeholders: results arrive well after first paint, and letting the
-    /// row appear late shoved the cast — which the viewer may already be reading —
-    /// down the page.
+    /// with placeholders so later metadata does not shift as results arrive.
     var hasResolved: Bool = true
     var leadingInset: CGFloat = PlozzTheme.Metrics.screenPadding
     var spoilerSettings: SpoilerSettings = .default
@@ -46,7 +44,7 @@ struct RelatedRowView: View {
                     onSelect: onSelect
                 )
                 #if os(tvOS)
-                // Bridge the empty gutter of a short rail before focus reaches Cast.
+                // Bridge the empty gutter of a short rail during vertical navigation.
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .focusSection()
                 #endif

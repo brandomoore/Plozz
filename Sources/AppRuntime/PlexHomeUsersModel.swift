@@ -1850,6 +1850,38 @@ public final class PlexHomeUsersModel {
 
     // MARK: Account lifecycle hooks (called by AppState's Events domain)
 
+    /// Old imports have only local account keys. Capture their exact Plex identity
+    /// while the signed-in accounts still identify the owner of each key.
+    public func preserveLegacyOrigins(beforeRemoving ids: Set<String>) {
+        let accounts = accountsProviders.accounts
+        guard accounts.contains(where: { ids.contains($0.id) && $0.server.provider == .plex }) else { return }
+        do {
+            guard Set(try profilesModel.confirmedSourceRoster()) == Set(profilesModel.profiles) else {
+                throw AppError.conflict
+            }
+            for var profile in profilesModel.profilesForSync where profile.plexHomeImportIdentity == nil {
+                var keys = Set(profile.plexHomeUserBindings?.keys.map { $0 } ?? [])
+                if let legacy = profile.plexHomeUserAccountID { keys.insert(legacy) }
+                guard !keys.isDisjoint(with: ids) else { continue }
+                let origins = keys.compactMap { key -> PlexHomeImportIdentity? in
+                    guard let account = accounts.first(where: { $0.id == key && $0.server.provider == .plex }),
+                          !account.userID.isEmpty, account.userID != "plex-user",
+                          let binding = profile.homeUserBinding(forPlexAccount: key), !binding.homeUserID.isEmpty
+                    else { return nil }
+                    return .init(ownerUserID: account.userID, homeUserID: binding.homeUserID)
+                }
+                guard origins.count == keys.count, let origin = origins.first,
+                      origins.allSatisfy({ $0 == origin }) else { continue }
+                profile.plexHomeImportIdentity = origin
+                profilesModel.update(profile)
+                try profilesModel.confirmPersistedProfile(profile)
+            }
+        } catch {
+            // A profile storage failure must not prevent the viewer from signing out.
+            PlozzLog.auth.error("Could not preserve legacy Plex profile identity before sign-out")
+        }
+    }
+
     /// Forgets an account's Plex Home-user identity — drops any token override,
     /// the resolved-user marker, and every cached token for it. Called when an
     /// account is removed or signed out.

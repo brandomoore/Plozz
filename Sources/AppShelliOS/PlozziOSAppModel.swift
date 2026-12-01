@@ -3491,6 +3491,7 @@ final class PlozziOSAppModel {
         let shareAccountKey = mediaShareAccountService.mediaShareAccountKey(
             for: removedAccount
         )
+        plexHomeUsers.preserveLegacyOrigins(beforeRemoving: [id])
         do {
             try accountStore.remove(id: id)
             plexHomeUsers.forgetAccount(id)

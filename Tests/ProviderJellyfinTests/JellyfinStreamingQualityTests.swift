@@ -40,7 +40,7 @@ final class JellyfinStreamingQualityTests: XCTestCase {
                     {"PlaySessionId":"session","MediaSources":[{
                       "Id":"version","Container":"mkv","SupportsDirectPlay":false,"SupportsDirectStream":true,
                       "Bitrate":1500000,
-                      "TranscodingUrl":"/Videos/movie/master.m3u8?VideoCodec=h264&AudioCodec=aac&AllowVideoStreamCopy=true&AllowAudioStreamCopy=\(audioCopy)&VideoBitrate=1300000&AudioBitrate=96000",
+                      "TranscodingUrl":"/Videos/movie/master.m3u8?SegmentContainer=mp4&VideoCodec=h264&AudioCodec=aac&AllowVideoStreamCopy=true&AllowAudioStreamCopy=\(audioCopy)&VideoBitrate=1300000&AudioBitrate=96000",
                       "MediaStreams":[
                         {"Index":0,"Type":"Video","Codec":"h264","Width":1280,"Height":720},
                         {"Index":2,"Type":"Audio","Codec":"aac","IsDefault":true}
@@ -54,6 +54,7 @@ final class JellyfinStreamingQualityTests: XCTestCase {
                         return XCTFail("Expected server HLS")
                     }
                     let query = locator.resource.queryItems
+                    XCTAssertEqual(query.first { $0.name == "SegmentContainer" }?.value, kind == .emby ? "ts" : "mp4")
                     XCTAssertEqual(query.first { $0.name == "AllowVideoStreamCopy" }?.value, "true")
                     XCTAssertEqual(query.first { $0.name == "AllowAudioStreamCopy" }?.value, audioCopy)
                     XCTAssertEqual(query.first { $0.name == "VideoBitrate" }?.value, "1300000")
@@ -622,7 +623,7 @@ final class JellyfinStreamingQualityTests: XCTestCase {
         let http = StubHTTPClient()
         http.stub(pathSuffix: "/Users/user/Items/movie", json: #"{"Id":"movie","Name":"Movie","Type":"Movie","UserData":{"Played":false}}"#)
         http.stub(pathSuffix: "/Videos/ActiveEncodings", json: "{}")
-        let url = rendition ? #""TranscodingUrl":"/Videos/movie/master.m3u8?VideoCodec=hevc&VideoBitrate=30000000&AudioBitrate=384000&MaxHeight=2160","# : ""
+        let url = rendition ? #""TranscodingUrl":"/Videos/movie/master.m3u8?SegmentContainer=mp4&VideoCodec=hevc&VideoBitrate=30000000&AudioBitrate=384000&MaxHeight=2160","# : ""
         http.stub(pathSuffix: "/Items/movie/PlaybackInfo", json: """
         {"PlaySessionId":"session","MediaSources":[{
           "Id":"version","Container":"mp4","SupportsDirectPlay":true,
@@ -663,6 +664,7 @@ final class JellyfinStreamingQualityTests: XCTestCase {
             XCTAssertNil(request.originalFileSource)
             XCTAssertTrue(request.isTranscoding)
             XCTAssertEqual(request.negotiatedStreamingVideoCodec, provider.client.canRequestHEVC ? .hevc : .h264)
+            XCTAssertEqual(query["SegmentContainer"], kind == .emby && request.negotiatedStreamingVideoCodec == .h264 ? "ts" : "mp4")
             XCTAssertEqual(locator.mediaSourceID, "version")
         }
     }

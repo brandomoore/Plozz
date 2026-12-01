@@ -543,7 +543,7 @@ public final class IdentityIndexModel {
                 // have been cancelled (account removed). Ingesting here would write
                 // into a bucket a concurrent retain/rebuild already cleared.
                 if Task.isCancelled { return }
-                await index.ingest(prepared.indexable, accountID: accountID, serverInfo: liveServerInfo)
+                await index.ingest(prepared.indexable, accountID: accountID, serverInfo: liveServerInfo, libraryID: library.id)
                 if let interruption = prepared.interruption {
                     FanoutDiagnostics.emit("index.enrichment stopped reason=\(HandoffDiagnostics.errorCode(interruption))")
                     return

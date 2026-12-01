@@ -71,12 +71,9 @@ public final class NativeVideoEngine: VideoEngine {
         return end
     }
 
-    public var audioTracks: [MediaTrack] { localAudioGroup != nil ? localAudioTracks : request?.audioTracks ?? [] }
-    public var currentAudioTrackID: Int? {
-        guard let group = localAudioGroup,
-              let selected = player?.currentItem?.currentMediaSelection.selectedMediaOption(in: group) else { return nil }
-        return group.options.firstIndex(of: selected)
-    }
+    public var audioTracks: [MediaTrack] { audioSelection?.choices.map(\.track) ?? request?.audioTracks ?? [] }
+    public private(set) var currentAudioTrackID: Int?
+    public private(set) var probedSourceFacts: EngineProbedSourceFacts?
     public var subtitleTracks: [MediaTrack] { request?.subtitleTracks ?? [] }
     public private(set) var chapters: [MediaChapter] = []
 
@@ -85,8 +82,8 @@ public final class NativeVideoEngine: VideoEngine {
     public var onProgress: (@MainActor () -> Void)?
     public var onFailure: (@MainActor (AppError) -> Void)?
     public var onEnded: (@MainActor () -> Void)?
-    /// Provider tracks are known synchronously; local audio choices are discovered
-    /// from the asset. Native text emits cues; sidecars remain owned by the model.
+    /// Provider tracks are known synchronously; the playable audio choices are
+    /// discovered from the item. Native text emits cues; sidecars stay with the model.
     public var onTracksChanged: (@MainActor () -> Void)?
     public var onChaptersChanged: (@MainActor () -> Void)?
     public var onProbedSourceFactsChanged: (@MainActor (EngineProbedSourceFacts) -> Void)?
@@ -149,14 +146,13 @@ public final class NativeVideoEngine: VideoEngine {
     /// The legible track extracted into the owned overlay, or nil for Off/a
     /// sidecar. Retained across item rebuilds when that track still exists.
     @ObservationIgnored private var requestedLegibleTrack: MediaTrack?
-    /// Off-critical-path preferred-audio-language pick (per-series memory /
-    /// prefer-original-language). AVPlayer otherwise just plays the asset's default
-    /// audio track, so without this the audio half of those features no-ops on the
-    /// native engine. Cancelled on teardown so a stale selection never applies to a
-    /// replaced player item.
-    @ObservationIgnored private var preferredAudioSelectionTask: Task<Void, Never>?
-    @ObservationIgnored private var localAudioGroup: AVMediaSelectionGroup?
-    private var localAudioTracks: [MediaTrack] = []
+    @ObservationIgnored private var audioDiscoveryTask: Task<Void, Never>?
+    private enum AudioIntent { case preferred, manual(MediaTrack?) }
+    @ObservationIgnored private var audioIntent: AudioIntent = .preferred
+    @ObservationIgnored private var audibleGroup: AVMediaSelectionGroup?
+    private var audioSelection: NativeAudioSelection?
+    @ObservationIgnored private var audioConfirmationTask: Task<Void, Never>?
+    @ObservationIgnored private var audioSelectionObserver: NSObjectProtocol?
     #if !os(macOS)
     @ObservationIgnored private var routeChangeObserver: NSObjectProtocol?
     @ObservationIgnored private var endOfPlaybackObserver: NSObjectProtocol?
@@ -459,24 +455,8 @@ public final class NativeVideoEngine: VideoEngine {
         }
         applyLegibleSelection(for: item)
 
-        // Apply the resolved audio-language preference (per-series memory /
-        // prefer-original-language) the same off-critical-path way. AVPlayer has no
-        // load-time language option, so we select the best-matching audible track
-        // once its `AVMediaSelectionGroup` resolves. Empty preference => leave the
-        // asset's default audio untouched (the no-feature common case). The viewer's
-        // later manual pick (`selectAudioTrack`) still overrides this freely.
-        preferredAudioSelectionTask?.cancel()
-        let preferredAudioLanguages = request.preferredAudioLanguages
-        let discoversLocalAudio = streamURL.isFileURL && request.audioTracks.isEmpty
-        if discoversLocalAudio || !preferredAudioLanguages.isEmpty {
-            preferredAudioSelectionTask = Task { @MainActor [weak self] in
-                guard let self else { return }
-                await self.applyPreferredAudioSelection(
-                    for: item,
-                    preferredLanguages: preferredAudioLanguages,
-                    discoversLocalAudio: discoversLocalAudio
-                )
-            }
+        if !request.isTranscoding || !request.preferredAudioLanguages.isEmpty {
+            discoverAudioSelection(item: item, request: request)
         }
     }
 
@@ -1170,10 +1150,17 @@ public final class NativeVideoEngine: VideoEngine {
         convertedVideoFormat = nil
         defaultSubtitleSelectionTask?.cancel()
         defaultSubtitleSelectionTask = nil
-        preferredAudioSelectionTask?.cancel()
-        preferredAudioSelectionTask = nil
-        localAudioGroup = nil
-        localAudioTracks = []
+        audioDiscoveryTask?.cancel()
+        audioDiscoveryTask = nil
+        audioConfirmationTask?.cancel()
+        audioConfirmationTask = nil
+        if let audioSelectionObserver { NotificationCenter.default.removeObserver(audioSelectionObserver) }
+        audioSelectionObserver = nil
+        audioIntent = .preferred
+        audibleGroup = nil
+        audioSelection = nil
+        currentAudioTrackID = nil
+        probedSourceFacts = nil
         subtitleLoader = nil
         streamingInitializationLoader = nil
         nativeSubtitleOutput?.detach()
@@ -1436,44 +1423,76 @@ public final class NativeVideoEngine: VideoEngine {
             || TrackLabeling.isHearingImpaired(option.displayName)
     }
 
-    /// Selects the audible track best matching an ordered list of preferred
-    /// languages (per-series memory / prefer-original-language). Uses
-    /// `mediaSelectionOptions(from:filteredAndSortedAccordingToPreferredLanguages:)`
-    /// so language identifiers are canonicalised — a preference of `"jpn"` matches
-    /// an option tagged `"ja"`, and vice versa — and the result is ordered by the
-    /// preference list. Best-effort: no match (or no audible group) leaves the
-    /// asset's default audio untouched and never affects playback. Local downloads
-    /// without provider inventory publish the asset's exact audible options.
-    private func applyPreferredAudioSelection(
-        for item: AVPlayerItem,
-        preferredLanguages: [String],
-        discoversLocalAudio: Bool
-    ) async {
-        do {
-            guard let group = try await item.asset.loadMediaSelectionGroup(for: .audible),
-                  !Task.isCancelled, player?.currentItem === item else { return }
-            if discoversLocalAudio {
-                localAudioGroup = group
-                localAudioTracks = group.options.enumerated().map { index, option in
-                    MediaTrack(
-                        id: index, kind: .audio, displayTitle: option.displayName,
-                        language: option.extendedLanguageTag ?? option.locale?.identifier,
-                        isDefault: option == group.defaultOption,
-                        isVisualImpaired: option.hasMediaCharacteristic(.describesVideoForAccessibility)
-                    )
+    private func discoverAudioSelection(item: AVPlayerItem, request: PlaybackRequest) {
+        guard audibleGroup == nil, audioDiscoveryTask == nil else { return }
+        audioDiscoveryTask = Task { @MainActor [weak self] in
+            defer {
+                if self?.player?.currentItem === item { self?.audioDiscoveryTask = nil }
+            }
+            do {
+                guard let group = try await item.asset.loadMediaSelectionGroup(for: .audible),
+                      !Task.isCancelled else { return }
+                // Managed renditions keep provider IDs: the model restarts the server stream.
+                let selection = request.isTranscoding ? nil : await NativeAudioSelection.read(
+                    group: group, asset: item.asset, provider: request.audioTracks
+                )
+                guard let self, !Task.isCancelled, self.player?.currentItem === item else { return }
+                self.audibleGroup = group
+                if let selection, !selection.choices.isEmpty {
+                    self.audioSelection = selection
+                    self.observeAudioSelection(item: item, group: group)
+                }
+                switch self.audioIntent {
+                case .preferred:
+                    if !request.preferredAudioLanguages.isEmpty {
+                        let ranked = AVMediaSelectionGroup.mediaSelectionOptions(
+                            from: group.options.filter(\.isPlayable),
+                            filteredAndSortedAccordingToPreferredLanguages: request.preferredAudioLanguages
+                        )
+                        if let best = ranked.first { item.select(best, in: group) }
+                    }
+                case .manual(let track):
+                    self.select(track: track, in: group, on: item)
+                }
+                if self.audioSelection != nil {
+                    self.confirmAudioSelection(item: item, group: group)
+                    self.onTracksChanged?()
+                }
+            } catch {
+                guard !Task.isCancelled else { return }
+                PlozzLog.playback.error("Native audio choices could not be read.")
+            }
+        }
+    }
+
+    private func observeAudioSelection(item: AVPlayerItem, group: AVMediaSelectionGroup) {
+        audioSelectionObserver = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.mediaSelectionDidChangeNotification, object: item, queue: .main
+        ) { [weak self, weak item] _ in
+            MainActor.assumeIsolated {
+                guard let self, let item, self.player?.currentItem === item else { return }
+                self.confirmAudioSelection(item: item, group: group)
+            }
+        }
+    }
+
+    private func confirmAudioSelection(item: AVPlayerItem, group: AVMediaSelectionGroup) {
+        audioConfirmationTask?.cancel()
+        audioConfirmationTask = Task { [weak self] in
+            let reading = await NativeMediaSelectionReader.shared.read(item: item, group: group)
+            guard let self, !Task.isCancelled, self.player?.currentItem === item,
+                  let selection = self.audioSelection else { return }
+            let choice = selection.choices.first { $0.option == reading?.option }
+            let idChanged = self.currentAudioTrackID != choice?.track.id
+            self.currentAudioTrackID = choice?.track.id
+            if selection.choices.count > 1 {
+                let facts = EngineProbedSourceFacts(activeAudioTrack: choice?.facts ?? .init())
+                if self.probedSourceFacts != facts {
+                    self.probedSourceFacts = facts
+                    self.onProbedSourceFactsChanged?(facts)
                 }
             }
-            if !preferredLanguages.isEmpty {
-                let ranked = AVMediaSelectionGroup.mediaSelectionOptions(
-                    from: group.options,
-                    filteredAndSortedAccordingToPreferredLanguages: preferredLanguages
-                )
-                if let best = ranked.first { item.select(best, in: group) }
-            }
-            if discoversLocalAudio { onTracksChanged?() }
-        } catch {
-            guard !Task.isCancelled, player?.currentItem === item else { return }
-            PlozzLog.playback.error("Native audio choices could not be read.")
+            if idChanged { self.onTracksChanged?() }
         }
     }
 
@@ -1499,39 +1518,35 @@ public final class NativeVideoEngine: VideoEngine {
         nativeSubtitleOutput?.updateStyle(style)
     }
 
-    /// Best-effort manual audio selection. As with subtitles, the native picker
-    /// currently owns audio switching; this rounds out the abstraction.
+    /// Keep a manual pick even if AVFoundation is still discovering options.
     public func selectAudioTrack(_ track: MediaTrack?) {
-        guard let player, let item = player.currentItem else { return }
-        preferredAudioSelectionTask?.cancel()
-        preferredAudioSelectionTask = Task { [weak self] in
-            guard let self,
-                  let group = try? await item.asset.loadMediaSelectionGroup(for: .audible),
-                  !Task.isCancelled, self.player?.currentItem === item else { return }
-            self.select(track: track, in: group, on: item)
+        guard let item = player?.currentItem else { return }
+        audioIntent = .manual(track)
+        guard let group = audibleGroup else {
+            if let request { discoverAudioSelection(item: item, request: request) }
+            return
         }
+        select(track: track, in: group, on: item)
+        if audioSelection != nil { confirmAudioSelection(item: item, group: group) }
     }
 
     private func select(track: MediaTrack?, in group: AVMediaSelectionGroup, on item: AVPlayerItem) {
-        if localAudioGroup != nil, let track {
-            guard localAudioTracks.contains(where: { $0.id == track.id }),
-                  group.options.indices.contains(track.id) else {
-                PlozzLog.playback.error("The selected local audio track is unavailable.")
-                return
-            }
-            item.select(group.options[track.id], in: group)
-            onTracksChanged?()
-            return
-        }
-        guard let track, let language = track.language else {
+        guard let track else {
             item.select(nil, in: group)
             return
         }
-        let match = group.options.first { option in
-            let tag = option.extendedLanguageTag ?? option.locale?.identifier
-            return tag?.caseInsensitiveCompare(language) == .orderedSame
+        if let audioSelection {
+            guard let choice = audioSelection.choices.first(where: { $0.track.id == track.id }) else {
+                PlozzLog.playback.error("The selected audio track is unavailable in the current stream.")
+                return
+            }
+            item.select(choice.option, in: group)
+        } else if let language = track.language {
+            let matches = group.options.filter {
+                $0.isPlayable && LanguageMatch.matches(language, $0.extendedLanguageTag ?? $0.locale?.identifier)
+            }
+            if matches.count == 1 { item.select(matches[0], in: group) }
         }
-        item.select(match, in: group)
     }
 
     // MARK: - View

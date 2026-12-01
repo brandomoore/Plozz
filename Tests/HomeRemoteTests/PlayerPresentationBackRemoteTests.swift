@@ -90,6 +90,26 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
         expect(app, "player-back-load-count", "0")
     }
 
+    func testRateLimitedVersionLookupRetriesWithoutClosingPlayer() {
+        let app = launch(extra: ["--player-rate-limited"])
+        defer { app.terminate() }
+        let alert = app.alerts.firstMatch
+        let retry = alert.buttons.matching(identifier: "Try Again").firstMatch
+        XCTAssertTrue(retry.waitForExistence(timeout: 10))
+        XCTAssertTrue(alert.buttons.matching(identifier: "Close player").firstMatch.exists)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Rate-limited version lookup"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        let focusedRetry = alert.buttons.matching(NSPredicate(format: "label == %@ AND hasFocus == true", "Try Again")).firstMatch
+        if !focusedRetry.exists { XCUIRemote.shared.press(.up) }
+        XCTAssertTrue(focusedRetry.exists)
+        XCUIRemote.shared.press(.select)
+        waitForLoadedSurface(app)
+        expect(app, "player-back-load-count", "1")
+        XCTAssertFalse(app.staticTexts["player-back-dismissed"].exists)
+    }
+
     private func launch(extra: [String] = []) -> XCUIApplication {
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         app.launchArguments = ["--player-presentation-back-fixture"] + extra

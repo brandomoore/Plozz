@@ -354,6 +354,39 @@ public struct HeroCurator: Sendable {
         }
     }
 
+    /// Two sparse records can become one title only after metadata arrives. Fill
+    /// those vacancies from the already validated pool before publishing a lineup.
+    public func enrichingLineup(
+        _ result: HeroCurationResult,
+        enrich: ([MediaItem]) async -> [MediaItem]
+    ) async -> [MediaItem] {
+        let limit = result.items.count
+        guard limit > 0 else { return [] }
+        var enriched = await enrich(result.items)
+        var vacancy = limit - deduplicating(enriched).count
+        guard vacancy > 0, !Task.isCancelled else { return enriched }
+        let buckets = result.candidatePool.buckets.map(\.items)
+        let alternatives = strategy.compose(buckets, limit: buckets.reduce(0) { $0 + $1.count })
+        var tried = Set(result.items.flatMap(HeroDedupe.tokens))
+        var index = alternatives.startIndex
+        while vacancy > 0, index < alternatives.endIndex, !Task.isCancelled {
+            for item in enriched { tried.formUnion(HeroDedupe.tokens(for: item)) }
+            var next: [MediaItem] = []
+            while next.count < vacancy, index < alternatives.endIndex {
+                let candidate = alternatives[index]
+                index += 1
+                let tokens = HeroDedupe.tokens(for: candidate)
+                guard tokens.isDisjoint(with: tried) else { continue }
+                tried.formUnion(tokens)
+                next.append(candidate)
+            }
+            guard !next.isEmpty else { break }
+            enriched += await enrich(next)
+            vacancy = limit - deduplicating(enriched).count
+        }
+        return enriched
+    }
+
     private enum HeroWatchEligibility {
         static func filter(
             _ items: [MediaItem],

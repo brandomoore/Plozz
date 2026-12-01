@@ -307,6 +307,19 @@ final class MetadataKitTests: XCTestCase {
         XCTAssertEqual(TMDbMetadataProvider.bestImagePath(images, preferNeutral: true), "/neutral.jpg")
     }
 
+    func testBothHeroPlacementsPreferHDNeutralOriginalsWithoutChangingPosterRanking() throws {
+        let payload = #"""
+        [{"file_path":"/small.jpg","width":1280,"vote_average":9},
+         {"file_path":"/hd.jpg","width":1920,"vote_average":7},
+         {"file_path":"/uhd.jpg","width":3840,"vote_average":6},
+         {"file_path":"/title.jpg","width":3840,"vote_average":10,"iso_639_1":"en"}]
+        """#
+        let images = try JSONDecoder().decode([TMDbMetadataProvider.Image].self, from: Data(payload.utf8))
+        XCTAssertEqual(TMDbMetadataProvider.rankedImagePaths(images, preferNeutral: true, limit: 2, fullWidthBackdrop: true),
+                       ["/uhd.jpg", "/hd.jpg"])
+        XCTAssertEqual(TMDbMetadataProvider.bestImagePath(images, preferNeutral: false), "/title.jpg")
+    }
+
     func testBestLogoIncludesSVGAsPNGAndPrefersEnglish() {
         let logos = [
             TMDbMetadataProvider.Image(file_path: "/foreign.png", iso_639_1: "fr", vote_average: 20),

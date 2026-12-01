@@ -232,7 +232,8 @@ public actor LocalMediaWatchStore {
     public func dismissFromContinueWatching(itemID: String, at date: Date = Date()) {
         Self.persistenceLock.withLock {
             var all = loaded()
-            guard var record = all[itemID] else { return }
+            // An unstarted Next Up suggestion has no watch record yet.
+            var record = all[itemID] ?? Record(position: 0, played: false, updatedAt: .distantPast)
             record.dismissedAt = date
             all[itemID] = record
             persist(all)

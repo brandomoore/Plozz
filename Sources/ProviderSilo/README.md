@@ -367,7 +367,8 @@ TV and mobile use the shared federated search through `MediaProvider.search`.
 Silo searches the native `/catalog` endpoint with `q`, scoped to each enabled
 video library and the authenticated server profile. Results preserve the server's
 order within each library, original content IDs, account/library attribution and
-episode relationships; duplicate content IDs appear once. Disabled Plozz
+episode relationships. Matches from enabled libraries take turns filling the
+result limit so a full movie library cannot hide TV results. Duplicate content IDs appear once. Disabled Plozz
 libraries are not queried. Authentication and server failures remain errors,
 not empty successful searches.
 

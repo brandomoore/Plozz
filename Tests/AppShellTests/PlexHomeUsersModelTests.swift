@@ -529,6 +529,41 @@ final class PlexHomeUsersModelTests: XCTestCase {
         XCTAssertEqual(model.resolvedToken(for: "a"), "admin-a")
     }
 
+    func testLegacyHomeUserReconnectsUnderNewAccountKeyWithoutDuplicatingOrUnlocking() throws {
+        let store = ProfileStore(defaults: makeDefaults())
+        let (old, hub, profiles) = try makeModel(accountIDs: ["old"], samePlexLogin: true, profileStore: store)
+        var saved = profiles.add(name: "Personal name")
+        saved.plexHomeUserAccountID = "old"
+        saved.plexHomeUserID = "child"
+        saved.plexHomeUserRequiresPIN = true
+        saved.replaceLock(with: ProfileLock.make(pin: "1234", iterations: 1))
+        profiles.update(saved)
+        old.preserveLegacyOrigins(beforeRemoving: ["old"])
+        try hub.accountStore.remove(id: "old")
+        old.forgetAccount("old")
+        let (new, _, restarted) = try makeModel(accountIDs: ["new"], samePlexLogin: true, profileStore: store)
+        let user = PlexHomeUser(id: "child", name: "New server name", requiresPIN: true)
+        new.presentUserSelection(.init(accountID: "new", serverName: "Plex", users: [user],
+                                       isFirstRun: false, applyToAccountIDs: ["new"]))
+        XCTAssertEqual(new.importOnboardingProfiles(), .existing)
+        XCTAssertEqual(new.importedOnboardingProfileID(for: user), saved.id)
+        let restored = try XCTUnwrap(restarted.profiles.first { $0.id == saved.id })
+        XCTAssertEqual(restored.name, saved.name)
+        XCTAssertEqual(restored.lock, saved.lock)
+        XCTAssertEqual(restored.homeUserBinding(forPlexAccount: "new")?.homeUserID, user.id)
+        XCTAssertFalse(restarted.isProfileUnlocked(saved.id))
+    }
+
+    func testLegacyOriginsRequireOneConfirmedOwnerAndViewer() throws {
+        let (model, _, profiles) = try makeModel(accountIDs: ["a", "b"])
+        for second in ["b", "unavailable"] {
+            let binding = PlexHomeUserBinding(homeUserID: "child", name: "Child", requiresPIN: true)
+            let original = profiles.add(name: "Child", plexHomeUserBindings: ["a": binding, second: binding])
+            model.preserveLegacyOrigins(beforeRemoving: ["a"])
+            XCTAssertEqual(profiles.profiles.first { $0.id == original.id }, original)
+        }
+    }
+
     func testPlexImportAfterCloudRosterDoesNotDuplicateImportedPeople() throws {
         let (sender, _, source) = try makeModel(accountIDs: ["a", "b"], samePlexLogin: true)
         let users = [

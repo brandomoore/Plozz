@@ -33,7 +33,9 @@ struct LiveTVPreviewIntroductionFixture: View {
             defaults: defaults, namespace: profile == ProfileStore.defaultProfileID ? nil : profile
         )
         var browsing = store.load()
-        browsing.startsWithCategories = false
+        let changesStartView = arguments.contains("--change-live-tv-start-view")
+        browsing.startsWithCategories = changesStartView
+        if changesStartView { browsing.chooseAutoPreview(false) }
         store.save(browsing)
         if arguments.contains("--preview-refresh-catalog") {
             var selected = store.load()
@@ -133,6 +135,12 @@ struct LiveTVPreviewIntroductionFixture: View {
     private func nativeContent(for destination: NavigationRailDestination) -> some View {
         if destination == .liveTV {
             LiveTVNavigationContainer { liveTV }
+        } else if ProcessInfo.processInfo.arguments.contains("--change-live-tv-start-view") {
+            Button("Open to Guide") {
+                var saved = store.load()
+                saved.startsWithCategories = false
+                store.save(saved)
+            }
         } else {
             Button("Fixture destination") {}
         }
