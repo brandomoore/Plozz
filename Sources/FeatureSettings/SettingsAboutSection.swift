@@ -132,25 +132,20 @@ struct SettingsAboutSection: View {
     }
 }
 
-private struct CompactAboutMascot: View {
+struct CompactAboutMascot: View {
     @Environment(\.settingsRowIsFocused) private var focused
-    @Environment(\.settingsRowFocusForeground) private var foreground
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.plozzBrand) private var brand
 
     var body: some View {
-        let mascot = PlozzBrandArtwork(.neutral)
+        PlozzBrandArtwork(.neutral)
+            .transformEnvironment(\.themePalette) { palette in
+                if focused { palette = colorScheme == .dark ? .light : .dark }
+            }
             // The modern pose sheet includes transparent margins around its ink.
             .scaleEffect(brand == .classic ? 1 : 4.0 / 3)
             .frame(width: 52, height: 52)
-        Group {
-            if focused {
-                foreground.mask(mascot)
-            } else {
-                mascot
-            }
-        }
-        .frame(width: 52, height: 52)
-        .accessibilityHidden(true)
+            .accessibilityHidden(true)
     }
 }
 

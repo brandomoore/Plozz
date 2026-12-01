@@ -89,7 +89,7 @@ public struct PlozzBrandArtwork: View {
 
     public var body: some View {
         if brand == .classic {
-            classicImage.resizable().interpolation(.none).scaledToFit()
+            classicImage.renderingMode(.original).resizable().interpolation(.none).scaledToFit()
         } else {
             brand.modernArtwork(role.rawValue, isLight: palette.isLight)
                 .renderingMode(.original).resizable().scaledToFit()

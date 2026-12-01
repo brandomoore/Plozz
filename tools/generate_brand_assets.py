@@ -211,6 +211,10 @@ def write_in_app_art():
         box = (0, 0, 1024, 1024) if pose.startswith("tv-") else (312, 330, 400, 400)
         name = "Brand" + "".join(part.capitalize() for part in pose.split("-"))
         write_image(IN_APP, name + "Pastel", render_svg(face, box))
+        if pose == "tv-neutral":
+            light_face = ET.parse(ART / "tv-neutral-light.svg").getroot()
+            write_image(IN_APP, name + "Cobalt", render_svg(light_face, box))
+            continue
         paints = list(cobalt.iter(SVG + "linearGradient"))
         for i, gradient in enumerate(face.iter(SVG + "linearGradient")):
             paint = paints[i % len(paints)]

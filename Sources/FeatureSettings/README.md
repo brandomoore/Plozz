@@ -1486,7 +1486,9 @@ watch history and planning-list behavior are documented in
   Artwork remains profile-owned; Metadata Providers remains shared under Everyone.
   Kids profiles retain their existing parental authorization and household restrictions.
   About uses the standard uniform panel inset around its version, description,
-  release notes and Privacy Policy button. Community QR codes follow, then credits,
+  release notes and Privacy Policy button. The version row shows Plozzy in blue
+  on light surfaces and pastel on dark ones, including when focus inverts the
+  row. Classic always keeps its original pixel colors. Community QR codes follow, then credits,
   Help & Diagnostics and the adult-only sign-out action in one group.
   `SettingsRowStyle` and `SettingsContext` provide shared controls and dependencies.
   The navigation viewport extends through the vertical safe area, keeping
