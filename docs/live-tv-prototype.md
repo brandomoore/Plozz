@@ -92,6 +92,10 @@ file playlists keep their own editors and parental approval controls. Eligible
 legacy playlist accounts can be restored explicitly from Settings → Sources;
 displaying a saved enrollment does not grant account access.
 
+Removing an IPTV source prevents automatic rediscovery. Explicitly adding the
+same account again restores its removed guide enrollment for that viewer only.
+Editing a connection or leaving **Show in guide** off does not restore it.
+
 An enrolled IPTV account offers **Refresh guide**, which revalidates the guide without
 refreshing the playlist or interrupting playback. Existing listings survive a
 failed refresh. Completion distinguishes missing guide configuration, no current

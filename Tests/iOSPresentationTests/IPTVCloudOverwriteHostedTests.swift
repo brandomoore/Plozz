@@ -11,15 +11,13 @@ final class IPTVCloudOverwriteHostedTests: XCTestCase {
         let fixture = try makeFixture()
         try fixture.sources.save(.init(servers: [fixture.server]))
         let initial = await fixture.bridge.capture(fallback: [:])
-        try fixture.sources.save(.empty)
-        try fixture.suppression.setSuppressed(true, accountID: fixture.server.accountID)
+        try fixture.sources.removeServer(accountID: fixture.server.accountID)
         let removed = await fixture.bridge.capture(fallback: initial)
         XCTAssertNotEqual(initial[fixture.sourceKey], removed[fixture.sourceKey])
         var ledger = SyncLedger()
         _ = ledger.reconcileLocal(desired: removed, now: 1)
 
-        try fixture.sources.save(.init(servers: [fixture.server]))
-        try fixture.suppression.setSuppressed(false, accountID: fixture.server.accountID)
+        try fixture.sources.restoreRemovedServer(fixture.server)
         await fixture.bridge.apply(
             removed.mapValues(Optional.some), localCaptureDigests: ledger.entries.compactMapValues(\.localCaptureDigest)
         )

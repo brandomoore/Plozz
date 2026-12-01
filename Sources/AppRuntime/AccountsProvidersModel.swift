@@ -705,7 +705,15 @@ public final class AccountsProvidersModel {
     /// explicit targets. Every other provider joins only the initiating profile.
     public func connectAuthenticatedSource(_ account: Account) throws {
         guard account.server.provider != .plex else { return }
-        try profilesModel.addSourceMemberships([account.id], for: profilesModel.activeProfileID)
+        let profileID = profilesModel.activeProfileID
+        try profilesModel.addSourceMemberships([account.id], for: profileID)
+        if account.server.provider == .iptv {
+            let store = LiveTVSourceStorage.approvalAwareStore(profileID: profileID, namespace: profilesModel.activeNamespace)
+            try store.restoreRemovedServer(.init(
+                id: LiveTVServerEnrollmentCoordinator.sourceID(accountID: account.id),
+                name: account.server.name, accountID: account.id
+            ))
+        }
     }
 
     public func registerMediaShare(
