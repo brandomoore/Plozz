@@ -2853,8 +2853,7 @@ private struct PlozziOSSubtitleSettingsView: View {
                                     ? nil
                                     : $0
                             }
-                        ),
-                        prompt: Text(verbatim: "")
+                        )
                     )
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()

@@ -1770,6 +1770,80 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["fixture-erasure-count"].label, "Erasures: 0")
     }
 
+    func testCustomMetadataProvidersCanDisableAndReenableFromTheRow() {
+        openSettingsPage("Metadata Providers", verifyTitleLayout: false,
+                         arguments: ["--all-metadata-providers-enabled"])
+        let provider = app.staticTexts["TMDB"].firstMatch
+        let neighbor = app.staticTexts["TheTVDB"].firstMatch
+        XCTAssertTrue(provider.waitForExistence(timeout: 5))
+        XCTAssertLessThan(abs(provider.frame.midY - neighbor.frame.midY), 60)
+        provider.press(forDuration: 1)
+        let disable = app.buttons["Disable"]
+        XCTAssertTrue(disable.waitForExistence(timeout: 3))
+        disable.tap()
+
+        let divider = app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Disabled'")).firstMatch
+        for _ in 0..<4 where !provider.isHittable || provider.frame.maxY > app.frame.height * 0.85 {
+            scrollPageDown()
+        }
+        XCTAssertTrue(divider.isHittable)
+        XCTAssertTrue(provider.isHittable)
+        XCTAssertGreaterThan(provider.frame.midY, divider.frame.midY)
+        provider.press(forDuration: 1)
+        let enable = app.buttons["Enable"]
+        XCTAssertTrue(enable.waitForExistence(timeout: 3))
+        enable.tap()
+        let empty = app.staticTexts["Drag a provider here to turn it off"]
+        for _ in 0..<4 where !empty.isHittable || empty.frame.maxY > app.frame.height * 0.85 {
+            scrollPageDown()
+        }
+        XCTAssertTrue(empty.isHittable)
+        XCTAssertLessThan(provider.frame.midY, divider.frame.midY)
+    }
+
+    func testMetadataProviderCanBeDraggedIntoAndOutOfTheEmptyDropTarget() {
+        openSettingsPage("Metadata Providers", verifyTitleLayout: false,
+                         arguments: ["--all-metadata-providers-enabled"])
+        let provider = app.staticTexts["MusicBrainz"].firstMatch
+        let divider = app.staticTexts.matching(NSPredicate(format: "label ==[c] 'Disabled'")).firstMatch
+        let empty = app.staticTexts["Drag a provider here to turn it off"]
+        for _ in 0..<4 where !empty.isHittable || empty.frame.maxY > app.frame.height * 0.85 {
+            scrollPageDown()
+        }
+        XCTAssertTrue(empty.isHittable)
+        capture("metadata-provider-disabled-drop-target")
+
+        let section = app.collectionViews.cells.containing(.table, identifier: nil).firstMatch
+        let footer = section.staticTexts["Drag to reorder, or touch and hold a provider for options."]
+        let target = empty.frame
+        let sideInset = target.minX - section.frame.minX
+        XCTAssertEqual(section.frame.maxX - target.maxX, sideInset, accuracy: 1)
+        // The section cell includes its footer, separated from the card by an 8-point gap.
+        XCTAssertEqual(footer.frame.minY - 8 - target.maxY, sideInset, accuracy: 1)
+
+        let reorder = NSPredicate(format: "label BEGINSWITH 'Reorder'")
+        let destinationCell = app.tables.cells.containing(.staticText, identifier: empty.label).firstMatch
+        XCTAssertTrue(destinationCell.exists)
+        XCTAssertFalse(destinationCell.buttons.matching(reorder).firstMatch.exists,
+                       "The empty destination must not have a reorder handle.")
+        func dragProvider(to target: XCUIElement) {
+            let grip = app.tables.cells.containing(.staticText, identifier: "MusicBrainz")
+                .buttons.matching(reorder).firstMatch
+            XCTAssertTrue(grip.isHittable)
+            let center = CGVector(dx: 0.5, dy: 0.5)
+            grip.coordinate(withNormalizedOffset: center).press(
+                forDuration: 1, thenDragTo: target.coordinate(withNormalizedOffset: center),
+                withVelocity: .slow, thenHoldForDuration: 0.5
+            )
+        }
+        dragProvider(to: empty)
+        XCTAssertTrue(empty.waitForNonExistence(timeout: 3))
+        XCTAssertGreaterThan(provider.frame.midY, divider.frame.midY)
+        dragProvider(to: app.staticTexts["Deezer"].firstMatch)
+        XCTAssertTrue(empty.waitForExistence(timeout: 3))
+        XCTAssertLessThan(provider.frame.midY, divider.frame.midY)
+    }
+
     func testMetadataArtworkLinkReturnsWithoutStackingDuplicatePages() {
         openSettingsPage("Metadata Providers", verifyTitleLayout: false)
         let hadBackButton = app.navigationBars.buttons["BackButton"].exists
@@ -2994,7 +3068,9 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testHomeRowNativeDragReordersAndPersists() {
-        openSettingsPage("Customize Home")
+        openSettingsPage("Screens & Navigation")
+        app.buttons["screens-home"].tap()
+        XCTAssertTrue(app.navigationBars["Home"].waitForExistence(timeout: 3))
         let hero = app.buttons["home-section-hero"]
         let heroLabel = hero.label
         openHomeSections()

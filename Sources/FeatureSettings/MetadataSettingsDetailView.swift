@@ -286,6 +286,7 @@ public struct MetadataSettingsDetailView: View {
                         disabledSectionTitle: Self.disabledSectionTitle,
                         disabledPlaceholder: Self.disabledPlaceholder,
                         isLifting: $isReordering,
+                        visibilityActions: .enableDisable,
                         row: { LiftableReorderList.Row(title: Text(displayName($0))) },
                         onChange: { persist($0) }
                     )
@@ -356,7 +357,7 @@ public struct MetadataSettingsDetailView: View {
                 }
 
                 SettingsInputRow("TMDB v4 API Read Access Token") {
-                    SecureField("TMDB v4 API Read Access Token", text: draftKeyBinding, prompt: Text(verbatim: ""))
+                    SecureField("TMDB v4 API Read Access Token", text: draftKeyBinding)
                         .textContentType(.password)
                         .autocorrectionDisabled()
                 }

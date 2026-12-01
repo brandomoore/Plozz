@@ -264,22 +264,18 @@ button or menu's hit area, with a 44-point minimum height. A container value tel
 the group not to add those insets twice. Keep `SettingsDisclosureLabel` padding-free.
 
 Ordinary Settings fields use `SettingsInputRow` inside their existing group or
-panel. It supplies a persistent, wrapping label and forwards that name to the
-native input for accessibility without speaking a second static label. Callers
+panel. The native placeholder gives way to the value when typing; the field
+keeps its accessible name without a separate caption. Callers
 retain bindings, keyboard/content types, secure entry, focus and submit behavior.
-Short form values can opt into `axis: .horizontal` for an inline label and input;
-accessibility text sizes fall back to the stacked layout. Other fields retain
-their existing stacked presentation.
-An optional secondary-sized status shares the label's baseline in the stacked
-layout or sits below the trailing input in the inline layout, without hiding its
-accessibility text. Autosaving editors own that status and its announcement; the
-input row does not imply persistence or add a focus target.
-Simple iPhone/iPad sign-in forms opt into `settingsSignInFields()`. Native
-placeholders replace the duplicate small labels, while `SettingsInputRow` keeps
-its accessible name after entry. The shared plain field style supplies a minimum
+Short form values can opt into `axis: .horizontal` for a native labeled value
+when the placeholder alone (for example, “Optional”) would be ambiguous.
+An optional secondary-sized status sits below the input. Autosaving editors own
+that status and its announcement; the input row does not imply persistence or
+add a focus target.
+Simple iPhone/iPad sign-in forms opt into `settingsSignInFields()`.
+The shared plain field style supplies a minimum
 44-point input and vertical breathing room inside the existing group insets.
 Keep account/server section context, content types, focus, and submit behavior.
-Ordinary settings retain persistent visible labels; tvOS presentation is unchanged.
 The row owns no background or outer insets; do not nest settings surfaces around
 it. Search, code-entry, and message-composition controls are intentional exceptions.
 Composite rows use `settingsControlTarget()` inside each control label for separate,
@@ -625,6 +621,8 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   enabled entries only and keeps them enabled through native dragging, remote
   lift-and-move and context-menu movement. It has no Hidden divider or Hide/Show
   actions. Existing callers keep the reorder-and-hide behavior by default.
+  On mobile, an empty hidden or disabled section is a dotted drop target with
+  a centered hint. Only items have reorder handles, never the heading or hint.
   Rows can opt into `providerMarkInSubtitle` to place their provider/transport
   mark beside the secondary source name; other callers retain leading marks.
   Menu edge moves stay within the item's current section and preserve peer order.

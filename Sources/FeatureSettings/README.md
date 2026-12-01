@@ -272,9 +272,15 @@ Settings search reaches the same
 control; production mobile builds hide the page and its search entry. The TV-only track
 details toggle is not offered on mobile.
 
-Ordinary Settings text inputs use CoreUI's `SettingsInputRow` for a persistent
-label above the native field. Existing settings groups/panels own backgrounds and
-insets; the row does not add another surface or replace native editing, secure
+Metadata Providers → Custom uses the shared reorder list. Drag a provider across
+Disabled or use its context menu to disable or re-enable it. The Disabled area
+remains visible even when all providers are enabled. On mobile, the empty
+drop area's dotted outline sits equally far from the card's sides and bottom.
+
+Ordinary Settings text inputs use CoreUI's `SettingsInputRow` with a native
+placeholder and a persistent accessible name, not a caption above the field.
+Existing settings groups/panels own backgrounds and insets; the row does not
+add another surface or replace native editing, secure
 entry, keyboard traits, focus, validation, or save behavior. Home row names, Seerr
 connection fields, TMDB tokens, custom player URLs, and mobile subtitle-language
 codes share this treatment. Search, authorization-code entry, diagnostic-message
@@ -1038,7 +1044,7 @@ watch history and planning-list behavior are documented in
   On TV, ordinary row names, existing collection names, and navigation names save
   when native text editing ends, whether through Done or keyboard Back. Back
   closes the keyboard without also leaving the editor. There is no second Save
-  action. A secondary checkmark and **Saved** appear beside the field label only
+  action. A secondary checkmark and **Saved** appear below the field only
   after a changed name saves; the status remains until editing starts again.
   It adds no remote focus stop and announces success to VoiceOver.
   A failed name save retains the draft and shows **Couldn't save** with Retry.
@@ -1090,8 +1096,7 @@ watch history and planning-list behavior are documented in
   key path, so checkmarks update immediately in retained TV destinations without
   a separate selection cache.
   The editor separates Content from Layout (see [Home terminology](../../CONTEXT.md)).
-  Content, a single-line **Name** input, **Sort**, **Filter**, and **Layout** share one Settings group;
-  the name label stacks above its input at accessibility text sizes.
+  Content, a single-line **Name** input, **Sort**, **Filter**, and **Layout** share one Settings group.
   Mobile Sort, Filter, Layout and Logo menus match the other editor rows' 44-point minimum
   content height before group insets, without changing unrelated Settings menus.
   Choose Posters, Landscape or Featured presentation, with **Logo** below Layout
