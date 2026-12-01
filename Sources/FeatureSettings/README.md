@@ -250,8 +250,8 @@ the formatting rules and retained metadata are documented in
 On mobile, Appearance starts with the shared visual theme cards, Gradient
 Backgrounds and Liquid Glass. Cards, Artwork and Circadian Mode form a separate
 group below. Theme previews share the width of the widest localized label in
-one horizontally scrolling row. Each mobile swatch centers one type sample on
-the theme background, clear of the rounded corners.
+one horizontally scrolling row. Each mobile swatch shows a short heading line
+and two poster tiles, inset from the rounded corners.
 Theme search results open Appearance directly.
 Theme previews on mobile and TV update immediately with Gradient Backgrounds,
 using the app's shared ambient mesh or the theme's flat background. System

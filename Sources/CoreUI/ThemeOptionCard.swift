@@ -118,12 +118,20 @@ public struct ThemeSwatch: View {
                 colors.palette.backgroundBase
             }
             if compact {
-                Image(systemName: "textformat")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: 24, maxHeight: 18)
-                    .foregroundStyle(colors.textPrimary)
-                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Capsule().fill(colors.textPrimary).frame(width: 14, height: 2)
+                    HStack(spacing: 3) {
+                        ForEach(0..<2, id: \.self) { _ in
+                            let tile = RoundedRectangle(cornerRadius: 2)
+                            tile.fill(colors.card)
+                                .overlay(tile.strokeBorder(colors.textSecondary, lineWidth: 0.75))
+                        }
+                    }
+                    .frame(height: 17)
+                }
+                .frame(maxWidth: 30)
+                .padding(.horizontal, 6)
+                .accessibilityHidden(true)
             } else {
                 MiniPreview(colors: colors)
             }

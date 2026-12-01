@@ -26,8 +26,9 @@ ranks them with a shared policy.
 - **Federated across active accounts.** Fans out over the active
   `[ResolvedAccount]` set from `AppState`, the same way `FeatureHome`
   does.
-- **`LoadState` everywhere.** Loading/empty/failure rendering uses
-  `CoreUI.ContentStateView`.
+- **No matches are not an error.** When a library search finishes with no
+  matches, Apple TV, iPhone and iPad show the same sad mascot and message
+  (`CoreUI.PlozzEmptyStateView`). Idle, loading and failure stay distinct.
 - **Compiles without UI.** `SearchPolicy` and `SearchDeduplicator` are
   plain Swift, Linux-portable, and unit-tested in
   `Tests/FeatureSearchTests`.

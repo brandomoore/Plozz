@@ -25,7 +25,14 @@ public struct PlozzEmptyStateView: View {
     }
 
     public var body: some View {
-        VStack(spacing: 28) {
+        #if os(iOS)
+        let spacing: CGFloat = 12
+        let font = Font.body
+        #else
+        let spacing: CGFloat = 28
+        let font = Font.system(size: 27)
+        #endif
+        VStack(spacing: spacing) {
             Group {
                 if let imageName {
                     Image(imageName).resizable().interpolation(.none).scaledToFit()
@@ -33,14 +40,18 @@ public struct PlozzEmptyStateView: View {
                     PlozzBrandArtwork(.sad)
                 }
             }
+            #if os(iOS)
+            .frame(maxWidth: imageSize, maxHeight: imageSize)
+            #else
             .frame(width: imageSize, height: imageSize)
+            #endif
             .accessibilityHidden(true)
             Text(message)
-                // ~30% smaller than the old .title2 empty-state text.
-                .font(.system(size: 27, weight: .regular))
+                .font(font)
                 .multilineTextAlignment(.center)
                 .plozzForeground(.secondary)
                 .frame(maxWidth: 800)
+                .layoutPriority(1)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
