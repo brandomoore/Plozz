@@ -16,7 +16,6 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from copy import deepcopy
-from functools import partial
 from pathlib import Path
 
 import cairosvg
@@ -36,7 +35,6 @@ IOS_LOGO_SVG = os.path.join(
     "App/PlozziOS/Assets.xcassets/PlozzLogo.imageset/plozz_logo.svg",
 )
 ART = Path(__file__).with_name("brand")
-ALTERNATE_WORDMARKS = ("Legible", "Filled")
 IN_APP = Path(REPO) / "Sources/CoreUI/Resources/BrandAssets.xcassets"
 SVG = "{http://www.w3.org/2000/svg}"
 ET.register_namespace("", SVG[1:-1])
@@ -206,10 +204,6 @@ def render_svg(root, box, scale=1):
 def write_in_app_art():
     save_json(IN_APP / "Contents.json", {"info": {"author": "xcode", "version": 1}})
     cobalt = ET.parse(ART / "wordmark-cobalt.svg").getroot()
-    word_box = (146, 274, 732, 476)
-    pastel = render_svg(ET.parse(ART / "wordmark-pastel.svg").getroot(), word_box, scale=2)
-    write_image(IN_APP, "BrandWordmarkPastel", pastel.resize(word_box[2:], Image.Resampling.LANCZOS))
-    write_image(IN_APP, "BrandWordmarkCobalt", render_svg(cobalt, word_box))
     for pose in ["neutral", "wink", "delight", "surprised", "sad",
                  "tv-neutral", "tv-wink", "tv-delight", "tv-surprised", "tv-sad"]:
         face = ET.parse(ART / f"{pose}.svg").getroot()
@@ -226,24 +220,23 @@ def write_in_app_art():
             paint = layers[i % len(layers)]
             layer.set("fill-opacity", paint.get("fill-opacity", "1"))
         write_image(IN_APP, name + "Cobalt", render_svg(face, box))
-    return pastel
+    return write_wordmark(cobalt)
 
 
-def write_alternate_wordmark(label):
-    source = ET.parse(ART / f"wordmark-{label.lower()}.svg").getroot()
+def write_wordmark(cobalt):
+    source = ET.parse(ART / "wordmark-filled.svg").getroot()
     box = (0, 0, 1024, 1024)
     pastel = render_svg(source, box)
     bounds = pastel.getchannel("A").getbbox()
     if not bounds:
-        raise ValueError(f"{label} wordmark rendered empty")
+        raise ValueError("Default wordmark rendered empty")
     pastel = pastel.crop(bounds)
-    write_image(IN_APP, f"Brand{label}WordmarkPastel", pastel)
+    write_image(IN_APP, "BrandWordmarkPastel", pastel)
     # Keep the new letter silhouettes, but paint them with the existing light-theme finish.
-    cobalt = ET.parse(ART / "wordmark-cobalt.svg").getroot()
     shape = cobalt.find(".//" + SVG + "path")
     shape.set("d", " ".join(path.attrib["d"] for path in source.iter(SVG + "path")))
     shape.set("fill-rule", "evenodd")
-    write_image(IN_APP, f"Brand{label}WordmarkCobalt", render_svg(cobalt, box).crop(bounds))
+    write_image(IN_APP, "BrandWordmarkCobalt", render_svg(cobalt, box).crop(bounds))
     return pastel
 
 
@@ -264,13 +257,8 @@ def write_mobile_launcher(tile_path, label, source):
 
 
 def write_mobile_icons(primary, mascot, classic):
-    write_mobile_launcher(primary, "Default", "launcher.png")
-    for label in ALTERNATE_WORDMARKS:
-        alternate = primary.parent.with_name(label + ".appiconset")
-        alternate.mkdir(exist_ok=True)
-        shutil.copyfile(primary.with_name("Contents.json"), alternate / "Contents.json")
-        write_mobile_launcher(alternate / primary.name, label, f"launcher-{label.lower()}.png")
-    with Image.open(ART / "launcher.png") as launcher:
+    write_mobile_launcher(primary, "Default", "launcher-filled.png")
+    with Image.open(ART / "launcher-filled.png") as launcher:
         mask = launcher.getchannel("A")
         for label, icon in [("Mascot", mascot), ("Classic", classic)]:
             preview = icon.convert("RGBA")
@@ -308,12 +296,9 @@ def main():
 
     wordmark = write_in_app_art()
     def default_layers(w, h):
-        return wordmark_layer((w, h), wordmark, 0.66 * LAUNCHER_FOREGROUND_SCALE), wordmark_background(w, h)
-
-    def alternate_layers(art, w, h):
-        # Match Default's width so all lettering keeps the same TV safe area.
-        fraction = 0.66 * LAUNCHER_FOREGROUND_SCALE * (wordmark.width / wordmark.height) / (art.width / art.height)
-        return wordmark_layer((w, h), art, fraction), wordmark_background(w, h)
+        # Preserve the approved Filled lockup: just over half the TV tile width.
+        height_fraction = 0.5024 * w / h * wordmark.height / wordmark.width
+        return wordmark_layer((w, h), wordmark, height_fraction), wordmark_background(w, h)
 
     mascot = Image.open(IN_APP / "BrandTvNeutralPastel.imageset/art.png").convert("RGBA")
     root = ET.parse(ART / "tv-neutral.svg").getroot()
@@ -324,9 +309,6 @@ def main():
         return wordmark_layer((w, h), mascot, LAUNCHER_FOREGROUND_SCALE), backdrop.resize((w, h), Image.Resampling.LANCZOS)
 
     tv_catalog = Path(BRAND).parent
-    alternates = {label: partial(alternate_layers, write_alternate_wordmark(label)) for label in ALTERNATE_WORDMARKS}
-    for label, render in alternates.items():
-        write_imagestack(tv_catalog / f"{label}.imagestack", 400, 240, (1, 2), render, ["Front", "Back"])
     write_imagestack(tv_catalog / "Classic.imagestack", 400, 240, (1, 2), icon_layers, ["Front", "Middle", "Back"])
     write_imagestack(tv_catalog / "Mascot.imagestack", 400, 240, (1, 2), mascot_layers, ["Front", "Back"])
     write_imagestack("App Icon.imagestack", 400, 240, (1, 2), default_layers, ["Front", "Back"])
@@ -344,8 +326,7 @@ def main():
         shutil.copyfile(primary.with_name("Contents.json"), alternate / "Contents.json")
         icon.convert("RGB").save(alternate / primary.name)
     write_mobile_icons(primary, tv_tile, classic)
-    for label, render in [("Default", default_layers), *alternates.items(),
-                          ("Mascot", mascot_layers), ("Classic", icon_layers)]:
+    for label, render in [("Default", default_layers), ("Mascot", mascot_layers), ("Classic", icon_layers)]:
         *foreground, back = render(400, 240)
         for layer in reversed(foreground):
             back.alpha_composite(layer)

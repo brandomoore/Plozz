@@ -9,41 +9,29 @@ from tools import generate_brand_assets as brand
 
 
 class BrandWordmarkTests(unittest.TestCase):
-    def test_mobile_wordmarks_keep_the_supplied_composition_and_profile(self):
+    def test_mobile_primary_and_previews_keep_the_supplied_composition(self):
         primary = Path(brand.IOS_ICON)
-        for name, export in (("AppIcon", "launcher.png"), ("Legible", "launcher-legible.png"),
-                             ("Filled", "launcher-filled.png")):
-            path = primary.parent.with_name(name + ".appiconset") / primary.name
-            with self.subTest(name=name), Image.open(path) as tile, Image.open(brand.ART / export) as source:
-                self.assertEqual(tile.mode, "RGB")
-                self.assertEqual(tile.size, source.size)
-                color_key = "icc_profile" if "icc_profile" in source.info else "srgb"
-                self.assertEqual(tile.info[color_key], source.info[color_key])
-                opaque = np.asarray(source.getchannel("A")) == 255
-                np.testing.assert_array_equal(np.asarray(tile)[opaque], np.asarray(source.convert("RGB"))[opaque])
-                self.assertEqual(tile.getpixel((0, 0)), (21, 21, 21))
-                label = "Default" if name == "AppIcon" else name
-                with Image.open(primary.parent.parent / f"BrandPreview{label}.imageset/art.png") as preview:
-                    np.testing.assert_array_equal(preview, source.resize((240, 240), Image.Resampling.LANCZOS))
-                    self.assertEqual(preview.info[color_key], source.info[color_key])
+        with Image.open(primary) as tile, Image.open(brand.ART / "launcher-filled.png") as source:
+            expected = Image.new("RGB", source.size, (21, 21, 21))
+            expected.paste(source.convert("RGB"), mask=source.getchannel("A"))
+            np.testing.assert_array_equal(tile, expected)
+            self.assertEqual(tile.info["srgb"], source.info["srgb"])
+            scaled = source.resize((240, 240), Image.Resampling.LANCZOS)
+            for name in ("Default", "Mascot", "Classic"):
+                with self.subTest(name=name), Image.open(primary.parent.parent / f"BrandPreview{name}.imageset/art.png") as preview:
+                    np.testing.assert_array_equal(preview.getchannel("A"), scaled.getchannel("A"))
+                    if name == "Default":
+                        np.testing.assert_array_equal(preview, scaled)
+                        self.assertEqual(preview.info["srgb"], source.info["srgb"])
 
-    def test_mobile_picker_icons_share_the_supplied_launcher_silhouette(self):
-        catalog = Path(brand.IOS_ICON).parent.parent
-        with Image.open(brand.ART / "launcher.png") as source:
-            expected = source.resize((240, 240), Image.Resampling.LANCZOS)
-            for name in ("Mascot", "Classic"):
-                with self.subTest(name=name), Image.open(catalog / f"BrandPreview{name}.imageset/art.png") as preview:
-                    np.testing.assert_array_equal(preview.getchannel("A"), expected.getchannel("A"))
+    def test_tv_primary_keeps_the_approved_filled_framing(self):
+        front = Path(brand.BRAND) / "App Icon.imagestack/Front.imagestacklayer/Content.imageset"
+        for scale, bounds in [(1, (99, 73, 301, 166)), (2, (199, 147, 601, 332))]:
+            with self.subTest(scale=scale), Image.open(front / f"front@{scale}x.png") as layer:
+                self.assertEqual(layer.getchannel("A").getbbox(), bounds)
 
-    def test_tall_letter_keeps_the_soft_highlight_from_the_supplied_preview(self):
-        source = ET.parse(brand.ART / "wordmark-pastel.svg").getroot()
+    def test_default_in_app_wordmark_uses_the_supplied_filled_letters(self):
+        source = ET.parse(brand.ART / "wordmark-filled.svg").getroot()
         rendered = brand.render_svg(source, (0, 0, 1024, 1024))
-        # Above the other letters this scanline crosses only the tall stem.
-        row = np.asarray(rendered)[400]
-        ink = np.flatnonzero(row[:, 3] >= 250)[4:-4]
-        with Image.open(brand.ART / "launcher.png") as preview:
-            reference = np.asarray(preview.convert("RGB"))[400, ink].astype(int)
-        actual = row[ink, :3].astype(int)
-        self.assertGreater(np.ptp(actual[:, 0]), 10)
-        self.assertLessEqual(abs(np.diff(actual, axis=0)).max(),
-                             abs(np.diff(reference, axis=0)).max() + 4)
+        with Image.open(brand.IN_APP / "BrandWordmarkPastel.imageset/art.png") as art:
+            np.testing.assert_array_equal(art, rendered.crop(rendered.getchannel("A").getbbox()))

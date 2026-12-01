@@ -257,16 +257,15 @@ Theme previews on mobile and TV update immediately with Gradient Backgrounds,
 using the app's shared ambient mesh or the theme's flat background. System
 continues to preview both light and dark.
 
-**Plozz logo** chooses the Home Screen icon. Default, Legible and Filled use
-the original, open-letter and filled-letter wordmarks, respectively, and show
-the same lettering in the app. Plozzy uses the outlined TV icon. All four share
+**Plozz logo** chooses the Home Screen icon. Default uses the filled-letter
+wordmark; Plozzy uses the outlined TV icon. Both use the same in-app lettering and
 the outlined mascot for expressions; Classic keeps its pixel icon and
 expressions. UIKit's alternate icon is the source of truth for the whole
 installation, not a profile or iCloud preference. The App Store image and
 static TV Top Shelf banners are shared and don't follow this choice. On mobile,
 the final Appearance section shows app-icon-sized previews in a single horizontal
 row. Each icon is centered in a square above its label for equal top and side
-padding. The wordmark icons keep the framing and silhouette of their iOS exports.
+padding. The default icon keeps the framing and silhouette of its iOS export.
 To regenerate the artwork on macOS, install `tools/brand/requirements.txt` in a
 Python environment and run `python3 tools/generate_brand_assets.py` from that environment.
 
@@ -283,6 +282,8 @@ Mobile preview grids and strips own even 8-point outer insets and gaps through
 `settingsPreviewRow()`, without a second row inset from the group. Their 18-point
 card corners nest inside the 26-point settings group; the 8-point preview inset
 leaves 10-point swatch corners. Ordinary rows keep their 16-point insets.
+Illustrated Cards rows, including the color picker, use `settingsIllustratedRow()`
+for a 16-point gutter on every side. Single-line controls keep their compact height.
 Onboarding and TV retain their standalone card geometry.
 Settings search reaches the same
 control; production mobile builds hide the page and its search entry. The TV-only track
@@ -1484,9 +1485,9 @@ watch history and planning-list behavior are documented in
   Appearance, Screens & Navigation and Trackers retain concise explanatory subtitles.
   Artwork remains profile-owned; Metadata Providers remains shared under Everyone.
   Kids profiles retain their existing parental authorization and household restrictions.
-  About is a compact
-  root summary with version/build, release notes and community QR codes; credits,
-  Help & Diagnostics and the adult-only sign-out action follow in one group.
+  About uses the standard uniform panel inset around its version, description,
+  release notes and Privacy Policy button. Community QR codes follow, then credits,
+  Help & Diagnostics and the adult-only sign-out action in one group.
   `SettingsRowStyle` and `SettingsContext` provide shared controls and dependencies.
   The navigation viewport extends through the vertical safe area, keeping
   the initial top inset inside its scrollable content instead of clipping pages

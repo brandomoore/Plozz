@@ -116,6 +116,16 @@ final class PlozzStartupLogoTests: XCTestCase {
         XCTAssertEqual(selection.current, .classic)
     }
 
+    func testDefaultClearsRetiredIconNamesRatherThanTreatingThemAsPrimary() async throws {
+        for retired in ["Legible", "Filled"] {
+            var installed: String? = retired
+            let selection = PlozzBrandSelection(read: { installed }, change: { installed = $0 })
+            XCTAssertEqual(selection.current, .standard)
+            try await selection.select(.standard)
+            XCTAssertNil(installed)
+        }
+    }
+
     func testOriginalFacesRenderAtPixelAlignedSizes() throws {
         var renderedImages: Set<Data> = []
         for (name, pose, expression) in [

@@ -6,13 +6,11 @@ import UIKit
 #endif
 
 public enum PlozzBrand: String, CaseIterable, Identifiable {
-    case standard = "Default", legible = "Legible", filled = "Filled", mascot = "Mascot", classic = "Classic"
+    case standard = "Default", mascot = "Mascot", classic = "Classic"
     public var id: Self { self }
     public var title: LocalizedStringResource {
         switch self {
         case .standard: "Default"
-        case .legible: "Legible"
-        case .filled: "Filled"
         case .mascot: "Plozzy"
         case .classic: "Classic"
         }
@@ -48,20 +46,21 @@ public final class PlozzBrandSelection {
     }
 
     public func select(_ brand: PlozzBrand) async throws {
-        guard !changing, brand != current else { return }
+        guard !changing else { return }
+        guard read() != brand.alternateName else { refresh(); return }
         changing = true
         defer { changing = false }
         do {
             try await change(brand.alternateName)
         } catch {
             refresh()
-            guard current == brand else { throw error }
+            guard read() == brand.alternateName else { throw error }
             // Some OS versions apply the icon before reporting a completion error.
             PlozzLog.app.info("Installed app icon matches the request despite UIKit error (code=\((error as NSError).code))")
             return
         }
         refresh()
-        guard current == brand else { throw CocoaError(.featureUnsupported) }
+        guard read() == brand.alternateName else { throw CocoaError(.featureUnsupported) }
     }
 }
 
@@ -108,11 +107,7 @@ public struct PlozzBrandArtwork: View {
 
 extension PlozzBrand {
     func modernArtwork(_ role: String, isLight: Bool) -> Image {
-        let wordmarkFamily = switch self {
-        case .legible, .filled: rawValue
-        case .standard, .mascot, .classic: ""
-        }
-        let family = role == "Wordmark" ? wordmarkFamily : "Tv"
+        let family = role == "Wordmark" ? "" : "Tv"
         return Image("Brand\(family)\(role)\(isLight ? "Cobalt" : "Pastel")", bundle: .module)
     }
 }
