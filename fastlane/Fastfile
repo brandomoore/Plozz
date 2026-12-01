@@ -464,12 +464,8 @@ end
 # `build_number` is the exact CFBundleVersion that was uploaded. The first
 # component is zero-padded; hotfix components remain intact (`release/051.1`).
 #
-# `prerelease` follows the industry standard for iOS betas: TestFlight builds (the
-# `beta` lane) are GitHub **pre-releases** (the orange badge — the canonical beta
-# indicator; they intentionally do NOT take the "Latest" slot). A real App Store
-# ship (the `release` lane) is a full release and earns the green "Latest" badge.
-# The newest beta is still surfaced on the repo page via the README shields.io
-# badge (`include_prereleases`).
+# Uploads create prereleases, not proof of public availability. App Store
+# uploads reuse existing releases; the scheduled sync owns stable and Latest.
 # Tagging is not allowed to fail the lane — by the time it runs the build is
 # already uploaded, and a non-zero exit would invite a re-run that uploads twice.
 # But it is also not allowed to disappear, which is what happened to builds 25 and
@@ -496,7 +492,7 @@ def report_release_tagging_failures
   @release_tagging_failures = []
 end
 
-def tag_github_release(build_number, notes, prerelease, release_version)
+def tag_github_release(build_number, notes, testflight, release_version)
   return UI.important("No build number available; skipping release tag.") if build_number.nil? || build_number.to_s.strip.empty?
 
   # APPEND the override rather than `||=`-ing it. The host injects
@@ -518,21 +514,40 @@ def tag_github_release(build_number, notes, prerelease, release_version)
 
   begin
     current = release_build_components(build_number)
-    previous = sh("cd .. && git tag --list 'release/*'").lines.filter_map do |line|
-      candidate = line.strip
+    unless sh("cd .. && git ls-remote --refs origin refs/tags/#{tag}").strip.empty?
+      sh("cd .. && git fetch --no-tags origin refs/tags/#{tag}:refs/tags/#{tag}")
+    end
+    tags = sh("cd .. && git tag --list 'release/*'").lines.map(&:strip)
+    previous = tags.filter_map do |candidate|
       next unless candidate.match?(/\Arelease\/[0-9]{3,4}(?:\.[0-9]{1,2}){0,2}\z/)
       number = candidate.delete_prefix("release/").split(".").map(&:to_i).join(".")
       parts = release_build_components(number)
       [parts, candidate] if (parts <=> current) == -1
     end.max_by(&:first)
     prev_tag = previous&.last
-    sh("cd .. && git #{ident} tag -a #{tag} -m 'TestFlight build #{build_number}'")
-    sh("cd .. && git push origin #{tag}")
+    if tags.include?(tag)
+      sh("cd .. && test \"$(git rev-parse 'refs/tags/#{tag}^{commit}')\" = \"$(git rev-parse HEAD)\"")
+    else
+      sh("cd .. && git #{ident} tag -a #{tag} -m 'Plozz build #{build_number}'")
+    end
+    sh("cd .. && git push origin refs/tags/#{tag}")
   rescue => e
     return note_release_tagging_failure(
       "Tagging #{tag} failed: #{e.message}",
       "cd #{Dir.pwd}/.. && git #{ident} tag -a #{tag} -m 'TestFlight build #{build_number}' && git push origin #{tag}"
     )
+  end
+  unless testflight
+    begin
+      # Preserve a beta release (including its assets) or an already stable one.
+      # A new prerelease still triggers the existing unsigned-IPA workflow.
+      existing = sh("cd .. && gh api --paginate 'repos/{owner}/{repo}/releases?per_page=100' " \
+                    "--jq '.[] | select(.tag_name == \"#{tag}\") | .tag_name'").strip
+      return if existing == tag
+    rescue => e
+      return note_release_tagging_failure("Checking the GitHub release for #{tag} failed: #{e.message}",
+                                          "gh release view #{tag}")
+    end
   end
 
   changelog =
@@ -546,18 +561,17 @@ def tag_github_release(build_number, notes, prerelease, release_version)
   version = "#{release_version} (#{build_number})"
   date = Time.now.strftime("%Y-%m-%d")
   body = +"Plozz #{version} — #{date}\nApple version #{marketing_version}, build #{build_number}\n"
-  body << "\nWhat to Test:\n#{notes.strip}\n" unless notes.strip.empty?
+  body << "\n#{testflight ? 'What to Test' : 'Upload notes'}:\n#{notes.strip}\n" unless notes.strip.empty?
   body << "\nChanges:\n#{changelog}\n"
 
   require "tempfile"
   file = Tempfile.new(["release-#{build_number}", ".md"])
   file.write(body)
   file.close
-  # Beta (TestFlight) → pre-release badge; App Store release → full "Latest".
-  flag = prerelease ? "--prerelease" : "--latest"
+  flag = "--prerelease"
   begin
     sh("cd .. && gh release create #{tag} --verify-tag --title #{version.shellescape} --notes-file #{file.path.shellescape} #{flag}")
-    UI.success("Created GitHub #{prerelease ? 'pre-release' : 'release'} #{tag} (#{version})")
+    UI.success("Created GitHub pre-release #{tag} (#{version})")
   rescue => e
     note_release_tagging_failure(
       "GitHub release for #{tag} failed: #{e.message} (the tag IS pushed)",
@@ -732,8 +746,8 @@ lane :release do
 
   apply_queued_store_screenshots
 
-  # Tag the shipped commit and open a full GitHub release (marked "Latest") with the
-  # changelog and any notes — this is a production App Store ship, not a beta.
+  # This is an upload, not public availability. Keep existing releases intact
+  # and never promote a new one before the App Store status confirms delivery.
   tag_github_release(
     ENV["PLOZZ_BUILD_NUMBER"],
     github_release_notes(entry),
