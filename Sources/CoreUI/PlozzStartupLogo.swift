@@ -124,7 +124,7 @@ struct PlozzStartupLogoArtwork: View {
             case .surprise: "Surprised"
             case nil: "Neutral"
             }
-            image = PlozzBrand.modernArtwork(role, isLight: palette.isLight)
+            image = brand.modernArtwork(role, isLight: palette.isLight)
         }
         return image
             .renderingMode(.original)

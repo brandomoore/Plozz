@@ -1890,9 +1890,9 @@ final class SettingsInteractionTests: XCTestCase {
         let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         func showPicker() {
             let page = app.collectionViews.firstMatch
-            let last = app.buttons["plozz-logo-Classic"]
+            let first = app.buttons["plozz-logo-Default"]
             for _ in 0..<8 {
-                if last.exists, page.frame.contains(last.frame), last.isHittable { return }
+                if first.exists, page.frame.contains(first.frame), first.isHittable { return }
                 page.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.75))
                     .press(forDuration: 0.1, thenDragTo: page.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.45)),
                            withVelocity: .slow, thenHoldForDuration: 0.2)
@@ -1907,13 +1907,16 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertGreaterThan(icon.width, 0)
         XCTAssertEqual(icon.minY - first.frame.minY, icon.minX - first.frame.minX, accuracy: 1)
         XCTAssertEqual(icon.midX, first.frame.midX, accuracy: 1)
-        for name in ["Mascot", "Classic"] {
+        for name in ["Legible", "Mascot", "Classic"] {
             let frame = app.buttons["plozz-logo-\(name)"].frame
             XCTAssertEqual(frame.minY, first.frame.minY, accuracy: 1)
             XCTAssertGreaterThan(frame.minX, first.frame.minX)
         }
-        for name in ["Mascot", "Classic", "Default"] {
+        let strip = app.scrollViews.containing(.button, identifier: "plozz-logo-Default").firstMatch
+        for name in ["Legible", "Mascot", "Classic", "Default"] {
             let option = app.buttons["plozz-logo-\(name)"]
+            if option.frame.maxX > strip.frame.maxX { strip.swipeLeft() }
+            if option.frame.minX < strip.frame.minX { strip.swipeRight() }
             option.tap()
             let confirmation = springboard.alerts.buttons["OK"].firstMatch
             if confirmation.waitForExistence(timeout: 3) {
@@ -1933,7 +1936,7 @@ final class SettingsInteractionTests: XCTestCase {
             }
             XCTAssertTrue(option.wait(for: \.isSelected, toEqual: true, timeout: 10), app.debugDescription)
             capture("logo-picker-\(name)")
-            if name == "Mascot" {
+            if name == "Legible" || name == "Mascot" {
                 app.terminate()
                 launch()
                 showPicker()

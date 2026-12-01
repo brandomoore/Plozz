@@ -9,20 +9,23 @@ from tools import generate_brand_assets as brand
 
 
 class BrandWordmarkTests(unittest.TestCase):
-    def test_mobile_default_keeps_the_supplied_composition_and_profile(self):
-        with Image.open(brand.IOS_ICON) as tile, Image.open(brand.ART / "launcher.png") as source:
-            self.assertEqual(tile.mode, "RGB")
-            self.assertEqual(tile.size, source.size)
-            self.assertEqual(tile.info["icc_profile"], source.info["icc_profile"])
-            opaque = np.asarray(source.getchannel("A")) == 255
-            np.testing.assert_array_equal(np.asarray(tile)[opaque], np.asarray(source.convert("RGB"))[opaque])
-            self.assertEqual(tile.getpixel((0, 0)), (21, 21, 21))
+    def test_mobile_wordmarks_keep_the_supplied_composition_and_profile(self):
+        primary = Path(brand.IOS_ICON)
+        for name, export in (("AppIcon", "launcher.png"), ("Legible", "launcher-legible.png")):
+            path = primary.parent.with_name(name + ".appiconset") / primary.name
+            with self.subTest(name=name), Image.open(path) as tile, Image.open(brand.ART / export) as source:
+                self.assertEqual(tile.mode, "RGB")
+                self.assertEqual(tile.size, source.size)
+                self.assertEqual(tile.info["icc_profile"], source.info["icc_profile"])
+                opaque = np.asarray(source.getchannel("A")) == 255
+                np.testing.assert_array_equal(np.asarray(tile)[opaque], np.asarray(source.convert("RGB"))[opaque])
+                self.assertEqual(tile.getpixel((0, 0)), (21, 21, 21))
 
     def test_mobile_picker_icons_share_the_supplied_launcher_silhouette(self):
         catalog = Path(brand.IOS_ICON).parent.parent
         with Image.open(brand.ART / "launcher.png") as source:
             expected = source.resize((240, 240), Image.Resampling.LANCZOS)
-            for name in ("Default", "Mascot", "Classic"):
+            for name in ("Default", "Legible", "Mascot", "Classic"):
                 with self.subTest(name=name), Image.open(catalog / f"BrandPreview{name}.imageset/art.png") as preview:
                     np.testing.assert_array_equal(preview.getchannel("A"), expected.getchannel("A"))
                     if name == "Default":
