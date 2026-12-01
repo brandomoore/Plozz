@@ -5,6 +5,7 @@ import XCTest
 
 final class LiveTVPortableSyncTests: XCTestCase {
     private let profileID = "profile"
+    private typealias StoredRecord = LiveTVPortableSyncAdapter.StoredRecord
 
     func testCategoryRulesRegionAndIndividualExceptionsSyncWithoutExpandingFavorites() throws {
         let sender = try makeFixture()
@@ -820,8 +821,7 @@ final class LiveTVPortableSyncTests: XCTestCase {
                     requiresPreparedJournal: true, includesPlaylistSources: false,
                     writeFile: { data, url in
                         if gate.shouldFail, url.pathExtension == "record",
-                           let record = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                           record["name"] as? String == sourceKey {
+                           try StoredRecord.decode(data).name == sourceKey {
                             gate.shouldFail = false
                             throw CocoaError(.fileWriteNoPermission)
                         }
@@ -936,9 +936,7 @@ final class LiveTVPortableSyncTests: XCTestCase {
             let fixture = try makeFixture(
                 requiresPreparedJournal: true, includesPlaylistSources: false,
                 writeFile: { data, url in
-                    if url.pathExtension == "record",
-                       let record = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-                       record["name"] as? String == sourceKey {
+                    if url.pathExtension == "record", try StoredRecord.decode(data).name == sourceKey {
                         throw CocoaError(.fileWriteNoPermission)
                     }
                     try data.write(to: url, options: .atomic)
@@ -1319,6 +1317,7 @@ final class LiveTVPortableSyncTests: XCTestCase {
         XCTAssertTrue(imported.incompleteSnapshotIDs.isEmpty)
     }
 
+    @MainActor
     func testJournalUsesSerializedStorageBudgetNotPerOperationInputBudget() async throws {
         let fixture = try makeFixture(requiresPreparedJournal: true)
         var object = try XCTUnwrap(JSONSerialization.jsonObject(with:
@@ -1337,14 +1336,49 @@ final class LiveTVPortableSyncTests: XCTestCase {
             records.merge(batch, uniquingKeysWith: { _, new in new })
         }
         XCTAssertGreaterThan(records.values.reduce(0) { $0 + $1.count }, 64 * 1_024 * 1_024)
+        // Recreate a shipped journal, just beyond 128 MiB in v1 but under budget without Base64.
+        let directory = try journalRecordURL(in: fixture).deletingLastPathComponent()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        for index in 0..<768 {
+            let name = recordKey(.source, "source-\(index)").recordName
+            let stem = SHA256.hash(data: Data(name.utf8)).map { String(format: "%02x", $0) }.joined()
+            let file = directory.appendingPathComponent(stem).appendingPathExtension("record")
+            let legacy = StoredRecord(name: name, value: bytes, appliedConsentRevision: nil,
+                                      pendingRemoteFingerprint: nil, localCaptureDigest: nil, serverAccountID: nil)
+            try autoreleasepool { try encoder.encode(legacy).write(to: file, options: .atomic) }
+            records[name] = bytes
+        }
+        func journalBytes() throws -> Int {
+            try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.fileSizeKey])
+                .filter { $0.pathExtension == "record" }
+                .reduce(0) { try $0 + XCTUnwrap($1.resourceValues(forKeys: [.fileSizeKey]).fileSize) }
+        }
+        let limit = 128 * 1_024 * 1_024
+        XCTAssertGreaterThan(try journalBytes(), limit)
         let restored = LiveTVPortableSyncAdapter(
             directory: fixture.root, profileID: profileID, defaults: fixture.defaults,
             requiresPreparedJournal: true
         )
         try await restored.prepareForOperation(records: records.mapValues(Optional.some))
-        XCTAssertEqual(try restored.capture(sourceStore: fixture.sources, fallback: records), records)
+        let captured = try await restored.committingJournal {
+            try restored.capture(sourceStore: fixture.sources, fallback: records)
+        }
+        XCTAssertEqual(captured, records)
+        XCTAssertLessThan(try journalBytes(), limit)
+        let formerlyBlocked = Dictionary(uniqueKeysWithValues: (768..<810).map {
+            (recordKey(.source, "source-\($0)").recordName, bytes)
+        })
+        try await restored.prepareForOperation(records: formerlyBlocked.mapValues(Optional.some))
+        _ = try await restored.committingJournal {
+            try restored.apply(formerlyBlocked.mapValues(Optional.some), sourceStore: fixture.sources)
+        }
+        records.merge(formerlyBlocked, uniquingKeysWith: { _, new in new })
+        restored.discardPreparedJournal()
+        try await restored.prepareForOperation()
+        XCTAssertEqual(try restored.capture(sourceStore: fixture.sources, fallback: [:]), records)
 
-        let overflow = Dictionary(uniqueKeysWithValues: (540..<810).map {
+        let overflow = Dictionary(uniqueKeysWithValues: (810..<1_040).map {
             (recordKey(.source, "source-\($0)").recordName, bytes)
         })
         try await restored.prepareForOperation(records: overflow.mapValues(Optional.some))
@@ -1354,6 +1388,91 @@ final class LiveTVPortableSyncTests: XCTestCase {
         try await restored.prepareForOperation()
         XCTAssertEqual(try restored.capture(sourceStore: fixture.sources, fallback: [:]), records,
                        "The serialized 128 MiB bound must fail before writing any new journal records")
+    }
+
+    @MainActor
+    func testMixedJournalResumesMigrationAfterInterruptedCommitWithoutLosingReceipts() async throws {
+        let gate = PortableJournalWriteGate()
+        let fixture = try makeFixture(requiresPreparedJournal: true, writeFile: { data, url in
+            if gate.shouldFail, url.pathExtension == "record" {
+                if gate.writes == 1 { throw CocoaError(.fileWriteNoPermission) }
+                gate.recordWrite()
+            }
+            try data.write(to: url, options: .atomic)
+        })
+        let bytes = try LiveTVPortableRecord(isDeleted: true).encoded()
+        let names = ["left", "right"].map { recordKey(.source, $0).recordName }
+        let changes = Dictionary(uniqueKeysWithValues: names.map { ($0, Optional(bytes)) })
+        try await fixture.adapter.prepareForOperation(records: changes)
+        _ = try fixture.adapter.apply(changes, sourceStore: fixture.sources)
+        var files: [URL: StoredRecord] = [:]
+        for name in names {
+            let file = try journalRecordURL(in: fixture, named: name)
+            let legacy = StoredRecord(name: name, value: bytes, appliedConsentRevision: "old-consent",
+                                      pendingRemoteFingerprint: "pending", localCaptureDigest: Data([1, 2]),
+                                      serverAccountID: "original-account")
+            try JSONEncoder().encode(legacy).write(to: file, options: .atomic)
+            files[file] = legacy
+        }
+        fixture.adapter.discardPreparedJournal()
+        try await fixture.adapter.prepareForOperation()
+        gate.shouldFail = true
+        do {
+            _ = try await fixture.adapter.committingJournal { try fixture.adapter.apply([:], sourceStore: fixture.sources) }
+            XCTFail("An interrupted migration must not report a durable commit")
+        } catch {
+            XCTAssertEqual((error as NSError).code, CocoaError.fileWriteNoPermission.rawValue)
+        }
+        XCTAssertEqual(try files.keys.filter { try StoredRecord.isLegacy(Data(contentsOf: $0)) }.count, 1)
+        gate.shouldFail = false
+        try await fixture.adapter.prepareForOperation()
+        _ = try await fixture.adapter.committingJournal { try fixture.adapter.apply([:], sourceStore: fixture.sources) }
+        for (file, original) in files {
+            let data = try Data(contentsOf: file)
+            XCTAssertFalse(StoredRecord.isLegacy(data))
+            let migrated = try StoredRecord.decode(data)
+            XCTAssertEqual(migrated.name, original.name)
+            XCTAssertEqual(migrated.value, bytes)
+            XCTAssertEqual(migrated.appliedConsentRevision, original.appliedConsentRevision)
+            XCTAssertEqual(migrated.pendingRemoteFingerprint, original.pendingRemoteFingerprint)
+            XCTAssertEqual(migrated.localCaptureDigest, original.localCaptureDigest)
+            XCTAssertEqual(migrated.serverAccountID, original.serverAccountID)
+        }
+    }
+
+    @MainActor
+    func testMigrationFreesCompactBudgetBeforeGrowingAnExistingOrNewRecord() async throws {
+        let names = ["shrinks", "grows-within-base64-overhead", "new"].map { recordKey(.source, $0).recordName }
+        let gate = PortableJournalWriteGate()
+        let fixture = try makeFixture(requiresPreparedJournal: true, writeFile: { data, url in
+            if gate.shouldFail, url.pathExtension == "record" {
+                let index = gate.writes
+                gate.recordWrite()
+                XCTAssertEqual(try StoredRecord.decode(data).name, names.indices.contains(index) ? names[index] : nil)
+            }
+            try data.write(to: url, options: .atomic)
+        })
+        func payload(_ padding: Int) throws -> Data {
+            let source = LiveTVPortableRecord(source: .init(kind: .playlist, name: "Pending", isEnabled: true))
+            var object = try XCTUnwrap(JSONSerialization.jsonObject(with: source.encoded()) as? [String: Any])
+            object["futureField"] = String(repeating: "x", count: padding)
+            return try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
+        }
+        let old = try payload(4_000)
+        let initial: SyncLocalChanges = [names[0]: old, names[1]: old]
+        try await fixture.adapter.prepareForOperation(records: initial)
+        _ = try fixture.adapter.apply(initial, sourceStore: fixture.sources)
+        for name in names.prefix(2) {
+            let file = try journalRecordURL(in: fixture, named: name)
+            let record = try StoredRecord.decode(Data(contentsOf: file))
+            try JSONEncoder().encode(record).write(to: file, options: .atomic)
+        }
+        fixture.adapter.discardPreparedJournal()
+        let changes: SyncLocalChanges = [names[0]: try payload(1_000), names[1]: try payload(4_500), names[2]: old]
+        try await fixture.adapter.prepareForOperation(records: changes)
+        gate.shouldFail = true
+        _ = try await fixture.adapter.committingJournal { try fixture.adapter.apply(changes, sourceStore: fixture.sources) }
+        XCTAssertEqual(gate.writes, 3)
     }
 
     func testRemovedServerSuppressionReachesDeviceWithoutLocalSource() throws {
@@ -2089,17 +2208,17 @@ final class LiveTVPortableSyncTests: XCTestCase {
         try await fixture.adapter.prepareForOperation(records: [key.recordName: bytes])
         _ = try fixture.adapter.apply([key.recordName: bytes], sourceStore: fixture.sources)
         let file = try journalRecordURL(in: fixture, named: key.recordName)
-        let wrapper = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        let wrapper = try StoredRecord.decode(Data(contentsOf: file))
         var wrongIdentity = wrapper
-        wrongIdentity["name"] = LiveTVPortableRecordKey(
+        wrongIdentity.name = LiveTVPortableRecordKey(
             profileID: "other", kind: .source, entityID: "source"
         ).recordName
         var wrongKind = wrapper
-        wrongKind["value"] = try LiveTVPortableRecord(channel: .init(isFavorite: true)).encoded().base64EncodedString()
+        wrongKind.value = try LiveTVPortableRecord(channel: .init(isFavorite: true)).encoded()
         var malformed = wrapper
-        malformed["value"] = Data("not JSON".utf8).base64EncodedString()
+        malformed.value = Data("not JSON".utf8)
         let damaged = try [wrongIdentity, wrongKind, malformed].map {
-            try JSONSerialization.data(withJSONObject: $0)
+            try $0.encoded()
         } + [Data(repeating: 0, count: LiveTVPortableRecord.maximumBytes * 2 + 1)]
         for contents in damaged {
             fixture.adapter.discardPreparedJournal()
@@ -2192,15 +2311,15 @@ final class LiveTVPortableSyncTests: XCTestCase {
             try fixture.preferences.save(.init(favoriteIDs: ["channel"]))
             _ = try fixture.adapter.capture(sourceStore: fixture.sources, fallback: [:])
             let file = try journalRecordURL(in: fixture)
-            var wrapper = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+            var wrapper = try StoredRecord.decode(Data(contentsOf: file))
             if corruptIdentity {
-                wrapper["name"] = LiveTVPortableRecordKey(
+                wrapper.name = LiveTVPortableRecordKey(
                     profileID: "other", kind: .channel, entityID: "channel"
                 ).recordName
             } else {
-                wrapper["value"] = Data("invalid inner record".utf8).base64EncodedString()
+                wrapper.value = Data("invalid inner record".utf8)
             }
-            try JSONSerialization.data(withJSONObject: wrapper).write(to: file, options: .atomic)
+            try wrapper.encoded().write(to: file, options: .atomic)
             fixture.adapter.discardPreparedJournal()
             do {
                 try await fixture.adapter.prepareForOperation()
@@ -2310,9 +2429,8 @@ final class LiveTVPortableSyncTests: XCTestCase {
         return try XCTUnwrap(enumerator.compactMap { $0 as? URL }.first { url in
             guard url.pathExtension == "record" else { return false }
             guard let name else { return true }
-            guard let data = try? Data(contentsOf: url),
-                  let wrapper = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return false }
-            return wrapper["name"] as? String == name
+            guard let data = try? Data(contentsOf: url) else { return false }
+            return (try? StoredRecord.decode(data).name) == name
         })
     }
 

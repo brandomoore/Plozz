@@ -2469,6 +2469,15 @@ unchanged collection larger than 64 MiB still qualifies. Wire formats, schedule
 agreement and polling cadence are unchanged.
 
 The journal enforces its **128 MiB serialized-storage bound** before writing.
+It stores the original cloud record bytes after a versioned receipt header rather
+than Base64-encoding them again. Existing JSON wrappers are validated on read and
+atomically replaced during the next journal write. A legacy journal over the
+limit can recover when removing Base64 overhead brings it within budget.
+Shrinking records are committed before growing ones; interrupted migrations can
+resume from mixed formats without resetting consent, pending changes or deletions.
+The cloud record format and the storage limit are unchanged, so devices on
+different app versions can still sync. Older builds cannot read the upgraded
+local journal if the app is downgraded in place.
 Each export and incoming preparation has a separate 128 MiB staging quota and
 50,000-record bound, not a 64 MiB whole-library memory limit. Encoded records
 above a **4 MiB working buffer** spill to invocation-owned, memory-mapped files.
