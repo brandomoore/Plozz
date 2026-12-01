@@ -373,7 +373,7 @@ public struct LiftableReorderList<Element: Hashable>: View {
                     var attributes: UIMenuElement.Attributes = action.disabled ? [.disabled] : []
                     if action.destructive { attributes.insert(.destructive) }
                     let key = action.title.key
-                    return UIAction(title: String(localized: title), image: UIImage(systemName: action.symbol),
+                    return UIAction(title: String(localized: title), image: UIImage(systemName: action.symbol), // l10n:content - UIKit requires a String; resolve in the current locale when the menu opens.
                                     attributes: attributes) { [weak self] _ in
                         guard let self, parent.items.contains(.element(element)) else { return }
                         parent.owner.menuActions(for: element).first { $0.title.key == key && !$0.disabled }?.run()

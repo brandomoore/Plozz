@@ -4200,7 +4200,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             LiftableReorderList(
                 sections: .init(enabled: ["Alpha", "Beta"], disabled: []),
                 disabledSectionTitle: "Hidden", disabledPlaceholder: "No hidden rows",
-                isLifting: .constant(false),
+                isLifting: .constant(false), allowsHiding: false,
                 row: { .init(title: Text(verbatim: $0), subtitle: Text("Movies")) },
                 onChange: { _ in }
             )
