@@ -11,7 +11,7 @@ public enum PlozzBrand: String, CaseIterable, Identifiable {
     public var title: LocalizedStringResource {
         switch self {
         case .standard: "Default"
-        case .mascot: "TV mascot"
+        case .mascot: "Plozzy"
         case .classic: "Classic"
         }
     }

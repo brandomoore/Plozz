@@ -1901,6 +1901,7 @@ final class SettingsInteractionTests: XCTestCase {
         }
         showPicker()
         let first = app.buttons["plozz-logo-Default"]
+        XCTAssertEqual(app.buttons["plozz-logo-Mascot"].label, "Plozzy")
         XCTAssertGreaterThan(first.frame.minY, app.buttons["appearance-circadian"].frame.maxY)
         let icon = first.images.firstMatch.frame
         XCTAssertGreaterThan(icon.width, 0)
@@ -1969,7 +1970,7 @@ final class SettingsInteractionTests: XCTestCase {
             let frame = app.buttons["theme-option-\(name)"].frame
             XCTAssertEqual(frame.minY, system.frame.minY, accuracy: 1)
             XCTAssertEqual(frame.width, system.frame.width, accuracy: 1)
-            XCTAssertGreaterThanOrEqual(frame.width, 44)
+            XCTAssertGreaterThanOrEqual(frame.width, 75)
         }
         capture("appearance-theme-strip")
         light.tap()

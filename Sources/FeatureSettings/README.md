@@ -249,8 +249,8 @@ the formatting rules and retained metadata are documented in
 
 On mobile, Appearance starts with the shared visual theme cards, Gradient
 Backgrounds and Liquid Glass. Cards, Artwork and Circadian Mode form a separate
-group below. Theme previews share the width of the widest localized label in
-one horizontally scrolling row. Each mobile swatch shows a short heading line
+group below. Theme previews share one horizontally scrolling row. Mobile swatches
+are 75 by 55 points and widen equally for longer localized labels. Each shows a short heading line
 and two poster tiles with subtle caption lines, inset from the rounded corners.
 Theme search results open Appearance directly.
 Theme previews on mobile and TV update immediately with Gradient Backgrounds,
@@ -258,8 +258,8 @@ using the app's shared ambient mesh or the theme's flat background. System
 continues to preview both light and dark.
 
 **Plozz logo** chooses the Home Screen icon: Default uses the wordmark,
-TV mascot uses the outlined TV, and Classic keeps the pixel art. Default and
-TV mascot share the outlined mascot for in-app expressions; Classic keeps its
+Plozzy uses the outlined TV, and Classic keeps the pixel art. Default and
+Plozzy share the outlined mascot for in-app expressions; Classic keeps its
 pixel expressions. UIKit's alternate icon is the source of truth for the whole
 installation, not a profile or iCloud preference. The App Store image and
 static TV Top Shelf banners are shared and don't follow this choice. On mobile,

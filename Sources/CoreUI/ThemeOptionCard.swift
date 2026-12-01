@@ -118,23 +118,23 @@ public struct ThemeSwatch: View {
                 colors.palette.backgroundBase
             }
             if compact {
-                VStack(alignment: .leading, spacing: 3) {
-                    Capsule().fill(colors.textPrimary).frame(width: 14, height: 2)
-                    HStack(spacing: 5) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Capsule().fill(colors.textPrimary).frame(width: 17.5, height: 2.5)
+                    HStack(spacing: 6) {
                         ForEach(0..<2, id: \.self) { index in
-                            VStack(alignment: .leading, spacing: 2) {
-                                let tile = RoundedRectangle(cornerRadius: 2)
+                            VStack(alignment: .leading, spacing: 2.5) {
+                                let tile = RoundedRectangle(cornerRadius: 2.5)
                                 tile.fill(colors.card)
-                                    .overlay(tile.strokeBorder(colors.textSecondary, lineWidth: 0.75))
-                                    .frame(height: 17)
+                                    .overlay(tile.strokeBorder(colors.textSecondary, lineWidth: 1))
+                                    .frame(height: 21)
                                 Capsule().fill(colors.textSecondary)
-                                    .frame(width: index == 0 ? 9 : 7, height: 1.5)
+                                    .frame(width: index == 0 ? 11 : 9, height: 2)
                             }
                         }
                     }
                 }
-                .frame(maxWidth: 32)
-                .padding(.horizontal, 6)
+                .frame(maxWidth: 40)
+                .padding(.horizontal, 8)
                 .accessibilityHidden(true)
             } else {
                 MiniPreview(colors: colors)
