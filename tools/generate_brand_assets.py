@@ -227,23 +227,18 @@ def write_in_app_art():
     return pastel
 
 
-def mobile_wordmark_icon():
-    # Subtract the backdrop per scanline so both highlights and dark bevels
-    # move with the letters. A luminance mask leaves the original outline behind.
-    tile = Image.new("RGBA", (1024, 1024), (21, 21, 21, 255))
+def write_mobile_previews_and_default(primary, mascot, classic):
     with Image.open(ART / "launcher.png") as launcher:
-        tile.alpha_composite(launcher.convert("RGBA"))
-    pixels = np.array(tile.convert("RGB"), dtype=np.float32)
-    background = np.median(pixels[:, 96:120], axis=1, keepdims=True)
-    box = pixels[240:784, 112:912]
-    ink = box - background[240:784]
-    box[:] = background[240:784]
-    h, w = (round(n * LAUNCHER_FOREGROUND_SCALE) for n in ink.shape[:2])
-    x, y = (tile.width - w) // 2, (tile.height - h) // 2
-    for channel in range(3):
-        resized = Image.fromarray(ink[:, :, channel]).resize((w, h), Image.Resampling.LANCZOS)
-        pixels[y:y+h, x:x+w, channel] += np.asarray(resized)
-    return Image.fromarray(np.clip(pixels.round(), 0, 255).astype(np.uint8))
+        # iOS masks opaque launcher assets. Settings uses the exported icon silhouette.
+        mask = launcher.getchannel("A")
+        tile = Image.new("RGB", launcher.size, (21, 21, 21))
+        tile.paste(launcher.convert("RGB"), mask=mask)
+        tile.save(primary, icc_profile=launcher.info["icc_profile"])
+        for label, icon in [("Default", launcher), ("Mascot", mascot), ("Classic", classic)]:
+            preview = icon.convert("RGBA")
+            preview.putalpha(mask)
+            write_image(primary.parent.parent, "BrandPreview" + label,
+                        preview.resize((240, 240), Image.Resampling.LANCZOS))
 
 
 def sync_ios_logo():
@@ -302,10 +297,7 @@ def main():
         alternate.mkdir(exist_ok=True)
         shutil.copyfile(primary.with_name("Contents.json"), alternate / "Contents.json")
         icon.convert("RGB").save(alternate / primary.name)
-    tile = mobile_wordmark_icon()
-    tile.convert("RGB").save(primary)
-    for label, icon in [("Default", tile), ("Mascot", tv_tile), ("Classic", classic)]:
-        write_image(primary.parent.parent, "BrandPreview" + label, icon.resize((240, 240), Image.Resampling.LANCZOS))
+    write_mobile_previews_and_default(primary, tv_tile, classic)
     for label, render in [("Default", default_layers), ("Mascot", mascot_layers), ("Classic", icon_layers)]:
         *foreground, back = render(400, 240)
         for layer in reversed(foreground):

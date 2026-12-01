@@ -45,8 +45,8 @@ struct ThemePreviewColors {
 }
 
 /// A tiny mock "Home screen" painted with a fixed `ThemePreviewColors`: a title
-/// bar and two wide poster tiles that fill the rest of the window. ~16pt of inset
-/// padding all round. Horizontal metrics scale with width; the tiles fill the
+/// bar and two wide poster tiles that fill the rest of the window. Insets
+/// shrink with the smallest Settings swatches; the tiles fill the
 /// remaining height, so they stay proportionate at the full onboarding size, the
 /// compact Settings size, and at half width (each side of the System split).
 private struct MiniPreview: View {
@@ -57,9 +57,9 @@ private struct MiniPreview: View {
         GeometryReader { geo in
             let w = geo.size.width
             let h = geo.size.height
-            let pad: CGFloat = 16
+            let pad = min(16, min(w, h) * 0.14)
             let contentW = w - pad * 2
-            let gap = max(6, w * 0.05)
+            let gap = max(min(6, pad), w * 0.05)
             let cardW = (contentW - gap) / 2
             let barH = max(4, h * 0.05)
             let titleGap = h * 0.07

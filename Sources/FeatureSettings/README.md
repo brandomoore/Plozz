@@ -249,7 +249,9 @@ the formatting rules and retained metadata are documented in
 
 On mobile, Appearance starts with the shared visual theme cards, Gradient
 Backgrounds and Liquid Glass. Cards, Artwork and Circadian Mode form a separate
-group below. Theme search results open Appearance directly.
+group below. Theme previews share the width of the widest localized label in
+one horizontally scrolling row.
+Theme search results open Appearance directly.
 Theme previews on mobile and TV update immediately with Gradient Backgrounds,
 using the app's shared ambient mesh or the theme's flat background. System
 continues to preview both light and dark.
@@ -258,20 +260,24 @@ continues to preview both light and dark.
 Default uses the wordmark, TV mascot uses the outlined TV, and Classic keeps
 the pixel art. UIKit's alternate icon is the source of truth for the whole
 installation, not a profile or iCloud preference. The App Store image and
-static TV Top Shelf banners are shared and don't follow this choice.
+static TV Top Shelf banners are shared and don't follow this choice. On mobile,
+the final Appearance section shows app-icon-sized previews in a single horizontal
+row. Each icon is centered in a square above its label for equal top and side
+padding. All three previews use the supplied iOS icon silhouette; the Default keeps
+the original wordmark framing.
 To regenerate the artwork on macOS, install `tools/brand/requirements.txt` in a
 Python environment and run `python3 tools/generate_brand_assets.py` from that environment.
 
 On mobile beta builds, Appearance → Music player sits beneath the theme controls
 in the same group and exposes the per-profile choices Match App Theme (default),
-Artwork, Black, Dark, and Light. Its visual cards reuse the app-theme picker
-layout and shared preview-card styling, with each platform's actual player
+Artwork, Black, Dark, and Light. Its visual cards use shared preview-card
+styling, with each platform's actual player
 background. Match App Theme previews the current app theme and Gradient Backgrounds;
 explicit choices stay independent. The picker updates the active player's
 settings model directly, without changing the app theme or music browsing pages.
 Preview-card title heights match only within each visible row; wrapped labels
 do not add empty space to other rows or single-column accessibility layouts.
-Both mobile grids own even 8-point outer insets and gaps through
+Mobile preview grids and strips own even 8-point outer insets and gaps through
 `settingsPreviewRow()`, without a second row inset from the group. Their 18-point
 card corners nest inside the 26-point settings group; the 8-point preview inset
 leaves 10-point swatch corners. Ordinary rows keep their 16-point insets.

@@ -1900,6 +1900,17 @@ final class SettingsInteractionTests: XCTestCase {
             XCTFail("Could not scroll the logo choices into view.")
         }
         showPicker()
+        let first = app.buttons["plozz-logo-Default"]
+        XCTAssertGreaterThan(first.frame.minY, app.buttons["appearance-circadian"].frame.maxY)
+        let icon = first.images.firstMatch.frame
+        XCTAssertGreaterThan(icon.width, 0)
+        XCTAssertEqual(icon.minY - first.frame.minY, icon.minX - first.frame.minX, accuracy: 1)
+        XCTAssertEqual(icon.midX, first.frame.midX, accuracy: 1)
+        for name in ["Mascot", "Classic"] {
+            let frame = app.buttons["plozz-logo-\(name)"].frame
+            XCTAssertEqual(frame.minY, first.frame.minY, accuracy: 1)
+            XCTAssertGreaterThan(frame.minX, first.frame.minX)
+        }
         for name in ["Mascot", "Classic", "Default"] {
             let option = app.buttons["plozz-logo-\(name)"]
             option.tap()
@@ -1930,11 +1941,37 @@ final class SettingsInteractionTests: XCTestCase {
         }
     }
 
+    func testAppearanceStripsScrollAtAccessibilityTextSizes() {
+        launch(arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        for (firstID, lastID) in [("theme-option-oled", "theme-option-system"),
+                                  ("plozz-logo-Default", "plozz-logo-Classic")] {
+            let first = app.buttons[firstID]
+            reveal(first)
+            let last = app.buttons[lastID]
+            let strip = app.scrollViews.containing(.button, identifier: firstID).firstMatch
+            let initialX = first.frame.minX
+            XCTAssertEqual(first.frame.minY, last.frame.minY, accuracy: 1)
+            if last.frame.maxX > strip.frame.maxX {
+                for _ in 0..<4 where !strip.frame.contains(last.frame) { strip.swipeLeft() }
+                XCTAssertLessThan(first.frame.minX, initialX)
+            }
+            XCTAssertTrue(last.isHittable)
+        }
+    }
+
     func testThemeCardsMenusAndMusicLinkKeepSeparateActions() {
         launch()
         XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5))
         let light = app.buttons["theme-option-light"]
         XCTAssertTrue(light.waitForExistence(timeout: 3), app.debugDescription)
+        let system = app.buttons["theme-option-system"]
+        for name in ["oled", "dark", "light"] {
+            let frame = app.buttons["theme-option-\(name)"].frame
+            XCTAssertEqual(frame.minY, system.frame.minY, accuracy: 1)
+            XCTAssertEqual(frame.width, system.frame.width, accuracy: 1)
+            XCTAssertGreaterThanOrEqual(frame.width, 44)
+        }
+        capture("appearance-theme-strip")
         light.tap()
         XCTAssertTrue(light.isSelected)
         let gradient = app.switches["Gradient Backgrounds"]
@@ -1956,7 +1993,7 @@ final class SettingsInteractionTests: XCTestCase {
         reveal(music)
         music.tap()
         XCTAssertTrue(app.navigationBars["Music player"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["music-appearance-matchTheme"].exists)
+        XCTAssertTrue(app.buttons["Match App Theme"].waitForExistence(timeout: 3))
     }
 
     func testLabelEditsEnterCustomAndPresetsReplaceAllViews() {

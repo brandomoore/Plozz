@@ -3,10 +3,7 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
-/// The compact, in-Settings variant of the onboarding theme picker: a row of
-/// smaller preview cards (`ThemeOptionCard(compact:)`) that share the detail
-/// pane's width. Tapping a card selects that theme; the active one carries the
-/// same accent wash/ring the full picker uses.
+/// The compact Settings picker keeps the selection treatment of the onboarding cards.
 ///
 /// The swatches are theme-independent graphics, so this needs no device colour
 /// scheme — it simply binds the selection.
@@ -20,8 +17,8 @@ public struct CompactThemePicker: View {
 
     public var body: some View {
         #if os(iOS)
-        AppearancePreviewLayout(options: AppTheme.pickerOrder) { theme, _ in
-            option(theme)
+        AppearancePreviewStrip {
+            ForEach(AppTheme.pickerOrder) { option($0) }
         }
         #else
         HStack(alignment: .top, spacing: 16) {
@@ -43,13 +40,14 @@ public struct CompactThemePicker: View {
     private func option(_ theme: AppTheme) -> some View {
         PreviewCard(
             title: theme.displayName, isSelected: selection == theme,
-            accent: palette.accent, compact: true, swatchAspectRatio: 1.6,
-            titleLineLimit: nil,
+            accent: palette.accent, compact: true, swatchHeight: 32,
+            titleLineLimit: nil, titleSizeGroup: AppTheme.pickerOrder.map(\.displayName),
             cornerRadius: MobileSettingsMetrics.previewCardCornerRadius,
             contentInset: MobileSettingsMetrics.previewCardInset,
             action: { selection = theme }
         ) {
             ThemeSwatch(theme: theme, cornerRadius: MobileSettingsMetrics.previewContentCornerRadius)
+                .frame(minWidth: 44 - 2 * MobileSettingsMetrics.previewCardInset)
         }
         .accessibilityLabel(Text(theme.displayName))
         .accessibilityAddTraits(selection == theme ? .isSelected : [])
@@ -59,6 +57,20 @@ public struct CompactThemePicker: View {
 }
 
 #if os(iOS)
+struct AppearancePreviewStrip<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: MobileSettingsMetrics.previewGridInset) {
+                content()
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .settingsPreviewRow()
+    }
+}
+
 struct AppearancePreviewLayout<Option: Identifiable, Content: View>: View {
     let options: [Option]
     @ViewBuilder let content: (Option, [Option]) -> Content

@@ -1956,10 +1956,6 @@ struct PlozziOSAppearanceSettingsView: View {
                 }
             }
             .settingsSearchGroup(["theme", "gradient-backgrounds", "liquid-glass"])
-            SettingsSectionGroup("Plozz logo") {
-                PlozzLogoPicker().settingsSearchAnchor("plozz-logo")
-            }
-            .settingsSearchGroup(["plozz-logo"])
             SettingsSectionGroup {
                 ForEach([Page.cards, .artwork, .circadian]) { page in
                     Button { destination = page } label: {
@@ -1969,6 +1965,10 @@ struct PlozziOSAppearanceSettingsView: View {
                     .accessibilityIdentifier("appearance-\(page.rawValue)")
                 }
             }
+            SettingsSectionGroup("Plozz logo") {
+                PlozzLogoPicker().settingsSearchAnchor("plozz-logo")
+            }
+            .settingsSearchGroup(["plozz-logo"])
         }
         .settingsPageSurface()
         .navigationTitle("Appearance")

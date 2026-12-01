@@ -1,5 +1,6 @@
 import unittest
 import xml.etree.ElementTree as ET
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
@@ -8,6 +9,26 @@ from tools import generate_brand_assets as brand
 
 
 class BrandWordmarkTests(unittest.TestCase):
+    def test_mobile_default_keeps_the_supplied_composition_and_profile(self):
+        with Image.open(brand.IOS_ICON) as tile, Image.open(brand.ART / "launcher.png") as source:
+            self.assertEqual(tile.mode, "RGB")
+            self.assertEqual(tile.size, source.size)
+            self.assertEqual(tile.info["icc_profile"], source.info["icc_profile"])
+            opaque = np.asarray(source.getchannel("A")) == 255
+            np.testing.assert_array_equal(np.asarray(tile)[opaque], np.asarray(source.convert("RGB"))[opaque])
+            self.assertEqual(tile.getpixel((0, 0)), (21, 21, 21))
+
+    def test_mobile_picker_icons_share_the_supplied_launcher_silhouette(self):
+        catalog = Path(brand.IOS_ICON).parent.parent
+        with Image.open(brand.ART / "launcher.png") as source:
+            expected = source.resize((240, 240), Image.Resampling.LANCZOS)
+            for name in ("Default", "Mascot", "Classic"):
+                with self.subTest(name=name), Image.open(catalog / f"BrandPreview{name}.imageset/art.png") as preview:
+                    np.testing.assert_array_equal(preview.getchannel("A"), expected.getchannel("A"))
+                    if name == "Default":
+                        np.testing.assert_array_equal(preview, expected)
+                        self.assertEqual(preview.info["icc_profile"], source.info["icc_profile"])
+
     def test_tall_letter_keeps_the_soft_highlight_from_the_supplied_preview(self):
         source = ET.parse(brand.ART / "wordmark-pastel.svg").getroot()
         rendered = brand.render_svg(source, (0, 0, 1024, 1024))
