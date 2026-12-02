@@ -44,7 +44,7 @@ struct PlozziOSProfileSelectionView: View {
     }
 
     private var presentsAuthorization: Bool {
-        pendingTap == nil && selectedProfileID != nil && !selectionCompleted
+        pendingTap == nil && selectedProfileID != nil
             && !isCheckingOnPicker && (hasPresentedAuthorization || hasPendingAuthorization)
     }
 
@@ -107,7 +107,7 @@ struct PlozziOSProfileSelectionView: View {
                 identityNamespace: profileIdentity,
                 selectedProfileID: selectedProfileID,
                 isCovered: presentsAuthorization,
-                centersSelection: pendingTap?.startsHomeFlight ?? selectionCompleted,
+                centersSelection: pendingTap?.startsHomeFlight ?? (selectionCompleted && !hasPresentedAuthorization),
                 showsPINLock: appModel.accountsProviders.profileShowsPINLock,
                 offlineMode: appModel.isOfflineModeAvailable ? Binding(
                     get: { appModel.isOfflineMode },
@@ -151,8 +151,8 @@ struct PlozziOSProfileSelectionView: View {
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.48), value: presentsAuthorization)
         .onChange(of: presentsAuthorization) { _, presented in
-            // Once opened, keep the gate through chained PINs and completion
-            // instead of revealing the picker between authorization phases.
+            // Home can become ready after authorization finishes. Keep the last
+            // PIN screen in place until the host dismisses this picker.
             if presented { hasPresentedAuthorization = true }
         }
         .onChange(of: selectionCompleted) { _, completed in

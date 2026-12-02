@@ -196,6 +196,31 @@ final class ProfilePickerInteractionTests: XCTestCase {
         ))
     }
 
+    func testAcceptedPlexPINStaysInPlaceUntilHomeIsRevealed() throws {
+        app.launchArguments = ["--profile-selection-fixture", "--hold-home-handoff"]
+        app.launch()
+        let profile = app.buttons["Protected"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 10))
+        profile.tap()
+        let heading = app.staticTexts["profile-pin-name"]
+        XCTAssertTrue(app.buttons["2"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+        let initialHeading = heading.frame
+        enterPIN(["2", "4", "6", "8"])
+
+        let reveal = app.buttons["Reveal Home"]
+        XCTAssertTrue(reveal.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(heading.exists, "Keep the entered PIN on screen after authorization.")
+        XCTAssertEqual(heading.frame.midX, initialHeading.midX, accuracy: 1)
+        XCTAssertEqual(heading.frame.midY, initialHeading.midY, accuracy: 1)
+        let progress = app.activityIndicators["Loading"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 3), app.debugDescription)
+        XCTAssertLessThanOrEqual(max(progress.frame.width, progress.frame.height), 24)
+        XCTAssertFalse(app.buttons["2"].isEnabled)
+        try assertHomeIsCovered()
+        reveal.tap()
+        XCTAssertTrue(app.staticTexts["fixture-selection-result"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+    }
+
     private func enterPIN(_ digits: [String]) {
         XCTAssertTrue(app.buttons[digits[0]].wait(for: \.isHittable, toEqual: true, timeout: 5))
         for digit in digits { app.buttons[digit].tap() }

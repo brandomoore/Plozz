@@ -150,6 +150,9 @@ public struct PINEntryScaffold<Badge: View>: View {
     @Environment(\.pinProfileTransition) private var profileTransition
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var entry = PINEntryState()
+    #if os(iOS)
+    @State private var showsSubmissionProgress = false
+    #endif
 
     public init(
         title: LocalizedStringResource,
@@ -371,17 +374,38 @@ public struct PINEntryScaffold<Badge: View>: View {
         #endif
     }
 
+    @ViewBuilder private var entryProgress: some View {
+        let dots = PINProgressDots(filledCount: isSubmitting
+            ? max(entry.pin.count, entry.submittedDigitCount) : entry.pin.count)
+        #if os(iOS)
+        dots
+            .overlay(alignment: .trailing) {
+                if isSubmitting, showsSubmissionProgress {
+                    ProgressView()
+                        .controlSize(.small)
+                        .accessibilityLabel("Loading")
+                        .alignmentGuide(.trailing) { $0[.leading] - 12 }
+                }
+            }
+            .task(id: isSubmitting) {
+                showsSubmissionProgress = false
+                guard isSubmitting else { return }
+                do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+                showsSubmissionProgress = true
+            }
+        #else
+        HStack(spacing: 18) {
+            dots
+            if isSubmitting { ProgressView().controlSize(.large) }
+        }
+        #endif
+    }
+
     @ViewBuilder
     private var padColumn: some View {
         VStack(spacing: 28) {
-            HStack(spacing: 18) {
-                PINProgressDots(filledCount: isSubmitting
-                    ? max(entry.pin.count, entry.submittedDigitCount) : entry.pin.count)
-                if isSubmitting {
-                    ProgressView().controlSize(.large)
-                }
-            }
-            .modifier(PINKeyEntrance(enabled: animatesKeyEntrance, position: 0, reduceMotion: reduceMotion))
+            entryProgress
+                .modifier(PINKeyEntrance(enabled: animatesKeyEntrance, position: 0, reduceMotion: reduceMotion))
             PINDialPad(
                 animatesEntrance: animatesKeyEntrance,
                 onDigit: appendDigit, onDelete: deleteDigit
