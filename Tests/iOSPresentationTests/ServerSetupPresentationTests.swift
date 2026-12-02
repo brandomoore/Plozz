@@ -12,6 +12,41 @@ import XCTest
 
 @MainActor
 final class ServerSetupPresentationTests: XCTestCase {
+    func testNewProfileOpensOnProviderChoicesAndChoosesLibrariesOnlyAfterConnecting() async throws {
+        let suite = "PhoneProfileSource.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profileStore = ProfileStore(defaults: defaults)
+        profileStore.setFirstRunProfileSetupComplete(true)
+        let accounts = AccountStore(secureStore: InMemorySecureStore())
+        let server = MediaServer(id: "media", name: "Media", baseURL: URL(string: "https://media.invalid")!, provider: .jellyfin)
+        let account = Account(server: server, userID: "existing", userName: "Existing", deviceID: "fixture")
+        try accounts.add(account, token: "fixture")
+        let app = PlozziOSAppModel(appAdmissionStore: AppAdmissionStore(defaults: defaults),
+                                   accountStore: accounts, profileStore: profileStore)
+        app.saveProfile(.init(id: nil, name: "New viewer", avatarSymbol: "person", colorIndex: 0))
+        for _ in 0..<200 where app.profileOnboardingStep == nil { await Task.yield() }
+        XCTAssertEqual(app.profileOnboardingStep, .source)
+        let viewer = app.profiles.activeProfileID
+        let image = try await render(PlozziOSProfileOnboardingCover(appModel: app).environment(\.themePalette, .dark),
+                                     size: CGSize(width: 390, height: 844), light: false)
+        let text = try recognize(image).joined(separator: " ")
+        XCTAssertTrue(text.contains("Jellyfin") && text.contains("Plex"), text)
+        XCTAssertFalse(text.contains("No sources") || text.contains("Saved for") || text.contains("Not Now"), text)
+        app.leaveProfileSourcePicker(generation: app.profiles.selectionGeneration, skip: true)
+        XCTAssertEqual(app.profileOnboardingStep, .source)
+        app.beginManagedServerPresentation()
+        XCTAssertThrowsError(try app.useSavedSignIn(account, for: server))
+        XCTAssertTrue(app.persist([account.session(token: "fixture")]))
+        app.finishManagedServerPresentation()
+        for _ in 0..<200 where app.pendingLibrarySelection == nil { await Task.yield() }
+        XCTAssertEqual(app.pendingLibrarySelection?.accountIDs, [account.id])
+        app.completeLibrarySelection()
+        XCTAssertEqual(app.profileOnboardingStep, .seerr)
+        XCTAssertEqual(app.profiles.storedActiveAccountIDs(for: viewer), [account.id])
+        XCTAssertFalse(app.profiles.activeProfile.needsSetup)
+    }
+
     func testSourcesShowOnlyTheViewersConnectionsBeforeAddAndUseTheWebsiteLogo() async throws {
         let artwork = UIGraphicsImageRenderer(size: CGSize(width: 32, height: 32)).image { context in
             UIColor(red: 0, green: 1, blue: 0.25, alpha: 1).setFill()

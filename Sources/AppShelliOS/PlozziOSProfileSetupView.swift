@@ -7,17 +7,8 @@ import FeatureProfiles
 import FeatureSettings
 import SwiftUI
 
-/// The new-profile setup step on iOS: the REAL Libraries screen, with Done.
-///
-/// Deliberately not a second implementation, for the same reason the tvOS step
-/// reuses its Libraries screen. Setup asks exactly what Settings → Libraries
-/// asks — which servers this profile uses, who it watches as on each, and which
-/// libraries it shows — so it shows that screen rather than a lookalike that
-/// would drift from it.
-///
-/// It differs from tvOS only in which screen that is: iOS's Libraries page is a
-/// `Form`, and the tvOS one is a focus-driven list. The *policy* the two share
-/// (the gate, when it lifts, what happens next) lives in the model.
+/// A new profile starts at the first-run provider chooser. Profiles that
+/// already have sources review them in the existing Libraries screen.
 struct PlozziOSProfileSetupView: View {
     let appModel: PlozziOSAppModel
     let onDone: () -> Void
@@ -25,20 +16,25 @@ struct PlozziOSProfileSetupView: View {
 
     @State private var showingAddServer = false
     @State private var addUserServer: MediaServer?
+    @State private var selectedProvider: ProviderKind?
 
     var body: some View {
         NavigationStack {
-            PlozziOSMyLibrariesSettingsView(
-                appModel: appModel,
-                onAddServer: showAddServer,
-                onAddUser: showAddUser(on:),
-                presentation: .profileSetup
-            )
-            .navigationTitle("Set Up \(appModel.profiles.activeProfile.name)")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", action: onDone)
+            if appModel.profileOnboardingStep == .source {
+                sourcePicker
+            } else {
+                PlozziOSMyLibrariesSettingsView(
+                    appModel: appModel,
+                    onAddServer: showAddServer,
+                    onAddUser: showAddUser(on:),
+                    presentation: .profileSetup
+                )
+                .navigationTitle("Set Up \(appModel.profiles.activeProfile.name)")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Done", action: onDone)
+                    }
                 }
             }
         }
@@ -56,15 +52,17 @@ struct PlozziOSProfileSetupView: View {
             onDismiss: {
                 appModel.finishManagedServerPresentation()
                 addUserServer = nil
+                selectedProvider = nil
             }
         ) {
             AddServerView(
                 appModel: appModel,
-                initialProvider: addUserServer?.provider,
+                initialProvider: selectedProvider ?? addUserServer?.provider,
                 initialAddress: addUserServer?.baseURL.absoluteString ?? ""
             )
             .presentationSizing(.page)
         }
+
         // These belong to the setup cover, not the app root. Keeping them here
         // prevents Home appearing between account/user selection, Plex PIN and
         // the libraries step.
@@ -86,6 +84,34 @@ struct PlozziOSProfileSetupView: View {
             PlozziOSLibrarySelectionView(
                 appModel: appModel, accountIDs: selection.accountIDs
             )
+        }
+    }
+
+    private var sourcePicker: some View {
+        let generation = appModel.profiles.selectionGeneration
+        let permitted = appModel.permitsSourceSetup(generation: generation)
+            && appModel.profileOnboardingID == appModel.profiles.activeProfileID
+        return ServerOnboardingPage(provider: nil, title: Text(SettingsCopy.addSource)) {
+            ServerProviderChoices { provider in
+                guard appModel.permitsSourceSetup(generation: generation),
+                      appModel.profileOnboardingID == appModel.profiles.activeProfileID else { return }
+                selectedProvider = provider
+                showAddServer()
+            }
+            .disabled(!permitted)
+            if let error = appModel.accountError {
+                Label { error.text } icon: { Image(systemName: "exclamationmark.triangle") }
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Back") { appModel.leaveProfileSourcePicker(generation: generation, skip: false) }
+            }
+            if appModel.allowsStandalonePlayback && permitted {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Not Now") { appModel.leaveProfileSourcePicker(generation: generation, skip: true) }
+                }
+            }
         }
     }
 
@@ -177,7 +203,7 @@ struct PlozziOSProfileOnboardingCover: View {
             // Never expose the profile picker / tab shell between setup pages.
             AppBackground(palette: palette).ignoresSafeArea()
             switch appModel.profileOnboardingStep {
-            case .libraries:
+            case .source, .libraries:
                 PlozziOSProfileSetupView(
                     appModel: appModel,
                     onDone: { appModel.advanceProfileOnboarding() }

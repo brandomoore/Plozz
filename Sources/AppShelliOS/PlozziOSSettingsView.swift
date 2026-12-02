@@ -181,7 +181,7 @@ struct PlozziOSSettingsView: View {
         Binding<PlexHomeUsersModel.PendingPlexUserSelection?>
     {
         Binding(
-            get: { appModel.plexHomeUsers.pendingPlexUserSelection },
+            get: { appModel.profileSetupOwnsSourcePresentation ? nil : appModel.plexHomeUsers.pendingPlexUserSelection },
             set: { selection in
                 if selection == nil {
                     appModel.cancelPlexUserSelectionDuringOnboarding()
@@ -194,7 +194,7 @@ struct PlozziOSSettingsView: View {
         Binding<PlexHomeUsersModel.PlexPINRequest?>
     {
         Binding(
-            get: { appModel.plexPINRequestForAppPresentation },
+            get: { appModel.profileSetupOwnsSourcePresentation ? nil : appModel.plexPINRequestForAppPresentation },
             set: { request in
                 if request == nil {
                     appModel.plexHomeUsers.dismissPlexPINIfPresented()
@@ -207,7 +207,7 @@ struct PlozziOSSettingsView: View {
         Binding<PlozziOSAppModel.PendingLibrarySelection?>
     {
         Binding(
-            get: { appModel.pendingLibrarySelection },
+            get: { appModel.profileSetupOwnsSourcePresentation ? nil : appModel.pendingLibrarySelection },
             set: { selection in
                 if selection == nil {
                     appModel.completeLibrarySelection()

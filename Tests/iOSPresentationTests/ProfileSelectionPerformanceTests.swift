@@ -53,8 +53,9 @@ final class ProfileSelectionPerformanceTests: XCTestCase {
         }
         app.accountsProviders.tokenResolver = { _ in "fixture" }
         app.accountsProviders.reloadAccounts()
-        app.saveProfile(.init(id: nil, name: "Library choices", avatarSymbol: "person.fill", colorIndex: 0))
-        let profileID = app.profiles.activeProfileID
+        let profileID = app.profiles.add(name: "Library choices", activeAccountIDs: app.accounts.map(\.id),
+                                         isAwaitingSetup: true).id
+        app.selectProfile(profileID)
         let setupDeadline = ContinuousClock.now + .seconds(3)
         while app.profileOnboardingStep != .libraries, ContinuousClock.now < setupDeadline {
             try await Task.sleep(for: .milliseconds(20))
@@ -113,11 +114,17 @@ final class ProfileSelectionPerformanceTests: XCTestCase {
             }
             defer { heartbeat.cancel() }
             for enabled in [false, true, false, true] {
-                let control = try XCTUnwrap(switches(setupController().view).min {
-                    $0.convert($0.bounds, to: window).minY < $1.convert($1.bounds, to: window).minY
-                })
-                control.setOn(enabled, animated: false)
-                control.sendActions(for: .valueChanged)
+                if enabled {
+                    // Removing a source removes its row. Restore the fixture's
+                    // membership, not the next server's visible switch.
+                    app.setAccount("shell-0", enabled: true, for: profileID)
+                } else {
+                    let control = try XCTUnwrap(switches(setupController().view).min {
+                        $0.convert($0.bounds, to: window).minY < $1.convert($1.bounds, to: window).minY
+                    })
+                    control.setOn(false, animated: false)
+                    control.sendActions(for: .valueChanged)
+                }
                 XCTAssertEqual(app.activeAccountIDs(for: profileID).contains("shell-0"), enabled)
                 try await Task.sleep(for: .milliseconds(400))
             }

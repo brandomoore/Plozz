@@ -451,14 +451,14 @@ registry.
 
 ## Appearance onboarding
 
-On Apple TV, a new profile with no sources starts at the same provider picker
-as first run. Connecting a source and choosing its libraries completes the
+On Apple TV, iPhone, and iPad, a new profile with no sources starts at the same
+provider picker as first run. Connecting a source and choosing its libraries completes the
 profile's Libraries step. Back from the picker leaves setup unfinished and
 returns to profile selection. Standalone users can choose Not Now to continue
 without a source. When connecting all Plex Home users, the viewer chooses
 their identity before import so an unmatched viewer keeps their local profile.
-Profiles that already have sources keep their
-Libraries step; another profile's memberships are never inherited.
+Profiles that already have sources keep their Libraries step; another
+profile's memberships are never inherited.
 
 Apple TV first-run and new-profile setup share Theme then Navigation. Continue
 or Menu on Navigation completes appearance setup, including the durable profile

@@ -8,6 +8,119 @@ import XCTest
 
 @MainActor
 final class PlexHomeOnboardingFlowTests: XCTestCase {
+    func testStandaloneProfileCanPauseResumeAndSkipItsSource() async throws {
+        let suite = "StandaloneProfileSource.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let admission = AppAdmissionStore(defaults: defaults)
+        admission.recordStandaloneChoice()
+        let profileStore = ProfileStore(defaults: defaults)
+        profileStore.setFirstRunProfileSetupComplete(true)
+        let app = PlozziOSAppModel(appAdmissionStore: admission,
+                                   accountStore: AccountStore(secureStore: InMemorySecureStore()), profileStore: profileStore)
+        app.saveProfile(.init(id: nil, name: "Viewer", avatarSymbol: "person", colorIndex: 0))
+        for _ in 0..<200 where app.profileOnboardingStep == nil { await Task.yield() }
+        let id = app.profiles.activeProfileID
+        app.leaveProfileSourcePicker(generation: app.profiles.selectionGeneration, skip: false)
+        XCTAssertTrue(app.mustChooseProfile)
+        app.resumeProfileOnboardingIfNeeded()
+        XCTAssertNil(app.profileOnboardingStep)
+        XCTAssertTrue(app.profiles.activeProfile.needsSetup)
+        app.selectProfile(id)
+        app.resumeProfileOnboardingIfNeeded()
+        XCTAssertEqual(app.profileOnboardingStep, .source)
+        app.leaveProfileSourcePicker(generation: app.profiles.selectionGeneration, skip: true)
+        XCTAssertEqual(app.profileOnboardingStep, .seerr)
+        XCTAssertFalse(app.profiles.activeProfile.needsSetup)
+        XCTAssertEqual(app.profiles.storedActiveAccountIDs(for: id), [])
+    }
+
+    func testUnfinishedSourceSetupWaitsForTheLaunchProfilePicker() throws {
+        let suite = "ResumeProfileSource.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = ProfileStore(defaults: defaults)
+        let profiles = ProfilesModel(store: store)
+        profiles.markFirstRunProfileSetupComplete()
+        let viewer = profiles.add(name: "Viewer", activeAccountIDs: [], isAwaitingSetup: true)
+        profiles.select(viewer.id)
+        let app = PlozziOSAppModel(appAdmissionStore: AppAdmissionStore(defaults: defaults),
+                                   accountStore: AccountStore(secureStore: InMemorySecureStore()), profileStore: store)
+        app.resumeProfileOnboardingIfNeeded()
+        XCTAssertNil(app.profileOnboardingStep)
+        app.selectProfile(viewer.id)
+        app.resumeProfileOnboardingIfNeeded()
+        XCTAssertEqual(app.profileOnboardingStep, .source)
+    }
+
+    func testNewProfileConnectsKnownPlexLoginAsChosenViewer() async throws {
+        let suite = "PlexNewProfileSource.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let account = Account(server: .init(id: "server", name: "Server", baseURL: URL(string: "https://plex.invalid")!,
+                                            provider: .plex), userID: "owner", userName: "Owner", deviceID: "fixture")
+        try store.add(account, token: "fixture")
+        let profileStore = ProfileStore(defaults: defaults)
+        profileStore.setFirstRunProfileSetupComplete(true)
+        let app = PlozziOSAppModel(appAdmissionStore: AppAdmissionStore(defaults: defaults),
+                                   accountStore: store, profileStore: profileStore)
+        let original = app.profiles.activeProfileID
+        app.profiles.setActiveAccountIDs([account.id], for: original)
+        let viewer = PlexHomeUser(id: "viewer", name: "Plex Viewer", requiresPIN: false)
+        app.plexHomeUsers.plexHomeUsersFetch = { _, _ in
+            [PlexHomeUser(id: "admin", name: "Admin", requiresPIN: true, isAdmin: true), viewer]
+        }
+        app.plexHomeUsers.plexHomeUserSwitch = { _, _, _, _ in "viewer-cloud" }
+        app.plexHomeUsers.plexServerTokenResolve = { _, _, _ in "viewer-server" }
+        app.saveProfile(.init(id: nil, name: "My profile", avatarSymbol: "person", colorIndex: 0))
+        for _ in 0..<200 where app.profileOnboardingStep == nil { await Task.yield() }
+        let profileID = app.profiles.activeProfileID
+        app.beginManagedServerPresentation()
+        XCTAssertTrue(app.persist([account.session(token: "fixture")]))
+        app.finishManagedServerPresentation()
+        for _ in 0..<200 where app.plexHomeUsers.pendingPlexUserSelection == nil { await Task.yield() }
+        XCTAssertEqual(app.importPlexHomeProfilesDuringOnboarding(), .chooseViewer)
+        XCTAssertTrue(app.selectPlexUserDuringOnboarding(viewer, addAllProfiles: true))
+        for _ in 0..<200 where app.pendingLibrarySelection == nil { await Task.yield() }
+        await app.plexHomeUsers.waitForPlexPINRequirementCheck()
+        XCTAssertEqual(app.pendingLibrarySelection?.accountIDs, [account.id])
+        app.completeLibrarySelection()
+        XCTAssertEqual(app.profileOnboardingStep, .seerr)
+        XCTAssertNil(app.pendingFirstRunStep)
+        XCTAssertEqual(app.profiles.activeProfileID, profileID)
+        XCTAssertEqual(app.profiles.activeProfile.name, "My profile")
+        XCTAssertEqual(app.profiles.activeProfile.homeUserBinding(forPlexAccount: account.id)?.homeUserID, viewer.id)
+        XCTAssertEqual(app.profiles.storedActiveAccountIDs(for: original), [account.id])
+    }
+
+    func testDeselectingTheLastSourceDismissesLibrariesWithoutStrandingSetup() async throws {
+        for standalone in [false, true] {
+            let suite = "ProfileLibrarySelection.\(UUID())"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let admission = AppAdmissionStore(defaults: defaults)
+            if standalone { admission.recordStandaloneChoice() }
+            let profileStore = ProfileStore(defaults: defaults)
+            profileStore.setFirstRunProfileSetupComplete(true)
+            let app = PlozziOSAppModel(appAdmissionStore: admission,
+                                       accountStore: AccountStore(secureStore: InMemorySecureStore()), profileStore: profileStore)
+            app.saveProfile(.init(id: nil, name: "Viewer", avatarSymbol: "person", colorIndex: 0))
+            for _ in 0..<200 where app.profileOnboardingStep == nil { await Task.yield() }
+            let session = UserSession(server: .init(id: "media", name: "Media", baseURL: URL(string: "https://media.invalid")!,
+                                                    provider: .jellyfin), userID: "viewer", userName: "Viewer",
+                                      deviceID: "fixture", accessToken: "fixture")
+            XCTAssertTrue(app.persist([session]))
+            for _ in 0..<200 where app.pendingLibrarySelection == nil { await Task.yield() }
+            let accountID = try XCTUnwrap(app.pendingLibrarySelection?.accountIDs.first)
+            app.setAccount(accountID, enabled: false, for: app.profiles.activeProfileID)
+            app.completeLibrarySelection()
+            XCTAssertNil(app.pendingLibrarySelection)
+            XCTAssertEqual(app.profileOnboardingStep, standalone ? .seerr : .source)
+            XCTAssertEqual(app.profiles.activeProfile.needsSetup, !standalone)
+        }
+    }
+
     func testRepeatSignInRecoversSelectedServerWithoutBorrowingAnotherViewersIdentity() async throws {
         let suite = "PlexReconnect.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
