@@ -2218,14 +2218,9 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             scanBinding?.updateCatalog(configuration, channels: channels)
         }
         imports.beforeSourceRefresh = { [weak scanBinding] in scanBinding?.invalidate($0) }
-        imports.generatedProgramLoader = { [weak libraryService, libraryIsAuthorized] channelIDs, range in
-            guard let libraryService, libraryIsAuthorized() else {
-                throw LibraryChannelError.authorizationChanged
-            }
-            return try libraryService.programmes(
-                channelIDs: channelIDs, from: range.start, to: range.end
-            )
-        }
+        imports.generatedProgramLoader = LibraryChannelService.programSearchLoader(
+            service: libraryService, isAuthorized: libraryIsAuthorized
+        )
     }
 
     private func authorizesPlayback(_ prepared: LiveTVPreparedStream) -> Bool {

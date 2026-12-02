@@ -39,6 +39,8 @@ package final class TrackerActivationStore: @unchecked Sendable {
     private let defaults: UserDefaults
     private let lock = NSLock()
     @ObservationIgnored private var namespace: String?
+    @ObservationIgnored private var namespaceRevision: UInt64 = 0
+    package var profileGeneration: UInt64 { lock.withLock { namespaceRevision } }
     @MainActor private var revision = 0
 
     package init(_ tracker: String, namespace: String? = nil, defaults: UserDefaults = .standard) {
@@ -49,6 +51,7 @@ package final class TrackerActivationStore: @unchecked Sendable {
 
     package func setNamespace(_ namespace: String?, update: () -> Void) {
         lock.withLock {
+            namespaceRevision &+= 1
             self.namespace = namespace
             update()
         }

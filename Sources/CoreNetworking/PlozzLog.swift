@@ -93,10 +93,10 @@ public enum PlozzLog {
     /// Strips query items that commonly carry secrets (e.g. `?secret=`, `?api_key=`).
     public static func redact(url: URL) -> String {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
-            return url.absoluteString
+            return "<private>"
         }
         let sensitiveQuery: Set<String> = [
-            "secret", "api_key", "apikey", "x-plex-token", "token",
+            "secret", "api_key", "apikey", "x-plex-token", "token", "pin",
             "opentoken", "livestreamid", "playsessionid", "username", "password", "st",
             "access_token", "refresh_token", "signature", "sig", "u", "t", "s", "p"
         ]

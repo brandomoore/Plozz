@@ -5,12 +5,14 @@ import Foundation
 extension MALClient {
     func historySnapshot(
         accessToken: String, connectionID: String,
+        expectedOwner: Int? = nil, target: (id: Int, type: String)? = nil,
         validateScope: @escaping @Sendable () async throws -> Void
     ) async throws -> TrackerHistorySnapshot {
         let owner: MALHistoryOwner = try await historyRead(
             path: "/users/@me", accessToken: accessToken, validateScope: validateScope
         )
         guard owner.id > 0 else { throw TrackerHistoryError.invalidObservation }
+        guard expectedOwner.map({ $0 == owner.id }) ?? true else { throw TrackerHistoryError.scopeChanged }
         var observations: [TrackerHistoryObservation] = []
         var seenIDs = Set<Int>()
         var offset = 0
@@ -28,6 +30,11 @@ extension MALClient {
             )
             guard page.data.count <= 1_000 else { throw TrackerHistoryError.incompleteSnapshot }
             for entry in page.data {
+                if let target, entry.node.id == target.id {
+                    guard entry.node.media_type == target.type, entry.list_status.is_rewatching != nil else {
+                        throw TrackerHistoryError.invalidObservation
+                    }
+                }
                 guard seenIDs.insert(entry.node.id).inserted else { throw TrackerHistoryError.incompleteSnapshot }
                 let observation = try entry.observation()
                 if case .animeList(let progress) = observation.fact, let updated = progress.updatedAt {
@@ -60,7 +67,7 @@ extension MALClient {
         try await validateScope()
         var endpoint = Endpoint(
             method: .get, path: path, queryItems: query,
-            headers: ["Authorization": "Bearer \(accessToken)", "Accept": "application/json"],
+            headers: ["Authorization": "Bearer \(accessToken)", "Accept": "application/json", "Cache-Control": "no-cache"],
             redirectPolicy: .sameOrigin
         )
         endpoint.maximumResponseBytes = 8 * 1_024 * 1_024

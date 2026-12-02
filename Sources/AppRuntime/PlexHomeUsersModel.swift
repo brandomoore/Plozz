@@ -1850,7 +1850,7 @@ public final class PlexHomeUsersModel {
             guard isCurrentSwitch() else {
                 return .failure(CancellationError())
             }
-            PlozzLog.auth.error("Plex Home-user switch failed: \(error)")
+            PlozzLog.auth.error("Plex Home-user switch request failed")
             HandoffDiagnostics.emit("plex-home SWITCH failed=request")
             if refreshServerCredential, pendingPlexPINRequest?.accountID == accountID {
                 plexPINError = ProfileLockCopy.plexSwitchFailed

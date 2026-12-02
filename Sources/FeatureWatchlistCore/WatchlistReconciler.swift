@@ -326,7 +326,7 @@ public actor WatchlistReconciler {
                     aliasID: change.target.aliasID,
                     destinationID: destinationID
                 )
-                if await mutationStore.isAlreadyConfirmed(
+                if await mutationStore.isSettledForReplay(
                     key,
                     desiredState: change.desiredState,
                     target: change.target,
@@ -767,18 +767,20 @@ public actor WatchlistReconciler {
                 try? await mutationStore.discard(mutation)
                 return
             }
+            let outcome: WatchlistApplyOutcome
             if let scoped = destination
                 as? any WatchlistReconciliationScopedApplying {
-                try await scoped.apply(
+                outcome = try await scoped.applyReportingMembership(
                     mutation.desiredState,
                     to: binding,
                     expectedReconciliationScope: operationScope
                 )
             } else {
                 try await destination.apply(mutation.desiredState, to: binding)
+                outcome = .confirmed
             }
-            try await mutationStore.markSucceeded(mutation, now: Date())
-            if destination.reconciliationScope == operationScope {
+            try await mutationStore.markSucceeded(mutation, outcome: outcome, now: Date())
+            if outcome == .confirmed, destination.reconciliationScope == operationScope {
                 await onWriteSucceeded(mutation.key.profileID, destination.id)
             }
             // The destination is answering again, so stop punishing it.

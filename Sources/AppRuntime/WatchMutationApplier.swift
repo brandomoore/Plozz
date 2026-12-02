@@ -525,6 +525,8 @@ extension TraktScrobbleIntent {
             parentTitle: seriesTitle,
             seasonNumber: seasonNumber,
             episodeNumber: episodeNumber,
+            episodeNumberEnd: episodeNumberEnd,
+            episodeOrdering: episodeOrdering,
             productionYear: year,
             providerIDs: providerIDs
         )

@@ -4,9 +4,33 @@ Profile-scoped anime tracking and planning-list integration retain their existin
 connection and playback paths. The connected account page on TV and mobile also
 offers an explicit **Compare with server history** action.
 
+## Planning and playback writes
+
+Planning-list Add creates an entry only when `Media.mediaListEntry` is explicitly
+null. Remove deletes only the authenticated viewer's verified `PLANNING` entry,
+using its list-entry ID, not its media ID. Replayed intents read again.
+A protected Add leaves the local watchlist intact: a missing planning row is
+not evidence of a later removal until the title is actually observed there.
+Native planning imports can label a film as a series; removing that binding
+checks the exact entry and its status, not its playback format.
+
+A stop at 80% or later can complete a matched movie or advance a series.
+Playback uses native or mapped IDs, never a title search. Only an absent,
+planning or watching entry is eligible. A positive first-season number in
+ordinary order, or an explicitly absolute episode number, may advance a counter;
+later season-relative numbers, specials-season items, unsupported orders and
+multi-episode files are skipped. A known final episode can complete the title.
+An existing watching entry needs only a progress update unless it completes.
+Scores, notes and repeats are not sent. Tracker completion may have its own
+side effects.
+
+Watchlist, playback and reviewed export serialize their final checks and writes
+within this process. AniList does not offer a conditional status/progress update
+or delete: another client can still edit the entry between read and write.
+
 ## Read-only list progress
 
-The history adapter issues GraphQL queries, never mutations. It reads the
+The history comparison issues GraphQL queries, never mutations. It reads the
 authenticated viewer ID, then every anime-list page, including non-planning
 states and private entries visible to that viewer. Every page must identify the
 same viewer and row owner, exact current page and page size, and unique descending

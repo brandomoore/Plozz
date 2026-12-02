@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// Persistent, on-disk cache of the **combined, de-duplicated** Music landing
@@ -7,9 +8,7 @@ import Foundation
 /// for detail pages.
 ///
 /// The snapshot stores the **already-merged** unified-library content, and the
-/// cache key incorporates the **visible music-library set**, so flipping a
-/// library toggle invalidates the stale snapshot instead of painting hidden
-/// content.
+/// cache key incorporates the profile, authenticated viewers and visible libraries.
 ///
 /// Concurrency: holds no mutable state — every method only reads the immutable
 /// configuration and touches the filesystem (its own synchronization domain via
@@ -53,7 +52,7 @@ public final class MusicLandingCache: Sendable {
     /// Schema-versioned directory. **Bump when the music models' coding changes**
     /// so a device with snapshots from an older shape starts fresh (decode
     /// failures are treated as a miss; a bump also reclaims orphaned files).
-    private static let schemaDirName = "plozz-music-landing-cache-v2"
+    private static let schemaDirName = "plozz-music-landing-cache-v3"
     private static let schemaDirPrefix = "plozz-music-landing-cache"
 
     private let directory: URL?
@@ -79,16 +78,6 @@ public final class MusicLandingCache: Sendable {
         self.maxEntries = maxEntries
         self.maxAge = maxAge
         if let directory { Self.removeSupersededCaches(in: directory) }
-    }
-
-    /// A stable cache key for the unified landing content scoped to a specific
-    /// **visible** music-library set, so toggling a library yields a different key
-    /// (and thus invalidates the stale combined snapshot). Order-independent.
-    public static func key(visibleLibraryIDs: [String: [String]]) -> String {
-        let parts = visibleLibraryIDs
-            .flatMap { account, libs in libs.map { "\(account):\($0)" } }
-            .sorted()
-        return parts.isEmpty ? "all" : parts.joined(separator: "|")
     }
 
     public func snapshot(for key: String) async -> Snapshot? {
@@ -143,10 +132,7 @@ public final class MusicLandingCache: Sendable {
 
     private func fileURL(for key: String) -> URL? {
         guard let directory else { return nil }
-        let safe = Data(key.utf8).base64EncodedString()
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "=", with: "")
+        let safe = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
         return directory.appendingPathComponent(safe).appendingPathExtension("json")
     }
 

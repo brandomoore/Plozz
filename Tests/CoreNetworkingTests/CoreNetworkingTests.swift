@@ -148,6 +148,12 @@ final class PlozzLogRedactionTests: XCTestCase {
         XCTAssertTrue(result.contains("Limit=5"))
     }
 
+    func testPlexPINQueryValuesAreRedactedIncludingMixedCaseAndDuplicates() throws {
+        let url = try XCTUnwrap(URL(string: "https://example.invalid/switch?pin=1357&PIN=2468&keep=ok"))
+        let logged = try XCTUnwrap(URLComponents(string: PlozzLog.redact(url: url))?.queryItems)
+        XCTAssertEqual(logged.map(\.value), ["<redacted>", "<redacted>", "ok"])
+    }
+
     func testAllSensitiveQueryParametersRedacted() {
         // Each provider has its own conventional name for a per-request token /
         // key in the query string. Each must be stripped to <redacted> in logs.

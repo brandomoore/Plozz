@@ -99,6 +99,47 @@ final class LibraryChannelServiceTests: XCTestCase {
         XCTAssertTrue(preview.snapshot.items.allSatisfy { $0.kind == .episode })
     }
 
+    func test28DayProgramSearchMergesFutureRevisionWithoutPublishingGuide() async throws {
+        let store = LibraryDefinitionMemory()
+        let (service, provider, _) = try await makeService(items: [episode("early", runtime: 1)], store: store)
+        let recipe = LibraryChannelRecipe(name: "Channel", libraries: [library], includesMovies: false)
+        let initial = try await service.preview(recipe: recipe, at: now)
+        let created = try await service.publish(initial, at: now)
+        var late = episode("late", runtime: 1)
+        late.parentTitle = "Late Show"
+        await provider.replaceItems([late])
+        let day26 = now.addingTimeInterval(26 * 86_400)
+        let edit = try await service.preview(recipe: recipe, editingChannelID: created.id, at: day26)
+        _ = try await service.publish(edit, editingChannelID: created.id, at: day26)
+        let native = LiveTVPrototypeChannel(
+            id: "native", number: 2, name: "Native", category: "Test", symbol: "tv", accent: 0, source: .plex, tagline: ""
+        )
+        let model = LiveTVPrototypeModel(now: now, channels: service.channels + [native])
+        let nativeProgram = LiveTVPrototypeProgram(
+            id: "native-slot", channelID: native.id, title: "Late News", subtitle: "",
+            start: now, end: now.addingTimeInterval(60)
+        )
+        try model.replacePrograms([nativeProgram])
+        let loader = ProgramSearchNoNetworkLoader()
+        let imports = LiveTVPrototypeImportModel(
+            loader: loader, generatedProgramLoader: LibraryChannelService.programSearchLoader(service: service) { true }
+        )
+        let revision = store.changeRevision
+        let before = service.definitions
+        let found = try await imports.searchPrograms(
+            query: "lat", range: .init(start: now, duration: 28 * 86_400), limit: 3, catalog: model
+        )
+        let schedule = try XCTUnwrap(service.schedule(channelID: created.id))
+        let first = try schedule.slot(at: edit.effectiveAt)
+        let second = try schedule.slot(at: first.end)
+        XCTAssertEqual(found.map(\.id), [nativeProgram.id, first.id, second.id])
+        XCTAssertEqual(found.map(\.title), ["Late News", "Late Show", "Late Show"])
+        XCTAssertEqual(service.definitions, before)
+        XCTAssertEqual(store.changeRevision, revision)
+        let requests = await loader.requests
+        XCTAssertEqual(requests, 0)
+    }
+
     func testPublishAndReloadPreserveGuideAndChannelIdentity() async throws {
         let store = LibraryDefinitionMemory()
         let (service, provider, cache) = try await makeService(items: [episode("e")], store: store)

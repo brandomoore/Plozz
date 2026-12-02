@@ -120,7 +120,8 @@ and every provider/feature that talks to a remote server.
   all four managed providers. These controlled protocol fixtures are not live
   upstream-server interoperability tests.
 - **Secret-safe by default.** `Authorization`, Quick Connect codes, Plex
-  tokens, etc. must not reach `PlozzLog` — pass redacted strings or omit.
+  tokens and profile PINs must not reach `PlozzLog` or Recent Activity.
+  The Plex Home switch request omits its entire URL from logging.
 - **Provider-agnostic.** No Jellyfin/Plex specifics here. Provider modules
   layer their own headers/DTOs on top.
 - **Throws `AppError`, not transport errors.** Non-2xx responses map onto

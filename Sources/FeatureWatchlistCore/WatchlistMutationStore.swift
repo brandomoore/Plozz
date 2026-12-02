@@ -113,6 +113,9 @@ public struct WatchlistDestinationReconciliationState: Codable, Hashable, Sendab
     /// Optional so records written before this existed still decode.
     public var lastConfirmedState: WatchlistDesiredState?
     public var lastConfirmedIdentity: String?
+    /// An exact target read found a protected non-planning entry. It settles
+    /// replay of this Add, but never establishes prior planning membership.
+    public var preservedAdd: Bool?
     /// A successful read observed a previously confirmed add missing. Kept until
     /// durable local intent records the removal so overlapping refreshes can
     /// report the same signal rather than consuming it.
@@ -446,6 +449,7 @@ public actor DurableWatchlistMutationStore {
             // re-sent itself indefinitely instead of settling.
             if request.desiredState == .absent {
                 var reconciliation = state.reconciliationStates[key] ?? .init()
+                reconciliation.preservedAdd = nil
                 reconciliation.explicitRemovalPending = true
                 reconciliation.observedAbsenceAfterRemoval = false
                 reconciliation.nativeRemovalObservedAt = nil
@@ -492,6 +496,16 @@ public actor DurableWatchlistMutationStore {
         // A pending removal is unfinished business regardless of what was last
         // confirmed, so never suppress a write while one is outstanding.
         return !reconciliation.explicitRemovalPending
+    }
+
+    func isSettledForReplay(
+        _ key: WatchlistMutationKey, desiredState: WatchlistDesiredState,
+        target: WatchlistMutationTarget, confirmationIdentity: String
+    ) -> Bool {
+        if desiredState == .present, let record = state.reconciliationStates[key],
+           record.preservedAdd == true, record.lastConfirmedIdentity == confirmationIdentity,
+           !record.explicitRemovalPending { return true }
+        return isAlreadyConfirmed(key, desiredState: desiredState, target: target, confirmationIdentity: confirmationIdentity)
     }
 
     /// Drop confirmations for titles the watchlist no longer tracks.
@@ -583,6 +597,7 @@ public actor DurableWatchlistMutationStore {
 
     public func markSucceeded(
         _ mutation: WatchlistMutation,
+        outcome: WatchlistApplyOutcome = .confirmed,
         now: Date = Date()
     ) throws {
         guard state.mutations.first(where: { $0.key == mutation.key }) == mutation else {
@@ -593,7 +608,8 @@ public actor DurableWatchlistMutationStore {
         state.mutations.removeAll { $0.key == key }
         var reconciliation = state.reconciliationStates[key] ?? .init()
         reconciliation.lastConfirmedAt = now
-        reconciliation.lastConfirmedState = mutation.desiredState
+        reconciliation.preservedAdd = outcome == .preservedNonMember && mutation.desiredState == .present ? true : nil
+        reconciliation.lastConfirmedState = outcome == .preservedNonMember ? .absent : mutation.desiredState
         reconciliation.lastConfirmedIdentity =
             mutation.confirmationIdentity ?? mutation.target.identityFingerprint
         if mutation.desiredState == .present {
@@ -873,6 +889,12 @@ public actor DurableWatchlistMutationStore {
                 results.append(.init(key: key, observation: .noChange))
                 continue
             }
+            if reconciliation.preservedAdd == true, !request.isPresent,
+               request.localDesiredState == .present, mutationsByKey[key] == nil,
+               reconciliation.lastConfirmedIdentity == request.confirmationIdentity {
+                results.append(.init(key: key, observation: .noChange))
+                continue
+            }
             if readStartedAt < (mutationsByKey[key]?.updatedAt ?? .distantPast)
                 || readStartedAt < (reconciliation.lastConfirmedAt ?? .distantPast) {
                 let reassert = !request.isPresent && request.localDesiredState == .present
@@ -988,6 +1010,7 @@ public actor DurableWatchlistMutationStore {
                 // but never an intent that changed after that read began.
                 reconciliation.lastConfirmedAt = now
                 reconciliation.lastConfirmedState = request.localDesiredState
+                reconciliation.preservedAdd = nil
                 reconciliation.lastConfirmedIdentity = identity
                 reconciliation.nativeRemovalObservedAt = nil
                 reconciliation.nativeAdditionCandidateReadAt = nil
@@ -1057,6 +1080,7 @@ public actor DurableWatchlistMutationStore {
         reconciliation.nativeAdditionCandidateReadAt = nil
         reconciliation.lastConfirmedAt = now
         reconciliation.lastConfirmedState = .present
+        reconciliation.preservedAdd = nil
         reconciliation.lastConfirmedIdentity = confirmationIdentity
         state.reconciliationStates[key] = reconciliation
         do {

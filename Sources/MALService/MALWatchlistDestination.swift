@@ -2,7 +2,8 @@ import CoreModels
 import CoreNetworking
 import Foundation
 
-/// Syncs the universal watchlist to MyAnimeList's **plan to watch** list.
+/// Reads MyAnimeList's plan-to-watch list and applies local watchlist changes
+/// only to absent or planning entries; playback and history have separate rules.
 ///
 /// Anime-only by construction, the same way ``AniListWatchlistDestination`` is:
 /// ``resolve(_:)`` answers `nil` unless the title carries a MAL id, and the
@@ -36,7 +37,6 @@ public actor MALWatchlistDestination:
     private let auth: MALAuthService
     private let tokenStore: MALTokenStoring
     private let profileGeneration: MALProfileGeneration
-    private let operationGate = ConcurrencyLimiter(limit: 1)
 
     public init(
         config: MALConfig,
@@ -65,16 +65,19 @@ public actor MALWatchlistDestination:
     }
 
     public func fetchEntries() async throws -> [WatchlistDestinationEntry] {
-        try await operationGate.run { [self] in
-            try await fetchEntriesUnserialized()
+        let scope = reconciliationScope
+        let generation = profileGeneration.current
+        return try await MALClient.mutationGate.runUnlessCancelled { [self] in
+            let token = try await currentAccessToken(scope: scope, generation: generation)
+            let entries = try await fetchEntriesUnserialized(accessToken: token)
+            try validateToken(token, scope: scope, generation: generation)
+            return entries
         }
     }
 
-    private func fetchEntriesUnserialized() async throws
+    private func fetchEntriesUnserialized(accessToken: String) async throws
         -> [WatchlistDestinationEntry] {
-        let response = try await client.planToWatch(
-            accessToken: try await validAccessToken()
-        )
+        let response = try await client.planToWatch(accessToken: accessToken)
         guard let values = response.data else {
             throw WatchlistDestinationError.transient
         }
@@ -121,11 +124,22 @@ public actor MALWatchlistDestination:
         to binding: WatchlistDestinationBinding,
         expectedReconciliationScope: String
     ) async throws {
-        try await operationGate.run { [self] in
-            try await applyUnserialized(
+        _ = try await applyReportingMembership(desiredState, to: binding, expectedReconciliationScope: expectedReconciliationScope)
+    }
+
+    public func applyReportingMembership(
+        _ desiredState: WatchlistDesiredState, to binding: WatchlistDestinationBinding,
+        expectedReconciliationScope: String
+    ) async throws -> WatchlistApplyOutcome {
+        let generation = profileGeneration.current
+        return try await MALClient.mutationGate.runUnlessCancelled { [self] in
+            guard generation == profileGeneration.current, reconciliationScope == expectedReconciliationScope else {
+                throw WatchlistDestinationError.authenticationRequired
+            }
+            return try await applyUnserialized(
                 desiredState,
                 to: binding,
-                expectedReconciliationScope: expectedReconciliationScope
+                expectedReconciliationScope: expectedReconciliationScope, generation: generation
             )
         }
     }
@@ -133,8 +147,8 @@ public actor MALWatchlistDestination:
     private func applyUnserialized(
         _ desiredState: WatchlistDesiredState,
         to binding: WatchlistDestinationBinding,
-        expectedReconciliationScope: String
-    ) async throws {
+        expectedReconciliationScope: String, generation: UInt64
+    ) async throws -> WatchlistApplyOutcome {
         guard binding.destinationID == id,
               let parsed = Self.parse(binding.opaqueValue) else {
             throw WatchlistDestinationError.permanent
@@ -148,27 +162,37 @@ public actor MALWatchlistDestination:
             // same way, and retrying forever helps nobody.
             throw WatchlistDestinationError.permanent
         }
-        let token = try await validAccessToken()
-        guard reconciliationScope == expectedReconciliationScope else {
+        guard generation == profileGeneration.current, reconciliationScope == expectedReconciliationScope else {
             throw WatchlistDestinationError.authenticationRequired
         }
+        let token = try await currentAccessToken(scope: expectedReconciliationScope, generation: generation)
+        let validate: @Sendable () throws -> Void = { [self] in
+            try Task.checkCancellation()
+            try validateToken(token, scope: expectedReconciliationScope, generation: generation)
+        }
         do {
-            if desiredState == .present {
+            let result = try await client.listTarget(animeID, kind: nil, accessToken: token, validateScope: validate)
+            let existing = try result.state.observations.first?.mutationListProgress()
+            try validate()
+            if let existing, existing.status != .planning, desiredState == .present { return .preservedNonMember }
+            if existing == nil, desiredState == .present {
                 try await client.updateAnimeListStatus(
                     animeID: animeID,
                     status: .planToWatch,
                     numWatchedEpisodes: nil,
                     accessToken: token
                 )
-            } else {
-                try await client.deleteAnimeListStatus(
-                    animeID: animeID,
-                    accessToken: token
-                )
+            } else if existing?.status == .planning, desiredState == .absent {
+                do {
+                    try await client.deleteAnimeListStatus(animeID: animeID, accessToken: token)
+                } catch AppError.notFound { /* Already removed. */ }
             }
-        } catch AppError.notFound where desiredState == .absent {
-            // Nothing to remove: the desired state already holds.
-            return
+            try validate()
+            return .confirmed
+        } catch let error as WatchlistDestinationError {
+            throw error
+        } catch TrackerHistoryExportError.unsupported {
+            throw WatchlistDestinationError.permanent
         } catch AppError.unauthorized {
             throw WatchlistDestinationError.authenticationRequired
         } catch AppError.rateLimited(let retryAfter) {
@@ -203,18 +227,30 @@ public actor MALWatchlistDestination:
         }
     }
 
-    private func validAccessToken() async throws -> String {
-        let generation = profileGeneration.current
-        guard let tokens = tokenStore.load() else {
+    private nonisolated func validateToken(_ token: String, scope: String, generation: UInt64) throws {
+        guard generation == profileGeneration.current, let current = tokenStore.load(),
+              scope == id.rawValue + "#" + current.stableAccountIdentity else {
+            throw WatchlistDestinationError.authenticationRequired
+        }
+        // A refresh in another adapter invalidates the read, not the sign-in.
+        guard current.accessToken == token else { throw WatchlistDestinationError.transient }
+    }
+
+    private func currentAccessToken(scope: String, generation: UInt64) async throws -> String {
+        guard profileGeneration.current == generation, let tokens = tokenStore.load(),
+              scope == id.rawValue + "#" + tokens.stableAccountIdentity else {
             throw WatchlistDestinationError.authenticationRequired
         }
         guard tokens.isExpired else { return tokens.accessToken }
         do {
             let refreshed = try await auth.refresh(tokens.refreshToken)
                 .inheritingAccountIdentity(from: tokens)
-            guard profileGeneration.performIfCurrent(
+            guard try profileGeneration.performIfCurrent(
                 generation,
-                operation: { try? tokenStore.save(refreshed) }
+                operation: {
+                    guard tokenStore.load() == tokens else { throw CancellationError() }
+                    try tokenStore.save(refreshed)
+                }
             ) else { throw CancellationError() }
             return refreshed.accessToken
         } catch is CancellationError {

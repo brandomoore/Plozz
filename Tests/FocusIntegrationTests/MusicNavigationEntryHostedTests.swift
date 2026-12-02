@@ -79,11 +79,12 @@ final class MusicNavigationEntryHostedTests: XCTestCase {
             MusicAlbum(id: "first", title: "First album"),
             MusicAlbum(id: "second", title: "Second album")
         ]
+        let context = MusicContext(accounts: [])
         await cache.store(
             .init(recentlyPlayed: recents ? albums.map { .album($0) } : [], albums: albums),
-            for: MusicLandingCache.key(visibleLibraryIDs: [:])
+            for: context.landingCacheKey
         )
-        let model = MusicLandingViewModel(context: MusicContext(accounts: []), cache: cache)
+        let model = MusicLandingViewModel(context: context, cache: cache)
         await model.load()
         let state = EntryState()
         state.pending = pending

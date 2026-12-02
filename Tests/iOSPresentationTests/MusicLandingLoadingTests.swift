@@ -105,14 +105,15 @@ final class MusicLandingLoadingTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let cache = MusicLandingCache(directory: directory)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let model = MusicLandingViewModel(context: MusicContext(accounts: [provider.resolved]), cache: cache)
+        let context = MusicContext(accounts: [provider.resolved])
+        let model = MusicLandingViewModel(context: context, cache: cache)
         let old = Task { await model.load() }
         await fulfillment(of: [entered], timeout: 2)
         await model.load()
         await gate.release()
         await old.value
         XCTAssertEqual(model.state.value?.albums.map(\.id), ["2"])
-        let snapshot = await cache.snapshot(for: MusicLandingCache.key(visibleLibraryIDs: [:]))
+        let snapshot = await cache.snapshot(for: context.landingCacheKey)
         XCTAssertEqual(snapshot?.albums.map(\.id), ["2"])
     }
 
@@ -232,7 +233,7 @@ final class MusicLandingLoadingTests: XCTestCase {
         let namespace = UUID().uuidString
         func tab(_ accounts: [ResolvedAccount], libraries: [String: [String]], profile: String) -> AnyView {
             AnyView(MusicTabView(
-                accounts: accounts, visibleLibraryIDs: libraries, controller: controller,
+                accounts: accounts, profileID: profile, visibleLibraryIDs: libraries, controller: controller,
                 authenticatedHTTPResolver: LandingHTTPResolver(), musicPlayer: settings,
                 showNowPlaying: .constant(false), namespace: profile
             ))

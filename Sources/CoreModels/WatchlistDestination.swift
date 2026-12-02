@@ -503,6 +503,27 @@ public protocol WatchlistReconciliationScopedApplying: WatchlistDestination {
         to binding: WatchlistDestinationBinding,
         expectedReconciliationScope: String
     ) async throws
+
+    func applyReportingMembership(
+        _ desiredState: WatchlistDesiredState, to binding: WatchlistDestinationBinding,
+        expectedReconciliationScope: String
+    ) async throws -> WatchlistApplyOutcome
+}
+
+public enum WatchlistApplyOutcome: Equatable, Sendable {
+    case confirmed
+    /// Add left a known non-member alone because it holds protected tracker state.
+    case preservedNonMember
+}
+
+public extension WatchlistReconciliationScopedApplying {
+    func applyReportingMembership(
+        _ desiredState: WatchlistDesiredState, to binding: WatchlistDestinationBinding,
+        expectedReconciliationScope: String
+    ) async throws -> WatchlistApplyOutcome {
+        try await apply(desiredState, to: binding, expectedReconciliationScope: expectedReconciliationScope)
+        return .confirmed
+    }
 }
 
 /// Opt-in bulk transport. Outcomes correspond to the input bindings in order;

@@ -70,10 +70,139 @@ final class AniListWatchlistDestinationTests: XCTestCase {
 
     // MARK: - Writing
 
+    private func detail(_ status: String? = nil, progress: Int = 0, format: String = "TV") -> String {
+        let media = #"{"id":154587,"idMal":52991,"type":"ANIME","format":"\#(format)"}"#
+        let entry = status.map {
+            #"{"id":77,"userId":1,"mediaId":154587,"status":"\#($0)","progress":\#(progress),"media":\#(media)}"#
+        } ?? "null"
+        return """
+        {"data":{"Viewer":{"id":1},"Media":{"id":154587,"idMal":52991,"type":"ANIME","format":"\(format)",
+        "episodes":12,"mediaListEntry":\(entry)}}}
+        """
+    }
+
+    private func apply(_ state: WatchlistDesiredState, http: RecordingHTTPClient) async throws {
+        let destination = makeDestination(http: http)
+        let binding = try XCTUnwrap(WatchlistDestinationBinding(destinationID: destination.id, opaqueValue: "series|aniList|154587"))
+        try await destination.apply(state, to: binding)
+    }
+
+    func testProtectedEntriesSurviveAddsAndRemovalTombstones() async throws {
+        for status in ["CURRENT", "COMPLETED", "PAUSED", "DROPPED", "REPEATING"] {
+            let http = RecordingHTTPClient()
+            http.stub(pathSuffix: "", json: detail(status, progress: 10))
+            let destination = makeDestination(http: http)
+            let binding = try XCTUnwrap(WatchlistDestinationBinding(destinationID: destination.id, opaqueValue: "series|aniList|154587"))
+            let outcome = try await destination.applyReportingMembership(.present, to: binding, expectedReconciliationScope: destination.reconciliationScope)
+            XCTAssertEqual(outcome, .preservedNonMember)
+            try await apply(.absent, http: http)
+            XCTAssertEqual(http.sent.count, 2)
+            XCTAssertTrue(http.sent.allSatisfy { ($0.json?["query"] as? String)?.contains("mediaListEntry") == true })
+        }
+    }
+
+    func testRemoveDeletesOnlyVerifiedPlanningEntryByEntryID() async throws {
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "", json: detail("PLANNING"))
+        http.stub(pathSuffix: "", json: #"{"data":{"DeleteMediaListEntry":{"deleted":true}}}"#)
+        try await apply(.absent, http: http)
+        XCTAssertEqual(http.sent.last?.json?["variables"] as? [String: Int], ["id": 77])
+    }
+
+    func testReplacedCredentialsFenceDeleteAfterPlanningRead() async throws {
+        let store = InMemoryAniListTokenStore(tokens: .init(accessToken: "before"))
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "", json: detail("PLANNING"))
+        let destination = AniListWatchlistDestination(
+            config: .init(clientID: "id", clientSecret: "secret"),
+            http: TrackerReadHook(http: http) { _ in try store.save(.init(accessToken: "after")) },
+            tokenStore: store
+        )
+        let binding = try XCTUnwrap(WatchlistDestinationBinding(destinationID: destination.id, opaqueValue: "series|aniList|154587"))
+        do { try await destination.apply(.absent, to: binding); XCTFail("Accepted stale grant") }
+        catch { XCTAssertEqual(error as? WatchlistDestinationError, .authenticationRequired) }
+        XCTAssertEqual(http.sent.count, 1)
+    }
+
+    func testReplayOfRemovalAfterViewerStartedWatchingDoesNotDeleteAgain() async throws {
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "", json: detail("PLANNING"))
+        http.stub(pathSuffix: "", json: #"{"data":{"DeleteMediaListEntry":{"deleted":true}}}"#)
+        http.stub(pathSuffix: "", json: detail("CURRENT", progress: 5))
+        let destination = makeDestination(http: http)
+        let binding = try XCTUnwrap(WatchlistDestinationBinding(destinationID: destination.id, opaqueValue: "series|aniList|154587"))
+        try await destination.apply(.absent, to: binding)
+        try await destination.apply(.absent, to: binding)
+        XCTAssertEqual(http.sent.count, 3)
+        XCTAssertEqual(http.sent.filter { ($0.json?["query"] as? String)?.contains("mutation") == true }.count, 1)
+    }
+
+    func testIncompleteOrForeignStateCannotAuthorizeWatchlistWrite() async {
+        let valid = detail("PLANNING")
+        for response in [
+            detail().replacingOccurrences(of: #","mediaListEntry":null"#, with: ""),
+            valid.replacingOccurrences(of: #""userId":1"#, with: #""userId":2"#),
+            String(valid.dropLast()) + #","errors":[{"message":"partial"}]}"#
+        ] {
+            for state in [WatchlistDesiredState.absent, .present] {
+                let http = RecordingHTTPClient()
+                http.stub(pathSuffix: "", json: String(response))
+                do { try await apply(state, http: http); XCTFail("Accepted invalid evidence") } catch {}
+                XCTAssertEqual(http.sent.count, 1)
+            }
+        }
+    }
+
+    private func play(http: RecordingHTTPClient, episode: Int?, season: Int = 1, order: EpisodeOrdering? = nil) async throws {
+        let scrobbler = AniListScrobbler(
+            config: .init(clientID: "id", clientSecret: "secret"), http: http,
+            tokenStore: InMemoryAniListTokenStore(tokens: .init(accessToken: "fixture"))
+        )
+        try await scrobbler.scrobbleResult(item: .init(
+            id: "fixture", title: "Fixture", kind: episode == nil ? .movie : .episode,
+            seasonNumber: season, episodeNumber: episode, episodeOrdering: order, providerIDs: ["AniList": "154587"]
+        ), progress: 100, event: .stop)
+    }
+
+    func testPlaybackDoesNotRewindOrGuessSeasonOffsets() async throws {
+        for status in ["CURRENT", "COMPLETED", "REPEATING", "DROPPED", "PAUSED"] {
+            let http = RecordingHTTPClient()
+            http.stub(pathSuffix: "", json: detail(status, progress: 9))
+            try await play(http: http, episode: 4)
+            try await play(http: http, episode: 4, season: 2)
+            XCTAssertEqual(http.sent.count, 1)
+        }
+    }
+
+    func testMissingCounterIsNotZeroForPlayback() async {
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "", json: detail("CURRENT").replacingOccurrences(of: #""progress":0,"#, with: ""))
+        do { try await play(http: http, episode: 3); XCTFail("Missing progress authorized a write") } catch {}
+        XCTAssertEqual(http.sent.count, 1)
+    }
+
+    func testPlaybackAdvancesExactProgressAndCompletesMoviesOrKnownFinalEpisodes() async throws {
+        let cases: [(Int?, String?, String?)] = [
+            (2, "CURRENT", nil), (3, "PLANNING", "CURRENT"), (12, nil, "COMPLETED"), (nil, nil, "COMPLETED")
+        ]
+        for (episode, previous, expected) in cases {
+            let http = RecordingHTTPClient()
+            http.stub(pathSuffix: "", json: detail(previous, progress: 1, format: episode == nil ? "MOVIE" : "TV"))
+            let ack = #"{"id":77,"userId":1,"mediaId":154587,"status":"\#(expected ?? "CURRENT")","progress":\#(episode ?? 1)}"#
+            http.stub(pathSuffix: "", json: #"{"data":{"SaveMediaListEntry":\#(ack)}}"#)
+            try await play(http: http, episode: episode, season: 2, order: .absolute)
+            let variables = try XCTUnwrap(http.sent.last?.json?["variables"] as? [String: Any])
+            XCTAssertEqual(variables["progress"] as? Int, episode)
+            XCTAssertEqual(variables["status"] as? String, expected)
+            XCTAssertEqual(variables["mediaId"] as? Int, 154587)
+        }
+    }
+
     func testAddingSetsPlanningStatus() async throws {
         let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "", json: detail())
         http.stub(pathSuffix: "", json: """
-        {"data":{"SaveMediaListEntry":{"id":1,"status":"PLANNING","progress":0}}}
+        {"data":{"SaveMediaListEntry":{"id":1,"userId":1,"mediaId":154587,"status":"PLANNING","progress":0}}}
         """)
         let destination = makeDestination(http: http)
         let binding = try XCTUnwrap(WatchlistDestinationBinding(
@@ -96,11 +225,9 @@ final class AniListWatchlistDestinationTests: XCTestCase {
     /// guessing would file the wrong show.
     func testMALIdentityIsTranslatedBeforeWriting() async throws {
         let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "", json: detail())
         http.stub(pathSuffix: "", json: """
-        {"data":{"Media":{"id":154587}}}
-        """)
-        http.stub(pathSuffix: "", json: """
-        {"data":{"SaveMediaListEntry":{"id":1,"status":"PLANNING","progress":0}}}
+        {"data":{"SaveMediaListEntry":{"id":1,"userId":1,"mediaId":154587,"status":"PLANNING","progress":0}}}
         """)
         let destination = makeDestination(http: http)
         let binding = try XCTUnwrap(WatchlistDestinationBinding(
@@ -144,6 +271,24 @@ final class AniListWatchlistDestinationTests: XCTestCase {
         XCTAssertTrue(entries[0].externalIDs.contains {
             $0.namespace == .myAnimeList && $0.value == "52991"
         })
+    }
+
+    func testImportedFilmRemovalRechecksPlanningRegardlessOfLegacySeriesKind() async throws {
+        for status in ["PLANNING", "COMPLETED"] {
+            let http = RecordingHTTPClient()
+            http.stub(pathSuffix: "", json: #"{"data":{"Viewer":{"id":1,"name":"fixture"}}}"#)
+            http.stub(pathSuffix: "", json:
+                #"{"data":{"Page":{"pageInfo":{"hasNextPage":false},"mediaList":[{"media":{"id":154587}}]}}}"#)
+            http.stub(pathSuffix: "", json: detail(status, format: "MOVIE"))
+            http.stub(pathSuffix: "", json: #"{"data":{"DeleteMediaListEntry":{"deleted":true}}}"#)
+            let destination = makeDestination(http: http)
+            let imported = try await destination.fetchEntries()
+            let film = try XCTUnwrap(imported.first)
+            XCTAssertEqual(film.kind, .series)
+            try await destination.apply(.absent, to: film.binding)
+            let deletes = http.sent.filter { ($0.json?["query"] as? String)?.contains("DeleteMediaListEntry") == true }
+            XCTAssertEqual(deletes.count, status == "PLANNING" ? 1 : 0)
+        }
     }
 
     func testViewerIDCacheChangesWithAccountCredential() async throws {
