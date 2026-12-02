@@ -709,7 +709,7 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
             let white = pixel(missing, leading: 22).r
             let background = pixel(missing, leading: 6).r
             XCTAssertGreaterThan(white - dim.r, 10)
-            XCTAssertEqual(Double(white - background) / Double(255 - background), 0.15, accuracy: 0.03)
+            XCTAssertEqual(Double(white - background) / Double(255 - background), 0.25, accuracy: 0.03)
             // Look for repeated dashes along the poster's straight leading edge.
             let edgeTransitions = (53 * Int(image.scale)...62 * Int(image.scale)).map { offset in
                 let x = Int(missing.minX * image.scale) - offset

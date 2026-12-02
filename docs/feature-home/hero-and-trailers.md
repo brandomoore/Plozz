@@ -162,8 +162,8 @@ for a covered page, another item's theme, or a settings preview.
   Missing, refresh/retry and the active request identity. Unknown/loading status
   still opens that sheet; failures never enable a whole-series request.
   The sheet shows each numbered season's own poster. Missing seasons use
-  grayscale artwork at 15% opacity inside the same dotted outline used when
-  no poster is available, including while a request is pending.
+  grayscale artwork at 25% opacity, including while a request is pending.
+  Their dotted outline uses 80% of the usual opacity, with or without a poster.
   Available and partially available seasons stay in color. Only the image is
   dimmed, not the status or Request action. Library season rows keep their
   server artwork, with the same season's catalog poster as a fallback.

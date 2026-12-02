@@ -101,28 +101,25 @@ struct PlozziOSSeasonRowArtwork: View {
         } else {
             let coverage = row.requestState?.coverageStatus
             let missing = !row.hasLibraryContent && coverage != .available && coverage != .partiallyAvailable
+            let outline = MediaArtworkPlaceholder(symbol: .media).opacity(missing ? 0.8 : 1)
             SeasonDownloadRowArtwork(showsMediaEdge: false) {
                 if let url = row.requestState?.posterURL {
                     FallbackAsyncImage(references: [.remote(url)], variant: .posterCard) { image in
                         if missing {
-                            missingArtworkOutline.background {
-                                ArtworkFillImage(image).saturation(0).opacity(0.15)
+                            outline.background {
+                                ArtworkFillImage(image).saturation(0).opacity(0.25)
                             }
                         } else {
                             ArtworkFillImage(image)
                         }
                     } placeholder: {
-                        missingArtworkOutline
+                        outline
                     }
                 } else {
-                    missingArtworkOutline
+                    outline
                 }
             }
         }
-    }
-
-    private var missingArtworkOutline: some View {
-        MediaArtworkPlaceholder(symbol: .media)
     }
 }
 #endif
