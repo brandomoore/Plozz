@@ -189,9 +189,17 @@ struct ProfileSelectionInteractionFixture: View {
         .plozzFullScreenCover(isPresented: $showsPicker) {
             PlozziOSProfileSelectionView(
                 appModel: appModel,
-                onComplete: { completed = true; showsPicker = false },
+                onComplete: {
+                    completed = true
+                    if !arguments.contains("--hold-home-handoff") { showsPicker = false }
+                },
                 onCancel: { showsPicker = false }
             )
+            .overlay(alignment: .topTrailing) {
+                if completed, arguments.contains("--hold-home-handoff") {
+                    Button("Reveal Home") { showsPicker = false }
+                }
+            }
         }
         .environment(\.themePalette, .dark)
         .environment(\.locale, Locale(identifier: "en"))

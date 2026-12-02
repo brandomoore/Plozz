@@ -229,6 +229,7 @@ private struct PlozziOSMyLibrariesContent: View {
         // Suppressed during setup, which asks the same question inline.
         .modifier(PlozziOSServerIdentityPresenter(
             appModel: appModel, isEnabled: presentation == .settings && appModel.isSettingsPresented
+                && providerSetupRouter?.reauthenticationAccount == nil
         ))
     }
 

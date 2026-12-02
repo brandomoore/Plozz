@@ -151,6 +151,12 @@ in the default suite.
   unchanged credentials keep their revision. Server names, addresses, and library
   overlap are not identities. Different users on the same server remain separate,
   and Plex Home bindings remain attached to their existing Plozz profiles.
+  If the current profile already selected a Plex server but still needs a Home
+  user, signing in again reopens the viewer choice. The picker uses selected
+  servers, not resolved providers: the provider becomes available only after
+  the viewer authenticates, including any required Plex PIN. On mobile a
+  successful relink refreshes Home and its libraries even when the server
+  returns the same credential.
   Already-saved duplicates are not silently deleted or merged.
 - **Public discovery retains the canonical API address.** Jellyfin/Emby may
   upgrade HTTP to HTTPS on the same hostname or redirect within the same origin,
@@ -334,8 +340,11 @@ Plex access. Deliberate selection, even of the current profile, remains a fresh
 authorization boundary.
 On mobile, a pending “Who are you on this server?” question still blocks the
 watchlist import, but waits for the Plozz profile picker and any unlock or setup
-flow to finish. A successful Plex Home sign-in answers the question for that
-profile and server; a failed or cancelled PIN leaves it pending. Other profiles
+flow to finish. The picker never preselects the account owner. Tap a viewer to
+confirm immediately, or use **Done** for a previously saved, checked viewer.
+Both actions use the same Plex sign-in and PIN flow. Only a successful sign-in
+answers the question for that profile and server unless the user explicitly
+declines the watchlist; a failed or cancelled PIN leaves it pending. Other profiles
 and servers keep their own unanswered questions.
 Automatic sign-in applies to Plozz profiles regardless of their providers,
 including profiles without server accounts. Plex Home token restoration is the

@@ -540,6 +540,17 @@ public final class PlexHomeUsersModel {
             || profilesModel.profiles.contains { $0.homeUserBinding(forPlexAccount: account.id) != nil }
     }
 
+    /// Renewing the household login cannot supply a missing viewer identity.
+    /// Reopen the viewer's question only for an already selected, unusable server.
+    public func recoverViewerSelectionAfterSignIn(accountID: String) {
+        guard pendingBindingChange == nil, pendingPlexUserSelection == nil,
+              accountsProviders.activeAccountIDs.contains(accountID),
+              let account = accountsProviders.accounts.first(where: { $0.id == accountID && $0.server.provider == .plex }),
+              requiresUnresolvedHomeBinding(for: account) else { return }
+        var profile = profilesModel.activeProfile
+        if profile.noteAccountAwaitingIdentity(accountID) { profilesModel.update(profile) }
+    }
+
     private func hasCurrentCredentialSource(for accountID: String) -> Bool {
         guard let source = plexCredentialSources[accountID] else { return true }
         return accountsProviders.accounts.first(where: { $0.id == accountID }).map(CredentialSource.init) == source
@@ -1196,7 +1207,7 @@ public final class PlexHomeUsersModel {
                 }
                 do {
                     try self.accountsProviders.accountStore.replaceAuthenticatedSession(session, expected: account)
-                    self.accountsProviders.onLocalAccountAuthentication(account.id)
+                    self.accountsProviders.didAuthenticateLocally(accountID: account.id)
                 } catch {
                     PlozzLog.auth.error("Unable to save recovered Plex account")
                     throw error

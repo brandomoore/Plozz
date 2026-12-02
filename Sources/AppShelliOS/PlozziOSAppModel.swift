@@ -258,7 +258,7 @@ final class PlozziOSAppModel {
     var navigationLibrariesScopeKey: String {
         let credentials = accounts.map(\.connectionScopeKey).sorted().joined(separator: "|")
         let active = accountsProviders.activeAccountIDs.sorted().joined(separator: ",")
-        return "\(profiles.activeProfileID)#\(credentials)#\(active)#\(plexHomeUsers.plexIdentityGeneration)#\(offlineModeGeneration)"
+        return "\(profiles.activeProfileID)#\(credentials)#\(active)#\(plexHomeUsers.plexIdentityGeneration)#\(offlineModeGeneration)#\(accountsProviders.activeSignInGeneration)"
     }
 
     var visibleNavigationLibraries: [AggregatedLibrary] {
@@ -1034,7 +1034,9 @@ final class PlozziOSAppModel {
             self?.plexHomeUsers.resolvedToken(for: accountID)
         }
         accountsProviders.onLocalAccountAuthentication = { [weak self] accountID in
-            self?.providerCredentialSync.didAuthenticateLocally(accountID: accountID)
+            guard let self else { return }
+            providerCredentialSync.didAuthenticateLocally(accountID: accountID)
+            plexHomeUsers.recoverViewerSelectionAfterSignIn(accountID: accountID)
         }
         accountsProviders.onAccountsInvalidated = { [weak self] in
             self?.mediaItemActionHandler.invalidateAccountCaches()
@@ -1710,17 +1712,7 @@ final class PlozziOSAppModel {
     /// relaunch, because the enabled-but-unidentified server does. See
     /// `Profile.accountsAwaitingIdentity`.
     var pendingIdentityAccount: Account? {
-        guard let id = profiles.actionableIdentityAccountIDs(
-            forProfile: profiles.activeProfileID,
-            importAccountIDs: ProfileServerIdentityPolicy
-                .importPlexAccountIDs(
-                    in: NativeWatchlistAccounts.resolve(
-                        profiles: profiles,
-                        accountsProviders: accountsProviders
-                    )
-                )
-        ).first else { return nil }
-        return accounts.first { $0.id == id }
+        accountsProviders.pendingIdentityAccount
     }
 
     private func noteServerAwaitingIdentity(_ accountID: String, profileID: String) {
@@ -1757,19 +1749,9 @@ final class PlozziOSAppModel {
         return .init(id: .init(profileID: profiles.activeProfileID, accountID: account.id), account: account)
     }
 
-    /// Closes the question when the sheet goes away.
-    ///
-    /// Closing is NOT declining. Inferring a decline from "no Home-user binding
-    /// was written" looked equivalent and was badly wrong: watching as the
-    /// account OWNER is the normal case and leaves no binding either, so simply
-    /// closing the sheet declined the viewer's own server and emptied their
-    /// watchlist completely. Declining has to be something a person chooses,
-    /// which is what `declineIdentityPrompt` and the button that calls it are
-    /// for.
-    func concludeIdentityPrompt(_ question: ServerIdentityQuestion, decline: Bool = false) {
+    func declineIdentityPrompt(_ question: ServerIdentityQuestion) {
         guard presentableIdentityQuestion?.id == question.id, inlinePlexPINRequest == nil else { return }
-        if decline { declineIdentityPrompt(for: question.account.id) }
-        else { resolveIdentityPrompt(for: question.account.id) }
+        applyIdentityAnswer(for: question.account.id) { $0.declineAccountWatchlist(question.account.id) }
     }
 
     /// Re-reads everything scoped to the Plex identity after "watching as"
@@ -1788,14 +1770,6 @@ final class PlozziOSAppModel {
     func resolveIdentityPrompt(for accountID: String) {
         applyIdentityAnswer(for: accountID) {
             $0.resolveAccountAwaitingIdentity(accountID)
-        }
-    }
-
-    /// Records that nobody said who this profile is on this server, so its own
-    /// watchlist is left alone. See `Profile.watchlistDeclinedAccountIDs`.
-    func declineIdentityPrompt(for accountID: String) {
-        applyIdentityAnswer(for: accountID) {
-            $0.declineAccountWatchlist(accountID)
         }
     }
 
@@ -3278,7 +3252,7 @@ final class PlozziOSAppModel {
                 let account = registration.account
                 // A (re)added server clears any household-removal tombstone for it.
                 clearRemovalTombstone(for: account.id)
-                providerCredentialSync.didAuthenticateLocally(accountID: account.id)
+                accountsProviders.didAuthenticateLocally(accountID: account.id)
                 if account.server.provider != .iptv || registration.previousAccount == nil || activateIPTVAccount {
                     try accountsProviders.connectAuthenticatedSource(account)
                     if account.server.provider == .iptv {

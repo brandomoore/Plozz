@@ -15,12 +15,10 @@ import SwiftUI
 /// Backing out DECLINES. It used to clear the question and then read the server
 /// as the owner anyway, which turned "I'd rather not say" into "yes".
 ///
-/// Only appears for Plex, and only when there's an actual choice — a server with
-/// one user has nothing to ask about.
+/// Even a single listed user can require a PIN before the server may be used.
 struct ProfileServerIdentityPromptView: View {
     let appState: AppState
     let accountID: String
-    let onFinish: () -> Void
     let onDecline: () -> Void
 
     @Environment(\.themePalette) private var palette
@@ -107,7 +105,6 @@ struct ProfileServerIdentityPromptView: View {
                                         accountID: accountID,
                                         user: user
                                     )
-                                    onFinish()
                                 } label: {
                                     PlexHomeUserRow(
                                         user: user,
@@ -142,13 +139,7 @@ struct ProfileServerIdentityPromptView: View {
         guard users.value == nil else { return }
         users = .loading
         let list = await appState.plexHomeUsers.plexHomeUsers(forAccountID: accountID)
-        // One user is no choice at all — let it through rather than showing a
-        // page with a single option.
-        guard list.count > 1 else {
-            onFinish()
-            return
-        }
-        users = .loaded(list)
+        users = list.isEmpty ? .empty : .loaded(list)
     }
 }
 #endif
