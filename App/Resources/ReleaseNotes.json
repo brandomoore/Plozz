@@ -2,6 +2,38 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/076.4",
+      "version": "2026.12.2",
+      "marketingVersion": "2026.11.29",
+      "build": "76.4",
+      "releasedAt": "2026-12-02",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            "Plozz can find Emby servers that advertise a custom port on your local network."
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            {"text": "TV shows now have separate controls for requesting missing seasons and downloading episodes to watch offline.", "platforms": ["iOS"]},
+            {"text": "Missing seasons and episodes show dimmed artwork when available.", "platforms": ["iOS"]},
+            "Music keeps its rows in place while loading, and new posters fade in as you browse.",
+            {"text": "After you enter a profile PIN, the keypad stays in place until Home opens.", "platforms": ["iOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            {"text": "Swiping back between two featured titles on Home could fail, and short swipes could snap back without animating.", "platforms": ["iOS"]},
+            "Discover could show a series as missing when it had the wrong year in your Jellyfin or Emby library.",
+            "Reconnecting Plex could leave a profile without a way to select its Plex Home viewer."
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/076.3",
       "version": "2026.12.1",
       "marketingVersion": "2026.11.29",
