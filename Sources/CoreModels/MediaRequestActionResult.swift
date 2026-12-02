@@ -19,6 +19,7 @@ public struct MediaSeasonRequestState: Identifiable, Sendable, Equatable {
     public var requestFailed: Bool
     public var requestStatus: MediaSeasonRequestStatus?
     public var isPresentInLibrary: Bool
+    public var posterURL: URL?
     /// Season premiere calendar day, stored at midnight UTC like MediaItem.releaseDate.
     public var premiereDate: Date?
     public var hasDownloadActivity: Bool
@@ -30,6 +31,7 @@ public struct MediaSeasonRequestState: Identifiable, Sendable, Equatable {
         requestFailed: Bool = false,
         requestStatus: MediaSeasonRequestStatus? = nil,
         isPresentInLibrary: Bool = false,
+        posterURL: URL? = nil,
         premiereDate: Date? = nil,
         hasDownloadActivity: Bool = false
     ) {
@@ -39,6 +41,7 @@ public struct MediaSeasonRequestState: Identifiable, Sendable, Equatable {
         self.requestFailed = requestFailed
         self.requestStatus = requestStatus
         self.isPresentInLibrary = isPresentInLibrary
+        self.posterURL = posterURL
         self.premiereDate = premiereDate
         self.hasDownloadActivity = hasDownloadActivity
     }
@@ -264,6 +267,7 @@ public struct MediaRequestAvailability: Sendable, Equatable {
                     number: fetched.number,
                     preferred: previousByNumber[fetched.number] ?? fetched
                 )
+                if let poster = fetched.posterURL { reconciled[fetched.number]?.posterURL = poster }
             } else {
                 reconciled[fetched.number] = fetched
             }
@@ -303,6 +307,7 @@ public struct MediaRequestAvailability: Sendable, Equatable {
             status: .pending,
             requestStatus: .pending,
             isPresentInLibrary: preferred?.isPresentInLibrary ?? false,
+            posterURL: preferred?.posterURL,
             premiereDate: preferred?.premiereDate,
             hasDownloadActivity: preferred?.hasDownloadActivity ?? false
         )
@@ -332,6 +337,7 @@ public struct MediaRequestAvailability: Sendable, Equatable {
             requestFailed: effectiveWorkflow == .failed,
             requestStatus: effectiveWorkflow,
             isPresentInLibrary: lhs.isPresentInLibrary || rhs.isPresentInLibrary,
+            posterURL: lhs.posterURL ?? rhs.posterURL,
             premiereDate: [lhs.premiereDate, rhs.premiereDate].compactMap { $0 }.min(),
             hasDownloadActivity: lhs.hasDownloadActivity || rhs.hasDownloadActivity
         )

@@ -4,6 +4,7 @@ import CoreText
 @testable import CoreUI
 import FeatureLiveTVCore
 import FeatureHomeCore
+@testable import SeerService
 @testable import FeatureSettings
 import SwiftUI
 import UIKit
@@ -664,6 +665,54 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                     }
                 }
             }
+        }
+    }
+
+    func testRequestSheetPaintsThePosterFromSeerrSeasonDetails() async throws {
+        let path = "/\(UUID()).png"
+        let poster = try XCTUnwrap(URL(string: "https://image.tmdb.org/t/p/w500\(path)"))
+        _ = try await posterArtwork(url: poster, twoTone: true)
+        let details = try JSONDecoder().decode(SeerMediaDetails.self, from: Data("""
+        {"seasons":[{"seasonNumber":1,"posterPath":"\(path)"},{"seasonNumber":2,"posterPath":"\(path)"},
+                    {"seasonNumber":3,"posterPath":null}],
+         "mediaInfo":{"seasons":[{"seasonNumber":1,"status":5}]}}
+        """.utf8))
+        let availability = SeerMapper.requestAvailability(from: details)
+        try await withWindow { window, host in
+            window.frame.size = CGSize(width: 390, height: 844)
+            host.rootView = AnyView(PlozziOSSeasonRequestSheet(
+                series: MediaItem(id: "show", title: "Test Series", kind: .series),
+                availability: availability, isRequesting: false, isRefreshing: false,
+                refreshFailed: false, actingName: nil, onRefresh: {}, onRequest: { _ in }
+            ))
+            let deadline = ContinuousClock.now + .seconds(5)
+            while ContinuousClock.now < deadline {
+                if try posterRuns(snapshot(window), axis: .vertical, at: 44).contains(where: { $0.count > 40 }) { break }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+
+            let image = snapshot(window, name: "season-request-posters")
+            let labels = try text(image)
+            let cg = try XCTUnwrap(image.cgImage)
+            let bytes = try rgbaPixels(image)
+            func pixel(_ frame: CGRect, leading: CGFloat) -> (r: Int, g: Int, b: Int) {
+                let i = (Int(frame.midY * image.scale) * cg.width + Int((frame.minX - leading) * image.scale)) * 4
+                return (Int(bytes[i]), Int(bytes[i + 1]), Int(bytes[i + 2]))
+            }
+            let available = try textFrame("Season 1", observations: labels, size: image.size)
+            let missing = try textFrame("Season 2", observations: labels, size: image.size)
+            let noArt = try textFrame("Season 3", observations: labels, size: image.size)
+            let full = pixel(available, leading: 48)
+            let dim = pixel(missing, leading: 48)
+            XCTAssertGreaterThan(full.r - full.g, 90)
+            XCTAssertLessThan(abs(dim.r - dim.g) + abs(dim.g - dim.b), 12)
+            // The white half stays distinguishable from the colored half, at half
+            // contrast against this row's actual background (not assumed black).
+            let white = pixel(missing, leading: 22).r
+            let background = pixel(missing, leading: 6).r
+            XCTAssertGreaterThan(white - dim.r, 30)
+            XCTAssertEqual(Double(white - background) / Double(255 - background), 0.5, accuracy: 0.12)
+            XCTAssertLessThan(abs(pixel(noArt, leading: 22).r - pixel(noArt, leading: 48).r), 24)
         }
     }
 
@@ -1769,11 +1818,18 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
         return bytes
     }
 
-    private func posterArtwork(size: CGSize = CGSize(width: 300, height: 450), striped: Bool = false) async throws -> URL {
-        let url = try XCTUnwrap(URL(string: "https://example.invalid/mobile-poster-\(UUID()).png"))
+    private func posterArtwork(
+        size: CGSize = CGSize(width: 300, height: 450), striped: Bool = false,
+        url suppliedURL: URL? = nil, twoTone: Bool = false
+    ) async throws -> URL {
+        let url = try XCTUnwrap(suppliedURL ?? URL(string: "https://example.invalid/mobile-poster-\(UUID()).png"))
         let image = UIGraphicsImageRenderer(size: size).image { context in
             UIColor(red: 0.8, green: 0.12, blue: 0.48, alpha: 1).setFill()
             context.fill(CGRect(origin: .zero, size: size))
+            if twoTone {
+                UIColor.white.setFill()
+                context.fill(CGRect(x: size.width / 2, y: 0, width: size.width / 2, height: size.height))
+            }
             if striped {
                 for x in stride(from: 0, to: Int(size.width), by: 8) {
                     (x.isMultiple(of: 16) ? UIColor.white : UIColor.black).setFill()

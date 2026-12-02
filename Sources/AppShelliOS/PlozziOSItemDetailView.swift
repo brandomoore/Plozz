@@ -2582,16 +2582,7 @@ private struct PlozziOSSeasonDownloadRow: View {
             showsRequestAction: row.canRequest,
             completedDownloadCount: downloadState == nil ? completedEpisodeCount : 0
         ) {
-            if row.hasLibraryContent {
-                PlozziOSDownloadThumbnail(
-                    item: row.librarySeasons.first ?? series,
-                    style: .season
-                )
-            } else {
-                SeasonDownloadRowArtwork(showsMediaEdge: false) {
-                    MediaArtworkPlaceholder(glyphSize: 16, symbol: .media)
-                }
-            }
+            PlozziOSSeasonRowArtwork(row: row)
         } accessory: {
             if let downloadState {
                 PlozziOSDownloadControl(state: downloadState)
@@ -3419,6 +3410,7 @@ struct PlozziOSDownloadThumbnail: View {
 
     let item: MediaItem
     let style: Style
+    var fallbackPoster: URL? = nil
 
     @ViewBuilder
     var body: some View {
@@ -3427,7 +3419,7 @@ struct PlozziOSDownloadThumbnail: View {
         case .season:
             SeasonDownloadRowArtwork(showsMediaEdge: showsMediaEdge) {
                 FallbackAsyncImage(
-                    references: item.artworkReferences(for: .poster),
+                    references: item.artworkReferences(for: .poster) + (fallbackPoster.map { [.remote($0)] } ?? []),
                     variant: .posterCard,
                     asyncFallbackURL: { [language = locale.identifier] in
                         await ArtworkRouter.shared.artworkURL(.poster, for: item, language: language)

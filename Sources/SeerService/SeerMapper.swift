@@ -121,7 +121,11 @@ enum SeerMapper {
     static func requestAvailability(from details: SeerMediaDetails) -> MediaRequestAvailability {
         var titles: [Int: String] = [:]
         var premiereDates: [Int: Date] = [:]
+        var posters: [Int: URL] = [:]
         for season in details.seasons where season.seasonNumber > 0 {
+            if posters[season.seasonNumber] == nil {
+                posters[season.seasonNumber] = imageURL(path: season.posterPath, size: posterSize)
+            }
             let title = season.name?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
                 ?? "Season \(season.seasonNumber)"
             if titles[season.seasonNumber] == nil
@@ -204,6 +208,7 @@ enum SeerMapper {
                     status: status,
                     requestFailed: workflow == .failed,
                     requestStatus: workflow,
+                    posterURL: posters[number],
                     premiereDate: premiereDates[number],
                     // The queue is title-wide. Without season attribution, do not
                     // claim any requested season is only waiting for its release.

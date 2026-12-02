@@ -161,6 +161,11 @@ for a covered page, another item's theme, or a settings preview.
   detail heroes open the same Seasons sheet with per-season status, Request All
   Missing, refresh/retry and the active request identity. Unknown/loading status
   still opens that sheet; failures never enable a whole-series request.
+  The sheet shows each numbered season's own poster. Missing seasons use
+  grayscale artwork at 50% opacity, including while a request is pending.
+  Available and partially available seasons stay in color. Only the image is
+  dimmed, not the status or Request action. Library season rows keep their
+  server artwork, with the same season's catalog poster as a fallback.
   Home pauses hero navigation/auto-advance while the sheet is open, dismisses it
   when the request profile/server changes, and presents confirmations/errors in
   the sheet without bypassing the existing request-context checks.
@@ -179,6 +184,9 @@ for a covered page, another item's theme, or a settings preview.
   movie actions never offer Request for Seerr's Available or Partially Available
   status without local playback proof; the title remains navigable instead.
   Series retain their season picker for requesting genuinely missing seasons.
+  When a series year conflicts with the catalog, a Jellyfin/Emby copy can still
+  qualify if the live title and strong ID match and its actual first episode
+  aired on the catalog premiere day. A matching name or Seerr status is not enough.
   Public discovery refreshes preserve the current slide's Seerr status when local
   verification remains inconclusive; only live status updates may reset that
   state to Unknown or Deleted. Failed or disabled local copies never gain Play.

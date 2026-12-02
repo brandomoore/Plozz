@@ -73,6 +73,7 @@ struct PlozziOSSeasonRequestRow: View {
                 .buttonStyle(.plain)
                 .disabled(isRequesting)
                 .accessibilityLabel(Text("Request \(Text(row.title))"))
+                .accessibilityValue(Text(row.statusTitle))
         } else {
             label
         }
@@ -84,11 +85,35 @@ struct PlozziOSSeasonRequestRow: View {
             statusSystemImage: row.statusSystemImage,
             showsRequestAction: row.canRequest, completedDownloadCount: 0
         ) {
-            SeasonDownloadRowArtwork(showsMediaEdge: false) {
-                MediaArtworkPlaceholder(glyphSize: 16, symbol: .media)
-            }
+            PlozziOSSeasonRowArtwork(row: row)
         } accessory: {
             EmptyView()
+        }
+    }
+}
+
+struct PlozziOSSeasonRowArtwork: View {
+    let row: SeriesDownloadSeason
+
+    var body: some View {
+        if let librarySeason = row.librarySeasons.first {
+            PlozziOSDownloadThumbnail(item: librarySeason, style: .season, fallbackPoster: row.requestState?.posterURL)
+        } else {
+            let coverage = row.requestState?.coverageStatus
+            let missing = !row.hasLibraryContent && coverage != .available && coverage != .partiallyAvailable
+            SeasonDownloadRowArtwork(showsMediaEdge: false) {
+                if let url = row.requestState?.posterURL {
+                    FallbackAsyncImage(references: [.remote(url)], variant: .posterCard) { image in
+                        ArtworkFillImage(image)
+                            .saturation(missing ? 0 : 1)
+                            .opacity(missing ? 0.5 : 1)
+                    } placeholder: {
+                        MediaArtworkPlaceholder(glyphSize: 16, symbol: .media)
+                    }
+                } else {
+                    MediaArtworkPlaceholder(glyphSize: 16, symbol: .media)
+                }
+            }
         }
     }
 }
