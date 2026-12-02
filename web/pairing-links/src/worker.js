@@ -110,7 +110,9 @@ function pairPage() {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
 <meta name="color-scheme" content="dark light">
+<link rel="icon" href="/plozz-wordmark.svg" type="image/svg+xml">
 <title>Set up Plozz</title>
 <style>
   :root { color-scheme: dark light; }
@@ -127,9 +129,7 @@ function pairPage() {
     border-radius: 24px; padding: 40px 28px; backdrop-filter: blur(20px);
   }
   .logo {
-    width: 72px; height: 72px; margin: 0 auto 20px; border-radius: 18px;
-    display: flex; align-items: center; justify-content: center; font-size: 38px;
-    background: linear-gradient(135deg, #6d7bff, #a45bff);
+    display: block; width: 136px; max-width: 100%; height: auto; margin: 0 auto 20px;
   }
   h1 { font-size: 24px; margin: 0 0 10px; letter-spacing: -0.02em; }
   p { margin: 0 0 14px; color: #c6c9da; }
@@ -146,7 +146,7 @@ function pairPage() {
 </head>
 <body>
   <main class="card">
-    <div class="logo">▶</div>
+    <img class="logo" src="/plozz-wordmark.svg" width="896" height="464" alt="">
     <h1>Finish setting up Plozz</h1>
     <p>You scanned a Plozz pairing code. Open this link on a device that already
        has <strong>Plozz</strong> installed to sign it in automatically.</p>

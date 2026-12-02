@@ -1,5 +1,8 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/brandomoore/brando/main/logos/plozz.svg" alt="Plozz logo" width="96" />
+  <a href="https://plozz.app"><picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://plozz.app/plozz-wordmark.svg" />
+    <img src="https://raw.githubusercontent.com/brandomoore/brando/main/logos/lockups/plozz-light.svg" alt="Plozz" width="180" />
+  </picture></a>
 </p>
 
 # Plozz — media player for Apple TV, iPhone and iPad
