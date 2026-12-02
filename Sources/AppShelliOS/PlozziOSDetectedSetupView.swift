@@ -103,8 +103,7 @@ struct PlozziOSDetectedSetupView: View {
     }
 
     private var branding: some View {
-        Image("PlozzLogo")
-            .resizable().scaledToFit()
+        PlozzBrandArtwork(.neutral)
             .frame(width: 88, height: 88)
             .accessibilityHidden(true)
     }

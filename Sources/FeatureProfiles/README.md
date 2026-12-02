@@ -85,6 +85,10 @@ household multi-user UI on top of `CoreModels.ProfileStore`.
   household accounts. Saved IDs remain available for sync and reconnection.
   New profiles start empty. On upgrade, a legacy profile without a selection
   keeps the accounts it previously used; it does not gain later additions.
+  If conversion is interrupted before a viewer's selection is available, sync
+  keeps its last known copy without granting access from it. A retry that finds
+  conversion already finished reloads each viewer's saved selection, including
+  removals.
   For a single existing profile only, an exact saved Live TV source reference
   can offer explicit restoration of a formerly active playlist. Other profiles,
   playlists sharing an address, and unreferenced accounts are never candidates.
@@ -148,6 +152,9 @@ household multi-user UI on top of `CoreModels.ProfileStore`.
   stale server credential do not authorize an owner sign-in.
   Import preserves existing profiles and their customization. New profiles have
   non-authorizing Plex Home import provenance (owner and Home-user identity).
+  Before sign-out, older profiles with local bindings acquire this provenance
+  only if every bound account identifies the same owner and Home user. A later
+  sign-in can reuse that profile without matching names or bypassing its PIN.
   It syncs with the profile so an explicit import on another device can reuse
   that profile without matching names or transferring authentication. Existing
   device-local bindings take precedence; changing the mapped Home user clears

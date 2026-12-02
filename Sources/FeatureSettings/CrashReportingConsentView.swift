@@ -63,9 +63,7 @@ private struct CrashReportingConsentPrompt: View {
 
     var body: some View {
         VStack(spacing: 28) {
-            Image("PlozzLogo")
-                .resizable()
-                .scaledToFit()
+            PlozzBrandArtwork(.neutral)
                 .frame(width: 80, height: 80)
                 .accessibilityHidden(true)
                 .frame(maxWidth: .infinity)

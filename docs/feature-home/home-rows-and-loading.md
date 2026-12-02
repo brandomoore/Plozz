@@ -595,7 +595,9 @@ server addresses, credentials, media IDs/titles or response bodies.
   Watching suspends the merge so Next Up does not disappear with it. Preset changes
   retain the merge preference, and older profiles keep their existing behavior.
   Providers whose native feed already combines next episodes retain that behavior
-  when the override is off. This does not synthesize Next Up for network shares.
+  when the override is off. Indexed network shares derive the next numbered
+  episode from the active profile's completed episodes. An in-progress episode
+  takes precedence. Personal Videos and unindexed files have no inferred Next Up.
   Jellyfin uses its saved web Home preferences, Emby its native Home sections
   with an older-server fallback, and Plex its promoted hubs—not another client's
   private sidebar pins. Unsupported providers retain their normal default rows.

@@ -1528,15 +1528,24 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
 
     func testCompactAboutRemainsAtSettingsRoot() throws {
         #if targetEnvironment(simulator)
-        let app = try launchSettings()
+        let app = try launchSettings(syncEnabled: false)
         XCTAssertTrue(section("screensNavigation", in: app).exists)
-        XCTAssertTrue(app.staticTexts["Trakt, Simkl, AniList, MyAnimeList, Last.fm"].exists)
+        let trackerSummary = section("integrations", in: app).staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Trakt, Simkl,", "AniList, MyAnimeList, Last.fm")
+        ).firstMatch
+        XCTAssertTrue(trackerSummary.exists)
         XCTAssertFalse(section("about", in: app).exists)
         let version = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Version ")).firstMatch
         try focus(version, in: app)
-        let summary = app.descendants(matching: .any).matching(identifier: "settings-about-summary").firstMatch
-        XCTAssertTrue(summary.exists)
-        XCTAssertLessThanOrEqual(summary.frame.height, 400, "About should remain a compact root summary.")
+        let introduction = app.staticTexts["Bring all of your media together into one unified experience."]
+        let tagline = app.staticTexts["Free forever and open source."]
+        XCTAssertTrue(tagline.exists)
+        XCTAssertEqual(tagline.frame.minX, introduction.frame.minX, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(tagline.frame.minY, introduction.frame.maxY - 1)
+        capture("about-version-focused", in: app)
+        let privacy = app.buttons["Privacy Policy"]
+        try focus(privacy, in: app)
+        capture("about-privacy-focused", in: app)
         let attributions = app.buttons["Attributions"]
         try focus(attributions, in: app)
         capture("about-inline", in: app)
@@ -1548,6 +1557,11 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(discord.exists)
         XCTAssertTrue(github.exists)
+        // The community cards share the panel's outer keylines and sit 12 points below it.
+        XCTAssertEqual(discord.frame.minY - 12 - privacy.frame.maxY,
+                       privacy.frame.minX - discord.frame.minX, accuracy: 1)
+        XCTAssertLessThanOrEqual(discord.frame.minY - version.frame.minY, 400,
+                                 "About should remain a compact root summary.")
         XCTAssertEqual(discord.frame.minY, github.frame.minY, accuracy: 1)
         XCTAssertEqual(discord.frame.height, github.frame.height, accuracy: 1)
         XCTAssertEqual(discord.frame.width, github.frame.width, accuracy: 1)

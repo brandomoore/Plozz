@@ -35,6 +35,15 @@ import CoreUI
 @Observable
 public final class AccountsProvidersModel {
     @ObservationIgnored public var onLocalAccountAuthentication: (String) -> Void = { _ in }
+    public private(set) var activeSignInGeneration: UInt64 = 0
+
+    public func didAuthenticateLocally(accountID: String) {
+        onLocalAccountAuthentication(accountID)
+        // A successful relink may return the same token. Consumers must still
+        // rebuild captured providers, but only for the current profile's sources.
+        if activeAccountIDs.contains(accountID) { activeSignInGeneration &+= 1 }
+    }
+
     /// All signed-in accounts, in stable order.
     public private(set) var accounts: [Account] = []
     /// Whether `accounts` reflects what is on disk yet. `false` until the first
@@ -171,7 +180,7 @@ public final class AccountsProvidersModel {
             },
             onComplete: { [weak self] in
                 guard let self else { return }
-                self.onLocalAccountAuthentication(account.id)
+                self.didAuthenticateLocally(accountID: account.id)
                 self.registry.invalidate(accountID: account.id)
                 self.reloadAccounts()
                 onComplete()
@@ -186,12 +195,17 @@ public final class AccountsProvidersModel {
 
     /// Sync may record a question before the account's provider is known.
     /// Only locally present, active Plex accounts can require an identity choice.
+    public var pendingIdentityAccount: Account? {
+        let pending = profilesModel.activeProfile.pendingIdentityAccountIDs
+        guard !pending.isEmpty else { return nil }
+        let active = activeAccountIDs
+        return accounts.filter {
+            $0.server.provider == .plex && active.contains($0.id) && pending.contains($0.id)
+        }.min { $0.id < $1.id }
+    }
+
     public var activeProfileAwaitsIdentity: Bool {
-        profilesModel.activeProfile.awaitsIdentity(
-            amongAccounts: accounts.lazy.filter {
-                self.activeAccountIDs.contains($0.id) && $0.server.provider == .plex
-            }.map(\.id)
-        )
+        pendingIdentityAccount != nil
     }
 
     public var liveTVServerChoices: [LiveTVServerChoice] {
@@ -705,7 +719,15 @@ public final class AccountsProvidersModel {
     /// explicit targets. Every other provider joins only the initiating profile.
     public func connectAuthenticatedSource(_ account: Account) throws {
         guard account.server.provider != .plex else { return }
-        try profilesModel.addSourceMemberships([account.id], for: profilesModel.activeProfileID)
+        let profileID = profilesModel.activeProfileID
+        try profilesModel.addSourceMemberships([account.id], for: profileID)
+        if account.server.provider == .iptv {
+            let store = LiveTVSourceStorage.approvalAwareStore(profileID: profileID, namespace: profilesModel.activeNamespace)
+            try store.restoreRemovedServer(.init(
+                id: LiveTVServerEnrollmentCoordinator.sourceID(accountID: account.id),
+                name: account.server.name, accountID: account.id
+            ))
+        }
     }
 
     public func registerMediaShare(

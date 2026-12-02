@@ -8,6 +8,52 @@ import XCTest
 
 @MainActor
 final class PlexHomeOnboardingFlowTests: XCTestCase {
+    func testRepeatSignInRecoversSelectedServerWithoutBorrowingAnotherViewersIdentity() async throws {
+        let suite = "PlexReconnect.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let account = Account(server: .init(id: "server", name: "Server", baseURL: URL(string: "https://plex.invalid")!,
+                                            provider: .plex), userID: "owner", userName: "Owner", deviceID: "fixture")
+        try store.add(account, token: "same-owner-token")
+        let profileStore = ProfileStore(defaults: defaults)
+        let profiles = ProfilesModel(store: profileStore)
+        profiles.markFirstRunProfileSetupComplete()
+        let viewer = profiles.add(name: "Viewer", activeAccountIDs: [account.id], isAwaitingSetup: false)
+        let other = profiles.add(name: "Other", activeAccountIDs: [account.id],
+                                 plexHomeUserBindings: [account.id: .init(homeUserID: "other", name: "Other")])
+        profiles.select(viewer.id)
+        let app = PlozziOSAppModel(appAdmissionStore: AppAdmissionStore(defaults: defaults),
+                                   accountStore: store, profileStore: profileStore)
+        defer { app.downloads.beginProfileTransition() }
+        app.selectProfile(viewer.id)
+        XCTAssertTrue(app.accountsProviders.homeAccounts.isEmpty)
+        XCTAssertNil(app.pendingIdentityAccount)
+
+        for _ in 0..<2 {
+            XCTAssertTrue(app.persist([account.session(token: "same-owner-token")]))
+            XCTAssertEqual(app.presentableIdentityQuestion?.account.id, account.id)
+            XCTAssertTrue(app.accountsProviders.homeAccounts.isEmpty)
+        }
+
+        let user = PlexHomeUser(id: "viewer", name: "Viewer", requiresPIN: true)
+        app.plexHomeUsers.plexHomeUsersFetch = { _, _ in [user] }
+        app.plexHomeUsers.plexHomeUserSwitch = { _, pin, _, _ in
+            XCTAssertEqual(pin, "1234")
+            return "viewer-cloud"
+        }
+        app.plexHomeUsers.plexServerTokenResolve = { _, _, _ in "viewer-server" }
+        app.plexHomeUsers.setPlexHomeUserForActiveProfile(accountID: account.id, user: user)
+        await app.plexHomeUsers.waitForPlexPINRequirementCheck()
+        XCTAssertNil(app.plexHomeUsers.resolvedToken(for: account.id))
+        app.plexHomeUsers.submitPlexPIN("1234")
+        await app.plexHomeUsers.waitForPlexPINRequirementCheck()
+        XCTAssertEqual(app.accountsProviders.homeAccounts.map(\.account.id), [account.id])
+        XCTAssertEqual(app.plexHomeUsers.resolvedToken(for: account.id), "viewer-server")
+        XCTAssertNil(app.pendingIdentityAccount)
+        XCTAssertEqual(app.profiles.profiles.first { $0.id == other.id }, other)
+    }
+
     func testManualICloudSetupReviewsCompletedProfileWithoutResettingIt() throws {
         let suite = "ManualICloudProfileSetup.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

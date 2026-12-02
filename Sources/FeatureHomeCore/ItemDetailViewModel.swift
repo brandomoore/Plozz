@@ -169,8 +169,7 @@ public final class ItemDetailViewModel {
         var children: EpisodeRailDiagnostic.List = .unknown
     }
     private let listEvidence = EpisodeListEvidence()
-    /// Keep a season edit authoritative over late or stale episode fetches.
-    /// Subsequent individual edits replay after it so they still take precedence.
+    /// Keep edits to this series' episodes authoritative over late season and resume reads.
     @ObservationIgnored private var seasonWatchMutations: [MediaItemMutation] = []
     /// Local edits remain authoritative while this page is open and writes are
     /// still converging. Metadata/snapshot responses must not undo them.
@@ -2063,7 +2062,8 @@ public final class ItemDetailViewModel {
         if let item = matchingItem, item.kind == .series,
            mutation.targets(item), mutation.played != nil {
             seasonWatchMutations.removeAll()
-        } else if mutation.cascadesToSeasonEpisodes || !seasonWatchMutations.isEmpty {
+        } else if mutation.cascadesToSeasonEpisodes || seasonWatchMutations.contains(where: \.cascadesToSeasonEpisodes)
+                    || targetsLoadedEpisodeWatchState(mutation) {
             seasonWatchMutations.append(mutation)
         }
         var seriesPlayedCascade: Bool?
@@ -2111,6 +2111,16 @@ public final class ItemDetailViewModel {
             applyUnifiedWatchState()
             persistSnapshot()
         }
+    }
+
+    private func targetsLoadedEpisodeWatchState(_ mutation: MediaItemMutation) -> Bool {
+        guard let detail = state.value, detail.item.kind == .series,
+              mutation.played != nil || mutation.resumePosition != nil || mutation.playedPercentage != nil else {
+            return false
+        }
+        return detail.serverResumeEpisode.map(mutation.targets) == true
+            || detail.children.contains { $0.kind == .episode && mutation.targets($0) }
+            || seasonEpisodes.values.contains { $0.contains(where: mutation.targets) }
     }
 
     private func applyingDetailWatchMutations(to source: MediaSourceRef) -> MediaSourceRef {
@@ -2536,12 +2546,15 @@ public final class ItemDetailViewModel {
         }
     }
 
-    /// Asks the server which episode of this series to resume, via the same
-    /// Continue Watching feed the Home rail is built from.
-    ///
-    /// Best-effort: a failure leaves ``serverResumeEpisode`` nil and the page
-    /// falls back to inferring from the loaded season, which is what it did
-    /// before. Never blocks first paint — it runs after children are published.
+    /// Library availability changed on a retained detail page.
+    public func refreshRelatedLibraryScope() {
+        guard let relatedTitlesItem else { return }
+        relatedTitlesTask?.cancel()
+        relatedTitlesTask = nil
+        relatedTitlesLoader?.cancel()
+        loadRelatedTitles(for: relatedTitlesItem)
+    }
+
     /// Resolves the Related row, when a loader was supplied.
     ///
     /// Never delays detail content. Owned separately so leaving the page also

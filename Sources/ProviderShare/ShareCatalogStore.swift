@@ -2874,6 +2874,10 @@ actor ShareCatalogStore {
         }
     }
 
+    func seriesKeys(containingFiles ids: [String]) async -> Set<String> {
+        await withCatalogRead(unavailable: []) { readQueries.seriesKeys(containingFiles: ids) }
+    }
+
     func libraryQueryFacets(in library: CatalogLibrary) async throws -> LibraryQueryFacets {
         guard await waitUntilResumed() else { throw CancellationError() }
         ensureOpen()

@@ -92,6 +92,10 @@ file playlists keep their own editors and parental approval controls. Eligible
 legacy playlist accounts can be restored explicitly from Settings → Sources;
 displaying a saved enrollment does not grant account access.
 
+Removing an IPTV source prevents automatic rediscovery. Explicitly adding the
+same account again restores its removed guide enrollment for that viewer only.
+Editing a connection or leaving **Show in guide** off does not restore it.
+
 An enrolled IPTV account offers **Refresh guide**, which revalidates the guide without
 refreshing the playlist or interrupting playback. Existing listings survive a
 failed refresh. Completion distinguishes missing guide configuration, no current
@@ -1260,7 +1264,11 @@ is no prior in-memory history to migrate on the first updated launch.
 
 - Browse, search names/numbers/categories/sources, filter and sort.
   Live TV opens to Categories by default. The profile-scoped **Live TV opens to**
-  preference in Settings > Live TV can select Guide instead.
+  preference in Settings > Live TV can select Guide instead. On Apple TV this
+  applies when returning from another destination, even if the guide stayed
+  mounted. Guide restores an available selected channel without an extra remote
+  press; opening and closing app navigation without changing destinations
+  preserves the current focus.
   Narrow windows show a grid of category tiles and an All channels tile, each
   with its eligible channel count. Selecting a tile opens that category's guide
   without tuning; Categories returns to the directory and its previous position.

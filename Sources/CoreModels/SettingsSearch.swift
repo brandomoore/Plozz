@@ -498,6 +498,8 @@ public enum SettingsSearchCatalog {
               keywords: "subtitles captions automatic movement move position playback controls progress bar play button overlap"),
         .init("theme", page: .theme, title: "Theme",
               keywords: "dark light mode appearance background colors colours"),
+        .init("plozz-logo", page: .theme, title: "Plozz logo",
+              keywords: "app icon home screen mascot classic branding"),
         .init("gradient-backgrounds", page: .theme, title: "Gradient Backgrounds",
               keywords: "background colors colours flat gradient"),
         .init("liquid-glass", page: .theme, title: "Liquid Glass",

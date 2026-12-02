@@ -1350,6 +1350,9 @@ public final class ProfilesModel {
         var plan: ProfileSourceMigration
         if let saved = try store.readSourceMigration() {
             plan = saved
+            // Another model may have completed the cutover since our initial
+            // read. Adopt its durable grants AND removals, not our older cache.
+            if saved.pending.isEmpty { refreshAccountSelections() }
         } else {
             let snapshot = try legacy()
             let eligible = roster.filter { $0.excludesLegacySourceInheritance != true && $0.pendingSyncedDeletion != true }
@@ -1462,9 +1465,16 @@ public final class ProfilesModel {
         return accountSelections.filter { known.contains($0.key) }
     }
 
-    /// A storage failure is not a membership edit or deletion on other devices.
+    /// An unreadable or not-yet-migrated selection is not a peer edit.
+    /// Fallback bytes are for sync only; they never authorize local access.
     public func captureAccountMembership(for profileID: String, fallback: Data?) -> Data? {
-        guard profiles.contains(where: { $0.id == profileID }) else { return nil }
+        guard let profile = profiles.first(where: { $0.id == profileID }) else { return nil }
+        if !sourceMembershipsPrepared, profile.excludesLegacySourceInheritance != true {
+            // A peer may have written an explicit choice while conversion was
+            // blocked. Publish that choice, but never turn legacy absence into a delete.
+            refreshAccountSelection(for: profileID)
+            if accountSelections[profileID] == nil { return fallback }
+        }
         if unconfirmedAccountSelectionProfileIDs.contains(profileID) { return fallback }
         return accountSelections[profileID].flatMap { CanonicalJSON.encode($0.sorted()) }
     }

@@ -47,12 +47,11 @@ final class HomeRowCustomizationTests: XCTestCase {
             XCTAssertTrue(catalog.choices.contains { $0.id == .library(source.key, kind: .recentlyAdded) })
             XCTAssertEqual(
                 catalog.choices.contains { $0.id == .library(source.key, kind: .nextUp) },
-                [.jellyfin, .emby].contains(source.providerKind) && source.library.kind == .series
+                [.jellyfin, .emby, .mediaShare].contains(source.providerKind) && source.library.kind == .series
             )
         }
         XCTAssertTrue(catalog.choices.contains { $0.id == .liveTV })
         XCTAssertTrue(catalog.choices.contains { $0.id == .libraries })
-        XCTAssertFalse(catalog.choices.contains { $0.id == .library("mediaShare:shows", kind: .nextUp) })
     }
 
     func testSectionEditsPreservePresetsUntilARealChangeAndDoNotDisableLibraries() throws {

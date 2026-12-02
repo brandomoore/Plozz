@@ -5,6 +5,7 @@ import Vision
 @MainActor
 final class SearchKeyboardInteractionTests: XCTestCase {
     private var app: XCUIApplication!
+    private let noMatches = "No results. Try a different search."
 
     private var results: XCUIElement {
         app.scrollViews.containing(.staticText, identifier: "Keyboard result 01").firstMatch
@@ -96,7 +97,7 @@ final class SearchKeyboardInteractionTests: XCTestCase {
 
     func testContentTapPreservesQueryAcrossSearchStates() {
         for (query, marker) in [
-            ("empty", "No Results"), ("slow", "Searching"),
+            ("slow", "Searching"),
             ("failed", "Search unavailable"), ("result", "Keyboard result 01")
         ] {
             let field = launch()
@@ -113,6 +114,40 @@ final class SearchKeyboardInteractionTests: XCTestCase {
             assertKeyboardDismissed()
             XCTAssertEqual(field.value as? String, query)
             app.terminate()
+        }
+    }
+
+    func testNoMatchesShowsTheMascotWithAndWithoutTheKeyboard() throws {
+        let field = launch()
+        focus(field)
+        field.typeText("empty")
+        let message = app.staticTexts[noMatches]
+        XCTAssertTrue(message.waitForExistence(timeout: 8))
+        for keyboardVisible in [true, false] {
+            if !keyboardVisible {
+                tapBelowHeader(field)
+                assertKeyboardDismissed()
+            }
+            XCTAssertEqual(field.value as? String, "empty")
+            XCTAssertTrue(message.isHittable)
+            let screenshot = app.screenshot()
+            let attachment = XCTAttachment(screenshot: screenshot)
+            attachment.name = keyboardVisible ? "search-no-matches-editing" : "search-no-matches"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+
+            // The mascot has colored strokes; blank space and the system search glyph are neutral.
+            let image = try XCTUnwrap(screenshot.image.cgImage)
+            let width = CGFloat(image.width), height = CGFloat(image.height)
+            let content = try XCTUnwrap(image.cropping(to: CGRect(
+                x: width * 0.30, y: height * 0.15, width: width * 0.40, height: height * 0.44
+            )))
+            let pixels = try sampledRGBA(content, side: 96)
+            let coloredPixels = stride(from: 0, to: pixels.count, by: 4).filter { offset in
+                let r = Int(pixels[offset]), g = Int(pixels[offset + 1]), b = Int(pixels[offset + 2])
+                return max(r, g, b) - min(r, g, b) > 12
+            }
+            XCTAssertGreaterThan(coloredPixels.count, 20, "Missing visible mascot above the message")
         }
     }
 
@@ -238,9 +273,7 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(app.buttons["Cancel search"].frame.height, 44)
         XCTAssertGreaterThan(colorDistance(resting, active), 8, "Focus must visibly replace the flat fill with glass.")
         field.typeText("empty")
-        XCTAssertTrue(app.staticTexts.matching(
-            NSPredicate(format: "label BEGINSWITH %@", "No Results")
-        ).firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts[noMatches].waitForExistence(timeout: 8))
         tapBelowHeader(field)
         assertKeyboardDismissed()
         let queried = try surfaceColor(field, name: "search-glass-with-query")
@@ -330,16 +363,20 @@ final class SearchKeyboardInteractionTests: XCTestCase {
             x: area.minX * scale, y: area.minY * scale,
             width: area.width * scale, height: area.height * scale
         )))
-        var pixel = [UInt8](repeating: 0, count: 4)
-        try pixel.withUnsafeMutableBytes { bytes in
+        return Array(try sampledRGBA(crop, side: 1).prefix(3))
+    }
+
+    private func sampledRGBA(_ image: CGImage, side: Int) throws -> [UInt8] {
+        var pixels = [UInt8](repeating: 0, count: side * side * 4)
+        try pixels.withUnsafeMutableBytes { bytes in
             let context = try XCTUnwrap(CGContext(
-                data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
-                bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                data: bytes.baseAddress, width: side, height: side, bitsPerComponent: 8,
+                bytesPerRow: side * 4, space: CGColorSpaceCreateDeviceRGB(),
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
             ))
-            context.draw(crop, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: side, height: side))
         }
-        return Array(pixel.prefix(3))
+        return pixels
     }
 
     private func colorDistance(_ first: [UInt8], _ second: [UInt8]) -> Int {

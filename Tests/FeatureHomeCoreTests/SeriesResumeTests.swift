@@ -151,6 +151,22 @@ final class SeriesResumeTests: XCTestCase {
         }
     }
 
+    func testCompletingTheAutomaticResumeEpisodeReleasesPlayButAnExplicitEntryStillWins() {
+        let current = episode("e4", number: 4, percentage: 0.4, resume: 600)
+        let following = episode("e5", number: 5)
+        let finished = MediaItemMutation(
+            itemIDs: [current.id], played: true, resumePosition: 0, playedPercentage: 1
+        ).applied(to: current)
+        let pool = [finished, following]
+        XCTAssertNil(SeriesEpisodeEntry.resolvedOpeningEpisode(
+            initialEpisode: nil, initialSeasonID: nil, resumeEpisode: finished, in: pool
+        ))
+        XCTAssertEqual(SeriesResume.nextUp(in: pool)?.id, following.id)
+        XCTAssertEqual(SeriesEpisodeEntry.resolvedOpeningEpisode(
+            initialEpisode: current, initialSeasonID: nil, resumeEpisode: finished, in: pool
+        )?.id, current.id)
+    }
+
     func testEpisodeEntryDoesNotCopyResumeStateFromAnotherEpisodeOrAccount() throws {
         var tapped = episode("e4", number: 4)
         tapped.sourceAccountID = "plex"

@@ -329,6 +329,9 @@ public struct ItemDetailView: View {
             MainThreadStallProbe.context = "detail"
             viewModel.resumeEnrichmentIfNeeded()
         }
+        .onChange(of: viewModel.relatedTitlesLoader?.libraryScope) { _, _ in
+            if isPageVisible { viewModel.refreshRelatedLibraryScope() }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .mediaItemDidMutate)) { note in
             if let mutation = MediaItemMutation.from(note) {
                 viewModel.applyWatchedState(mutation)

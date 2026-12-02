@@ -474,6 +474,10 @@ An explicit configuration or profile/account-scope change resets the selection;
 retention never overrides source authorization. Fullscreen Hero keeps its
 existing carousel refresh policy.
 
+Before publishing a new lineup, Home fills slots lost when metadata identifies
+two selections as the same title. It uses only remaining eligible candidates;
+it does not grow or reorder a Discover lineup already on screen.
+
 Discover records exposure only after at least half a real card is visible for
 two seconds while Home is frontmost and the scene active. A single native row
 sampler respects horizontal/vertical clipping and the Showcase mask without

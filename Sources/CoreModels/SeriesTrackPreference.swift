@@ -6,7 +6,20 @@ import Foundation
 /// memory yet", distinct from a remembered `.off`.
 public enum RememberedSubtitleSelection: Codable, Equatable, Sendable {
     case off
-    case language(String)
+    // Older profiles only stored the language. Keep that payload readable in both directions.
+    case language(String, forced: Bool? = nil)
+
+    public init?(track: MediaTrack) {
+        guard let language = track.language, !language.isEmpty else { return nil }
+        self = .language(language, forced: track.isForced ? true : nil)
+    }
+
+    public func mode(over configuredMode: SubtitleMode) -> SubtitleMode {
+        switch self {
+        case .off: .off
+        case .language(_, let forced): forced == true || configuredMode == .forcedOnly ? .forcedOnly : .all
+        }
+    }
 }
 
 /// Remembered title choices for one profile; the legacy series type/key is retained.

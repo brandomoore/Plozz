@@ -46,11 +46,9 @@ struct PlozziOSOnboardingView: View {
 
     private var header: some View {
         VStack(spacing: 14) {
-            Image("PlozzLogo")
-                .resizable().scaledToFit()
+            PlozzBrandArtwork(.neutral)
                 .frame(width: 88, height: 88)
-            Image("PlozzWordmark")
-                .resizable().scaledToFit()
+            PlozzBrandArtwork(.wordmark)
                 .frame(height: 38)
                 .foregroundStyle(palette.primaryText)
             Text("Free forever and open source.")

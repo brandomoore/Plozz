@@ -885,16 +885,7 @@ public final class ProfileFlowModel {
     /// relaunch, because the enabled-but-unidentified server does. See
     /// `Profile.accountsAwaitingIdentity`.
     public var pendingIdentityAccountID: String? {
-        profilesModel.actionableIdentityAccountIDs(
-            forProfile: profilesModel.activeProfileID,
-            importAccountIDs: ProfileServerIdentityPolicy
-                .importPlexAccountIDs(
-                    in: NativeWatchlistAccounts.resolve(
-                        profiles: profilesModel,
-                        accountsProviders: accountsProviders
-                    )
-                )
-        ).first
+        accountsProviders.pendingIdentityAccount?.id
     }
 
     private func noteServerAwaitingIdentity(_ accountID: String, profileID: String) {

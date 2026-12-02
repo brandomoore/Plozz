@@ -337,16 +337,10 @@ private struct FirstRunBranding: View {
     var body: some View {
         VStack(spacing: 16) {
             VStack(spacing: 0) {
-                Image("PlozzLogo")
-                    .resizable()
-                    .interpolation(.none)
-                    .scaledToFit()
+                PlozzBrandArtwork(.neutral)
                     .frame(width: 128, height: 128)
 
-                Image("PlozzWordmark")
-                    .resizable()
-                    .interpolation(.none)
-                    .scaledToFit()
+                PlozzBrandArtwork(.wordmark)
                     .frame(width: 224, height: 112)
             }
             .accessibilityElement(children: .ignore)

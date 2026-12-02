@@ -1,4 +1,3 @@
-import AppRuntime
 import CoreModels
 import FeatureHomeCore
 import Foundation
@@ -10,18 +9,20 @@ import TraktService
 /// Returns `nil` when there are no active accounts because there is no library
 /// ownership index/search context to compose the row against.
 @MainActor
-func makeRelatedTitlesLoader(
+public func makeRelatedTitlesLoader(
     in accounts: [ResolvedAccount],
     identitySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef],
+    libraryScope: @escaping @MainActor @Sendable () -> LibraryMatchScope?,
     displayMode: RelatedTitlesLoader.DisplayMode = .libraryOnly
 ) -> RelatedTitlesLoader? {
-    guard let search = relatedTitleLibrarySearch(in: accounts) else { return nil }
+    guard let search = relatedTitleLibrarySearch(in: accounts, libraryScope: libraryScope) else { return nil }
     return RelatedTitlesLoader(
         resolver: .production(traktClientID: TraktConfig.resolved().clientID),
         search: search,
         indexedLibrarySources: identitySources,
         loadIndexedItem: relatedTitleLibraryItemLoader(in: accounts),
         loadIndexedBatches: relatedTitleLibraryBatchLoaders(in: accounts),
+        libraryScope: libraryScope,
         displayMode: displayMode
     )
 }

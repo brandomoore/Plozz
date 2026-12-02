@@ -69,6 +69,8 @@ test("Pairing fallback retains the install link without reflecting URL payloads"
   assert.equal(response.headers.get("cache-control"), "no-store");
   const body = await response.text();
   assert.ok(body.includes("https://apps.apple.com/app/plozz-player/id6782668147"));
+  assert.match(body, /<img\b[^>]*\bsrc="\/plozz-wordmark\.svg"/);
+  assert.match(body, /<meta name="referrer" content="no-referrer">/);
   assert.ok(body.includes("Download on the App Store"));
   assert.doesNotMatch(body, /TestFlight|public beta|isn’t on the App Store/);
   assert.ok(!body.includes("private-pairing-data"));

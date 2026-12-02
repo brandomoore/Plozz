@@ -452,7 +452,9 @@ started negotiation responses still reach playback-session cleanup.
 An ambiguous timeout, connection failure, invalid response (including HTTP 5xx),
 or decoding failure stops queued requests and rejects new ones for at least
 30 seconds; longer numeric Retry-After values are safely bounded and honored.
-Nothing retries automatically when that pause expires. Inventory GET also disables address-failover
+Only a rate-limited inventory GET can retry once after a pause of up to 30 seconds.
+Negotiations, ambiguous failures and longer waits do not retry automatically.
+Inventory GET also disables address-failover
 replay, so a lost response cannot trigger a second probe through the same server's
 other address.
 
@@ -516,6 +518,13 @@ Swiftfin's ordered
 [`AVPlayer transcoding profiles`](https://github.com/jellyfin/Swiftfin/blob/791fe1249e12ffd066c763f28b4291866a14ac49/Shared/Objects/VideoPlayerType/VideoPlayerType%2BAVPlayer.swift).
 `JellyfinPlaybackNegotiationTests` covers both backends, including cancellation
 against a transport that requires an uncancelled cleanup request.
+
+For managed H.264/AAC HLS, Plozz requests MPEG-TS segments instead of
+Emby's fMP4 segments. After a mid-title switch, Emby 4.10.2.0 returned
+consecutive fMP4 fragments whose audio and video timestamps restarted at zero;
+the same segments in MPEG-TS had continuous timestamps. This changes neither
+the selected quality nor stream-copy policy. Direct files, HEVC, other audio
+formats, and Jellyfin keep their existing delivery.
 
 ## Transcode dynamic range
 

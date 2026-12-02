@@ -1656,8 +1656,8 @@ public final class PlayerViewModel {
                 if let remembered = rememberedSubtitle(for: item) {
                     switch remembered {
                     case .off: options.subtitlesOff = true
-                    case .language(let language):
-                        options.subtitleMode = .all
+                    case .language(let language, _):
+                        options.subtitleMode = remembered.mode(over: rule.mode)
                         options.subtitleLanguage = language
                     }
                 }
@@ -3027,8 +3027,8 @@ public final class PlayerViewModel {
     public var engineLiveTelemetry: EngineLiveTelemetry? { engine.liveTelemetry }
 
     /// Engine-probed source facts (real dynamic range / audio / dimensions),
-    /// authoritative for sources with no provider metadata (SMB). `nil` on the
-    /// native engine and until the engine has probed.
+    /// authoritative for sources with no provider metadata (SMB). Native
+    /// playback can supply the confirmed audible option's facts independently.
     public var engineProbedFacts: EngineProbedSourceFacts? { engine.probedSourceFacts }
 
     /// A stable identity for the active player instance, so views can restart
@@ -3218,7 +3218,8 @@ public final class PlayerViewModel {
                 streamingMediaSourceID = currentMediaSourceID
                 snapshot.primary = chosen
                 if userInitiated {
-                    recordSeriesSubtitleSelection(chosen?.language.map(RememberedSubtitleSelection.language) ?? .off)
+                    recordSeriesSubtitleSelection(id == PlayerTrackOption.offID
+                        ? .off : chosen.flatMap(RememberedSubtitleSelection.init(track:)))
                 }
                 restartStreamingRendition(tracks: snapshot)
                 return

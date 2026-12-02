@@ -501,6 +501,7 @@ public actor ArtworkRouter {
         let variant: String
         if prefersLandscapeCard { variant = "|landscape-card-v1:\(query.artworkLanguage)" }
         else if prefersPortraitHero { variant = "|portrait-hero-v1" }
+        else if kind == .hero && source == .tmdb { variant = "|wide-hero-resolution-v1" }
         else if kind == .poster && source == .tvdb {
             variant = "|poster-tvdb-language:\(TVDBLocale.languageIdentifier(query.artworkLocale))"
         } else if kind == .poster && source == .tmdb {

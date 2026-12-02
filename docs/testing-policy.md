@@ -77,6 +77,12 @@ is not proof that cold-encoder buffering has finished. The server's returned
 range is recorded rather than assumed to be SDR from a request parameter.
 Each owned encoding session and test login is released, including on failure.
 
+The mid-title quality-switch regression uses `PLOZZ_LIVE_EMBY_SWITCH_CONFIGURATION`
+with the same JSON shape, but exactly one disposable 1080p title longer than
+26:40. It starts at 25:09 and switches through the player's 720p and 480p
+controls, checking resume position and decoded-frame continuity for 20 seconds
+at each quality. It restores the test user's item data before logging out.
+
 The native presenting layer must be ready and attached to the active player.
 Where the OS supports PiP, the test also starts and stops the real controller.
 Where it does not, the evidence explicitly records that limitation; layer
@@ -1374,15 +1380,17 @@ Nine-move native-focus bursts at 0, 30, 80, 150, and 300ms intervals end on each
 row, across all three focus styles. The final focused item must be fully visible,
 its page destination correct, and scrolling enabled. These exact-target bursts
 exercise animation races, not directional candidate selection.
-`DetailReturnFocusRemoteTests.testEpisodeRelatedDirectionsRevealTheFocusedRow`
-separately uses actual remote Up/Down on the production series detail. Remote
-calls may wait for idle; the hosted burst matrix supplies the rapid timing.
+`DetailReturnFocusRemoteTests.testEpisodeCastDirectionsRevealTheFocusedRow`
+separately uses actual remote Up/Down on the production series detail. First
+entry must focus the first cast member; after one Right, re-entry must focus
+the second. Remote calls may wait for idle; the hosted burst matrix supplies
+the rapid timing.
 Its sparse-row cases use real remote directions from left, middle, right, and
-horizontally scrolled episode positions with one or three Related cards and a
-competing Cast row. Every populated Related row must receive focus before Cast;
-an empty Related row must allow direct Cast entry. Both directions and all card
-focus styles are covered.
-`testRapidPassThroughEpisodesPreservesTheBrowsedEpisode` moves among Related
+horizontally scrolled episode positions. A single cast member must receive
+focus before Related; without cast, a single Related card must be reachable.
+An empty Related row must not block Cast. Both directions and all card focus
+styles are covered.
+`testRapidPassThroughEpisodesPreservesTheBrowsedEpisode` moves among Cast
 columns, immediately sends three Up presses through Episodes and Seasons to the
 hero, then returns Down. Across every focus style, actual native focus must
 return to Episode 1 (then a deliberately browsed Episode 4), rather than

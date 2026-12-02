@@ -106,6 +106,16 @@ public extension View {
         #endif
     }
 
+    /// Illustrations and stacked controls need the full text gutter above them,
+    /// rather than the compact vertical inset of a single-line native control.
+    @ViewBuilder func settingsIllustratedRow() -> some View {
+        #if os(iOS)
+        settingsRowInsets(horizontal: MobileSettingsMetrics.rowInset, vertical: MobileSettingsMetrics.rowInset)
+        #else
+        self
+        #endif
+    }
+
     #if os(iOS)
     /// Replaces the group's default insets for a row that lays out its own content.
     func settingsRowInsets(horizontal: CGFloat, vertical: CGFloat) -> some View {

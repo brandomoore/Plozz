@@ -592,7 +592,7 @@ struct SeriesDetailView: View {
                         // truthful for the focus engine at both ends. Resting it
                         // parks the extras below the fold (a show with no cast
                         // would otherwise expose its About block over the hero);
-                        // browsing it closes up so Related peeks directly under
+                        // browsing it closes up so the first lower row peeks under
                         // the episode rail. Neither the season bar nor the rail
                         // moves, so no reveal scroll is provoked either way.
                         .padding(.top, SeriesEpisodeBrowserLayout.extrasBrowsingGap)
@@ -1151,7 +1151,7 @@ struct SeriesDetailView: View {
             precedingContainerIDs: precedingSeasonIDs,
             episodeEntry: MediaRowEpisodeEntry(
                 phase: episodeEntryPhase,
-                // Returning through a different Related column must not replace
+                // Returning through a different lower-row column must not replace
                 // the browsed episode with the geometrically nearest card.
                 isActive: browserEntry == .hero || seasonBarEngaged || !browserHoldsFocus,
                 isEnabled: !holdsHeroFocusDuringEntrance,

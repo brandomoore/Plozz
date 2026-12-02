@@ -1358,7 +1358,9 @@ private final class ProductionHomeState {
     let library: LibraryBrowseViewModel
     let detailDepth = DetailStackDepth()
     let trailerURL: URL?
-    let visibility = HomeLibraryVisibilityModel()
+    let visibility = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(
+        namespace: ProcessInfo.processInfo.arguments.contains("--showcase-series-hubs") ? "ShowcaseSeriesHubs" : nil
+    ))
     let heroSettings = HeroSettingsModel()
     let background = HeroBackgroundSettingsModel()
     let trailer = HeroTrailerController()
@@ -1431,6 +1433,13 @@ private final class ProductionHomeState {
                 )
             }
         }
+        if provider.showsSeriesHubs {
+            visibility.useRowDefaults(.legacy)
+            visibility.setMergeLibrariesOnHome(false)
+            for row in HomeGlobalRow.allCases { visibility.setGlobalRowEnabled(false, for: row) }
+            visibility.setLibraryRowEnabled(true, libraryKey: "home-fixture:shows", kind: .hubs)
+            visibility.setLibraryRowEnabled(false, libraryKey: "home-fixture:shows", kind: .recentlyAdded)
+        }
         let partialFailure = ProcessInfo.processInfo.arguments.contains("--partial-home-failure")
         var accounts = [ResolvedAccount(account: account, provider: provider)]
         if partialFailure {
@@ -1480,6 +1489,7 @@ private final class ProductionHomeState {
             ? .heroShowcase
             : ProcessInfo.processInfo.arguments.contains("--immersive-home") ? .followsFocus : .carousel
         settings.showsDiscoverRow = ProcessInfo.processInfo.arguments.contains("--showcase-discover-fixture")
+        settings.showsRatings = ProcessInfo.processInfo.arguments.contains("--showcase-rated-discover")
         heroSettings.settings = settings
         background.settings.homeTrailerEnabled = ProcessInfo.processInfo.arguments.contains("--hero-trailer-controls")
         if trailerURL != nil { background.settings.detailMode = .trailer }
@@ -1521,8 +1531,10 @@ private final class ProductionHomeState {
         let poster = await artwork(name: "poster", size: CGSize(width: 240, height: 360), color: .systemIndigo)
         let backdrop = await artwork(name: "backdrop", size: CGSize(width: 960, height: 540), color: .systemBlue)
         let scheduleFixture = ProcessInfo.processInfo.arguments.contains("--showcase-schedule-fixture")
+        let seriesHubs = ProcessInfo.processInfo.arguments.contains("--showcase-series-hubs")
         let logo = await artwork(
-            name: "logo", size: scheduleFixture ? CGSize(width: 180, height: 320) : CGSize(width: 320, height: 100),
+            name: seriesHubs ? "series-hub-logo" : "logo",
+            size: scheduleFixture ? CGSize(width: 180, height: 320) : CGSize(width: 320, height: 100),
             color: .white
         )
         let trailerURL: URL?
@@ -1607,6 +1619,10 @@ private final class ProductionHomeState {
                 context.fill(CGRect(x: 20, y: 10, width: 40, height: 300))
                 context.fill(CGRect(x: 50, y: 10, width: 110, height: 40))
                 context.fill(CGRect(x: 50, y: 140, width: 70, height: 40))
+            } else if name == "series-hub-logo" {
+                ("SHOW" as NSString).draw(at: CGPoint(x: 8, y: 8), withAttributes: [
+                    .font: UIFont.boldSystemFont(ofSize: 64), .foregroundColor: UIColor.white
+                ])
             } else if complex, name == "logo" {
                 for index in 0..<8 {
                     UIColor(hue: CGFloat(index) / 8, saturation: 0.85, brightness: 0.95, alpha: 1).setFill()
@@ -1713,10 +1729,11 @@ private struct ProductionHomeProvider: MediaProvider, WatchlistProviding {
         ProcessInfo.processInfo.arguments.contains("--distinct-home-artwork")
             ? Self.artworkURL(base, index: index) : base
     }
-    var kind: ProviderKind { .jellyfin }
+    var showsSeriesHubs: Bool { ProcessInfo.processInfo.arguments.contains("--showcase-series-hubs") }
+    var kind: ProviderKind { showsSeriesHubs ? .plex : .jellyfin }
     var session: UserSession {
         UserSession(
-            server: MediaServer(id: "home-fixture", name: "Fixture", baseURL: backdrop, provider: .jellyfin),
+            server: MediaServer(id: "home-fixture", name: "Fixture", baseURL: backdrop, provider: kind),
             userID: "fixture", userName: "Fixture", deviceID: "fixture", accessToken: ""
         )
     }
@@ -1738,6 +1755,15 @@ private struct ProductionHomeProvider: MediaProvider, WatchlistProviding {
         item.runtime = 7200
         item.resumePosition = index < rowCount ? 1800 : nil
         item.overview = "A locally supplied movie for measuring the production Home view."
+        if showsSeriesHubs {
+            item.kind = .series
+            item.officialRating = "TV-MA"
+            item.genres = index < rowCount ? ["Drama", "Comedy"] : ["Thriller", "Crime"]
+            item.overview = nil
+        }
+        if ProcessInfo.processInfo.arguments.contains("--showcase-rated-discover") {
+            item.ratings = [.init(source: .imdb, value: 8, scale: .outOfTen)]
+        }
         if ProcessInfo.processInfo.arguments.contains("--continue-watching-episode"), index < rowCount {
             item.kind = .episode
             item.title = "Fixture episode \(index)"
@@ -1775,6 +1801,7 @@ private struct ProductionHomeProvider: MediaProvider, WatchlistProviding {
     }
 
     func libraries() async throws -> [MediaLibrary] {
+        if showsSeriesHubs { return [.init(id: "shows", title: "TV Shows", kind: .series)] }
         if ProcessInfo.processInfo.arguments.contains("--native-sidebar-detail-fixture") {
             return [MediaLibrary(id: "detail-sequence-library", title: "Fixture movies", kind: .movie)]
         }
@@ -1785,6 +1812,15 @@ private struct ProductionHomeProvider: MediaProvider, WatchlistProviding {
             MediaLibrary(id: "fixture-library-\($0)", title: "Fixture library \($0)", kind: .movie)
         }
     }
+    func libraryHubs(libraryID: String, kind: MediaItemKind, limit: Int) async throws -> [LibrarySection] {
+        guard showsSeriesHubs, libraryID == "shows" else { return [] }
+        return ["Start Watching", "Rediscover"].enumerated().map { index, title in
+            let start = index * rowCount
+            return LibrarySection(id: "shows-\(index)", title: title, style: .poster,
+                                  items: (start..<(start + rowCount)).prefix(limit).map(movie))
+        }
+    }
+
     func continueWatching(limit: Int) async throws -> [MediaItem] {
         if ProcessInfo.processInfo.arguments.contains("--progressive-home-load") {
             await progressiveGate.wait()

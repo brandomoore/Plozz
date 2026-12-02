@@ -94,6 +94,14 @@ final class SeriesTrackPreferenceStoreTests: XCTestCase {
         XCTAssertNil(store.preference(forKey: key)?.subtitle)
     }
 
+    func testLanguageOnlySubtitleMemoryDecodesAlongsideNewForcedSelections() throws {
+        let legacy = Data(#"{"audioLanguage":"en","subtitle":{"language":{"_0":"de"}}}"#.utf8)
+        var preference = try JSONDecoder().decode(SeriesTrackPreference.self, from: legacy)
+        XCTAssertEqual(preference.subtitle, .language("de"))
+        preference.subtitle = .language("de", forced: true)
+        XCTAssertEqual(try JSONDecoder().decode(SeriesTrackPreference.self, from: JSONEncoder().encode(preference)), preference)
+    }
+
     func testAudioAndSubtitleCoexistOnSameSeries() {
         let store = SeriesTrackPreferenceStore(defaults: makeDefaults())
         let key = SeriesTrackPreferenceKey.make(sourceAccountID: "a", seriesID: "show")

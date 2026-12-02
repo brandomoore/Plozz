@@ -185,7 +185,8 @@ extension MediaSourceInfo {
 
     /// Apply bounds to the server-issued rendition, never to an original-file URL.
     func boundedTranscodingURL(
-        _ options: StreamingPlaybackOptions, supportsHEVC: Bool, forceVideoTranscode: Bool = false
+        _ options: StreamingPlaybackOptions, supportsHEVC: Bool, forceVideoTranscode: Bool = false,
+        provider: ProviderKind = .jellyfin
     ) throws -> String {
         try options.quality.validate()
         guard let TranscodingUrl, var url = URLComponents(string: TranscodingUrl) else {
@@ -273,6 +274,13 @@ extension MediaSourceInfo {
         }
         if requiresConversion {
             set("AudioCodec", "aac")
+        }
+        // Emby can reset fMP4 timestamps after a far seek. TS keeps H.264/AAC
+        // continuous without changing the server's encode or stream-copy decision.
+        if provider == .emby, selectedCodec == "h264", url.path.lowercased().hasSuffix(".m3u8"),
+           query.contains(where: { $0.name.lowercased() == "audiocodec" && $0.value?.lowercased() == "aac" }),
+           query.contains(where: { $0.name.lowercased() == "segmentcontainer" && $0.value?.lowercased() == "mp4" }) {
+            set("SegmentContainer", "ts")
         }
         url.queryItems = query
         guard let value = url.string else { throw StreamingQualityError.unavailable }

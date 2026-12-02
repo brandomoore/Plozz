@@ -51,7 +51,8 @@ private func searchWithDeadline(
 /// Builds the shared on-demand cross-server source probe used by both app shells.
 public func crossServerSourceResolver(
     in accounts: [ResolvedAccount],
-    identitySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef]
+    identitySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef],
+    libraryScope: (@MainActor @Sendable () -> LibraryMatchScope?)? = nil
 ) -> (@Sendable (MediaItem) async -> CrossServerSourceResolution)? {
     guard !accounts.isEmpty else { return nil }
     let serverInfo = accounts.sourceServerInfo()
@@ -61,21 +62,31 @@ public func crossServerSourceResolver(
         uniquingKeysWith: { first, _ in first }
     )
     return { primary in
-        await CrossServerSourceResolver.resolveWithEvidence(
+        let scope: LibraryMatchScope
+        if let libraryScope {
+            guard let current = await libraryScope() else { return .init() }
+            scope = current
+        } else {
+            scope = .unrestricted
+        }
+        let result = await CrossServerSourceResolver.resolveWithEvidence(
             primary: primary,
-            otherAccountIDs: orderedAccountIDs,
+            otherAccountIDs: orderedAccountIDs.filter(scope.includesAccount),
             search: { accountID, query in
                 guard let provider = providersByAccountID[accountID] else { return [] }
                 return await searchWithDeadline(
                     provider,
                     query: query,
                     limit: 25,
-                    seconds: 4
-                )
+                    seconds: 4,
+                    excludingLibraries: scope.disabledLibraryIDs(for: accountID)
+                ).filter { scope.allows(accountID: accountID, libraryID: $0.libraryID) }
             },
             serverInfo: { serverInfo[$0] },
-            identitySources: identitySources
+            identitySources: scope.scopedIndex(identitySources)
         )
+        if let libraryScope, await libraryScope() != scope { return .init() }
+        return result
     }
 }
 
@@ -173,15 +184,21 @@ public func heroLibraryTargetResolver(
 /// The same short deadline as the cross-server probe applies: a cold or unreachable
 /// server must not hold up a row that is, by design, supplementary.
 public func relatedTitleLibrarySearch(
-    in accounts: [ResolvedAccount]
+    in accounts: [ResolvedAccount],
+    libraryScope: @escaping @MainActor @Sendable () -> LibraryMatchScope? = { .unrestricted }
 ) -> (@Sendable (String, Int) async -> [MediaItem])? {
     guard !accounts.isEmpty else { return nil }
     let entries = accounts.map { ($0.account.id, $0.provider) }
     return { query, limit in
-        await withTaskGroup(of: [MediaItem].self) { group in
-            for (accountID, provider) in entries {
+        guard !Task.isCancelled, let scope = await libraryScope() else { return [] }
+        let hits = await withTaskGroup(of: [MediaItem].self) { group in
+            for (accountID, provider) in entries where scope.includesAccount(accountID) {
                 group.addTask {
-                    await searchWithDeadline(provider, query: query, limit: limit, seconds: 4)
+                    await searchWithDeadline(
+                        provider, query: query, limit: limit, seconds: 4,
+                        excludingLibraries: scope.disabledLibraryIDs(for: accountID)
+                    )
+                        .filter { scope.allows(accountID: accountID, libraryID: $0.libraryID) }
                         .map { $0.taggingSource(accountID) }
                 }
             }
@@ -199,6 +216,8 @@ public func relatedTitleLibrarySearch(
             }
             return pooled
         }
+        guard !Task.isCancelled, await libraryScope() == scope else { return [] }
+        return hits
     }
 }
 

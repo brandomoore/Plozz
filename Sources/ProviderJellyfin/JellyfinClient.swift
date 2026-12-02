@@ -341,8 +341,9 @@ public struct JellyfinClient: Sendable {
     }
 
     func resumeItems(userID: String, limit: Int, parentID: String? = nil) async throws -> [BaseItemDto] {
+        let items: [BaseItemDto]
         if limit == Int.max {
-            return try await exhaustiveItems { startIndex, pageSize in
+            items = try await exhaustiveItems { startIndex, pageSize in
                 return try await resumeItemsPage(
                     userID: userID,
                     startIndex: startIndex,
@@ -350,13 +351,16 @@ public struct JellyfinClient: Sendable {
                     parentID: parentID
                 )
             }
+        } else {
+            items = try await resumeItemsPage(
+                userID: userID,
+                startIndex: nil,
+                limit: limit,
+                parentID: parentID
+            ).Items
         }
-        return try await resumeItemsPage(
-            userID: userID,
-            startIndex: nil,
-            limit: limit,
-            parentID: parentID
-        ).Items
+        // Keep pagination in raw server offsets before removing linear channels.
+        return items.filter { $0.Type != "TvChannel" }
     }
 
     private func resumeItemsPage(
@@ -1224,9 +1228,9 @@ public struct JellyfinClient: Sendable {
     /// a passive metadata read. Its PlaySessionId is not an encoding lease.
     func playbackSourceInventory(userID: String, itemID: String) async throws -> PlaybackInfoResponse {
         let result = try await HTTPResponseDiagnostics.$route.withValue(.playbackInventory) {
-            try await playbackRequests.run(
+            try await playbackRequests.inventory(
                 server: playbackServerKey,
-                inventoryKey: .init(scope: inventoryScope, userID: userID, itemID: itemID)
+                key: .init(scope: inventoryScope, userID: userID, itemID: itemID)
             ) {
                 try await interactiveHTTP.decode(
                     PlaybackInfoResponse.self,

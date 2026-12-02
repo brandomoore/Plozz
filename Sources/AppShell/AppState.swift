@@ -1483,6 +1483,7 @@ public final class AppState {
         }
         accountsProviders.onLocalAccountAuthentication = { [weak self] accountID in
             self?.providerCredentialSync.didAuthenticateLocally(accountID: accountID)
+            self?.plexHomeUsers.recoverViewerSelectionAfterSignIn(accountID: accountID)
         }
         accountsProviders.onAccountsInvalidated = { [weak self] in
             self?.mediaItemActionHandler.invalidateAccountCaches()
@@ -1928,7 +1929,7 @@ public final class AppState {
         // A (re)added server clears any household-removal tombstone for it, so its
         // descriptor syncs again and peers stop treating it as removed.
         clearRemovalTombstone(for: account.id)
-        providerCredentialSync.didAuthenticateLocally(accountID: account.id)
+        accountsProviders.didAuthenticateLocally(accountID: account.id)
         accountsProviders.reloadAccounts()
         if completesAdditionalIdentity { pendingAdditionalUser = nil }
         // Flow finished — next add-account starts at the chooser.
@@ -1970,7 +1971,7 @@ public final class AppState {
                     newPlexAccountIDs.append(registration.account.id)
                 }
                 clearRemovalTombstone(for: registration.account.id)
-                providerCredentialSync.didAuthenticateLocally(accountID: registration.account.id)
+                accountsProviders.didAuthenticateLocally(accountID: registration.account.id)
                 if let previousAccount = registration.previousAccount,
                    previousAccount.credentialRevision != registration.account.credentialRevision {
                     mediaShare.accountService.retireCredential(for: previousAccount)
@@ -2701,6 +2702,7 @@ public final class AppState {
     public func removeAccount(id: String) {
         let removedAccount = accountsProviders.accounts.first { $0.id == id }
         let shareAccountKey = mediaShare.accountService.mediaShareAccountKey(for: removedAccount)
+        plexHomeUsers.preserveLegacyOrigins(beforeRemoving: [id])
         do {
             try accountsProviders.accountStore.remove(id: id)
         } catch {
@@ -2743,6 +2745,7 @@ public final class AppState {
     public func signOutAll() {
         let removedAccounts = accountsProviders.accounts
         let shareAccountKeys = mediaShare.accountService.mediaShareAccountKeys(in: removedAccounts)
+        plexHomeUsers.preserveLegacyOrigins(beforeRemoving: Set(removedAccounts.map(\.id)))
         do {
             try accountsProviders.accountStore.clearAll()
         } catch {

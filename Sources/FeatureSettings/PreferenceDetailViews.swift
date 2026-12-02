@@ -204,6 +204,10 @@ struct AppearanceDetailView: View {
                 )
             }
             .settingsSearchAnchor("liquid-glass")
+            #if canImport(UIKit)
+            SettingsDetailGroup(title: "Plozz logo", illustrated: true) { PlozzLogoPicker() }
+                .settingsSearchAnchor("plozz-logo")
+            #endif
         }
     }
 

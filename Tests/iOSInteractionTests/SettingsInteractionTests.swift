@@ -1065,9 +1065,17 @@ final class SettingsInteractionTests: XCTestCase {
         let cards = app.buttons["appearance-cards"]
         XCTAssertTrue(cards.waitForExistence(timeout: 5), app.debugDescription)
         cards.tap()
-        capture("after-tapping-cards")
         XCTAssertTrue(app.navigationBars["Cards"].waitForExistence(timeout: 3), app.debugDescription)
         XCTAssertTrue(app.buttons["card-label-picker"].exists)
+        let picker = app.buttons["watch-indicator-picker"]
+        let color = app.staticTexts.matching(NSPredicate(format: "label == %@", "Color")).firstMatch
+        let preview = app.descendants(matching: .any)["watch-indicator-preview"].firstMatch
+        let heading = app.staticTexts["WATCH INDICATORS"]
+        XCTAssertEqual(preview.frame.minY - heading.frame.maxY, 8 + 16, accuracy: 1,
+                       "The preview starts a full row inset below the section's 8-point header gap.")
+        XCTAssertEqual(color.frame.minY - picker.frame.maxY, 2 * 16, accuracy: 2,
+                       "The two illustrated rows each contribute one full inset at their shared divider.")
+        capture("after-tapping-cards")
         XCTAssertFalse(app.buttons["Micro"].exists)
         XCTAssertFalse(app.buttons["Huge"].exists)
     }
@@ -1183,7 +1191,7 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Cards"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["appearance-cards"].waitForNonExistence(timeout: 5))
         let white = app.buttons["watch-indicator-color-white"]
-        reveal(white, fullyVisible: true)
+        revealColorRail()
         XCTAssertTrue(white.isSelected)
         let colors = ["white", "blue", "green", "yellow", "orange", "red", "pink", "purple"]
         let buttons = colors.map { app.buttons["watch-indicator-color-\($0)"] }
@@ -1216,8 +1224,25 @@ final class SettingsInteractionTests: XCTestCase {
         app.buttons["appearance-cards"].tap()
         XCTAssertTrue(app.navigationBars["Cards"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["appearance-cards"].waitForNonExistence(timeout: 5))
-        reveal(purple, fullyVisible: true)
-        XCTAssertTrue(purple.isSelected, "Returning must restore the selection and reveal it on the rail.")
+        revealColorRail()
+        XCTAssertTrue(purple.isSelected)
+        XCTAssertTrue(purple.isHittable, "Returning must reveal the selected color on the rail.")
+    }
+
+    private func revealColorRail() {
+        let page = app.collectionViews.firstMatch
+        let rail = app.scrollViews.containing(.button, identifier: "watch-indicator-color-white").firstMatch
+        for _ in 0..<4 {
+            if rail.exists, page.frame.contains(rail.frame), rail.frame.minY > app.navigationBars.firstMatch.frame.maxY {
+                return
+            }
+            // A short drag on the page gutter doesn't pan the nested horizontal rail
+            // or fling the entire row past the top of a compact screen.
+            page.coordinate(withNormalizedOffset: .init(dx: 0.04, dy: 0.76))
+                .press(forDuration: 0.1, thenDragTo: page.coordinate(withNormalizedOffset: .init(dx: 0.04, dy: 0.5)),
+                       withVelocity: .slow, thenHoldForDuration: 0.2)
+        }
+        XCTFail("The color rail didn't scroll fully into view.")
     }
 
     func testDisplaySizeIsLastInCardsAndRemainsAnIndependentMenu() {
@@ -1885,11 +1910,99 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5))
     }
 
+    func testLogoChoicesChangeTheInstalledIconAndSurviveRelaunch() throws {
+        launch()
+        let springboard = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        func showPicker() {
+            let page = app.collectionViews.firstMatch
+            let first = app.buttons["plozz-logo-Default"]
+            for _ in 0..<8 {
+                if first.exists, page.frame.contains(first.frame), first.isHittable { return }
+                page.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.75))
+                    .press(forDuration: 0.1, thenDragTo: page.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.45)),
+                           withVelocity: .slow, thenHoldForDuration: 0.2)
+            }
+            XCTFail("Could not scroll the logo choices into view.")
+        }
+        showPicker()
+        let first = app.buttons["plozz-logo-Default"]
+        XCTAssertEqual(app.buttons["plozz-logo-Mascot"].label, "Plozzy")
+        XCTAssertGreaterThan(first.frame.minY, app.buttons["appearance-circadian"].frame.maxY)
+        let icon = first.images.firstMatch.frame
+        XCTAssertGreaterThan(icon.width, 0)
+        XCTAssertEqual(icon.minY - first.frame.minY, icon.minX - first.frame.minX, accuracy: 1)
+        XCTAssertEqual(icon.midX, first.frame.midX, accuracy: 1)
+        XCTAssertFalse(app.buttons["plozz-logo-Legible"].exists)
+        XCTAssertFalse(app.buttons["plozz-logo-Filled"].exists)
+        for name in ["Mascot", "Classic"] {
+            let frame = app.buttons["plozz-logo-\(name)"].frame
+            XCTAssertEqual(frame.minY, first.frame.minY, accuracy: 1)
+            XCTAssertGreaterThan(frame.minX, first.frame.minX)
+        }
+        let strip = app.scrollViews.containing(.button, identifier: "plozz-logo-Default").firstMatch
+        for name in ["Mascot", "Classic", "Default"] {
+            let option = app.buttons["plozz-logo-\(name)"]
+            if option.frame.maxX > strip.frame.maxX { strip.swipeLeft() }
+            if option.frame.minX < strip.frame.minX { strip.swipeRight() }
+            option.tap()
+            let confirmation = springboard.alerts.buttons["OK"].firstMatch
+            if confirmation.waitForExistence(timeout: 3) {
+                confirmation.tap()
+            } else if !option.isEnabled {
+                // Duo can composite the native confirmation over the app without
+                // exposing it in either the app's or SpringBoard's accessibility tree.
+                let request = VNRecognizeTextRequest()
+                request.recognitionLevel = .accurate
+                let image = try XCTUnwrap(app.screenshot().image.cgImage)
+                try VNImageRequestHandler(cgImage: image).perform([request])
+                let words = request.results ?? []
+                if words.contains(where: { $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains("changed the icon") == true }),
+                   let ok = words.first(where: { $0.topCandidates(1).first?.string == "OK" }) {
+                    app.coordinate(withNormalizedOffset: .init(dx: ok.boundingBox.midX, dy: 1 - ok.boundingBox.midY)).tap()
+                }
+            }
+            XCTAssertTrue(option.wait(for: \.isSelected, toEqual: true, timeout: 10), app.debugDescription)
+            capture("logo-picker-\(name)")
+            if name == "Mascot" {
+                app.terminate()
+                launch()
+                showPicker()
+                XCTAssertTrue(option.isSelected, "The picker should read back the installed alternate on launch.")
+            }
+        }
+    }
+
+    func testAppearanceStripsScrollAtAccessibilityTextSizes() {
+        launch(arguments: ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        for (firstID, lastID) in [("theme-option-oled", "theme-option-system"),
+                                  ("plozz-logo-Default", "plozz-logo-Classic")] {
+            let first = app.buttons[firstID]
+            reveal(first)
+            let last = app.buttons[lastID]
+            let strip = app.scrollViews.containing(.button, identifier: firstID).firstMatch
+            let initialX = first.frame.minX
+            XCTAssertEqual(first.frame.minY, last.frame.minY, accuracy: 1)
+            if last.frame.maxX > strip.frame.maxX {
+                for _ in 0..<4 where !strip.frame.contains(last.frame) { strip.swipeLeft() }
+                XCTAssertLessThan(first.frame.minX, initialX)
+            }
+            XCTAssertTrue(last.isHittable)
+        }
+    }
+
     func testThemeCardsMenusAndMusicLinkKeepSeparateActions() {
         launch()
         XCTAssertTrue(app.navigationBars["Appearance"].waitForExistence(timeout: 5))
         let light = app.buttons["theme-option-light"]
         XCTAssertTrue(light.waitForExistence(timeout: 3), app.debugDescription)
+        let system = app.buttons["theme-option-system"]
+        for name in ["oled", "dark", "light"] {
+            let frame = app.buttons["theme-option-\(name)"].frame
+            XCTAssertEqual(frame.minY, system.frame.minY, accuracy: 1)
+            XCTAssertEqual(frame.width, system.frame.width, accuracy: 1)
+            XCTAssertGreaterThanOrEqual(frame.width, 75)
+        }
+        capture("appearance-theme-strip")
         light.tap()
         XCTAssertTrue(light.isSelected)
         let gradient = app.switches["Gradient Backgrounds"]
@@ -1911,7 +2024,7 @@ final class SettingsInteractionTests: XCTestCase {
         reveal(music)
         music.tap()
         XCTAssertTrue(app.navigationBars["Music player"].waitForExistence(timeout: 3))
-        XCTAssertTrue(app.buttons["music-appearance-matchTheme"].exists)
+        XCTAssertTrue(app.buttons["Match App Theme"].waitForExistence(timeout: 3))
     }
 
     func testLabelEditsEnterCustomAndPresetsReplaceAllViews() {

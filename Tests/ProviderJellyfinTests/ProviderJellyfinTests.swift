@@ -645,6 +645,23 @@ final class JellyfinProviderMappingTests: XCTestCase {
         XCTAssertEqual(starts, ["0", "2", "3"])
     }
 
+    func testLiveChannelsAreExcludedWithoutDroppingRecordingsOrLosingResumePages() async throws {
+        for limit in [10, Int.max] {
+            let stub = StubHTTPClient()
+            let channel = #"{"Id":"news","Type":"TvChannel"}"#
+            let recording = #"{"Id":"match","Type":"Recording"}"#
+            let pages = limit == .max
+                ? [#"{"Items":[\#(channel)],"TotalRecordCount":2}"#,
+                   #"{"Items":[\#(recording)],"TotalRecordCount":2}"#]
+                : [#"{"Items":[\#(channel),\#(recording)],"TotalRecordCount":2}"#]
+            stub.stubSequence(pathSuffix: "/Users/u1/Items/Resume", jsons: pages)
+            stub.stub(pathSuffix: "/Shows/NextUp", json: #"{"Items":[],"TotalRecordCount":0}"#)
+            let provider = JellyfinProvider(session: makeSession(), http: stub)
+            let items = try await provider.continueWatching(limit: limit)
+            XCTAssertEqual(items.map(\.id), ["match"])
+        }
+    }
+
     func testFiniteContinueWatchingKeepsSingleRequestBehavior() async throws {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/Users/u1/Items/Resume", json: """

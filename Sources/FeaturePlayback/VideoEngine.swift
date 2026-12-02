@@ -315,8 +315,8 @@ public protocol VideoEngine: AnyObject {
     /// Stream facts the engine read from its OWN probe (real dynamic range, audio
     /// codec/layout, coded dimensions). Authoritative for sources with no provider
     /// metadata — chiefly SMB shares, where there is no server to describe the
-    /// file. `nil` until the engine has probed, or for engines that don't expose
-    /// it (native/`AVPlayer`, whose facts come from provider metadata + the item).
+    /// file. Native playback can report its confirmed active soundtrack without
+    /// a video probe. `nil` until an engine has facts to publish.
     var probedSourceFacts: EngineProbedSourceFacts? { get }
 
     /// Aspect ratio of the video image presented inside the engine's output view.

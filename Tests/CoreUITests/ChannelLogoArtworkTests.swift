@@ -187,7 +187,8 @@ final class ChannelLogoArtworkTests: XCTestCase {
                     let titleLeft = try XCTUnwrap(title.map(\.x).min())
                     let signatureLeft = try XCTUnwrap(signature.map(\.x).min())
                     XCTAssertGreaterThanOrEqual(titleLeft, size.width * 0.11)
-                    XCTAssertGreaterThanOrEqual(signatureLeft, size.width * 0.12)
+                    // Ink may start inside the pixel containing the fractional inset.
+                    XCTAssertGreaterThanOrEqual(signatureLeft, floor(size.width * 0.12))
                     XCTAssertEqual(titleLeft, signatureLeft, accuracy: 3 * size.height / 128)
                     XCTAssertLessThan(try XCTUnwrap(signature.map(\.y).max()), size.height * 0.84)
                     XCTAssertGreaterThan(maxContrast(title, pixels: pixels, image: image, background: pixel), 7)
