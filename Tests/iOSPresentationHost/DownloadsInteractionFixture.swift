@@ -1,9 +1,11 @@
 import CoreModels
-import CoreUI
+import CoreNetworking
+@testable import CoreUI
 import FeatureAuth
 import FeatureHomeCore
 import MediaDownloads
 import MediaTransportCore
+import SeerService
 import SwiftUI
 @testable import AppShelliOS
 
@@ -18,12 +20,20 @@ struct DownloadsInteractionFixture: View {
         let sync = SyncSetupFeatureFlag()
         sync.isEnabled = false
         let accounts = AccountStore(secureStore: InMemorySecureStore())
-        let app = PlozziOSAppModel(accountStore: accounts)
-        if ProcessInfo.processInfo.arguments.contains("--download-details") {
+        let seasonActions = ProcessInfo.processInfo.arguments.contains("--season-actions")
+        let seer = seasonActions ? SeerService(
+            connectionStore: InMemorySeerConnectionStore(connection: .init(
+                baseURL: URL(string: "https://season-actions.invalid")!, apiKey: "fixture"
+            )), http: SeasonActionsHTTP()
+        ) : nil
+        let app = PlozziOSAppModel(accountStore: accounts, seerService: seer)
+        if seasonActions { SeasonActionsHTTP.seedEpisodeStill() }
+        if seasonActions || ProcessInfo.processInfo.arguments.contains("--download-details") {
             let provider = DownloadFixtureProvider()
             app.accountsProviders.registry.register(.jellyfin) { _ in provider }
             do {
                 try accounts.add(provider.account, token: "fixture")
+                if seasonActions { try app.accountsProviders.connectAuthenticatedSource(provider.account) }
             } catch {
                 fatalError("Could not prepare the Downloads fixture account: \(error)")
             }
@@ -97,8 +107,15 @@ struct DownloadsInteractionFixture: View {
 
     var body: some View {
         NavigationStack {
-            PlozziOSDownloadsView(model: downloads, appModel: appModel, onShowSettings: {})
-                .background { AppBackground(palette: .dark) }
+            if ProcessInfo.processInfo.arguments.contains("--season-actions") {
+                let provider = DownloadFixtureProvider()
+                PlozziOSItemDetailView(
+                    appModel: appModel, provider: provider, item: provider.seasonActionShow, seerService: appModel.seerService
+                )
+            } else {
+                PlozziOSDownloadsView(model: downloads, appModel: appModel, onShowSettings: {})
+                    .background { AppBackground(palette: .dark) }
+            }
         }
         .environment(appModel)
         .environment(trailer)
@@ -117,6 +134,11 @@ struct DownloadsInteractionFixture: View {
 
 private struct DownloadFixtureProvider: MediaProvider {
     let kind = ProviderKind.jellyfin
+    var seasonActionShow: MediaItem {
+        MediaItem(id: "season-actions", title: "Andor", kind: .series,
+                  productionYear: 2022, providerIDs: ["Tmdb": "83867"],
+                  allowsTitleBasedMetadataMatching: false, sourceAccountID: "fixture")
+    }
     var account: Account {
         Account(
             id: "fixture",
@@ -136,6 +158,7 @@ private struct DownloadFixtureProvider: MediaProvider {
         MediaPage(items: [], startIndex: 0, totalCount: 0)
     }
     func item(id: String) async throws -> MediaItem {
+        if id == seasonActionShow.id { return seasonActionShow }
         if id == "movie" {
             return MediaItem(
                 id: id, title: "Downloaded Movie", kind: .movie,
@@ -162,11 +185,64 @@ private struct DownloadFixtureProvider: MediaProvider {
             allowsTitleBasedMetadataMatching: false, sourceAccountID: "fixture"
         )
     }
-    func children(of itemID: String) async throws -> [MediaItem] { [] }
+    func children(of itemID: String) async throws -> [MediaItem] {
+        if itemID == seasonActionShow.id {
+            return [.init(id: "season-actions-2", title: "Season 2", kind: .season, seasonNumber: 2,
+                          seriesID: itemID, sourceAccountID: "fixture")]
+        }
+        if itemID == "season-actions-2" {
+            return [.init(id: "season-actions-2-1", title: "One Year Later", kind: .episode,
+                          seasonNumber: 2, episodeNumber: 1, seriesID: seasonActionShow.id,
+                          seasonID: itemID, posterURL: SeasonActionsHTTP.stillURL, sourceAccountID: "fixture")]
+        }
+        return []
+    }
     func search(query: String, limit: Int) async throws -> [MediaItem] { [] }
     func playbackInfo(for itemID: String) async throws -> PlaybackRequest { throw AppError.notFound }
     func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {}
     func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? { nil }
+}
+
+private struct SeasonActionsHTTP: HTTPClient {
+    static let stillPath = "/plozz-fixture-landscape.png"
+    static let stillURL = URL(string: "https://image.tmdb.org/t/p/w500\(stillPath)")!
+
+    @MainActor static func seedEpisodeStill() {
+        let renderer = ImageRenderer(content: HomePreviewArtwork().frame(width: 320, height: 180))
+        let data = renderer.uiImage!.pngData()!
+        let url = ArtworkImageVariant.landscapeCard.requestURL(for: stillURL)
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                       headerFields: ["Content-Type": "image/png", "Cache-Control": "max-age=3600"])!
+        ArtworkSession.shared.configuration.urlCache?.storeCachedResponse(
+            CachedURLResponse(response: response, data: data), for: URLRequest(url: url)
+        )
+    }
+
+    func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
+        let json: String
+        switch endpoint.path {
+        case "/api/v1/tv/83867":
+            if ProcessInfo.processInfo.arguments.contains("--seasons-available") {
+                json = """
+                {"id":83867,"seasons":[{"seasonNumber":1},{"seasonNumber":2}],
+                 "mediaInfo":{"status":5,"seasons":[{"seasonNumber":1,"status":5},{"seasonNumber":2,"status":5}]}}
+                """
+            } else {
+                json = """
+                {"id":83867,"seasons":[{"seasonNumber":1},{"seasonNumber":2}],
+                 "mediaInfo":{"status":4,"downloadStatus":[{"size":100,"sizeLeft":40}]}}
+                """
+            }
+        case "/api/v1/tv/83867/season/2":
+            json = """
+            {"seasonNumber":2,"episodes":[
+             {"id":1,"name":"One Year Later","episodeNumber":1,"seasonNumber":2,"airDate":"2025-04-22"},
+             {"id":2,"name":"Sagrona Teema","episodeNumber":2,"seasonNumber":2,"airDate":"2025-04-22","stillPath":"\(Self.stillPath)"}]}
+            """
+        default: throw AppError.notFound
+        }
+        return (Data(json.utf8), HTTPURLResponse(url: baseURL, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
 }
 
 private struct DownloadFixtureNetworkResolver: MediaTransportNetworkFileResolving {

@@ -230,6 +230,41 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
         XCTAssertFalse(publisher.isActive)
     }
 
+    func testCachedLandingCannotCrossProfileServerViewerOrLibraryBoundaries() async {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = MusicLandingCache(directory: directory)
+        let owner = MusicTestProvider().resolved()
+        let homeViewer = ResolvedAccount(account: owner.account, provider: owner.provider, plexHomeUserID: "child")
+        let serverViewer = ResolvedAccount(account: owner.account, provider: MusicTestProvider(userID: "second"))
+        let renewed = ResolvedAccount(account: owner.account, provider: owner.provider, credentialRevision: .init())
+        func context(_ account: ResolvedAccount, _ profile: String, _ libraries: [String]) -> MusicContext {
+            MusicContext(accounts: [account], visibleLibraryIDs: ["account": libraries], profileID: profile)
+        }
+        let original = context(owner, "first", ["a", "b"])
+        await cache.store(.init(playlists: [.init(id: "mine", title: "Private playlist")]), for: original.landingCacheKey)
+        for other in [context(owner, "second", ["a", "b"]), context(homeViewer, "first", ["a", "b"]),
+                      context(serverViewer, "first", ["a", "b"]), context(renewed, "first", ["a", "b"]),
+                      context(owner, "first", ["a"])] {
+            let model = MusicLandingViewModel(context: other, cache: cache)
+            await model.load(retryDelays: [])
+            XCTAssertFalse(model.hasPlaylists)
+        }
+        let same = MusicLandingViewModel(context: context(owner, "first", ["b", "a"]), cache: cache)
+        await same.load(retryDelays: [])
+        XCTAssertEqual(same.state.value?.playlists.map(\.id), ["mine"])
+    }
+
+    func testAvailabilityDropsOldProviderDuringViewerSwitch() {
+        let owner = MusicTestProvider().resolved()
+        let child = ResolvedAccount(account: owner.account, provider: owner.provider, plexHomeUserID: "child")
+        let model = MusicAvailabilityModel(store: EphemeralMusicAvailabilityStore(seed: ["account": ["music"]]))
+        model.seedFromCache(accounts: [owner], visibility: .default)
+        XCTAssertTrue(model.currentDetectedAccounts(in: [child]).isEmpty)
+        model.seedFromCache(accounts: [child], visibility: .default)
+        XCTAssertEqual(model.currentDetectedAccounts(in: [child]).first?.plexHomeUserID, "child")
+    }
+
     @MainActor
     final class MusicAvailabilityTests: XCTestCase {
         func testFailedProbePreservesOnlyActiveEnabledCachedLibraries() async {
@@ -314,12 +349,13 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
 
     private final class MusicTestProvider: MediaProvider, MusicProvider, Sendable {
         let kind = ProviderKind.jellyfin
-        let session = UserSession(
-            server: MediaServer(id: "server", name: "Server", baseURL: URL(string: "https://music.example")!, provider: .jellyfin),
-            userID: "user", userName: "User", deviceID: "device", accessToken: ""
-        )
+        let session: UserSession
         let libraryProbe: @Sendable () async throws -> [MediaLibrary]
-        init(libraryProbe: @escaping @Sendable () async throws -> [MediaLibrary] = { [] }) {
+        init(userID: String = "user", libraryProbe: @escaping @Sendable () async throws -> [MediaLibrary] = { [] }) {
+            session = UserSession(
+                server: MediaServer(id: "server", name: "Server", baseURL: URL(string: "https://music.example")!, provider: .jellyfin),
+                userID: userID, userName: "User", deviceID: "device", accessToken: ""
+            )
             self.libraryProbe = libraryProbe
         }
         func resolved() -> ResolvedAccount {

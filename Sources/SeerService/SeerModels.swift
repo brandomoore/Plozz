@@ -240,6 +240,7 @@ struct SeerSeasonSummary: Decodable {
     var name: String?
     var seasonNumber: Int
     var airDate: String?
+    var posterPath: String?
 
     init(name: String? = nil, seasonNumber: Int, airDate: String? = nil) {
         self.name = name

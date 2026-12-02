@@ -51,12 +51,13 @@ public struct TraktScrobbleIntent: Codable, Hashable, Sendable {
     package var trackerAdmissions: [String: String]?
     public var kind: MediaItemKind
     public var title: String?  // l10n:content — media title
-    /// Series title for episodes, so anime trackers can title-search brand-new
-    /// shows that public id maps (ARM) haven't indexed yet. Nil for movies.
+    /// Series title for display and adapters that accept title metadata.
     public var seriesTitle: String?  // l10n:content — media title
     public var year: Int?
     public var seasonNumber: Int?
     public var episodeNumber: Int?
+    public var episodeNumberEnd: Int?
+    public var episodeOrdering: EpisodeOrdering?
     /// External ids (imdb/tmdb/tvdb/trakt, mixed casing tolerated downstream).
     public var providerIDs: [String: String]
     /// Watched percent at the scrobble (0...100).
@@ -69,6 +70,8 @@ public struct TraktScrobbleIntent: Codable, Hashable, Sendable {
         year: Int?,
         seasonNumber: Int?,
         episodeNumber: Int?,
+        episodeNumberEnd: Int? = nil,
+        episodeOrdering: EpisodeOrdering? = nil,
         providerIDs: [String: String],
         progress: Double
     ) {
@@ -78,6 +81,8 @@ public struct TraktScrobbleIntent: Codable, Hashable, Sendable {
         self.year = year
         self.seasonNumber = seasonNumber
         self.episodeNumber = episodeNumber
+        self.episodeNumberEnd = episodeNumberEnd
+        self.episodeOrdering = episodeOrdering
         self.providerIDs = providerIDs
         self.progress = progress
     }
@@ -161,9 +166,9 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
     public var wetrakrCapturedAt: Date?
     /// Shared by completion checkpoints and the final stop of one viewing session.
     public var wetrakrIdempotencyKey: String?
-    /// Whether the AniList mirror still needs writing (cleared on success).
+    /// Pending AniList playback report; current list state may make it a no-op.
     public var anilistPending: Bool
-    /// Whether the MAL mirror still needs writing (cleared on success).
+    /// Pending MAL playback report; current list state may make it a no-op.
     public var malPending: Bool
     /// Retry counter for backoff / give-up diagnostics.
     public var attempts: Int

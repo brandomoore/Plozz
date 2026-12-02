@@ -7,7 +7,7 @@ import CoreNetworking
 /// Holds an authenticated `JellyfinClient` and maps Jellyfin DTOs onto the
 /// provider-agnostic `CoreModels` types. Feature modules depend only on
 /// `MediaProvider`; this is the single place Jellyfin specifics live.
-public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProviding, SeriesResumeProviding, SeriesIdentityProviding, AuthenticatedHTTPOriginProviding, ServerAddressUpdating, EpisodeListingEvidenceProviding {
+public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProviding, SeriesResumeProviding, SeriesIdentityProviding, SeriesPremiereProviding, AuthenticatedHTTPOriginProviding, ServerAddressUpdating, EpisodeListingEvidenceProviding {
     public var playbackInventoryRequiresEnrichment: Bool { true }
 
     public let kind: ProviderKind
@@ -298,6 +298,14 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
         let dates = try await seriesLastPlayedDatesBestEffort(for: episodes)
         let stamped = episodes.map(map(item:)).map { stampingSeriesRecency($0, using: dates) }
         return orderedByEffectiveRecency(stamped).first
+    }
+
+    public func firstEpisodeAirDate(inSeries seriesID: String) async throws -> Date? {
+        let episode = try await client.firstSeasonEpisode(userID: session.userID, seriesID: seriesID)
+        guard let episode, episode.Type == "Episode", episode.SeriesId == seriesID,
+              episode.ParentIndexNumber == 1, episode.IndexNumber == 1,
+              episode.LocationType == "FileSystem" else { return nil }
+        return MediaItem.calendarDayReleaseDate(snapping: Self.parseDate(episode.PremiereDate))
     }
 
     public func seriesProviderIDs(for seriesIDs: [String]) async throws -> [String: [String: String]] {

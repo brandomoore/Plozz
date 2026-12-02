@@ -1335,6 +1335,8 @@ struct MainTabView: View {
     private var musicTabContent: some View {
         MusicAvailabilityScope(
             availability: musicAvailability,
+            accounts: accounts,
+            profileID: activeProfile.id,
             controller: audioController,
             authenticatedHTTPResolver: authenticatedHTTPResolver,
             appTheme: themeModel.theme,
@@ -2154,8 +2156,9 @@ struct MainTabView: View {
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled, showsMusicDestination else { return }
             await MusicLandingPrefetch.warm(
-                accounts: musicAvailability.detectedAccounts,
-                visibleLibraryIDs: musicAvailability.visibleLibraryIDs
+                accounts: musicAvailability.currentDetectedAccounts(in: accounts),
+                visibleLibraryIDs: musicAvailability.visibleLibraryIDs,
+                profileID: activeProfile.id
             )
         }
         .mediaItemActionHandler(mediaItemActionHandler)
@@ -2201,10 +2204,10 @@ struct MainTabView: View {
     /// **app-wide disabled** libraries change. Music availability keys off the
     /// enabled (disabled) state, not the Home-only "Show on Home" bit, so hiding a
     /// library from Home no longer re-probes Music while disabling it does.
-    private var musicProbeKey: String {
-        let ids = accounts.map(\.account.connectionScopeKey).sorted()
-        let disabled = homeVisibility.visibility.disabledKeys.sorted()
-        return (ids + ["|", scenePhase == .active ? "active" : "inactive"] + disabled).joined(separator: ",")
+    private var musicProbeKey: [[String]] {
+        [[activeProfile.id, scenePhase == .active ? "active" : "inactive"],
+         accounts.map(MusicContext.viewerKey), accounts.map(\.account.connectionScopeKey),
+         homeVisibility.visibility.disabledKeys.sorted()]
     }
 }
 #endif

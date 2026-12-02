@@ -73,6 +73,7 @@ struct PlozziOSSeasonRequestRow: View {
                 .buttonStyle(.plain)
                 .disabled(isRequesting)
                 .accessibilityLabel(Text("Request \(Text(row.title))"))
+                .accessibilityValue(Text(row.statusTitle))
         } else {
             label
         }
@@ -84,11 +85,58 @@ struct PlozziOSSeasonRequestRow: View {
             statusSystemImage: row.statusSystemImage,
             showsRequestAction: row.canRequest, completedDownloadCount: 0
         ) {
-            SeasonDownloadRowArtwork(showsMediaEdge: false) {
-                MediaArtworkPlaceholder(glyphSize: 16, symbol: .media)
-            }
+            PlozziOSSeasonRowArtwork(row: row)
         } accessory: {
             EmptyView()
+        }
+    }
+}
+
+struct PlozziOSSeasonRowArtwork: View {
+    let row: SeriesDownloadSeason
+
+    var body: some View {
+        if let librarySeason = row.librarySeasons.first {
+            PlozziOSDownloadThumbnail(item: librarySeason, style: .season, fallbackPoster: row.requestState?.posterURL)
+        } else {
+            let coverage = row.requestState?.coverageStatus
+            let missing = !row.hasLibraryContent && coverage != .available && coverage != .partiallyAvailable
+            SeasonDownloadRowArtwork(showsMediaEdge: false) {
+                PlozziOSSeasonPickerArtwork(
+                    references: row.requestState?.posterURL.map { [.remote($0)] } ?? [],
+                    variant: .posterCard, isMissing: missing
+                )
+            }
+        }
+    }
+}
+
+struct PlozziOSSeasonPickerArtwork: View {
+    let references: [ArtworkReference]
+    let variant: ArtworkImageVariant
+    let isMissing: Bool
+    var spoilerMode: SpoilerSettings.Mode?
+
+    var body: some View {
+        let outline = MediaArtworkPlaceholder(symbol: .media).opacity(isMissing ? 0.92 : 1)
+        if !references.isEmpty, spoilerMode != .placeholder {
+            FallbackAsyncImage(references: references, variant: variant) { image in
+                if isMissing {
+                    outline.background {
+                        ArtworkFillImage(image)
+                            .blur(radius: spoilerMode == .blur ? 10 : 0, opaque: true)
+                            .saturation(0)
+                            .opacity(0.25)
+                    }
+                } else {
+                    ArtworkFillImage(image)
+                }
+            } placeholder: {
+                outline
+            }
+            .showingPlaceholderWhileLoading(true)
+        } else {
+            outline
         }
     }
 }

@@ -100,26 +100,30 @@ struct HomeHeroInteractionFixture: View {
         SyncSetupFeatureFlag().isEnabled = false
         if ProcessInfo.processInfo.arguments.contains("--hero-native-chrome") {
             let size = CGSize(width: 900, height: 1200)
-            let image = UIGraphicsImageRenderer(size: size).image { context in
-                UIColor(red: 0.15, green: 0.75, blue: 0.95, alpha: 1).setFill()
-                context.fill(CGRect(origin: .zero, size: size))
-                UIColor(red: 0.25, green: 0.85, blue: 0.95, alpha: 1).setFill()
-                for x in stride(from: 0, to: 900, by: 100) {
-                    context.fill(CGRect(x: x, y: 0, width: 20, height: 1200))
+            var colors: [(URL, UIColor, UIColor)] = [
+                (HeroInteractionProvider.artworkURL, UIColor(red: 0.15, green: 0.75, blue: 0.95, alpha: 1),
+                 UIColor(red: 0.25, green: 0.85, blue: 0.95, alpha: 1))
+            ]
+            if HeroInteractionProvider.usesPagingArtwork {
+                colors.append((HeroInteractionProvider.secondArtworkURL, .systemOrange, .systemYellow))
+            }
+            for (url, background, stripe) in colors {
+                let image = UIGraphicsImageRenderer(size: size).image { context in
+                    background.setFill()
+                    context.fill(CGRect(origin: .zero, size: size))
+                    stripe.setFill()
+                    for x in stride(from: 0, to: 900, by: 100) {
+                        context.fill(CGRect(x: x, y: 0, width: 20, height: 1200))
+                    }
                 }
+                guard let data = image.pngData(),
+                      let cache = ArtworkSession.shared.configuration.urlCache,
+                      let response = HTTPURLResponse(
+                        url: url, statusCode: 200, httpVersion: nil,
+                        headerFields: ["Content-Type": "image/png", "Cache-Control": "max-age=86400"]
+                      ) else { fatalError("Unable to prepare full-width hero artwork") }
+                cache.storeCachedResponse(CachedURLResponse(response: response, data: data), for: URLRequest(url: url))
             }
-            guard let data = image.pngData(),
-                  let cache = ArtworkSession.shared.configuration.urlCache,
-                  let response = HTTPURLResponse(
-                    url: HeroInteractionProvider.artworkURL, statusCode: 200, httpVersion: nil,
-                    headerFields: ["Content-Type": "image/png", "Cache-Control": "max-age=86400"]
-                  ) else {
-                fatalError("Unable to prepare full-width hero artwork")
-            }
-            cache.storeCachedResponse(
-                CachedURLResponse(response: response, data: data),
-                for: URLRequest(url: HeroInteractionProvider.artworkURL)
-            )
         }
         if ProcessInfo.processInfo.arguments.contains("--hero-logo") {
             let image = UIGraphicsImageRenderer(size: CGSize(width: 560, height: 100)).image { _ in
@@ -152,6 +156,7 @@ struct HomeHeroInteractionFixture: View {
             model.accountsProviders.registry.register(kind) { _ in provider }
             do {
                 try accounts.add(provider.account, token: "fixture")
+                try model.accountsProviders.connectAuthenticatedSource(provider.account)
             } catch {
                 fatalError("Unable to prepare hero account: \(error)")
             }
@@ -379,6 +384,8 @@ private struct HeroInteractionProvider: MediaProvider {
     var seriesLookup: HeroInteractionLookupGate?
     static let logoURL = URL(string: "https://hero.invalid/logo.png")!
     static let artworkURL = URL(string: "https://hero.invalid/full-width.png")!
+    static let secondArtworkURL = URL(string: "https://hero.invalid/second-slide.png")!
+    static var usesPagingArtwork: Bool { ProcessInfo.processInfo.arguments.contains("--hero-paging-artwork") }
 
     var account: Account {
         Account(
@@ -410,6 +417,14 @@ private struct HeroInteractionProvider: MediaProvider {
                 allowsTitleBasedMetadataMatching: false
             ).taggingSource(ProviderKind.emby.rawValue)
         ]
+        if usesPagingArtwork {
+            let second = MediaItem(
+                id: "paging-movie", title: "Second Movie", kind: .movie, backdropURL: secondArtworkURL,
+                allowsTitleBasedMetadataMatching: false
+            ).taggingSource(ProviderKind.emby.rawValue)
+            return ProcessInfo.processInfo.arguments.contains("--hero-third-slide")
+                ? [items[0], second, items[1]] : [items[0], second]
+        }
         return ProcessInfo.processInfo.arguments.contains("--hero-series-loading") ? [items[1]] : items
     }
 

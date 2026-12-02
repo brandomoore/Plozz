@@ -90,7 +90,9 @@ the additional entry is not required to enable it. See
   superseded loads cannot publish/cache their fetch results; re-entering the
   page starts a fresh load even if an old cancelled request is still unwinding.
   Account, credential, profile and library-scope changes replace the retained
-  landing model instead of keeping its original provider context.
+  landing model instead of keeping its original provider context. Disk snapshots
+  and prewarming use the same identity, including the Plozz profile, server user,
+  Plex Home viewer and visible libraries. Older unscoped snapshots are discarded.
 - **Playlist occurrences are distinct.** Preserve authored order and repeated
   songs. `MusicTrack.playlistEntryID` identifies a loaded occurrence for selection
   and shuffle; `id` remains the provider media ID used for playback/reporting.

@@ -24,14 +24,30 @@ public struct ResolvedMusicAccount: Sendable {
 /// `sourceAccountID`, exactly like the video Home does for `MediaItem`s.
 public struct MusicContext: Sendable {
     public let accounts: [ResolvedAccount]
+    public let landingCacheKey: String
     /// Visible music library IDs per account (post visibility-filter), or `nil`
     /// to leave every library in scope. Scopes the landing/grid/recently-played
     /// queries so hidden libraries contribute no content.
     public let visibleLibraryIDs: [String: [String]]?
 
-    public init(accounts: [ResolvedAccount], visibleLibraryIDs: [String: [String]]? = nil) {
+    public init(accounts: [ResolvedAccount], visibleLibraryIDs: [String: [String]]? = nil,
+                profileID: String = ProfileStore.defaultProfileID) {
         self.accounts = accounts
         self.visibleLibraryIDs = visibleLibraryIDs
+        let scopes = accounts.map { account in
+            let libraries = visibleLibraryIDs?[account.account.id]
+            return Self.frame([Self.viewerKey(account), libraries.map { Self.frame(["selected"] + $0.sorted()) } ?? "all"])
+        }
+        landingCacheKey = Self.frame([profileID] + scopes)
+    }
+
+    public static func viewerKey(_ account: ResolvedAccount) -> String {
+        frame([account.account.id, account.account.server.identityKey, account.credentialRevision.rawValue.uuidString,
+               account.provider.session.userID] + (account.plexHomeUserID.map { [$0] } ?? []))
+    }
+
+    private static func frame(_ parts: [String]) -> String {
+        parts.map { "\($0.utf8.count):\($0)" }.joined()
     }
 
     /// Every account that exposes a `MusicProvider`, in stable order, each tagged
@@ -75,6 +91,12 @@ public final class MusicAvailabilityModel {
     public private(set) var hasMusic = false
     /// `true` once a probe has completed, so the UI can avoid flicker on launch.
     public private(set) var didProbe = false
+
+    /// Until the new probe publishes, never pair an outgoing provider with the incoming profile.
+    public func currentDetectedAccounts(in accounts: [ResolvedAccount]) -> [ResolvedAccount] {
+        let detected = Set(detectedAccounts.map(MusicContext.viewerKey))
+        return accounts.filter { detected.contains(MusicContext.viewerKey($0)) }
+    }
 
     private let store: MusicAvailabilityStoring
     @ObservationIgnored private var probeRevision = 0
@@ -177,6 +199,7 @@ public final class MusicAvailabilityModel {
         let resolved = Self.resolve(accounts: accounts, rawLibraries: rawLibraries, visibility: visibility)
         let changed = resolved.visible != visibleLibraryIDs
             || resolved.detected.map(\.account) != detectedAccounts.map(\.account)
+            || resolved.detected.map(MusicContext.viewerKey) != detectedAccounts.map(MusicContext.viewerKey)
         if changed {
             detectedAccounts = resolved.detected
             visibleLibraryIDs = resolved.visible

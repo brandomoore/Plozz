@@ -58,7 +58,7 @@ public final class AniListService: TrackerHistorySyncReading {
             self.watchlistDestination = AniListWatchlistDestination(
                 config: config,
                 http: http,
-                tokenStore: tokenStore
+                tokenStore: tokenStore, activation: activation
             )
             self.phase = .unknown
         } else {

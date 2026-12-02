@@ -327,6 +327,10 @@ instead of embedding a second timeline guide. Source, regional, favorites,
 guide-only, hidden-channel and authorization boundaries still apply to both kinds of result; a program
 title match does not require a matching channel name. Selecting a channel starts
 the existing inline preview; selecting a program opens its existing details.
+The 28-day program search projects library channels without publishing guide
+cells or moving the edit boundary. It searches each overlapping revision's cycle
+once off the main actor and repeats only matching slots up to the result limit.
+These future results, unlike a published guide window, can change after an edit.
 Watching from those details clears the search query while retaining the selected
 source. Selecting a result outside the previous category returns to all categories
 so the playing channel is included in the guide and channel transport.

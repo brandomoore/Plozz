@@ -142,7 +142,10 @@ for a covered page, another item's theme, or a settings preview.
   Watchlist and requests stay independent. Horizontal paging and vertical scrolling
   do not open details; in-flight page transitions disable the artwork link.
   During horizontal paging, the artwork follows the swipe and the outgoing
-  foreground fades away. The next title’s metadata fades in together over 0.24 seconds;
+  foreground fades away. The swipe locks its neighbor and direction together,
+  even with only two titles. After lift, both artwork layers stay in place
+  until the slide finishes moving to the neighbor or back to the current title.
+  The next title’s metadata fades in together over 0.24 seconds;
   its certification and review scores fade in place, without sliding sideways.
   VoiceOver exposes the artwork as More Info with the current title.
   On iPhone, the navigation stack moves the whole Home page as detail opens
@@ -161,6 +164,22 @@ for a covered page, another item's theme, or a settings preview.
   detail heroes open the same Seasons sheet with per-season status, Request All
   Missing, refresh/retry and the active request identity. Unknown/loading status
   still opens that sheet; failures never enable a whole-series request.
+  The sheet shows each numbered season's own poster. Missing seasons use
+  grayscale artwork at 25% opacity, including while a request is pending.
+  Their dotted outline uses 92% of the usual opacity, with or without a poster.
+  Available and partially available seasons stay in color. Only the image is
+  dimmed, not the status or Request action. Library season rows keep their
+  server artwork, with the same season's catalog poster as a fallback.
+  In the iPhone and iPad episode list, missing episodes use the same treatment
+  for their own landscape still. Without a still, only the dotted outline is
+  shown. Spoiler protection blurs the still or skips loading it in placeholder mode.
+  On iPhone and iPad, show detail has separate toolbar buttons. The download
+  arrow manages offline copies of library episodes, whether or not Seerr is
+  connected. The request plus opens season status and requests, including
+  requests for missing episodes inside a partially owned season. A ring around
+  the plus shows reported server transfer progress, not progress on this device.
+  A check replaces the plus when all numbered seasons are available on the server;
+  it still opens season status.
   Home pauses hero navigation/auto-advance while the sheet is open, dismisses it
   when the request profile/server changes, and presents confirmations/errors in
   the sheet without bypassing the existing request-context checks.
@@ -179,6 +198,9 @@ for a covered page, another item's theme, or a settings preview.
   movie actions never offer Request for Seerr's Available or Partially Available
   status without local playback proof; the title remains navigable instead.
   Series retain their season picker for requesting genuinely missing seasons.
+  When a series year conflicts with the catalog, a Jellyfin/Emby copy can still
+  qualify if the live title and strong ID match and its actual first episode
+  aired on the catalog premiere day. A matching name or Seerr status is not enough.
   Public discovery refreshes preserve the current slide's Seerr status when local
   verification remains inconclusive; only live status updates may reset that
   state to Unknown or Deleted. Failed or disabled local copies never gain Play.

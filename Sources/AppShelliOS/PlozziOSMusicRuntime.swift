@@ -59,7 +59,8 @@ struct PlozziOSMusicDestination: View {
 
     var body: some View {
         MusicTabView(
-            accounts: music.availability.detectedAccounts,
+            accounts: music.availability.currentDetectedAccounts(in: appModel.accountsProviders.homeAccounts),
+            profileID: appModel.profiles.activeProfileID,
             visibleLibraryIDs: music.availability.visibleLibraryIDs,
             controller: music.player.controller,
             authenticatedHTTPResolver: appModel.authenticatedHTTPResolver,

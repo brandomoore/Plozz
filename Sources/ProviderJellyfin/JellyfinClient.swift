@@ -836,6 +836,22 @@ public struct JellyfinClient: Sendable {
         return try await http.decode(ItemsResponse.self, from: endpoint, baseURL: baseURL).Items
     }
 
+    func firstSeasonEpisode(userID: String, seriesID: String) async throws -> BaseItemDto? {
+        let endpoint = Endpoint(
+            path: "/Shows/\(seriesID)/Episodes",
+            queryItems: [
+                URLQueryItem(name: "UserId", value: userID),
+                URLQueryItem(name: "Season", value: "1"),
+                URLQueryItem(name: "IsMissing", value: "false"),
+                URLQueryItem(name: "Limit", value: "1"),
+                URLQueryItem(name: "EnableImages", value: "false"),
+                URLQueryItem(name: "EnableUserData", value: "false")
+            ],
+            headers: authHeaders, allowsRequestCoalescing: true
+        )
+        return try await http.decode(ItemsResponse.self, from: endpoint, baseURL: baseURL).Items.first
+    }
+
     func episodes(userID: String, seriesID: String, seasonID: String) async throws -> [BaseItemDto] {
         let endpoint = Endpoint(
             path: "/Shows/\(seriesID)/Episodes",

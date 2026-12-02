@@ -68,13 +68,6 @@ public final class MusicLandingViewModel {
         return false
     }
 
-    /// Key the cached combined snapshot by the **visible** music-library set, so
-    /// flipping a library toggle invalidates the stale snapshot instead of
-    /// painting hidden content.
-    private var cacheKey: String {
-        MusicLandingCache.key(visibleLibraryIDs: context.visibleLibraryIDs ?? [:])
-    }
-
     private var isLoaded: Bool {
         if case .loaded = state { return true }
         return false
@@ -91,7 +84,7 @@ public final class MusicLandingViewModel {
         defer {
             if revision == loadRevision, state.isLoading { state = .idle }
         }
-        let key = cacheKey
+        let key = context.landingCacheKey
         // Stale-while-revalidate: paint the last merged snapshot instantly (no
         // spinner) if we have one, otherwise show the loading state, then refresh
         // from the network below.
@@ -135,7 +128,7 @@ public final class MusicLandingViewModel {
     public func prefetch() async {
         let result = await fetchContent()
         guard !Task.isCancelled, !result.content.isEmpty else { return }
-        await cache.store(result.content.snapshot, for: cacheKey)
+        await cache.store(result.content.snapshot, for: context.landingCacheKey)
     }
 
     /// Fetches every (account × kind) request — plus each account's recently
@@ -275,11 +268,12 @@ public enum MusicLandingPrefetch {
     /// it inherits the caller's task priority — callers invoke this from a
     /// deferred, low-priority launch task so the heavy multi-account landing
     /// fetch never competes with the Home page's movies/TV loads.
-    public static func warm(accounts: [ResolvedAccount], visibleLibraryIDs: [String: [String]]) async {
+    public static func warm(accounts: [ResolvedAccount], visibleLibraryIDs: [String: [String]], profileID: String) async {
         guard !accounts.isEmpty else { return }
         let context = MusicContext(
             accounts: accounts,
-            visibleLibraryIDs: visibleLibraryIDs.isEmpty ? nil : visibleLibraryIDs
+            visibleLibraryIDs: visibleLibraryIDs.isEmpty ? nil : visibleLibraryIDs,
+            profileID: profileID
         )
         let viewModel = MusicLandingViewModel(context: context, cache: .shared)
         await viewModel.prefetch()

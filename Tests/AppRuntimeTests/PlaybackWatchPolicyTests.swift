@@ -39,6 +39,21 @@ final class PlaybackWatchPolicyTests: XCTestCase {
         )?.played, true)
     }
 
+    func testDurableTrackerReportRetainsAbsoluteOrderingAndCombinedEpisodeBoundary() throws {
+        let item = MediaItem(
+            id: "episode", title: "Fixture", kind: .episode, seasonNumber: 2, episodeNumber: 13,
+            episodeNumberEnd: 14, episodeOrdering: .absolute, providerIDs: ["Mal": "123"], sourceAccountID: "origin"
+        )
+        let mutation = try XCTUnwrap(WatchMutationFactory.playbackStop(
+            item: item, position: 1200, watchedPercent: 100, primaryAccountID: "origin"
+        ))
+        let restored = try JSONDecoder().decode(WatchMutation.self, from: JSONEncoder().encode(mutation))
+        var replay = try XCTUnwrap(restored.trakt).makeScrobbleItem()
+        XCTAssertNil(AnimeListPlay(replay), "A combined file must not become a single episode on replay")
+        replay.episodeNumberEnd = nil
+        XCTAssertEqual(AnimeListPlay(replay), .episode(13), "Explicit absolute numbering must survive replay")
+    }
+
     func testTrailerUpdatesOnlyItselfWithoutParentExpansionOrTrackerWrites() throws {
         var trailer = movie().markingAsTrailer()
         trailer.id = "trailer"

@@ -7,6 +7,7 @@ public struct SeasonRequestPresentation: Equatable, Sendable {
     public let detail: LocalizedStringResource?
     public let hasActiveRequests: Bool
     public let hasFailures: Bool
+    public let allSeasonsAvailable: Bool
     public let requestAllTitle: LocalizedStringResource
 
     public init(
@@ -16,6 +17,7 @@ public struct SeasonRequestPresentation: Equatable, Sendable {
         calendar: Calendar = .current
     ) {
         let seasons = availability.canonicalNumberedSeasons
+        allSeasonsAvailable = !seasons.isEmpty && seasons.allSatisfy { $0.status == .available }
         let pending = seasons.filter { $0.effectiveRequestStatus == .pending }
         let awaitingRelease = seasons.filter {
             availability.downloadProgress == nil && !availability.hasDownloadActivity
@@ -95,7 +97,7 @@ public struct SeasonRequestPresentation: Equatable, Sendable {
             detail = nil
         } else {
             title = "Season Requests"
-            systemImage = seasons.allSatisfy { $0.status == .available }
+            systemImage = allSeasonsAvailable
                 ? "checkmark.circle"
                 : "list.bullet"
             detail = nil

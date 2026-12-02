@@ -134,6 +134,24 @@ final class LibraryChannelScheduleTests: XCTestCase {
         XCTAssertEqual(slots[4].startSeconds, epoch + 240)
     }
 
+    func testMatchingSlotsSeekIntoCycleAndSkipNonmatchingRepeats() throws {
+        let schedule = try schedule([item("a", duration: 1), item("b", duration: 2)])
+        let instant = Date(timeIntervalSince1970: Double(epoch) + 600_002.5)
+        let first = try schedule.slot(at: instant)
+        let range = DateInterval(start: instant, duration: 28 * 86_400)
+        var visits = 0
+        let found = try schedule.matchingSlots(in: range, limit: 4) {
+            visits += 1
+            return $0 == first.item
+        }
+        XCTAssertEqual(visits, 2)
+        let expected = try (0..<4).map { try schedule.slot(at: instant.addingTimeInterval(Double($0 * 3))) }
+        XCTAssertEqual(found, expected)
+        visits = 0
+        XCTAssertTrue(try schedule.matchingSlots(in: range, limit: 4) { _ in visits += 1; return false }.isEmpty)
+        XCTAssertEqual(visits, 2)
+    }
+
     func testSameSnapshotRecipeEpochClockIndependentOfInputOrderAndTimeZone() throws {
         let items = try (0..<20).map { try item("item-\($0)", duration: Double(30 + $0)) }
         let first = try schedule(items, order: .seededShuffle, seed: UInt64.max)
