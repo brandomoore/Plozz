@@ -194,7 +194,7 @@ final class ServerValidatorTests: XCTestCase {
 #if canImport(Darwin)
 final class EmbyServerDiscoveryTests: XCTestCase {
     func testBonjourOnlyAndDualAdvertisementsYieldOneVerifiedServer() async throws {
-        let url = try XCTUnwrap(EmbyServerDiscovery.endpoint(host: "media.local.", port: 18096, scheme: nil))
+        let url = try XCTUnwrap(EmbyServerDiscovery.endpoint(host: "media.local.", port: 18096))
         let native = MediaServer(id: "srv1", name: "Den", baseURL: URL(string: "http://10.0.0.5:18096")!, provider: .emby)
         for nativeServers in [[], [native]] {
             let http = StubHTTPClient()
@@ -229,12 +229,18 @@ final class EmbyServerDiscoveryTests: XCTestCase {
 
     func testOnlyLocalSRVTargetsAndKnownSchemesAreProbed() {
         for host in ["media.example.", "localhost", "remote.example/path.local.", "user@media.local.", ".local."] {
-            XCTAssertNil(EmbyServerDiscovery.endpoint(host: host, port: 80, scheme: nil))
+            XCTAssertNil(EmbyServerDiscovery.endpoint(host: host, port: 80))
         }
-        XCTAssertNil(EmbyServerDiscovery.endpoint(host: "media.local.", port: 0, scheme: nil))
-        XCTAssertNil(EmbyServerDiscovery.endpoint(host: "media.local.", port: 80, scheme: Data("ftp".utf8)))
-        XCTAssertEqual(EmbyServerDiscovery.endpoint(host: "media.local.", port: 8443, scheme: Data("https".utf8))?.absoluteString,
-                       "https://media.local:8443")
+        XCTAssertNil(EmbyServerDiscovery.endpoint(host: "media.local.", port: 0))
+        func endpoint(advertising field: String) -> URL? {
+            let record = Data([UInt8(field.utf8.count)]) + Data(field.utf8)
+            return EmbyServerDiscovery.endpoint(host: "media.local.", port: 8443, txtRecord: record)
+        }
+        XCTAssertEqual(endpoint(advertising: "Scheme=HTTPS")?.absoluteString, "https://media.local:8443")
+        XCTAssertEqual(endpoint(advertising: "other=value")?.scheme, "http")
+        for field in ["SCHEME=ftp", "Scheme=", "sChEmE"] {
+            XCTAssertNil(endpoint(advertising: field), "A declared but unusable scheme must not fall back to HTTP")
+        }
     }
 
     func testDeadlineStopsPendingBrowseWithoutSuppressingNativeResult() async {

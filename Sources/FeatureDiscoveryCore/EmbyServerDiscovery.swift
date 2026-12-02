@@ -1,5 +1,6 @@
 #if canImport(Darwin)
 import Foundation
+import Network
 import Synchronization
 import CoreModels
 import CoreNetworking
@@ -97,8 +98,7 @@ private final class EmbyBonjourBrowser: NSObject, @preconcurrency NetServiceBrow
 
     func netServiceDidResolveAddress(_ sender: NetService) {
         guard let host = sender.hostName else { return }
-        let txt = sender.txtRecordData().map(NetService.dictionary(fromTXTRecord:))
-        if let url = EmbyServerDiscovery.endpoint(host: host, port: sender.port, scheme: txt?["scheme"]) {
+        if let url = EmbyServerDiscovery.endpoint(host: host, port: sender.port, txtRecord: sender.txtRecordData()) {
             output.yield(url)
         }
         sender.stop()
@@ -121,7 +121,7 @@ private final class EmbyBonjourBrowser: NSObject, @preconcurrency NetServiceBrow
 }
 
 extension EmbyServerDiscovery {
-    static func endpoint(host: String, port: Int, scheme: Data?) -> URL? {
+    static func endpoint(host: String, port: Int, txtRecord: Data? = nil) -> URL? {
         let name = host.hasSuffix(".") ? String(host.dropLast()) : host
         let labels = name.split(separator: ".", omittingEmptySubsequences: false)
         guard labels.count >= 2, labels.last?.lowercased() == "local", name.utf8.count <= 253,
@@ -129,7 +129,8 @@ extension EmbyServerDiscovery {
                   (1...63).contains(label.utf8.count) && label.first != "-" && label.last != "-"
                       && label.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
               }), (1...65535).contains(port) else { return nil }
-        let proto = scheme.map { String(decoding: $0, as: UTF8.self).lowercased() } ?? "http"
+        let scheme = txtRecord.flatMap { NWTXTRecord($0).getEntry(for: "scheme") }
+        let proto = scheme.map { String(decoding: $0.data ?? Data(), as: UTF8.self).lowercased() } ?? "http"
         guard proto == "http" || proto == "https" else { return nil }
         var address = URLComponents()
         address.scheme = proto
