@@ -164,8 +164,8 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
             launch(arguments: ["--diagnostics-onboarding"] + (isLight ? ["--light"] : []))
             let info = app.buttons["About Diagnostic Sharing"]
             XCTAssertTrue(info.waitForExistence(timeout: 10), app.debugDescription)
-            XCTAssertEqual(info.frame.width, 44, accuracy: 0.5)
-            XCTAssertEqual(info.frame.height, 44, accuracy: 0.5)
+            XCTAssertEqual(info.frame.width, info.frame.height, accuracy: 1)
+            XCTAssertGreaterThanOrEqual(info.frame.height, 44)
             let repository = app.descendants(matching: .any)["diagnostics-consent-repository"].firstMatch
             XCTAssertTrue(repository.isHittable)
             XCTAssertEqual(repository.frame.height, 44, accuracy: 0.5)
@@ -276,6 +276,7 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         let screenshot = app.screenshot()
         let create = app.descendants(matching: .any)["Create bug report on GitHub"].firstMatch
         let standardHeight = try visibleButtonHeight(create, in: screenshot)
+        XCTAssertEqual(standardHeight, 48, accuracy: 1)
         for action in [app.buttons["diagnostics-information-button"], app.buttons["Copy code"], send] {
             XCTAssertEqual(try visibleButtonHeight(action, in: screenshot), standardHeight, accuracy: 1, action.label)
         }
@@ -285,8 +286,8 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         launch()
         let info = app.buttons["diagnostics-information-button"]
         XCTAssertTrue(info.waitForExistence(timeout: 10))
-        XCTAssertEqual(info.frame.width, 44, accuracy: 0.5)
-        XCTAssertEqual(info.frame.height, 44, accuracy: 0.5)
+        XCTAssertEqual(info.frame.width, info.frame.height, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(info.frame.height, 44)
         let disclosures = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "through Sentry"))
         XCTAssertEqual(disclosures.count, 0, "Detailed disclosures should not crowd the settings page.")
         capture("sharing-standard-info")

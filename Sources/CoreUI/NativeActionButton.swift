@@ -51,16 +51,20 @@ public extension View {
 
 private struct InlineActionLabelStyle: LabelStyle {
     let iconOnly: Bool
-    @ScaledMetric(relativeTo: .body) private var spacing = PlozzTheme.Spacing.xxSmall
     #if os(iOS)
-    @ScaledMetric(relativeTo: .body) private var lineHeight = UIFont.systemFont(ofSize: UIFont.labelFontSize).lineHeight
+    @ScaledMetric(relativeTo: .body) private var spacing = PlozzTheme.Spacing.xSmall
+    @ScaledMetric(relativeTo: .body) private var endInset = PlozzTheme.Spacing.small
+    // Two ems inside the native regular border gives both shapes the same face height.
+    @ScaledMetric(relativeTo: .body) private var labelSide = 2 * UIFont.labelFontSize
+    #else
+    @ScaledMetric(relativeTo: .body) private var spacing = PlozzTheme.Spacing.xxSmall
     #endif
 
     @ViewBuilder
     func makeBody(configuration: Configuration) -> some View {
         #if os(iOS)
         label(configuration)
-            .frame(minWidth: iconOnly ? lineHeight : nil, minHeight: lineHeight)
+            .frame(minWidth: iconOnly ? labelSide : nil, minHeight: labelSide)
         #else
         label(configuration)
         #endif
@@ -77,8 +81,8 @@ private struct InlineActionLabelStyle: LabelStyle {
                 configuration.title
             }
             #if os(iOS)
-            // A regular native capsule has more inset before its label than above it.
-            .padding(.leading, -spacing)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, endInset)
             #endif
         }
     }
