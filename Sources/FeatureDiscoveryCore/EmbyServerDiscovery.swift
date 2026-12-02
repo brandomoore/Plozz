@@ -1,0 +1,141 @@
+#if canImport(Darwin)
+import Foundation
+import Synchronization
+import CoreModels
+import CoreNetworking
+
+/// Native discovery and opt-in Bonjour advertisements share one scan deadline.
+struct EmbyServerDiscovery: ServerDiscovering {
+    var native: any ServerDiscovering = UDPServerDiscovery(provider: .emby)
+    var browse: @MainActor @Sendable (TimeInterval) -> AsyncStream<URL> = { EmbyBonjourBrowser.browse(timeout: $0) }
+    var validator = ServerValidator(provider: .emby)
+
+    func discover(timeout: TimeInterval) -> AsyncStream<MediaServer> {
+        guard timeout.isFinite, timeout > 0, !OfflineMode.shared.isEnabled else {
+            return AsyncStream { $0.finish() }
+        }
+        let duration = min(timeout, 30)
+        return AsyncStream { output in
+            let seen = Mutex(Set<String>())
+            @Sendable func emit(_ server: MediaServer) {
+                if !Task.isCancelled, seen.withLock({ $0.insert(ServerIdentity.key(for: server)).inserted }) {
+                    output.yield(server)
+                }
+            }
+            let task = Task {
+                await withTaskGroup(of: Bool.self) { group in
+                    group.addTask {
+                        for await server in native.discover(timeout: duration) { emit(server) }
+                        return false
+                    }
+                    group.addTask {
+                        await withTaskGroup(of: Void.self) { probes in
+                            var urls = Set<URL>()
+                            var pending = 0
+                            for await url in await browse(duration) {
+                                guard !Task.isCancelled else { break }
+                                guard urls.insert(url).inserted else { continue }
+                                if pending == 4 { await probes.next() } else { pending += 1 }
+                                _ = probes.addTaskUnlessCancelled {
+                                    do { emit(try await validator.validateBonjourEmby(url)) }
+                                    catch {
+                                        if !Task.isCancelled {
+                                            PlozzLog.discovery.debug("Emby Bonjour advertisement did not validate")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        return false
+                    }
+                    group.addTask {
+                        try? await Task.sleep(for: .seconds(duration))
+                        return true
+                    }
+                    var completed = 0
+                    while let deadline = await group.next() {
+                        completed += 1
+                        if deadline || completed == 2 { break }
+                    }
+                    group.cancelAll()
+                }
+                output.finish()
+            }
+            output.onTermination = { _ in task.cancel() }
+        }
+    }
+}
+
+/// Resolve the SRV record without connecting to an unverified remote target.
+/// Foundation delivers these delegates on the run loop where browsing starts.
+@MainActor
+private final class EmbyBonjourBrowser: NSObject, @preconcurrency NetServiceBrowserDelegate, @preconcurrency NetServiceDelegate {
+    private let browser = NetServiceBrowser()
+    private var services = Set<NetService>()
+    private let output: AsyncStream<URL>.Continuation
+    private let timeout: TimeInterval
+
+    private init(_ output: AsyncStream<URL>.Continuation, timeout: TimeInterval) {
+        self.output = output
+        self.timeout = timeout
+    }
+
+    static func browse(timeout: TimeInterval) -> AsyncStream<URL> {
+        let (stream, output) = AsyncStream<URL>.makeStream()
+        let scan = EmbyBonjourBrowser(output, timeout: timeout)
+        output.onTermination = { _ in Task { @MainActor in scan.stop() } }
+        scan.browser.delegate = scan
+        scan.browser.searchForServices(ofType: "_emby._tcp.", inDomain: "local.")
+        return stream
+    }
+
+    func netServiceBrowser(_ browser: NetServiceBrowser, didFind service: NetService, moreComing: Bool) {
+        guard services.count < 64, services.insert(service).inserted else { return }
+        service.delegate = self
+        service.resolve(withTimeout: timeout)
+    }
+
+    func netServiceDidResolveAddress(_ sender: NetService) {
+        guard let host = sender.hostName else { return }
+        let txt = sender.txtRecordData().map(NetService.dictionary(fromTXTRecord:))
+        if let url = EmbyServerDiscovery.endpoint(host: host, port: sender.port, scheme: txt?["scheme"]) {
+            output.yield(url)
+        }
+        sender.stop()
+    }
+
+    func netServiceBrowser(_ browser: NetServiceBrowser, didNotSearch errorDict: [String: NSNumber]) {
+        PlozzLog.discovery.debug("Emby Bonjour browser unavailable")
+        output.finish()
+    }
+
+    private func stop() {
+        browser.delegate = nil
+        browser.stop()
+        for service in services {
+            service.delegate = nil
+            service.stop()
+        }
+        services.removeAll()
+    }
+}
+
+extension EmbyServerDiscovery {
+    static func endpoint(host: String, port: Int, scheme: Data?) -> URL? {
+        let name = host.hasSuffix(".") ? String(host.dropLast()) : host
+        let labels = name.split(separator: ".", omittingEmptySubsequences: false)
+        guard labels.count >= 2, labels.last?.lowercased() == "local", name.utf8.count <= 253,
+              labels.allSatisfy({ label in
+                  (1...63).contains(label.utf8.count) && label.first != "-" && label.last != "-"
+                      && label.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") }
+              }), (1...65535).contains(port) else { return nil }
+        let proto = scheme.map { String(decoding: $0, as: UTF8.self).lowercased() } ?? "http"
+        guard proto == "http" || proto == "https" else { return nil }
+        var address = URLComponents()
+        address.scheme = proto
+        address.host = name
+        address.port = port
+        return address.url
+    }
+}
+#endif
