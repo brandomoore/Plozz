@@ -89,6 +89,35 @@ final class HomeHeroInteractionTests: XCTestCase {
         assertDetail("Details for series from emby")
     }
 
+    func testPartialHeroSwipesWithTwoTitles() {
+        checkPartialHeroSwipes(count: 2)
+    }
+
+    func testPartialHeroSwipesWithThreeTitles() {
+        checkPartialHeroSwipes(count: 3)
+    }
+
+    private func checkPartialHeroSwipes(count: Int) {
+        app.terminate()
+        app.launchArguments += ["--hero-native-chrome", "--hero-paging-artwork"]
+        if count == 3 { app.launchArguments.append("--hero-third-slide") }
+        app.launch()
+        let indicator = app.otherElements["Hero item"]
+        XCTAssertTrue(indicator.waitForExistence(timeout: 15))
+        for (startX, endX, hold, page) in [
+            (0.50, 0.37, 0.5, 1), // Below the page threshold: return.
+            (0.65, 0.34, 0.5, 2),
+            (0.35, 0.66, 0.5, 1), // With two slides, next and previous share an ID.
+            (0.65, 0.34, 0.0, 2)  // Flick without pausing before lift.
+        ] {
+            let start = app.coordinate(withNormalizedOffset: .init(dx: startX, dy: 0.3))
+            let end = app.coordinate(withNormalizedOffset: .init(dx: endX, dy: 0.3))
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: hold > 0 ? .slow : .fast, thenHoldForDuration: hold)
+            let paged = expectation(for: NSPredicate(format: "value == %@", "\(page) of \(count)"), evaluatedWith: indicator)
+            wait(for: [paged], timeout: 4)
+        }
+    }
+
     func testFailedShowLookupStillOffersRetryFromSeededDetail() throws {
         app.terminate()
         app.launchArguments += ["--hero-native-chrome", "--hero-series-loading", "--hero-series-failure"]

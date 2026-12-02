@@ -142,7 +142,10 @@ for a covered page, another item's theme, or a settings preview.
   Watchlist and requests stay independent. Horizontal paging and vertical scrolling
   do not open details; in-flight page transitions disable the artwork link.
   During horizontal paging, the artwork follows the swipe and the outgoing
-  foreground fades away. The next title’s metadata fades in together over 0.24 seconds;
+  foreground fades away. The swipe locks its neighbor and direction together,
+  even with only two titles. After lift, both artwork layers stay in place
+  until the slide finishes moving to the neighbor or back to the current title.
+  The next title’s metadata fades in together over 0.24 seconds;
   its certification and review scores fade in place, without sliding sideways.
   VoiceOver exposes the artwork as More Info with the current title.
   On iPhone, the navigation stack moves the whole Home page as detail opens

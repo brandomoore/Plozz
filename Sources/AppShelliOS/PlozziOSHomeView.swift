@@ -1871,12 +1871,17 @@ struct PlozziOSHomeHeroCarousel: View {
     /// finger has moved past a small threshold stops a slow horizontal wiggle
     /// from swapping the incoming artwork/text between the previous and next
     /// slide (the "competing options" flicker).
-    @State private var dragTargetID: String?
+    private struct SwipeTarget {
+        let id: String
+        let forward: Bool
+    }
+    @State private var swipeTarget: SwipeTarget?
+    private enum Settlement { case advance, returnToCurrent }
+    @State private var settlement: Settlement?
+    private var transitionInProgress: Bool { settlement != nil }
+    private var transitionTargetID: String? { settlement == .advance ? swipeTarget?.id : nil }
     @State private var rootItems: [String: HeroResolutionCacheEntry] = [:]
     @State private var playTargets: [String: HeroResolutionCacheEntry] = [:]
-    @State private var transitionTargetID: String?
-    @State private var transitionDirection: CGFloat = 0
-    @State private var transitionInProgress = false
     @State private var foregroundVisible = true
     /// Latest hero stage width. A full-width finger drag maps to exactly one
     /// complete transition.
@@ -1929,10 +1934,7 @@ struct PlozziOSHomeHeroCarousel: View {
             // enters from the opposite edge and settles into place by the same
             // amount — both tracking the finger via `progress`, in either direction.
             let slideTravel = proxy.size.width * 0.35
-            let lockedForward = dragTargetItem.flatMap(isForwardTarget)
-            let slideDir: CGFloat = dragOffset == 0
-                ? transitionDirection
-                : (lockedForward.map { $0 ? -1 : 1 } ?? (dragOffset < 0 ? -1 : 1))
+            let slideDir: CGFloat = swipeTarget?.forward == true ? -1 : 1
             let outgoingX = slideDir * slideTravel * progress
             let incomingX = -slideDir * slideTravel * (1 - progress)
             ZStack {
@@ -2004,7 +2006,7 @@ struct PlozziOSHomeHeroCarousel: View {
 
                     if let provider = provider(for: currentItem) {
                         PlozziOSHomeHeroArtworkLink(item: currentItem, provider: provider)
-                            .disabled(!isFrontmost || transitionInProgress || dragOffset != 0)
+                            .disabled(!isFrontmost || swipeTarget != nil)
                     }
 
                     let rootItem = rootItem(for: currentItem)
@@ -2039,7 +2041,7 @@ struct PlozziOSHomeHeroCarousel: View {
                     // The title swaps at zero opacity. Fade the column, not its
                     // layout: each title's centered badges start in their final positions.
                     .opacity(foregroundVisible ? max(1 - progress * 2, 0) : 0)
-                    .allowsHitTesting(foregroundVisible && !transitionInProgress && dragOffset == 0)
+                    .allowsHitTesting(foregroundVisible && swipeTarget == nil)
                     // Shared with the loading placeholder — see
                     // `PlozziOSHeroForegroundPlacement`.
                     .plozziOSHeroForegroundPlacement(style: style, logoSize: appModel.settings.hero.settings.logoSize)
@@ -2052,10 +2054,14 @@ struct PlozziOSHomeHeroCarousel: View {
                 PlozziOSHorizontalHeroDragGesture(
                     isEnabled: isActive && !transitionInProgress,
                     onChanged: { translation in
-                        if dragTargetID == nil, abs(translation.width) >= 8, items.count > 1 {
-                            dragTargetID = adjacentItem(forward: translation.width < 0)?.id
+                        let forward = translation.width < 0
+                        if swipeTarget == nil, abs(translation.width) >= 8,
+                           let neighbor = adjacentItem(forward: forward) {
+                            swipeTarget = SwipeTarget(id: neighbor.id, forward: forward)
                         }
-                        dragOffset = translation.width
+                        if let swipeTarget {
+                            dragOffset = swipeTarget.forward ? min(translation.width, 0) : max(translation.width, 0)
+                        }
                     },
                     onEnded: { translation, velocity in
                         finishDrag(
@@ -2082,7 +2088,7 @@ struct PlozziOSHomeHeroCarousel: View {
         .overlay {
             PlozziOSHeroPagingControls(
                 itemCount: items.count,
-                isEnabled: isActive && !transitionInProgress && dragOffset == 0,
+                isEnabled: isActive && swipeTarget == nil,
                 onPage: { page(forward: $0) }
             )
         }
@@ -2091,7 +2097,7 @@ struct PlozziOSHomeHeroCarousel: View {
             isActive: isFrontmost
         )
         .overlay(alignment: .topLeading) {
-            if let currentItem, foregroundVisible, !transitionInProgress, dragOffset == 0 {
+            if let currentItem, foregroundVisible, swipeTarget == nil {
                 let attributionSources = appModel.settings.hero.effectiveSettings
                     .discoveryAttributionSources(for: currentItem)
                 if !attributionSources.isEmpty {
@@ -2107,8 +2113,7 @@ struct PlozziOSHomeHeroCarousel: View {
         }
         .trackHeroExposure(
             item: currentItem,
-            isVisible: isFrontmost && pullModel.isVisible && foregroundVisible
-                && !transitionInProgress && dragOffset == 0,
+            isVisible: isFrontmost && pullModel.isVisible && foregroundVisible && swipeTarget == nil,
             scopeID: exposureScopeID,
             onExposure: onItemExposed
         )
@@ -2245,9 +2250,9 @@ struct PlozziOSHomeHeroCarousel: View {
         .onChange(of: autoAdvance) { _, enabled in
             if !enabled { pointerActivity.reset() }
         }
-        // Both slides a committed swipe involves are on screen at once, so both
+        // Both slides a swipe involves are on screen at once, so both
         // are off-limits to a curation folding new media in.
-        .onChange(of: PlozziOSHeroPinnedIDs(selectedItemID, transitionTargetID), initial: true) { _, pinned in
+        .onChange(of: PlozziOSHeroPinnedIDs(selectedItemID, swipeTarget?.id), initial: true) { _, pinned in
             onPinnedItemsChanged(pinned.ids)
         }
         .task(id: currentItem.map { resolutionKey(for: $0) }) {
@@ -2390,19 +2395,8 @@ struct PlozziOSHomeHeroCarousel: View {
     }
 
     private var dragTargetItem: MediaItem? {
-        if let transitionTargetID {
-            return items.first { $0.id == transitionTargetID }
-        }
-        guard dragOffset != 0, items.count > 1, let dragTargetID else { return nil }
-        return items.first { $0.id == dragTargetID }
-    }
-
-    private func isForwardTarget(_ item: MediaItem) -> Bool? {
-        guard items.count > 1,
-              let targetIndex = items.firstIndex(where: { $0.id == item.id }),
-              let currentIndex = items.firstIndex(where: { $0.id == selectedItemID })
-        else { return nil }
-        return targetIndex == (currentIndex + 1) % items.count
+        guard let swipeTarget else { return nil }
+        return items.first { $0.id == swipeTarget.id }
     }
 
     /// Whether this item's hero backdrop is already decoded and resident.
@@ -2618,7 +2612,8 @@ struct PlozziOSHomeHeroCarousel: View {
     }
 
     private func page(forward: Bool) {
-        beginTransition(forward: forward)
+        guard swipeTarget == nil, let target = adjacentItem(forward: forward) else { return }
+        beginTransition(forward: forward, target: target)
     }
 
     private func adjacentItem(forward: Bool) -> MediaItem? {
@@ -2633,18 +2628,20 @@ struct PlozziOSHomeHeroCarousel: View {
     }
 
     private func finishDrag(translation: CGSize, velocity: CGSize) {
+        guard !transitionInProgress, let swipeTarget else { return }
         let projectedWidth = translation.width + (velocity.width * 0.15)
         let shouldCommit = abs(translation.width) >= stageWidth * 0.18
             || abs(projectedWidth) >= stageWidth * 0.28
         let forward = translation.width < 0
-        let target = dragTargetItem
-        let directionMatches = target.flatMap(isForwardTarget).map { $0 == forward } ?? false
-        guard abs(translation.width) > abs(translation.height) * 1.2,
-              shouldCommit, let target, directionMatches else {
+        guard isActive, abs(translation.width) > abs(translation.height) * 1.2,
+              shouldCommit, let target = dragTargetItem, swipeTarget.forward == forward else {
+            settlement = .returnToCurrent
             withAnimation(.easeOut(duration: 0.2)) {
                 dragOffset = 0
+            } completion: {
+                self.swipeTarget = nil
+                settlement = nil
             }
-            dragTargetID = nil
             return
         }
         beginTransition(
@@ -2657,15 +2654,11 @@ struct PlozziOSHomeHeroCarousel: View {
     private func beginTransition(
         forward: Bool,
         releaseVelocity: CGFloat? = nil,
-        target explicitTarget: MediaItem? = nil
+        target: MediaItem
     ) {
-        guard isActive, !transitionInProgress,
-              let target = explicitTarget ?? adjacentItem(forward: forward) else {
-            return
-        }
-        transitionInProgress = true
-        transitionDirection = isForwardTarget(target).map { $0 ? -1 : 1 } ?? (forward ? -1 : 1)
-        transitionTargetID = target.id
+        guard isActive, !transitionInProgress else { return }
+        swipeTarget = SwipeTarget(id: target.id, forward: forward)
+        settlement = .advance
         HeroArtDiagnostics.emit(
             "slide BEGIN from=\(currentItem?.title ?? "?") to=\(target.title) "
             + "forward=\(forward) "
@@ -2701,12 +2694,10 @@ struct PlozziOSHomeHeroCarousel: View {
             transaction.disablesAnimations = true
             withTransaction(transaction) {
                 selectedItemID = target.id
-                transitionTargetID = nil
-                transitionDirection = 0
                 dragOffset = 0
-                dragTargetID = nil
+                swipeTarget = nil
                 foregroundVisible = false
-                transitionInProgress = false
+                settlement = nil
             }
             HeroArtDiagnostics.emit(
                 "slide COMMIT now=\(target.title) "
@@ -3117,8 +3108,8 @@ private struct PlozziOSHorizontalHeroDragGesture:
     }
 }
 
-/// The slides on screen at once: the fronted one, and the one a committed swipe
-/// is landing on. Equatable so the hero only reports a change when the pair
+/// The slides on screen at once: the fronted one and its swipe target.
+/// Equatable so the hero only reports a change when the pair
 /// genuinely moves.
 private struct PlozziOSHeroPinnedIDs: Equatable {
     let ids: Set<String>
