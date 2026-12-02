@@ -21,6 +21,7 @@ struct AddAccountView: View {
     let onMediaShareConfigured: (MediaShareOnboardingResult) -> Void
     let onCancel: () -> Void
     var onSetUpFromAnotherDevice: (() -> Void)?
+    let onSkipSource: (() -> Void)?
     let initialIPTVPlaylist: LiveTVPlaylistSource?
     let reconnectingIPTV: UserSession?
 
@@ -47,7 +48,8 @@ struct AddAccountView: View {
         onWebDAVShareConfigured: @escaping (WebDAVShareConfiguration) -> Void = { _ in },
         onMediaShareConfigured: @escaping (MediaShareOnboardingResult) -> Void = { _ in },
         onCancel: @escaping () -> Void,
-        onSetUpFromAnotherDevice: (() -> Void)? = nil
+        onSetUpFromAnotherDevice: (() -> Void)? = nil,
+        onSkipSource: (() -> Void)? = nil
     ) {
         self.deviceID = deviceID
         self.initialIPTVPlaylist = initialIPTVPlaylist
@@ -63,6 +65,7 @@ struct AddAccountView: View {
         self.onMediaShareConfigured = onMediaShareConfigured
         self.onCancel = onCancel
         self.onSetUpFromAnotherDevice = onSetUpFromAnotherDevice
+        self.onSkipSource = onSkipSource
         // Seed the flow's starting screen. This also lets "Add Another Plex
         // Account" enter Plex linking directly instead of returning to the
         // provider chooser.
@@ -153,7 +156,7 @@ struct AddAccountView: View {
             isPreparingPlex: isPreparingPlex,
             onBack: cancelPreparationOrReturn,
             onSelect: navigate(to:),
-            onSetUpFromAnotherDevice: onSetUpFromAnotherDevice
+            onSetUpFromAnotherDevice: onSetUpFromAnotherDevice, onSkipSource: onSkipSource
         )
     }
 
@@ -260,6 +263,7 @@ private struct ProviderChooserView: View {
     let onBack: () -> Void
     let onSelect: (ProviderKind) -> Void
     var onSetUpFromAnotherDevice: (() -> Void)?
+    let onSkipSource: (() -> Void)?
     @FocusState private var focusedControl: ProviderChooserFocus?
 
     var body: some View {
@@ -300,6 +304,11 @@ private struct ProviderChooserView: View {
                 .buttonStyle(.bordered)
                 .focused($focusedControl, equals: .setUpFromAnotherDevice)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            } else if let onSkipSource {
+                Button("Not Now", action: onSkipSource)
+                    .buttonStyle(.bordered)
+                    .disabled(isPreparingPlex)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             }
         }
         .padding(.horizontal, 80)

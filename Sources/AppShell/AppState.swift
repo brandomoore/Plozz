@@ -2235,6 +2235,18 @@ public final class AppState {
         addAccount()
     }
 
+    func canSkipFirstProfileSource(generation: Int) -> Bool {
+        allowsStandalonePlayback && isConnectingFirstProfileSource
+            && state == .onboarding(.selectingServer, canReturnToApp: true)
+            && permitsSourceSetup(generation: generation)
+    }
+
+    func skipFirstProfileSource(generation: Int) {
+        guard canSkipFirstProfileSource(generation: generation), let firstProfileSource else { return }
+        cancelAuthentication(pausingProfileSetup: false)
+        completeProfileLibrariesInsideSetup(for: firstProfileSource.id)
+    }
+
     /// Marks a profile's setup finished, releasing its watchlist import.
     public func completeProfileSetup(for id: String) {
         profileFlow.completeSetup(for: id)
@@ -2697,7 +2709,11 @@ public final class AppState {
     }
 
     public func cancelAuthentication() {
-        let leavingFirstSource = isConnectingFirstProfileSource
+        cancelAuthentication(pausingProfileSetup: true)
+    }
+
+    private func cancelAuthentication(pausingProfileSetup: Bool) {
+        let leavingFirstSource = pausingProfileSetup && isConnectingFirstProfileSource
             && state == .onboarding(.selectingServer, canReturnToApp: true)
         plexHomeUsers.clearUserSelection()
         pendingIPTVPlaylist = nil

@@ -48,6 +48,7 @@ final class SetupPickerHostedTests: XCTestCase {
                 XCTFail("Expected \(expected), saw \(text)")
             }
             try await waitForText("Jellyfin")
+            try await waitForText("Not Now")
             let server = MediaServer(id: "media", name: "Media", baseURL: URL(string: "https://media.example")!, provider: .jellyfin)
             app.selectServer(server)
             let session = UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "tv", accessToken: "fixture")

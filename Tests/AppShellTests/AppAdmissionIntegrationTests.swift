@@ -122,6 +122,10 @@ final class AppAdmissionIntegrationTests: XCTestCase {
         let viewer = app.createProfileForSetup(.init(id: nil, name: "Viewer", avatarSymbol: "person", colorIndex: 0), isKids: false)
         XCTAssertEqual(app.state, .onboarding(.selectingServer, canReturnToApp: true))
         XCTAssertEqual(app.accountsProviders.navigationAccounts, [])
+        let generation = harness.profiles.selectionGeneration
+        XCTAssertFalse(app.canSkipFirstProfileSource(generation: generation))
+        app.skipFirstProfileSource(generation: generation)
+        XCTAssertEqual(app.state, .onboarding(.selectingServer, canReturnToApp: true))
         app.cancelAuthentication()
         XCTAssertEqual(app.state, .ready)
         XCTAssertTrue(app.profileFlow.isChoosingProfile)
@@ -130,6 +134,29 @@ final class AppAdmissionIntegrationTests: XCTestCase {
         app.beginFirstProfileSourceIfNeeded(for: viewer.id)
         XCTAssertTrue(app.isConnectingFirstProfileSource)
         XCTAssertTrue(harness.profiles.activeProfile.needsSetup)
+    }
+
+    func testStandaloneProfileCanPauseAndThenExplicitlyContinueWithoutASource() throws {
+        let harness = try makeHarness(standalone: true, profileSetupComplete: true)
+        let app = harness.state
+        app.bootstrap()
+        let viewer = app.createProfileForSetup(.init(id: nil, name: "Viewer", avatarSymbol: "person", colorIndex: 0), isKids: false)
+        let first = harness.profiles.selectionGeneration
+        XCTAssertTrue(app.canSkipFirstProfileSource(generation: first))
+        app.cancelAuthentication()
+        XCTAssertTrue(app.profileFlow.isChoosingProfile)
+        XCTAssertTrue(harness.profiles.activeProfile.needsSetup)
+        XCTAssertFalse(app.canSkipFirstProfileSource(generation: first))
+        app.profileFlow.selectProfileFromPicker(to: viewer.id)
+        app.beginFirstProfileSourceIfNeeded(for: viewer.id)
+        let current = harness.profiles.selectionGeneration
+        app.skipFirstProfileSource(generation: current - 1)
+        XCTAssertTrue(app.isConnectingFirstProfileSource)
+        app.skipFirstProfileSource(generation: current)
+        XCTAssertEqual(app.state, .ready)
+        XCTAssertEqual(app.profileFlow.pendingSetupProfile?.id, viewer.id)
+        XCTAssertFalse(harness.profiles.activeProfile.needsSetup)
+        XCTAssertEqual(harness.profiles.storedActiveAccountIDs(for: viewer.id), [])
     }
 
     func testProfileSourcePickerDoesNotReplaceExistingLibrariesOrBypassKidsRestrictions() throws {
@@ -150,28 +177,72 @@ final class AppAdmissionIntegrationTests: XCTestCase {
         XCTAssertTrue(app.accountsProviders.navigationAccounts.isEmpty)
     }
 
+    func testSkippingSourceInvalidatesAnInFlightPlexRosterLookup() async throws {
+        let harness = try makeHarness(standalone: true, profileSetupComplete: true, withAccount: true, accountProvider: .plex)
+        let app = harness.state
+        app.bootstrap()
+        let viewer = app.createProfileForSetup(.init(id: nil, name: "Viewer", avatarSymbol: "person", colorIndex: 0), isKids: false)
+        let generation = harness.profiles.selectionGeneration
+        app.plexHomeUsers.plexHomeUsersFetch = { _, _ in
+            await MainActor.run { app.skipFirstProfileSource(generation: generation) }
+            return []
+        }
+        let request = app.plexHomeUsers.beginOnboarding(accountIDs: ["media-account"], forNewProfile: true)
+        do {
+            _ = try await app.plexHomeUsers.prepareOnboarding(request, isFirstRun: false)
+            XCTFail("A Plex lookup that finishes after Not Now must not connect the account.")
+        } catch is CancellationError {}
+        XCTAssertEqual(app.state, .ready)
+        XCTAssertFalse(harness.profiles.activeProfile.needsSetup)
+        XCTAssertNil(app.plexHomeUsers.pendingPlexUserSelection)
+        XCTAssertEqual(harness.profiles.storedActiveAccountIDs(for: viewer.id), [])
+    }
+
     func testNewProfileCanConnectAnExistingPlexLoginWithoutDuplicatingTheViewer() async throws {
+        try await checkNewProfilePlexLogin(connectAll: false)
+    }
+
+    func testConnectAllWaitsForViewerAndKeepsTheNamedProfile() async throws {
+        try await checkNewProfilePlexLogin(connectAll: true)
+    }
+
+    private func checkNewProfilePlexLogin(connectAll: Bool) async throws {
         let harness = try makeHarness(profileSetupComplete: true, withAccount: true, accountProvider: .plex)
         let app = harness.state
         let account = try XCTUnwrap(harness.accounts.loadAccounts().first)
         let original = harness.profiles.activeProfileID
         harness.profiles.setActiveAccountIDs([account.id], for: original)
         let user = PlexHomeUser(id: "new-user", name: "Plex viewer", requiresPIN: false)
-        app.plexHomeUsers.plexHomeUsersFetch = { _, _ in [user] }
-        app.plexHomeUsers.plexHomeUserSwitch = { _, _, _, _ in "viewer-cloud" }
+        let owner = PlexHomeUser(id: "admin", name: "Admin", requiresPIN: true, isAdmin: true)
+        app.plexHomeUsers.plexHomeUsersFetch = { _, _ in [owner, user] }
+        app.plexHomeUsers.plexHomeUserSwitch = { id, _, _, _ in
+            XCTAssertEqual(id, user.id)
+            return "viewer-cloud"
+        }
         app.plexHomeUsers.plexServerTokenResolve = { _, _, _ in "viewer-server" }
         app.bootstrap()
         let viewer = app.createProfileForSetup(.init(id: nil, name: "Local viewer", avatarSymbol: "person", colorIndex: 0), isKids: false)
         XCTAssertTrue(app.didAuthenticatePlexMany([account.session(token: "test-token")]))
         for _ in 0..<200 where app.plexHomeUsers.pendingPlexUserSelection == nil { await Task.yield() }
-        XCTAssertTrue(app.selectPlexUserDuringOnboarding(user))
+        if connectAll {
+            XCTAssertEqual(app.importPlexHomeProfilesDuringOnboarding(), .chooseViewer)
+            XCTAssertEqual(harness.profiles.profiles.count, 2)
+            XCTAssertEqual(harness.profiles.storedActiveAccountIDs(for: viewer.id), [])
+        }
+        XCTAssertTrue(app.selectPlexUserDuringOnboarding(user, addAllProfiles: connectAll))
         await app.plexHomeUsers.waitForPlexPINRequirementCheck()
         XCTAssertEqual(app.state, .onboarding(.selectLibraries, canReturnToApp: true))
         app.confirmLibrarySelection()
         XCTAssertEqual(harness.profiles.activeProfileID, viewer.id)
         XCTAssertEqual(harness.profiles.activeProfile.name, "Local viewer")
         XCTAssertFalse(harness.profiles.activeProfile.needsSetup)
-        XCTAssertEqual(harness.profiles.profiles.count, 2)
+        XCTAssertEqual(harness.profiles.profiles.count, connectAll ? 3 : 2)
+        if connectAll {
+            let imported = try XCTUnwrap(harness.profiles.profiles.first {
+                $0.homeUserBinding(forPlexAccount: account.id)?.homeUserID == owner.id
+            })
+            XCTAssertEqual(harness.profiles.storedActiveAccountIDs(for: imported.id), [account.id])
+        }
         XCTAssertEqual(harness.profiles.activeProfile.homeUserBinding(forPlexAccount: account.id)?.homeUserID, user.id)
         XCTAssertEqual(harness.profiles.storedActiveAccountIDs(for: original), [account.id])
         XCTAssertNil(harness.profiles.profiles.first { $0.id == original }?.homeUserBinding(forPlexAccount: account.id))

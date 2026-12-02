@@ -1548,7 +1548,9 @@ private struct OnboardingPageContent: View {
 
                 },
                 onCancel: { appState.cancelAuthentication() },
-                onSetUpFromAnotherDevice: onSetUpFromAnotherDevice
+                onSetUpFromAnotherDevice: onSetUpFromAnotherDevice,
+                onSkipSource: appState.canSkipFirstProfileSource(generation: generation)
+                    ? { appState.skipFirstProfileSource(generation: generation) } : nil
             )
 
         case let .authenticating(server):
