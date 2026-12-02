@@ -150,9 +150,6 @@ public struct PINEntryScaffold<Badge: View>: View {
     @Environment(\.pinProfileTransition) private var profileTransition
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var entry = PINEntryState()
-    #if os(iOS)
-    @State private var showsSubmissionProgress = false
-    #endif
 
     public init(
         title: LocalizedStringResource,
@@ -201,7 +198,7 @@ public struct PINEntryScaffold<Badge: View>: View {
             if let profileTransition {
                 PINProfileEntryLayout(
                     transition: profileTransition, title: title, name: name, showsLock: showsLock,
-                    availability: availability, errorMessage: errorMessage,
+                    availability: availability, isSubmitting: isSubmitting, errorMessage: errorMessage,
                     footnote: footnote, sequenceStep: sequenceStep,
                     onRetry: onRetry, onCancel: cancelEntry,
                     badge: badge, pad: { padColumn }
@@ -327,6 +324,9 @@ public struct PINEntryScaffold<Badge: View>: View {
                         .font(PINMetrics.nameFont)
                         .foregroundStyle(palette.primaryText)
                         .lineLimit(1)
+                        #if os(iOS)
+                        .modifier(PINInlineSubmission(isSubmitting, diameter: 12, relativeTo: .headline))
+                        #endif
                 }
                 .padding(.top, 4)
             }
@@ -378,21 +378,11 @@ public struct PINEntryScaffold<Badge: View>: View {
         let dots = PINProgressDots(filledCount: isSubmitting
             ? max(entry.pin.count, entry.submittedDigitCount) : entry.pin.count)
         #if os(iOS)
-        dots
-            .overlay(alignment: .trailing) {
-                if isSubmitting, showsSubmissionProgress {
-                    ProgressView()
-                        .controlSize(.small)
-                        .accessibilityLabel("Loading")
-                        .alignmentGuide(.trailing) { $0[.leading] - 12 }
-                }
-            }
-            .task(id: isSubmitting) {
-                showsSubmissionProgress = false
-                guard isSubmitting else { return }
-                do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
-                showsSubmissionProgress = true
-            }
+        if !showsIdentity, profileTransition == nil {
+            dots.modifier(PINInlineSubmission(isSubmitting, diameter: 12, relativeTo: .headline))
+        } else {
+            dots
+        }
         #else
         HStack(spacing: 18) {
             dots
@@ -437,6 +427,41 @@ public struct PINEntryScaffold<Badge: View>: View {
         entry.deleteDigit()
     }
 }
+
+#if os(iOS)
+struct PINInlineSubmission: ViewModifier {
+    let isSubmitting: Bool
+    @ScaledMetric private var diameter: CGFloat
+    @Environment(\.themePalette) private var palette
+
+    init(_ isSubmitting: Bool, diameter: CGFloat, relativeTo style: Font.TextStyle) {
+        self.isSubmitting = isSubmitting
+        _diameter = ScaledMetric(wrappedValue: diameter, relativeTo: style)
+    }
+
+    func body(content: Content) -> some View {
+        let side = diameter
+        HStack(spacing: side / 2) {
+            // Balance the reserved trailing slot so wrapped names stay centered.
+            Color.clear.frame(width: side, height: side).accessibilityHidden(true)
+            content
+            ZStack {
+                if isSubmitting {
+                    ProgressView()
+                        .controlSize(.regular)
+                        .fixedSize()
+                        .visualEffect { effect, geometry in
+                            effect.scaleEffect(side / max(geometry.size.width, 1))
+                        }
+                        .tint(palette.secondaryText)
+                        .accessibilityLabel("Loading")
+                }
+            }
+            .frame(width: side, height: side)
+        }
+    }
+}
+#endif
 
 struct PINIdentityName: View {
     let name: Text

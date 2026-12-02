@@ -19,6 +19,7 @@ public struct ParentalPINView: View {
     private let errorMessage: LocalizedStringResource?
     private let sequenceStep: PINSequenceStep?
     private let isCompact: Bool
+    private let isSubmitting: Bool
     private let onSubmit: (String) -> Void
     private let onCancel: () -> Void
     @Environment(\.pinProfileTransition) private var profileTransition
@@ -32,6 +33,7 @@ public struct ParentalPINView: View {
         errorMessage: LocalizedStringResource?,
         sequenceStep: PINSequenceStep? = nil,
         isCompact: Bool = false,
+        isSubmitting: Bool = false,
         onSubmit: @escaping (String) -> Void,
         onCancel: @escaping () -> Void
     ) {
@@ -40,6 +42,7 @@ public struct ParentalPINView: View {
         self.errorMessage = errorMessage
         self.sequenceStep = sequenceStep
         self.isCompact = isCompact
+        self.isSubmitting = isSubmitting
         self.onSubmit = onSubmit
         self.onCancel = onCancel
     }
@@ -49,6 +52,7 @@ public struct ParentalPINView: View {
             title: title,
             name: destination.map { Text(verbatim: $0.name) } ?? Text(KidsProfileCopy.parentalPIN),
             errorMessage: errorMessage,
+            isSubmitting: isSubmitting,
             sequenceStep: sequenceStep,
             isCompact: isCompact,
             onSubmit: onSubmit,

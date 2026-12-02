@@ -3137,6 +3137,7 @@ struct PlozziOSProfileAccessGateView: View {
                 ParentalPINView(
                     destination: request.target,
                     errorMessage: request.error,
+                    isSubmitting: appModel.parentalSwitch == nil,
                     onSubmit: { appModel.submitParentalPIN($0) },
                     onCancel: cancel
                 )

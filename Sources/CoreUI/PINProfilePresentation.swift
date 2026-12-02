@@ -36,6 +36,7 @@ struct PINProfileEntryLayout<Badge: View, Pad: View>: View {
     let name: Text
     let showsLock: Bool
     let availability: PINEntryAvailability
+    let isSubmitting: Bool
     let errorMessage: LocalizedStringResource?
     let footnote: LocalizedStringResource?
     let sequenceStep: PINSequenceStep?
@@ -50,7 +51,7 @@ struct PINProfileEntryLayout<Badge: View, Pad: View>: View {
         HStack(spacing: PINMetrics.columnGap) {
             PINProfileIdentity(
                 transition: transition, title: title, name: name, showsLock: showsLock,
-                availability: availability, errorMessage: errorMessage,
+                availability: availability, isSubmitting: isSubmitting, errorMessage: errorMessage,
                 footnote: footnote, sequenceStep: sequenceStep, badge: badge
             )
             .frame(width: PINMetrics.proseColumnWidth)
@@ -83,7 +84,7 @@ struct PINProfileEntryLayout<Badge: View, Pad: View>: View {
                     layout {
                         PINProfileIdentity(
                             transition: transition, title: title, name: name, showsLock: showsLock,
-                            availability: availability, errorMessage: errorMessage,
+                            availability: availability, isSubmitting: isSubmitting, errorMessage: errorMessage,
                             footnote: footnote, sequenceStep: sequenceStep, badge: badge
                         )
                         .frame(maxWidth: 320)
@@ -122,6 +123,7 @@ private struct PINProfileIdentity<Badge: View>: View {
     let name: Text
     let showsLock: Bool
     let availability: PINEntryAvailability
+    let isSubmitting: Bool
     let errorMessage: LocalizedStringResource?
     let footnote: LocalizedStringResource?
     let sequenceStep: PINSequenceStep?
@@ -152,6 +154,9 @@ private struct PINProfileIdentity<Badge: View>: View {
                 )
                 .accessibilityIdentifier("profile-pin-name")
                 .accessibilityAddTraits(.isHeader)
+                #if os(iOS)
+                .modifier(PINInlineSubmission(isSubmitting, diameter: 15, relativeTo: .title2))
+                #endif
             if availability == .available {
                 Text(title)
                     .font(.subheadline)

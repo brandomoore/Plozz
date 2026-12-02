@@ -197,14 +197,27 @@ final class ProfilePickerInteractionTests: XCTestCase {
     }
 
     func testAcceptedPlexPINStaysInPlaceUntilHomeIsRevealed() throws {
-        app.launchArguments = ["--profile-selection-fixture", "--hold-home-handoff"]
+        let standard = try measurePINHandoff(textSize: "UICTContentSizeCategoryL")
+        app.terminate()
+        let larger = try measurePINHandoff(textSize: "UICTContentSizeCategoryAccessibilityM")
+        XCTAssertGreaterThan(larger.diameter, standard.diameter)
+        XCTAssertEqual(larger.diameter / larger.lineHeight, standard.diameter / standard.lineHeight, accuracy: 0.1)
+    }
+
+    private func measurePINHandoff(textSize: String) throws -> (diameter: CGFloat, lineHeight: CGFloat) {
+        app.launchArguments = ["--profile-selection-fixture", "--hold-home-handoff",
+                               "-UIPreferredContentSizeCategoryName", textSize]
         app.launch()
         let profile = app.buttons["Protected"]
         XCTAssertTrue(profile.waitForExistence(timeout: 10))
         profile.tap()
         let heading = app.staticTexts["profile-pin-name"]
-        XCTAssertTrue(app.buttons["2"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+        let key = app.buttons["2"]
+        XCTAssertTrue(key.wait(for: \.isHittable, toEqual: true, timeout: 5))
         let initialHeading = heading.frame
+        let initialKey = key.frame
+        let progress = app.activityIndicators["Loading"]
+        XCTAssertFalse(progress.exists)
         enterPIN(["2", "4", "6", "8"])
 
         let reveal = app.buttons["Reveal Home"]
@@ -212,13 +225,19 @@ final class ProfilePickerInteractionTests: XCTestCase {
         XCTAssertTrue(heading.exists, "Keep the entered PIN on screen after authorization.")
         XCTAssertEqual(heading.frame.midX, initialHeading.midX, accuracy: 1)
         XCTAssertEqual(heading.frame.midY, initialHeading.midY, accuracy: 1)
-        let progress = app.activityIndicators["Loading"]
         XCTAssertTrue(progress.waitForExistence(timeout: 3), app.debugDescription)
-        XCTAssertLessThanOrEqual(max(progress.frame.width, progress.frame.height), 24)
-        XCTAssertFalse(app.buttons["2"].isEnabled)
+        let indicator = progress.frame
+        XCTAssertEqual(indicator.midY, heading.frame.midY, accuracy: 1)
+        XCTAssertGreaterThan(indicator.minX, heading.frame.maxX)
+        XCTAssertLessThan(indicator.minX - heading.frame.maxX, initialHeading.height / 2)
+        XCTAssertLessThan(indicator.height, initialHeading.height * 0.8)
+        XCTAssertEqual(key.frame.midX, initialKey.midX, accuracy: 1)
+        XCTAssertEqual(key.frame.midY, initialKey.midY, accuracy: 1)
+        XCTAssertFalse(key.isEnabled)
         try assertHomeIsCovered()
         reveal.tap()
         XCTAssertTrue(app.staticTexts["fixture-selection-result"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+        return (indicator.height, initialHeading.height)
     }
 
     private func enterPIN(_ digits: [String]) {
