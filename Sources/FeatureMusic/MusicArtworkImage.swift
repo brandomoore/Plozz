@@ -96,6 +96,26 @@ private struct OptionalMediaEdge: ViewModifier {
 
 // MARK: - Cards
 
+enum MusicTileSizing {
+    static func margin(isArtist: Bool, metrics: PlozzMetrics, borderless: Bool) -> CGFloat {
+        #if os(tvOS)
+        isArtist ? metrics.circleFocusPadding : (borderless ? metrics.borderlessCardSideMargin : metrics.cardInset)
+        #else
+        0
+        #endif
+    }
+
+    static func edge(isArtist: Bool, viewport: MediaRailViewport, metrics: PlozzMetrics,
+                     margin: CGFloat, coverWidth: CGFloat = 260) -> CGFloat {
+        #if os(tvOS)
+        let preferred = isArtist ? metrics.artistTileDiameter : (coverWidth * metrics.scale).rounded()
+        return max(1, viewport.slot(preferred: preferred + 2 * margin, sideMargin: margin) - 2 * margin)
+        #else
+        return viewport.slot(preferred: 150)
+        #endif
+    }
+}
+
 /// A focusable square card used across the music grids/rows. Mirrors CoreUI's
 /// `PosterCardView` 1:1: the shared liquid-glass lift (theme-aware across
 /// dark, Pure Black, and light via `plozzGlassCard`), a focused drop shadow + scale, and
@@ -120,14 +140,9 @@ struct MusicCard: View {
     /// The artwork edge length, scaled by the active UI density so music tiles
     /// grow/shrink in step with the movie/show cards.
     private var scaledWidth: CGFloat {
-        #if os(tvOS)
-        let borderless = focusStyle.usesSystemEffect || cardStyle == .borderless
-        let inset = borderless ? metrics.borderlessCardSideMargin : metrics.cardInset
-        let preferred = (width * metrics.scale).rounded() + 2 * inset
-        return max(1, viewport.slot(preferred: preferred, sideMargin: inset) - 2 * inset)
-        #else
-        return viewport.slot(preferred: 150)
-        #endif
+        let margin = MusicTileSizing.margin(isArtist: false, metrics: metrics,
+                                            borderless: focusStyle.usesSystemEffect || cardStyle == .borderless)
+        return MusicTileSizing.edge(isArtist: false, viewport: viewport, metrics: metrics, margin: margin, coverWidth: width)
     }
 
     init(
@@ -361,8 +376,9 @@ struct ArtistCard: View {
     @Environment(\.specialtyMediaRailViewport) private var viewport
 
     var body: some View {
+        let margin = MusicTileSizing.margin(isArtist: true, metrics: metrics, borderless: false)
+        let diameter = MusicTileSizing.edge(isArtist: true, viewport: viewport, metrics: metrics, margin: margin)
         #if os(iOS)
-        let diameter = viewport.slot(preferred: 150)
         Button(action: action) {
             VStack(spacing: 8) {
                 MusicArtworkImage(
@@ -382,9 +398,6 @@ struct ArtistCard: View {
         }
         .buttonStyle(.plain)
         #else
-        let margin = metrics.circleFocusPadding
-        let slot = viewport.slot(preferred: metrics.artistTileDiameter + 2 * margin, sideMargin: margin)
-        let diameter = max(1, slot - 2 * margin)
         CircularFocusTile(
             diameter: diameter,
             focusPadding: metrics.circleFocusPadding,
@@ -404,7 +417,7 @@ struct ArtistCard: View {
                     .font(.system(size: metrics.cardTitleFontSize, weight: .semibold))
                     .foregroundStyle(isFocused ? Color.primary : Color.secondary)
                     .lineLimit(1)
-                    .frame(width: slot)
+                    .frame(width: diameter + 2 * margin)
             }
         )
         .plozzCircularFocusStyle()

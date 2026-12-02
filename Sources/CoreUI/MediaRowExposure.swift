@@ -56,22 +56,7 @@ final class MediaRowExposureTracker: NSObject {
     }
 
     static func isVisible(_ view: UIView) -> Bool {
-        guard let window = view.window, !view.bounds.isEmpty else { return false }
-        let frame = view.convert(view.bounds, to: window)
-        var visible = frame.intersection(window.bounds)
-        var ancestor: UIView? = view
-        while let current = ancestor {
-            guard !current.isHidden, current.alpha > 0.01 else { return false }
-            if current.clipsToBounds {
-                visible = visible.intersection(current.convert(current.bounds, to: window))
-            }
-            if let mask = current.layer.mask {
-                visible = visible.intersection(current.convert(mask.frame, to: window))
-            }
-            ancestor = current.superview
-        }
-        guard !visible.isNull, !visible.isEmpty else { return false }
-        return visible.width * visible.height >= frame.width * frame.height * 0.5
+        PosterArtworkReveal.isVisible(view, minimumFraction: 0.5)
     }
 }
 

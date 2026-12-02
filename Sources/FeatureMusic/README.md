@@ -60,6 +60,9 @@ the additional entry is not required to enable it. See
   missing, `MusicArtworkFallback` produces an async closure that asks
   `MetadataKit.ArtworkRouter` for a Deezer / Cover Art Archive image.
   One provider path, one cache.
+- **Cold landing.** While there is no usable snapshot, Music reserves the
+  profile's visible rails in order, with category pills, square covers, and
+  circular artist placeholders. A refresh keeps existing music on screen.
 
 ## Invariants
 
