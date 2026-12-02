@@ -119,6 +119,15 @@ A revisit cache is only free if it is small. Two rules, both enforced here:
 When adding a cache, ask: what is the largest thing a single page can put in it, and
 what does that cost on the smallest device we support?
 
+### Poster artwork
+
+Keep a visible placeholder in place while the first poster fades in over it
+(360 ms), even while scrolling. The page background must not flash between the
+two. In the native tvOS library grid, this also applies when a title arrives
+with prefetched artwork. Cached first frames, quality upgrades, and offscreen
+posters appear immediately. Reduce Motion disables the fade. Neither loading
+nor focus waits for the animation.
+
 ### Hero stages
 
 A hero is a page header that loads artwork and identity separately. Keep its

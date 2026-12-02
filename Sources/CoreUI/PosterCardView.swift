@@ -378,6 +378,7 @@ public struct PosterCardView: View {
                 NativeTVPoster(
                     image: image,
                     artworkIdentity: identity,
+                    revealSubject: item.stablePresentationID,
                     treatment: nativePosterTreatment,
                     aspectRatio: borderlessAspectRatio,
                     fallbackWidth: size.width,
@@ -1066,6 +1067,7 @@ public struct PosterCardView: View {
             }
         )
         .showingPlaceholderWhileLoading(placeholderTitle != nil)
+        .revealingVisiblePoster()
     }
 
     private var artworkVariant: ArtworkImageVariant {
@@ -1137,6 +1139,7 @@ public struct PosterCardView: View {
             neutralPlaceholder
         }
         .showingPlaceholderWhileLoading(placeholderTitle != nil)
+        .revealingVisiblePoster()
     }
 
     /// Server-supplied series art, ordered for this card's shape: a poster card
@@ -1297,6 +1300,7 @@ public struct PosterCardView: View {
         ) {
             neutralPlaceholder
         }
+        .revealingVisiblePoster()
         .overlay { if !suppressesSeriesLogo { seriesLogo } }
     }
 
