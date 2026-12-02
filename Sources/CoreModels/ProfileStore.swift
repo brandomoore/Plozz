@@ -1278,7 +1278,7 @@ public final class ProfilesModel {
 
     public func setActiveAccountIDs(_ ids: [String], for profileID: String) {
         do {
-            try writeMembership(ids, for: profileID)
+            try writeMembership(ids, for: profileID, replacing: true)
         } catch {
             unconfirmedAccountSelectionProfileIDs.insert(profileID)
         }
@@ -1320,10 +1320,12 @@ public final class ProfilesModel {
         return durable
     }
 
-    private func writeMembership(_ ids: [String], for id: String) throws {
+    private func writeMembership(_ ids: [String], for id: String, replacing: Bool = false) throws {
         unconfirmedClears.remove(id)
         do {
-            if try store.readActiveAccountIDs(forProfile: id) != ids {
+            // An explicit replacement needs no prior value. A failed readback
+            // still suspends access until the requested selection is confirmed.
+            if try replacing || store.readActiveAccountIDs(forProfile: id) != ids {
                 store.setActiveAccountIDs(ids, forProfile: id)
             }
             guard try store.readActiveAccountIDs(forProfile: id) == ids else {

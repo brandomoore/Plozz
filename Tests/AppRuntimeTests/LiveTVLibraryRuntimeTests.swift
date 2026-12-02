@@ -185,12 +185,12 @@ final class LiveTVLibraryRuntimeTests: XCTestCase {
         let rotated = accounts.liveTVAuthorizationID
         XCTAssertNotEqual(rotated, original)
         XCTAssertEqual(accounts.liveTVAuthorizationID, rotated)
-        let other = profiles.add(name: "Other")
+        let other = profiles.add(name: "Other", activeAccountIDs: ["account"])
         profiles.select(other.id)
         XCTAssertNotEqual(accounts.liveTVAuthorizationID, rotated)
         accounts.reloadAccounts()
         let selected = accounts.liveTVAuthorizationID
-        store.setActiveAccountIDs([])
+        profiles.setActiveAccountIDs([], for: other.id)
         accounts.reloadAccounts()
         XCTAssertNotEqual(accounts.liveTVAuthorizationID, selected)
     }
