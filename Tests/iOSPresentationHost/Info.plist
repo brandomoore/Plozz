@@ -28,6 +28,12 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_emby._tcp</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>The live onboarding test discovers the selected media server on your local network.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Plozz uses device motion to follow your phone's landscape direction during playback.</string>
 	<key>UIBackgroundModes</key>

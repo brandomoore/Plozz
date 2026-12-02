@@ -245,6 +245,7 @@ targets:
         NSLocalNetworkUsageDescription: "Plozz uses your local network to discover Jellyfin and Emby servers and media shares automatically."
         NSBonjourServices:
           - _jellyfin._tcp
+          - _emby._tcp
           # SMB file servers (NAS, macOS/Windows file sharing) advertise
           # themselves as _smb._tcp; used to auto-discover local media shares.
           - _smb._tcp
@@ -435,6 +436,7 @@ targets:
         NSMotionUsageDescription: "Plozz uses device motion to follow your phone's landscape direction during playback."
         NSBonjourServices:
           - _jellyfin._tcp
+          - _emby._tcp
           - _smb._tcp
           # Sync & Setup device pairing ("set up another device") over the LAN.
           - ${PLOZZ_PAIRING_SERVICE_TYPE}
@@ -576,6 +578,9 @@ targets:
     info:
       path: Tests/iOSPresentationHost/Info.plist
       properties:
+        NSLocalNetworkUsageDescription: "The live onboarding test discovers the selected media server on your local network."
+        NSBonjourServices:
+          - _emby._tcp
         NSMotionUsageDescription: "Plozz uses device motion to follow your phone's landscape direction during playback."
         BGTaskSchedulerPermittedIdentifiers:
           - "$(PRODUCT_BUNDLE_IDENTIFIER).downloads.*"
