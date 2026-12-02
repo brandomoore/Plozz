@@ -706,12 +706,21 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
             let dim = pixel(missing, leading: 48)
             XCTAssertGreaterThan(full.r - full.g, 90)
             XCTAssertLessThan(abs(dim.r - dim.g) + abs(dim.g - dim.b), 12)
-            // The white half stays distinguishable from the colored half, at half
-            // contrast against this row's actual background (not assumed black).
             let white = pixel(missing, leading: 22).r
             let background = pixel(missing, leading: 6).r
-            XCTAssertGreaterThan(white - dim.r, 30)
-            XCTAssertEqual(Double(white - background) / Double(255 - background), 0.5, accuracy: 0.12)
+            XCTAssertGreaterThan(white - dim.r, 10)
+            XCTAssertEqual(Double(white - background) / Double(255 - background), 0.15, accuracy: 0.03)
+            // Look for repeated dashes along the poster's straight leading edge.
+            let edgeTransitions = (53 * Int(image.scale)...62 * Int(image.scale)).map { offset in
+                let x = Int(missing.minX * image.scale) - offset
+                let centerY = Int(missing.midY * image.scale)
+                let radius = Int(12 * image.scale)
+                let ink = (centerY - radius...centerY + radius).map { y in
+                    Int(bytes[(y * cg.width + x) * 4]) > dim.r + 20
+                }
+                return zip(ink, ink.dropFirst()).filter { $0 != $1 }.count
+            }
+            XCTAssertGreaterThanOrEqual(edgeTransitions.max() ?? 0, 4)
             XCTAssertLessThan(abs(pixel(noArt, leading: 22).r - pixel(noArt, leading: 48).r), 24)
         }
     }

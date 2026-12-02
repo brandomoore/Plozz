@@ -104,17 +104,25 @@ struct PlozziOSSeasonRowArtwork: View {
             SeasonDownloadRowArtwork(showsMediaEdge: false) {
                 if let url = row.requestState?.posterURL {
                     FallbackAsyncImage(references: [.remote(url)], variant: .posterCard) { image in
-                        ArtworkFillImage(image)
-                            .saturation(missing ? 0 : 1)
-                            .opacity(missing ? 0.5 : 1)
+                        if missing {
+                            missingArtworkOutline.background {
+                                ArtworkFillImage(image).saturation(0).opacity(0.15)
+                            }
+                        } else {
+                            ArtworkFillImage(image)
+                        }
                     } placeholder: {
-                        MediaArtworkPlaceholder(glyphSize: 16, symbol: .media)
+                        missingArtworkOutline
                     }
                 } else {
-                    MediaArtworkPlaceholder(glyphSize: 16, symbol: .media)
+                    missingArtworkOutline
                 }
             }
         }
+    }
+
+    private var missingArtworkOutline: some View {
+        MediaArtworkPlaceholder(symbol: .media)
     }
 }
 #endif
