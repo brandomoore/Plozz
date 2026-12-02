@@ -1,6 +1,6 @@
 import CoreModels
 import CoreNetworking
-import CoreUI
+@testable import CoreUI
 import FeatureAuth
 import FeatureHomeCore
 import MediaDownloads
@@ -27,6 +27,7 @@ struct DownloadsInteractionFixture: View {
             )), http: SeasonActionsHTTP()
         ) : nil
         let app = PlozziOSAppModel(accountStore: accounts, seerService: seer)
+        if seasonActions { SeasonActionsHTTP.seedEpisodeStill() }
         if seasonActions || ProcessInfo.processInfo.arguments.contains("--download-details") {
             let provider = DownloadFixtureProvider()
             app.accountsProviders.registry.register(.jellyfin) { _ in provider }
@@ -192,7 +193,7 @@ private struct DownloadFixtureProvider: MediaProvider {
         if itemID == "season-actions-2" {
             return [.init(id: "season-actions-2-1", title: "One Year Later", kind: .episode,
                           seasonNumber: 2, episodeNumber: 1, seriesID: seasonActionShow.id,
-                          seasonID: itemID, sourceAccountID: "fixture")]
+                          seasonID: itemID, posterURL: SeasonActionsHTTP.stillURL, sourceAccountID: "fixture")]
         }
         return []
     }
@@ -203,6 +204,20 @@ private struct DownloadFixtureProvider: MediaProvider {
 }
 
 private struct SeasonActionsHTTP: HTTPClient {
+    static let stillPath = "/plozz-fixture-landscape.png"
+    static let stillURL = URL(string: "https://image.tmdb.org/t/p/w500\(stillPath)")!
+
+    @MainActor static func seedEpisodeStill() {
+        let renderer = ImageRenderer(content: HomePreviewArtwork().frame(width: 320, height: 180))
+        let data = renderer.uiImage!.pngData()!
+        let url = ArtworkImageVariant.landscapeCard.requestURL(for: stillURL)
+        let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                       headerFields: ["Content-Type": "image/png", "Cache-Control": "max-age=3600"])!
+        ArtworkSession.shared.configuration.urlCache?.storeCachedResponse(
+            CachedURLResponse(response: response, data: data), for: URLRequest(url: url)
+        )
+    }
+
     func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
         let json: String
         switch endpoint.path {
@@ -222,7 +237,7 @@ private struct SeasonActionsHTTP: HTTPClient {
             json = """
             {"seasonNumber":2,"episodes":[
              {"id":1,"name":"One Year Later","episodeNumber":1,"seasonNumber":2,"airDate":"2025-04-22"},
-             {"id":2,"name":"Sagrona Teema","episodeNumber":2,"seasonNumber":2,"airDate":"2025-04-22"}]}
+             {"id":2,"name":"Sagrona Teema","episodeNumber":2,"seasonNumber":2,"airDate":"2025-04-22","stillPath":"\(Self.stillPath)"}]}
             """
         default: throw AppError.notFound
         }

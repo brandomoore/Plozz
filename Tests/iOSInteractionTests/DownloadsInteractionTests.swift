@@ -144,6 +144,7 @@ final class DownloadsInteractionTests: XCTestCase {
         XCTAssertFalse(button("Download All Available Episodes").exists)
         season.tap()
         XCTAssertTrue(button("Request Season").waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Sagrona Teema"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(button("Download One Year Later").exists)
         XCTAssertFalse(button("Download All Available Episodes").exists)
     }

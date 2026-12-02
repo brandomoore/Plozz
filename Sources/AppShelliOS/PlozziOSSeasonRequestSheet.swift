@@ -101,24 +101,42 @@ struct PlozziOSSeasonRowArtwork: View {
         } else {
             let coverage = row.requestState?.coverageStatus
             let missing = !row.hasLibraryContent && coverage != .available && coverage != .partiallyAvailable
-            let outline = MediaArtworkPlaceholder(symbol: .media).opacity(missing ? 0.92 : 1)
             SeasonDownloadRowArtwork(showsMediaEdge: false) {
-                if let url = row.requestState?.posterURL {
-                    FallbackAsyncImage(references: [.remote(url)], variant: .posterCard) { image in
-                        if missing {
-                            outline.background {
-                                ArtworkFillImage(image).saturation(0).opacity(0.25)
-                            }
-                        } else {
-                            ArtworkFillImage(image)
-                        }
-                    } placeholder: {
-                        outline
+                PlozziOSSeasonPickerArtwork(
+                    references: row.requestState?.posterURL.map { [.remote($0)] } ?? [],
+                    variant: .posterCard, isMissing: missing
+                )
+            }
+        }
+    }
+}
+
+struct PlozziOSSeasonPickerArtwork: View {
+    let references: [ArtworkReference]
+    let variant: ArtworkImageVariant
+    let isMissing: Bool
+    var spoilerMode: SpoilerSettings.Mode?
+
+    var body: some View {
+        let outline = MediaArtworkPlaceholder(symbol: .media).opacity(isMissing ? 0.92 : 1)
+        if !references.isEmpty, spoilerMode != .placeholder {
+            FallbackAsyncImage(references: references, variant: variant) { image in
+                if isMissing {
+                    outline.background {
+                        ArtworkFillImage(image)
+                            .blur(radius: spoilerMode == .blur ? 10 : 0, opaque: true)
+                            .saturation(0)
+                            .opacity(0.25)
                     }
                 } else {
-                    outline
+                    ArtworkFillImage(image)
                 }
+            } placeholder: {
+                outline
             }
+            .showingPlaceholderWhileLoading(true)
+        } else {
+            outline
         }
     }
 }

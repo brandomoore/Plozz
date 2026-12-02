@@ -167,6 +167,9 @@ for a covered page, another item's theme, or a settings preview.
   Available and partially available seasons stay in color. Only the image is
   dimmed, not the status or Request action. Library season rows keep their
   server artwork, with the same season's catalog poster as a fallback.
+  In the iPhone and iPad episode list, missing episodes use the same treatment
+  for their own landscape still. Without a still, only the dotted outline is
+  shown. Spoiler protection blurs the still or skips loading it in placeholder mode.
   On iPhone and iPad, show detail has separate toolbar buttons. The download
   arrow manages offline copies of library episodes, whether or not Seerr is
   connected. The request plus opens season status and requests, including

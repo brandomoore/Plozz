@@ -725,6 +725,53 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
         }
     }
 
+    func testMissingEpisodeUsesItsOwnDimmedStillAndHonorsSpoilerMode() async throws {
+        let still = try await posterArtwork(size: CGSize(width: 160, height: 90), twoTone: true)
+        let app = PlozziOSAppModel()
+        let original = app.settings.spoilers.settings
+        defer { app.settings.spoilers.settings = original }
+        let series = MediaItem(id: "show", title: "Test Series", kind: .series, providerIDs: ["Tmdb": "1"])
+        try await withWindow { window, host in
+            host.safeAreaRegions = []
+            window.frame.size = CGSize(width: 320, height: 240)
+            for (url, protection) in [(still as URL?, nil as SpoilerSettings.Mode?),
+                                      (still, .blur), (still, .placeholder), (nil, nil)] {
+                app.settings.spoilers.settings = .init(isEnabled: protection != nil, mode: protection ?? .blur)
+                let roster = SeasonEpisodeRoster(seriesTMDbID: 1, seasonNumber: 1, episodes: [
+                    .init(id: 1, seasonNumber: 1, episodeNumber: 1, title: "Pilot", airDate: .distantPast, stillURL: url)
+                ])
+                let row = try XCTUnwrap(SeasonEpisodeList(
+                    series: series, seasonNumber: 1, libraryEpisodes: [], roster: roster
+                ).rows.first)
+                host.rootView = AnyView(PlozziOSSeasonEpisodeRow(
+                    row: row, selectedEpisodeIDs: [], preparingEpisodeIDs: [], isBusy: false, onDownload: nil
+                ).frame(maxHeight: .infinity).background(.black).environment(app))
+                try await settle(window)
+                let image = snapshot(window)
+                let bytes = try rgbaPixels(image)
+                let width = try XCTUnwrap(image.cgImage).width
+                func rgb(_ x: Int) -> [Int] {
+                    let offset = (Int(image.size.height * image.scale / 2) * width + Int(CGFloat(x) * image.scale)) * 4
+                    return bytes[offset..<offset + 3].map(Int.init)
+                }
+                if url == nil || protection == .placeholder {
+                    XCTAssertEqual(rgb(60), [0, 0, 0], "Without displayable artwork the outline stays empty.")
+                } else {
+                    let left = rgb(20)
+                    XCTAssertEqual(left[0], left[1], accuracy: 3)
+                    XCTAssertEqual(left[1], left[2], accuracy: 3)
+                    XCTAssertEqual(rgb(65)[0], 64, accuracy: 5, "The white half should be at 25% opacity.")
+                    let boundaryContrast = rgb(42)[0] - rgb(38)[0]
+                    if protection == .blur {
+                        XCTAssertLessThan(boundaryContrast, 20, "Spoiler blur must soften the boundary.")
+                    } else {
+                        XCTAssertGreaterThan(boundaryContrast, 25, "The unprotected still should retain its detail.")
+                    }
+                }
+            }
+        }
+    }
+
     func testManageSeasonsEpisodeArtworkMatchesInlineScopeWithoutChangingSeasonCovers() async throws {
         let app = PlozziOSAppModel()
         let artwork = try XCTUnwrap(URL(string: "https://example.invalid/episode-scope-\(UUID()).png"))
@@ -756,6 +803,10 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                     providerPolicyIdentity: policy.identity
                 )
                 ArtworkSeedMemo.store(image, reference: .remote(artwork), for: key)
+                if placement == .episodeThumbnail {
+                    let inline = EpisodeArtworkSource(item: item, spoilerSettings: .default, policy: policy.forArea(.episodes))
+                    ArtworkSeedMemo.store(image, reference: .remote(artwork), for: inline.requestIdentity)
+                }
             }
         }
         let surfaces: [(name: String, view: AnyView, area: ArtworkArea)] = [

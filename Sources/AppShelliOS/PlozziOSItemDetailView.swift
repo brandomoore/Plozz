@@ -3160,7 +3160,7 @@ struct PlozziOSBulkDownloadActionControl: View {
     }
 }
 
-private struct PlozziOSSeasonEpisodeRow: View {
+struct PlozziOSSeasonEpisodeRow: View {
     @Environment(PlozziOSAppModel.self) private var appModel
     let row: SeasonEpisodeRow
     let selectedEpisodeIDs: Set<String>
@@ -3171,13 +3171,23 @@ private struct PlozziOSSeasonEpisodeRow: View {
     var body: some View {
         let selected = row.libraryEpisodes.filter { selectedEpisodeIDs.contains($0.stablePresentationID) }
         if selected.isEmpty {
+            let spoilers = appModel.settings.spoilers.settings
             SeasonEpisodeRowContent(
                 number: row.episodeNumber,
-                title: appModel.settings.spoilers.settings.isEnabled ? nil : row.metadata?.title
+                title: spoilers.isEnabled ? nil : row.metadata?.title
             ) {
                 SeasonEpisodeRowArtwork(showsMediaEdge: false) {
-                    MediaArtworkPlaceholder(glyphSize: 16, symbol: .media)
+                    if row.libraryEpisodes.isEmpty {
+                        PlozziOSSeasonPickerArtwork(
+                            references: row.metadata?.stillURL.map { [.remote($0)] } ?? [],
+                            variant: .landscapeCard, isMissing: true,
+                            spoilerMode: spoilers.isEnabled ? spoilers.mode : nil
+                        )
+                    } else {
+                        MediaArtworkPlaceholder(glyphSize: 16, symbol: .media)
+                    }
                 }
+                .environment(\.plozzArtworkArea, .episodes)
             } status: {
                 if row.libraryEpisodes.isEmpty {
                     SeasonEpisodeAvailabilityLabel(
@@ -3212,14 +3222,29 @@ private struct PlozziOSUnavailableEpisodeRow: View {
     @Environment(PlozziOSAppModel.self) private var appModel
     let episode: MediaItem
 
+    private var stillReferences: [ArtworkReference] {
+        // Backdrops and the series poster can be inherited, even on provider episode records.
+        var references = episode.artworkSelections.first { $0.placement == .episodeThumbnail }?.references ?? []
+        if let poster = episode.posterURL, poster != episode.seriesPosterURL {
+            references.append(.remote(poster))
+        }
+        return episode.libraryArtworkReferences(references)
+    }
+
     var body: some View {
+        let spoilers = appModel.settings.spoilers.settings
         SeasonEpisodeRowContent(
             number: episode.episodeNumber,
-            title: appModel.settings.spoilers.settings.shouldHideText(for: episode) ? nil : episode.title
+            title: spoilers.shouldHideText(for: episode) ? nil : episode.title
         ) {
             SeasonEpisodeRowArtwork(showsMediaEdge: false) {
-                MediaArtworkPlaceholder(glyphSize: 16, symbol: .media)
+                PlozziOSSeasonPickerArtwork(
+                    references: stillReferences,
+                    variant: .landscapeCard, isMissing: true,
+                    spoilerMode: spoilers.shouldHideThumbnail(for: episode) ? spoilers.mode : nil
+                )
             }
+            .environment(\.plozzArtworkArea, .episodes)
         } status: {
             SeasonEpisodeAvailabilityLabel(
                 availability: .scheduled(
