@@ -37,6 +37,7 @@ final class NativeGridMediaHostedTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         let controller = GridController(style: .borderless, artworkURL: url, pendingIndex: 1)
         window.rootViewController = controller
+        controller.view.backgroundColor = .red
         window.makeKeyAndVisible()
         defer {
             window.isHidden = true
@@ -53,6 +54,10 @@ final class NativeGridMediaHostedTests: XCTestCase {
         XCTAssertNil(first.layer.animation(forKey: key), "A cached first frame must not fade.")
         let artwork = try XCTUnwrap(descendant(NativePosterImageView.self, in: cell))
         let placeholder = try XCTUnwrap(artwork.image)
+        // The middle stays inside the tile throughout the 100-point scroll.
+        let center = artwork.convert(CGPoint(x: artwork.bounds.midX, y: artwork.bounds.midY), to: window)
+        let tile = try renderedPosterPixel(in: window, at: center)
+        XCTAssertLessThan(abs(Int(tile[0]) - Int(tile[2])), 5, "Start on the gray placeholder, not the red page.")
         collection.contentInset.bottom += 400
         collection.setContentOffset(CGPoint(x: 0, y: 100), animated: true)
         let deadline = ContinuousClock.now + .seconds(2)
@@ -67,15 +72,15 @@ final class NativeGridMediaHostedTests: XCTestCase {
         cell.updateConfiguration(using: cell.configurationState)
         cell.layoutIfNeeded()
         XCTAssertFalse(artwork.image === placeholder)
-        var sawIntermediateOpacity = false
+        var pixels: [[UInt8]] = []
         while collection.isScrollAnimating, ContinuousClock.now < deadline {
-            if let opacity = artwork.layer.presentation()?.opacity, opacity > 0.01, opacity < 0.99 {
-                sawIntermediateOpacity = true
-                break
-            }
+            pixels.append(try renderedPosterPixel(in: window, at: center, afterScreenUpdates: false))
             try await Task.sleep(for: .milliseconds(5))
         }
-        XCTAssertTrue(sawIntermediateOpacity, "A poster replacing a visible tile popped in during scrolling.")
+        XCTAssertTrue(pixels.contains { Int($0[2]) > Int(tile[2]) + 5 && $0[2] < 215 },
+                      "No intermediate frame between the gray placeholder and blue poster: \(pixels)")
+        XCTAssertTrue(pixels.allSatisfy { Int($0[0]) <= Int(tile[0]) + 5 },
+                      "Red page flashed through the scrolling tile: \(pixels)")
         cell.prepareForReuse()
         XCTAssertNil(artwork.layer.animation(forKey: key), "The next item must not inherit a fade.")
     }

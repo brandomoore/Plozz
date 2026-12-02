@@ -235,8 +235,8 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
         var configuration = TVMediaItemContentConfiguration.wideCell()
         configuration.image = artwork ?? Self.placeholder
         configuration.overlayView = overlay
+        willDisplayArtwork(artwork, in: nativeArtwork)
         nativeArtwork.configuration = configuration.updated(for: state)
-        didDisplayArtwork(artwork, in: nativeArtwork)
         source.nativeArtworkView = nativeArtwork
     }
 
@@ -272,8 +272,8 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
                     compositeTask = nil
                     let itemKey = item?.stablePresentationID
                     if let cached = NativeLibraryPosterBitmap.cachedImage(source: artwork, key: key) {
+                        willDisplayArtwork(artwork, in: compositedArtwork)
                         compositedArtwork.image = cached
-                        didDisplayArtwork(artwork, in: compositedArtwork)
                         compositeItem = itemKey
                     } else {
                         // Drawing a full-size poster takes several milliseconds; keep it off the
@@ -283,15 +283,15 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
                         if let artwork, compositeItem != itemKey || displayedArtwork != .image,
                            abs(artwork.size.width / artwork.size.height - size.width / size.height) < 0.03 {
                             // Only when it already has the poster's shape: the image view scales to fill.
+                            willDisplayArtwork(artwork, in: compositedArtwork)
                             compositedArtwork.image = artwork
-                            didDisplayArtwork(artwork, in: compositedArtwork)
                             compositeItem = itemKey
                         } else if compositedArtwork.image == nil || compositeItem != itemKey {
+                            willDisplayArtwork(nil, in: compositedArtwork)
                             compositedArtwork.image = NativePosterArtworkBitmap.placeholder(
                                 size: size, scale: scale, clipsToArtwork: false
                             )
                             compositeItem = itemKey
-                            didDisplayArtwork(nil, in: compositedArtwork)
                         }
                         let pending = artwork, environment = environment
                         compositeTask = Task { [weak self] in
@@ -301,8 +301,8 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
                             guard !Task.isCancelled, let self, let image,
                                   self.compositeKey == key, self.compositeSource === pending else { return }
                             if let view = self.compositedArtwork {
+                                self.willDisplayArtwork(pending, in: view)
                                 view.image = image
-                                self.didDisplayArtwork(pending, in: view)
                             }
                             self.compositeItem = itemKey
                         }
@@ -399,7 +399,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
         }
     }
 
-    private func didDisplayArtwork(_ image: UIImage?, in view: UIView) {
+    private func willDisplayArtwork(_ image: UIImage?, in view: UIView) {
         // A prefetched image can still replace a visible tile when a library page arrives.
         let previous = displayedArtwork
         displayedArtwork = image == nil ? .placeholder : .image

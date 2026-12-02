@@ -8,10 +8,19 @@ import XCTest
 @MainActor
 final class ArtworkStabilityHostedTests: XCTestCase {
     func testVisibleColdPosterFadesAndCachedRevisitPaintsImmediately() async throws {
+        try await checkPosterHandoff(reduceMotion: false)
+    }
+
+    func testReduceMotionReplacesPlaceholderWithoutAnIntermediateFrame() async throws {
+        try await checkPosterHandoff(reduceMotion: true)
+    }
+
+    private func checkPosterHandoff(reduceMotion: Bool) async throws {
         let fixture = try await Fixture()
         defer { fixture.close() }
         let gate = OnlineGate()
         let model = fixture.model
+        let underlayRemoved = expectation(description: "The placeholder leaves after the first poster fades in")
         let poster = FallbackAsyncImage(
             references: [.remote(fixture.second)], variant: .posterCard,
             artworkPolicy: .init(area: .home, settings: .init(preference: .online)),
@@ -22,11 +31,12 @@ final class ArtworkStabilityHostedTests: XCTestCase {
             onResolveReference: { model.selected = $0 }, pinIdentity: model.subject
         ) { image in
             image.resizable()
-        } placeholder: { Color.black }
+        } placeholder: { Color.black.onDisappear { underlayRemoved.fulfill() } }
             .showingPlaceholderWhileLoading(true)
             .revealingVisiblePoster()
             .frame(width: 100, height: 80)
-            .background(Color.black)
+            .background(Color.white)
+            .environment(\._accessibilityReduceMotion, reduceMotion)
         func mount() {
             fixture.window.rootViewController = UIHostingController(rootView: poster)
             fixture.window.makeKeyAndVisible()
@@ -34,24 +44,30 @@ final class ArtworkStabilityHostedTests: XCTestCase {
         }
         mount()
         try await waitUntil { model.lookups == 1 }
-        XCTAssertEqual(try fixture.displayedRed(), 0)
+        let center = CGPoint(x: fixture.window.bounds.midX, y: fixture.window.bounds.midY)
+        XCTAssertEqual(try renderedPosterPixel(in: fixture.window, at: center), [0, 0, 0, 255])
         await gate.finish(fixture.first)
         try await waitUntil { model.selected == .remote(fixture.first) }
-        var redValues: [UInt8] = []
+        var pixels: [[UInt8]] = []
         let deadline = ContinuousClock.now + .seconds(1)
         repeat {
-            redValues.append(try fixture.displayedRed())
-            if redValues.last == 255 { break }
+            pixels.append(try renderedPosterPixel(in: fixture.window, at: center))
+            if pixels.last == [255, 0, 0, 255] { break }
             try await Task.sleep(for: .milliseconds(10))
         } while ContinuousClock.now < deadline
-        XCTAssertEqual(redValues.last, 255)
-        if !UIAccessibility.isReduceMotionEnabled {
-            XCTAssertTrue(redValues.contains { (5...249).contains($0) }, "No intermediate poster opacity: \(redValues)")
+        XCTAssertEqual(pixels.last, [255, 0, 0, 255])
+        XCTAssertTrue(pixels.allSatisfy { $0[1] < 5 && $0[2] < 5 }, "White page flashed behind the poster: \(pixels)")
+        if reduceMotion {
+            XCTAssertTrue(pixels.allSatisfy { $0[0] == 0 || $0[0] == 255 }, "Reduce Motion animated the poster: \(pixels)")
+        } else {
+            XCTAssertTrue(pixels.contains { (5...249).contains($0[0]) }, "No intermediate poster opacity: \(pixels)")
         }
+        await fulfillment(of: [underlayRemoved], timeout: 1)
 
         fixture.window.rootViewController = nil
         mount()
-        XCTAssertEqual(try fixture.displayedRed(), 255, "Revisiting a decoded poster must not replay its fade.")
+        XCTAssertEqual(try renderedPosterPixel(in: fixture.window, at: center), [255, 0, 0, 255],
+                       "Revisiting a decoded poster must not replay its fade.")
     }
 
     func testVisiblePosterRevealsDuringScrollingButRespectsReduceMotionAndClipping() async throws {
@@ -264,27 +280,12 @@ final class ArtworkStabilityHostedTests: XCTestCase {
             window.layoutIfNeeded()
         }
 
-        func displayedRed() throws -> UInt8 {
-            let image = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { output in
-                output.cgContext.translateBy(x: -window.bounds.midX, y: -window.bounds.midY)
-                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-            }
-            let color = try XCTUnwrap(image.cgImage)
-            var pixel = [UInt8](repeating: 0, count: 4)
-            try pixel.withUnsafeMutableBytes { bytes in
-                let context = try XCTUnwrap(CGContext(
-                    data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
-                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-                context.draw(color, in: CGRect(x: 0, y: 0, width: 1, height: 1))
-            }
-            return pixel[0]
-        }
-
         func assertRedImage(file: StaticString = #filePath, line: UInt = #line) throws {
             window.layoutIfNeeded()
             let image = UIGraphicsImageRenderer(bounds: window.bounds).image {
                 window.layer.render(in: $0.cgContext)
             }
+
             let rendered = try XCTUnwrap(image.cgImage)
             let center = try XCTUnwrap(rendered.cropping(to: CGRect(
                 x: rendered.width / 2, y: rendered.height / 2, width: 1, height: 1
@@ -310,4 +311,21 @@ final class ArtworkStabilityHostedTests: XCTestCase {
             catch { XCTFail("Could not remove owned artwork fixture: \(error)") }
         }
     }
+}
+
+@MainActor
+func renderedPosterPixel(in window: UIWindow, at point: CGPoint, afterScreenUpdates: Bool = true) throws -> [UInt8] {
+    let image = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { output in
+        output.cgContext.translateBy(x: -point.x, y: -point.y)
+        XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: afterScreenUpdates))
+    }
+    let color = try XCTUnwrap(image.cgImage)
+    var pixel = [UInt8](repeating: 0, count: 4)
+    try pixel.withUnsafeMutableBytes { bytes in
+        let context = try XCTUnwrap(CGContext(
+            data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(color, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+    }
+    return pixel
 }

@@ -880,11 +880,11 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
                 artworkBackground: artworkBackground, environment: environment,
                 onReady: { [weak view, weak coordinator] presented in
                     guard let view else { return }
-                    view.updateImage(presented)
                     if view.awaitsPosterArtwork, image != nil, view.revealSubject == revealSubject {
                         view.awaitsPosterArtwork = false
                         PosterArtworkReveal.animate(view.artworkView, reduceMotion: environment.accessibilityReduceMotion)
                     }
+                    view.updateImage(presented)
                     view.artworkView.updateIndicator(coordinator?.displayedOverlay, focused: view.isFocused)
                 }
             )

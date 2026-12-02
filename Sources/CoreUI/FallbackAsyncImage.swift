@@ -560,6 +560,7 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
 
     @State private var image: UIImage?
     @State private var posterAnchor: PendingPosterAnchor.Reference?
+    @State private var posterRevealFinished = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(tvOS)
     @Environment(\.artworkResolutionState) private var artworkResolution
@@ -745,21 +746,27 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
                     selectedDisplayIdentity == displayIdentity ? loadedKey : nil
                 )
             case .image(let render):
-                if let posterAnchor, !reduceMotion {
-                    let visible = image != nil && posterAnchor.view.map {
+                if let posterAnchor {
+                    let shouldFade = !reduceMotion && image != nil && posterAnchor.view.map {
                         PosterArtworkReveal.isVisible($0, withinScrollViewports: true)
                     } == true
                     ZStack {
-                        if let image {
-                            render(Image(uiImage: image))
-                                .transition(.asymmetric(insertion: .opacity, removal: .identity))
-                        } else {
+                        if image == nil || !posterRevealFinished {
                             pendingArtwork
+                                .accessibilityHidden(image != nil)
                                 .background { if !resolved { PendingPosterAnchor(reference: posterAnchor) } }
                                 .transition(.identity)
                         }
+                        if let image {
+                            render(Image(uiImage: image))
+                                .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                        }
                     }
-                    .animation(visible ? .easeInOut(duration: PosterArtworkReveal.duration) : nil, value: image != nil)
+                    .transaction(value: image != nil) { transaction in
+                        transaction.animation = shouldFade ? .easeInOut(duration: PosterArtworkReveal.duration) : nil
+                        guard image != nil else { return }
+                        transaction.addAnimationCompletion(criteria: .removed) { posterRevealFinished = true }
+                    }
                 } else if let image {
                     render(Image(uiImage: image))
                 } else {
@@ -801,7 +808,7 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
     }
 
     @ViewBuilder private var pendingArtwork: some View {
-        if resolved || showsPlaceholderWhileLoading {
+        if showsPlaceholderWhileLoading || (resolved && image == nil) {
             placeholder()
         } else {
             palette.fill

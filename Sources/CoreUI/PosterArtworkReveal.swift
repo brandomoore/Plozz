@@ -5,13 +5,12 @@ import UIKit
 @MainActor
 enum PosterArtworkReveal {
     static let duration = 0.36
-    static let animationKey = "plozz.posterArtworkReveal"
+    static let animationKey = kCATransition
 
     static func animate(_ view: UIView, reduceMotion: Bool) {
         guard !reduceMotion, isVisible(view, withinScrollViewports: true) else { return }
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 0
-        fade.toValue = 1
+        let fade = CATransition()
+        fade.type = .fade
         fade.duration = duration
         fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         view.layer.add(fade, forKey: animationKey)
