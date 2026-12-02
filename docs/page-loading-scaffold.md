@@ -121,7 +121,8 @@ what does that cost on the smallest device we support?
 
 ### Poster artwork
 
-Media poster cards fade in the first artwork that replaces a visible placeholder.
+When the first artwork replaces a visible poster placeholder, it fades in over
+360 ms with a gradual start and finish.
 Cached first frames and quality upgrades appear immediately. Reduce Motion and
 active scrolling skip the reveal; neither artwork requests nor focus wait for it.
 

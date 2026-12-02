@@ -759,7 +759,7 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
                                 .transition(.identity)
                         }
                     }
-                    .animation(visible ? .easeOut(duration: PosterArtworkReveal.duration) : nil, value: image != nil)
+                    .animation(visible ? .easeInOut(duration: PosterArtworkReveal.duration) : nil, value: image != nil)
                 } else if let image {
                     render(Image(uiImage: image))
                 } else {

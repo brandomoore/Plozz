@@ -4,7 +4,7 @@ import UIKit
 
 @MainActor
 enum PosterArtworkReveal {
-    static let duration = 0.18
+    static let duration = 0.36
     static let animationKey = "plozz.posterArtworkReveal"
 
     static func animate(_ view: UIView, reduceMotion: Bool) {
@@ -13,7 +13,7 @@ enum PosterArtworkReveal {
         fade.fromValue = 0
         fade.toValue = 1
         fade.duration = duration
-        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         view.layer.add(fade, forKey: animationKey)
     }
 
