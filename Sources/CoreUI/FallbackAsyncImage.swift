@@ -747,7 +747,7 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
             case .image(let render):
                 if let posterAnchor, !reduceMotion {
                     let visible = image != nil && posterAnchor.view.map {
-                        PosterArtworkReveal.isVisible($0, whileStationary: true)
+                        PosterArtworkReveal.isVisible($0, withinScrollViewports: true)
                     } == true
                     ZStack {
                         if let image {

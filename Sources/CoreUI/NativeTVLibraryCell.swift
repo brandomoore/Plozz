@@ -32,9 +32,8 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
     private weak var compositeSource: UIImage?
     /// The item whose composite the image view shows, so another item never inherits it.
     private var compositeItem: String?
-    /// The image view shows that item's artwork, composited or not, rather than a plain tile.
-    private var showsArtwork = false
-    private var awaitsArtworkReveal = false
+    private enum ArtworkPresentation { case empty, placeholder, image }
+    private var displayedArtwork: ArtworkPresentation = .empty
     private weak var revealSurface: UIView?
     private var needsCompositeUpdate = true
 
@@ -161,7 +160,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
         )
         let retainsSelection = identity != nil && artwork != nil && displayIdentity == artworkDisplayIdentity
         if !retainsSelection && (styleChanged || references != artworkReferences || artworkDisplayIdentity != displayIdentity) {
-            resetArtworkReveal()
+            stopArtworkFade()
             artworkDisplayIdentity = displayIdentity
             imageTask?.cancel()
             artworkReferences = references
@@ -197,7 +196,6 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
                     )
                     guard !Task.isCancelled, let self, self.imageRevision == revision else { return }
                     self.artwork = result?.image
-                    self.awaitsArtworkReveal = self.artwork != nil && self.window != nil
                     self.updateOverlay()
                     self.setNeedsUpdateConfiguration()
                 }
@@ -233,13 +231,12 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
         compositedArtwork?.updateIndicator(nil, focused: false)
         compositeKey = nil
         compositeItem = nil
-        showsArtwork = false
         nativeArtwork.isHidden = false
         var configuration = TVMediaItemContentConfiguration.wideCell()
         configuration.image = artwork ?? Self.placeholder
         configuration.overlayView = overlay
         nativeArtwork.configuration = configuration.updated(for: state)
-        revealArtworkIfPending(in: nativeArtwork)
+        didDisplayArtwork(artwork, in: nativeArtwork)
         source.nativeArtworkView = nativeArtwork
     }
 
@@ -276,27 +273,25 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
                     let itemKey = item?.stablePresentationID
                     if let cached = NativeLibraryPosterBitmap.cachedImage(source: artwork, key: key) {
                         compositedArtwork.image = cached
-                        if artwork != nil { revealArtworkIfPending(in: compositedArtwork) }
+                        didDisplayArtwork(artwork, in: compositedArtwork)
                         compositeItem = itemKey
-                        showsArtwork = artwork != nil
                     } else {
                         // Drawing a full-size poster takes several milliseconds; keep it off the
                         // main thread. Meanwhile the decoded artwork alone stands in, so fast
                         // scrolling does not flash rows of blank tiles. Without artwork the same
                         // item keeps its previous composite, and any other item shows the tile.
-                        if let artwork, compositeItem != itemKey || !showsArtwork,
+                        if let artwork, compositeItem != itemKey || displayedArtwork != .image,
                            abs(artwork.size.width / artwork.size.height - size.width / size.height) < 0.03 {
                             // Only when it already has the poster's shape: the image view scales to fill.
                             compositedArtwork.image = artwork
-                            revealArtworkIfPending(in: compositedArtwork)
+                            didDisplayArtwork(artwork, in: compositedArtwork)
                             compositeItem = itemKey
-                            showsArtwork = true
                         } else if compositedArtwork.image == nil || compositeItem != itemKey {
                             compositedArtwork.image = NativePosterArtworkBitmap.placeholder(
                                 size: size, scale: scale, clipsToArtwork: false
                             )
                             compositeItem = itemKey
-                            showsArtwork = false
+                            didDisplayArtwork(nil, in: compositedArtwork)
                         }
                         let pending = artwork, environment = environment
                         compositeTask = Task { [weak self] in
@@ -307,10 +302,9 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
                                   self.compositeKey == key, self.compositeSource === pending else { return }
                             if let view = self.compositedArtwork {
                                 view.image = image
-                                if pending != nil { self.revealArtworkIfPending(in: view) }
+                                self.didDisplayArtwork(pending, in: view)
                             }
                             self.compositeItem = itemKey
-                            self.showsArtwork = pending != nil
                         }
                     }
                 }
@@ -360,7 +354,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
 
     public override func prepareForReuse() {
         super.prepareForReuse()
-        resetArtworkReveal()
+        stopArtworkFade()
         imageTask?.cancel()
         imageTask = nil
         compositeTask?.cancel()
@@ -374,7 +368,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
         compositeKey = nil
         compositeSource = nil
         compositeItem = nil
-        showsArtwork = false
+        displayedArtwork = .empty
         needsCompositeUpdate = true
         item = nil
         isConfiguredForDisplay = false
@@ -388,7 +382,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
     }
 
     public func cancelArtwork() {
-        resetArtworkReveal()
+        stopArtworkFade()
         imageTask?.cancel()
         imageTask = nil
         // An off-screen cell stops drawing too; a redisplay composites again.
@@ -405,15 +399,16 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
         }
     }
 
-    private func revealArtworkIfPending(in view: UIView) {
-        guard awaitsArtworkReveal else { return }
-        awaitsArtworkReveal = false
+    private func didDisplayArtwork(_ image: UIImage?, in view: UIView) {
+        // A prefetched image can still replace a visible tile when a library page arrives.
+        let previous = displayedArtwork
+        displayedArtwork = image == nil ? .placeholder : .image
+        guard previous == .placeholder, displayedArtwork == .image else { return }
         revealSurface = view
         PosterArtworkReveal.animate(view, reduceMotion: environment.accessibilityReduceMotion)
     }
 
-    private func resetArtworkReveal() {
-        awaitsArtworkReveal = false
+    private func stopArtworkFade() {
         revealSurface?.layer.removeAnimation(forKey: PosterArtworkReveal.animationKey)
         revealSurface = nil
     }

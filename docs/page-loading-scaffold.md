@@ -122,9 +122,11 @@ what does that cost on the smallest device we support?
 ### Poster artwork
 
 When the first artwork replaces a visible poster placeholder, it fades in over
-360 ms with a gradual start and finish.
-Cached first frames and quality upgrades appear immediately. Reduce Motion and
-active scrolling skip the reveal; neither artwork requests nor focus wait for it.
+360 ms, even while scrolling. In the native tvOS library grid, this includes a
+prefetched image replacing a loading tile when its title arrives. A poster ready
+on its first frame, a quality upgrade, or artwork outside the viewport appears
+without animation. Reduce Motion disables the fade. Neither loading nor focus
+waits for the animation.
 
 ### Hero stages
 

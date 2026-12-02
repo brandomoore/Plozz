@@ -8,7 +8,7 @@ enum PosterArtworkReveal {
     static let animationKey = "plozz.posterArtworkReveal"
 
     static func animate(_ view: UIView, reduceMotion: Bool) {
-        guard !reduceMotion, isVisible(view, whileStationary: true) else { return }
+        guard !reduceMotion, isVisible(view, withinScrollViewports: true) else { return }
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 0
         fade.toValue = 1
@@ -18,16 +18,14 @@ enum PosterArtworkReveal {
     }
 
     /// Sample only at delivery. A realized rail can be clipped by either scroll axis.
-    static func isVisible(_ view: UIView, whileStationary: Bool = false, minimumFraction: CGFloat = 0) -> Bool {
+    static func isVisible(_ view: UIView, withinScrollViewports: Bool = false, minimumFraction: CGFloat = 0) -> Bool {
         guard let window = view.window, !view.bounds.isEmpty else { return false }
         let frame = view.convert(view.bounds, to: window)
         var visible = frame.intersection(window.bounds)
         var ancestor: UIView? = view
         while let current = ancestor {
             guard !visible.isEmpty, !current.isHidden, current.alpha > 0.01 else { return false }
-            if whileStationary, let scroll = current as? UIScrollView,
-               scroll.isDragging || scroll.isDecelerating || scroll.isScrollAnimating { return false }
-            if current.clipsToBounds || (whileStationary && current is UIScrollView) {
+            if current.clipsToBounds || (withinScrollViewports && current is UIScrollView) {
                 visible = visible.intersection(current.convert(current.bounds, to: window))
             }
             if let mask = current.layer.mask {

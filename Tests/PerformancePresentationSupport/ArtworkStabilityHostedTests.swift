@@ -54,7 +54,7 @@ final class ArtworkStabilityHostedTests: XCTestCase {
         XCTAssertEqual(try fixture.displayedRed(), 255, "Revisiting a decoded poster must not replay its fade.")
     }
 
-    func testNativeRevealSkipsMotionAndClippedScrollingAncestors() async throws {
+    func testVisiblePosterRevealsDuringScrollingButRespectsReduceMotionAndClipping() async throws {
         final class MovingRail: UIScrollView {
             var moving = false
             override var isDecelerating: Bool { moving }
@@ -68,15 +68,17 @@ final class ArtworkStabilityHostedTests: XCTestCase {
         fixture.window.addSubview(rail)
         rail.addSubview(poster)
         let key = PosterArtworkReveal.animationKey
+        rail.moving = true
+        rail.clipsToBounds = false
         PosterArtworkReveal.animate(poster, reduceMotion: true)
         XCTAssertNil(poster.layer.animation(forKey: key))
-        rail.moving = true
         PosterArtworkReveal.animate(poster, reduceMotion: false)
-        XCTAssertNil(poster.layer.animation(forKey: key))
-        rail.moving = false
+        XCTAssertNotNil(poster.layer.animation(forKey: key))
+        poster.layer.removeAnimation(forKey: key)
         poster.frame.origin.x = 130
         PosterArtworkReveal.animate(poster, reduceMotion: false)
         XCTAssertNil(poster.layer.animation(forKey: key))
+        rail.moving = false
         poster.frame.origin.x = 10
         PosterArtworkReveal.animate(poster, reduceMotion: false)
         XCTAssertNotNil(poster.layer.animation(forKey: key))
