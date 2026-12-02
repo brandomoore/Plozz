@@ -1,5 +1,8 @@
 #if canImport(SwiftUI)
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 public enum ActionButtonProminence {
     case primary
@@ -7,11 +10,14 @@ public enum ActionButtonProminence {
 }
 
 public extension View {
-    /// Inline actions keep the native button padding without inheriting a Settings row's icon column.
-    func plozzInlineActionButton() -> some View {
-        labelStyle(InlineActionLabelStyle())
+    /// Regular secondary actions, independent of the surrounding row or header typography.
+    func plozzInlineActionButton(iconOnly: Bool = false) -> some View {
+        labelStyle(InlineActionLabelStyle(iconOnly: iconOnly))
             .plozzActionButton(role: .secondary)
+            .buttonBorderShape(iconOnly ? .circle : .capsule)
             .controlSize(.regular)
+            .font(.body)
+            .settingsControlTarget()
     }
 
     func plozzActionButton(role: ActionButtonProminence = .primary) -> some View {
@@ -44,12 +50,36 @@ public extension View {
 }
 
 private struct InlineActionLabelStyle: LabelStyle {
-    @ScaledMetric(relativeTo: .body) private var spacing: CGFloat = 6
+    let iconOnly: Bool
+    @ScaledMetric(relativeTo: .body) private var spacing = PlozzTheme.Spacing.xxSmall
+    #if os(iOS)
+    @ScaledMetric(relativeTo: .body) private var lineHeight = UIFont.systemFont(ofSize: UIFont.labelFontSize).lineHeight
+    #endif
 
+    @ViewBuilder
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: spacing) {
-            configuration.icon.accessibilityHidden(true)
-            configuration.title
+        #if os(iOS)
+        label(configuration)
+            .frame(minWidth: iconOnly ? lineHeight : nil, minHeight: lineHeight)
+        #else
+        label(configuration)
+        #endif
+    }
+
+    @ViewBuilder
+    private func label(_ configuration: Configuration) -> some View {
+        if iconOnly {
+            Label(configuration)
+                .labelStyle(.iconOnly)
+        } else {
+            HStack(spacing: spacing) {
+                configuration.icon.accessibilityHidden(true)
+                configuration.title
+            }
+            #if os(iOS)
+            // A regular native capsule has more inset before its label than above it.
+            .padding(.leading, -spacing)
+            #endif
         }
     }
 }

@@ -608,9 +608,10 @@ use the shared Settings card, with
 Like other first-use prompts, it supplies the palette's neutral accent to native
 controls rather than inheriting the system-blue tint.
 Its circular info button uses the same native secondary action style as Don't
-Share (Liquid Glass where available). On mobile, the info glyph uses a regular
-native circle within a 44-point minimum tap target. The onboarding GitHub action
-is 44 points tall at the default text size, scaling with Dynamic Type.
+Share (Liquid Glass where available). Info, Copy, Send, and Create bug report
+use the shared regular inline action, with a 44-point minimum mobile tap target.
+The onboarding GitHub action is 44 points tall at the default text size,
+scaling with Dynamic Type.
 The mobile GitHub label adds 6 points of
 trailing padding while retaining the icon's native leading inset.
 Older mobile systems retain 44-point minimum
@@ -635,9 +636,9 @@ the form say **Sent** and clear the message. An unconfirmed or partial send
 keeps the draft for retry after a bounded wait; the SDK retains its normal
 offline delivery behavior. Ingestion acknowledgment does not guarantee indexing.
 Search `report.reference` for the five-character code; it is not a unique ID.
-Mobile can copy the code or open a public GitHub bug report draft containing
-only the code. Apple TV displays it for transcription. Privacy-policy content
-is maintained on the website.
+On mobile, Copy sits beside the code. A separate action opens a public GitHub
+bug report draft containing only the code. Apple TV displays it for transcription.
+Privacy-policy content is maintained on the website.
 Manual attachments are constructed from typed activity categories/severity,
 bounded technical operation timings, and structured playback/source journals.
 Library browsing, recommendations and Continue Watching failures retain their

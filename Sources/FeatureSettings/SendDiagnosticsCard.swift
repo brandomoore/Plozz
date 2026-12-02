@@ -19,29 +19,23 @@ struct DiagnosticSubmissionStatus: View {
             InlineErrorMessage(Text(SettingsCopy.diagnosticSubmissionFailed))
         case .sent(let reference), .unconfirmed(let reference), .reportWithoutMessage(let reference):
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Report code").settingsHelperText()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Report code").settingsHelperText()
+                    HStack(spacing: PlozzTheme.Spacing.xxSmall) {
                         Text(verbatim: reference.code)
                             .font(.system(.title2, design: .monospaced).weight(.semibold))
                             .speechSpellsOutCharacters()
                             .accessibilityIdentifier("diagnostics-reference")
+                        #if os(iOS)
+                        Button {
+                            UIPasteboard.general.string = reference.code
+                            copied = true
+                        } label: {
+                            Label(copied ? "Copied" : "Copy code", systemImage: copied ? "checkmark" : "doc.on.doc")
+                        }
+                        .plozzInlineActionButton(iconOnly: true)
+                        #endif
                     }
-                    #if os(iOS)
-                    Spacer(minLength: 0)
-                    Button {
-                        UIPasteboard.general.string = reference.code
-                        copied = true
-                    } label: {
-                        Label(copied ? "Copied" : "Copy code", systemImage: copied ? "checkmark" : "doc.on.doc")
-                            .labelStyle(.iconOnly)
-                    }
-                    .plozzActionButton(role: .secondary)
-                    .buttonBorderShape(.circle)
-                    .controlSize(.regular)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
-                    #endif
                 }
                 if case .unconfirmed = result {
                     InlineErrorMessage(Text("Couldn’t confirm delivery. Check your connection and try again."))

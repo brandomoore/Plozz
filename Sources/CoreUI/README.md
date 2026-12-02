@@ -414,8 +414,11 @@ Grouped checkable rows leave that outer clearance to the group on TV; their
 mobile hit-area inset ownership is unchanged. Horizontal `SettingsInputRow`
 uses the shared form layout so its label joins the other control labels.
 `SettingsFocusButtonStyle` is only for labels that already supply their own
-control geometry. Standalone and inline actions use `plozzActionButton`; do not
-use a text-height focus strip as a smaller action-button variant.
+control geometry. Standalone actions use `plozzActionButton`. For regular
+inline actions, use `plozzInlineActionButton` on either a `Button` or a `Link`;
+pass `iconOnly: true` for a circular action. Both layouts use the same native
+secondary style and mobile tap target. Do not use a text-height focus strip
+as a smaller action-button variant.
 The text-height disclosure-row treatment is deprecated: never apply
 `SettingsFocusButtonStyle` directly to a compact label such as
 `HomeEditorRowLabel`. Use a full-row wrapper such as `HomeEditorLink`, or a

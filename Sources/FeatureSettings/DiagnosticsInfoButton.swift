@@ -12,13 +12,8 @@ public struct DiagnosticsInfoButton: View {
             showsInformation = true
         } label: {
             Label("About Diagnostic Sharing", systemImage: "info")
-                .labelStyle(.iconOnly)
         }
-        .plozzActionButton(role: .secondary)
-        .buttonBorderShape(.circle)
-        .controlSize(.regular)
-        .frame(minWidth: 44, minHeight: 44)
-        .contentShape(Rectangle())
+        .plozzInlineActionButton(iconOnly: true)
         .accessibilityIdentifier("diagnostics-information-button")
         .plozzSheet(isPresented: $showsInformation) {
             DiagnosticsInformationView()

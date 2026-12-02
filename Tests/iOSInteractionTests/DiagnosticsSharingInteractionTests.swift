@@ -59,7 +59,11 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         capture("report-code")
         XCTAssertNotEqual(message.value as? String, "Silo search returned no matches")
         XCTAssertFalse(send.isEnabled)
-        app.buttons["Copy code"].tap()
+        let copy = app.buttons["Copy code"]
+        XCTAssertEqual(copy.frame.midY, code.frame.midY, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(copy.frame.minX, code.frame.maxX)
+        XCTAssertLessThanOrEqual(copy.frame.minX - code.frame.maxX, 8)
+        copy.tap()
         XCTAssertTrue(app.buttons["Copied"].exists)
         let openedDraft = app.staticTexts["diagnostics-opened-draft"]
         XCTAssertFalse(openedDraft.exists)
@@ -246,7 +250,7 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["diagnostics-submission-count"].label, "0")
     }
 
-    func testSendingWaitsForAcknowledgmentBeforeShowingSentAndTheCode() {
+    func testSendingWaitsForAcknowledgmentBeforeShowingSentAndTheCode() throws {
         launch(arguments: ["--diagnostics-sending", "--diagnostics-enabled"])
         let field = messageField
         let send = app.buttons["diagnostics-submit"]
@@ -269,6 +273,12 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         XCTAssertFalse(send.isEnabled)
         XCTAssertEqual(app.staticTexts["diagnostics-submission-count"].label, "1")
         capture("sent")
+        let screenshot = app.screenshot()
+        let create = app.descendants(matching: .any)["Create bug report on GitHub"].firstMatch
+        let standardHeight = try visibleButtonHeight(create, in: screenshot)
+        for action in [app.buttons["diagnostics-information-button"], app.buttons["Copy code"], send] {
+            XCTAssertEqual(try visibleButtonHeight(action, in: screenshot), standardHeight, accuracy: 1, action.label)
+        }
     }
 
     func testInformationExplainsSharingWithoutEnablingOrSending() {
@@ -297,6 +307,35 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         info.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .withOffset(CGVector(dx: 0, dy: -21))
             .tap()
+    }
+
+    // Measure the glass, not its larger transparent tap target. In this dark fixture
+    // each button is lighter than the local background immediately above and below it.
+    private func visibleButtonHeight(_ button: XCUIElement, in screenshot: XCUIScreenshot) throws -> CGFloat {
+        let image = try XCTUnwrap(screenshot.image.cgImage)
+        let scale = CGFloat(image.width) / app.frame.width
+        let frame = button.frame.insetBy(dx: 0, dy: -2)
+        let crop = try XCTUnwrap(image.cropping(to: frame.applying(CGAffineTransform(scaleX: scale, y: scale))))
+        let (width, height) = (crop.width, crop.height)
+        var gray = [UInt8](repeating: 0, count: width * height)
+        try gray.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(
+                data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue
+            ))
+            context.draw(crop, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        // The target may include row dividers or extend well beyond the end of the pill.
+        let middle = height / 2
+        var tallest = 0
+        for x in stride(from: 0, to: width, by: max(1, Int(scale))) {
+            let threshold = Int(max(gray[x], gray[(height - 1) * width + x])) + 12
+            let above = (0..<middle).reversed().prefix { Int(gray[$0 * width + x]) > threshold }.count
+            let below = (middle..<height).prefix { Int(gray[$0 * width + x]) > threshold }.count
+            tallest = max(tallest, above + below)
+        }
+        XCTAssertGreaterThan(tallest, 0, button.label)
+        return CGFloat(tallest) / scale
     }
 
     private func launch(arguments: [String] = []) {
