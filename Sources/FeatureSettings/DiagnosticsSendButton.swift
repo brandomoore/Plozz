@@ -33,18 +33,24 @@ public struct DiagnosticsSendButton: View {
             }
         } label: {
             Label {
-                if isSubmitted {
-                    Text("Saved for sending")
+                if isSending {
+                    Text("Sending…")
+                } else if isSubmitted {
+                    Text("Sent")
                 } else if isConfigured && !sharingEnabled {
                     Text(SettingsCopy.enableDiagnosticSharing)
                 } else {
-                    Text("Send to Developer")
+                    Text("Send")
                 }
             } icon: {
-                Image(systemName: isSubmitted ? "checkmark.circle.fill" : "paperplane")
+                if isSending {
+                    ProgressView().controlSize(.small).accessibilityHidden(true)
+                } else {
+                    Image(systemName: isSubmitted ? "checkmark" : "paperplane")
+                }
             }
         }
-        .buttonStyle(.bordered)
+        .plozzInlineActionButton()
         .disabled(!isConfigured || isSending || isSubmitted || (sharingEnabled && !hasMessage))
         .accessibilityIdentifier(isConfigured && !sharingEnabled ? "diagnostics-enable-sharing" : "diagnostics-submit")
         .plozzSheet(isPresented: $showingConsent) {

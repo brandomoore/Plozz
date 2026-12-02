@@ -18,7 +18,7 @@ private final class PlayerSupportFocusController<Content: View>: UIHostingContro
 
 @MainActor
 final class PlaybackSettingsHostedTests: XCTestCase {
-    func testQueuedDiagnosticCodeIsReadableOnTVWithoutMobileActions() async throws {
+    func testSentDiagnosticCodeIsReadableOnTVWithoutMobileActions() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
         let previous = scene.windows.first(where: \.isKeyWindow)
@@ -26,7 +26,7 @@ final class PlaybackSettingsHostedTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.rootViewController = UIHostingController(rootView:
             SettingsPanel(title: "Send Diagnostics") {
-                DiagnosticSubmissionStatus(result: .queued(reference))
+                DiagnosticSubmissionStatus(result: .sent(reference))
             }
             .frame(width: SettingsFormMetrics.pageWidth)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -38,7 +38,7 @@ final class PlaybackSettingsHostedTests: XCTestCase {
         defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
         let text = try visibleText(in: window, attachment: "tv-diagnostic-code")
         XCTAssertTrue(text.contains("Report code"), text)
-        XCTAssertTrue(text.contains("Include this code when you report the bug."), text)
+        XCTAssertTrue(text.contains("Include this code in your bug report."), text)
         XCTAssertFalse(text.contains("GitHub"), text)
     }
 

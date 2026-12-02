@@ -13,12 +13,12 @@ public struct DiagnosticsInfoButton: View {
         } label: {
             Label("About Diagnostic Sharing", systemImage: "info")
                 .labelStyle(.iconOnly)
-                .modifier(DiagnosticsControlLabelSize())
         }
         .plozzActionButton(role: .secondary)
         .buttonBorderShape(.circle)
         .controlSize(.regular)
-        .modifier(DiagnosticsControlSize(isCircular: true))
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
         .accessibilityIdentifier("diagnostics-information-button")
         .plozzSheet(isPresented: $showsInformation) {
             DiagnosticsInformationView()
@@ -43,7 +43,6 @@ struct DiagnosticsControlLabelSize: ViewModifier {
 }
 
 struct DiagnosticsControlSize: ViewModifier {
-    var isCircular = false
     @ScaledMetric(relativeTo: .body) private var height = 44
 
     @ViewBuilder
@@ -52,8 +51,8 @@ struct DiagnosticsControlSize: ViewModifier {
         if #available(iOS 26.0, *) {
             content
                 .buttonSizing(.flexible)
-                .fixedSize(horizontal: !isCircular, vertical: false)
-                .frame(width: isCircular ? height : nil, height: height)
+                .fixedSize(horizontal: true, vertical: false)
+                .frame(height: height)
         } else {
             content.frame(minWidth: 44, minHeight: 44)
         }

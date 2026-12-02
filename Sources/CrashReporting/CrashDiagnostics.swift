@@ -6,11 +6,23 @@ import Sentry
 #endif
 
 public enum DiagnosticSubmission: Equatable, Sendable {
+    case sent(DiagnosticReference)
+    case unconfirmed(DiagnosticReference)
+    case reportWithoutMessage(DiagnosticReference)
+    case failed
+
+    public var isSent: Bool {
+        if case .sent = self { return true }
+        return false
+    }
+}
+
+enum DiagnosticHandoff: Equatable {
     case queued(DiagnosticReference)
     case reportWithoutMessage(DiagnosticReference)
     case failed
 
-    public var isQueued: Bool {
+    var isQueued: Bool {
         if case .queued = self { return true }
         return false
     }
@@ -54,25 +66,31 @@ public enum CrashDiagnostics {
         guard SentrySDK.isEnabled else { return .failed }
         let scope = DiagnosticExportScope()
         let playbackJournal = await PlaybackDiagnosticJournal.shared.export(scope: scope)
-        return send(
-            note: note,
-            isEnabled: SentrySDK.isEnabled,
-            issue: issue,
-            episodeRail: episodeRail,
-            activity: { PlozzLog.activityExport(scope: scope) },
-            sourceDiagnostics: { LiveTVSourceDiagnostics.captureExport(scope: scope) },
-            preparationDiagnostics: { PlaybackPreparationDiagnostics.export(scope: scope) },
-            libraryDiagnostics: { LibraryDiagnosticJournal.shared.export(scope: scope) },
-            searchDiagnostics: { SearchDiagnosticJournal.shared.export(scope: scope) },
-            connectionDiagnostics: { ServerConnectionDiagnostics.shared.export(scope: scope) },
-            playbackDiagnostics: playbackJournal,
-            captureEvent: { event, attachment in
-                SentrySDK.capture(event: event) { scope in
-                    scope.addAttachment(attachment)
+        return await DiagnosticDelivery.shared.confirm { reportID, feedbackID in
+            send(
+                note: note,
+                isEnabled: SentrySDK.isEnabled,
+                issue: issue,
+                episodeRail: episodeRail,
+                activity: { PlozzLog.activityExport(scope: scope) },
+                sourceDiagnostics: { LiveTVSourceDiagnostics.captureExport(scope: scope) },
+                preparationDiagnostics: { PlaybackPreparationDiagnostics.export(scope: scope) },
+                libraryDiagnostics: { LibraryDiagnosticJournal.shared.export(scope: scope) },
+                searchDiagnostics: { SearchDiagnosticJournal.shared.export(scope: scope) },
+                connectionDiagnostics: { ServerConnectionDiagnostics.shared.export(scope: scope) },
+                playbackDiagnostics: playbackJournal,
+                captureEvent: { event, attachment in
+                    event.eventId = reportID
+                    return SentrySDK.capture(event: event) { scope in
+                        scope.addAttachment(attachment)
+                    }
+                },
+                captureFeedback: { event in
+                    event.eventId = feedbackID
+                    return SentrySDK.capture(event: event)
                 }
-            },
-            captureFeedback: { SentrySDK.capture(event: $0) }
-        )
+            )
+        }
         #else
         return .failed
         #endif
@@ -105,7 +123,7 @@ public enum CrashDiagnostics {
         operations: PerformanceDiagnostics = .shared,
         captureEvent: (Event, Attachment) -> SentryId,
         captureFeedback: (Event) -> SentryId
-    ) -> DiagnosticSubmission {
+    ) -> DiagnosticHandoff {
         guard let message = normalizedNote(note) else {
             PlozzLog.app.error("A message is required to submit diagnostics; nothing submitted.")
             return .failed

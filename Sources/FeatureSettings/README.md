@@ -608,10 +608,10 @@ use the shared Settings card, with
 Like other first-use prompts, it supplies the palette's neutral accent to native
 controls rather than inheriting the system-blue tint.
 Its circular info button uses the same native secondary action style as Don't
-Share (Liquid Glass where available). On mobile, the glass circle is 44 points
-across and the GitHub action is 44 points tall at the default text size, scaling
-with Dynamic Type. Flexible native button sizing sets the glass height rather
-than enlarging the label vertically. The mobile GitHub label adds 6 points of
+Share (Liquid Glass where available). On mobile, the info glyph uses a regular
+native circle within a 44-point minimum tap target. The onboarding GitHub action
+is 44 points tall at the default text size, scaling with Dynamic Type.
+The mobile GitHub label adds 6 points of
 trailing padding while retaining the icon's native leading inset.
 Older mobile systems retain 44-point minimum
 targets, and tvOS keeps its native control sizing.
@@ -629,13 +629,15 @@ Automatic reports describe technical errors, app/device information, screen
 categories and performance diagnostics, not a blanket anonymity guarantee.
 Manual uploads disclose additional playback/connection records and the user's
 required message, which is sent as written apart from surrounding whitespace.
-After local handoff the app shows a five-character code to include in a bug report. Search
-`report.reference` on the technical event and its linked feedback. A code is
-not a receipt or a unique identifier; the full event ID links the pair. If only
-the technical event was queued, the app keeps the message for retry. Mobile
-can copy the code or open a public GitHub issue draft containing only the code.
-Submission copy does not promise confirmed server delivery. Privacy-policy
-content is maintained on the website.
+Send shows an inline spinner until the reporting endpoint acknowledges both
+the technical envelope and linked feedback by their full IDs. Only then does
+the form say **Sent** and clear the message. An unconfirmed or partial send
+keeps the draft for retry after a bounded wait; the SDK retains its normal
+offline delivery behavior. Ingestion acknowledgment does not guarantee indexing.
+Search `report.reference` for the five-character code; it is not a unique ID.
+Mobile can copy the code or open a public GitHub bug report draft containing
+only the code. Apple TV displays it for transcription. Privacy-policy content
+is maintained on the website.
 Manual attachments are constructed from typed activity categories/severity,
 bounded technical operation timings, and structured playback/source journals.
 Library browsing, recommendations and Continue Watching failures retain their

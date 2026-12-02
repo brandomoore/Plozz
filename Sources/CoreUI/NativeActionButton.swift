@@ -7,6 +7,13 @@ public enum ActionButtonProminence {
 }
 
 public extension View {
+    /// Inline actions keep the native button padding without inheriting a Settings row's icon column.
+    func plozzInlineActionButton() -> some View {
+        labelStyle(InlineActionLabelStyle())
+            .plozzActionButton(role: .secondary)
+            .controlSize(.regular)
+    }
+
     func plozzActionButton(role: ActionButtonProminence = .primary) -> some View {
         modifier(NativeActionButtonModifier(prominence: role))
     }
@@ -33,6 +40,17 @@ public extension View {
         #else
         self
         #endif
+    }
+}
+
+private struct InlineActionLabelStyle: LabelStyle {
+    @ScaledMetric(relativeTo: .body) private var spacing: CGFloat = 6
+
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: spacing) {
+            configuration.icon.accessibilityHidden(true)
+            configuration.title
+        }
     }
 }
 

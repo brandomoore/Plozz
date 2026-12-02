@@ -55,8 +55,7 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         let code = app.staticTexts["diagnostics-reference"]
         XCTAssertTrue(code.waitForExistence(timeout: 5))
         XCTAssertEqual(code.label.count, 5)
-        XCTAssertEqual(send.label, "Saved for sending")
-        XCTAssertTrue(app.staticTexts["Include this code when you report the bug."].exists)
+        XCTAssertEqual(send.label, "Sent")
         capture("report-code")
         XCTAssertNotEqual(message.value as? String, "Silo search returned no matches")
         XCTAssertFalse(send.isEnabled)
@@ -163,7 +162,7 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
             XCTAssertTrue(info.waitForExistence(timeout: 10), app.debugDescription)
             XCTAssertEqual(info.frame.width, 44, accuracy: 0.5)
             XCTAssertEqual(info.frame.height, 44, accuracy: 0.5)
-            let repository = app.buttons["diagnostics-consent-repository"]
+            let repository = app.descendants(matching: .any)["diagnostics-consent-repository"].firstMatch
             XCTAssertTrue(repository.isHittable)
             XCTAssertEqual(repository.frame.height, 44, accuracy: 0.5)
             try assertNeutralInk(info)
@@ -192,7 +191,7 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
             ].exists)
             let disclosures = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "through Sentry"))
             XCTAssertEqual(disclosures.count, 0)
-            let repository = app.buttons["diagnostics-consent-repository"]
+            let repository = app.descendants(matching: .any)["diagnostics-consent-repository"].firstMatch
             XCTAssertEqual(repository.label, "GitHub repo")
             let info = app.buttons["About Diagnostic Sharing"]
             XCTAssertTrue(info.isHittable)
@@ -203,7 +202,7 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
             XCTAssertTrue(app.staticTexts[
                 "Sharing is optional. Change anytime in Settings > Help & Diagnostics."
             ].exists)
-            XCTAssertTrue(app.buttons["privacy-policy-link"].exists)
+            XCTAssertTrue(app.descendants(matching: .any)["privacy-policy-link"].firstMatch.exists)
             capture("onboarding-information")
             app.buttons["Done"].tap()
             XCTAssertTrue(share.waitForExistence(timeout: 5))
@@ -247,20 +246,29 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["diagnostics-submission-count"].label, "0")
     }
 
-    func testBusyAndSubmittedActionsStayDisabled() {
-        for argument in ["--diagnostics-sending", "--diagnostics-submitted"] {
-            launch(arguments: [argument, "--diagnostics-enabled", "--diagnostics-with-message"])
-            let toggle = app.switches["diagnostics-sharing-toggle"]
-            XCTAssertTrue(toggle.waitForExistence(timeout: 10))
-            XCTAssertEqual(toggle.value as? String, "1")
-            XCTAssertEqual(messageField.value as? String, "Search returned no matches")
-            let send = app.buttons["diagnostics-submit"]
-            XCTAssertTrue(send.waitForExistence(timeout: 5))
-            XCTAssertFalse(send.isEnabled)
-            XCTAssertTrue(app.buttons["diagnostics-information-button"].isEnabled)
-            XCTAssertEqual(app.staticTexts["diagnostics-submission-count"].label, "0")
-            app.terminate()
-        }
+    func testSendingWaitsForAcknowledgmentBeforeShowingSentAndTheCode() {
+        launch(arguments: ["--diagnostics-sending", "--diagnostics-enabled"])
+        let field = messageField
+        let send = app.buttons["diagnostics-submit"]
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("Search returned no matches")
+        XCTAssertTrue(send.isEnabled)
+        capture("ready")
+        send.tap()
+        let acknowledgment = app.buttons["Acknowledge test report"]
+        XCTAssertTrue(acknowledgment.waitForExistence(timeout: 5))
+        XCTAssertEqual(send.label, "Sending…")
+        XCTAssertFalse(send.isEnabled)
+        XCTAssertFalse(app.staticTexts["diagnostics-reference"].exists)
+        XCTAssertEqual(field.value as? String, "Search returned no matches")
+        capture("sending")
+        acknowledgment.tap()
+        XCTAssertTrue(app.staticTexts["diagnostics-reference"].waitForExistence(timeout: 5))
+        XCTAssertEqual(send.label, "Sent")
+        XCTAssertFalse(send.isEnabled)
+        XCTAssertEqual(app.staticTexts["diagnostics-submission-count"].label, "1")
+        capture("sent")
     }
 
     func testInformationExplainsSharingWithoutEnablingOrSending() {
@@ -276,7 +284,7 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Automatic Reports"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Manual Reports"].exists)
         XCTAssertEqual(disclosures.count, 2)
-        XCTAssertTrue(app.buttons["privacy-policy-link"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["privacy-policy-link"].firstMatch.exists)
         capture("sharing-information")
         app.buttons["Done"].tap()
         XCTAssertTrue(info.waitForExistence(timeout: 5))

@@ -17,15 +17,18 @@ struct DiagnosticSubmissionStatus: View {
         switch result {
         case .failed:
             InlineErrorMessage(Text(SettingsCopy.diagnosticSubmissionFailed))
-        case .queued(let reference), .reportWithoutMessage(let reference):
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Report code").font(.subheadline)
+        case .sent(let reference), .unconfirmed(let reference), .reportWithoutMessage(let reference):
+            VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
-                    Text(verbatim: reference.code)
-                        .font(.system(.title2, design: .monospaced).weight(.semibold))
-                        .speechSpellsOutCharacters()
-                        .accessibilityIdentifier("diagnostics-reference")
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Report code").settingsHelperText()
+                        Text(verbatim: reference.code)
+                            .font(.system(.title2, design: .monospaced).weight(.semibold))
+                            .speechSpellsOutCharacters()
+                            .accessibilityIdentifier("diagnostics-reference")
+                    }
                     #if os(iOS)
+                    Spacer(minLength: 0)
                     Button {
                         UIPasteboard.general.string = reference.code
                         copied = true
@@ -40,10 +43,10 @@ struct DiagnosticSubmissionStatus: View {
                     .contentShape(Rectangle())
                     #endif
                 }
-                if result.isQueued {
-                    Text("Include this code when you report the bug.").settingsHelperText()
-                } else {
-                    InlineErrorMessage(Text("Your diagnostics are ready to send, but your message wasn’t included. Try again."))
+                if case .unconfirmed = result {
+                    InlineErrorMessage(Text("Couldn’t confirm delivery. Check your connection and try again."))
+                } else if case .reportWithoutMessage = result {
+                    InlineErrorMessage(Text("Diagnostics arrived, but your message wasn’t confirmed. Try again."))
                 }
                 #if os(iOS)
                 Link(destination: reference.issueDraftURL) {
@@ -57,11 +60,13 @@ struct DiagnosticSubmissionStatus: View {
                             .frame(width: markSize, height: markSize)
                     }
                 }
-                .plozzActionButton(role: .secondary)
+                .plozzInlineActionButton()
                 .accessibilityHint("Opens a public bug report draft with only the report code.")
+                #else
+                Text("Include this code in your bug report.").settingsHelperText()
                 #endif
             }
-            .padding(.vertical, 4)
+            .padding(.vertical, 8)
         }
     }
 }
@@ -94,7 +99,7 @@ public struct MobileDiagnosticsSubmissionSection: View {
                 .onChange(of: message) { if !message.isEmpty { status = nil } }
             DiagnosticsSendButton(
                 sharingEnabled: $sharingEnabled, isConfigured: isConfigured,
-                hasMessage: note != nil, isSending: isSending, isSubmitted: status?.isQueued == true
+                hasMessage: note != nil, isSending: isSending, isSubmitted: status?.isSent == true
             ) {
                 guard !isSending, let note else { return }
                 editing = false
@@ -102,7 +107,7 @@ public struct MobileDiagnosticsSubmissionSection: View {
                 status = nil
                 Task {
                     let sent = await submit(note)
-                    if sent.isQueued { message = "" }
+                    if sharingEnabled && sent.isSent { message = "" }
                     status = sharingEnabled ? sent : nil
                     isSending = false
                 }
@@ -175,7 +180,7 @@ struct SendDiagnosticsCard: View {
                     DiagnosticsSendButton(
                         sharingEnabled: $sharingEnabled, isConfigured: isConfigured,
                         hasMessage: note != nil,
-                        isSending: isSending, isSubmitted: status?.isQueued == true
+                        isSending: isSending, isSubmitted: status?.isSent == true
                     ) {
                         guard !isSending, sharingEnabled, let note else { return }
                         #if os(iOS)
@@ -189,7 +194,7 @@ struct SendDiagnosticsCard: View {
                             let result: DiagnosticSubmission
                             if let submit { result = await submit(note) }
                             else { result = await CrashDiagnostics.send(note: note, episodeRail: selection) }
-                            if result.isQueued { message = "" }
+                            if sharingEnabled && result.isSent { message = "" }
                             status = sharingEnabled ? result : nil
                         }
                     }

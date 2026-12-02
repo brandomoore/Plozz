@@ -39,6 +39,9 @@ public final class SentryCrashReporter: CrashReporter {
 
         SentrySDK.start { options in
             options.dsn = self.dsn
+            if let dsn = try? SentryDsn(string: self.dsn) {
+                options.urlSession = DiagnosticReceiptProtocol.session(for: dsn)
+            }
             options.releaseName = context.releaseName
             options.dist = context.build
             options.environment = context.environment
@@ -145,6 +148,7 @@ public final class SentryCrashReporter: CrashReporter {
             PlaybackFailureDiagnostics.shared.stop()
         }
         setupDiagnosticsActive = false
+        DiagnosticDelivery.shared.configure(endpoint: nil)
         SentrySDK.close()
         isActive = false
     }

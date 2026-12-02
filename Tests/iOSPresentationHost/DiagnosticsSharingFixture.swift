@@ -6,8 +6,6 @@ import SwiftUI
 struct DiagnosticsSharingFixture: View {
     @State private var showsOnboarding = ProcessInfo.processInfo.arguments.contains("--diagnostics-onboarding")
     @State private var sharingEnabled = ProcessInfo.processInfo.arguments.contains("--diagnostics-enabled")
-    @State private var message = ProcessInfo.processInfo.arguments.contains("--diagnostics-with-message")
-        ? "Search returned no matches" : ""
     @State private var submissions = 0
     @State private var issueDraft: URL?
     private let isConfigured = !ProcessInfo.processInfo.arguments.contains("--diagnostics-unavailable")
@@ -25,8 +23,7 @@ struct DiagnosticsSharingFixture: View {
                 }
             } else {
                 DiagnosticsSharingSettingsFixture(
-                    sharingEnabled: $sharingEnabled, message: $message,
-                    submissions: $submissions, isConfigured: isConfigured
+                    sharingEnabled: $sharingEnabled, submissions: $submissions, isConfigured: isConfigured
                 )
             }
         }
@@ -54,7 +51,7 @@ struct DiagnosticsSharingFixture: View {
 
     private var issueForm: IssueDiagnosticSubmissionForm {
         if ProcessInfo.processInfo.arguments.contains("--diagnostics-accept") {
-            return IssueDiagnosticSubmissionForm(sharingEnabled: $sharingEnabled, isConfigured: isConfigured) { _, _ in .queued(.init()) }
+            return IssueDiagnosticSubmissionForm(sharingEnabled: $sharingEnabled, isConfigured: isConfigured) { _, _ in .sent(.init()) }
         }
         return IssueDiagnosticSubmissionForm(sharingEnabled: $sharingEnabled, isConfigured: isConfigured)
     }
@@ -62,9 +59,9 @@ struct DiagnosticsSharingFixture: View {
 
 private struct DiagnosticsSharingSettingsFixture: View {
     @Binding var sharingEnabled: Bool
-    @Binding var message: String
     @Binding var submissions: Int
     let isConfigured: Bool
+    @State private var pending: CheckedContinuation<Void, Never>?
 
     var body: some View {
         NavigationStack {
@@ -74,32 +71,27 @@ private struct DiagnosticsSharingSettingsFixture: View {
                         .disabled(!isConfigured)
                         .accessibilityIdentifier("diagnostics-sharing-toggle")
                 }
-                if !ProcessInfo.processInfo.arguments.contains("--diagnostics-sending"),
-                   !ProcessInfo.processInfo.arguments.contains("--diagnostics-submitted") {
-                    MobileDiagnosticsSubmissionSection(sharingEnabled: $sharingEnabled, isConfigured: isConfigured) { _ in
-                        submissions += 1
-                        if ProcessInfo.processInfo.arguments.contains("--diagnostics-partial") { return .reportWithoutMessage(.init()) }
-                        return ProcessInfo.processInfo.arguments.contains("--diagnostics-fail") ? .failed : .queued(.init())
+                MobileDiagnosticsSubmissionSection(sharingEnabled: $sharingEnabled, isConfigured: isConfigured) { _ in
+                    submissions += 1
+                    if ProcessInfo.processInfo.arguments.contains("--diagnostics-sending") {
+                        await withCheckedContinuation { pending = $0 }
                     }
-                } else {
-                    buttonStateFixture
+                    if ProcessInfo.processInfo.arguments.contains("--diagnostics-partial") { return .reportWithoutMessage(.init()) }
+                    return ProcessInfo.processInfo.arguments.contains("--diagnostics-fail") ? .failed : .sent(.init())
                 }
             }
             .settingsPageSurface()
             .navigationTitle("Help & Diagnostics")
         }
-    }
-
-    private var buttonStateFixture: some View {
-        SettingsSectionGroup("Send Diagnostics", accessory: { DiagnosticsInfoButton() }) {
-            TextField(text: $message, axis: .vertical) { Text(SettingsCopy.diagnosticsMessage) }
-                .accessibilityIdentifier("diagnostics-message")
-            DiagnosticsSendButton(
-                sharingEnabled: $sharingEnabled, isConfigured: isConfigured,
-                hasMessage: CrashDiagnostics.normalizedNote(message) != nil,
-                isSending: ProcessInfo.processInfo.arguments.contains("--diagnostics-sending"),
-                isSubmitted: ProcessInfo.processInfo.arguments.contains("--diagnostics-submitted")
-            ) { submissions += 1 }
+        .overlay(alignment: .bottomTrailing) {
+            if let pending {
+                Button {
+                    self.pending = nil
+                    pending.resume()
+                } label: { Color.clear.frame(width: 44, height: 44).contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Acknowledge test report")
+            }
         }
     }
 }
