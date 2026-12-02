@@ -21,42 +21,6 @@ public struct DiagnosticsInfoButton: View {
     }
 }
 
-struct DiagnosticsControlLabelSize: ViewModifier {
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        #if os(iOS)
-        if #available(iOS 26.0, *) {
-            // The label must accept the proposal for native glass to fill the control.
-            content.frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            content
-        }
-        #else
-        content
-        #endif
-    }
-}
-
-struct DiagnosticsControlSize: ViewModifier {
-    @ScaledMetric(relativeTo: .body) private var height = 44
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        #if os(iOS)
-        if #available(iOS 26.0, *) {
-            content
-                .buttonSizing(.flexible)
-                .fixedSize(horizontal: true, vertical: false)
-                .frame(height: height)
-        } else {
-            content.frame(minWidth: 44, minHeight: 44)
-        }
-        #else
-        content.frame(minWidth: 44, minHeight: 44)
-        #endif
-    }
-}
-
 private struct DiagnosticsInformationView: View {
     @Environment(\.dismiss) private var dismiss
 

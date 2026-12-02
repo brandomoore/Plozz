@@ -138,10 +138,11 @@ private struct CrashReportingConsentFooter: View {
             }
             #endif
         }
+        #if os(iOS)
+        .plozzInlineActionButton()
+        #else
         .plozzActionButton(role: .secondary)
         .controlSize(.small)
-        #if os(iOS)
-        .modifier(DiagnosticsControlSize())
         #endif
         .accessibilityIdentifier("diagnostics-consent-repository")
         #if os(tvOS)
@@ -154,9 +155,6 @@ private struct CrashReportingConsentFooter: View {
     private var repositoryLabel: some View {
         Label {
             Text("GitHub repo")
-                #if os(iOS)
-                .padding(.trailing, 6)
-                #endif
         } icon: {
             Image("GitHubMark")
                 .renderingMode(.template)
@@ -164,7 +162,6 @@ private struct CrashReportingConsentFooter: View {
                 .scaledToFit()
                 .frame(width: iconSize, height: iconSize)
         }
-        .modifier(DiagnosticsControlLabelSize())
     }
 }
 

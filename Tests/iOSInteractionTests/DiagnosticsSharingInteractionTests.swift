@@ -199,6 +199,7 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
             XCTAssertEqual(repository.label, "GitHub repo")
             let info = app.buttons["About Diagnostic Sharing"]
             XCTAssertTrue(info.isHittable)
+            XCTAssertEqual(repository.frame.height, info.frame.height, accuracy: 1)
             capture("onboarding-simple")
             tapInfoTargetEdge(info)
             XCTAssertTrue(app.staticTexts["Automatic Reports"].waitForExistence(timeout: 5))
