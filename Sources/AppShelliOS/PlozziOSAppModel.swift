@@ -1753,19 +1753,9 @@ final class PlozziOSAppModel {
         return .init(id: .init(profileID: profiles.activeProfileID, accountID: account.id), account: account)
     }
 
-    /// Closes the question when the sheet goes away.
-    ///
-    /// Closing is NOT declining. Inferring a decline from "no Home-user binding
-    /// was written" looked equivalent and was badly wrong: watching as the
-    /// account OWNER is the normal case and leaves no binding either, so simply
-    /// closing the sheet declined the viewer's own server and emptied their
-    /// watchlist completely. Declining has to be something a person chooses,
-    /// which is what `declineIdentityPrompt` and the button that calls it are
-    /// for.
-    func concludeIdentityPrompt(_ question: ServerIdentityQuestion, decline: Bool = false) {
+    func declineIdentityPrompt(_ question: ServerIdentityQuestion) {
         guard presentableIdentityQuestion?.id == question.id, inlinePlexPINRequest == nil else { return }
-        if decline { declineIdentityPrompt(for: question.account.id) }
-        else { resolveIdentityPrompt(for: question.account.id) }
+        applyIdentityAnswer(for: question.account.id) { $0.declineAccountWatchlist(question.account.id) }
     }
 
     /// Re-reads everything scoped to the Plex identity after "watching as"
@@ -1784,14 +1774,6 @@ final class PlozziOSAppModel {
     func resolveIdentityPrompt(for accountID: String) {
         applyIdentityAnswer(for: accountID) {
             $0.resolveAccountAwaitingIdentity(accountID)
-        }
-    }
-
-    /// Records that nobody said who this profile is on this server, so its own
-    /// watchlist is left alone. See `Profile.watchlistDeclinedAccountIDs`.
-    func declineIdentityPrompt(for accountID: String) {
-        applyIdentityAnswer(for: accountID) {
-            $0.declineAccountWatchlist(accountID)
         }
     }
 
