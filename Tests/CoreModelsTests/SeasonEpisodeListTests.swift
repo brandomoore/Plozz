@@ -53,6 +53,19 @@ final class SeasonEpisodeListTests: XCTestCase {
         XCTAssertEqual(result.coverage?.unaired, 1)
     }
 
+    func testCaughtUpRequiresEveryReleasedEpisodeFromThisLibrary() {
+        let season = MediaSeasonRequestState(number: 8, title: "Season 8", status: .unknown, episodesToCover: 3)
+        var combined = owned(1)
+        combined.episodeNumberEnd = 2
+        XCTAssertTrue(season.ownsReleasedEpisodes(in: [combined, owned(3)], for: series))
+        var other = owned(2)
+        other.sourceAccountID = "server-b"
+        XCTAssertFalse(season.ownsReleasedEpisodes(in: [owned(1), other, owned(3), owned(3)], for: series))
+        let roster = [metadata(1), metadata(2, date: now.addingTimeInterval(3 * 86400))]
+        XCTAssertEqual(list([owned(1)], roster).coverage?.hasGapsOtherThanUnaired, false)
+        XCTAssertEqual(list([], roster).coverage?.hasGapsOtherThanUnaired, true)
+    }
+
     func testCoverageIncludesEpisodesSplitAcrossLibraryVersions() {
         let firstVersion = (1...5).map { owned($0, id: "version-a-\($0)") }
         let secondVersion = (6...10).map { owned($0, id: "version-b-\($0)") }

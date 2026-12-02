@@ -38,7 +38,7 @@ final class PlaybackSettingsHostedTests: XCTestCase {
         defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
         let text = try visibleText(in: window, attachment: "tv-diagnostic-code")
         XCTAssertTrue(text.contains("Report code"), text)
-        XCTAssertTrue(text.contains("Queued for delivery"), text)
+        XCTAssertTrue(text.contains("Include this code when you report the bug."), text)
         XCTAssertFalse(text.contains("GitHub"), text)
     }
 

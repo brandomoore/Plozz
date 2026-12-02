@@ -34,7 +34,7 @@ struct PlozziOSSeasonRequestSheet: View {
                     Section {
                         ForEach(seasons.rows) { row in
                             PlozziOSSeasonRequestRow(
-                                row: row, isRequesting: isRequesting, onRequest: onRequest
+                                row: row, series: series, isRequesting: isRequesting, onRequest: onRequest
                             )
                         }
                     } header: {
@@ -64,6 +64,7 @@ struct PlozziOSSeasonRequestSheet: View {
 
 struct PlozziOSSeasonRequestRow: View {
     let row: SeriesDownloadSeason
+    let series: MediaItem
     let isRequesting: Bool
     let onRequest: ([Int]) -> Void
 
@@ -85,7 +86,7 @@ struct PlozziOSSeasonRequestRow: View {
             statusSystemImage: row.statusSystemImage,
             showsRequestAction: row.canRequest, completedDownloadCount: 0
         ) {
-            PlozziOSSeasonRowArtwork(row: row)
+            PlozziOSSeasonRowArtwork(row: row, series: series)
         } accessory: {
             EmptyView()
         }
@@ -94,6 +95,7 @@ struct PlozziOSSeasonRequestRow: View {
 
 struct PlozziOSSeasonRowArtwork: View {
     let row: SeriesDownloadSeason
+    let series: MediaItem
 
     var body: some View {
         if let librarySeason = row.librarySeasons.first {
@@ -103,7 +105,9 @@ struct PlozziOSSeasonRowArtwork: View {
             let missing = !row.hasLibraryContent && coverage != .available && coverage != .partiallyAvailable
             SeasonDownloadRowArtwork(showsMediaEdge: false) {
                 PlozziOSSeasonPickerArtwork(
-                    references: row.requestState?.posterURL.map { [.remote($0)] } ?? [],
+                    references: (row.requestState?.posterURL.map { [.remote($0)] } ?? [])
+                        + series.artworkReferences(for: .poster)
+                        + (row.catalogSeriesPosterURL.map { [.remote($0)] } ?? []),
                     variant: .posterCard, isMissing: missing
                 )
             }
@@ -120,7 +124,7 @@ struct PlozziOSSeasonPickerArtwork: View {
     var body: some View {
         let outline = MediaArtworkPlaceholder(symbol: .media).opacity(isMissing ? 0.92 : 1)
         if !references.isEmpty, spoilerMode != .placeholder {
-            FallbackAsyncImage(references: references, variant: variant) { image in
+            FallbackAsyncImage(references: references, prefersPrimaryReference: true, variant: variant) { image in
                 if isMissing {
                     outline.background {
                         ArtworkFillImage(image)

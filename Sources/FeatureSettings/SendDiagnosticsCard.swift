@@ -11,6 +11,7 @@ import UIKit
 struct DiagnosticSubmissionStatus: View {
     let result: DiagnosticSubmission
     @State private var copied = false
+    @ScaledMetric(relativeTo: .body) private var markSize: CGFloat = 17
 
     var body: some View {
         switch result {
@@ -31,23 +32,33 @@ struct DiagnosticSubmissionStatus: View {
                     } label: {
                         Label(copied ? "Copied" : "Copy code", systemImage: copied ? "checkmark" : "doc.on.doc")
                             .labelStyle(.iconOnly)
-                            .frame(minWidth: 44, minHeight: 44)
                     }
                     .plozzActionButton(role: .secondary)
                     .buttonBorderShape(.circle)
+                    .controlSize(.regular)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
                     #endif
                 }
                 if result.isQueued {
-                    Text("Queued for delivery. Share this code with support.").settingsHelperText()
+                    Text("Include this code when you report the bug.").settingsHelperText()
                 } else {
-                    InlineErrorMessage(Text("The report was queued without your message. Try sending again."))
+                    InlineErrorMessage(Text("Your diagnostics are ready to send, but your message wasn’t included. Try again."))
                 }
                 #if os(iOS)
                 Link(destination: reference.issueDraftURL) {
-                    Label("Draft Public GitHub Issue", systemImage: "arrow.up.right")
+                    Label {
+                        Text("Create bug report on GitHub")
+                    } icon: {
+                        Image("GitHubMark")
+                            .renderingMode(.template)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: markSize, height: markSize)
+                    }
                 }
                 .plozzActionButton(role: .secondary)
-                .accessibilityHint("Only the report code is added to the draft.")
+                .accessibilityHint("Opens a public bug report draft with only the report code.")
                 #endif
             }
             .padding(.vertical, 4)

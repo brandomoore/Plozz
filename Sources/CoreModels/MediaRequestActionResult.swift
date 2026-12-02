@@ -1,5 +1,15 @@
 import Foundation
 
+public extension MediaItem {
+    /// Catalog identity for requests, including titles opened from a legacy Seerr discovery ID.
+    var requestTMDbID: Int? {
+        if let id = providerID(.tmdb).flatMap(Int.init) { return id > 0 ? id : nil }
+        guard self.id.hasPrefix("seer:"), let raw = self.id.split(separator: ":").last,
+              let id = Int(raw), id > 0 else { return nil }
+        return id
+    }
+}
+
 /// Explicit Seerr request workflow, separate from library coverage. A season can
 /// be partially available while its request remains pending or processing.
 public enum MediaSeasonRequestStatus: Sendable, Equatable {
@@ -20,6 +30,8 @@ public struct MediaSeasonRequestState: Identifiable, Sendable, Equatable {
     public var requestStatus: MediaSeasonRequestStatus?
     public var isPresentInLibrary: Bool
     public var posterURL: URL?
+    /// Numbered episodes through the last broadcast, or the whole catalog season when unknown.
+    public var episodesToCover: Int?
     /// Season premiere calendar day, stored at midnight UTC like MediaItem.releaseDate.
     public var premiereDate: Date?
     public var hasDownloadActivity: Bool
@@ -32,6 +44,7 @@ public struct MediaSeasonRequestState: Identifiable, Sendable, Equatable {
         requestStatus: MediaSeasonRequestStatus? = nil,
         isPresentInLibrary: Bool = false,
         posterURL: URL? = nil,
+        episodesToCover: Int? = nil,
         premiereDate: Date? = nil,
         hasDownloadActivity: Bool = false
     ) {
@@ -42,6 +55,7 @@ public struct MediaSeasonRequestState: Identifiable, Sendable, Equatable {
         self.requestStatus = requestStatus
         self.isPresentInLibrary = isPresentInLibrary
         self.posterURL = posterURL
+        self.episodesToCover = episodesToCover
         self.premiereDate = premiereDate
         self.hasDownloadActivity = hasDownloadActivity
     }
@@ -62,6 +76,28 @@ public struct MediaSeasonRequestState: Identifiable, Sendable, Equatable {
     /// has gaps. Its episode roster can establish that inside the season screen.
     public var isMissingSeasonRequestable: Bool {
         isRequestable && !isPresentInLibrary
+    }
+
+    public func ownsReleasedEpisodes(in episodes: [MediaItem], for series: MediaItem) -> Bool {
+        guard let last = episodesToCover, last > 0, last < Int.max else { return false }
+        var owned = IndexSet()
+        for episode in SeasonEpisodeList.downloadableEpisodes(from: episodes, for: series)
+            where episode.seasonNumber == number {
+            switch episode.episodeOrdering ?? series.episodeOrdering {
+            case .none, .aired, .tmdb, .tvdbDefault: break
+            default: continue
+            }
+            guard let start = episode.episodeNumber, (1...last).contains(start) else { continue }
+            let end = min(last, episode.episodeNumberEnd ?? start)
+            if end >= start { owned.insert(integersIn: start...end) }
+        }
+
+        return owned.count == last
+    }
+
+    public var canVerifyReleasedEpisodes: Bool {
+        episodesToCover != nil && !hasRequestFailure && !isInFlight
+            && (requestStatus == nil || requestStatus == .completed)
     }
 
     public var isInFlight: Bool {
@@ -170,17 +206,20 @@ public struct MediaRequestAvailability: Sendable, Equatable {
     public var downloadProgress: Double?
     public var hasDownloadActivity: Bool
     public var seasons: [MediaSeasonRequestState]
+    public var seriesPosterURL: URL?
 
     public init(
         status: MediaAvailabilityStatus,
         downloadProgress: Double? = nil,
         hasDownloadActivity: Bool = false,
+        seriesPosterURL: URL? = nil,
         seasons: [MediaSeasonRequestState] = []
     ) {
         self.status = status
         self.downloadProgress = downloadProgress
         self.hasDownloadActivity = hasDownloadActivity
         self.seasons = seasons
+        self.seriesPosterURL = seriesPosterURL
     }
 
     public var requestPickerSeasons: [MediaSeasonRequestState] {
@@ -308,6 +347,7 @@ public struct MediaRequestAvailability: Sendable, Equatable {
             requestStatus: .pending,
             isPresentInLibrary: preferred?.isPresentInLibrary ?? false,
             posterURL: preferred?.posterURL,
+            episodesToCover: preferred?.episodesToCover,
             premiereDate: preferred?.premiereDate,
             hasDownloadActivity: preferred?.hasDownloadActivity ?? false
         )
@@ -338,6 +378,7 @@ public struct MediaRequestAvailability: Sendable, Equatable {
             requestStatus: effectiveWorkflow,
             isPresentInLibrary: lhs.isPresentInLibrary || rhs.isPresentInLibrary,
             posterURL: lhs.posterURL ?? rhs.posterURL,
+            episodesToCover: [lhs.episodesToCover, rhs.episodesToCover].compactMap { $0 }.max(),
             premiereDate: [lhs.premiereDate, rhs.premiereDate].compactMap { $0 }.min(),
             hasDownloadActivity: lhs.hasDownloadActivity || rhs.hasDownloadActivity
         )

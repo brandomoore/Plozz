@@ -55,6 +55,8 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         let code = app.staticTexts["diagnostics-reference"]
         XCTAssertTrue(code.waitForExistence(timeout: 5))
         XCTAssertEqual(code.label.count, 5)
+        XCTAssertEqual(send.label, "Saved for sending")
+        XCTAssertTrue(app.staticTexts["Include this code when you report the bug."].exists)
         capture("report-code")
         XCTAssertNotEqual(message.value as? String, "Silo search returned no matches")
         XCTAssertFalse(send.isEnabled)
@@ -62,7 +64,7 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         XCTAssertTrue(app.buttons["Copied"].exists)
         let openedDraft = app.staticTexts["diagnostics-opened-draft"]
         XCTAssertFalse(openedDraft.exists)
-        app.descendants(matching: .any)["Draft Public GitHub Issue"].firstMatch.tap()
+        app.descendants(matching: .any)["Create bug report on GitHub"].firstMatch.tap()
         XCTAssertTrue(openedDraft.waitForExistence(timeout: 5))
         let query = URLComponents(string: openedDraft.label)?.queryItems
         XCTAssertEqual(query?.first { $0.name == "logs" }?.value, "Diagnostic reference: \(code.label)")

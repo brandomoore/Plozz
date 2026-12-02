@@ -195,6 +195,7 @@ final class SeerMapperTests: XCTestCase {
             {"status": 2, "seasons": [{"seasonNumber": 1, "status": 2}]}
           ]}
         }
+
         """.utf8)
         let details = try JSONDecoder().decode(SeerMediaDetails.self, from: data)
         let mapped = SeerMapper.requestAvailability(from: details)
@@ -204,6 +205,18 @@ final class SeerMapperTests: XCTestCase {
         let presentation = SeasonRequestPresentation(availability: mapped, now: premiere.addingTimeInterval(-604_800))
         XCTAssertEqual(String(localized: presentation.title), "S1 Requested · Unreleased")
         XCTAssertEqual(presentation.systemImage, "calendar")
+    }
+
+    func testCaughtUpUsesTheLastAiredNumberOnlyForItsOwnSeason() throws {
+        let json = """
+        {"lastEpisodeToAir":{"seasonNumber":2,"episodeNumber":3},"posterPath":"/show.jpg",
+         "seasons":[{"seasonNumber":1,"episodeCount":8,"posterPath":"/s1.jpg"},{"seasonNumber":2,"episodeCount":12},{"seasonNumber":3}]}
+        """
+        let details = try JSONDecoder().decode(SeerMediaDetails.self, from: Data(json.utf8))
+        let availability = SeerMapper.requestAvailability(from: details)
+        XCTAssertEqual(availability.seasons.map(\.episodesToCover), [8, 3, nil])
+        XCTAssertEqual(availability.seriesPosterURL?.lastPathComponent, "show.jpg")
+        XCTAssertEqual(availability.seasons.map { $0.posterURL?.lastPathComponent }, ["s1.jpg", nil, nil])
     }
 
     func testAnyDownloadQueueEvidencePreventsClaimingOnlyReleaseIsPending() throws {

@@ -74,6 +74,7 @@ public struct SeasonEpisodeCoverage: Equatable, Sendable {
     public let unaired: Int
 
     public var hasUnavailableEpisodes: Bool { inLibrary < total }
+    public var hasGapsOtherThanUnaired: Bool { inLibrary < total - unaired }
 
     public var title: LocalizedStringResource {
         "\(inLibrary) of \(total) episodes in library"
