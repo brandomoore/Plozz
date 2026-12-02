@@ -1483,6 +1483,7 @@ public final class AppState {
         }
         accountsProviders.onLocalAccountAuthentication = { [weak self] accountID in
             self?.providerCredentialSync.didAuthenticateLocally(accountID: accountID)
+            self?.plexHomeUsers.recoverViewerSelectionAfterSignIn(accountID: accountID)
         }
         accountsProviders.onAccountsInvalidated = { [weak self] in
             self?.mediaItemActionHandler.invalidateAccountCaches()
@@ -1928,7 +1929,7 @@ public final class AppState {
         // A (re)added server clears any household-removal tombstone for it, so its
         // descriptor syncs again and peers stop treating it as removed.
         clearRemovalTombstone(for: account.id)
-        providerCredentialSync.didAuthenticateLocally(accountID: account.id)
+        accountsProviders.onLocalAccountAuthentication(account.id)
         accountsProviders.reloadAccounts()
         if completesAdditionalIdentity { pendingAdditionalUser = nil }
         // Flow finished — next add-account starts at the chooser.
@@ -1970,7 +1971,7 @@ public final class AppState {
                     newPlexAccountIDs.append(registration.account.id)
                 }
                 clearRemovalTombstone(for: registration.account.id)
-                providerCredentialSync.didAuthenticateLocally(accountID: registration.account.id)
+                accountsProviders.onLocalAccountAuthentication(registration.account.id)
                 if let previousAccount = registration.previousAccount,
                    previousAccount.credentialRevision != registration.account.credentialRevision {
                     mediaShare.accountService.retireCredential(for: previousAccount)

@@ -33,9 +33,8 @@ final class HomeMultiServerLoadingTests: XCTestCase {
         let app = PlozziOSAppModel(appAdmissionStore: AppAdmissionStore(defaults: defaults), accountStore: store, profileStore: profileStore)
         defer { app.downloads.beginProfileTransition() }
         app.selectProfile(profile.id)
-        app.accountsProviders.tokenResolver = { id in
-            store.token(for: id).flatMap { $0 == "fixture" ? nil : $0 }
-        }
+        var credentialAvailable = false
+        app.accountsProviders.tokenResolver = { id in credentialAvailable ? store.token(for: id) : nil }
         app.accountsProviders.reloadAccounts()
         let refreshed = await app.refreshNavigationLibraries()
         XCTAssertTrue(refreshed)
@@ -58,12 +57,21 @@ final class HomeMultiServerLoadingTests: XCTestCase {
         app.accountsProviders.registry.register(.plex) { context in
             MultiServerHomeProvider(session: context.session, requests: MultiServerHomeRequests(), artwork: nil, slowLoading: false)
         }
+        let shell = PlozziOSTabShell(
+            appModel: app, homeViewModelBox: LazyViewState<HomeViewModel>(),
+            onAddServer: {}, showingSettings: .constant(false), showingProfileSwitcher: .constant(false),
+            deferredPairingURL: .constant(nil), systemColorScheme: .dark
+        )
+        let emptyHome = shell.sharedHomeViewModel
+        credentialAvailable = true
         let recovery = app.accountsProviders.makeAccountReauthentication(account: account, isAuthorized: { true }, onComplete: {})
-        try recovery.complete(account.session(token: "recovered-fixture"))
+        try recovery.complete(account.session(token: "fixture"))
+        XCTAssertEqual(app.accountsProviders.primaryActiveAccount?.credentialRevision, account.credentialRevision)
+        XCTAssertFalse(shell.sharedHomeViewModel === emptyHome, "Home must retry even when Plex returns the same credential.")
         app.openHomeSignIn(notice, using: router)
-        XCTAssertNil(router.reauthenticationAccount, "The old action must expire as soon as the credential changes.")
+        XCTAssertNil(router.reauthenticationAccount, "The old action must expire after a successful sign-in.")
         _ = await app.refreshNavigationLibraries()
-        XCTAssertFalse(app.settings.discoveredLibraries.state.value?.isEmpty ?? true)
+        XCTAssertEqual(app.settings.discoveredLibraries.state.value?.map(\.library.id), ["movies"])
         XCTAssertNil(app.homeSignInNotice)
         app.accountsProviders.tokenResolver = { _ in nil }
         _ = await app.refreshNavigationLibraries()

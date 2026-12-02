@@ -186,12 +186,17 @@ public final class AccountsProvidersModel {
 
     /// Sync may record a question before the account's provider is known.
     /// Only locally present, active Plex accounts can require an identity choice.
+    public var pendingIdentityAccount: Account? {
+        let pending = profilesModel.activeProfile.pendingIdentityAccountIDs
+        guard !pending.isEmpty else { return nil }
+        let active = activeAccountIDs
+        return accounts.filter {
+            $0.server.provider == .plex && active.contains($0.id) && pending.contains($0.id)
+        }.min { $0.id < $1.id }
+    }
+
     public var activeProfileAwaitsIdentity: Bool {
-        profilesModel.activeProfile.awaitsIdentity(
-            amongAccounts: accounts.lazy.filter {
-                self.activeAccountIDs.contains($0.id) && $0.server.provider == .plex
-            }.map(\.id)
-        )
+        pendingIdentityAccount != nil
     }
 
     public var liveTVServerChoices: [LiveTVServerChoice] {

@@ -315,7 +315,8 @@ public struct RootView: View {
                 && appState.plexHomeUsers.pendingPlexPINRequest != nil) {
             requests.append(.accessGate)
         }
-        if flow.pendingIdentityAccountID != nil { requests.append(.serverIdentity) }
+        if appState.plexHomeUsers.pendingPlexPINRequest == nil,
+           flow.pendingIdentityAccountID != nil { requests.append(.serverIdentity) }
         if flow.pendingLockOfferProfile != nil { requests.append(.profileLock) }
         if flow.isPickingAppearanceForNewProfile { requests.append(.profileAppearance) }
         if pendingFeatureIntroduction != nil { requests.append(.introduction) }
@@ -405,7 +406,6 @@ public struct RootView: View {
             if let id = appState.profileFlow.pendingIdentityAccountID {
                 ProfileServerIdentityPromptView(
                     appState: appState, accountID: id,
-                    onFinish: { appState.profileFlow.resolveIdentityPrompt(for: id) },
                     onDecline: { appState.profileFlow.declineIdentityPrompt(for: id) }
                 )
             }

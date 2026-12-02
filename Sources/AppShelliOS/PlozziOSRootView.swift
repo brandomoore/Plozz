@@ -404,6 +404,7 @@ public struct PlozziOSRootView: View {
         // Libraries owns the same question while Settings is presented.
         .modifier(PlozziOSServerIdentityPresenter(
             appModel: appModel, isEnabled: !appModel.isSettingsPresented
+                && providerSetupRouter.reauthenticationAccount == nil
                 && !showingProfileSwitcher && !showsLaunchProfilePicker && !showingAddServer
         ))
         // Outside the profile-scoped identity, inside its shared environment:

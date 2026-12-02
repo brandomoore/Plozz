@@ -151,6 +151,12 @@ in the default suite.
   unchanged credentials keep their revision. Server names, addresses, and library
   overlap are not identities. Different users on the same server remain separate,
   and Plex Home bindings remain attached to their existing Plozz profiles.
+  If the current profile already selected a Plex server but still needs a Home
+  user, signing in again reopens the viewer choice. The picker uses selected
+  servers, not resolved providers: the provider becomes available only after
+  the viewer authenticates, including any required Plex PIN. On mobile a
+  successful relink refreshes Home and its libraries even when the server
+  returns the same credential.
   Already-saved duplicates are not silently deleted or merged.
 - **Public discovery retains the canonical API address.** Jellyfin/Emby may
   upgrade HTTP to HTTPS on the same hostname or redirect within the same origin,

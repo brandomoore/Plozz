@@ -202,6 +202,7 @@ final class PlozziOSAppModel {
     let accountsProviders: AccountsProvidersModel
     private let navigationLibraryDiscovery = NavigationLibraryDiscovery()
     private var homeSignInRecovery = HomeSignInRecovery()
+    private var sourceSignInGeneration: UInt64 = 0
 
     private struct HomeSignInRecovery {
         var scope: String?
@@ -258,7 +259,7 @@ final class PlozziOSAppModel {
     var navigationLibrariesScopeKey: String {
         let credentials = accounts.map(\.connectionScopeKey).sorted().joined(separator: "|")
         let active = accountsProviders.activeAccountIDs.sorted().joined(separator: ",")
-        return "\(profiles.activeProfileID)#\(credentials)#\(active)#\(plexHomeUsers.plexIdentityGeneration)#\(offlineModeGeneration)"
+        return "\(profiles.activeProfileID)#\(credentials)#\(active)#\(plexHomeUsers.plexIdentityGeneration)#\(offlineModeGeneration)#\(sourceSignInGeneration)"
     }
 
     var visibleNavigationLibraries: [AggregatedLibrary] {
@@ -1034,7 +1035,12 @@ final class PlozziOSAppModel {
             self?.plexHomeUsers.resolvedToken(for: accountID)
         }
         accountsProviders.onLocalAccountAuthentication = { [weak self] accountID in
-            self?.providerCredentialSync.didAuthenticateLocally(accountID: accountID)
+            guard let self else { return }
+            providerCredentialSync.didAuthenticateLocally(accountID: accountID)
+            plexHomeUsers.recoverViewerSelectionAfterSignIn(accountID: accountID)
+            // A successful relink may return the same token. Rebuild Home's
+            // captured providers and retry discovery even if no revision rotated.
+            if accountsProviders.activeAccountIDs.contains(accountID) { sourceSignInGeneration &+= 1 }
         }
         accountsProviders.onAccountsInvalidated = { [weak self] in
             self?.mediaItemActionHandler.invalidateAccountCaches()
@@ -1710,17 +1716,7 @@ final class PlozziOSAppModel {
     /// relaunch, because the enabled-but-unidentified server does. See
     /// `Profile.accountsAwaitingIdentity`.
     var pendingIdentityAccount: Account? {
-        guard let id = profiles.actionableIdentityAccountIDs(
-            forProfile: profiles.activeProfileID,
-            importAccountIDs: ProfileServerIdentityPolicy
-                .importPlexAccountIDs(
-                    in: NativeWatchlistAccounts.resolve(
-                        profiles: profiles,
-                        accountsProviders: accountsProviders
-                    )
-                )
-        ).first else { return nil }
-        return accounts.first { $0.id == id }
+        accountsProviders.pendingIdentityAccount
     }
 
     private func noteServerAwaitingIdentity(_ accountID: String, profileID: String) {
@@ -3278,7 +3274,7 @@ final class PlozziOSAppModel {
                 let account = registration.account
                 // A (re)added server clears any household-removal tombstone for it.
                 clearRemovalTombstone(for: account.id)
-                providerCredentialSync.didAuthenticateLocally(accountID: account.id)
+                accountsProviders.onLocalAccountAuthentication(account.id)
                 if account.server.provider != .iptv || registration.previousAccount == nil || activateIPTVAccount {
                     try accountsProviders.connectAuthenticatedSource(account)
                     if account.server.provider == .iptv {
