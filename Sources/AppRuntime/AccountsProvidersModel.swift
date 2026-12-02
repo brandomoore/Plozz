@@ -35,6 +35,15 @@ import CoreUI
 @Observable
 public final class AccountsProvidersModel {
     @ObservationIgnored public var onLocalAccountAuthentication: (String) -> Void = { _ in }
+    public private(set) var activeSignInGeneration: UInt64 = 0
+
+    public func didAuthenticateLocally(accountID: String) {
+        onLocalAccountAuthentication(accountID)
+        // A successful relink may return the same token. Consumers must still
+        // rebuild captured providers, but only for the current profile's sources.
+        if activeAccountIDs.contains(accountID) { activeSignInGeneration &+= 1 }
+    }
+
     /// All signed-in accounts, in stable order.
     public private(set) var accounts: [Account] = []
     /// Whether `accounts` reflects what is on disk yet. `false` until the first
@@ -171,7 +180,7 @@ public final class AccountsProvidersModel {
             },
             onComplete: { [weak self] in
                 guard let self else { return }
-                self.onLocalAccountAuthentication(account.id)
+                self.didAuthenticateLocally(accountID: account.id)
                 self.registry.invalidate(accountID: account.id)
                 self.reloadAccounts()
                 onComplete()

@@ -202,7 +202,6 @@ final class PlozziOSAppModel {
     let accountsProviders: AccountsProvidersModel
     private let navigationLibraryDiscovery = NavigationLibraryDiscovery()
     private var homeSignInRecovery = HomeSignInRecovery()
-    private var sourceSignInGeneration: UInt64 = 0
 
     private struct HomeSignInRecovery {
         var scope: String?
@@ -259,7 +258,7 @@ final class PlozziOSAppModel {
     var navigationLibrariesScopeKey: String {
         let credentials = accounts.map(\.connectionScopeKey).sorted().joined(separator: "|")
         let active = accountsProviders.activeAccountIDs.sorted().joined(separator: ",")
-        return "\(profiles.activeProfileID)#\(credentials)#\(active)#\(plexHomeUsers.plexIdentityGeneration)#\(offlineModeGeneration)#\(sourceSignInGeneration)"
+        return "\(profiles.activeProfileID)#\(credentials)#\(active)#\(plexHomeUsers.plexIdentityGeneration)#\(offlineModeGeneration)#\(accountsProviders.activeSignInGeneration)"
     }
 
     var visibleNavigationLibraries: [AggregatedLibrary] {
@@ -1038,9 +1037,6 @@ final class PlozziOSAppModel {
             guard let self else { return }
             providerCredentialSync.didAuthenticateLocally(accountID: accountID)
             plexHomeUsers.recoverViewerSelectionAfterSignIn(accountID: accountID)
-            // A successful relink may return the same token. Rebuild Home's
-            // captured providers and retry discovery even if no revision rotated.
-            if accountsProviders.activeAccountIDs.contains(accountID) { sourceSignInGeneration &+= 1 }
         }
         accountsProviders.onAccountsInvalidated = { [weak self] in
             self?.mediaItemActionHandler.invalidateAccountCaches()
@@ -3256,7 +3252,7 @@ final class PlozziOSAppModel {
                 let account = registration.account
                 // A (re)added server clears any household-removal tombstone for it.
                 clearRemovalTombstone(for: account.id)
-                accountsProviders.onLocalAccountAuthentication(account.id)
+                accountsProviders.didAuthenticateLocally(accountID: account.id)
                 if account.server.provider != .iptv || registration.previousAccount == nil || activateIPTVAccount {
                     try accountsProviders.connectAuthenticatedSource(account)
                     if account.server.provider == .iptv {

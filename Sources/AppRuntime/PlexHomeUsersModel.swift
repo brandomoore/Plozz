@@ -1207,7 +1207,7 @@ public final class PlexHomeUsersModel {
                 }
                 do {
                     try self.accountsProviders.accountStore.replaceAuthenticatedSession(session, expected: account)
-                    self.accountsProviders.onLocalAccountAuthentication(account.id)
+                    self.accountsProviders.didAuthenticateLocally(accountID: account.id)
                 } catch {
                     PlozzLog.auth.error("Unable to save recovered Plex account")
                     throw error
