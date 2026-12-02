@@ -60,6 +60,7 @@ public struct FallbackAsyncImage<Content: View, Placeholder: View>: View {
     private let content: (Image) -> Content
     private let placeholder: () -> Placeholder
     private var showsPlaceholderWhileLoading = false
+    private var revealsColdPoster = false
 
     public init(
         references: [ArtworkReference],
@@ -112,6 +113,7 @@ public struct FallbackAsyncImage<Content: View, Placeholder: View>: View {
                     sharedResolutionIdentity: sharedResolutionIdentity,
                     lookupIdentity: lookupIdentity,
                     showsPlaceholderWhileLoading: showsPlaceholderWhileLoading,
+                    revealsColdPoster: revealsColdPoster,
                     content: .image(content),
                     placeholder: placeholder
                 )
@@ -138,6 +140,12 @@ public struct FallbackAsyncImage<Content: View, Placeholder: View>: View {
     public func showingPlaceholderWhileLoading(_ isVisible: Bool) -> Self {
         var copy = self
         copy.showsPlaceholderWhileLoading = isVisible
+        return copy
+    }
+
+    func revealingVisiblePoster() -> Self {
+        var copy = self
+        copy.revealsColdPoster = true
         return copy
     }
 
@@ -551,6 +559,8 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
     let placeholder: () -> Placeholder
 
     @State private var image: UIImage?
+    @State private var posterAnchor: PendingPosterAnchor.Reference?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(tvOS)
     @Environment(\.artworkResolutionState) private var artworkResolution
     @Environment(\.detailEntranceSession) private var detailEntrance
@@ -602,6 +612,7 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
         lookupIdentity: String? = nil,
         reportedHeroID: String? = nil,
         showsPlaceholderWhileLoading: Bool = false,
+        revealsColdPoster: Bool = false,
         content: ResolvedArtworkContent<Content>,
         @ViewBuilder placeholder: @escaping () -> Placeholder
     ) {
@@ -685,7 +696,9 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
                 prefersLandscape: prefersLandscape
             )
         } : nil
-        _image = State(initialValue: prepared?.image ?? seeded?.image ?? preparedPreview?.image ?? seededPreview?.image)
+        let firstImage = prepared?.image ?? seeded?.image ?? preparedPreview?.image ?? seededPreview?.image
+        _image = State(initialValue: firstImage)
+        _posterAnchor = State(initialValue: revealsColdPoster && firstImage == nil ? .init() : nil)
         _resolved = State(initialValue: prepared != nil || seeded != nil || preparedPreview != nil || seededPreview != nil)
         _isPreviewQuality = State(initialValue: prepared == nil && seeded == nil
             && (preparedPreview != nil || seededPreview != nil))
@@ -732,12 +745,25 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
                     selectedDisplayIdentity == displayIdentity ? loadedKey : nil
                 )
             case .image(let render):
-                if let image {
+                if let posterAnchor, !reduceMotion {
+                    let visible = image != nil && posterAnchor.view.map {
+                        PosterArtworkReveal.isVisible($0, whileStationary: true)
+                    } == true
+                    ZStack {
+                        if let image {
+                            render(Image(uiImage: image))
+                                .transition(.asymmetric(insertion: .opacity, removal: .identity))
+                        } else {
+                            pendingArtwork
+                                .background { if !resolved { PendingPosterAnchor(reference: posterAnchor) } }
+                                .transition(.identity)
+                        }
+                    }
+                    .animation(visible ? .easeOut(duration: PosterArtworkReveal.duration) : nil, value: image != nil)
+                } else if let image {
                     render(Image(uiImage: image))
-                } else if resolved || showsPlaceholderWhileLoading {
-                    placeholder()
                 } else {
-                    palette.fill
+                    pendingArtwork
                 }
             }
         }
@@ -771,6 +797,14 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
         }
         .task(id: taskKey) {
             await resolve()
+        }
+    }
+
+    @ViewBuilder private var pendingArtwork: some View {
+        if resolved || showsPlaceholderWhileLoading {
+            placeholder()
+        } else {
+            palette.fill
         }
     }
 

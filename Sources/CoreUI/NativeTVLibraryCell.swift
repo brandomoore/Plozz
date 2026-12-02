@@ -34,6 +34,8 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
     private var compositeItem: String?
     /// The image view shows that item's artwork, composited or not, rather than a plain tile.
     private var showsArtwork = false
+    private var awaitsArtworkReveal = false
+    private weak var revealSurface: UIView?
     private var needsCompositeUpdate = true
 
     private var usesCompositedArtwork: Bool {
@@ -159,6 +161,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
         )
         let retainsSelection = identity != nil && artwork != nil && displayIdentity == artworkDisplayIdentity
         if !retainsSelection && (styleChanged || references != artworkReferences || artworkDisplayIdentity != displayIdentity) {
+            resetArtworkReveal()
             artworkDisplayIdentity = displayIdentity
             imageTask?.cancel()
             artworkReferences = references
@@ -194,6 +197,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
                     )
                     guard !Task.isCancelled, let self, self.imageRevision == revision else { return }
                     self.artwork = result?.image
+                    self.awaitsArtworkReveal = self.artwork != nil && self.window != nil
                     self.updateOverlay()
                     self.setNeedsUpdateConfiguration()
                 }
@@ -235,6 +239,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
         configuration.image = artwork ?? Self.placeholder
         configuration.overlayView = overlay
         nativeArtwork.configuration = configuration.updated(for: state)
+        revealArtworkIfPending(in: nativeArtwork)
         source.nativeArtworkView = nativeArtwork
     }
 
@@ -271,6 +276,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
                     let itemKey = item?.stablePresentationID
                     if let cached = NativeLibraryPosterBitmap.cachedImage(source: artwork, key: key) {
                         compositedArtwork.image = cached
+                        if artwork != nil { revealArtworkIfPending(in: compositedArtwork) }
                         compositeItem = itemKey
                         showsArtwork = artwork != nil
                     } else {
@@ -282,6 +288,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
                            abs(artwork.size.width / artwork.size.height - size.width / size.height) < 0.03 {
                             // Only when it already has the poster's shape: the image view scales to fill.
                             compositedArtwork.image = artwork
+                            revealArtworkIfPending(in: compositedArtwork)
                             compositeItem = itemKey
                             showsArtwork = true
                         } else if compositedArtwork.image == nil || compositeItem != itemKey {
@@ -298,7 +305,10 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
                             )
                             guard !Task.isCancelled, let self, let image,
                                   self.compositeKey == key, self.compositeSource === pending else { return }
-                            self.compositedArtwork?.image = image
+                            if let view = self.compositedArtwork {
+                                view.image = image
+                                if pending != nil { self.revealArtworkIfPending(in: view) }
+                            }
                             self.compositeItem = itemKey
                             self.showsArtwork = pending != nil
                         }
@@ -350,6 +360,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
 
     public override func prepareForReuse() {
         super.prepareForReuse()
+        resetArtworkReveal()
         imageTask?.cancel()
         imageTask = nil
         compositeTask?.cancel()
@@ -377,6 +388,7 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
     }
 
     public func cancelArtwork() {
+        resetArtworkReveal()
         imageTask?.cancel()
         imageTask = nil
         // An off-screen cell stops drawing too; a redisplay composites again.
@@ -385,11 +397,25 @@ public final class NativeTVLibraryCell: UICollectionViewCell, DetailTransitionFo
             compositeTask = nil
             compositeKey = nil
         }
+
         // A redisplayed cell must resume a cancelled image request.
         if artwork == nil {
             artworkReferences = []
             artworkDisplayIdentity = nil
         }
+    }
+
+    private func revealArtworkIfPending(in view: UIView) {
+        guard awaitsArtworkReveal else { return }
+        awaitsArtworkReveal = false
+        revealSurface = view
+        PosterArtworkReveal.animate(view, reduceMotion: environment.accessibilityReduceMotion)
+    }
+
+    private func resetArtworkReveal() {
+        awaitsArtworkReveal = false
+        revealSurface?.layer.removeAnimation(forKey: PosterArtworkReveal.animationKey)
+        revealSurface = nil
     }
 
     private func updateCaption(animated: Bool) {

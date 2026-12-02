@@ -1,5 +1,5 @@
 import CoreModels
-import CoreUI
+@testable import CoreUI
 import Observation
 import SwiftUI
 import UIKit
@@ -7,6 +7,81 @@ import XCTest
 
 @MainActor
 final class ArtworkStabilityHostedTests: XCTestCase {
+    func testVisibleColdPosterFadesAndCachedRevisitPaintsImmediately() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.close() }
+        let gate = OnlineGate()
+        let model = fixture.model
+        let poster = FallbackAsyncImage(
+            references: [.remote(fixture.second)], variant: .posterCard,
+            artworkPolicy: .init(area: .home, settings: .init(preference: .online)),
+            asyncFallbackURL: {
+                await MainActor.run { model.lookups += 1 }
+                return await gate.value()
+            },
+            onResolveReference: { model.selected = $0 }, pinIdentity: model.subject
+        ) { image in
+            image.resizable()
+        } placeholder: { Color.black }
+            .showingPlaceholderWhileLoading(true)
+            .revealingVisiblePoster()
+            .frame(width: 100, height: 80)
+            .background(Color.black)
+        func mount() {
+            fixture.window.rootViewController = UIHostingController(rootView: poster)
+            fixture.window.makeKeyAndVisible()
+            fixture.window.layoutIfNeeded()
+        }
+        mount()
+        try await waitUntil { model.lookups == 1 }
+        XCTAssertEqual(try fixture.displayedRed(), 0)
+        await gate.finish(fixture.first)
+        try await waitUntil { model.selected == .remote(fixture.first) }
+        var redValues: [UInt8] = []
+        let deadline = ContinuousClock.now + .seconds(1)
+        repeat {
+            redValues.append(try fixture.displayedRed())
+            if redValues.last == 255 { break }
+            try await Task.sleep(for: .milliseconds(10))
+        } while ContinuousClock.now < deadline
+        XCTAssertEqual(redValues.last, 255)
+        if !UIAccessibility.isReduceMotionEnabled {
+            XCTAssertTrue(redValues.contains { (5...249).contains($0) }, "No intermediate poster opacity: \(redValues)")
+        }
+
+        fixture.window.rootViewController = nil
+        mount()
+        XCTAssertEqual(try fixture.displayedRed(), 255, "Revisiting a decoded poster must not replay its fade.")
+    }
+
+    func testNativeRevealSkipsMotionAndClippedScrollingAncestors() async throws {
+        final class MovingRail: UIScrollView {
+            var moving = false
+            override var isDecelerating: Bool { moving }
+        }
+        let fixture = try await Fixture()
+        defer { fixture.close() }
+        fixture.window.rootViewController = UIViewController()
+        fixture.window.makeKeyAndVisible()
+        let rail = MovingRail(frame: CGRect(x: 0, y: 0, width: 120, height: 80))
+        let poster = UIView(frame: CGRect(x: 10, y: 10, width: 60, height: 60))
+        fixture.window.addSubview(rail)
+        rail.addSubview(poster)
+        let key = PosterArtworkReveal.animationKey
+        PosterArtworkReveal.animate(poster, reduceMotion: true)
+        XCTAssertNil(poster.layer.animation(forKey: key))
+        rail.moving = true
+        PosterArtworkReveal.animate(poster, reduceMotion: false)
+        XCTAssertNil(poster.layer.animation(forKey: key))
+        rail.moving = false
+        poster.frame.origin.x = 130
+        PosterArtworkReveal.animate(poster, reduceMotion: false)
+        XCTAssertNil(poster.layer.animation(forKey: key))
+        poster.frame.origin.x = 10
+        PosterArtworkReveal.animate(poster, reduceMotion: false)
+        XCTAssertNotNil(poster.layer.animation(forKey: key))
+    }
+
     func testLateCandidatesCannotReplacePaintedArtwork() async throws {
         let fixture = try await Fixture()
         defer { fixture.close() }
@@ -85,12 +160,12 @@ final class ArtworkStabilityHostedTests: XCTestCase {
         }
     }
 
-    private func waitUntil(_ condition: () -> Bool) async throws {
+    private func waitUntil(file: StaticString = #filePath, line: UInt = #line, _ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while !condition(), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(10))
         }
-        XCTAssertTrue(condition(), "Artwork did not reach the required state.")
+        XCTAssertTrue(condition(), "Artwork did not reach the required state.", file: file, line: line)
     }
 
     private actor OnlineGate {
@@ -185,6 +260,22 @@ final class ArtworkStabilityHostedTests: XCTestCase {
             window.rootViewController = host
             window.makeKeyAndVisible()
             window.layoutIfNeeded()
+        }
+
+        func displayedRed() throws -> UInt8 {
+            let image = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { output in
+                output.cgContext.translateBy(x: -window.bounds.midX, y: -window.bounds.midY)
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            let color = try XCTUnwrap(image.cgImage)
+            var pixel = [UInt8](repeating: 0, count: 4)
+            try pixel.withUnsafeMutableBytes { bytes in
+                let context = try XCTUnwrap(CGContext(
+                    data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+                context.draw(color, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            }
+            return pixel[0]
         }
 
         func assertRedImage(file: StaticString = #filePath, line: UInt = #line) throws {

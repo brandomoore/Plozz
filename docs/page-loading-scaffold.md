@@ -119,6 +119,12 @@ A revisit cache is only free if it is small. Two rules, both enforced here:
 When adding a cache, ask: what is the largest thing a single page can put in it, and
 what does that cost on the smallest device we support?
 
+### Poster artwork
+
+Media poster cards fade in the first artwork that replaces a visible placeholder.
+Cached first frames and quality upgrades appear immediately. Reduce Motion and
+active scrolling skip the reveal; neither artwork requests nor focus wait for it.
+
 ### Hero stages
 
 A hero is a page header that loads artwork and identity separately. Keep its
