@@ -629,6 +629,11 @@ Automatic reports describe technical errors, app/device information, screen
 categories and performance diagnostics, not a blanket anonymity guarantee.
 Manual uploads disclose additional playback/connection records and the user's
 required message, which is sent as written apart from surrounding whitespace.
+After local handoff the app shows a five-character code. Support can search
+`report.reference` on the technical event and its linked feedback. A code is
+not a receipt or a unique identifier; the full event ID links the pair. If only
+the technical event was queued, the app keeps the message for retry. Mobile
+can copy the code or open a public GitHub issue draft containing only the code.
 Submission copy does not promise confirmed server delivery. Privacy-policy
 content is maintained on the website.
 Manual attachments are constructed from typed activity categories/severity,

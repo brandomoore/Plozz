@@ -30,14 +30,22 @@ struct MobileServerOnboardingFixture: View {
         if page == "libraries-empty" { admission.recordStandaloneChoice() }
         let model = PlozziOSAppModel(appAdmissionStore: admission, accountStore: accounts,
                                      profileStore: ProfileStore(defaults: defaults))
-        if ["discovery", "sources", "libraries"].contains(page) {
+        if ["discovery", "sources", "libraries"].contains(page) || page.hasPrefix("saved") {
             do {
-                try accounts.add(Account(
-                    id: "fixture", server: Self.server(.jellyfin),
-                    userID: "alex", userName: "Alex", deviceID: "fixture"
-                ), token: "fixture")
-                try model.profiles.addSourceMemberships(["fixture"], for: model.profiles.activeProfileID)
+                let names = page == "saved-many" ? ["Alex", "Sam", "Taylor"] : page == "saved" ? ["Alex", "Sam"] : ["Alex"]
+                for (index, name) in names.enumerated() {
+                    let id = index == 0 ? "fixture" : "fixture-\(index)"
+                    try accounts.add(Account(
+                        id: id, server: Self.server(.jellyfin),
+                        userID: name.lowercased(), userName: name, deviceID: "fixture"
+                    ), token: "fixture")
+                    try model.profiles.addSourceMemberships([id], for: model.profiles.activeProfileID)
+                }
                 model.accountsProviders.reloadAccounts()
+                if page.hasPrefix("saved") {
+                    model.profiles.markFirstRunProfileSetupComplete()
+                    model.selectProfile(model.profiles.activeProfileID)
+                }
             } catch {
                 fatalError("Could not prepare onboarding fixture: \(error)")
             }
@@ -123,6 +131,14 @@ struct MobileServerOnboardingFixture: View {
             NavigationStack {
                 isolatedSignIn
                     .toolbar {
+                        if page == "saved-revoked" {
+                            ToolbarItem(placement: .primaryAction) {
+                                Button("Revoke fixture account") {
+                                    do { try appModel.accountStore.remove(id: "fixture") }
+                                    catch { fatalError("Could not revoke fixture credential: \(error)") }
+                                }
+                            }
+                        }
                         if page != "plex" && page != "plex-servers" {
                             ToolbarItem(placement: .cancellationAction) {
                                 Button("Cancel") { showingSetup = false }
@@ -162,7 +178,8 @@ struct MobileServerOnboardingFixture: View {
         } else {
             ManagedServerSignInView(
                 server: Self.server(page == "emby" ? .emby : .jellyfin),
-                appModel: appModel, onComplete: {}, onCancel: {},
+                appModel: appModel, offersSavedSignIns: page.hasPrefix("saved"),
+                onComplete: { completedIDs = ["saved"] }, onCancel: {},
                 onAuthenticated: { completedIDs = [$0.server.id] }, http: http
             )
         }

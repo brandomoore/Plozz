@@ -52,9 +52,20 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         XCTAssertTrue(send.isEnabled)
         send.tap()
         XCTAssertEqual(app.staticTexts["diagnostics-submission-count"].label, "1")
-        XCTAssertTrue(app.staticTexts["Diagnostics submitted for delivery. Thank you."].waitForExistence(timeout: 5))
+        let code = app.staticTexts["diagnostics-reference"]
+        XCTAssertTrue(code.waitForExistence(timeout: 5))
+        XCTAssertEqual(code.label.count, 5)
+        capture("report-code")
         XCTAssertNotEqual(message.value as? String, "Silo search returned no matches")
         XCTAssertFalse(send.isEnabled)
+        app.buttons["Copy code"].tap()
+        XCTAssertTrue(app.buttons["Copied"].exists)
+        let openedDraft = app.staticTexts["diagnostics-opened-draft"]
+        XCTAssertFalse(openedDraft.exists)
+        app.descendants(matching: .any)["Draft Public GitHub Issue"].firstMatch.tap()
+        XCTAssertTrue(openedDraft.waitForExistence(timeout: 5))
+        let query = URLComponents(string: openedDraft.label)?.queryItems
+        XCTAssertEqual(query?.first { $0.name == "logs" }?.value, "Diagnostic reference: \(code.label)")
     }
 
     func testFailedSubmissionKeepsDraftForRetry() {
@@ -67,6 +78,19 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         send.tap()
         XCTAssertEqual(app.staticTexts["diagnostics-submission-count"].label, "1")
         XCTAssertEqual(field.value as? String, "Sync stopped")
+        XCTAssertTrue(send.isEnabled)
+    }
+
+    func testPartialHandoffShowsTheReportCodeAndKeepsTheMessageForRetry() {
+        launch(arguments: ["--diagnostics-enabled", "--diagnostics-partial"])
+        let field = messageField
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("Episodes disappeared")
+        let send = app.buttons["diagnostics-submit"]
+        send.tap()
+        XCTAssertTrue(app.staticTexts["diagnostics-reference"].waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Episodes disappeared")
         XCTAssertTrue(send.isEnabled)
     }
 
@@ -114,7 +138,7 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
         app.buttons["content-failure-details"].tap()
         let field = messageField
         let send = app.buttons["diagnostics-submit"]
-        let confirmation = app.staticTexts["Diagnostics submitted for delivery. Thank you."]
+        let confirmation = app.staticTexts["diagnostics-reference"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         for note in ["Missing episode", "Playback failed again"] {
             XCTAssertTrue(field.isEnabled)

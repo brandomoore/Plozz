@@ -9,6 +9,7 @@ struct DiagnosticsSharingFixture: View {
     @State private var message = ProcessInfo.processInfo.arguments.contains("--diagnostics-with-message")
         ? "Search returned no matches" : ""
     @State private var submissions = 0
+    @State private var issueDraft: URL?
     private let isConfigured = !ProcessInfo.processInfo.arguments.contains("--diagnostics-unavailable")
     private let isLight = ProcessInfo.processInfo.arguments.contains("--light")
 
@@ -30,11 +31,21 @@ struct DiagnosticsSharingFixture: View {
             }
         }
         .overlay(alignment: .bottomLeading) {
-            Text(verbatim: "\(submissions)")
-                .foregroundStyle(.clear)
-                .accessibilityIdentifier("diagnostics-submission-count")
-                .allowsHitTesting(false)
+            VStack {
+                Text(verbatim: "\(submissions)")
+                    .accessibilityIdentifier("diagnostics-submission-count")
+                if let issueDraft {
+                    Text(verbatim: issueDraft.absoluteString)
+                        .accessibilityIdentifier("diagnostics-opened-draft")
+                }
+            }
+            .foregroundStyle(.clear)
+            .allowsHitTesting(false)
         }
+        .environment(\.openURL, OpenURLAction { url in
+            issueDraft = url
+            return .handled
+        })
         .environment(\.themePalette, isLight ? .light : .dark)
         .environment(\.colorScheme, isLight ? .light : .dark)
         .environment(\.locale, Locale(identifier: "en_US"))
@@ -43,7 +54,7 @@ struct DiagnosticsSharingFixture: View {
 
     private var issueForm: IssueDiagnosticSubmissionForm {
         if ProcessInfo.processInfo.arguments.contains("--diagnostics-accept") {
-            return IssueDiagnosticSubmissionForm(sharingEnabled: $sharingEnabled, isConfigured: isConfigured) { _, _ in true }
+            return IssueDiagnosticSubmissionForm(sharingEnabled: $sharingEnabled, isConfigured: isConfigured) { _, _ in .queued(.init()) }
         }
         return IssueDiagnosticSubmissionForm(sharingEnabled: $sharingEnabled, isConfigured: isConfigured)
     }
@@ -67,7 +78,8 @@ private struct DiagnosticsSharingSettingsFixture: View {
                    !ProcessInfo.processInfo.arguments.contains("--diagnostics-submitted") {
                     MobileDiagnosticsSubmissionSection(sharingEnabled: $sharingEnabled, isConfigured: isConfigured) { _ in
                         submissions += 1
-                        return !ProcessInfo.processInfo.arguments.contains("--diagnostics-fail")
+                        if ProcessInfo.processInfo.arguments.contains("--diagnostics-partial") { return .reportWithoutMessage(.init()) }
+                        return ProcessInfo.processInfo.arguments.contains("--diagnostics-fail") ? .failed : .queued(.init())
                     }
                 } else {
                     buttonStateFixture

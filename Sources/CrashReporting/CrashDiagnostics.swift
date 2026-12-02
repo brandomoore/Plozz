@@ -5,6 +5,17 @@ import CoreNetworking
 import Sentry
 #endif
 
+public enum DiagnosticSubmission: Equatable, Sendable {
+    case queued(DiagnosticReference)
+    case reportWithoutMessage(DiagnosticReference)
+    case failed
+
+    public var isQueued: Bool {
+        if case .queued = self { return true }
+        return false
+    }
+}
+
 /// On-demand technical reports constructed from allowlisted fields.
 /// Raw activity messages and free-form playback traces never become attachments.
 /// The playback export includes independently retained, typed failure snapshots
@@ -13,7 +24,7 @@ import Sentry
 /// This deliberately piggybacks on the existing opt-in Sentry pipe: it only does
 /// anything when crash reporting is both **configured** (a DSN was baked into the
 /// build) *and* **enabled** (the user turned it on in Help & Diagnostics, so the
-/// SDK is actually running). Otherwise it sends nothing and returns `false`, and
+/// SDK is actually running). Otherwise it sends nothing and returns `.failed`, and
 /// the caller should tell the user to turn crash reporting on first.
 public enum CrashDiagnostics {
     /// A pasted Plozz field dump is evidence, not a description of the problem.
@@ -29,19 +40,18 @@ public enum CrashDiagnostics {
     }
 
     /// Send a filtered diagnostic attachment and explicitly submitted feedback.
-    /// Returns `true` for SDK handoff, not confirmation of server delivery;
-    /// `false` when the message is blank, reporting is inactive, or either event was rejected.
+    /// Local SDK handoff is not confirmation of server delivery.
     @MainActor
     @discardableResult
     public static func send(
         note: String? = nil, issue: PlaybackDiagnosticReport? = nil, episodeRail: EpisodeRailDiagnostic? = nil
-    ) async -> Bool {
+    ) async -> DiagnosticSubmission {
         guard let note = normalizedNote(note) else {
             PlozzLog.app.error("A message is required to submit diagnostics; nothing submitted.")
-            return false
+            return .failed
         }
         #if canImport(Sentry)
-        guard SentrySDK.isEnabled else { return false }
+        guard SentrySDK.isEnabled else { return .failed }
         let scope = DiagnosticExportScope()
         let playbackJournal = await PlaybackDiagnosticJournal.shared.export(scope: scope)
         return send(
@@ -64,7 +74,7 @@ public enum CrashDiagnostics {
             captureFeedback: { SentrySDK.capture(event: $0) }
         )
         #else
-        return false
+        return .failed
         #endif
     }
 
@@ -95,14 +105,16 @@ public enum CrashDiagnostics {
         operations: PerformanceDiagnostics = .shared,
         captureEvent: (Event, Attachment) -> SentryId,
         captureFeedback: (Event) -> SentryId
-    ) -> Bool {
+    ) -> DiagnosticSubmission {
         guard let message = normalizedNote(note) else {
             PlozzLog.app.error("A message is required to submit diagnostics; nothing submitted.")
-            return false
+            return .failed
         }
-        guard isEnabled else { return false }
+        guard isEnabled else { return .failed }
 
+        let reference = DiagnosticReference()
         let report = TechnicalReport(
+            reference: reference.code,
             issueDetails: issue?.supportText, episodeRail: episodeRail,
             activity: activity(), sources: sourceDiagnostics(), preparation: preparationDiagnostics(),
             library: libraryDiagnostics(), connections: connectionDiagnostics(),
@@ -117,11 +129,11 @@ public enum CrashDiagnostics {
             body = try encoder.encode(report)
         } catch {
             PlozzLog.app.error("Unable to encode the privacy-filtered diagnostic report; nothing submitted.")
-            return false
+            return .failed
         }
         guard body.count <= 4 * 1_024 * 1_024 else {
             PlozzLog.app.error("Privacy-filtered diagnostic report exceeded its size limit; nothing submitted.")
-            return false
+            return .failed
         }
         let attachment = Attachment(
             data: body,
@@ -131,9 +143,9 @@ public enum CrashDiagnostics {
 
         let event = Event(level: .info)
         event.message = SentryMessage(formatted: "User diagnostics report")
-        event.tags = ["report.kind": "user-diagnostics"]
+        event.tags = ["report.kind": "user-diagnostics", "report.reference": reference.code]
         let eventID = captureEvent(event, attachment)
-        guard eventID != .empty else { return false }
+        guard eventID != .empty else { return .failed }
 
         let feedback = SentryFeedback(
             message: message,
@@ -145,13 +157,14 @@ public enum CrashDiagnostics {
         // Sentry's feedback convenience API bypasses beforeSend. Keep this a
         // normal event until our privacy hook scrubs it and sets the feedback type.
         let feedbackEvent = Event(level: .info)
-        feedbackEvent.tags = ["report.kind": "user-feedback"]
+        feedbackEvent.tags = ["report.kind": "user-feedback", "report.reference": reference.code]
         feedbackEvent.context = ["feedback": feedback.serialize()]
-        return captureFeedback(feedbackEvent) != .empty
+        return captureFeedback(feedbackEvent) != .empty ? .queued(reference) : .reportWithoutMessage(reference)
     }
 
     private struct TechnicalReport: Encodable {
         let format = "plozz-user-diagnostics-2"
+        let reference: String
         let issueDetails: String?
         let episodeRail: EpisodeRailDiagnostic?
         let activity: PlozzLog.ActivityExport

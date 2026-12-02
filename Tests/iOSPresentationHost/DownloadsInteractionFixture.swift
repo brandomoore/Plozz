@@ -234,6 +234,10 @@ private struct SeasonActionsHTTP: HTTPClient {
                 """
             }
         case "/api/v1/tv/83867/season/2":
+            if ProcessInfo.processInfo.arguments.contains("--roster-denied") {
+                HTTPResponseDiagnostics.recordHTTPFailure(status: 403)
+                throw AppError.unauthorized
+            }
             json = """
             {"seasonNumber":2,"episodes":[
              {"id":1,"name":"One Year Later","episodeNumber":1,"seasonNumber":2,"airDate":"2025-04-22"},

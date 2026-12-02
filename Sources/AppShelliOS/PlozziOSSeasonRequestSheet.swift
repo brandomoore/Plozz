@@ -44,7 +44,7 @@ struct PlozziOSSeasonRequestSheet: View {
             }
             .contentMargins(.top, 12, for: .scrollContent)
             .listSectionSpacing(16)
-            .navigationTitle("Seasons")
+            .navigationTitle("Requests")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

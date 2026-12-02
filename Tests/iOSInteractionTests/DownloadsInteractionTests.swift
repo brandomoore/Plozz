@@ -127,11 +127,16 @@ final class DownloadsInteractionTests: XCTestCase {
             app.collectionViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix)).firstMatch
         }
         downloads.tap()
+        XCTAssertTrue(app.navigationBars["Downloads"].waitForExistence(timeout: 5))
         let season = button("Season 2")
         XCTAssertTrue(season.waitForExistence(timeout: 5))
         XCTAssertTrue(button("Download All Available Episodes").exists)
         XCTAssertFalse(button("Request All Missing").exists)
         XCTAssertFalse(button("Request Season 1").exists)
+        let downloadsPage = XCTAttachment(screenshot: app.screenshot())
+        downloadsPage.name = "series-downloads-page"
+        downloadsPage.lifetime = .keepAlways
+        add(downloadsPage)
         season.tap()
         XCTAssertTrue(button("Download One Year Later").waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(button("Request Season").exists)
@@ -139,14 +144,44 @@ final class DownloadsInteractionTests: XCTestCase {
         app.buttons["Close"].tap()
 
         requests.tap()
+        XCTAssertTrue(app.navigationBars["Requests"].waitForExistence(timeout: 5))
         XCTAssertTrue(button("Request All Missing").waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(button("Request Season 1").exists)
         XCTAssertFalse(button("Download All Available Episodes").exists)
+        let requestsPage = XCTAttachment(screenshot: app.screenshot())
+        requestsPage.name = "series-requests-page"
+        requestsPage.lifetime = .keepAlways
+        add(requestsPage)
         season.tap()
         XCTAssertTrue(button("Request Season").waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertTrue(app.staticTexts["Sagrona Teema"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(button("Download One Year Later").exists)
         XCTAssertFalse(button("Download All Available Episodes").exists)
+    }
+
+    func testSeasonRequestsExplainRosterFailureWithoutHidingLibraryEpisodes() {
+        app.terminate()
+        app.launchArguments += ["--season-actions", "--roster-denied"]
+        app.launch()
+        let requests = app.buttons["Season Requests"]
+        XCTAssertTrue(requests.waitForExistence(timeout: 10))
+        requests.tap()
+        let season = app.collectionViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Season 2")).firstMatch
+        XCTAssertTrue(season.waitForExistence(timeout: 5))
+        season.tap()
+        let details = app.buttons["content-failure-details"]
+        XCTAssertTrue(details.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertLessThanOrEqual(details.frame.height, app.buttons["content-failure-retry"].frame.height + 2)
+        XCTAssertTrue(app.staticTexts["One Year Later"].firstMatch.exists)
+        let attachment = XCTAttachment(screenshot: app.screenshot())
+        attachment.name = "requests-season-error"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        details.tap()
+        let report = app.staticTexts["playback-diagnostic-report"]
+        XCTAssertTrue(report.waitForExistence(timeout: 5))
+        XCTAssertTrue(report.label.contains("reason=accessDenied"))
+        XCTAssertTrue(report.label.contains("http_status=403"))
     }
 
     func testAvailableSeasonsStillOpenStatusWithoutAnOfflineCopy() {

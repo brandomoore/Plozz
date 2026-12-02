@@ -3,8 +3,58 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
-/// The ordinary form stays mounted and starts immediately. A bounded footer
-/// offers verified alternatives without adding another scroll or navigation step.
+#if os(iOS)
+public struct SavedServerSignInActions: View {
+    let accounts: [Account]
+    let use: (Account) throws -> Void
+    @State private var failed = false
+
+    public init(accounts: [Account], use: @escaping (Account) throws -> Void) {
+        self.accounts = accounts
+        self.use = use
+    }
+
+    public var body: some View {
+        if !accounts.isEmpty {
+            choices
+        }
+    }
+
+    private var choices: some View {
+        VStack(spacing: PlozzTheme.Spacing.small) {
+            if accounts.count <= 2 {
+                ForEach(accounts) { account in
+                    Button { select(account) } label: {
+                        Label("Sign in as \(account.userName)", systemImage: "person.crop.circle")
+                            .plozzPageActionLabel()
+                    }
+                    .plozzPageActionButton(role: .secondary)
+                }
+            } else {
+                Menu {
+                    ForEach(accounts) { account in
+                        Button("Sign in as \(account.userName)") { select(account) }
+                    }
+                } label: {
+                    Label("Saved Sign-ins", systemImage: "person.2")
+                        .plozzPageActionLabel()
+                }
+                .plozzPageActionButton(role: .secondary)
+            }
+            if failed {
+                InlineErrorMessage(Text("This saved sign-in is unavailable. Sign in again."))
+                    .font(.callout)
+            }
+        }
+    }
+
+    private func select(_ account: Account) {
+        do { try use(account) } catch { failed = true }
+    }
+}
+#endif
+
+/// Keep the fresh sign-in active while offering verified alternatives.
 public struct SavedServerSignInChoices<Fresh: View>: View {
     let accounts: [Account]
     let use: (Account) throws -> Void

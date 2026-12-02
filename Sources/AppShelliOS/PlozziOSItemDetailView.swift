@@ -2235,7 +2235,7 @@ private struct PlozziOSSeriesDownloadPicker: View {
             }
             .contentMargins(.top, 12, for: .scrollContent)
             .listSectionSpacing(16)
-            .navigationTitle("Seasons")
+            .navigationTitle(mode == .downloads ? Text("Downloads") : Text("Requests"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -2836,17 +2836,14 @@ private struct PlozziOSSeasonDownloadPicker: View {
                                 onRequest: onRequestSeason
                             )
                         }
-                        if metadataState == .failed {
-                            Button {
-                                Task { await loadMetadata(forceRefresh: true) }
-                            } label: {
-                                SeriesDownloadActionLabel(
-                                    title: "Retry Episode Information",
-                                    subtitle: "Couldn’t load the full episode list.",
-                                    systemImage: "arrow.clockwise"
-                                ) {}
+                        if case .failed(let reason, let status) = metadataState {
+                            VStack(alignment: .leading, spacing: 12) {
+                                InlineErrorMessage(Text(reason.message))
+                                ContentFailureActions(report: .seasonEpisodes(reason, httpStatus: status)) {
+                                    Task { await loadMetadata(forceRefresh: true) }
+                                }
+                                .labelStyle(.titleAndIcon)
                             }
-                            .buttonStyle(.plain)
                         }
                     } header: {
                         SeasonEpisodeCoverageHeader(

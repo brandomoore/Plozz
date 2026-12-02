@@ -34,7 +34,7 @@ public struct DiagnosticsSendButton: View {
         } label: {
             Label {
                 if isSubmitted {
-                    Text("Submitted")
+                    Text("Queued")
                 } else if isConfigured && !sharingEnabled {
                     Text(SettingsCopy.enableDiagnosticSharing)
                 } else {

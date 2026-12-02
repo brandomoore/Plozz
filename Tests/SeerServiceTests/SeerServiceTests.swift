@@ -785,8 +785,8 @@ final class SeerServiceTests: XCTestCase {
         let absent = await service.seasonEpisodeRoster(for: item, seasonNumber: 1)
         let malformed = await service.seasonEpisodeRoster(for: item, seasonNumber: 1)
 
-        XCTAssertEqual(absent, .failed)
-        XCTAssertEqual(malformed, .failed)
+        XCTAssertEqual(absent, .failed(.unreadable, httpStatus: 200))
+        XCTAssertEqual(malformed, .failed(.unreadable, httpStatus: 200))
     }
 
     func testSeasonEpisodeRosterFailsForInvalidOrConflictingEpisodeCoordinates() async {
@@ -850,7 +850,8 @@ final class SeerServiceTests: XCTestCase {
                 await service.seasonEpisodeRoster(for: item, seasonNumber: 1)
             )
         }
-        XCTAssertEqual(results, [.failed, .failed, .failed, .failed])
+        XCTAssertEqual(results, [.failed(.episodeNumbering), .failed(.episodeNumbering),
+                                 .failed(.episodeNumbering), .failed(.wrongSeason)])
     }
 
     func testSeasonEpisodeRosterUnavailableForDisconnectedInvalidOrUnsupportedInputs() async {
@@ -909,7 +910,7 @@ final class SeerServiceTests: XCTestCase {
 
         let result = await service.seasonEpisodeRoster(for: item, seasonNumber: 1)
 
-        XCTAssertEqual(result, .failed)
+        XCTAssertEqual(result, .failed(.unreachable))
     }
 
     func testSeasonEpisodeRosterRejectsLateCompletionAfterReconnect() async throws {

@@ -431,6 +431,43 @@ final class MobileServerOnboardingInteractionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["654321"].waitForExistence(timeout: 8))
     }
 
+    func testVerifiedSavedSignInsShareTheFreshFormAndRemainSelectable() {
+        for page in ["saved", "saved-many", "saved-one"] {
+            let app = launch(page)
+            let password = app.buttons["Use Password"]
+            XCTAssertTrue(password.waitForExistence(timeout: 8))
+            let hasMenu = page == "saved-many"
+            if hasMenu { password.tap() }
+            let action = app.buttons[hasMenu ? "Saved Sign-ins" : "Sign in as Alex"]
+            XCTAssertTrue(action.waitForExistence(timeout: 5), app.debugDescription)
+            let alternate = hasMenu ? app.buttons["Use Quick Connect"] : password
+            XCTAssertEqual(action.frame.minX, alternate.frame.minX, accuracy: 1)
+            XCTAssertEqual(action.frame.width, alternate.frame.width, accuracy: 1)
+            if !action.isHittable { app.swipeUp() }
+            if page == "saved" {
+                app.swipeUp()
+                attach(app, name: "saved-jellyfin-accounts")
+            }
+            action.tap()
+            if hasMenu {
+                app.buttons["Sign in as Taylor"].coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5)).tap()
+            }
+            XCTAssertTrue(app.staticTexts["onboarding-completed"].waitForExistence(timeout: 5))
+            app.terminate()
+        }
+    }
+
+    func testRevokedSavedSignInKeepsFreshAuthenticationAvailable() {
+        let app = launch("saved-revoked")
+        let saved = app.buttons["Sign in as Alex"]
+        XCTAssertTrue(saved.waitForExistence(timeout: 8))
+        app.buttons["Revoke fixture account"].tap()
+        XCTAssertTrue(saved.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["onboarding-completed"].exists)
+        app.buttons["Use Password"].tap()
+        XCTAssertTrue(app.secureTextFields.firstMatch.waitForExistence(timeout: 5))
+    }
+
     func testPlexStartsWithNoServersSelectedAndAddsOnlyExplicitChoices() throws {
         let app = launch("plex-servers")
         defer { app.terminate() }

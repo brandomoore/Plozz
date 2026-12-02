@@ -72,7 +72,9 @@ account/session persistence.
   addresses. Manual and discovered addresses pass through `ServerPickerViewModel`
   validation. On a verified Jellyfin or Emby server, fresh sign-in is primary;
   a separate action can use an authorized saved login for that exact server and
-  endpoint. It never uses a hostname match or silently selects a saved login.
+  endpoint. Saved sign-ins sit inside the scrolling form as secondary page
+  actions; three or more share a menu. The app never uses a hostname match or
+  silently selects a saved login.
   `ServerOnboardingPage` keeps mobile discovery, Quick Connect, password, and
   Plex screens scrollable and width-capped on iPhone and iPad. Plex keeps browser
   linking and manual codes. No servers start checked, even if only one is
