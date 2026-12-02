@@ -163,7 +163,7 @@ for a covered page, another item's theme, or a settings preview.
   still opens that sheet; failures never enable a whole-series request.
   The sheet shows each numbered season's own poster. Missing seasons use
   grayscale artwork at 25% opacity, including while a request is pending.
-  Their dotted outline uses 80% of the usual opacity, with or without a poster.
+  Their dotted outline uses 92% of the usual opacity, with or without a poster.
   Available and partially available seasons stay in color. Only the image is
   dimmed, not the status or Request action. Library season rows keep their
   server artwork, with the same season's catalog poster as a fallback.

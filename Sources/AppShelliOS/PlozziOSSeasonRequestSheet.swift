@@ -101,7 +101,7 @@ struct PlozziOSSeasonRowArtwork: View {
         } else {
             let coverage = row.requestState?.coverageStatus
             let missing = !row.hasLibraryContent && coverage != .available && coverage != .partiallyAvailable
-            let outline = MediaArtworkPlaceholder(symbol: .media).opacity(missing ? 0.8 : 1)
+            let outline = MediaArtworkPlaceholder(symbol: .media).opacity(missing ? 0.92 : 1)
             SeasonDownloadRowArtwork(showsMediaEdge: false) {
                 if let url = row.requestState?.posterURL {
                     FallbackAsyncImage(references: [.remote(url)], variant: .posterCard) { image in
