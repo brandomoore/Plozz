@@ -167,6 +167,13 @@ for a covered page, another item's theme, or a settings preview.
   Available and partially available seasons stay in color. Only the image is
   dimmed, not the status or Request action. Library season rows keep their
   server artwork, with the same season's catalog poster as a fallback.
+  On iPhone and iPad, show detail has separate toolbar buttons. The download
+  arrow manages offline copies of library episodes, whether or not Seerr is
+  connected. The request plus opens season status and requests, including
+  requests for missing episodes inside a partially owned season. A ring around
+  the plus shows reported server transfer progress, not progress on this device.
+  A check replaces the plus when all numbered seasons are available on the server;
+  it still opens season status.
   Home pauses hero navigation/auto-advance while the sheet is open, dismisses it
   when the request profile/server changes, and presents confirmations/errors in
   the sheet without bypassing the existing request-context checks.

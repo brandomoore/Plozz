@@ -746,11 +746,7 @@ struct PlozziOSHomeView: View {
 
     private func heroRequestPresentation(inSheet: Bool) -> PlozziOSRequestPresentation {
         PlozziOSRequestPresentation(
-            presentsDownloads: Binding(
-                get: { heroSeasonRequestItem != nil },
-                set: { if !$0 { heroSeasonRequestItem = nil } }
-            ),
-            isSheet: inSheet,
+            isEnabled: (heroSeasonRequestItem != nil) == inSheet,
             error: $heroRequestError,
             confirmationItem: $heroRequestConfirmItem,
             confirmationSeasons: $heroRequestConfirmSeasons,

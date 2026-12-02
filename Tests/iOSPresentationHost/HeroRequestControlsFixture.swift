@@ -112,7 +112,7 @@ struct HeroRequestControlsFixture: View {
 
     private func requestPresentation(isSheet: Bool) -> PlozziOSRequestPresentation {
         .init(
-            presentsDownloads: $presentsSeasons, isSheet: isSheet, error: $error,
+            isEnabled: presentsSeasons == isSheet, error: $error,
             confirmationItem: $confirmationItem, confirmationSeasons: $confirmationSeasons,
             confirmationContext: $confirmationContext,
             onConfirm: { _, seasons, _ in submit(seasons ?? []) }
