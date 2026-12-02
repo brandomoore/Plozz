@@ -80,6 +80,39 @@ final class ProfilePickerInteractionTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["fixture-profile-result"].label, "Jamie")
     }
 
+    func testResumedProfileOpensSelectedSourceWithOneTap() {
+        app.launchArguments = ["--profile-selection-fixture", "--root-profile-selection"]
+        app.launch()
+
+        let addProfile = app.buttons["Add Profile"]
+        XCTAssertTrue(addProfile.waitForExistence(timeout: 10), app.debugDescription)
+        addProfile.tap()
+        let name = app.textFields["profile-name-input"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Taylor")
+        app.buttons["Create"].tap()
+
+        let jellyfin = app.buttons["add-server-provider-jellyfin"]
+        XCTAssertTrue(jellyfin.waitForExistence(timeout: 8), app.debugDescription)
+        app.navigationBars.buttons["Back"].tap()
+        let profile = app.buttons["Taylor"]
+        XCTAssertTrue(profile.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
+        profile.tap()
+        XCTAssertTrue(jellyfin.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        jellyfin.tap()
+
+        let address = app.textFields["add-server-address"]
+        XCTAssertTrue(address.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Jellyfin"].exists)
+        app.navigationBars.buttons["Cancel"].tap()
+        let emby = app.buttons["add-server-provider-emby"]
+        XCTAssertTrue(emby.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        emby.tap()
+        XCTAssertTrue(address.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Emby"].exists)
+    }
+
     func testPlexPINStaysInsidePickerAndCancelReturnsToProfiles() throws {
         app.launchArguments = ["--profile-selection-fixture"]
         app.launch()

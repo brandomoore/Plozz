@@ -121,8 +121,10 @@ struct ProfileSelectionInteractionFixture: View {
         } catch {
             preconditionFailure("Could not create synthetic account: \(error)")
         }
-        if arguments.contains("--switch-profile-theme") {
+        if Self.usesRoot {
             profiles.markFirstRunProfileSetupComplete()
+        }
+        if arguments.contains("--switch-profile-theme") {
             let incoming = ThemeSettingsStore(namespace: protected.settingsNamespace(isDefault: false))
             incoming.save(.dark)
             incoming.saveGradientEnabled(arguments.contains("--incoming-gradient"))
@@ -161,11 +163,16 @@ struct ProfileSelectionInteractionFixture: View {
     }
 
     var body: some View {
-        if arguments.contains("--switch-profile-theme") {
+        if Self.usesRoot {
             PlozziOSRootView(appModel: appModel)
         } else {
             selectionFixture
         }
+    }
+
+    private static var usesRoot: Bool {
+        let arguments = ProcessInfo.processInfo.arguments
+        return arguments.contains("--root-profile-selection") || arguments.contains("--switch-profile-theme")
     }
 
     private var selectionFixture: some View {

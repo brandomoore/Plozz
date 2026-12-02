@@ -14,9 +14,13 @@ struct PlozziOSProfileSetupView: View {
     let onDone: () -> Void
     @Environment(\.themePalette) private var palette
 
-    @State private var showingAddServer = false
-    @State private var addUserServer: MediaServer?
-    @State private var selectedProvider: ProviderKind?
+    private struct ServerDestination: Identifiable {
+        let id = UUID()
+        let provider: ProviderKind?
+        let address: String
+    }
+
+    @State private var serverDestination: ServerDestination?
 
     var body: some View {
         NavigationStack {
@@ -25,7 +29,7 @@ struct PlozziOSProfileSetupView: View {
             } else {
                 PlozziOSMyLibrariesSettingsView(
                     appModel: appModel,
-                    onAddServer: showAddServer,
+                    onAddServer: { showAddServer(provider: nil) },
                     onAddUser: showAddUser(on:),
                     presentation: .profileSetup
                 )
@@ -48,17 +52,10 @@ struct PlozziOSProfileSetupView: View {
         // rather than being allowed to strand the profile mid-flow.
         .interactiveDismissDisabled()
         .plozzSheet(
-            isPresented: $showingAddServer,
-            onDismiss: {
-                appModel.finishManagedServerPresentation()
-                addUserServer = nil
-                selectedProvider = nil
-            }
-        ) {
+            item: $serverDestination, onDismiss: appModel.finishManagedServerPresentation
+        ) { destination in
             AddServerView(
-                appModel: appModel,
-                initialProvider: selectedProvider ?? addUserServer?.provider,
-                initialAddress: addUserServer?.baseURL.absoluteString ?? ""
+                appModel: appModel, initialProvider: destination.provider, initialAddress: destination.address
             )
             .presentationSizing(.page)
         }
@@ -95,8 +92,7 @@ struct PlozziOSProfileSetupView: View {
             ServerProviderChoices { provider in
                 guard appModel.permitsSourceSetup(generation: generation),
                       appModel.profileOnboardingID == appModel.profiles.activeProfileID else { return }
-                selectedProvider = provider
-                showAddServer()
+                showAddServer(provider: provider)
             }
             .disabled(!permitted)
             if let error = appModel.accountError {
@@ -116,14 +112,13 @@ struct PlozziOSProfileSetupView: View {
     }
 
     private func showAddUser(on server: MediaServer) {
-        addUserServer = server
         appModel.beginAddingUser(on: server)
-        showingAddServer = true
+        serverDestination = ServerDestination(provider: server.provider, address: server.baseURL.absoluteString)
     }
 
-    private func showAddServer() {
+    private func showAddServer(provider: ProviderKind?) {
         appModel.beginManagedServerPresentation()
-        showingAddServer = true
+        serverDestination = ServerDestination(provider: provider, address: "")
     }
 
     private var plexUserSelectionBinding:
