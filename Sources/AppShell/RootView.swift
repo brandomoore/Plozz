@@ -1676,7 +1676,7 @@ struct AccountSetupOverlay: ViewModifier {
 }
 
 /// Keeps PIN and add-account detours inside the new-profile setup cover.
-private struct ProfileSetupFlowView: View {
+struct ProfileSetupFlowView: View {
     let appState: AppState
     let profile: Profile
     @State private var librariesStore = ProfileSetupLibrariesLoader()
@@ -1700,16 +1700,19 @@ private struct ProfileSetupFlowView: View {
             AppBackground(palette: setupPalette)
             .ignoresSafeArea()
 
-            ProfileSetupLibrariesView(
-                scope: appState.profileLibrariesScope(librariesStore: librariesStore),
-                navigationState: librariesNavigation
-            ) {
-                appState.completeProfileLibrariesInsideSetup(for: profile.id)
-                stage = .seerr
+            if !appState.isConnectingFirstProfileSource && stage == .libraries {
+                ProfileSetupLibrariesView(
+                    scope: appState.profileLibrariesScope(librariesStore: librariesStore),
+                    navigationState: librariesNavigation
+                ) {
+                    appState.completeProfileLibrariesInsideSetup(for: profile.id)
+                    stage = .seerr
+                }
+                .task { await librariesStore.reload(appState: appState) }
+                .opacity(showsDetour ? 0 : 1)
+                .allowsHitTesting(!showsDetour)
+                .accessibilityHidden(showsDetour)
             }
-            .task { await librariesStore.reload(appState: appState) }
-            .opacity(stage == .libraries ? 1 : 0)
-            .allowsHitTesting(stage == .libraries && !showsDetour)
 
             if let request = appState.plexHomeUsers.pendingPlexPINRequest {
                 PlexPINEntryView(
@@ -1733,18 +1736,27 @@ private struct ProfileSetupFlowView: View {
                         deviceColorScheme: deviceColorScheme
                     )
                 }
+            } else if case let .failed(error, _) = appState.state {
+                FailureView(message: error.userMessage) { appState.retry() }
             } else {
                 stageContent
             }
         }
         // Explicitly disable implicit fades between stage enum values.
         .transaction { $0.animation = nil }
+        .onAppear { appState.beginFirstProfileSourceIfNeeded(for: profile.id) }
+        .onChange(of: appState.profilesModel.activeProfile.needsSetup) { _, needsSetup in
+            if !needsSetup, appState.profilesModel.activeProfileID == profile.id, stage == .libraries {
+                stage = .seerr
+            }
+        }
         .prepareSeerrSetup(appState.seerService)
     }
 
     private var showsDetour: Bool {
         if appState.plexHomeUsers.pendingPlexPINRequest != nil { return true }
         if case .onboarding = appState.state { return true }
+        if case .failed = appState.state { return true }
         return false
     }
 

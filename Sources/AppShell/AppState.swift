@@ -72,6 +72,14 @@ public final class AppState {
     }
     private let appAdmission: AppAdmissionModel
     @ObservationIgnored private var accountSetupOriginProfileID: String?
+    @ObservationIgnored private var firstProfileSource: (id: String, generation: Int)?
+
+    var isConnectingFirstProfileSource: Bool {
+        guard let firstProfileSource else { return false }
+        return firstProfileSource.id == profilesModel.activeProfileID
+            && firstProfileSource.generation == profilesModel.selectionGeneration
+            && profileFlow.pendingSetupProfile?.id == firstProfileSource.id
+    }
 
     var presentsAccountSetupOverApp: Bool {
         switch state {
@@ -1948,7 +1956,7 @@ public final class AppState {
         }
         pendingLibrarySelectionAccountIDs = [account.id]
         pendingPlexUserApplyToAccountIDs = session.server.provider == .plex ? [account.id] : []
-        finishAuthentication(session: session, accountID: account.id, isFirstRun: isFirstRun, newPlexAccountIDs: newPlexAccountIDs)
+        finishAuthentication(session: session, isFirstRun: isFirstRun, newPlexAccountIDs: newPlexAccountIDs)
     }
 
     /// Batch sibling of `didAuthenticate` for a multi-server Plex sign-in: adds
@@ -1994,15 +2002,16 @@ public final class AppState {
         }
         pendingLibrarySelectionAccountIDs = addedIDs
         pendingPlexUserApplyToAccountIDs = addedIDs
-        finishAuthentication(session: first, accountID: addedIDs[0], isFirstRun: isFirstRun, newPlexAccountIDs: newPlexAccountIDs)
+        finishAuthentication(session: first, isFirstRun: isFirstRun, newPlexAccountIDs: newPlexAccountIDs)
         return true
     }
 
-    /// Only newly staged Plex sources need a scope decision. Reauthentication
-    /// leaves each profile's membership, Home binding, and library choices alone.
+    /// An empty profile must choose its own Plex viewer even for a known server.
+    /// Ordinary reauthentication restores the existing connections unchanged.
     private func finishAuthentication(
-        session: UserSession, accountID: String, isFirstRun: Bool, newPlexAccountIDs: [String]? = nil
+        session: UserSession, isFirstRun: Bool, newPlexAccountIDs: [String]
     ) {
+        let isFirstRun = isFirstRun && !isConnectingFirstProfileSource
         // A media share exposes exactly one browsable "library" (its root
         // folder), so the "choose your libraries" opt-out step is pure friction —
         // there's nothing to choose between. Skip straight past it (the single
@@ -2019,8 +2028,10 @@ public final class AppState {
             return
         }
         if session.server.provider == .plex {
-            let targets = newPlexAccountIDs ?? (pendingPlexUserApplyToAccountIDs.isEmpty ? [accountID] : pendingPlexUserApplyToAccountIDs)
-            let request = plexHomeUsers.beginOnboarding(accountIDs: targets)
+            let request = plexHomeUsers.beginOnboarding(
+                accountIDs: isConnectingFirstProfileSource ? pendingPlexUserApplyToAccountIDs : newPlexAccountIDs,
+                forNewProfile: isConnectingFirstProfileSource
+            )
             Task { [weak self] in
                 guard let self else { return }
                 do {
@@ -2091,11 +2102,21 @@ public final class AppState {
     /// drops straight into the app (applying any freshly-picked Plex identity).
     public func confirmLibrarySelection() {
         guard plexHomeUsers.pendingPlexPINRequest == nil else { return }
+        let profileSource = isConnectingFirstProfileSource ? firstProfileSource : nil
+        if let profileSource {
+            guard permitsSourceSetup(generation: profileSource.generation),
+                  !pendingLibrarySelectionAccountIDs.isEmpty,
+                  Set(pendingLibrarySelectionAccountIDs).isSubset(of: accountsProviders.activeAccountIDs(forProfile: profileSource.id))
+            else { return }
+        }
         let continuation = pendingOnboardingContinuation
         pendingOnboardingContinuation = nil
         pendingLibrarySelectionAccountIDs = []
         pendingPlexUserApplyToAccountIDs = []
-        if continuation?.isFirstRun == true {
+        if let profileSource {
+            apply(.accountAuthenticated)
+            completeProfileLibrariesInsideSetup(for: profileSource.id)
+        } else if continuation?.isFirstRun == true {
             apply(.accountAuthenticatedNeedsProfile)
         } else {
             apply(.accountAuthenticated)
@@ -2126,7 +2147,7 @@ public final class AppState {
         _ user: PlexHomeUser, pending: PlexHomeUsersModel.PendingPlexUserSelection
     ) {
         plexHomeUsers.clearUserSelection()
-        if !pending.isFirstRun, profilesModel.activeProfile.needsSetup {
+        if !pending.isFirstRun, profilesModel.activeProfile.needsSetup, !isConnectingFirstProfileSource {
             pendingLibrarySelectionAccountIDs = []
             pendingPlexUserApplyToAccountIDs = []
             apply(.accountAuthenticated)
@@ -2198,7 +2219,20 @@ public final class AppState {
     /// - Returns: the created profile so the caller can run setup on it.
     @discardableResult
     public func createProfileForSetup(_ draft: ProfileDraft, isKids: Bool) -> Profile {
-        profileFlow.createProfileForSetup(draft, isKids: isKids)
+        let profile = profileFlow.createProfileForSetup(draft, isKids: isKids)
+        beginFirstProfileSourceIfNeeded(for: profile.id)
+        return profile
+    }
+
+    func beginFirstProfileSourceIfNeeded(for id: String) {
+        guard state == .ready, profileFlow.pendingSetupProfile?.id == id,
+              profilesModel.activeProfileID == id, profilesModel.activeProfile.needsSetup,
+              profilesModel.sourceMembershipsPrepared,
+              !profilesModel.unconfirmedAccountSelectionProfileIDs.contains(id),
+              accountsProviders.navigationAccounts.isEmpty,
+              permitsSourceSetup(generation: profilesModel.selectionGeneration) else { return }
+        firstProfileSource = (id, profilesModel.selectionGeneration)
+        addAccount()
     }
 
     /// Marks a profile's setup finished, releasing its watchlist import.
@@ -2663,6 +2697,8 @@ public final class AppState {
     }
 
     public func cancelAuthentication() {
+        let leavingFirstSource = isConnectingFirstProfileSource
+            && state == .onboarding(.selectingServer, canReturnToApp: true)
         plexHomeUsers.clearUserSelection()
         pendingIPTVPlaylist = nil
         pendingIPTVAccount = nil
@@ -2687,6 +2723,7 @@ public final class AppState {
             wasAuthenticating = false
         }
         apply(.cancelOnboarding)
+        if leavingFirstSource { profileFlow.pauseSetupAtProfilePicker() }
         if case .ready = state {
             pendingAdditionalUser = nil
         }
@@ -2850,7 +2887,9 @@ public final class AppState {
     }
 
     public func retry() {
+        let profileID = isConnectingFirstProfileSource ? firstProfileSource?.id : nil
         apply(.retry)
+        if let profileID { beginFirstProfileSourceIfNeeded(for: profileID) }
     }
 
     // MARK: Internals
@@ -3002,7 +3041,9 @@ public final class AppState {
         state = machine.state
         switch state {
         case .onboarding(_, canReturnToApp: true), .failed(_, canReturnToApp: true): break
-        default: accountSetupOriginProfileID = nil
+        default:
+            accountSetupOriginProfileID = nil
+            firstProfileSource = nil
         }
     }
 

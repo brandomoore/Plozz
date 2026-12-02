@@ -1,15 +1,66 @@
 import CoreImage
 import CoreModels
+import CoreSecureStore
 import CoreUI
+import FeatureAuth
 import FeatureSyncSetup
 import Observation
 import SwiftUI
 import UIKit
+import Vision
 import XCTest
 @testable import AppShell
 
 @MainActor
 final class SetupPickerHostedTests: XCTestCase {
+    func testNewProfileStartsAtProviderPickerAndMovesPastLibrariesOnce() async throws {
+        let suite = "ProfileSourceSetup.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profiles = ProfilesModel(store: ProfileStore(defaults: defaults))
+        profiles.markFirstRunProfileSetupComplete()
+        let admission = AppAdmissionStore(defaults: defaults)
+        admission.recordStandaloneChoice()
+        let app = AppState(
+            accountStore: AccountStore(secureStore: InMemorySecureStore()), registry: ProviderRegistry(),
+            profilesModel: profiles, appAdmissionStore: admission
+        )
+        app.bootstrap()
+        let viewer = app.createProfileForSetup(.init(id: nil, name: "Viewer", avatarSymbol: "person", colorIndex: 0), isKids: false)
+        try await withWindow(scheme: .dark) { window in
+            window.rootViewController = UIHostingController(rootView:
+                ProfileSetupFlowView(appState: app, profile: viewer, deviceColorScheme: .dark, onAppearanceSelected: {})
+                    .environment(profiles).environment(\.themePalette, .dark)
+            )
+            window.makeKeyAndVisible()
+            @MainActor func waitForText(_ expected: String) async throws {
+                let deadline = ContinuousClock.now + .seconds(8)
+                var text = ""
+                repeat {
+                    await Task.yield()
+                    let image = snapshot(window)
+                    let request = VNRecognizeTextRequest()
+                    try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
+                    text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+                    if text.contains(expected) { return }
+                    try await Task.sleep(for: .milliseconds(50))
+                } while ContinuousClock.now < deadline
+                XCTFail("Expected \(expected), saw \(text)")
+            }
+            try await waitForText("Jellyfin")
+            let server = MediaServer(id: "media", name: "Media", baseURL: URL(string: "https://media.example")!, provider: .jellyfin)
+            app.selectServer(server)
+            let session = UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "tv", accessToken: "fixture")
+            XCTAssertTrue(app.didAuthenticate(session))
+            XCTAssertEqual(app.state, .onboarding(.selectLibraries, canReturnToApp: true))
+            app.confirmLibrarySelection()
+            try await waitForText("Seerr")
+            XCTAssertFalse(profiles.activeProfile.needsSetup)
+            XCTAssertEqual(profiles.storedActiveAccountIDs(for: viewer.id), [Account.stableID(for: session)])
+            XCTAssertEqual(profiles.storedActiveAccountIDs(for: ProfileStore.defaultProfileID), [])
+        }
+    }
+
     func testSummaryScrollsToPageTopAndFadesOnlyAboveTheFooter() async throws {
         let groups = SyncedServerAccountGroup.groups(from: (0..<50).map { index in
             SyncedAccountDescriptor(

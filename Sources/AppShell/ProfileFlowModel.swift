@@ -702,7 +702,7 @@ public final class ProfileFlowModel {
     /// answer that's both safe and correct: importing anyway is the leak the gate
     /// exists to prevent, and clearing it without asking is the same thing.
     public func resumeSetupIfNeeded(manualICloudSetup: Bool = false) {
-        guard pendingSetupProfile == nil, plexHomeUsers.pendingPlexUserSelection == nil else { return }
+        guard !isChoosingProfile, pendingSetupProfile == nil, plexHomeUsers.pendingPlexUserSelection == nil else { return }
         let active = profilesModel.activeProfile
         if active.needsSetup {
             appearanceSetupStore.markPending(profileID: active.id)
@@ -712,6 +712,12 @@ public final class ProfileFlowModel {
         } else if appearanceSetupStore.isPending(profileID: active.id) {
             isPickingAppearanceForNewProfile = true
         }
+    }
+
+    func pauseSetupAtProfilePicker() {
+        pendingSetupProfile = nil
+        requestProfileSelection()
+        isProfileSelectionCancelable = false
     }
 
     /// Marks setup finished and releases the deferred watchlist import.
