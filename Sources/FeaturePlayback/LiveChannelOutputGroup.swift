@@ -8,20 +8,26 @@ public final class LiveChannelOutputGroup {
     private var audibleID: UUID?
     private var displayOwnerID: UUID?
     private var displayRequests: Set<UUID> = []
+    private var fastJoinDisallowed: Set<UUID> = []
 
     public init() {}
 
     public func register(
-        _ engine: any LiveChannelEngine, id: UUID, audible: Bool, allowsDisplayMatching: Bool = true
+        _ engine: any LiveChannelEngine, id: UUID, audible: Bool,
+        allowsDisplayMatching: Bool = true, allowsFastJoin: Bool = true
     ) {
         if let previous = engines[id], previous !== engine {
             previous.configureLiveOutput(.init(
-                isAudible: false, sharesAudioSession: true, suppressesDisplayMatching: true
+                isAudible: false, sharesAudioSession: true, suppressesDisplayMatching: true,
+                allowsFastJoin: !fastJoinDisallowed.contains(id)
             ))
         }
+        if allowsFastJoin { fastJoinDisallowed.remove(id) }
+        else { fastJoinDisallowed.insert(id) }
         engine.configureLiveOutput(.init(
             isAudible: false, sharesAudioSession: true,
-            suppressesDisplayMatching: true
+            suppressesDisplayMatching: true,
+            allowsFastJoin: allowsFastJoin
         ))
         engines[id] = engine
         if allowsDisplayMatching { displayRequests.insert(id) }
@@ -60,12 +66,14 @@ public final class LiveChannelOutputGroup {
               expectedEngine == nil || expectedEngine === engine else { return }
         engines.removeValue(forKey: id)
         displayRequests.remove(id)
+        fastJoinDisallowed.remove(id)
         if audibleID == id { audibleID = nil }
         reconcileDisplayOwner()
         engine.configureLiveOutput(.init(
             isAudible: false,
             sharesAudioSession: !engines.isEmpty,
-            suppressesDisplayMatching: !engines.isEmpty
+            suppressesDisplayMatching: !engines.isEmpty,
+            allowsFastJoin: false
         ))
         applyPolicies()
     }
@@ -92,7 +100,8 @@ public final class LiveChannelOutputGroup {
             engine.configureLiveOutput(.init(
                 isAudible: id == audibleID,
                 sharesAudioSession: true,
-                suppressesDisplayMatching: id != displayOwnerID
+                suppressesDisplayMatching: id != displayOwnerID,
+                allowsFastJoin: !fastJoinDisallowed.contains(id)
             ))
         }
     }

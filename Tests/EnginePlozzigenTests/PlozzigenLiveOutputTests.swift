@@ -139,4 +139,37 @@ final class PlozzigenLiveOutputTests: XCTestCase {
         XCTAssertTrue(options.matchContentEnabled)
         XCTAssertFalse(options.suppressDisplayCriteria)
     }
+
+    func testSingleChannelLiveTransportStreamRoutesToSoftwareHostAndMultiviewStaysAutomatic() throws {
+        let tsURL = try XCTUnwrap(URL(string: "http://127.0.0.1/live/channel.ts"))
+        let hlsURL = try XCTUnwrap(URL(string: "http://127.0.0.1/live/channel.m3u8"))
+        let singleChannelPolicy = LiveChannelOutputPolicy(
+            isAudible: true, sharesAudioSession: false, suppressesDisplayMatching: false, allowsFastJoin: true
+        )
+        let multiviewPolicy = LiveChannelOutputPolicy(
+            isAudible: true, sharesAudioSession: true, suppressesDisplayMatching: true, allowsFastJoin: false
+        )
+
+        var singleTS = PlozzigenVideoEngine.liveLoadOptions(
+            httpHeaders: [:], url: tsURL, outputPolicy: singleChannelPolicy
+        )
+        PlozzigenVideoEngine.applyLiveOutputPolicy(singleChannelPolicy, to: &singleTS)
+        XCTAssertTrue(singleTS.liveFastJoin)
+        XCTAssertEqual(singleTS.preferredDecodePath, .software)
+        XCTAssertNil(singleTS.liveStartupSingleSegmentMinimumSeconds)
+
+        var multiviewTS = PlozzigenVideoEngine.liveLoadOptions(
+            httpHeaders: [:], url: tsURL, outputPolicy: multiviewPolicy
+        )
+        PlozzigenVideoEngine.applyLiveOutputPolicy(multiviewPolicy, to: &multiviewTS)
+        XCTAssertFalse(multiviewTS.liveFastJoin)
+        XCTAssertEqual(multiviewTS.preferredDecodePath, .automatic)
+
+        let singleHLS = PlozzigenVideoEngine.liveLoadOptions(
+            httpHeaders: [:], url: hlsURL, outputPolicy: singleChannelPolicy
+        )
+        XCTAssertTrue(singleHLS.liveFastJoin)
+        XCTAssertTrue(singleHLS.nativeRemoteHLS)
+        XCTAssertEqual(singleHLS.preferredDecodePath, .automatic)
+    }
 }

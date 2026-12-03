@@ -83,15 +83,18 @@ public struct LiveChannelOutputPolicy: Equatable, Sendable {
     public var isAudible: Bool
     public var sharesAudioSession: Bool
     public var suppressesDisplayMatching: Bool
+    public var allowsFastJoin: Bool
 
     public init(
         isAudible: Bool = true,
         sharesAudioSession: Bool = false,
-        suppressesDisplayMatching: Bool = false
+        suppressesDisplayMatching: Bool = false,
+        allowsFastJoin: Bool = true
     ) {
         self.isAudible = isAudible
         self.sharesAudioSession = sharesAudioSession
         self.suppressesDisplayMatching = suppressesDisplayMatching
+        self.allowsFastJoin = allowsFastJoin
     }
 }
 
