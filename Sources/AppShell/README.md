@@ -16,6 +16,8 @@ On iOS, tapping the selected navigation item returns the current page's vertical
 scroller to the top, including with the opaque tab bar. Switching destinations
 preserves their scroll positions. Horizontal media rows remain untouched, Settings
 remains an action, and native navigation/delegate handling is preserved.
+On iOS 18, Home keeps the native bottom tab bar background visible over artwork.
+Top tabs and the overlapping sidebar retain their transparent treatment.
 
 The composition root. Wires every other module into a single running app
 and owns the top-level navigation, profile selection, and provider

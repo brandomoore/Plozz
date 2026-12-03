@@ -1579,6 +1579,49 @@ final class HomeHeroFullWidthPresentationTests: XCTestCase {
         }
     }
 
+    func testClassicIPhoneHomeTabBarSeparatesLabelsFromArtwork() async throws {
+        guard #unavailable(iOS 26) else { throw XCTSkip("Classic tab bar requires iOS 18.") }
+        guard UIDevice.current.userInterfaceIdiom == .phone else { throw XCTSkip("Requires the iPhone tab layout.") }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let item = MediaItem(id: "tab-art", title: "Artwork", kind: .movie)
+        try await withWindow(item: item, size: scene.coordinateSpace.bounds.size, sizeClass: nil,
+                             insets: .zero, pull: PlozziOSHomeHeroPullModel()) { window, host in
+            host.rootView = AnyView(
+                TabView {
+                    Tab("Home", systemImage: "house") {
+                        NavigationStack {
+                            Canvas { context, size in
+                                for x in stride(from: 0, to: size.width, by: 8) {
+                                    let stripe = CGRect(x: x, y: 0, width: 8, height: size.height)
+                                    context.fill(Path(stripe), with: .color(Int(x / 8).isMultiple(of: 2) ? .white : .black))
+                                }
+                            }
+                            .ignoresSafeArea()
+                            .modifier(PlozziOSHomeTabBackground(isActive: true, sidebar: PlozziOSSidebarGeometryModel()))
+                        }
+                    }
+                    Tab("Downloads", systemImage: "arrow.down.circle") { Text("Downloads") }
+                }
+                .tabViewStyle(.sidebarAdaptable)
+                .modifier(PlozziOSNavigationBackground(hidesRegularTabBackdrop: true))
+            )
+            try await waitForHostedLayout(window)
+            let tabs = try XCTUnwrap(findController(UITabBarController.self, in: host))
+            let bar = tabs.tabBar.convert(tabs.tabBar.bounds, to: window)
+            XCTAssertFalse(tabs.tabBar.isHidden)
+            XCTAssertGreaterThan(bar.minY, window.bounds.midY)
+            let image = snapshot(window, name: "classic-iphone-home-tab-background")
+            @MainActor func stripeContrast(at y: CGFloat) throws -> Int {
+                let light = try pixel(image, at: CGPoint(x: 20, y: y))
+                let dark = try pixel(image, at: CGPoint(x: 28, y: y))
+                return abs(Int(light[0]) - Int(dark[0]))
+            }
+            XCTAssertGreaterThan(try stripeContrast(at: bar.minY - 8), 200)
+            XCTAssertLessThan(try stripeContrast(at: bar.minY + 10), 80,
+                              "Artwork must not show at full contrast behind the tab labels.")
+        }
+    }
+
     func testNativeTopTabsKeepTheHeroFullWidth() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let item = try await artworkItem()
