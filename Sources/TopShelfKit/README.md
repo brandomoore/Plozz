@@ -39,7 +39,7 @@ app's user-independent Keychain privilege.
 Top Shelf preferences belong to the **current Apple TV system user**. tvOS
 provides separate preferences when it runs the app as distinct system users.
 Plozz profiles within one such context share the switch. Settings →
-Everyone → Top Shelf explains the Apple TV Home Screen placement, offers a
+Everyone → Top Shelf explains which profile's shelf typically appears, offers a
 default-on **Show Top Shelf** switch with its explanation beneath the label, and
 exposes independent Continue Watching and Recently Added
 counts, each defaulting to 4 with a 1–20 range. The app applies the limits before

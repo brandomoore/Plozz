@@ -84,8 +84,8 @@ final class TopShelfSettingsHostedTests: XCTestCase {
         let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
         for label in [
             "Top Shelf", "Show Top Shelf", "Continue Watching", "Recently Added",
-            "top row", "Home Screen", "tvOS does not support profile selection for Top Shelf",
-            "switch Apple TV profiles", "Continue Watching may still show the previous viewer",
+            "tvOS does not support using multiple Apple TV profiles for Top Shelf",
+            "Your Home Screen usually shows titles from the last profile used in Plozz",
             "Posters", "Full Screen"
         ] {
             XCTAssertTrue(text.localizedCaseInsensitiveContains(label), "Missing settings copy \(label): \(text)")
@@ -98,7 +98,7 @@ final class TopShelfSettingsHostedTests: XCTestCase {
             return try XCTUnwrap(candidate.boundingBox(for: range)).boundingBox
         }
         let toggleTitle = try textBounds("Show Top Shelf")
-        let description = try textBounds("Place Plozz")
+        let description = try textBounds("tvOS does not support")
         XCTAssertLessThan(description.maxY, toggleTitle.minY,
                           "The description belongs beneath the toggle title, not above the control.")
         XCTAssertEqual(description.minX, toggleTitle.minX, accuracy: 0.01,
