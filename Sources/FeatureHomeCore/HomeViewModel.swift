@@ -1223,6 +1223,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         continueWatchingDiagnostic = loadContinueWatchingDiagnostic
         if content.isEmpty, accounts.isEmpty {
             await scheduleSnapshotClear().value
+            guard canLoadContent, generation == loadGeneration, currentVisibility() == visibility else { return }
         } else if hasNoMediaContent, !showLoadingState, !loadFailures.isEmpty, var previousContent {
             PlozzLog.boot("HomeVM.load KEEP-CACHED silent-empty vm=\(UInt(bitPattern: ObjectIdentifier(self).hashValue))")
             lastLoadedVisibility = visibility
@@ -1262,13 +1263,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         // unreachable) must not overwrite a good snapshot with nothing.
         if !content.isEmpty { saveSnapshot(content) }
         PlozzLog.boot("HomeVM.load DONE vm=\(UInt(bitPattern: ObjectIdentifier(self).hashValue)) empty=\(content.isEmpty) merged=\(content.mergeLibraries) cw=\(content.continueWatching.count) latest=\(content.latest.count) wl=\(content.watchlist.count) libs=\(content.libraries.count) sections=\(content.librarySections.count)")
-        guard !Task.isCancelled else { return }
-
-        // Publish the playable rows to the App Group so the Top Shelf extension
-        // can render them while the app is closed. Tracked so teardown cancels it.
-        // Apply the same Home-visibility filter so a hidden library's items don't
-        // leak into Top Shelf. `content.latest` is the global Recently Added feed
-        // in both merged and unmerged mode, so Top Shelf is identical either way.
+        // The model accepted this load. Re-hosting Home can cancel the calling
+        // view task, but must not leave the shelf on the previous accepted row.
         publishCurrentContent()
     }
 

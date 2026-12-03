@@ -863,18 +863,31 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
     func testViewTaskCancellationKeepsCompletedModelOwnedRefresh() async {
         let store = InMemoryHomeContentStore(snapshot(cwIDs: ["cachedA"]))
         let provider = FakeMediaProvider(allItems: [])
-        provider.librariesGate = {
-            try? await Task.sleep(for: .milliseconds(100))
-        }
-        let vm = makeViewModel(provider: provider, contentStore: store)
+        provider.continueWatchingItems = [MediaItem(id: "fresh", title: "Fresh", kind: .movie)]
+        let gate = HomeRefreshGate()
+        defer { gate.open() }
+        provider.librariesGate = { await gate.wait() }
+        let exported = expectation(description: "Top Shelf receives the accepted live Home row")
+        let vm = HomeViewModel(
+            accounts: [resolved(provider, accountID: "a")],
+            layoutStore: InMemoryHomeLayoutStore(), contentStore: store,
+            contentPublisher: { history, _ in
+                XCTAssertEqual(history.map(\.id), ["fresh"])
+                XCTAssertEqual(history.map(\.sourceAccountID), ["a"])
+                exported.fulfill()
+            }
+        )
+        defer { vm.invalidate() }
 
         let first = Task { await vm.loadIfNeeded(for: .default) }
         while provider.librariesCallCount == 0 {
             await Task.yield()
         }
         first.cancel()
+        gate.open()
         await first.value
 
+        XCTAssertEqual(vm.state.value?.continueWatching.map(\.id), ["fresh"])
         XCTAssertFalse(
             vm.isShowingCachedSnapshot,
             "View-task cancellation must not discard a completed model-owned refresh"
@@ -885,6 +898,7 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
             1,
             "Reappearance must not repeat the already-completed fan-out"
         )
+        await fulfillment(of: [exported], timeout: 2)
     }
 
     func testCoveredHomeDefersLoadsUntilItsOwnerAllowsThem() async {

@@ -63,6 +63,8 @@ Home scope and its current authorization must still match after artwork or
 metadata suspends. Superseded, cancelled and disabled work cannot restore the
 old snapshot. A profile's disk-cached Home rows alone cannot populate a shelf;
 new cards need a live load and come only from resolved, selected accounts.
+When Home accepts a completed refresh, it also sends its playable rows to the
+shelf, even if tvOS has since replaced the view task that requested the refresh.
 On backgrounding, the app commits a pending selection and notifies tvOS before
 suspension. tvOS controls when its Home Screen requests and redraws the shelf.
 
