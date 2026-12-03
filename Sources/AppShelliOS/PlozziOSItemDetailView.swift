@@ -4265,16 +4265,10 @@ struct PlozziOSInlineEpisodeEntry: View {
             episodeArtwork
                 .overlay {
                     if let release {
-                        VStack(spacing: 6) {
-                            if !captionSettings.showsLabels(in: .episodes) { title }
-                            Label { release } icon: { Image(systemName: "clock") }
-                        }
+                        UpcomingEpisodeReleaseOverlay(
+                            release: release, title: captionSettings.showsLabels(in: .episodes) ? nil : title
+                        )
                         .font(.subheadline.weight(.semibold))
-                        .multilineTextAlignment(.center)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
-                        .padding(8)
                     }
                 }
                 .accessibilityElement(children: .ignore)
@@ -4341,9 +4335,12 @@ struct PlozziOSInlineEpisodeEntry: View {
             )
         }
         .frame(width: cardWidth, height: cardWidth * 9 / 16)
+        .plozzUpcomingEpisodeArtwork(episode.isUpcomingUnaired)
+        .background { if episode.isUpcomingUnaired { palette.cardSurface } }
         .overlay {
-            // The shared wash — this card's own gradient is where it came from.
-            MediaArtworkChromeScrim(top: true, bottom: true)
+            if !episode.isUpcomingUnaired {
+                MediaArtworkChromeScrim(top: true, bottom: true)
+            }
         }
         .clipShape(
             RoundedRectangle(

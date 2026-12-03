@@ -572,7 +572,8 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                 let row = Int(39 * image.scale) * width
                 let green = (45..<130).map { Int(pixels[(row + Int(CGFloat($0) * image.scale)) * 4 + 1]) }
                 let contrast = try XCTUnwrap(green.max()) - XCTUnwrap(green.min())
-                XCTAssertGreaterThan(contrast, 100, "The show's stripes must stay sharp")
+                XCTAssertGreaterThan(contrast, 5, "The show's stripes must remain distinct, not blurred or absent")
+                XCTAssertLessThan(contrast, 25, "Upcoming artwork must be dim even with spoilers off")
             }
         }
     }

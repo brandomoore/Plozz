@@ -3,6 +3,36 @@ import SwiftUI
 import CoreModels
 import MetadataKit
 
+public extension View {
+    func plozzUpcomingEpisodeArtwork(_ isUpcoming: Bool) -> some View {
+        saturation(isUpcoming ? 0 : 1)
+            .opacity(isUpcoming ? 0.05 : 1)
+    }
+}
+
+public struct UpcomingEpisodeReleaseOverlay: View {
+    private let release: Text
+    private let title: Text?
+
+    public init(release: Text, title: Text?) {
+        self.release = release
+        self.title = title
+    }
+
+    public var body: some View {
+        VStack(spacing: 8) {
+            if let title { title.lineLimit(3) }
+            Label { release } icon: { Image(systemName: "clock") }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(.ultraThinMaterial, in: Capsule())
+        }
+        .multilineTextAlignment(.center)
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 12)
+    }
+}
+
 /// The fixed standard-size, borderless episode column used only on series detail.
 ///
 /// `Equatable` so callers can wrap it in `.equatable()`, and that is a measured
@@ -228,22 +258,12 @@ public struct EpisodeColumnCard: View, Equatable {
     private func episodeOverlayContent(scrimOutset: CGFloat = 0) -> some View {
         ZStack {
             if presentation.isUpcoming, let air = item.upcomingReleaseText {
-                VStack(spacing: 8) {
-                    if captionsHidden {
-                        presentation.titleLine
-                            .font(.system(size: metrics.cardTitleFontSize, weight: .semibold))
-                            .multilineTextAlignment(.center)
-                            .lineLimit(3)
-                            .foregroundStyle(.white)
-                    }
-                    Label(air, systemImage: "clock")
-                        .font(.system(size: 21, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(.ultraThinMaterial, in: Capsule())
-                }
-                .padding(.horizontal, 12)
+                UpcomingEpisodeReleaseOverlay(
+                    release: Text(air),
+                    title: captionsHidden
+                        ? presentation.titleLine.font(.system(size: metrics.cardTitleFontSize, weight: .semibold)) : nil
+                )
+                .font(.system(size: 21, weight: .semibold))
             }
             if presentation.artworkTreatment != .blurred {
                 ResumeChipOverlay(item: item)
@@ -305,8 +325,7 @@ public struct EpisodeColumnCard: View, Equatable {
             content: { image in
                 ArtworkFillImage(image)
                     .blur(radius: presentation.artworkTreatment == .blurred ? 28 : 0)
-                    .saturation(presentation.isUpcoming ? 0 : 1)
-                    .opacity(presentation.isUpcoming ? 0.05 : 1)
+                    .plozzUpcomingEpisodeArtwork(presentation.isUpcoming)
             },
             placeholder: { neutralPlaceholder }
         )
@@ -319,7 +338,7 @@ public struct EpisodeColumnCard: View, Equatable {
             title: captionsHidden && !(presentation.isUpcoming && item.upcomingReleaseText != nil)
                 ? presentation.titleLine : nil
         )
-        .opacity(presentation.isUpcoming && !captionsHidden ? 0.05 : 1)
+        .plozzUpcomingEpisodeArtwork(presentation.isUpcoming && !captionsHidden)
     }
 
     private var statusIndicator: some View {
