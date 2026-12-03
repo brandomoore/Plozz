@@ -167268,6 +167268,7 @@
       }
     },
     "Add episodes to your library to download them." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
