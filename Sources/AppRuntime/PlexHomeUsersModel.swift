@@ -832,7 +832,7 @@ public final class PlexHomeUsersModel {
             }
         }
         let priorSources = try profilesModel.confirmedSourceMembership(for: initial.id)
-        let useNewProfile = request.forNewProfile && initial.needsSetup
+        let useNewProfile = request.forNewProfile
             && priorSources.isEmpty && initial.plexHomeImportIdentity == nil
             && initial.plexHomeUserBindings == nil && initial.plexHomeUserID == nil
         let canSeed = selection.isFirstRun && !profilesModel.firstRunProfileSetupComplete && !profilesModel.hasRememberedSelection

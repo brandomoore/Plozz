@@ -23,7 +23,7 @@ final class ProfileSetupLibrariesLoader {
 
     /// Rediscovers over the accounts the profile currently includes. Safe to call
     /// on every toggle: a newer call supersedes an in-flight one.
-    func reload(appState: AppState) async {
+    func reload(appState: AppState, isCurrent: () -> Bool) async {
         revision += 1
         let mine = revision
         let authorization = appState.accountsProviders.liveTVAuthorizationID
@@ -40,7 +40,7 @@ final class ProfileSetupLibrariesLoader {
         libraryFailures = [:]
         defer { if mine == revision { refreshingAccountIDs = [] } }
         let discovered = await discovery.libraryDiscovery(from: scoped, expectedAccountIDs: accountIDs)
-        guard !Task.isCancelled, mine == revision,
+        guard !Task.isCancelled, mine == revision, isCurrent(),
               authorization == appState.accountsProviders.liveTVAuthorizationID else { return }
         unreachableAccountIDs = discovered.unreachableAccountIDs
         libraryFailures = discovered.failures
@@ -61,6 +61,8 @@ extension AppState {
             self?.state == .ready && self?.profileFlow.ownsSetup(for: profileID, visit: visit) == true
         }
         let permitsChange = { [weak self] in ownsPage() && self?.permitsSourceSetup(generation: generation) == true }
+        let identityRevision = plexHomeUsers.plexIdentityGeneration
+        let canDiscover = { [weak self] in ownsPage() && self?.plexHomeUsers.plexIdentityGeneration == identityRevision }
         return ProfileLibrariesScope(
             presentation: .profileSetup,
             accounts: accountsProviders.navigationAccounts,
@@ -69,9 +71,10 @@ extension AppState {
             refreshingLibraryAccountIDs: librariesStore.refreshingAccountIDs,
             unreachableLibraryAccountIDs: librariesStore.unreachableAccountIDs,
             libraryFailures: librariesStore.libraryFailures,
+            discoveryRevision: ownsPage() ? identityRevision : nil,
             reloadLibraries: { [weak self] in
-                guard let self, ownsPage() else { return }
-                await librariesStore.reload(appState: self)
+                guard let self, canDiscover() else { return }
+                await librariesStore.reload(appState: self, isCurrent: canDiscover)
             },
             homeVisibility: profileSettings.homeLibraryVisibilityModel,
             isAccountIncludedInActiveProfile: { [weak self] in

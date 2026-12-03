@@ -458,13 +458,15 @@ sign-in, and library and appearance choices are retained. Close pauses setup at 
 profile picker. Reopening the profile resumes the first unfinished step on that
 device, even after revisiting an earlier page or restarting the app. A resume marker
 never grants source access or skips a PIN. Standalone users can choose Not Now to continue
-without a source. When connecting all Plex Home users, the viewer chooses
+without a source and return later to connect Plex to the same named profile.
+When connecting all Plex Home users, the viewer chooses
 their identity before import so an unmatched viewer keeps their local profile.
 Pausing at the Plex Home chooser retains only that profile's local account and
 credential-revision references. Resuming verifies them and fetches the roster
 again; the paused choice itself never connects a source.
 Profiles that already have sources keep their Libraries step; another
-profile's memberships are never inherited.
+profile's memberships are never inherited. On Apple TV, a protected Plex
+viewer's library list loads after PIN approval without reopening the page.
 
 Apple TV first-run and new-profile setup share Theme then Navigation. In added-profile
 setup, Menu goes back from Navigation to Theme; Continue advances to the PIN offer.

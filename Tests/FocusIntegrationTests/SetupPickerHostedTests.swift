@@ -9,10 +9,58 @@ import SwiftUI
 import UIKit
 import Vision
 import XCTest
+@testable import AppRuntime
 @testable import AppShell
 
 @MainActor
 final class SetupPickerHostedTests: XCTestCase {
+    func testImportedPlexViewersMountedLibrariesLoadAfterPIN() async throws {
+        let suite = "PlexSetupLibraries.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profiles = ProfilesModel(store: ProfileStore(defaults: defaults))
+        profiles.markFirstRunProfileSetupComplete()
+        let admission = AppAdmissionStore(defaults: defaults)
+        admission.recordStandaloneChoice()
+        let registry = ProviderRegistry()
+        registry.register(.plex) { SetupViewerLibraryProvider(session: $0.session) }
+        let app = AppState(
+            accountStore: AccountStore(secureStore: InMemorySecureStore()), registry: registry,
+            profilesModel: profiles, appAdmissionStore: admission, setupCheckpoints: .init(defaults: defaults)
+        )
+        let viewer = PlexHomeUser(id: "viewer", name: "Viewer", requiresPIN: true)
+        app.plexHomeUsers.plexHomeUsersFetch = { _, _ in
+            [PlexHomeUser(id: "admin", name: "Admin", requiresPIN: true, isAdmin: true), viewer]
+        }
+        app.plexHomeUsers.plexHomeUserSwitch = { _, pin, _, _ in
+            guard pin == "2468" else { throw AppError.unauthorized }
+            return "viewer-cloud"
+        }
+        app.plexHomeUsers.plexServerTokenResolve = { _, _, _ in "viewer-server" }
+        app.bootstrap()
+        app.profileFlow.selectProfileFromPicker(to: profiles.activeProfileID)
+        app.addAccount(provider: .plex)
+        XCTAssertTrue(app.didAuthenticate(.init(
+            server: .init(id: "test-plex", name: "Plex", baseURL: URL(string: "https://plex.invalid")!, provider: .plex),
+            userID: "owner", userName: "Owner", deviceID: "fixture", accessToken: "fixture-owner"
+        )))
+        try await waitUntil { app.plexHomeUsers.pendingPlexUserSelection != nil }
+        XCTAssertTrue(app.selectPlexUserDuringOnboarding(viewer))
+        let profile = try XCTUnwrap(app.profileFlow.pendingSetupProfile)
+        XCTAssertTrue(app.profileFlow.usesSetupLibraryManagement)
+        try await withWindow(scheme: .dark) { window in
+            window.rootViewController = UIHostingController(rootView:
+                ProfileSetupFlowView(appState: app, profile: profile, deviceColorScheme: .dark, onAppearanceSelected: {})
+                    .environment(profiles).environment(\.themePalette, .dark)
+            )
+            window.makeKeyAndVisible()
+            try await waitForText("PIN", in: window)
+            XCTAssertTrue(app.accountsProviders.resolvedActiveAccounts.isEmpty)
+            app.plexHomeUsers.submitPlexPIN("2468")
+            try await waitForText("Viewer movies", in: window)
+        }
+    }
+
     func testNewProfileStartsAtProviderPickerAndMovesPastLibrariesOnce() async throws {
         let suite = "ProfileSourceSetup.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -33,35 +81,21 @@ final class SetupPickerHostedTests: XCTestCase {
                     .environment(profiles).environment(\.themePalette, .dark)
             )
             window.makeKeyAndVisible()
-            @MainActor func waitForText(_ expected: String) async throws {
-                let deadline = ContinuousClock.now + .seconds(8)
-                var text = ""
-                repeat {
-                    await Task.yield()
-                    let image = snapshot(window)
-                    let request = VNRecognizeTextRequest()
-                    try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
-                    text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
-                    if text.contains(expected) { return }
-                    try await Task.sleep(for: .milliseconds(50))
-                } while ContinuousClock.now < deadline
-                XCTFail("Expected \(expected), saw \(text)")
-            }
-            try await waitForText("Jellyfin")
-            try await waitForText("Not Now")
+            try await waitForText("Jellyfin", in: window)
+            try await waitForText("Not Now", in: window)
             let server = MediaServer(id: "media", name: "Media", baseURL: URL(string: "https://media.example")!, provider: .jellyfin)
             app.selectServer(server)
             let session = UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "tv", accessToken: "fixture")
             XCTAssertTrue(app.didAuthenticate(session))
             XCTAssertEqual(app.state, .onboarding(.selectLibraries, canReturnToApp: true))
             app.backInProfileSetup(for: viewer.id, visit: app.profileFlow.setupVisit)
-            try await waitForText("Viewer")
+            try await waitForText("Viewer", in: window)
             XCTAssertEqual(app.accountsProviders.navigationAccounts.map(\.id), [Account.stableID(for: session)])
             XCTAssertTrue(profiles.activeProfile.needsSetup)
             app.advanceProfileSetup(for: viewer.id, visit: app.profileFlow.setupVisit)
-            try await waitForText("Choose your libraries")
+            try await waitForText("Choose your libraries", in: window)
             app.advanceProfileSetup(for: viewer.id, visit: app.profileFlow.setupVisit)
-            try await waitForText("Seerr")
+            try await waitForText("Seerr", in: window)
             XCTAssertFalse(profiles.activeProfile.needsSetup)
             XCTAssertEqual(profiles.storedActiveAccountIDs(for: viewer.id), [Account.stableID(for: session)])
             XCTAssertEqual(profiles.storedActiveAccountIDs(for: ProfileStore.defaultProfileID), [])
@@ -258,6 +292,20 @@ final class SetupPickerHostedTests: XCTestCase {
         }
     }
 
+    private func waitForText(_ expected: String, in window: UIWindow) async throws {
+        let deadline = ContinuousClock.now + .seconds(8)
+        var text = ""
+        repeat {
+            await Task.yield()
+            let request = VNRecognizeTextRequest()
+            try VNImageRequestHandler(cgImage: XCTUnwrap(snapshot(window).cgImage)).perform([request])
+            text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+            if text.contains(expected) { return }
+            try await Task.sleep(for: .milliseconds(50))
+        } while ContinuousClock.now < deadline
+        XCTFail("Expected \(expected), saw \(text)")
+    }
+
     private func attach(_ image: UIImage, name: String) {
         let attachment = XCTAttachment(image: image)
         attachment.name = name
@@ -293,6 +341,24 @@ final class SetupPickerHostedTests: XCTestCase {
         while !predicate(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertTrue(predicate(), "Native focus did not reach the requested device.")
     }
+}
+
+private struct SetupViewerLibraryProvider: MediaProvider {
+    let session: UserSession
+    var kind: ProviderKind { .plex }
+    func libraries() async throws -> [MediaLibrary] {
+        XCTAssertEqual(session.accessToken, "viewer-server")
+        return [.init(id: "movies", title: "Viewer movies", kind: .movie)]
+    }
+    func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
+    func latest(limit: Int) async throws -> [MediaItem] { [] }
+    func item(id: String) async throws -> MediaItem { throw AppError.notFound }
+    func children(of itemID: String) async throws -> [MediaItem] { [] }
+    func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage { throw AppError.notFound }
+    func search(query: String, limit: Int) async throws -> [MediaItem] { [] }
+    func playbackInfo(for itemID: String) async throws -> PlaybackRequest { throw AppError.notFound }
+    func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {}
+    func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? { nil }
 }
 
 @MainActor @Observable

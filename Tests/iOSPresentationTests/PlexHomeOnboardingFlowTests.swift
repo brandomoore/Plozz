@@ -75,13 +75,15 @@ final class PlexHomeOnboardingFlowTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = AccountStore(secureStore: InMemorySecureStore())
+        let admission = AppAdmissionStore(defaults: defaults)
+        admission.recordStandaloneChoice()
         let account = Account(server: .init(id: "server", name: "Server", baseURL: URL(string: "https://plex.invalid")!,
                                             provider: .plex), userID: "owner", userName: "Owner", deviceID: "fixture")
         try store.add(account, token: "fixture")
         let profileStore = ProfileStore(defaults: defaults)
         profileStore.setFirstRunProfileSetupComplete(true)
         func makeApp() -> PlozziOSAppModel {
-            PlozziOSAppModel(appAdmissionStore: AppAdmissionStore(defaults: defaults),
+            PlozziOSAppModel(appAdmissionStore: admission,
                              accountStore: store, profileStore: profileStore,
                              profileSetupCheckpoints: .init(defaults: defaults))
         }
@@ -95,6 +97,11 @@ final class PlexHomeOnboardingFlowTests: XCTestCase {
         app.saveProfile(.init(id: nil, name: "My profile", avatarSymbol: "person", colorIndex: 0))
         for _ in 0..<200 where app.profileOnboardingStep == nil { await Task.yield() }
         let profileID = app.profiles.activeProfileID
+        app.skipProfileSource(generation: app.profiles.selectionGeneration)
+        XCTAssertEqual(app.profileOnboardingStep, .seerr)
+        XCTAssertFalse(app.profiles.activeProfile.needsSetup)
+        app.goBackInProfileSetup(from: .seerr, generation: app.profiles.selectionGeneration)
+        XCTAssertEqual(app.profileOnboardingStep, .source)
         app.beginManagedServerPresentation()
         XCTAssertTrue(app.persist([account.session(token: "fixture")]))
         app.finishManagedServerPresentation()
@@ -129,6 +136,7 @@ final class PlexHomeOnboardingFlowTests: XCTestCase {
         XCTAssertNil(app.pendingFirstRunStep)
         XCTAssertEqual(app.profiles.activeProfileID, profileID)
         XCTAssertEqual(app.profiles.activeProfile.name, "My profile")
+        XCTAssertEqual(app.profiles.profiles.count, 3, "Only the other Plex viewer needs a new profile.")
         XCTAssertEqual(app.profiles.activeProfile.homeUserBinding(forPlexAccount: account.id)?.homeUserID, viewer.id)
         XCTAssertEqual(app.profiles.storedActiveAccountIDs(for: original), [account.id])
     }
