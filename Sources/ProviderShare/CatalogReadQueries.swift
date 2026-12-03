@@ -438,12 +438,23 @@ struct CatalogReadQueries {
         guard db != nil, library != .movies else { return [] }
         var rows: [(item: MediaItem, enrichmentID: String, record: EnrichmentRecord?)] = []
         let order = catalogOrderClause(sort: sort)
+        // A later copy of the same numbered episode is not a new episode. Only
+        // the episode-arrival sort needs this extra grouping of file versions.
+        let latest = sort.field == .lastEpisodeDateAdded
+        let episodeRows = latest ? """
+            SELECT series_key, MIN(series_title) AS series_title, MAX(year) AS year,
+                   MIN(sort_title) AS sort_title, MIN(first_seen_at) AS first_seen_at
+            FROM scoped GROUP BY series_key, COALESCE(season, 1), COALESCE(episode, rel_path)
+            """ : "SELECT * FROM scoped"
         query("""
-        WITH grouped AS (
+        WITH scoped AS (
+          SELECT series_key, series_title, year, sort_title, first_seen_at, season, episode, rel_path
+          FROM assets WHERE library=? AND kind='episode' AND series_key IS NOT NULL
+        ), grouped AS (
           SELECT series_key, MIN(series_title) AS title, MAX(year) AS year,
-                 MIN(sort_title) AS sort_name, MIN(first_seen_at) AS date_added
-          FROM assets
-          WHERE library=? AND kind='episode' AND series_key IS NOT NULL
+                 MIN(sort_title) AS sort_name, MIN(first_seen_at) AS date_added,
+                 \(latest ? "MAX(first_seen_at)" : "NULL") AS last_episode_date_added
+          FROM (\(episodeRows))
           GROUP BY series_key
         )
         SELECT g.series_key, g.title, g.year, g.sort_name,
@@ -454,6 +465,7 @@ struct CatalogReadQueries {
                  g.sort_name
                ) AS catalog_sort_name,
                g.date_added AS catalog_date_added,
+               g.last_episode_date_added AS catalog_last_episode_date_added,
                CASE
                  WHEN json_valid(pd.value_json)
                    THEN json_extract(pd.value_json, '$')
@@ -505,7 +517,8 @@ struct CatalogReadQueries {
             var item = ShareCatalogReadProjection.seriesItem(key: key, title: self.columnText(stmt, 1) ?? key, library: library, year: self.columnOptInt(stmt, 2))
             item.librarySortValues = LibrarySortValues(
                 sortName: self.columnText(stmt, 13),
-                dateAdded: sqlite3_column_type(stmt, 14) == SQLITE_NULL ? nil : Date(timeIntervalSince1970: sqlite3_column_double(stmt, 14))
+                dateAdded: sqlite3_column_type(stmt, 14) == SQLITE_NULL ? nil : Date(timeIntervalSince1970: sqlite3_column_double(stmt, 14)),
+                lastEpisodeDateAdded: sqlite3_column_type(stmt, 15) == SQLITE_NULL ? nil : Date(timeIntervalSince1970: sqlite3_column_double(stmt, 15))
             )
             rows.append((
                 item,
@@ -532,6 +545,8 @@ struct CatalogReadQueries {
             return "catalog_sort_name IS NULL, catalog_sort_name \(direction), catalog_display_title \(direction), catalog_stable_id ASC"
         case .dateAdded:
             return "catalog_date_added IS NULL, catalog_date_added \(direction), catalog_sort_name ASC, catalog_stable_id ASC"
+        case .lastEpisodeDateAdded:
+            return "catalog_last_episode_date_added IS NULL, catalog_last_episode_date_added \(direction), catalog_sort_name ASC, catalog_stable_id ASC"
         case .releaseDate:
             return "catalog_release_date IS NULL, catalog_release_date \(direction), catalog_sort_name ASC, catalog_stable_id ASC"
         case .communityRating:

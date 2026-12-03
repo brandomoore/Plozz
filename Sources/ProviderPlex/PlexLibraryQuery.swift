@@ -3,8 +3,10 @@ import Foundation
 
 extension PlexProvider: MediaLibraryQueryProviding {
     public func supportedSortFields(in containerID: String, kind: MediaItemKind) -> [SortField] {
-        [.name, .year, .releaseDate, .criticRating, .communityRating, .userRating,
-         .contentRating, .runtime, .progress, .plays, .lastPlayed, .dateAdded, .random]
+        let shows = kind == .series && Self.collectionSectionID(containerID) == nil && client.isPersonalVideoSection(containerID) != true
+        return [.name, .year, .releaseDate, .criticRating, .communityRating, .userRating,
+         .contentRating, .runtime, .progress, .plays, .lastPlayed, .dateAdded]
+            + (shows ? [.lastEpisodeDateAdded] : []) + [.random]
     }
 
     public func libraryQueryCapabilities(in containerID: String, kind: MediaItemKind) -> LibraryQueryCapabilities {
@@ -41,10 +43,16 @@ extension PlexProvider: MediaLibraryQueryProviding {
 
     public func libraryQueryInventory(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
         let fields = libraryQueryCapabilities(in: containerID, kind: kind).nativeSortFields
-        let sort = page.sort.field != .random && fields.contains(page.sort.field) ? page.sort : .default
+        let sort: CoreModels.SortDescriptor
+        if page.sort.field == .lastEpisodeDateAdded && kind == .series {
+            sort = .init(field: .lastEpisodeDateAdded, direction: .descending)
+        } else {
+            sort = page.sort.field != .random && fields.contains(page.sort.field) ? page.sort : .default
+        }
         let response = try await client.sectionItems(
             sectionID: containerID, type: Self.sectionType(forContainerKind: kind),
-            start: page.startIndex, size: page.limit, sort: sort
+            start: page.startIndex, size: page.limit, sort: sort,
+            includeStreams: page.sort.field != .lastEpisodeDateAdded || page.filters.filter.needsFileMetadata
         )
         guard let total = response.totalSize, total >= 0 else { throw AppError.invalidResponse }
         return MediaPage(items: (response.Metadata ?? []).map { dto in

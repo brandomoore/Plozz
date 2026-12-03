@@ -1189,6 +1189,7 @@ public struct JellyfinClient: Sendable {
         switch field {
         case .name: return "SortName"
         case .dateAdded: return "DateCreated"
+        case .lastEpisodeDateAdded: return "DateLastContentAdded"
         case .releaseDate: return "PremiereDate"
         case .communityRating: return "CommunityRating"
         case .runtime: return "Runtime"

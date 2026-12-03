@@ -406,7 +406,7 @@ final class ShareProviderCapabilityTests: XCTestCase {
                                   (ShareCatalogID.library(.anime), .series)] {
             XCTAssertEqual(provider.supportedSortFields(in: container, kind: kind),
                            [.name, .year, .releaseDate, .communityRating, .runtime,
-                            .progress, .lastPlayed, .dateAdded, .random])
+                            .progress, .lastPlayed, .dateAdded] + (kind == .series ? [.lastEpisodeDateAdded] : []) + [.random])
         }
     }
 
@@ -575,6 +575,9 @@ final class ShareProviderCapabilityTests: XCTestCase {
 
         XCTAssertEqual(page.items.map(\.id), ["series:long"])
         XCTAssertEqual(reader.seriesSortRequests, [sort])
+        let latest = CoreModels.SortDescriptor(field: .lastEpisodeDateAdded, direction: .descending)
+        _ = try await provider.items(in: ShareCatalogID.tvLibrary, kind: .series, page: .init(limit: 1, sort: latest))
+        XCTAssertEqual(reader.seriesSortRequests.last, latest)
     }
 
     func testMediaAwareBrowseProjectsWholeDirectoryBeforeSortingAndPaging() async throws {

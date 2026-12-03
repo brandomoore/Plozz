@@ -197,7 +197,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProv
         "plex:collections:\(sectionID)"
     }
 
-    private static func collectionSectionID(_ containerID: String) -> String? {
+    static func collectionSectionID(_ containerID: String) -> String? {
         let prefix = "plex:collections:"
         guard containerID.hasPrefix(prefix) else { return nil }
         let sectionID = String(containerID.dropFirst(prefix.count))
@@ -1019,6 +1019,10 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProv
     }
 
     public func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
+        if page.sort.field == .lastEpisodeDateAdded,
+           !supportedSortFields(in: containerID, kind: kind).contains(.lastEpisodeDateAdded) {
+            throw AppError.invalidResponse
+        }
         if containerID.hasPrefix("plex:collections:") {
             guard let sectionID = Self.collectionSectionID(containerID) else {
                 throw AppError.invalidResponse
@@ -1037,6 +1041,9 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProv
             if page.filters.genre != nil, genreID == nil {
                 return MediaPage(items: [], startIndex: page.startIndex, totalCount: 0)
             }
+            if page.sort.field == .lastEpisodeDateAdded && page.sort.direction == .ascending {
+                return try await reversedEpisodeAddedPage(in: containerID, page: page, genreID: genreID)
+            }
             let container = try await client.sectionItems(
                 sectionID: containerID, type: type, start: page.startIndex,
                 size: page.limit, sort: page.sort, filters: page.filters, genreID: genreID,
@@ -1053,6 +1060,32 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProv
             PlozzLog.networking.error("Plex library browse failed: section=\(containerID) error=\(String(describing: error))")
             throw error
         }
+    }
+
+    // Read the opposite window of Plex's newest-first series order, not a page of episodes.
+    private func reversedEpisodeAddedPage(in sectionID: String, page: PageRequest, genreID: String?) async throws -> MediaPage {
+        guard page.startIndex >= 0, page.limit > 0 else { throw AppError.invalidResponse }
+        func window(start: Int, size: Int) async throws -> PlexMediaContainer {
+            try await client.sectionItems(
+                sectionID: sectionID, type: 2, start: start, size: size,
+                sort: .init(field: .lastEpisodeDateAdded, direction: .descending),
+                filters: page.filters, genreID: genreID
+            )
+        }
+        let first = try await window(start: 0, size: 1)
+        guard let total = first.totalSize, total >= 0 else { throw AppError.invalidResponse }
+        guard page.startIndex < total else {
+            return MediaPage(items: [], startIndex: page.startIndex, totalCount: total)
+        }
+        let end = total - page.startIndex
+        let size = min(page.limit, end)
+        let start = end - size
+        try Task.checkCancellation()
+        let batch = start == 0 && size == 1 ? first : try await window(start: start, size: size)
+        guard batch.totalSize == total, batch.offset == nil || batch.offset == start,
+              let rows = batch.Metadata, rows.count == size else { throw AppError.invalidResponse }
+        return MediaPage(items: rows.reversed().map { map(metadata: $0, libraryID: sectionID) },
+                         startIndex: page.startIndex, totalCount: total)
     }
 
     /// The alphabet fast-scroll index for a name-sorted section. Plex's

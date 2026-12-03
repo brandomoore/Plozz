@@ -7,6 +7,19 @@ across on typical phones (375–440 pt wide). A short row starts at the same
 leading edge without enlarging its posters. Accessibility text sizes keep a
 single column.
 
+## Sort TV shows by their newest episode addition
+
+In a TV library’s Browse grid, **Last Episode Date Added** puts a show first
+when an episode is added, even if it aired years ago. Each show keeps one poster.
+Reverse the sort to see which shows have gone longest without an addition.
+**Date Added** still uses the show's own library date; **Release Date** uses its premiere.
+
+Plex, Jellyfin, Emby and Silo use library arrival dates. Indexed TV and anime
+shares use the date Plozz first saw the episode, not its file modification date.
+Adding another copy of the same numbered episode doesn't move the show up.
+A combined TV library uses the latest addition across copies of the same show.
+Mixed libraries, IPTV and raw file browsers do not offer this sort.
+
 ## Emby Mixed Content
 
 Mixed Content libraries appear in Settings → Libraries. By default, Browse

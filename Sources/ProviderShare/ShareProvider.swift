@@ -54,9 +54,10 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
         kind: MediaItemKind
     ) -> [SortField] {
         if libraryConfiguration?.contentType == .personalVideos { return [.name, .dateAdded, .random] }
-        if ShareCatalogID.catalogLibrary(forID: containerID) != nil {
+        if let library = ShareCatalogID.catalogLibrary(forID: containerID) {
             return [.name, .year, .releaseDate, .communityRating,
-                    .runtime, .progress, .lastPlayed, .dateAdded, .random]
+                    .runtime, .progress, .lastPlayed, .dateAdded]
+                + (library != .movies && kind == .series ? [.lastEpisodeDateAdded] : []) + [.random]
         }
         if ShareCatalogID.isSeries(containerID) || ShareCatalogID.isSeason(containerID) {
             return [.name, .releaseDate, .communityRating, .runtime, .random]
@@ -523,9 +524,14 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
     }
 
     public func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
-        guard page.filters.isEmpty,
-              ShareCatalogID.catalogLibrary(forID: containerID) == nil
-                || SortField.legacyFields.contains(page.sort.field) else { throw AppError.invalidResponse }
+        guard page.filters.isEmpty else { throw AppError.invalidResponse }
+        if page.sort.field == .lastEpisodeDateAdded {
+            guard supportedSortFields(in: containerID, kind: kind).contains(.lastEpisodeDateAdded) else {
+                throw AppError.invalidResponse
+            }
+        } else if ShareCatalogID.catalogLibrary(forID: containerID) != nil && !SortField.legacyFields.contains(page.sort.field) {
+            throw AppError.invalidResponse
+        }
         if libraryConfiguration?.contentType == .personalVideos,
            ShareCatalogID.catalogLibrary(forID: containerID) != nil
                || ShareCatalogID.isSeries(containerID)
@@ -653,7 +659,7 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
             case .dateAdded:
                 // The store applies filesystem timestamps before projection.
                 ordered = nil
-            case .year, .criticRating, .userRating, .contentRating, .progress, .plays, .lastPlayed:
+            case .year, .criticRating, .userRating, .contentRating, .progress, .plays, .lastPlayed, .lastEpisodeDateAdded:
                 ordered = MediaItemSortOrder.isOrderedBefore(lhs, rhs, sort: sort)
             }
 

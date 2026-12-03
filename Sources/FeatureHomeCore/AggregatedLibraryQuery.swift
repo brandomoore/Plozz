@@ -43,7 +43,13 @@ extension AggregatedLibraryProvider {
 
     public func supportedSortFields(in containerID: String, kind: MediaItemKind) -> [SortField] {
         SortField.allCases.filter { field in
-            sources.contains {
+            if field == .lastEpisodeDateAdded {
+                return (kind == .series || kind == .unknown) && !sources.isEmpty && sources.allSatisfy {
+                    ($0.kind ?? kind) == .series && ($0.provider as? any MediaLibraryQueryProviding)?
+                        .supportedSortFields(in: $0.containerID, kind: .series).contains(field) == true
+                }
+            }
+            return sources.contains {
                 (($0.provider as? any MediaSortFieldProviding)?
                     .supportedSortFields(in: $0.containerID, kind: $0.kind ?? kind) ?? SortField.legacyFields).contains(field)
             }
@@ -129,6 +135,9 @@ extension AggregatedLibraryProvider {
                 } catch {
                     try Self.checkQueryCancellation(error)
                     PlozzLog.app.error("Aggregation: inventory unavailable for account \(source.accountID)")
+                    if episodes && page.sort.field == .lastEpisodeDateAdded {
+                        throw attributedFailure(error, sources: [source])
+                    }
                     if !episodes { await inventoryCounts.exclude(source.sourceKey) }
                     values.append(0)
                     failure = error
