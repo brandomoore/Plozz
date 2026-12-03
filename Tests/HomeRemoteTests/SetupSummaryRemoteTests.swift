@@ -71,11 +71,25 @@ final class SetupSummaryRemoteTests: XCTestCase {
     }
 
     func testMenuRevisitsAddedProfileStepsAndCloseReturnsToPicker() {
+        continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         app.launchArguments = ["--added-profile-setup-fixture"]
         app.launch()
         defer { app.terminate() }
-        XCTAssertTrue(app.buttons["No PIN"].waitForExistence(timeout: 10), app.debugDescription)
+        let noPIN = app.buttons["No PIN"]
+        let create = app.buttons["Create PIN"]
+        let back = app.buttons["Back"]
+        let close = app.buttons["Close"]
+        XCTAssertTrue(noPIN.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(focused(noPIN) || focused(create), app.debugDescription)
+        XCTAssertLessThan(close.frame.maxY, create.frame.minY)
+        XCTAssertLessThan(back.frame.maxX, close.frame.minX)
+        if focused(noPIN) { XCUIRemote.shared.press(.right) }
+        XCTAssertTrue(focused(create), app.debugDescription)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.staticTexts["Create a PIN"].waitForExistence(timeout: 5), app.debugDescription)
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(noPIN.waitForExistence(timeout: 5), app.debugDescription)
         for title in ["Choose navigation for this profile", "Choose theme for this profile", "Seerr", "Add Source"] {
             XCUIRemote.shared.press(.menu)
             XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5), "\(title): \(app.debugDescription)")
@@ -93,8 +107,8 @@ final class SetupSummaryRemoteTests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [viewerFocused], timeout: 5), .completed, app.debugDescription)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(app.buttons["No PIN"].waitForExistence(timeout: 5), "Resume at the unfinished PIN offer.")
-        let close = app.buttons["Close"]
-        for _ in 0..<3 where !focused(close) { XCUIRemote.shared.press(.left) }
+        XCUIRemote.shared.press(.up)
+        if focused(back) { XCUIRemote.shared.press(.right) }
         XCTAssertTrue(focused(close), app.debugDescription)
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(viewer.waitForExistence(timeout: 5), app.debugDescription)

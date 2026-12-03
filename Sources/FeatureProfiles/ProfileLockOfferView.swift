@@ -61,8 +61,9 @@ public struct ProfileLockOfferView: View {
                 )
             } else {
                 #if os(tvOS)
-                if let onBack {
+                if onBack != nil || onClose != nil {
                     offer.onExitCommand(perform: onBack)
+                        .modifier(ProfileSetupControls(back: onBack, close: onClose))
                 } else {
                     offer
                 }
@@ -113,11 +114,6 @@ public struct ProfileLockOfferView: View {
             Spacer()
 
             HStack(spacing: 24) {
-                #if os(tvOS)
-                if let onClose {
-                    Button("Close", action: onClose).plozzActionButton(role: .secondary)
-                }
-                #endif
                 Button("No PIN", action: onSkip)
                     .plozzActionButton(role: .secondary)
 

@@ -1914,34 +1914,6 @@ struct ProfileSetupFlowView: View {
     }
 }
 
-private struct ProfileSetupControls: ViewModifier {
-    let back: () -> Void
-    let close: () -> Void
-    @State private var enteredContent = false
-
-    func body(content: Content) -> some View {
-        VStack(spacing: 0) {
-            HStack {
-                Button(action: back) { Label("Back", systemImage: "chevron.backward") }
-                Spacer()
-                Button("Close", action: close)
-            }
-            .buttonStyle(.bordered)
-            .padding(.horizontal, PlozzTheme.Metrics.screenPadding)
-            .focusSection()
-            .disabled(!enteredContent)
-            .onExitCommand(perform: back)
-
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .focusSection()
-                .background {
-                    NativeFocusRegionObserver(isEnabled: !enteredContent) { enteredContent = true }
-                }
-        }
-    }
-}
-
 struct ForegroundProfileGateView: View {
     let appState: AppState
     let onUnlock: () -> Void
