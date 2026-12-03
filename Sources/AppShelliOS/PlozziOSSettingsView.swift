@@ -2491,11 +2491,6 @@ struct PlozziOSPlaybackSettingsView: View {
     @State private var showsSkipMarkerSettings = false
 
     private static let policyCategories: [ContentCategory] = [.movie, .tvShow, .anime]
-    private static let audioOptions: [AudioLanguagePreference] =
-        [.original, .device] + SubtitleLanguageCatalog.languages.map {
-            .language($0.code)
-        }
-
     var body: some View {
         List {
             ForEach(PlaybackFormSection.allCases, id: \.self) { section in
@@ -2708,7 +2703,7 @@ struct PlozziOSPlaybackSettingsView: View {
     @ViewBuilder private var audioLanguageControls: some View {
         if audioPolicy.overrides.isEmpty {
             Picker("Preferred audio language", selection: $model.settings.audioLanguagePreference) {
-                ForEach(Self.audioOptions, id: \.self) { preference in
+                ForEach(AudioLanguagePreference.pickerOptions, id: \.self) { preference in
                     audioName(preference).tag(preference)
                 }
             }
@@ -2725,7 +2720,7 @@ struct PlozziOSPlaybackSettingsView: View {
                     ? $model.settings.audioLanguagePreference
                     : audioBinding(for: category)
                 ) {
-                    ForEach(Self.audioOptions, id: \.self) { preference in
+                    ForEach(AudioLanguagePreference.pickerOptions, id: \.self) { preference in
                         audioName(preference).tag(preference)
                     }
                 } label: {
@@ -2769,7 +2764,7 @@ struct PlozziOSPlaybackSettingsView: View {
             return Text("Device language")
         case .language(let code):
             return Text(
-                verbatim: SubtitleLanguageCatalog.displayName(
+                verbatim: TrackLabeling.trackLanguageName(
                     forCode: code,
                     in: locale
                 ) ?? code

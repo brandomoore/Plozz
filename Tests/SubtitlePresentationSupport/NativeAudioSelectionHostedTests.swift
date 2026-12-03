@@ -62,6 +62,28 @@ final class NativeAudioSelectionHostedTests: XCTestCase {
         XCTAssertNil(engine.currentAudioTrackID)
     }
 
+    func testSavedSameLanguageMixSelectsTheActualNativeOptionAtLoad() async throws {
+        let url = try fixtureDirectory().appendingPathComponent("soundtracks.mp4")
+        let main = MediaTrack(id: 91, kind: .audio, displayTitle: "Main Mix", sourceTitle: "Main Mix", language: "en")
+        let other = MediaTrack(id: 37, kind: .audio, displayTitle: "Director Commentary",
+                               sourceTitle: "Director Commentary", language: "en")
+        var request = PlaybackRequest(item: .init(id: "audio", title: "Audio fixture", kind: .movie),
+                                      streamURL: url, audioTracks: [other, main])
+        request.audioSourceID = "file"
+        request.preferredAudioLanguages = ["en"]
+        request.rememberedMovieAudio = RememberedMovieAudio(track: other, copyID: request.audioSourceID)
+        let engine = NativeVideoEngine(startsMuted: true)
+        defer { engine.stop() }
+        await engine.load(request: request, startPosition: 0)
+        try await wait { engine.currentAudioTrackID == other.id }
+        let item = try XCTUnwrap(engine.underlyingPlayer?.currentItem)
+        let audible = try await item.asset.loadMediaSelectionGroup(for: .audible)
+        let group = try XCTUnwrap(audible)
+        let reading = await NativeMediaSelectionReader.shared.read(item: item, group: group)
+        XCTAssertEqual(group.options.count, 2)
+        XCTAssertEqual(reading?.option, group.options.last)
+    }
+
     func testAmbiguousProviderRowsDoNotGuessByOrderOrDeselectCurrentOption() async throws {
         let url = try fixtureDirectory().appendingPathComponent("soundtracks.mp4")
         let indistinguishable = [1, 0].map {

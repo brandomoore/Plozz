@@ -95,6 +95,8 @@ struct SiloStreamingSelection {
     let requiresEncoding: Bool
 
     init(options: StreamingPlaybackOptions, source: SiloFileVersion, forceTranscode: Bool) throws {
+        var options = options
+        options.audioTrack = options.selectedAudio(in: source.playbackAudioTracks, sourceID: source.file_id)
         self.options = options
         self.source = source
         let force = forceTranscode || options.forceTranscoding

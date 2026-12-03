@@ -1745,7 +1745,7 @@ private final class LiveChannelPlayerTrackState {
         guard audioTracks.contains(track) else { return }
         selectedAudioForSource = track.id
         selectedAudioID = track.id
-        if let language = track.language { preferences.audioLanguage = language }
+        if let language = AudioLanguagePolicy.trackLanguage(track) { preferences.audioLanguage = language }
         engine.selectAudioTrack(track)
     }
 
@@ -1775,7 +1775,7 @@ private final class LiveChannelPlayerTrackState {
         if audio != audioTracks { audioTracks = audio }
         if captions != subtitleTracks { subtitleTracks = captions }
         let wanted = selectedAudioForSource.flatMap { id in audio.first { $0.id == id } }
-            ?? audio.first { LanguageMatch.matches($0.language, preferences.audioLanguage) }
+            ?? preferences.audioLanguage.flatMap { AudioLanguagePolicy.matchingTrack($0, in: audio) }
         if let wanted, selectedAudioForSource != wanted.id {
             selectedAudioForSource = wanted.id
             if engine.currentAudioTrackID != wanted.id { engine.selectAudioTrack(wanted) }

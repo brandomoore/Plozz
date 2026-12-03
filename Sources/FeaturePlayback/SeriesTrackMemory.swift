@@ -86,6 +86,11 @@ struct SeriesTrackMemory {
         return firstAudioLanguage(preferenceKeys(for: item))
     }
 
+    func rememberedMovieAudio(for item: MediaItem) -> RememberedMovieAudio? {
+        guard item.kind == .movie, let key = localKey(for: item) else { return nil }
+        return store?.preference(forKey: key)?.movieAudio
+    }
+
     /// The remembered subtitle decision for this item's series, or `nil` when the
     /// toggle is off or nothing is remembered.
     func rememberedSubtitle(for item: MediaItem) -> RememberedSubtitleSelection? {
@@ -102,10 +107,18 @@ struct SeriesTrackMemory {
     func recordAudioSelection(language: String?, for item: MediaItem) {
         guard item.kind == .movie || rememberAudio, let store,
               let language, !language.isEmpty else { return }
-        let normalized = LanguageMatch.normalized(language) ?? language
+        let normalized = AudioLanguagePolicy.tag(language) ?? language
         for key in preferenceKeys(for: item) {
             store.setAudioLanguage(normalized, forKey: key)
         }
+    }
+
+    func recordAudioSelection(_ track: MediaTrack, for request: PlaybackRequest) {
+        let providerTrack = request.audioTracks.first { $0.id == track.id }
+        let enriched = track.enriched(withProvider: providerTrack)
+        recordAudioSelection(language: AudioLanguagePolicy.trackLanguage(enriched), for: request.item)
+        guard request.item.kind == .movie, let key = localKey(for: request.item) else { return }
+        store?.setMovieAudio(RememberedMovieAudio(track: providerTrack ?? track, copyID: request.audioSourceID), forKey: key)
     }
 
     /// Records the viewer's manual subtitle pick (a language, or Off) for the

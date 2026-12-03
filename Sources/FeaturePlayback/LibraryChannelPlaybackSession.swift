@@ -531,6 +531,7 @@ public final class LibraryChannelPlaybackSession {
                     guard self.provider(slot.item) != nil else { throw LibraryChannelError.sourceUnavailable }
                 }
                 resolved.preferredAudioLanguages = trackPreferences.preferredAudioLanguages(originalLanguage: original)
+                resolved.preferredAudioTrackID = resolved.preferredAudioTrack(in: resolved.audioTracks)?.id
                 resolved.preferredSubtitleLanguages = trackPreferences.subtitleMode == .off
                     ? [] : trackPreferences.subtitleLanguage.map { [$0] } ?? []
             }

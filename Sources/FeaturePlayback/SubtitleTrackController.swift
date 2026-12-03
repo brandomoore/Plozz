@@ -31,7 +31,7 @@ protocol SubtitleTrackControllerHost: AnyObject {
     func trackApplySubtitleStyle(_ style: SubtitleStyle)
     func trackRememberedSubtitle(for item: MediaItem) -> RememberedSubtitleSelection?
     func trackEffectiveSubtitleRule(for item: MediaItem) -> SubtitlePolicy.Rule
-    func trackRecordAudioSelection(language: String?, request: PlaybackRequest?)
+    func trackRecordAudioSelection(_ track: MediaTrack, request: PlaybackRequest?)
     @discardableResult func trackSelectAudioTrack(_ track: MediaTrack) -> Bool
     func trackRecordSubtitleSelection(_ selection: RememberedSubtitleSelection?)
     func trackRefreshSubtitleDelayAvailability()
@@ -376,7 +376,8 @@ final class SubtitleTrackController {
 
     func recordManualAudioSelection(_ track: MediaTrack, request: PlaybackRequest?) {
         viewerChangedAudioThisSession = true
-        host?.trackRecordAudioSelection(language: track.language, request: request)
+        crossServerAudioImportLanguage = nil
+        host?.trackRecordAudioSelection(track, request: request)
     }
 
     /// Applies a pending cross-server audio import once the engine's audio tracks
@@ -389,9 +390,7 @@ final class SubtitleTrackController {
         #if canImport(UIKit)
         guard engine.discMenu == nil else { return }
         #endif
-        guard let track = engine.audioTracks.first(where: {
-            LanguageMatch.matches($0.language, language)
-        }) else { return }
+        guard let track = AudioLanguagePolicy.matchingTrack(language, in: engine.audioTracks) else { return }
         guard track.id != activeAudioTrackID, track.id != pendingAudioTrackID else {
             crossServerAudioImportLanguage = nil
             return

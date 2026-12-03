@@ -113,6 +113,36 @@ final class AudioLanguagePolicyTests: XCTestCase {
 
     // MARK: Untagged-track fallback
 
+    func testRegionalPreferencesRespectExplicitTagsAndOnlyUnambiguousFrenchDubNames() {
+        let tracks: [MediaTrack] = [
+            .init(id: 1, kind: .audio, displayTitle: "VF", language: "fra", isDefault: true),
+            .init(id: 2, kind: .audio, displayTitle: "VFF", language: "fra_CA"),
+            .init(id: 3, kind: .audio, displayTitle: "French", sourceTitle: "VFF", language: "fr"),
+            .init(id: 4, kind: .audio, displayTitle: "VFQ / VFF", language: "fr")
+        ]
+        XCTAssertEqual(AudioLanguagePolicy.regionalTrack(["fr-FR"], in: tracks)?.id, 3)
+        XCTAssertEqual(AudioLanguagePolicy.regionalTrack(["fr-CA"], in: tracks)?.id, 2)
+        XCTAssertEqual(AudioLanguagePolicy.matchingTrack("fr-BE", in: tracks)?.id, 1)
+        XCTAssertEqual(AudioLanguagePolicy.trackLanguage(tracks[3]), "fr")
+    }
+
+    func testRegionalAudioMatchingIsNotFrenchSpecificAndScriptsDoNotIdentifySpokenChinese() {
+        for (wanted, other) in [("es-419", "es-ES"), ("pt-PT", "pt-BR"), ("cmn", "zh-Hans"), ("yue", "cmn")] {
+            let alternative = MediaTrack(id: 1, kind: .audio, displayTitle: "", language: other, isDefault: true)
+            let exact = MediaTrack(id: 2, kind: .audio, displayTitle: "", language: wanted == "yue" ? "zh-yue" : wanted)
+            XCTAssertEqual(AudioLanguagePolicy.regionalTrack([wanted], in: [alternative, exact])?.id, 2)
+        }
+        XCTAssertNil(AudioLanguagePolicy.matchingTrack("cmn", in: [
+            MediaTrack(id: 1, kind: .audio, displayTitle: "", language: "zh-Hant")
+        ]))
+        let english = MediaTrack(id: 1, kind: .audio, displayTitle: "", language: "en", isDefault: true)
+        let cantonese = MediaTrack(id: 2, kind: .audio, displayTitle: "", language: "yue")
+        XCTAssertEqual(AudioLanguagePolicy.regionalTrack(["zh"], in: [english, cantonese])?.id, 2)
+        let regional = MediaTrack(id: 3, kind: .audio, displayTitle: "", language: "fr-Latn-CA")
+        let generic = MediaTrack(id: 4, kind: .audio, displayTitle: "", language: "fr", isDefault: true)
+        XCTAssertEqual(AudioLanguagePolicy.regionalTrack(["fr-CA"], in: [generic, regional])?.id, 3)
+    }
+
     func testTaggedLanguageMatchDoesNotForceProviderDefault() {
         let tracks = [
             MediaTrack(

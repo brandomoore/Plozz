@@ -963,6 +963,7 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
             serverName: session.server.name,
             sourceFileName: (relPath as NSString).lastPathComponent
         )
+        request.audioSourceID = relPath
         if let externalURL {
             request.playbackSource = nil
             request.streamURL = externalURL

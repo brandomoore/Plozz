@@ -1491,7 +1491,7 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
         }
         if let options = streaming {
             let tracks = (source.MediaStreams ?? detail.MediaStreams ?? []).filter { $0.Type == "Audio" }.map(map(stream:))
-            streaming?.audioTrack = options.selectedAudio(in: tracks)
+            streaming?.audioTrack = options.selectedAudio(in: tracks, sourceID: source.Id)
             let subtitles = (source.MediaStreams ?? detail.MediaStreams ?? []).filter { $0.Type == "Subtitle" }.map(map(stream:))
             let selected = options.selectedSubtitle(in: subtitles)
             streaming?.subtitleTrack = selected
@@ -1728,6 +1728,7 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
             sourceFileName: PlaybackRequest.sourceFileName(from: originalSource.Path)
                 ?? PlaybackRequest.sourceFileName(from: originalSource.Name)
         )
+        request.audioSourceID = originalSource.Id
         request.burnedInSubtitleTrackID = source.burnedInSubtitleTrackID
         request.serverDecision = source.playbackServerDecision(clientMaxBitrate: streaming?.quality.maximumBitrate)
         request.chapters = MediaChapter.normalized((detail.Chapters ?? []).enumerated().compactMap { index, chapter -> MediaChapter? in

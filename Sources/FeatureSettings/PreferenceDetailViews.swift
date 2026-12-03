@@ -519,11 +519,6 @@ struct PlaybackDetailView: View {
 
     // MARK: Audio-language policy helpers
 
-    /// The selectable audio-language preferences for the dropdowns: Original /
-    /// Device, then the shared common-language list.
-    private static let audioPreferenceOptions: [AudioLanguagePreference] =
-        [.original, .device] + SubtitleLanguageCatalog.languages.map { .language($0.code) }
-
     /// Human-readable label for an audio-language preference.
     private func audioPreferenceName(
         _ preference: AudioLanguagePreference
@@ -533,7 +528,7 @@ struct PlaybackDetailView: View {
         case .device: return Text("Device language")
         case .language(let code):
             return Text(
-                verbatim: SubtitleLanguageCatalog.displayName(
+                verbatim: TrackLabeling.trackLanguageName(
                     forCode: code,
                     in: locale
                 ) ?? code
@@ -579,7 +574,7 @@ struct PlaybackDetailView: View {
             title: title, value: audioPreferenceName(selection.wrappedValue), subtitle: subtitle
         ) {
             Picker("Audio language", selection: selection) {
-                ForEach(Self.audioPreferenceOptions, id: \.self) { preference in
+                ForEach(AudioLanguagePreference.pickerOptions, id: \.self) { preference in
                     audioPreferenceName(preference).tag(preference)
                 }
             }

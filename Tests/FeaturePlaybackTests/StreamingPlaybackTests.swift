@@ -1672,6 +1672,76 @@ final class StreamingPlaybackTests: XCTestCase {
         }
     }
 
+    func testFreshPlayerRestoresManualSameLanguageMovieDubBeforeRenditionNegotiation() async throws {
+        let suite = "MovieDub-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let provider = QualityPlaybackProvider()
+        let tracks: [MediaTrack] = [
+            .init(id: 3, kind: .audio, displayTitle: "Mix A", language: "fra", isDefault: true),
+            .init(id: 4, kind: .audio, displayTitle: "Mix B", language: "fra")
+        ]
+        await provider.setMovieTracks(tracks)
+        func player(_ engine: QualityEngine, quality: StreamingQuality) -> PlayerViewModel {
+            PlayerViewModel(provider: provider, itemID: "movie",
+                            playbackSettings: .init(audioLanguagePreference: .language("fr")),
+                            streamingOptions: .init(quality: quality),
+                            seriesTrackStore: SeriesTrackPreferenceStore(defaults: defaults),
+                            seriesAccountFallbackID: "test", engineFactory: .init(makeNative: { _ in engine }))
+        }
+        let first = player(QualityEngine(), quality: .original)
+        await first.load()
+        first.selectAudioOption(id: 4)
+        await first.stop()
+        let secondEngine = QualityEngine()
+        let second = player(secondEngine, quality: .hd720)
+        await second.load()
+        let calls = await provider.calls
+        let options = try XCTUnwrap(calls.last?.options)
+        XCTAssertEqual(options.selectedAudio(in: tracks, sourceID: "cut-A")?.id, 4)
+        XCTAssertEqual(options.selectedAudio(in: tracks, sourceID: "cut-B")?.id, 3)
+        XCTAssertEqual(secondEngine.loadedRequests.last?.preferredAudioTrackID, 4)
+        var replaced = tracks
+        replaced[1].displayTitle = "Another mix"
+        XCTAssertEqual(options.selectedAudio(in: replaced, sourceID: "cut-A")?.id, 3)
+        await second.stop()
+    }
+
+    func testFreshPlayerRestoresDecoderOnlyDubWithoutOverridingANewManualPick() async throws {
+        let suite = "DiscoveredMovieDub-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let provider = QualityPlaybackProvider()
+        let provisional = MediaTrack(id: 3, kind: .audio, displayTitle: "Track 3", isDefault: true)
+        let alternate = MediaTrack(id: 4, kind: .audio, displayTitle: "Mix B", language: "fra")
+        await provider.setMovieTracks([provisional])
+        func player(_ engine: QualityEngine) -> PlayerViewModel {
+            PlayerViewModel(provider: provider, itemID: "movie",
+                            playbackSettings: .init(audioLanguagePreference: .language("fr")),
+                            streamingOptions: .init(quality: .original),
+                            seriesTrackStore: SeriesTrackPreferenceStore(defaults: defaults),
+                            seriesAccountFallbackID: "test",
+                            engineFactory: .init(makeNative: { _ in QualityEngine() }, makePlozzigen: { engine }))
+        }
+        let firstEngine = QualityEngine(), first = player(firstEngine)
+        await first.load()
+        firstEngine.audioTracks = [provisional, alternate]
+        firstEngine.onTracksChanged?()
+        first.selectAudioOption(id: alternate.id)
+        await first.stop()
+
+        for manualBeforeDiscovery in [false, true] {
+            let engine = QualityEngine(), model = player(engine)
+            await model.load()
+            XCTAssertEqual(engine.loadedRequests.last?.preferredAudioTrackID, provisional.id)
+            if manualBeforeDiscovery { model.selectAudioOption(id: provisional.id) }
+            engine.audioTracks = [provisional, alternate]
+            engine.onTracksChanged?()
+            XCTAssertEqual(engine.currentAudioTrackID, manualBeforeDiscovery ? provisional.id : alternate.id)
+            await model.stop()
+        }
+    }
+
     func testRememberedForcedSubtitleReachesServerBeforeRenditionSelection() async throws {
         let suite = "StreamingForcedSubtitle-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -1969,6 +2039,8 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
     private var ordinaryPlaybackSource: PlaybackSource?
     private var scrubStillSource: PlaybackSource?
     private var chapters: [MediaChapter] = []
+    private var movieTracks: [MediaTrack]?
+    func setMovieTracks(_ tracks: [MediaTrack]) { movieTracks = tracks }
     private var gate: QualityDecisionGate?
     init(gate: QualityDecisionGate? = nil) { self.gate = gate }
     func installGate(_ gate: QualityDecisionGate) { self.gate = gate }
@@ -2044,6 +2116,10 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
         if burnedSubtitle { request.burnedInSubtitleTrackID = 6 }
         request.scrubStillSource = scrubStillSource
         request.chapters = chapters
+        if let movieTracks {
+            request.audioSourceID = "cut-A"
+            request.audioTracks = movieTracks
+        }
         return request
     }
     func libraries() async throws -> [MediaLibrary] { [] }

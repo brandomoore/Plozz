@@ -417,7 +417,8 @@ extension SiloProvider: ProviderHTTPResourceResolving {
                 serverName: session.server.name, sourceFileName: selected.file_name)
             // Session-bound stream grants are not offline-download permission.
             request.originalFileSource = nil
-            request.streamingOptions = streaming
+            request.audioSourceID = selected.file_id
+            request.streamingOptions = streamingSelection?.options
             request.streamingSessionID = streaming == nil && !externalPlayer ? nil : sessionID
             request.negotiatedStreamingVideoCodec = negotiatedCodec
             request.suppressOrdinaryWatchReporting = libraryChannel != nil

@@ -465,12 +465,15 @@ public struct PlaybackRequest: Hashable, Sendable {
     /// express no preference (engine uses the container default). Not part of the
     /// memberwise init so the many provider construction sites stay untouched.
     public var preferredAudioLanguages: [String] = []
-    /// Explicit provider/container stream index used only when a resolved
-    /// language cannot match because every audio track is untagged. Language
-    /// matching remains authoritative whenever tags exist; this deterministic
-    /// fallback prevents FFmpeg's unrelated best-stream heuristic from selecting
-    /// another untagged track over the provider-declared default.
+    /// Opaque identity of the provider's selected physical source (not its playback session).
+    public var audioSourceID: String?
+    public var rememberedMovieAudio: RememberedMovieAudio?
+    /// Explicit stream for a verified manual choice, a regional match, or an untagged default.
     public var preferredAudioTrackID: Int?
+    public func preferredAudioTrack(in tracks: [MediaTrack]) -> MediaTrack? {
+        rememberedMovieAudio?.match(in: tracks, copyID: audioSourceID)
+            ?? AudioLanguagePolicy.regionalTrack(preferredAudioLanguages, in: tracks)
+    }
     /// Ordered ISO-639 subtitle languages to steer the engine's initial subtitle
     /// selection at load, the subtitle counterpart to `preferredAudioLanguages`.
     public var preferredSubtitleLanguages: [String] = []

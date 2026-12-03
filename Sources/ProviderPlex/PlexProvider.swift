@@ -1157,7 +1157,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProv
             let audio = try (part.Stream ?? []).filter { $0.streamType == 2 }.map {
                 try map(stream: $0, itemID: itemID, mediaSourceID: media.id.map(String.init))
             }
-            streaming?.audioTrack = options.selectedAudio(in: audio)
+            streaming?.audioTrack = options.selectedAudio(in: audio, sourceID: part.id.map(String.init))
             let subtitles = try (part.Stream ?? []).filter { $0.streamType == 3 }.map {
                 try map(stream: $0, itemID: itemID, mediaSourceID: media.id.map(String.init))
             }
@@ -1308,6 +1308,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProv
                 ?? PlaybackRequest.sourceFileName(from: part.key)
         )
         request.scrubStillSource = originalPlaybackSource
+        request.audioSourceID = part.id.map(String.init)
         let chapterEntries: [PlexChapter] = detail.Chapter ?? []
         request.chapters = MediaChapter.normalized(chapterEntries.compactMap { chapter -> MediaChapter? in
             guard let milliseconds = chapter.startTimeOffset else {
@@ -2788,8 +2789,8 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProv
         itemID: String,
         mediaSourceID: String?
     ) throws -> MediaTrack {
-        let language = dto.languageTag ?? dto.language
         let isSubtitle = dto.streamType == 3
+        let language = dto.languageTag ?? (isSubtitle ? nil : dto.languageCode) ?? dto.language
         let title = dto.extendedDisplayTitle ?? dto.displayTitle ?? language ?? dto.codec ?? "Track"
         // External/sidecar subtitles expose a `key` we can fetch as text and
         // normalise to WebVTT for the native picker. Embedded subs (no key) and

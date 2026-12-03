@@ -15,6 +15,15 @@ struct NativeAudioSelection {
     let group: AVMediaSelectionGroup
     let choices: [Choice]
 
+    func preferredChoice(for request: PlaybackRequest) -> Choice? {
+        // A joined option keeps its verified provider ID, but AVFoundation may
+        // have filled in fields that weren't in the saved provider signature.
+        if let source = request.preferredAudioTrack(in: request.audioTracks),
+           let joined = choices.first(where: { $0.track.id == source.id }) { return joined }
+        guard let native = request.preferredAudioTrack(in: choices.map(\.track)) else { return nil }
+        return choices.first { $0.track.id == native.id }
+    }
+
     static func read(group: AVMediaSelectionGroup, asset: AVAsset, provider: [MediaTrack]) async -> Self {
         let options = group.options.filter(\.isPlayable)
         guard !options.isEmpty else { return Self(group: group, choices: []) }

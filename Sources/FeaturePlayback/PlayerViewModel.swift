@@ -1088,6 +1088,7 @@ public final class PlayerViewModel {
             self.controls.engineCapabilities = self.engine.capabilities
             self.controls.volumeBoost = self.engine.volumeBoost
             self.subtitleController.loadTrackOptions()
+            self.restoreDiscoveredAudio()
             self.subtitleController.applyImportedAudioIfPossible()
             if let request = self.request {
                 self.subtitleController.applyInitialSubtitleSelectionIfReady(for: request)
@@ -1603,6 +1604,7 @@ public final class PlayerViewModel {
                 sourceFileName: local.fileURL.lastPathComponent
             )
             request.subtitleTracks = local.subtitleTracks
+            request.audioSourceID = "download:" + local.fileURL.path
             if let metadata = local.metadata {
                 request.sourceMetadata = metadata
                 request.item.mediaInfo = metadata
@@ -1618,10 +1620,7 @@ public final class PlayerViewModel {
                     for: offlineItem,
                     originalLanguage: originalLanguage
                 )
-            request.preferredAudioTrackID = AudioLanguagePolicy.fallbackTrackID(
-                preferredLanguages: request.preferredAudioLanguages,
-                tracks: request.audioTracks
-            )
+            resolveAudioTrack(in: &request)
             let kind = routeEngine(for: request)
             return PrefetchedPlayback(
                 itemID: itemID,
@@ -1647,6 +1646,7 @@ public final class PlayerViewModel {
                 preferenceItem = nil
             }
             if let item = preferenceItem {
+                options.rememberedMovieAudio = seriesMemory.rememberedMovieAudio(for: item)
                 options.preferredAudioLanguages = preferredAudioLanguages(
                     for: item, originalLanguage: await resolvedOriginalAudioLanguage(for: item)
                 )
@@ -1740,10 +1740,7 @@ public final class PlayerViewModel {
             for: request.item,
             originalLanguage: originalLanguage
         )
-        request.preferredAudioTrackID = AudioLanguagePolicy.fallbackTrackID(
-            preferredLanguages: request.preferredAudioLanguages,
-            tracks: request.audioTracks
-        )
+        resolveAudioTrack(in: &request)
         traceAudioLanguageDecision(
             request,
             originalLanguage: originalLanguage
@@ -1778,6 +1775,7 @@ public final class PlayerViewModel {
         guard let localURL else { return request }
         var rewritten = request
         rewritten.streamURL = localURL
+        rewritten.audioSourceID = "download:" + localURL.path
         rewritten.playbackSource = nil
         rewritten.originalFileSource = nil
         rewritten.scrubStillSource = nil
@@ -2051,6 +2049,25 @@ public final class PlayerViewModel {
 
     // MARK: - Remembered title preferences
 
+    /// Downloads and shares may have no provider inventory until the decoder opens the file.
+    @ObservationIgnored private var awaitsDiscoveredAudio = false
+
+    private func restoreDiscoveredAudio() {
+        guard awaitsDiscoveredAudio, phase == .ready, !didStop,
+              !subtitleController.viewerChangedAudioThisSession,
+              let request, let active = engine.currentAudioTrackID,
+              let track = request.preferredAudioTrack(in: engine.audioTracks) else { return }
+        awaitsDiscoveredAudio = false
+        if track.id != active { engine.selectAudioTrack(track) }
+    }
+
+    private func resolveAudioTrack(in request: inout PlaybackRequest) {
+        request.rememberedMovieAudio = seriesMemory.rememberedMovieAudio(for: request.item)
+        request.preferredAudioTrackID = request.preferredAudioTrack(in: request.audioTracks)?.id
+            ?? AudioLanguagePolicy.fallbackTrackID(preferredLanguages: request.preferredAudioLanguages,
+                                                   tracks: request.audioTracks)
+    }
+
     /// Remembered movie/series language; only series memory is gated by its toggle.
     private func rememberedAudioLanguage(for item: MediaItem) -> String? {
         seriesMemory.rememberedAudioLanguage(for: item)
@@ -2169,6 +2186,7 @@ public final class PlayerViewModel {
     ) async {
         endTemporarySpeedBoost()
         stopSongWatch()
+        awaitsDiscoveredAudio = false
         var request = request
         request.dolbyVisionFELConversion = dolbyVisionFELOverride ?? playbackSettings.dolbyVisionFELConversion
         cancelVideoUpscalingChange()
@@ -2292,6 +2310,13 @@ public final class PlayerViewModel {
         configureTracksAfterLoad(for: request)
         readySpeedBoostLoadGeneration = rangeLoadGeneration
         phase = .ready
+        awaitsDiscoveredAudio = actualEngineKind == .plozzigen && !request.isTranscoding
+            && !request.usesUnidentifiedDiscTimeline
+            && request.preferredAudioTrack(in: request.audioTracks) == nil
+            && (request.rememberedMovieAudio != nil || request.preferredAudioLanguages.contains {
+                $0.contains("-") || $0 == "cmn" || $0 == "yue"
+            })
+        restoreDiscoveredAudio()
         startSongWatch()
         streamingQuality.preparation = .waitingForVideo
         // Hold the bring-up spinner until the engine actually presents its first
@@ -3441,14 +3466,15 @@ extension PlayerViewModel: SubtitleTrackControllerHost {
         effectiveSubtitleRule(for: item)
     }
 
-    func trackRecordAudioSelection(language: String?, request: PlaybackRequest?) {
+    func trackRecordAudioSelection(_ track: MediaTrack, request: PlaybackRequest?) {
         guard !didStop, let request, !request.usesUnidentifiedDiscTimeline else { return }
-        seriesMemory.recordAudioSelection(language: language, for: request.item)
+        seriesMemory.recordAudioSelection(track, for: request)
     }
 
     @discardableResult
     func trackSelectAudioTrack(_ track: MediaTrack) -> Bool {
         guard phase == .ready, !didStop else { return false }
+        awaitsDiscoveredAudio = false
         if streamingOptions != nil, let request, request.isTranscoding {
             if request.streamingOptions?.selectedAudio(in: request.audioTracks)?.id == track.id { return true }
             var snapshot = subtitleController.streamSnapshot()
