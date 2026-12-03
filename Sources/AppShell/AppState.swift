@@ -88,7 +88,7 @@ public final class AppState {
         guard isConnectingFirstProfileSource else { return false }
         switch state {
         case .onboarding(.selectPlexUser, _): return true
-        case let .onboarding(.authenticating(server, _), _): return server.provider == .plex
+        case let .onboarding(.authenticating(server), _): return server.provider == .plex
         default: return false
         }
     }
@@ -1836,11 +1836,6 @@ public final class AppState {
         )
     }
 
-    var verifiedOnboardingServer: MediaServer? {
-        guard case let .onboarding(.authenticating(server, true), _) = state else { return nil }
-        return server
-    }
-
     func permitsSourceSetup(generation: Int) -> Bool {
         profilesModel.selectionGeneration == generation && !profileFlow.isChoosingProfile
             && !profileFlow.isForegroundLocked && !profileFlow.activeProfileAwaitsUnlock
@@ -1852,16 +1847,7 @@ public final class AppState {
         // Remember which provider's flow we're in so a later cancel returns to
         // this picker instead of the chooser.
         pendingOnboardingProvider = server.provider
-        apply(.serverSelected(server, verifiedForSavedSignIn: true))
-    }
-
-    func useSavedSignIn(_ account: Account, for server: MediaServer) throws {
-        guard verifiedOnboardingServer == server else { throw AppError.unauthorized }
-        try accountsProviders.confirmSavedSignIn(account, for: server)
-        pendingOnboardingProvider = nil
-        pendingLibrarySelectionAccountIDs = [account.id]
-        pendingPlexUserApplyToAccountIDs = []
-        beginLibrarySelection(isFirstRun: false, seedName: "", seedAvatar: nil, applyPlexIdentity: false)
+        apply(.serverSelected(server))
     }
 
     /// Starts the ordinary add-account flow from inside profile setup's

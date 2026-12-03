@@ -1276,7 +1276,7 @@ private enum OnboardingPage: Equatable {
         switch step {
         case .selectingServer:
             self = .selectingServer(canReturnToApp: canReturnToApp)
-        case let .authenticating(server, _):
+        case let .authenticating(server):
             self = .authenticating(server)
         case .selectPlexUser:
             self = .selectPlexUser(plexUserSelection)
@@ -1583,21 +1583,10 @@ private struct OnboardingPageContent: View {
                     .font(.title2)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                let complete: (UserSession) throws -> Void = { session in
+                AuthView(server: server, deviceID: appState.accountsProviders.deviceID, onAuthenticated: { session in
                     guard permitsSetup() else { throw AppError.cancelled }
                     guard appState.didAuthenticate(session) else { throw AppError.invalidResponse }
-                }
-                SavedServerSignInChoices(
-                    accounts: permitsSetup() && appState.verifiedOnboardingServer == server
-                        ? appState.accountsProviders.savedSignIns(for: server) : [],
-                    use: {
-                        guard permitsSetup() else { throw AppError.cancelled }
-                        try appState.useSavedSignIn($0, for: server)
-                    }
-                ) {
-                    AuthView(server: server, deviceID: appState.accountsProviders.deviceID,
-                             onAuthenticated: complete, onCancel: cancel)
-                }
+                }, onCancel: cancel)
             }
 
         case let .selectPlexUser(selection):

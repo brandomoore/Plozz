@@ -36,7 +36,7 @@ final class ServerSetupPresentationTests: XCTestCase {
         app.skipProfileSource(generation: app.profiles.selectionGeneration)
         XCTAssertEqual(app.profileOnboardingStep, .source)
         app.beginManagedServerPresentation()
-        XCTAssertThrowsError(try app.useSavedSignIn(account, for: server))
+        XCTAssertTrue(app.connectedSetupAccounts.isEmpty)
         XCTAssertTrue(app.persist([account.session(token: "fixture")]))
         app.finishManagedServerPresentation()
         for _ in 0..<200 where app.pendingLibrarySelection == nil { await Task.yield() }

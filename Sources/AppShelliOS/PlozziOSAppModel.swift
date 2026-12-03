@@ -3472,15 +3472,6 @@ final class PlozziOSAppModel {
         beginManagedServerPresentation()
     }
 
-    func useSavedSignIn(_ account: Account, for server: MediaServer) throws {
-        try accountsProviders.confirmSavedSignIn(account, for: server)
-        if pendingAdditionalUser != nil {
-            pendingAdditionalUser = nil
-        } else {
-            scheduleLibrarySelection(accountIDs: [account.id], beginsFirstRun: false)
-        }
-    }
-
     @discardableResult
     func selectPlexUserDuringOnboarding(_ user: PlexHomeUser, addAllProfiles: Bool) -> Bool {
         let setupOwner = profileSetupOwnsSourcePresentation ? profileOnboardingID : nil
