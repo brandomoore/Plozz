@@ -84,7 +84,7 @@ struct PrototypeBrowseSidebar: View {
             #if os(tvOS)
             PrototypeBrowseSourceMenu(
                 configuration: configuration, selectedSourceID: model.configuredSourceID,
-                includesLibraryChannels: model.channels.contains { $0.source == .plozz },
+                includesLibraryChannels: model.includesLibraryChannels,
                 selectSource: selectSource, addSource: addSource
             )
             .modifier(PrototypeSidebarNativeControl())

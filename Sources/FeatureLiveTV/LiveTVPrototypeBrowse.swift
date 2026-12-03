@@ -344,11 +344,12 @@ struct PrototypeBrowser: View {
             railActive = false
             focusRestored(request)
         }
-        .onChange(of: model.guideChannels) { _, rows in
+        .onChange(of: model.guideChannelsRevision) { _, _ in
+            let rows = model.guideChannels
             if rows.isEmpty, isRestoringFocus {
                 focusRestored(restoreFocusRequest)
             }
-            if !rows.contains(where: { $0.id == selectedRowID }) {
+            if selectedRowID.flatMap({ model.guideEntry(for: $0) }) == nil {
                 focusedProgram = nil
                 let replacement = selectedID.flatMap { model.guideRow(for: $0) } ?? rows.first?.id
                 selectedRowID = replacement
