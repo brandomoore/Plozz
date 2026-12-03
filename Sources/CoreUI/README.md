@@ -755,7 +755,10 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   animations at the TV app root without removing layout offsets or replacing
   view identity. Native hero artwork uses a crossfade instead of a parallax wipe;
   changing the system preference finishes an in-flight wipe. Timeline-driven
-  liquid backgrounds and player-menu marquees also stop their decorative motion.
+  liquid backgrounds and focus-driven marquees also stop their decorative motion.
+  SwiftUI card captions and player rows share `FocusedMarqueeMotion`: only the
+  focused label owns a scrolling view, so moving focus restores its resting text
+  without animating the enclosing card or its mask.
   Native focus feedback and meaningful playback/countdown progress remain available.
 
 - **First-use choices** — `FirstUseChoiceView` shares the Live TV preview and

@@ -1,5 +1,6 @@
 #if canImport(SwiftUI)
 import SwiftUI
+import CoreUI
 
 /// Fitted, theme-aware focus style for in-player options-menu rows.
 ///
@@ -197,17 +198,11 @@ private struct SubtitleBadgeStyle: ViewModifier {
 }
 /// A single-line label that truncates at rest and **marquee-scrolls** the full
 /// text left-and-back when its row is focused — the standard tvOS treatment for
-/// long titles that don't fit. Reads the row's focus from `playerMenuRowIsFocused`
-/// so it only animates the focused row.
+/// long titles that don't fit.
 struct MarqueeText: View {
     let text: Text
-    var font: Font = .body
-    /// Focus, when the label isn't inside a player menu row.
-    ///
-    /// The menu rows publish theirs through the environment, but a caller that
-    /// owns its own focus state — a cast card, say — has nowhere to put it, and
-    /// would otherwise have to pretend to be a menu row to animate at all.
-    var isFocused: Bool?
+    let font: Font
+    let isFocused: Bool
     /// How the text sits when it FITS.
     ///
     /// Only ever applies then: text long enough to scroll has to start hard
@@ -216,36 +211,34 @@ struct MarqueeText: View {
     /// centres its labels needs its short ones to stay centred.
     var restingAlignment: Alignment = .leading
 
-    init(text: String, font: Font = .body, isFocused: Bool? = nil, restingAlignment: Alignment = .leading) {
+    init(text: String, font: Font = .body, isFocused: Bool, restingAlignment: Alignment = .leading) {
         self.init(text: Text(verbatim: text), font: font, isFocused: isFocused, restingAlignment: restingAlignment)
     }
 
-    init(text: Text, font: Font = .body, isFocused: Bool? = nil, restingAlignment: Alignment = .leading) {
+    init(text: Text, font: Font = .body, isFocused: Bool, restingAlignment: Alignment = .leading) {
         self.text = text
         self.font = font
         self.isFocused = isFocused
         self.restingAlignment = restingAlignment
     }
 
-    @Environment(\.playerMenuRowIsFocused) private var rowFocused
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var textWidth: CGFloat = 0
     @State private var containerWidth: CGFloat = 0
-    @State private var offset: CGFloat = 0
-    /// How far through the scroll the text is, 0…1.
-    ///
-    /// Animated in the same transaction as `offset`, on the same curve, so it
-    /// stays in step with it — which is what lets the leading fade exist only
-    /// while something really is hidden off that edge.
-    @State private var scrolled: CGFloat = 0
-
-    private var focused: Bool { isFocused ?? rowFocused }
+    private var overflow: CGFloat { max(0, textWidth - containerWidth) }
 
     /// How wide the softened edge is. Narrow on purpose: it is an edge treatment,
     /// not a vignette, and every point of it is width the text can't use.
     private static let fade: CGFloat = 16
 
     var body: some View {
+        FocusedMarqueeMotion(text: text, distance: containerWidth > 0 && overflow > 1 ? overflow : 0,
+                             isFocused: isFocused, style: .player) { progress in
+            line(scrolled: progress)
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
+    }
+
+    private func line(scrolled: CGFloat) -> some View {
         // A hidden copy claims the available width + single-line height WITHOUT
         // being stretched by the real (fixedSize) text. The scrolling text is an
         // overlay — overlays don't influence the parent's size — so the row stays
@@ -256,22 +249,13 @@ struct MarqueeText: View {
             .lineLimit(1)
             .hidden()
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(GeometryReader { g in
-                Color.clear
-                    .onAppear { containerWidth = g.size.width }
-                    .onChange(of: g.size.width) { _, w in containerWidth = w }
-            })
             .overlay(alignment: overflows ? .leading : restingAlignment) {
                 text
                     .font(font)
                     .lineLimit(1)
                     .fixedSize()
-                    .background(GeometryReader { g in
-                        Color.clear
-                            .onAppear { textWidth = g.size.width }
-                            .onChange(of: g.size.width) { _, w in textWidth = w }
-                    })
-                    .offset(x: offset)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { textWidth = $0 }
+                    .offset(x: -overflow * scrolled)
             }
             // Fade the overflow out rather than cutting it dead. A hard edge
             // reads as a rendering mistake; a soft one reads as "there is more
@@ -282,12 +266,7 @@ struct MarqueeText: View {
             // bounds. An additional `.clipped()` used to sit here, and that was
             // the hard edge — two clips one point apart, so the text met the
             // second one while the fade was still only part way to transparent.
-            .mask { fadeMask }
-            .onChange(of: focused) { _, _ in restart() }
-            .onChange(of: reduceMotion) { _, _ in restart() }
-            .onChange(of: textWidth) { _, _ in restart() }
-            .onChange(of: containerWidth) { _, _ in restart() }
-            .onChange(of: text) { _, _ in restart() }
+            .mask { fadeMask(scrolled: scrolled) }
     }
 
     private var overflows: Bool {
@@ -310,7 +289,7 @@ struct MarqueeText: View {
     /// leading band's WIDTH carries the animation, growing from nothing as the
     /// text travels.
     @ViewBuilder
-    private var fadeMask: some View {
+    private func fadeMask(scrolled: CGFloat) -> some View {
         if overflows {
             HStack(spacing: 0) {
                 LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
@@ -321,26 +300,6 @@ struct MarqueeText: View {
             }
         } else {
             Color.black
-        }
-    }
-
-    private func restart() {
-        // Hard-stop any running loop and snap back to the start.
-        var stop = Transaction()
-        stop.disablesAnimations = true
-        withTransaction(stop) {
-            offset = 0
-            scrolled = 0
-        }
-
-        let overflow = max(0, textWidth - containerWidth)
-        guard focused, !reduceMotion, overflow > 1 else { return }
-        // Scroll left to reveal the end, then back — looping while focused. Speed
-        // scales with the overflow so long and short names move at a similar pace.
-        let duration = max(2.0, Double(overflow) / 55.0)
-        withAnimation(.easeInOut(duration: duration).delay(0.5).repeatForever(autoreverses: true)) {
-            offset = -overflow
-            scrolled = 1
         }
     }
 }

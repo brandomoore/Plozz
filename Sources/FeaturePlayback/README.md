@@ -555,8 +555,9 @@ Dialogue** when Apple TV reports support for the current output. These are
 Apple TV-wide settings, not profile preferences or engine capabilities; VOD and
 Live TV share one system-backed state, even with only one audio track.
 Adjustments appear above the track list, separated by the shared panel divider
-only when both groups are present. Long audio labels reuse the focus-driven player
-menu marquee, preserving localized `Text` and the Reduce Motion fallback.
+only when both groups are present. Long audio labels and subtitle search results
+scroll only while their row has focus. Moving focus restores the previous title
+to its beginning immediately; Reduce Motion keeps all titles still.
 `SystemPlaybackAudio` uses the undocumented sound-preferences/distributed-
 notification bridge, fails closed when it is unavailable, and requires bounded
 state readback before showing a changed selection. Controls refresh while visible,

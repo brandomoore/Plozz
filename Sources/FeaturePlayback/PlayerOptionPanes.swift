@@ -58,7 +58,7 @@ struct PlayerMenuRowStack: View {
                 VStack(alignment: .leading, spacing: 2) {
                     #if os(tvOS)
                     if row.marqueeTitle {
-                        MarqueeText(text: row.title)
+                        MarqueeText(text: row.title, isFocused: focus == .row(row.id))
                     } else {
                         row.title.font(.body).lineLimit(row.titleLineLimit)
                     }
