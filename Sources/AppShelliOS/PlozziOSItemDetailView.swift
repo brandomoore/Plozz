@@ -448,11 +448,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
                         }
                         .accessibilityLabel("Downloads")
                     } else if detail.item.kind == .movie {
-                        let status = movieRequestStatus(for: detail.item)
-                        Button { seasonSheet = .requests } label: {
-                            Image(systemName: status == .available ? "checkmark.circle" : "plus.circle")
-                        }
-                        .accessibilityLabel("Requests")
+                        movieRequestButton(for: detail.item)
                     }
                     if let downloadItem = detailPlayableItem(for: detail.item), !downloadItem.opensExternalSource {
                         let options = detailPlaybackOptions(for: detail.item)
@@ -491,37 +487,12 @@ private struct PlozziOSCanonicalItemDetailView: View {
                     }
                 case .requests:
                     Group {
-                        if detail.item.kind == .movie && movieRequestStatus(for: detail.item) == .available {
-                            actionInfoSheet(title: "Requests") {
-                                Label {
-                                    if detail.item.hasPlayableLibraryTarget(additionalSources: availableSources) {
-                                        Text("Available in your library")
-                                    } else {
-                                        Text("Available on Server")
-                                    }
-                                } icon: { Image(systemName: "checkmark.circle") }
-                            }
-                        } else if seerService?.isConfigured != true || detail.item.requestTMDbID == nil {
+                        if seerService?.isConfigured != true || detail.item.requestTMDbID == nil {
                             actionInfoSheet(title: "Requests") {
                                 ContentUnavailableView("Requests Unavailable", systemImage: "plus.circle",
                                     description: seerService?.isConfigured == true
                                         ? Text("This title has no matching TMDb ID.")
                                         : Text("Connect Seerr in Settings to request titles."))
-                            }
-                        } else if detail.item.kind == .movie {
-                            actionInfoSheet(title: "Requests") {
-                                VStack(spacing: 16) {
-                                    Text(verbatim: detail.item.title)
-                                        .font(.headline)
-                                        .multilineTextAlignment(.center)
-                                    PlozziOSRequestAction(
-                                        item: detail.item, availability: movieRequestStatus(for: detail.item),
-                                        isRequesting: isRequesting, errorMessage: nil,
-                                        actingName: appModel.activeSeerrRequestActingName,
-                                        onRequest: { beginRequest($0) }
-                                    )
-                                }
-                                .padding()
                             }
                         } else if seriesDownloadPresentation(for: detail).hasLibraryDownloads {
                             seriesPicker(for: detail, mode: .requests)
@@ -964,6 +935,51 @@ private struct PlozziOSCanonicalItemDetailView: View {
             ? .available : requestStatusOverride ?? item.availability ?? .unknown
     }
 
+    @ViewBuilder
+    private func movieRequestButton(for item: MediaItem) -> some View {
+        let status = movieRequestStatus(for: item)
+        if status.isRequestable, seerService?.isConfigured == true, item.requestTMDbID != nil {
+            Button { beginRequest(item) } label: {
+                if isRequesting { ProgressView() } else { Image(systemName: "plus.circle") }
+            }
+            .accessibilityLabel("Request Movie")
+            .disabled(isRequesting)
+        } else {
+            let info = movieRequestInfo(for: item, status: status)
+            Button {
+                appModel.transientStatusPresenter.present(icon: info.icon, text: info.text)
+            } label: {
+                Label(info.text, systemImage: info.icon)
+            }
+            .labelStyle(.iconOnly)
+        }
+    }
+
+    private func movieRequestInfo(
+        for item: MediaItem, status: MediaAvailabilityStatus
+    ) -> (text: LocalizedStringResource, icon: String) {
+        switch status {
+        case .available:
+            (item.hasPlayableLibraryTarget(additionalSources: availableSources)
+                ? "Available in your library" : "Available on Server", "checkmark.circle")
+        case .partiallyAvailable: ("Partially available", "circle.lefthalf.filled")
+        case .pending: ("Requested — awaiting approval", "clock")
+        case .processing:
+            if MediaItem.heroCTA(
+                availability: status, downloadProgress: item.downloadProgress,
+                hasValidatedPlayableSource: false, seerConnected: true, releaseDate: item.releaseDate,
+                hasDownloadActivity: item.hasRequestDownloadActivity == true
+            ) == .awaitingRelease {
+                (HeroCTA.awaitingRelease.requestStatusTitle, "calendar")
+            } else {
+                ("Library Request Processing", "clock")
+            }
+        case .unknown, .deleted:
+            (seerService?.isConfigured == true ? "This title has no matching TMDb ID."
+                : "Connect Seerr in Settings to request titles.", "info.circle")
+        }
+    }
+
     private func actionInfoSheet(title: LocalizedStringResource, @ViewBuilder content: () -> some View) -> some View {
         NavigationStack {
             content()
@@ -1303,6 +1319,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
     }
 
     private func beginRequest(_ item: MediaItem, seasons: [Int]? = nil) {
+        guard !isRequesting, requestConfirmationItem == nil else { return }
         let context = appModel.plozziOSSeasonRequestContextID
         let selectedSeasons: [Int]?
         if let seasons {
@@ -1339,6 +1356,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
         seasons: [Int]? = nil,
         context: String
     ) async {
+        guard !isRequesting, item.kind != .movie || movieRequestStatus(for: item).isRequestable else { return }
         guard context == appModel.plozziOSSeasonRequestContextID else {
             requestError = "The request server or profile changed. Review the request and try again."
             return

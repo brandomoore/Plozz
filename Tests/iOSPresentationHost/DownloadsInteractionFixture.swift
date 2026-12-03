@@ -27,7 +27,12 @@ struct DownloadsInteractionFixture: View {
         let seer = seasonActions ? SeerService(
             connectionStore: InMemorySeerConnectionStore(connection: connection), http: SeasonActionsHTTP()
         ) : nil
-        let app = PlozziOSAppModel(accountStore: accounts, seerService: seer)
+        let defaults = UserDefaults(suiteName: "DownloadsInteractionFixture.profiles")!
+        defaults.removePersistentDomain(forName: "DownloadsInteractionFixture.profiles")
+        let app = PlozziOSAppModel(accountStore: accounts, profileStore: ProfileStore(defaults: defaults), seerService: seer)
+        if ProcessInfo.processInfo.arguments.contains("--confirm-admin-request") {
+            _ = app.profiles.add(name: "Other viewer", isAwaitingSetup: false)
+        }
         if seasonActions { SeasonActionsHTTP.seedEpisodeStill() }
         if seasonActions || ProcessInfo.processInfo.arguments.contains("--download-details") {
             let provider = DownloadFixtureProvider()
@@ -119,6 +124,7 @@ struct DownloadsInteractionFixture: View {
         .environment(appModel)
         .environment(trailer)
         .environment(sidebar)
+        .transientStatusOverlay(presenter: appModel.transientStatusPresenter, palette: .dark)
         .tint(ThemePalette.dark.primaryText)
         .environment(\.locale, Locale(identifier: "en"))
         .environment(\.themePalette, .dark)
@@ -210,7 +216,8 @@ private struct DownloadFixtureProvider: MediaProvider {
     func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? { nil }
 }
 
-private struct SeasonActionsHTTP: HTTPClient {
+private actor SeasonActionsHTTP: HTTPClient {
+    private var movieRequested = false
     static let stillPath = "/plozz-fixture-landscape.png"
     static let stillURL = URL(string: "https://image.tmdb.org/t/p/w500\(stillPath)")!
     static let showPoster = URL(string: "https://downloads.invalid/show-poster.png")!
@@ -263,7 +270,16 @@ private struct SeasonActionsHTTP: HTTPClient {
              {"id":1,"name":"One Year Later","episodeNumber":1,"seasonNumber":2,"airDate":"2025-04-22"},
              {"id":2,"name":"Sagrona Teema","episodeNumber":2,"seasonNumber":2,"airDate":"\(secondAirDate)","stillPath":"\(Self.stillPath)"}]}
             """
-        case "/api/v1/movie/100": json = #"{"id":100,"mediaInfo":{"status":1}}"#
+        case "/api/v1/movie/100": json = #"{"id":100,"mediaInfo":{"status":\#(movieRequested ? 2 : 1)}}"#
+        case "/api/v1/service/radarr": json = "[]"
+        case "/api/v1/auth/me": json = #"{"id":1,"permissions":2}"#
+        case "/api/v1/request" where endpoint.method == .post:
+            struct Body: Decodable { let mediaType: String; let mediaId: Int }
+            let body = try JSONDecoder().decode(Body.self, from: endpoint.body ?? Data())
+            guard body.mediaType == "movie", body.mediaId == 100 else { throw AppError.notFound }
+            precondition(!movieRequested, "Duplicate movie request")
+            movieRequested = true
+            json = #"{"id":42,"media":{"status":2}}"#
         default: throw AppError.notFound
         }
         return (Data(json.utf8), HTTPURLResponse(url: baseURL, statusCode: 200, httpVersion: nil, headerFields: nil)!)

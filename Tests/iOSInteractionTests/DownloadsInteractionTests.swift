@@ -220,7 +220,7 @@ final class DownloadsInteractionTests: XCTestCase {
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Request Season'")).firstMatch.exists)
     }
 
-    func testUnownedMovieHasRequestsAndAnHonestDownloadsEmptyState() {
+    func testMovieToolbarRequestsDirectlyAndKeepsDownloadsSeparate() {
         app.terminate()
         app.launchArguments += ["--season-actions", "--unowned-movie"]
         app.launch()
@@ -229,14 +229,40 @@ final class DownloadsInteractionTests: XCTestCase {
         downloads.tap()
         XCTAssertTrue(app.staticTexts["No Downloads Available"].waitForExistence(timeout: 5))
         app.buttons["Close"].tap()
-        app.buttons["Requests"].tap()
-        let requestMovie = app.buttons["Request Movie"]
-        XCTAssertTrue(requestMovie.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Catalog Movie"].firstMatch.exists)
+        let toolbar = app.navigationBars
+        let before = XCTAttachment(screenshot: app.screenshot())
+        before.name = "movie-ready-to-request"
+        before.lifetime = .keepAlways
+        add(before)
+        toolbar.buttons["Request Movie"].tap()
+        let requested = toolbar.buttons["Requested — awaiting approval"]
+        XCTAssertTrue(requested.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Close"].exists)
+        XCTAssertFalse(toolbar.buttons["Request Movie"].exists)
+        requested.tap()
         let shot = XCTAttachment(screenshot: app.screenshot())
-        shot.name = "movie-requests"
+        shot.name = "movie-requested-on-detail"
         shot.lifetime = .keepAlways
         add(shot)
+        XCTAssertTrue(requested.isHittable)
+        XCTAssertFalse(app.alerts.firstMatch.exists)
+        XCTAssertFalse(app.buttons["Close"].exists)
+    }
+
+    func testMovieToolbarRequiresAdministratorConfirmationForMultipleProfiles() {
+        app.terminate()
+        app.launchArguments += ["--season-actions", "--unowned-movie", "--confirm-admin-request"]
+        app.launch()
+        let request = app.navigationBars.buttons["Request Movie"]
+        XCTAssertTrue(request.waitForExistence(timeout: 10))
+        request.tap()
+        let alert = app.alerts["Request as Administrator?"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        alert.buttons["Cancel"].tap()
+        XCTAssertTrue(request.isHittable)
+        request.tap()
+        alert.buttons["Request as Administrator"].tap()
+        XCTAssertTrue(app.navigationBars.buttons["Requested — awaiting approval"].waitForExistence(timeout: 10))
     }
 
     func testLibraryShowKeepsBothButtonsWithoutSeerr() {

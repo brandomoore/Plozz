@@ -179,8 +179,11 @@ for a covered page, another item's theme, or a settings preview.
   connected. The request plus opens **Requests** for season status, including
   requests for missing episodes inside a partially owned season. A ring around
   the plus shows reported server transfer progress, not progress on this device.
-  Movies also keep both controls. Missing prerequisites are explained rather
-  than offering a download or request the app cannot perform. A check replaces
+  On movie detail, the plus requests the movie directly, with administrator
+  confirmation only when required. For a tracked or available movie, tapping
+  the status icon explains its state without sending another request. Downloads
+  stays separate. Missing prerequisites are explained rather than offering an
+  action the app cannot perform. A check replaces
   the series plus when every numbered season is available or its released
   episodes are verified in this library. Future episodes do not create a gap;
   active requests keep their status. The check still opens Requests. Only
