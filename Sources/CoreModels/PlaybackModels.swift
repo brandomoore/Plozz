@@ -465,12 +465,34 @@ public struct PlaybackRequest: Hashable, Sendable {
     /// express no preference (engine uses the container default). Not part of the
     /// memberwise init so the many provider construction sites stay untouched.
     public var preferredAudioLanguages: [String] = []
-    /// Explicit provider/container stream index used only when a resolved
-    /// language cannot match because every audio track is untagged. Language
-    /// matching remains authoritative whenever tags exist; this deterministic
-    /// fallback prevents FFmpeg's unrelated best-stream heuristic from selecting
-    /// another untagged track over the provider-declared default.
+    /// Opaque identity of the provider's selected physical source (not its playback session).
+    public var audioSourceID: String?
+    public var rememberedMovieAudio: RememberedMovieAudio?
+    /// Explicit stream for a verified manual choice, a regional match, or an untagged default.
     public var preferredAudioTrackID: Int?
+    /// Silo identifies audio rows by audio-only ordinal, not the container stream index.
+    public var decoderIndexedAudioTracks: [MediaTrack] { sourceProvider == .silo ? [] : audioTracks }
+    public var serverRenditionAudioOptions: StreamingPlaybackOptions? {
+        isTranscoding && !audioTracks.isEmpty ? streamingOptions : nil
+    }
+    public func independentAudioIDs(engine: PlaybackEngineKind) -> Bool {
+        sourceProvider == .silo && serverRenditionAudioOptions == nil && engine == .plozzigen
+    }
+    public func providerAudioTrack(for track: MediaTrack, in playedTracks: [MediaTrack], engine: PlaybackEngineKind) -> MediaTrack? {
+        guard independentAudioIDs(engine: engine) else { return audioTracks.first { $0.id == track.id } }
+        guard let i = playedTracks.firstIndex(of: track),
+              let j = AudioLanguagePolicy.counterpart(i, in: playedTracks, other: audioTracks) else { return nil }
+        return audioTracks[j]
+    }
+    public func decoderAudioTrack(for track: MediaTrack, in discovered: [MediaTrack]) -> MediaTrack? {
+        guard let i = audioTracks.firstIndex(of: track),
+              let j = AudioLanguagePolicy.counterpart(i, in: audioTracks, other: discovered) else { return nil }
+        return discovered[j]
+    }
+    public func preferredAudioTrack(in tracks: [MediaTrack]) -> MediaTrack? {
+        rememberedMovieAudio?.match(in: tracks, copyID: audioSourceID)
+            ?? AudioLanguagePolicy.regionalTrack(preferredAudioLanguages, in: tracks)
+    }
     /// Ordered ISO-639 subtitle languages to steer the engine's initial subtitle
     /// selection at load, the subtitle counterpart to `preferredAudioLanguages`.
     public var preferredSubtitleLanguages: [String] = []

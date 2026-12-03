@@ -11,6 +11,45 @@ import Vision
 #if os(tvOS)
 @MainActor
 final class MediaRowEpisodeEntryHostedTests: XCTestCase {
+    func testSwiftUICaptionRewindsOnBlurAndWhenReduceMotionIsEnabledMidScroll() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        func caption(focused: Bool, reduced: Bool) -> some View {
+            PlozzMarqueeText(text: Text(verbatim: "Original Surround - Studio Commentary"), font: .body,
+                             color: .white, inset: 12, isFocused: focused)
+                .frame(width: 260)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(.black)
+                .environment(\._accessibilityReduceMotion, reduced)
+        }
+        let host = UIHostingController(rootView: caption(focused: false, reduced: false))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; previous?.makeKeyAndVisible() }
+        let region = CGRect(x: window.bounds.midX - 130, y: window.bounds.midY - 30, width: 260, height: 60)
+        func pixels() throws -> Data {
+            try XCTUnwrap(captionImage(window, region: region).pngData())
+        }
+        try await Task.sleep(for: .milliseconds(150))
+        _ = try recognizedText("Original", in: captionImage(window, region: region))
+        let resting = try pixels()
+        for reduced in [false, true] {
+            host.rootView = caption(focused: true, reduced: false)
+            let deadline = ContinuousClock.now + .seconds(4)
+            while try pixels() == resting, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            XCTAssertTrue(try pixels() != resting, "Exercise an in-flight scroll, not a title that never moved.")
+            host.rootView = caption(focused: reduced, reduced: reduced)
+            for delay in [80, 320, 1_100] {
+                try await Task.sleep(for: .milliseconds(delay))
+                XCTAssertTrue(try pixels() == resting, "The complete resting caption must be restored and stay still.")
+            }
+        }
+    }
+
     func testLoadedEpisodesReplaceThePlaceholderWithoutLeavingTheHero() async throws {
         try await assertUnfocusedEpisodeLoad(entranceEnabledBeforeData: false)
     }

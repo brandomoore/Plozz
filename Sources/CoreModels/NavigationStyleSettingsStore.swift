@@ -174,7 +174,7 @@ public final class NavigationStyleSettingsModel {
         let libraries = NavigationContentAvailability.reconcileLibraries(
             discovered: discovered,
             unreachableAccountIDs: unreachableAccountIDs.filter {
-                failures[$0]?.requiresSignIn != true && failures[$0] != .accessRestricted
+                failures[$0]?.deniesLibraryAccess != true
             },
             remembered: contentLibraries
         ).filter { accountIDs.contains($0.accountID) }

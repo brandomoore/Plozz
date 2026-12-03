@@ -92,10 +92,7 @@ extension SiloProvider {
                 } catch {
                     let failure = Self.homeError(error)
                     results[section.id] = .failure(failure)
-                    switch failure {
-                    case .rateLimited, .unauthorized, .cancelled: throw failure
-                    default: break
-                    }
+                    if failure.interruptsAccountReads { throw failure }
                 }
             }
         } catch {

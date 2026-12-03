@@ -4,7 +4,7 @@ import FeatureAuth
 import FeatureProfiles
 import Foundation
 import XCTest
-import TopShelfKit
+@testable import TopShelfKit
 @testable import AppRuntime
 @testable import AppShell
 @testable import FeatureLiveTVCore
@@ -728,14 +728,36 @@ final class AppAdmissionIntegrationTests: XCTestCase {
 
     func testForegroundLockQueuesTopShelfAndRejectsAnInFlightConsumption() async throws {
         let harness = try makeHarness(profileSetupComplete: true, withAccount: true)
+        harness.profiles.setActiveAccountIDs(["media-account"], for: harness.profiles.activeProfileID)
         harness.state.bootstrap()
         var profile = harness.profiles.activeProfile
         profile.lock = ProfileLock.make(pin: "2468", iterations: 1)
         harness.profiles.update(profile)
         harness.profiles.noteProfileUnlocked(profile.id)
+        harness.state.accountsProviders.registry.register(.jellyfin) { OnboardingLibraryProvider(session: $0.session) }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let files = TopShelfStore.SnapshotFiles(directory: directory)
+        let publication = TopShelfPublication(
+            displayOwner: { harness.state.topShelfDisplayOwner }, viewer: { harness.state.topShelfViewer },
+            settings: { .default }, load: files.load, save: { snapshot in
+                do { try files.save(snapshot) } catch { XCTFail("Could not save test shelf: \(error)") }
+            }, suspendDisplay: files.revoke, discard: files.revoke
+        )
+        publication.start()
+        let viewer = try XCTUnwrap(harness.state.topShelfViewer)
+        await publication.publish(for: viewer.homeScope) { _, _ in
+            .init(sections: [.init(id: "latest", title: "Latest", items: [
+                .init(id: "movie", accountID: "media-account", title: "Last published movie")
+            ])])
+        }
+        let beforeLock = try XCTUnwrap(files.load())
         harness.state.handle(url: TopShelf.itemDeepLink(id: "movie", accountID: "media-account"))
         let inFlight = try XCTUnwrap(harness.state.pendingPlay.request)
         harness.state.lockBrowsingForForegroundIfNeeded()
+        XCTAssertEqual(files.load(), beforeLock)
+        XCTAssertNil(publication.authorizationID)
+        XCTAssertNil(harness.state.topShelfViewer)
         XCTAssertNil(harness.state.pendingPlay.request)
         XCTAssertFalse(harness.state.pendingPlay.consume(inFlight))
         harness.state.profileFlow.switchProfile(to: profile.id)

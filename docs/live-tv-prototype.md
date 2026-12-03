@@ -96,6 +96,16 @@ Removing an IPTV source prevents automatic rediscovery. Explicitly adding the
 same account again restores its removed guide enrollment for that viewer only.
 Editing a connection or leaving **Show in guide** off does not restore it.
 
+For an Xtream or remote playlist account, **Alternate server addresses** accepts
+other addresses from the same provider, not a second subscription. The setup
+form keeps this under **Advanced options**; an authorized viewer can also edit
+it on the Live TV source page. Under **Saved addresses**, **Edit** lets the
+viewer remove several addresses with one confirmation. Plozz times parallel
+requests to the configured server roots without sending sign-in details or
+opening streams. It prefers a responsive address and tries eligible alternatives
+one at a time using the same account. The check does not measure video bandwidth
+or buffering.
+
 An enrolled IPTV account offers **Refresh guide**, which revalidates the guide without
 refreshing the playlist or interrupting playback. Existing listings survive a
 failed refresh. Completion distinguishes missing guide configuration, no current
@@ -1630,6 +1640,9 @@ the preview unavailable while the new source loads; no second decoder or held-fr
 crossfade is used.
 Plozz channels play normal library files through that decoder, with a scheduling
 controller choosing the file and position; they are not actual live broadcasts.
+With **Original** audio selected, each scheduled title uses the same original-language
+lookup as ordinary playback. If the language is unknown, the file's default track
+plays. A manual language choice takes precedence on subsequent programs.
 Shared loading messages say **Loading channel** rather than “live stream.”
 Scheduled-channel playback uses **ON NOW**, **DELAYED**, and **Jump to now**;
 genuine stream sources retain their **LIVE** and **Go Live** controls.

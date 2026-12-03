@@ -6,7 +6,7 @@ import FeatureAuthCore
 import ProviderSilo
 
 private enum SiloSignInFocus: Hashable {
-    case profile(String), pin, confirm, retry, profiles, cancel
+    case profile(String), retry, cancel
 }
 
 public struct SiloSignInView: View {
@@ -35,21 +35,31 @@ public struct SiloSignInView: View {
     }
 
     public var body: some View {
-        layout
-        .tint(palette.accent)
-        .defaultFocus($focused, preferredFocus)
-        #if os(tvOS)
-        .onExitCommand {
-            if case .pin = model.phase { model.chooseAnotherProfile() }
-            else { cancel() }
+        screen
+            .tint(palette.accent)
+            .task { if model.phase == .idle { model.start() } }
+            .onChange(of: model.phase) { _, _ in focused = preferredFocus }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { model.checkPairingExpiry() }
+            }
+            .onDisappear { model.cancel() }
+    }
+
+    @ViewBuilder
+    private var screen: some View {
+        if case let .pin(profile) = model.phase {
+            SiloProfilePINView(
+                name: profile.name, error: model.pinError, isSubmitting: model.checkingPIN,
+                submit: { model.submitPIN($0, for: profile) }, cancel: model.chooseAnotherProfile
+            )
+            .id(profile.id)
+        } else {
+            layout
+                .defaultFocus($focused, preferredFocus)
+            #if os(tvOS)
+                .onExitCommand(perform: cancel)
+            #endif
         }
-        #endif
-        .task { if model.phase == .idle { model.start() } }
-        .onChange(of: model.phase) { _, _ in focused = preferredFocus }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { model.checkPairingExpiry() }
-        }
-        .onDisappear { model.cancel() }
     }
 
     @ViewBuilder
@@ -132,7 +142,6 @@ public struct SiloSignInView: View {
     private var title: LocalizedStringResource {
         switch model.phase {
         case .profiles: "Choose your Silo profile"
-        case .pin: "Unlock your profile"
         case .pairing: "Connect to Silo"
         case .expired: "Your code has expired"
         case .error: "Let's get you connected"
@@ -150,10 +159,10 @@ public struct SiloSignInView: View {
         return false
     }
 
-    private var preferredFocus: SiloSignInFocus {
+    private var preferredFocus: SiloSignInFocus? {
         switch model.phase {
         case let .profiles(profiles): profiles.first.map { .profile($0.id) } ?? .cancel
-        case .pin: .pin
+        case .pin: nil
         case .error, .expired: .retry
         default: .cancel
         }
@@ -176,48 +185,8 @@ public struct SiloSignInView: View {
                             lifetime: model.codeLifetime)
         case let .profiles(profiles):
             SiloProfileChoices(profiles: profiles, focused: $focused, select: model.select)
-        case let .pin(profile):
-            VStack(spacing: 20) {
-                Label(profile.name, systemImage: "lock.fill")
-                    .font(.title2.weight(.semibold))
-                Text("Enter the PIN you use for this profile in Silo.")
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                SecureField("Profile PIN", text: $model.pin)
-                    .textContentType(.password)
-                    .focused($focused, equals: .pin)
-                    .frame(maxWidth: 400)
-                    .onSubmit { model.submitPIN(profile) }
-                if let error = model.pinError { Text(error).foregroundStyle(.red) }
-                Button {
-                    model.submitPIN(profile)
-                } label: {
-                    Text("Continue")
-                        .plozzPageActionLabel()
-                }
-                    #if os(tvOS)
-                    .buttonStyle(.borderedProminent)
-                    .foregroundStyle(palette.onAccent)
-                    #else
-                    .plozzPageActionButton()
-                    .controlSize(.large)
-                    #endif
-                    .focused($focused, equals: .confirm)
-                    .disabled(model.pin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                Button {
-                    model.chooseAnotherProfile()
-                } label: {
-                    Text("Choose another profile")
-                        .plozzPageActionLabel()
-                }
-                    #if os(tvOS)
-                    .buttonStyle(.bordered)
-                    #else
-                    .plozzPageActionButton(role: .secondary)
-                    .controlSize(.large)
-                    #endif
-                    .focused($focused, equals: .profiles)
-            }
+        case .pin:
+            EmptyView() // The keypad owns the entire screen, outside the setup page.
         case .expired:
             VStack(spacing: 20) {
                 Image(systemName: "clock.arrow.circlepath").font(.largeTitle)
@@ -258,6 +227,28 @@ public struct SiloSignInView: View {
                     .focused($focused, equals: .retry)
             }
         }
+    }
+}
+
+struct SiloProfilePINView: View {
+    let name: String
+    let error: LocalizedStringResource?
+    let isSubmitting: Bool
+    let submit: (String) -> Void
+    let cancel: () -> Void
+    @Environment(\.themePalette) private var palette
+
+    var body: some View {
+        PINEntryScaffold(
+            title: "Enter your Silo PIN", name: Text(verbatim: name), showsLock: true,
+            errorMessage: error, isSubmitting: isSubmitting, onSubmit: submit, onCancel: cancel
+        ) {
+            ServerUserAvatar(provider: .silo, name: name, size: PINLayout.badgeSize)
+        }
+        .tint(palette.accent)
+        #if os(iOS)
+        .toolbar(.hidden, for: .navigationBar)
+        #endif
     }
 }
 

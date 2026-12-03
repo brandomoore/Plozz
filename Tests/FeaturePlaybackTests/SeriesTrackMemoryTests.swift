@@ -11,6 +11,9 @@ final class SeriesTrackMemoryTests: XCTestCase {
     private final class FakeStore: SeriesTrackPreferenceStoring, @unchecked Sendable {
         var storage: [String: SeriesTrackPreference] = [:]
         func preference(forKey key: String) -> SeriesTrackPreference? { storage[key] }
+        func setMovieAudio(_ choice: RememberedMovieAudio?, forKey key: String) {
+            storage[key, default: .init()].movieAudio = choice
+        }
         func setAudioLanguage(_ language: String?, forKey key: String) {
             var p = storage[key] ?? SeriesTrackPreference()
             p.audioLanguage = language

@@ -683,6 +683,7 @@ struct PlozziOSAccountReauthenticationView: View {
     @Environment(\.dismiss) private var dismiss
     let appModel: PlozziOSAppModel
     let account: Account
+    var profilePINOnly = false
 
     var body: some View {
         if account.server.provider == .plex {
@@ -695,7 +696,7 @@ struct PlozziOSAccountReauthenticationView: View {
     private var recoveryContent: some View {
         AccountReauthenticationView(
             model: appModel.accountsProviders.makeAccountReauthentication(
-                account: account,
+                account: account, profilePINOnly: profilePINOnly,
                 isAuthorized: {
                     appModel.isActiveProfileAuthorized && !appModel.managementRequiresParentalPIN
                         && appModel.accountsProviders.activeAccountIDs.contains(account.id)

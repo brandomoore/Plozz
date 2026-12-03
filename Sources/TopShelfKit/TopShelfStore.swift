@@ -164,12 +164,14 @@ public enum TopShelfStore {
         private var grant: Data? { try? Data(contentsOf: grantURL) }
 
         func isAuthorized(_ snapshot: TopShelfSnapshot) -> Bool {
-            guard let id = snapshot.authorizationID else { return false }
+            guard snapshot.displayOwner != nil, let id = snapshot.authorizationID else { return false }
             return grant == Data(id.uuidString.utf8)
         }
 
         func save(_ snapshot: TopShelfSnapshot) throws {
-            guard let id = snapshot.authorizationID else { throw CocoaError(.fileWriteInvalidFileName) }
+            guard snapshot.displayOwner != nil, let id = snapshot.authorizationID else {
+                throw CocoaError(.fileWriteInvalidFileName)
+            }
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601

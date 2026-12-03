@@ -115,7 +115,7 @@ public final class LibraryInventoryStore: @unchecked Sendable {
             }
         }
         guard request.sequence > (published[request.scope] ?? 0) else { return }
-        let denied = error?.requiresSignIn == true || error == .accessRestricted
+        let denied = error?.deniesLibraryAccess == true
         guard denied || libraries != nil else { return }
         published[request.scope] = request.sequence
         // Retire the prior witness even if encoding the replacement display entry fails.

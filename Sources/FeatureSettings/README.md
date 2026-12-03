@@ -67,6 +67,8 @@ inside the library. This grouping never changes connection or credential identit
 
 On Apple TV, a newly opened Settings page should focus its first enabled
 content control, not the Back button. Back remains reachable with the remote.
+When the Settings root remounts, it scrolls the remembered category into view
+before the pinned sidebar hands focus back to it.
 
 PublicMetaDB connection and tracking settings are shared across TV and mobile.
 **Connect PublicMetaDB** opens direct, secure key entry on mobile without
@@ -756,6 +758,9 @@ values cannot enable conversion.
 
 **Remember audio language per series** stores only the selected language, not a
 specific audio track or format. Its label needs no explanatory footer.
+**Preferred audio language** keeps generic French, Spanish, Portuguese and
+Chinese, alongside common regional dubs and explicitly identified Mandarin and
+Cantonese. It does not change the app language or subtitle preference.
 
 On TV, related control groups can share one section heading through
 `SettingsConnectedControlGroups`: an 8pt gap and tighter 8pt facing corners keep
@@ -1299,7 +1304,9 @@ watch history and planning-list behavior are documented in
   Size is last inside Cards. Screens & Navigation groups App navigation,
   All screens, Home, Libraries, and Movie & show details. Mobile navigation editing includes
   every enabled video library from the shared discovery inventory and Music on beta
-  builds when a music library is available. Refreshing Libraries updates the available shortcuts
+  builds when the Music tab's library check finds music. Hiding Music removes only
+  the shortcut; it stays under Hidden so the profile can show it again.
+  Refreshing Libraries updates the available shortcuts
   without resetting saved hide/order choices.
   Home, Downloads, and Search are the iPhone/iPad defaults, even before content
   discovery. Watchlist, Live TV, Settings, All Libraries, and individual libraries

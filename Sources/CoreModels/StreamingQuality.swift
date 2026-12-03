@@ -330,6 +330,7 @@ public struct StreamingPlaybackOptions: Hashable, Sendable {
     public var codec: StreamingCodecPreference
     public var forceTranscoding: Bool
     public var preferredAudioLanguages: [String] = []
+    public var rememberedMovieAudio: RememberedMovieAudio?
     public var audioTrack: MediaTrack?
     public var subtitleTrack: MediaTrack?
     public var subtitlesOff = false
@@ -353,7 +354,7 @@ public struct StreamingPlaybackOptions: Hashable, Sendable {
         quality == other.quality && codec == other.codec && forceTranscoding == other.forceTranscoding
     }
 
-    public func selectedAudio(in tracks: [MediaTrack]) -> MediaTrack? {
+    public func selectedAudio(in tracks: [MediaTrack], sourceID: String? = nil) -> MediaTrack? {
         if let audioTrack {
             if let exact = tracks.first(where: { $0.id == audioTrack.id && $0.language == audioTrack.language }) {
                 return exact
@@ -363,8 +364,11 @@ public struct StreamingPlaybackOptions: Hashable, Sendable {
                     && $0.isCommentary == audioTrack.isCommentary
             }) { return sameLanguage }
         }
+        if let remembered = rememberedMovieAudio?.match(in: tracks, copyID: sourceID) {
+            return remembered
+        }
         for language in preferredAudioLanguages {
-            if let match = tracks.first(where: { LanguageMatch.matches($0.language, language) }) {
+            if let match = AudioLanguagePolicy.matchingTrack(language, in: tracks) {
                 return match
             }
         }

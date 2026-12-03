@@ -277,6 +277,26 @@ private struct IPTVAddressField: View {
 private struct IPTVAdvancedFields: View {
     @Bindable var model: IPTVAuthViewModel
     var body: some View {
+        if model.mode != .file {
+            SettingsSectionGroup("Alternate server addresses") {
+                ForEach($model.alternateAddresses) { $alternate in
+                    IPTVAddressField(title: "Alternate server URL", value: $alternate.address)
+                    Button(role: .destructive) { [id = alternate.id] in
+                        model.alternateAddresses.removeAll { $0.id == id }
+                    } label: {
+                        Text("Remove server address").frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(SettingsFormButtonStyle())
+                }
+                Button(action: model.addAlternateAddress) {
+                    Label("Add server address", systemImage: "plus").frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .buttonStyle(SettingsFormButtonStyle())
+                .disabled(model.alternateAddresses.count >= IPTVCredential.maximumAlternateAddresses)
+            } footer: {
+                Text("Plozz prefers the address that responds quickest and tries another if it can’t connect.")
+            }
+        }
         SettingsSectionGroup("Program guides") {
             ForEach($model.additionalGuides) { $guide in
                 IPTVAddressField(title: "Additional guide URL", value: $guide.address)

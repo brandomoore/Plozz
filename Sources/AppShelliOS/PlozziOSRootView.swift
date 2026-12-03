@@ -234,6 +234,10 @@ public struct PlozziOSRootView: View {
             showAddServer()
         }))
         .environment(\.managedProviderSetupRouter, providerSetupRouter)
+        .environment(\.profileUnlockAccount, { error in
+            guard appModel.isLiveTVProfileAuthorized, !appModel.managementRequiresParentalPIN else { return nil }
+            return appModel.accountsProviders.profileUnlockAccount(for: error)
+        })
         .background { downloadSelectionPresenter }
         .onChange(of: appModel.isActiveProfileAuthorized) { _, authorized in
             if !authorized { appModel.pendingDownloadSelection = nil }
@@ -254,7 +258,7 @@ public struct PlozziOSRootView: View {
             ).presentationSizing(.page)
         }
         .plozzSheet(item: $providerSetupRouter.reauthenticationAccount) { account in
-            PlozziOSAccountReauthenticationView(appModel: appModel, account: account)
+            PlozziOSAccountReauthenticationView(appModel: appModel, account: account, profilePINOnly: providerSetupRouter.profilePINOnly)
                 .presentationSizing(.page)
         }
         .onChange(of: appModel.profiles.activeProfileID) { _, _ in
@@ -567,6 +571,7 @@ public struct PlozziOSRootView: View {
         .environment(appModel.settings.navigation)
         .environment(appModel.settings.homeVisibility)
         .environment(appModel.guidePreparation)
+        .environment(appModel.liveTVAlternateAddresses)
         .background { PlozziOSMusicLifecycle(appModel: appModel) }
         .environment(heroTrailerController)
         .themeMusicScope(

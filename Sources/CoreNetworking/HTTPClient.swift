@@ -29,6 +29,20 @@ public struct HTTPRequestNotSentError: Error, Sendable {
     }
 }
 
+public extension HTTPURLResponse {
+    func validateSuccessStatus() throws {
+        HTTPResponseDiagnostics.recordHTTPFailure(status: statusCode)
+        switch statusCode {
+        case 200...299: return
+        case 401, 403: throw AppError.unauthorized
+        case 404: throw AppError.notFound
+        case 409: throw AppError.conflict
+        case 429: throw AppError.rateLimited(retryAfter: value(forHTTPHeaderField: "Retry-After").flatMap(Double.init))
+        default: throw AppError.invalidResponse
+        }
+    }
+}
+
 /// Opt-in discovery signal: a rejected TLS identity must not trigger HTTP fallback.
 public struct HTTPServerTrustFailure: Error, Sendable {
     public init() {}
@@ -186,24 +200,8 @@ public struct URLSessionHTTPClient: HTTPClient {
 
     public func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
         let (data, http) = try await sendRaw(endpoint, baseURL: baseURL)
-        HTTPResponseDiagnostics.recordHTTPFailure(status: http.statusCode)
-        switch http.statusCode {
-        case 200...299:
-            return (data, http)
-        case 401, 403:
-            throw AppError.unauthorized
-        case 404:
-            throw AppError.notFound
-        case 409:
-            throw AppError.conflict
-        case 429:
-            throw AppError.rateLimited(
-                retryAfter: http.value(forHTTPHeaderField: "Retry-After")
-                    .flatMap(Double.init)
-            )
-        default:
-            throw AppError.invalidResponse
-        }
+        try http.validateSuccessStatus()
+        return (data, http)
     }
 
     /// Transport path shared by `send`: performs the request and returns

@@ -1115,6 +1115,7 @@ struct LiveTVProfileAccountControls: View {
     let retry: (@MainActor (String) async throws -> Void)?
     let canManage: @MainActor () -> Bool
     @Environment(LiveTVGuidePreparationModel.self) private var guidePreparation: LiveTVGuidePreparationModel?
+    @Environment(LiveTVAlternateAddressesModel.self) private var alternateAddresses: LiveTVAlternateAddressesModel?
     @State private var refreshing = false
     @State private var refreshFailed = false
 
@@ -1144,6 +1145,28 @@ struct LiveTVProfileAccountControls: View {
                     }
                     .settingsActionRow()
                     .accessibilityIdentifier("live-tv-manage-channels-\(source.id)")
+                }
+                if let alternateAddresses, let alternates = alternateAddresses.alternateAddresses(accountID: source.accountID) {
+                    SettingsPageLink {
+                        if canManage() {
+                            LiveTVAlternateAddressesPage(
+                                model: alternateAddresses, accountID: source.accountID,
+                                sourceName: source.name, canManage: canManage
+                            )
+                        } else {
+                            ContentUnavailableView("Source unavailable", systemImage: "lock")
+                        }
+                    } label: {
+                        SettingsDisclosureLabel {
+                            HStack(spacing: 8) {
+                                Label("Alternate server addresses", systemImage: "network")
+                                Spacer(minLength: 8)
+                                Text("\(alternates.count)").settingsRowSecondary()
+                            }
+                        }
+                    }
+                    .settingsActionRow()
+                    .accessibilityIdentifier("live-tv-alternate-addresses-\(source.id)")
                 }
                 if let imports {
                     LiveTVSourceErrors(imports: imports, sourceID: source.id, retry: retry)

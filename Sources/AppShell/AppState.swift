@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 import Observation
 import AppRuntime
 import CoreModels
@@ -58,6 +59,7 @@ public final class AppState {
               !self.accountsProviders.activeProfileAwaitsIdentity else { return nil }
         return self.accountsProviders.liveTVProviderResolver()(id)
     }
+    @ObservationIgnored public lazy var liveTVAlternateAddresses = accountsProviders.makeLiveTVAlternateAddressesModel()
 
     private static func seerrAccountConnectionStore() -> SeerAccountConnectionStore {
         SeerAccountConnectionStore(secureStore: KeychainStore(service: "com.plozz.app.household"))
@@ -120,8 +122,20 @@ public final class AppState {
     public var canEnterApp: Bool { admissionContext.canEnterApp }
     var isLiveTVProfileAuthorized: Bool { isActiveProfileAuthorized }
 
-    @ObservationIgnored lazy var topShelfPublication = TopShelfPublication { [weak self] in
-        self?.topShelfViewer
+    @ObservationIgnored lazy var topShelfPublication = TopShelfPublication(
+        displayOwner: { [weak self] in self?.topShelfDisplayOwner },
+        viewer: { [weak self] in self?.topShelfViewer }
+    )
+
+    /// Browsing locks suspend credentials, but don't select another shelf owner.
+    var topShelfDisplayOwner: Data? {
+        let selected = accountsProviders.activeAccountIDs
+        let accounts = accountsProviders.navigationAccounts.sorted { $0.id < $1.id }
+        guard accountsProviders.hasResolvedAccounts, !accountsProviders.activeProfileAwaitsIdentity,
+              !selected.isEmpty, Set(accounts.map(\.id)) == selected else { return nil }
+        let scope = WatchMutationServerScope(profile: profilesModel.activeProfile, accounts: accounts)
+        let identity = scope.persistenceKey + accounts.map { $0.credentialRevision.rawValue.uuidString }.joined()
+        return Data(SHA256.hash(data: Data(identity.utf8)))
     }
 
     var topShelfViewer: TopShelfPublication.Viewer? {
@@ -140,7 +154,8 @@ public final class AppState {
         // unavailable. Do not export cached titles or fall back to a household account.
         guard Set(resolved.map(\.id)) == selected else { return nil }
         return .init(homeScope: HomeRuntimeScope.homeScopeKey(
-            profileID: profileID, accounts: resolved, plexIdentityGeneration: generation
+            profileID: profileID, accounts: resolved, plexIdentityGeneration: generation,
+            signInGeneration: accountsProviders.activeSignInGeneration
         ), accountIDs: selected)
     }
 

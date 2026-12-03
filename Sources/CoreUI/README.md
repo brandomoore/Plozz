@@ -755,7 +755,10 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   animations at the TV app root without removing layout offsets or replacing
   view identity. Native hero artwork uses a crossfade instead of a parallax wipe;
   changing the system preference finishes an in-flight wipe. Timeline-driven
-  liquid backgrounds and player-menu marquees also stop their decorative motion.
+  liquid backgrounds and focus-driven marquees also stop their decorative motion.
+  SwiftUI card captions and player rows share `FocusedMarqueeMotion`: only the
+  focused label owns a scrolling view, so moving focus restores its resting text
+  without animating the enclosing card or its mask.
   Native focus feedback and meaningful playback/countdown progress remain available.
 
 - **First-use choices** — `FirstUseChoiceView` shares the Live TV preview and
@@ -1047,9 +1050,10 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   confirmed. After PIN entry the keypad stays in place until Home appears.
   Only selections that never presented a PIN use the centered avatar.
   The portrait stack and landscape columns scroll at constrained heights.
-  During submission a small indicator appears beside the mobile profile name.
-  It scales with the text and has reserved space, so neither the name nor the
-  keypad moves. Prompts without an identity use the PIN dots instead.
+  The mobile PIN row groups the avatar, name and vertically centered lock.
+  The submission indicator reserves space outside that group, so it neither
+  separates the avatar from the name nor shifts the keypad when it appears.
+  Prompts without an identity use the PIN dots instead.
   The detail information band retains its darker 40%-opaque surface.
   Compact mobile detail metadata and actions reveal the page gradient instead
   of covering it with a solid rectangle, including with Reduce Transparency:

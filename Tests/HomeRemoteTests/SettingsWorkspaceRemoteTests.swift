@@ -1765,6 +1765,56 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         try assertSettingsNavigationLifecycle(style: "rail", nextStyle: "tabBar", choice: "Top Bar")
     }
 
+    func testRightFromPinnedSettingsReturnsToVisibleSettingsContent() throws {
+        #if targetEnvironment(simulator)
+        let app = try launchSettings(style: "rail", diagnostics: true, syncEnabled: false)
+        defer { app.terminate() }
+        let playback = section("playback", in: app)
+        let rail = settingsNavigationItem(style: "rail", in: app)
+        XCUIRemote.shared.press(.menu)
+        let railFocused = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.hasFocus(rail)
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [railFocused], timeout: 5), .completed, app.debugDescription)
+        XCTAssertTrue(playback.exists)
+        XCUIRemote.shared.press(.right)
+        waitForCategoryFocus("playback", in: app)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.buttons["settings-category-back"].waitForExistence(timeout: 5), app.debugDescription)
+        #else
+        throw XCTSkip("Simulator-only Settings review.")
+        #endif
+    }
+
+    func testReenteringPinnedSettingsAfterLeavingADeepCategoryHasFocusableContent() throws {
+        #if targetEnvironment(simulator)
+        let app = try launchSettings(style: "rail", diagnostics: true, syncEnabled: false)
+        defer { app.terminate() }
+        try focus(section("help", in: app), in: app)
+        XCUIRemote.shared.press(.menu)
+        let settings = settingsNavigationItem(style: "rail", in: app)
+        let railFocused = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.hasFocus(settings)
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [railFocused], timeout: 5), .completed, app.debugDescription)
+        XCUIRemote.shared.press(.menu)
+        let home = app.buttons.matching(NSPredicate(format: "label == %@", "Home")).firstMatch
+        let homeFocused = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            self.hasFocus(home)
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [homeFocused], timeout: 5), .completed, app.debugDescription)
+        try focus(settings, in: app)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.buttons["settings-profile-switch"].waitForExistence(timeout: 5), app.debugDescription)
+        if hasFocus(settings) { XCUIRemote.shared.press(.right) }
+        waitForCategoryFocus("help", in: app)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.buttons["settings-category-back"].waitForExistence(timeout: 5), app.debugDescription)
+        #else
+        throw XCTSkip("Simulator-only Settings review.")
+        #endif
+    }
+
     func testTopBarSettingsRootKeepsNavigationAndAppliesSidebarAfterExit() throws {
         try assertSettingsNavigationLifecycle(style: "tabBar", nextStyle: "sidebar", choice: "Sidebar")
     }

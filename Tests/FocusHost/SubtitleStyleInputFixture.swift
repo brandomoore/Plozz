@@ -34,6 +34,23 @@ struct SubtitleStyleInputFixture: View {
             model.subtitleDelaySeconds = 0.2
         }
         model.subtitleOptions = [PlayerTrackOption(id: PlayerTrackOption.offID, title: Text("Off"), isSelected: true)]
+        if ProcessInfo.processInfo.arguments.contains("--marquee-tracks") {
+            let first = "English - Original Surround - Studio Commentary - FINAL MIX"
+            let second = "Russian - Professional Dubbing - Studio Commentary - SECOND MIX"
+            model.audioOptions = [
+                .init(id: 1, title: Text(verbatim: first), isSelected: true),
+                .init(id: 2, title: Text(verbatim: second), isSelected: false)
+            ]
+            model.subtitleDownload.canSearch = true
+            model.subtitleDownload.state = .results([
+                .init(id: "first", name: first.replacingOccurrences(of: "Original", with: "Extended Edition - Original"),
+                      providerName: "First archive"),
+                .init(id: "second", name: second.replacingOccurrences(of: "Professional", with: "Extended Edition - Professional"),
+                      providerName: "Second archive")
+            ] + (3...16).map { index in
+                .init(id: "\(index)", name: "Release \(index) - Original Surround - Extended Edition - Director Commentary")
+            })
+        }
         if ToolbarFootageView.requested {
             model.title = "Big Buck Bunny"
             model.duration = 596

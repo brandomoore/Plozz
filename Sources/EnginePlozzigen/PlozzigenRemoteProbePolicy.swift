@@ -31,13 +31,15 @@ enum PlozzigenRemoteProbePolicy {
         guard probe.audioTracks.allSatisfy({
             !$0.codec.isEmpty && $0.channels > 0 && $0.sampleRate > 0
         }) else { return false }
-        let expectedAudio = request.audioTracks.filter { !$0.isExternal }
+        let embeddedAudioCount = request.audioTracks.filter { !$0.isExternal }.count
+        guard probe.audioTracks.count >= embeddedAudioCount else { return false }
+        let expectedAudio = request.decoderIndexedAudioTracks.filter { !$0.isExternal }
         let expectedSubtitles = request.subtitleTracks.filter { !$0.isExternal }
         return expectedAudio.allSatisfy { expected in
             probe.audioTracks.contains { $0.id == expected.id }
         } && expectedSubtitles.allSatisfy { expected in
             probe.subtitleTracks.contains {
-                $0.id == expected.id && !$0.codec.isEmpty
+                $0.id == (expected.originalSubtitleStreamIndex ?? expected.id) && !$0.codec.isEmpty
                     && (!["ass", "ssa"].contains($0.codec) || $0.assHeader?.isEmpty == false)
             }
         }

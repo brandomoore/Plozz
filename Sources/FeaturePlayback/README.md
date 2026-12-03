@@ -555,8 +555,9 @@ Dialogue** when Apple TV reports support for the current output. These are
 Apple TV-wide settings, not profile preferences or engine capabilities; VOD and
 Live TV share one system-backed state, even with only one audio track.
 Adjustments appear above the track list, separated by the shared panel divider
-only when both groups are present. Long audio labels reuse the focus-driven player
-menu marquee, preserving localized `Text` and the Reduce Motion fallback.
+only when both groups are present. Long audio labels and subtitle search results
+scroll only while their row has focus. Moving focus restores the previous title
+to its beginning immediately; Reduce Motion keeps all titles still.
 `SystemPlaybackAudio` uses the undocumented sound-preferences/distributed-
 notification bridge, fails closed when it is unavailable, and requires bounded
 state readback before showing a changed selection. Controls refresh while visible,
@@ -698,11 +699,11 @@ such as `VOSTFR`, and encoder-name substrings do not identify an audio version.
 Audio and subtitle display preserve explicit BCP 47 details, including Brazilian/European
 Portuguese (`pt-BR`/`pt-PT`), Latin American/Spain Spanish (`es-419`/`es-ES`),
 Canadian/France French (`fr-CA`/`fr-FR`), and Cantonese (`yue`/`zh-yue`).
-If the OS collapses an explicit tag such as Mandarin `cmn` to a macrolanguage
-name, the supplied tag remains visible. Script subtags describe writing, not
-proof of an audio dialect; generic `zh`, `fr`, `es`, or `pt` never acquires an
-inferred regional version. Language matching, preferred ordering, selection IDs,
-and automatic track selection are unchanged. Locale extensions such as calendar
+An explicit Mandarin `cmn` is labeled Mandarin even if the OS calls it Chinese.
+Script subtags describe writing, not proof of an audio dialect; a generic
+language tag alone never establishes a regional dub. Audio menus rank the
+requested variant ahead of other tracks in the same language; subtitle
+preferences and selection IDs are independent. Locale extensions such as calendar
 preferences are not track-language details. This preserves metadata actually
 supplied by the provider/engine, not distinctions missing from that metadata.
 Primary and secondary subtitle menus retain these distinctions together with
@@ -1749,10 +1750,16 @@ buffer can remain full resolution. Its original display canvas is retained
 separately and size changes invalidate pending results. Disabling analysis
 releases only its owned tap.
 
-Manual movie audio selections now remember the normalized language per profile
-and movie, independently of the per-series audio-memory toggle. Returning playback
-re-matches that language against the current file's tracks, falling back to the
-provider default when unavailable. Audio memory captures the outgoing title before
+Manual movie audio selections remember the track for the same profile, account,
+movie and file, independently of the per-series audio-memory toggle. Playback checks
+current track metadata before reusing a stream index. Only the language preference
+travels across servers and versions. Silo's server audio ordinals are not
+container stream IDs: unless a managed rendition exposes provider rows, advanced
+playback matches the decoder inventory. Rendition changes map back to a provider
+row only when the metadata identifies it.
+Regional preferences match the supplied tag
+first; an unambiguous VFF/VFQ label can distinguish otherwise generically tagged
+French audio. Bare VF does not identify a region. Audio memory captures the outgoing title before
 a server-rendition replacement clears its request. Series audio/subtitle toggles
 and series-only subtitle memory are unchanged. Storage is read during playback
 setup and written for manual choices, not during frame analysis or seeking.

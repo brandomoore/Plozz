@@ -16,8 +16,9 @@ public struct SiloCredential: Codable, Sendable, CustomStringConvertible {
     public var accessToken: String
     public var refreshToken: String
     public var expiresAt: Date
-    public let profileToken: String?
+    public internal(set) var profileToken: String?
     public var refreshPending: Bool?
+    var refreshRetryAt: Date?
 
     public var description: String { "SiloCredential(<redacted>)" }
 
@@ -149,14 +150,17 @@ public struct SiloAuthentication: Sendable {
     }
 
     public func verifyPIN(_ pin: String, profile: SiloProfile, token: String) async throws -> String? {
+        try await verifyPIN(pin, profileID: profile.id, token: token)
+    }
+
+    func verifyPIN(_ pin: String, profileID: String, token: String) async throws -> String {
         struct Body: Encodable { let pin: String }
         struct Verification: Decodable { let valid: Bool; let profile_token: String? }
         let result: Verification = try await request(
-            "/profiles/\(try SiloAPI.pathComponent(profile.id))/verify-pin",
+            "/profiles/\(try SiloAPI.pathComponent(profileID))/verify-pin",
             method: .post, body: Body(pin: pin), token: token)
-        guard result.valid, let proof = result.profile_token, !proof.isEmpty else {
-            throw SiloAuthenticationError.incorrectPIN
-        }
+        guard result.valid else { throw SiloAuthenticationError.incorrectPIN }
+        guard let proof = result.profile_token, !proof.isEmpty else { throw AppError.invalidResponse }
         return proof
     }
 

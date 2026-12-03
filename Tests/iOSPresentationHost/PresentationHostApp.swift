@@ -48,13 +48,15 @@ struct PresentationHostApp: App {
             Self.seedSyncBreakdown()
         }
         let model: PlozziOSAppModel
-        if ProcessInfo.processInfo.arguments.contains("--libraries-in-more")
+        let musicNavigation = ProcessInfo.processInfo.arguments.contains("--music-navigation-fixture")
+        if musicNavigation || ProcessInfo.processInfo.arguments.contains("--libraries-in-more")
             || ProcessInfo.processInfo.arguments.contains("--navigation-scroll-fixture")
             || ProcessInfo.processInfo.arguments.contains("--streaming-settings-source") {
             let accounts = AccountStore(secureStore: InMemorySecureStore())
             let provider = CollectionSettingsProvider(
                 includesAllLibrariesFixture: ProcessInfo.processInfo.arguments.contains("--all-libraries-fixture"),
-                includesNavigationScrollFixture: ProcessInfo.processInfo.arguments.contains("--navigation-scroll-fixture")
+                includesNavigationScrollFixture: ProcessInfo.processInfo.arguments.contains("--navigation-scroll-fixture"),
+                includesMusic: musicNavigation
             )
             let account = Account(id: "navigation-library", from: provider.session)
             let defaults = UserDefaults(suiteName: "MoreNavigationFixture.\(UUID().uuidString)")!
@@ -497,9 +499,10 @@ private struct CollectionSettingsInteractionFixture: View {
     }
 }
 
-private struct CollectionSettingsProvider: MediaProvider, CapabilityReporting, StreamingQualityProviding {
+private struct CollectionSettingsProvider: MediaProvider, CapabilityReporting, StreamingQualityProviding, MusicProvider {
     var includesAllLibrariesFixture = false
     var includesNavigationScrollFixture = false
+    var includesMusic = false
     let kind: ProviderKind = .plex
     let capabilities: ProviderCapability = [.libraryCollections]
     let session = UserSession(
@@ -514,6 +517,11 @@ private struct CollectionSettingsProvider: MediaProvider, CapabilityReporting, S
         [.init(id: "movies", title: "Movies", kind: .movie)]
             + (includesAllLibrariesFixture ? [.init(id: "shows", title: "Shows", kind: .series)] : [])
     }
+    func musicLibraries() async throws -> [MediaLibrary] {
+        includesMusic ? [.init(id: "music", title: "Music", kind: .folder)] : []
+    }
+    func musicItems(in containerID: String, kind: MusicItemKind, page: PageRequest) async throws -> MusicPage { MusicPage() }
+    func audioPlaybackInfo(for trackID: String, queueContext: [String]?) async throws -> AudioPlaybackRequest { throw AppError.notFound }
     func collections(in libraryID: String, page: PageRequest) async throws -> MediaPage {
         .init(items: [
             .init(id: "weekend", title: "Weekend picks", kind: .collection),
@@ -840,6 +848,13 @@ private struct SettingsInteractionFixture: View {
                 }
             } else if ProcessInfo.processInfo.arguments.contains("--settings-interaction-fixture") {
                 PlozziOSSettingsView(appModel: appModel, onClose: {}, systemColorScheme: .dark)
+                    .task {
+                        guard ProcessInfo.processInfo.arguments.contains("--music-navigation-fixture") else { return }
+                        await appModel.music?.availability.probe(
+                            accounts: appModel.accountsProviders.homeAccounts,
+                            visibility: appModel.settings.homeVisibility.visibility
+                        )
+                    }
                     .transformEnvironment(\.horizontalSizeClass) { sizeClass in
                         if ProcessInfo.processInfo.arguments.contains("--compact-settings") {
                             sizeClass = .compact

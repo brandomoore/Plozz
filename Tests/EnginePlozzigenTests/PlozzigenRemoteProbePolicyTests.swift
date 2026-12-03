@@ -61,6 +61,17 @@ final class PlozzigenRemoteProbePolicyTests: XCTestCase {
                       "A provider's separate sidecar is not an embedded demuxed track")
     }
 
+    func testSiloProbeChecksDeclaredCountsAndEmbeddedStreamIDsNotOrdinals() {
+        var source = request()
+        source.sourceProvider = .silo
+        source.audioTracks[0].id = 0
+        source.subtitleTracks[0].id = 0
+        source.subtitleTracks[0].originalSubtitleStreamIndex = 3
+        XCTAssertTrue(PlozzigenRemoteProbePolicy.isComplete(probe(), for: source))
+        source.audioTracks.append(.init(id: 1, kind: .audio, displayTitle: "Second mix"))
+        XCTAssertFalse(PlozzigenRemoteProbePolicy.isComplete(probe(), for: source))
+    }
+
     private var remoteURL: URL { URL(string: "https://fixture.test/video.mkv")! }
 
     private func request() -> PlaybackRequest {

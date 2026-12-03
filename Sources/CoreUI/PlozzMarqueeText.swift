@@ -1,6 +1,70 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
+/// Only the focused copy owns an animation. Removing it also removes its
+/// presentation transform, even during the return trip when the model is already at zero.
+public struct FocusedMarqueeMotion<Content: View>: View {
+    public enum Style { case player, caption }
+
+    private let text: Text
+    private let distance: CGFloat
+    private let isFocused: Bool
+    private let style: Style
+    private let content: (CGFloat) -> Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var titleRevision = 0
+
+    public init(text: Text, distance: CGFloat, isFocused: Bool, style: Style,
+                @ViewBuilder content: @escaping (CGFloat) -> Content) {
+        self.text = text
+        self.distance = distance
+        self.isFocused = isFocused
+        self.style = style
+        self.content = content
+    }
+
+    public var body: some View {
+        if isFocused, !reduceMotion, distance > 0 {
+            Active(distance: distance, style: style, content: content)
+                .id(distance)
+                .id(titleRevision)
+                .transition(.identity)
+                .onChange(of: text) { titleRevision &+= 1 }
+        } else {
+            content(0).transition(.identity)
+        }
+    }
+
+    private struct Active: View {
+        let distance: CGFloat
+        let style: Style
+        let content: (CGFloat) -> Content
+        @State private var progress: CGFloat = 0
+
+        var body: some View {
+            content(progress)
+                .task {
+                    // This task only sleeps and animates. Cancellation at any
+                    // hold ends the cycle; it never writes to the resting copy.
+                    try? await animate()
+                }
+        }
+
+        private func animate() async throws {
+            let player = style == .player
+            let out = player ? max(2, Double(distance) / 55) : Double(distance) / PlozzTheme.Metrics.marqueePointsPerSecond
+            let back = player ? out : Double(distance) / PlozzTheme.Metrics.marqueeReturnPointsPerSecond
+            try await Task.sleep(for: .seconds(player ? 0.5 : PlozzTheme.Metrics.marqueeStartDelay))
+            while !Task.isCancelled {
+                withAnimation(.easeInOut(duration: out)) { progress = 1 }
+                try await Task.sleep(for: .seconds(out + (player ? 0.5 : PlozzTheme.Metrics.marqueeEndHold)))
+                withAnimation(.easeInOut(duration: back)) { progress = 0 }
+                try await Task.sleep(for: .seconds(back + (player ? 0.5 : PlozzTheme.Metrics.marqueeRestHold)))
+            }
+        }
+    }
+}
+
 /// A single line of card caption. tvOS fades overflow at the edges and walks it
 /// into view while its card holds focus. Touch platforms use native tail
 /// truncation, where focus-driven marquee behavior has no user benefit.
@@ -57,10 +121,6 @@ public struct PlozzMarqueeText: View {
     @State private var textWidth: CGFloat = 0
     /// Width available to the caption — the card's content width.
     @State private var containerWidth: CGFloat = 0
-    /// How far the line is currently scrolled from its resting position.
-    @State private var scroll: CGFloat = 0
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         text: Text,
@@ -118,10 +178,6 @@ public struct PlozzMarqueeText: View {
 
     private var needsFade: Bool { overflow > 0.5 }
 
-    /// Restarts the marquee when focus changes, or when a recycled card puts a
-    /// different title in this line.
-    private var cycle: String { "\(isFocused)-\(Int(overflow.rounded()))" }
-
     @ViewBuilder
     public var body: some View {
         #if os(iOS)
@@ -144,7 +200,12 @@ public struct PlozzMarqueeText: View {
             .fixedSize(horizontal: false, vertical: true)
             .hidden()
             .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .leading) { line }
+            .overlay(alignment: .leading) {
+                FocusedMarqueeMotion(text: text, distance: needsFade ? overflow : 0,
+                                     isFocused: isFocused, style: .caption) { progress in
+                    line.offset(x: lead - overflow * progress)
+                }
+            }
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.width
             } action: { width in
@@ -163,13 +224,8 @@ public struct PlozzMarqueeText: View {
                 isEnabled: needsFade
             ))
             .clipped()
-            .task(id: cycle) { await runMarquee() }
         #endif
     }
-
-    /// Whether this line should be walking along right now — it has to be the
-    /// focused card's, and Reduce Motion has to be off.
-    private var isScrolling: Bool { isFocused && !reduceMotion }
 
     /// The line you actually see: laid out at its full width, offset to its
     /// resting position, and free to run past the card because it is an overlay.
@@ -185,52 +241,6 @@ public struct PlozzMarqueeText: View {
             } action: { width in
                 textWidth = width
             }
-            .offset(x: lead - scroll)
-    }
-
-    /// Walks the line out until its end clears the fade, holds it there long
-    /// enough to read, glides back, and waits before going again.
-    ///
-    /// A loop with real pauses rather than a `repeatForever` autoreverse, because
-    /// an autoreverse turns around the instant it arrives: the end of the title
-    /// is on screen only in passing, and the movement never stops. Holding at
-    /// each end is what makes it readable, and what makes it read as a
-    /// considered movement rather than something sliding back and forth.
-    private func runMarquee() async {
-        // Back to the start INSTANTLY, never as an animation.
-        //
-        // This runs the moment focus changes, which is the moment the caption is
-        // sliding down (or up) — so animating the line back to its start put a
-        // sideways slide underneath that, and focusing a card moved its title
-        // down and to the right instead of just down. A card recycled by a lazy
-        // row carries the same hazard: it can arrive holding the scroll position
-        // of whatever title used it last, and would glide out of it in view.
-        //
-        // Snapping is invisible either way. On the card losing focus the line is
-        // dissolving and moving anyway; on the card gaining it the line is where
-        // it has always been, so there is nothing to see.
-        if scroll != 0 {
-            var immediate = Transaction()
-            immediate.disablesAnimations = true
-            withTransaction(immediate) { scroll = 0 }
-        }
-        let distance = overflow
-        guard isScrolling, distance > 0.5 else { return }
-
-        let out = Double(distance) / PlozzTheme.Metrics.marqueePointsPerSecond
-        let back = Double(distance) / PlozzTheme.Metrics.marqueeReturnPointsPerSecond
-        do {
-            try await Task.sleep(for: .seconds(PlozzTheme.Metrics.marqueeStartDelay))
-            while !Task.isCancelled {
-                withAnimation(.easeInOut(duration: out)) { scroll = distance }
-                try await Task.sleep(for: .seconds(out + PlozzTheme.Metrics.marqueeEndHold))
-                withAnimation(.easeInOut(duration: back)) { scroll = 0 }
-                try await Task.sleep(for: .seconds(back + PlozzTheme.Metrics.marqueeRestHold))
-            }
-        } catch {
-            // Cancelled: focus moved on, or the card was recycled. The task that
-            // replaces this one puts the line back where it started.
-        }
     }
 }
 

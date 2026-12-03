@@ -45,9 +45,12 @@ republishes current Home content, cancels superseded artwork work, and notifies
 tvOS after a successful snapshot write. Short feeds are not padded.
 Turning Top Shelf off withdraws the grant and snapshot immediately, even when
 Home is not mounted. It hides layout/count controls without erasing their
-values. App launch revokes the prior grant before setup or profile selection.
-Opening the picker, locking, changing viewers or losing selected source access
-revokes authorization before the next selection or PIN can complete.
+values. Pressing Home, opening the picker, or requiring a PIN on return stops
+new exports but leaves the selected profile's published cards on the Home Screen.
+Turn off **Show Top Shelf** to keep those cards private. Changing Plozz profiles,
+server users or selected sources withdraws the old cards, even while locked.
+At launch the app checks the snapshot's owner against the restored selection;
+it never reuses a grant from another selection or an unowned legacy snapshot.
 Publication and revocation are serialized on the main actor. Both the producing
 Home scope and its current authorization must still match after artwork or
 metadata suspends. Superseded, cancelled and disabled work cannot restore the

@@ -79,8 +79,7 @@ public struct NavigationLibrariesDetailView: View {
         #if os(iOS)
         let keys = NavigationDestinationDefaults.iOS(
             visibleLibraries: includesIndividualLibraries ? visible : [],
-            hasMusic: !excludedKeys.contains(NavigationLibraryLayout.musicKey)
-                && AppReleaseChannel.current.isBeta && visible.contains { $0.library.isMusic }
+            hasMusic: AppReleaseChannel.current.isBeta
         )
         let automaticallyHiddenDestinations = NavigationDestinationDefaults.iOSAutomaticallyHiddenKeys(available: keys)
         #else

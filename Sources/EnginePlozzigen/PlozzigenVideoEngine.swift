@@ -682,7 +682,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         #endif
         streamingFailure = nil
         hasReachedSessionReadiness = false
-        if let streaming = request.streamingOptions, request.isTranscoding, !request.audioTracks.isEmpty {
+        if let streaming = request.serverRenditionAudioOptions {
             serverRenditionAudio = (
                 request.audioTracks,
                 streaming.selectedAudio(in: request.audioTracks)?.id
