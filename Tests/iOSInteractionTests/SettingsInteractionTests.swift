@@ -1454,9 +1454,8 @@ final class SettingsInteractionTests: XCTestCase {
             button("App navigation").tap()
         }
         reveal(music, fullyVisible: true)
-        let hidden = app.tables.firstMatch.staticTexts["Hidden"]
-        XCTAssertTrue(hidden.exists)
-        XCTAssertLessThan(music.frame.minY, hidden.frame.minY)
+        music.press(forDuration: 1)
+        XCTAssertTrue(app.buttons["Hide"].firstMatch.waitForExistence(timeout: 3))
     }
 
     func testAppNavigationEntryAndTitleStayConsistent() {
