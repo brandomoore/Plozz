@@ -84,7 +84,8 @@ final class TopShelfSettingsHostedTests: XCTestCase {
         let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
         for label in [
             "Top Shelf", "Show Top Shelf", "Continue Watching", "Recently Added",
-            "top row", "Home Screen", "Control Center", "previous viewer", "off for privacy",
+            "top row", "Home Screen", "Apple TV profiles", "tvOS may still show",
+            "Continue Watching list", "profile active in the app",
             "Posters", "Full Screen"
         ] {
             XCTAssertTrue(text.localizedCaseInsensitiveContains(label), "Missing settings copy \(label): \(text)")

@@ -14,7 +14,7 @@ struct TopShelfSettingsView: View {
                     Toggle(isOn: $model.settings.isEnabled) {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Show Top Shelf")
-                            Text("Place Plozz in the top row of the Home Screen to show your titles. After you switch profiles in Control Center, tvOS may still show the previous viewer’s titles. Turn this off for privacy.")
+                            Text("Place Plozz in the top row of the Home Screen. After you switch Apple TV profiles, tvOS may still show the previous profile’s Continue Watching list. Plozz refreshes the list only for the profile active in the app.")
                                 .font(SettingsRowMetrics.helperFont)
                                 .settingsRowSecondary()
                                 .fixedSize(horizontal: false, vertical: true)

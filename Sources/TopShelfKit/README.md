@@ -93,7 +93,7 @@ directories as evidence that the viewer changed on the Home Screen.
 it does not document a supported API to identify the viewer in a Top Shelf request.
 [Infuse documents a similar Home Screen issue](https://support.firecore.com/hc/en-us/articles/33562286594071-Multiple-User-Profiles)
 and says it reported it to Apple. This corroborates the symptom, not its cause.
-Settings describes what viewers may see and how to opt out, without promising
+Settings describes what viewers may see, without promising
 that reopening Plozz refreshes the Home Screen.
 
 ### Extension diagnostics
