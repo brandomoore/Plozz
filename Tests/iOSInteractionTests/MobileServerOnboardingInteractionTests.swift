@@ -6,6 +6,20 @@ final class MobileServerOnboardingInteractionTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testEmbyConnectAddsOnlyTheChosenLinkedServer() {
+        let app = launch("emby-connect")
+        defer { app.terminate() }
+        app.buttons["emby-connect-sign-in"].tap()
+        XCTAssertTrue(app.staticTexts["connection-code"].waitForExistence(timeout: 6))
+        let server = app.buttons["emby-connect-server-living-room"]
+        XCTAssertTrue(server.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["emby-connect-server-other"].exists)
+        server.tap()
+        let result = app.staticTexts["onboarding-completed"]
+        XCTAssertTrue(result.waitForExistence(timeout: 8))
+        XCTAssertEqual(result.label, "Added: living-room")
+    }
+
     func testFirstLaunchKeepsPrimaryProvidersAndMusicSignInReachable() throws {
         let app = launch("welcome")
         defer { app.terminate() }

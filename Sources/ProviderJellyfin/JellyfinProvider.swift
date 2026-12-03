@@ -29,7 +29,11 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
     private var connectionAddresses: [URL] { client.addressResolver?.addresses ?? [session.server.baseURL] }
 
     public func updateServerAddresses(_ alternatives: [URL]) {
-        client.addressResolver?.updateAlternatives(alternatives)
+        client.addressResolver?.updateAlternatives(Self.addresses(for: session.server, manual: alternatives))
+    }
+
+    private static func addresses(for server: MediaServer, manual: [URL]) -> [URL] {
+        manual + (server.provider == .emby ? server.connectionURLs ?? [] : [])
     }
 
     public func resolveAuthenticatedHTTPOrigin() async throws -> URL {
@@ -69,7 +73,7 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
             interactiveHTTP: interactiveHTTP,
             capabilityProfile: .detected(hybridEngineEnabled: hybridEngineEnabled),
             serverID: session.server.id,
-            alternateURLs: session.server.alternateConnectionURLs ?? [],
+            alternateURLs: Self.addresses(for: session.server, manual: session.server.alternateConnectionURLs ?? []),
             addressProbe: addressProbe,
             playbackRequests: playbackRequests
         )

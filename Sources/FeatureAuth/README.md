@@ -14,6 +14,12 @@ account/session persistence.
     poll until accepted; clean cancel / retry / expiry).
   - `PlexAuthService` + `PlexAuthViewModel` + `PlexLinkView` — Plex
     **Link** (`plex.tv/link`) PIN-code OAuth flow, polling for activation.
+  - **Emby Connect** — approve the code at `emby.media/pin` and choose a linked
+    server, without entering its address. Plozz verifies the server ID before
+    exchanging its key for a local user's session. Only that server's grant
+    and local token are kept in the device Keychain, not the cloud login.
+    Sign-in recovery retries that grant, or asks for a new code if needed.
+    Nearby discovery and direct username/password sign-in remain available.
   - Native Silo setup and profile recovery use the standard four-digit profile
     keypad. The fourth digit submits; a rejected PIN clears for another attempt.
     Back during setup returns to the approved profile list. Recovery unlocks

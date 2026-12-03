@@ -75,7 +75,7 @@ struct MobileServerOnboardingFixture: View {
             }
         }
         .onChange(of: appModel.accounts.map(\.id)) { _, _ in
-            if page == "flow" { completedIDs = appModel.accounts.map(\.server.id) }
+            if page == "flow" || page == "emby-connect" { completedIDs = appModel.accounts.map(\.server.id) }
             if page == "live" {
                 completedIDs = appModel.accounts.map { "\($0.server.provider.rawValue):\($0.userName)" }
             }
@@ -91,6 +91,8 @@ struct MobileServerOnboardingFixture: View {
             addServer()
         case "live":
             AddServerView(appModel: appModel)
+        case "emby-connect":
+            addServer(provider: .emby)
         case "discovery", "flow":
             addServer(provider: .jellyfin)
         case "silo-flow":
@@ -233,6 +235,30 @@ actor MobileOnboardingHTTP: HTTPClient {
         }
         let body: String
         switch endpoint.path {
+        case "/pin":
+            let fields: [URLQueryItem]
+            if let data = endpoint.body {
+                var form = URLComponents()
+                form.percentEncodedQuery = String(decoding: data, as: UTF8.self)
+                fields = form.queryItems ?? []
+            } else {
+                fields = endpoint.queryItems
+            }
+            guard let id = fields.first(where: { $0.name == "deviceId" })?.value else { throw AppError.invalidResponse }
+            body = """
+            {"Pin":"EXAMPLE","DeviceId":"\(id)","IsConfirmed":\(endpoint.method == .get),"IsExpired":false}
+            """
+        case "/pin/authenticate":
+            body = #"{"UserId":"cloud","AccessToken":"fixture-cloud"}"#
+        case "/servers":
+            body = """
+            [{"SystemId":"other","Name":"Other","Url":"https://other.example.test","AccessKey":"other"},
+             {"SystemId":"living-room","Name":"Living Room","Url":"https://emby.example.test","AccessKey":"fixture-key"}]
+            """
+        case "/Connect/Exchange":
+            body = #"{"LocalUserId":"alex","AccessToken":"fixture"}"#
+        case "/Users/alex":
+            body = #"{"Id":"alex","Name":"Alex"}"#
         case "/QuickConnect/Enabled":
             if rejectsFirstQuickConnect {
                 rejectsFirstQuickConnect = false

@@ -12,6 +12,7 @@ public protocol AccountPersisting: Sendable {
     func legacySourceSelection() throws -> (active: [String], playlists: Set<String>)
     func setActiveAccountIDs(_ ids: [String])
     func token(for accountID: String) -> String?
+    func embyConnectGrant(for expected: Account) throws -> EmbyConnectGrant?
     @discardableResult
     func retryUnconfirmedCredentials() -> Bool
     func mediaShareCredential(for accountID: String) throws -> MediaShareCredentialEnvelope
@@ -44,6 +45,7 @@ public struct AccountRegistration: Sendable {
 }
 
 public extension AccountPersisting {
+    func embyConnectGrant(for expected: Account) throws -> EmbyConnectGrant? { nil }
     func legacySourceSelection() throws -> (active: [String], playlists: Set<String>) {
         (activeAccountIDs(), Set(loadAccounts().filter { $0.server.provider == .iptv }.map(\.id)))
     }
@@ -253,8 +255,10 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
 
     private func readTokenLocked(for account: Account) throws -> String? {
         guard account.server.provider == .mediaShare else {
-            return try secureStore.readString(for: tokenKey(account.id))
+            let raw = try secureStore.readString(for: tokenKey(account.id))
+            return try Self.embyCredential(raw, for: account)?.token ?? raw
         }
+
         let credential = try mediaShareCredentialLocked(for: account)
         switch credential.authentication {
         case .anonymous, .noCredentials:
@@ -266,6 +270,38 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         case .generatedKey:
             return nil
         }
+    }
+
+    private struct EmbyCredential: Codable {
+        let token: String
+        let grant: EmbyConnectGrant
+        static let prefix = "plozz-emby-connect-v1:"
+    }
+
+    private static func embyCredential(_ raw: String?, for account: Account) throws -> EmbyCredential? {
+        guard account.server.provider == .emby, let raw, raw.hasPrefix(EmbyCredential.prefix) else { return nil }
+        let credential = try JSONDecoder().decode(EmbyCredential.self, from: Data(raw.dropFirst(EmbyCredential.prefix.count).utf8))
+        guard credential.grant.serverID == account.server.id, credential.grant.localUserID == account.userID else {
+            throw AppError.conflict
+        }
+        return credential
+    }
+
+    private func storedCredential(_ session: UserSession) throws -> String {
+        guard let grant = session.embyConnectGrant else { return session.accessToken }
+        guard session.server.provider == .emby, grant.serverID == session.server.id,
+              grant.addresses.first == session.server.baseURL, grant.localUserID == session.userID else { throw AppError.conflict }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let bytes = try encoder.encode(EmbyCredential(token: session.accessToken, grant: grant))
+        return EmbyCredential.prefix + String(decoding: bytes, as: UTF8.self)
+    }
+
+    public func embyConnectGrant(for expected: Account) throws -> EmbyConnectGrant? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard try persistedAccountsLockedThrowing().contains(expected) else { throw AppError.conflict }
+        return try Self.embyCredential(secureStore.readString(for: tokenKey(expected.id)), for: expected)?.grant
     }
 
     private func primeTokenCacheLocked(for accounts: [Account]) {
@@ -522,7 +558,7 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
             return AccountRegistration(account: saved, previousAccount: previous)
         }
         let saved = try addManagedAccountLocked(
-            account, token: session.accessToken, activate: previous == nil
+            account, token: try storedCredential(session), activate: previous == nil
         )
         return AccountRegistration(account: saved, previousAccount: previous)
     }
@@ -544,7 +580,7 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         else { throw AppError.conflict }
         var account = Account(id: expected.id, from: session, addedAt: expected.addedAt)
         account.server.alternateConnectionURLs = expected.server.alternateConnectionURLs
-        _ = try addManagedAccountLocked(account, token: session.accessToken, activate: false)
+        _ = try addManagedAccountLocked(account, token: try storedCredential(session), activate: false)
     }
 
     public func replaceIPTVAlternateAddresses(

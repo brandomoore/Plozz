@@ -13,8 +13,8 @@ public struct MediaServer: Codable, Hashable, Identifiable, Sendable {
     public var provider: ProviderKind
     public var version: String?
     /// All known reachable base URLs for this server, most-preferred first
-    /// (`baseURL` is `connectionURLs.first`). Plex servers advertise several
-    /// connections (LAN, remote, relay); persisting the full set lets the client
+    /// (`baseURL` is `connectionURLs.first`). Plex and Emby Connect advertise
+    /// multiple routes (LAN, remote, and Plex relay); persisting the set lets the client
     /// probe and self-heal onto whichever path is reachable at launch, instead of
     /// being pinned to one address that may have gone unreachable. `nil` for
     /// servers reached through a single fixed URL (e.g. a manually-entered host).

@@ -21,12 +21,14 @@ struct AddServerView: View {
     @State private var siloDiscovery: ServerPickerViewModel
     @State private var validationMessage: LocalizedStringResource?
     @State private var isValidating = false
+    @State private var showsEmbyConnect = false
     @State private var validationTask: Task<Void, Never>?
 
     let appModel: PlozziOSAppModel
     private let initialProvider: ProviderKind?
     private var startsAtProvider: Bool { initialProvider != nil }
-    private let http: any HTTPClient
+    private let injectedHTTP: (any HTTPClient)?
+    private var http: any HTTPClient { injectedHTTP ?? URLSessionHTTPClient() }
     private let initialIPTVPlaylist: LiveTVPlaylistSource?
     private let initialIPTVAccount: Account?
     @State private var initialGeneration: Int
@@ -36,13 +38,13 @@ struct AddServerView: View {
         appModel: PlozziOSAppModel, initialProvider: ProviderKind? = nil, initialAddress: String = "",
         initialIPTVPlaylist: LiveTVPlaylistSource? = nil, initialIPTVAccount: Account? = nil,
         initialIPTVMode: IPTVCredential.Mode = .playlist,
-        http: any HTTPClient = URLSessionHTTPClient(),
+        http: (any HTTPClient)? = nil,
         discoveryModel: @MainActor (ProviderKind) -> ServerPickerViewModel = {
             ServerPickerViewModel(provider: $0, store: DiscoveryOnlyServerStore())
         }
     ) {
         self.appModel = appModel
-        self.http = http
+        self.injectedHTTP = http
         _jellyfinDiscovery = State(initialValue: discoveryModel(.jellyfin))
         _embyDiscovery = State(initialValue: discoveryModel(.emby))
         _siloDiscovery = State(initialValue: discoveryModel(.silo))
@@ -149,6 +151,12 @@ struct AddServerView: View {
                 ServerOnboardingPage(
                     provider: provider, title: Text(verbatim: provider.displayName)
                 ) {
+                    if provider == .emby {
+                        Button("Sign in with Emby Connect") { showsEmbyConnect = true }
+                            .plozzPageActionButton()
+                            .disabled(isValidating)
+                            .accessibilityIdentifier("emby-connect-sign-in")
+                    }
                     ManagedServerDiscoverySection(
                         model: discoveryModel(for: provider),
                         onSelect: { selectDiscoveredServer($0, provider: provider) }
@@ -191,6 +199,15 @@ struct AddServerView: View {
                     .controlSize(.large)
                     .disabled(isValidating || address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .accessibilityIdentifier("add-server-connect")
+                }
+                .navigationDestination(isPresented: $showsEmbyConnect) {
+                    EmbyConnectView(service: .init(deviceID: appModel.deviceID, http: injectedHTTP), showsCancelButton: false, onAuthenticated: {
+                        guard showsEmbyConnect, appModel.permitsSourceSetup(generation: initialGeneration) else {
+                            throw AppError.cancelled
+                        }
+                        guard appModel.persist([$0]) else { throw AppError.invalidResponse }
+                        dismiss()
+                    }, onCancel: { showsEmbyConnect = false })
                 }
                 .navigationDestination(item: $server) { server in
                     ManagedServerSignInView(
