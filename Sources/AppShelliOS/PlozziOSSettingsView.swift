@@ -111,6 +111,7 @@ struct PlozziOSSettingsView: View {
         )
         .offlineStatusOverlay(appModel: appModel, palette: palette)
         .environment(appModel.guidePreparation)
+        .environment(appModel.liveTVAlternateAddresses)
         .environment(\.themePalette, palette)
         .environment(\.colorScheme, palette.isLight ? .light : .dark)
         .tint(palette.primaryText)
@@ -2201,7 +2202,7 @@ private struct PlozziOSNavigationSettingsView: View {
                 NavigationLibrariesDetailView(
                     scope: navigationLibrariesScope,
                     navigation: appModel.settings.navigation,
-                    excludedKeys: appModel.music == nil ? [NavigationLibraryLayout.musicKey] : []
+                    excludedKeys: appModel.music?.availability.hasMusic == true ? [] : [NavigationLibraryLayout.musicKey]
                 )
                 .id(appModel.navigationLibrariesScopeKey)
             }
