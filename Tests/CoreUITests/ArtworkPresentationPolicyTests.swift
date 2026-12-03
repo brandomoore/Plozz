@@ -512,6 +512,12 @@ final class ArtworkPresentationPolicyTests: XCTestCase {
         )
         let missingSeries = await unavailable.fallbackURL()
         XCTAssertNil(missingSeries)
+
+        // Even with spoilers off, a schedule-only card cannot use a provider's episode still.
+        item.scheduledAirDate = .distantFuture
+        let upcoming = EpisodeArtworkSource(item: item, spoilerSettings: .default, router: router)
+        let upcomingFallback = await upcoming.fallbackURL()
+        XCTAssertNil(upcomingFallback)
     }
 
     private func policyRouter(

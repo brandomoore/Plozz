@@ -538,7 +538,8 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
         defer { app.settings.spoilers.settings = original }
         let episode = MediaItem(
             id: "upcoming:fixture:s2e7", title: "The Hidden Room", kind: .episode,
-            seasonNumber: 2, episodeNumber: 7, backdropURL: try await posterArtwork(),
+            seasonNumber: 2, episodeNumber: 7,
+            backdropURL: try await posterArtwork(size: CGSize(width: 320, height: 180), striped: true),
             scheduledAirDate: try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: Date()))
         )
         try await withWindow { window, host in
@@ -565,6 +566,13 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                 XCTAssertTrue(labels.contains("Releases tomorrow"), labels)
                 XCTAssertEqual(labels.contains("The Hidden Room"), !enabled, labels)
                 if enabled { XCTAssertTrue(labels.contains("Episode 7"), labels) }
+                // Sample only the backdrop, above the release badge and inside the card edge.
+                let pixels = try rgbaPixels(image)
+                let width = try XCTUnwrap(image.cgImage).width
+                let row = Int(39 * image.scale) * width
+                let green = (45..<130).map { Int(pixels[(row + Int(CGFloat($0) * image.scale)) * 4 + 1]) }
+                let contrast = try XCTUnwrap(green.max()) - XCTUnwrap(green.min())
+                XCTAssertGreaterThan(contrast, 100, "The show's stripes must stay sharp")
             }
         }
     }

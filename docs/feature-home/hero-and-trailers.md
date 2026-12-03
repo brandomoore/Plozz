@@ -175,7 +175,8 @@ for a covered page, another item's theme, or a settings preview.
   for their own landscape still. Without a still, only the dotted outline is
   shown. Spoiler protection blurs the still or skips loading it in placeholder mode.
   In the series episode rail, upcoming cards show their release day over the
-  artwork even when spoilers are protected or captions are hidden. The date
+  show's unblurred artwork, never an episode still. The release day stays
+  visible even when spoilers are protected or captions are hidden. The date
   describes the air schedule, not when a copy will appear in the library.
   On iPhone and iPad, show detail has separate toolbar buttons. The download
   arrow opens **Downloads** for offline copies of library episodes, whether or not Seerr is
