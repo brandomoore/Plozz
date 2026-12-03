@@ -67,7 +67,7 @@ public struct EmbyConnectView: View {
 
     private var title: Text {
         if case let .servers(choices) = model.phase, !choices.isEmpty { return Text("Choose a server") }
-        return Text(verbatim: "Emby Connect")
+        return Text("Link your Emby account")
     }
 
     private var serverPage: some View {
