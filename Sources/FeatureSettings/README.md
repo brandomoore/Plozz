@@ -737,8 +737,9 @@ for Continue Watching and Recently Added counts (4 by default, 1–20 each).
 standard defaults, shared by that user's Plozz profiles and excluded from profile transfer and sync. Household settings require an
 adult profile; changing these counts never broadens the shelf's content access.
 The **Show Top Shelf** label explains top-row placement and why the previous
-viewer's Continue Watching may remain after a switch: the tvOS request doesn't
-identify the active Apple TV profile. See the [on-device findings](../TopShelfKit/README.md#apple-tv-profile-switching).
+viewer's Continue Watching may remain after a switch: Apple's tvOS does not
+let apps select which Apple TV profile a Top Shelf request is for.
+See the [on-device findings](../TopShelfKit/README.md#apple-tv-profile-switching).
 The default-on switch clears published media when disabled and
 hides the count controls while retaining both counts for re-enabling.
 The category uses a monochrome Home Screen icon with the shelf highlighted.

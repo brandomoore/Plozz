@@ -84,8 +84,8 @@ final class TopShelfSettingsHostedTests: XCTestCase {
         let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
         for label in [
             "Top Shelf", "Show Top Shelf", "Continue Watching", "Recently Added",
-            "top row", "Home Screen", "tvOS requests Top Shelf items", "identify the active Apple TV profile",
-            "Continue Watching from the last profile used in Plozz",
+            "top row", "Home Screen", "Apple", "tvOS does not support profile selection for Top Shelf",
+            "switch Apple TV profiles", "Continue Watching may still show the previous viewer",
             "Posters", "Full Screen"
         ] {
             XCTAssertTrue(text.localizedCaseInsensitiveContains(label), "Missing settings copy \(label): \(text)")
