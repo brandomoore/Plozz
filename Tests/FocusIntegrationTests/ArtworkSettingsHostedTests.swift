@@ -169,7 +169,7 @@ final class ArtworkSettingsHostedTests: XCTestCase {
             let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
             let label = try XCTUnwrap(self.collectionLabelFrames(in: window, matchingText: "Show Top Shelf").first)
             let copy = try self.collectionLabelFrames(in: window).map(\.text).joined(separator: " ")
-            XCTAssertTrue(copy.contains("Apple TV profiles") && copy.contains("Continue Watching list"),
+            XCTAssertTrue(copy.contains("active Apple TV profile") && copy.contains("last profile used in Plozz"),
                           "The profile-switch warning must be visible before enabling Top Shelf: \(copy)")
             let focused = try self.nativeFocusedFrame(system, in: window)
             XCTAssertTrue(focused.contains(CGPoint(x: label.frame.midX, y: label.frame.midY)))
