@@ -435,6 +435,18 @@ final class MobileServerOnboardingInteractionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["654321"].waitForExistence(timeout: 8))
     }
 
+    func testMultipleSavedAccountsDoNotAddAMenuToEitherSignInForm() {
+        let app = launch("saved-many")
+        defer { app.terminate() }
+        let password = app.buttons["Use Password"]
+        XCTAssertTrue(password.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.buttons["Saved Sign-ins"].exists)
+        password.tap()
+        XCTAssertTrue(app.secureTextFields.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Saved Sign-ins"].exists)
+        XCTAssertTrue(app.buttons["Use Quick Connect"].exists)
+    }
+
     func testPlexStartsWithNoServersSelectedAndAddsOnlyExplicitChoices() throws {
         let app = launch("plex-servers")
         defer { app.terminate() }

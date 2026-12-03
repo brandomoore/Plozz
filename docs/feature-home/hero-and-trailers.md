@@ -161,12 +161,13 @@ for a covered page, another item's theme, or a settings preview.
   solid styles remain on older systems and when transparency/panel glass is reduced.
   Native controls own the glass and press treatment; tvOS and multiview are unchanged.
   Request Seasons is a primary button, not a dropdown. Home and request-only
-  detail heroes open the same Seasons sheet with per-season status, Request All
+  detail heroes open the same **Requests** sheet with per-season status, Request All
   Missing, refresh/retry and the active request identity. Unknown/loading status
   still opens that sheet; failures never enable a whole-series request.
   The sheet shows each numbered season's own poster. Missing seasons use
   grayscale artwork at 25% opacity, including while a request is pending.
-  Their dotted outline uses 92% of the usual opacity, with or without a poster.
+  When a catalog season poster is absent or fails, the row can use the show's
+  poster instead. Its dotted outline remains visible even without artwork.
   Available and partially available seasons stay in color. Only the image is
   dimmed, not the status or Request action. Library season rows keep their
   server artwork, with the same season's catalog poster as a fallback.
@@ -174,12 +175,18 @@ for a covered page, another item's theme, or a settings preview.
   for their own landscape still. Without a still, only the dotted outline is
   shown. Spoiler protection blurs the still or skips loading it in placeholder mode.
   On iPhone and iPad, show detail has separate toolbar buttons. The download
-  arrow manages offline copies of library episodes, whether or not Seerr is
-  connected. The request plus opens season status and requests, including
+  arrow opens **Downloads** for offline copies of library episodes, whether or not Seerr is
+  connected. The request plus opens **Requests** for season status, including
   requests for missing episodes inside a partially owned season. A ring around
   the plus shows reported server transfer progress, not progress on this device.
-  A check replaces the plus when all numbered seasons are available on the server;
-  it still opens season status.
+  Movies also keep both controls. Missing prerequisites are explained rather
+  than offering a download or request the app cannot perform. A check replaces
+  the series plus when every numbered season is available or its released
+  episodes are verified in this library. Future episodes do not create a gap;
+  active requests keep their status. The check still opens Requests. Only
+  Requests loads Seerr's supplemental episode
+  list. If it fails, library episodes stay visible and Details identifies the
+  failure without exposing server addresses.
   Home pauses hero navigation/auto-advance while the sheet is open, dismisses it
   when the request profile/server changes, and presents confirmations/errors in
   the sheet without bypassing the existing request-context checks.
@@ -197,7 +204,6 @@ for a covered page, another item's theme, or a settings preview.
   arrives. Mobile uses the same discovery-verification policy. Shared Home/detail
   movie actions never offer Request for Seerr's Available or Partially Available
   status without local playback proof; the title remains navigable instead.
-  Series retain their season picker for requesting genuinely missing seasons.
   When a series year conflicts with the catalog, a Jellyfin/Emby copy can still
   qualify if the live title and strong ID match and its actual first episode
   aired on the catalog premiere day. A matching name or Seerr status is not enough.

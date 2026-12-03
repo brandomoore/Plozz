@@ -136,8 +136,14 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
                 XCTAssertEqual(last.audioLanguageNames(in: Locale(identifier: "en")), ["Japanese"])
                 XCTAssertNil(first.fileName)
                 XCTAssertTrue(first.isDefault)
-                XCTAssertEqual(stub.sentMethods, [.get, .get])
-                XCTAssertTrue(stub.sentBodies.isEmpty)
+                XCTAssertEqual(stub.sentMethods, [.get, kind == .emby ? .post : .get])
+                if kind == .emby {
+                    let body = try XCTUnwrap(stub.sentBodies["/Items/i1/PlaybackInfo"])
+                    XCTAssertEqual(try JSONDecoder().decode([String: Bool].self, from: body),
+                                   ["IsPlayback": false, "AutoOpenLiveStream": false])
+                } else {
+                    XCTAssertTrue(stub.sentBodies.isEmpty)
+                }
                 XCTAssertEqual(stub.sentPaths, ["/Users/u1/Items/i1", "/Items/i1/PlaybackInfo"])
                 XCTAssertEqual(stub.queryItems(forPathSuffix: "/PlaybackInfo"), [.init(name: "UserId", value: "u1")])
                 XCTAssertNotNil(stub.sentHeaders.last?["Authorization"])
@@ -184,7 +190,7 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
                 } catch let error as StreamingQualityError {
                     XCTAssertEqual(error, .noCompatibleStream)
                 }
-                XCTAssertEqual(stub.sentMethods, [.get, .get])
+                XCTAssertEqual(stub.sentMethods, [.get, kind == .emby ? .post : .get])
             }
         }
     }
@@ -206,8 +212,7 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
                 let provider: any MediaProvider = JellyfinProvider(session: session, http: stub)
                 let item = try await provider.playbackItem(id: "i1")
                 XCTAssertEqual(item.versions.map(\.playbackMediaSourceID), ["4k", "hd"])
-                XCTAssertEqual(stub.sentMethods, [.get, .get])
-                XCTAssertTrue(stub.sentBodies.isEmpty)
+                XCTAssertEqual(stub.sentMethods, [.get, kind == .emby ? .post : .get])
                 XCTAssertEqual(stub.queryItems(forPathSuffix: "/PlaybackInfo"), [.init(name: "UserId", value: "u1")])
             }
         }
@@ -232,7 +237,7 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
                 } catch {
                     XCTAssertEqual(error as? StreamingQualityError, .noStreams)
                 }
-                XCTAssertEqual(stub.sentMethods, [.get, .get])
+                XCTAssertEqual(stub.sentMethods, [.get, kind == .emby ? .post : .get])
             }
         }
     }
@@ -263,7 +268,7 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
             let provider: any MediaProvider = JellyfinProvider(session: session, http: stub)
             let item = try await provider.playbackItem(id: "i1")
             XCTAssertTrue(item.versions.isEmpty, "A confirmed single file needs no version picker.")
-            XCTAssertEqual(stub.sentMethods, [.get, .get])
+            XCTAssertEqual(stub.sentMethods, [.get, kind == .emby ? .post : .get])
         }
     }
 

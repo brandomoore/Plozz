@@ -1,5 +1,22 @@
 import Foundation
 
+/// A short lookup label, not a credential or proof of delivery.
+public struct DiagnosticReference: Equatable, Sendable {
+    public let code: String
+
+    public init() {
+        let alphabet = Array("23456789ABCDEFGHJKMNPQRSTUVWXYZ".utf8)
+        code = String(decoding: (0..<5).map { _ in alphabet[Int.random(in: alphabet.indices)] }, as: UTF8.self)
+    }
+
+    public var issueDraftURL: URL {
+        AppLinks.repository.appending(path: "issues/new").appending(queryItems: [
+            URLQueryItem(name: "template", value: "bug_report.yml"),
+            URLQueryItem(name: "logs", value: "Diagnostic reference: \(code)")
+        ])
+    }
+}
+
 /// Secret-free environment context and prefilled GitHub issue URL.
 public struct DiagnosticsReport {
     public let appVersion: String

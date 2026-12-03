@@ -1,5 +1,8 @@
 #if canImport(SwiftUI)
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 public enum ActionButtonProminence {
     case primary
@@ -7,15 +10,25 @@ public enum ActionButtonProminence {
 }
 
 public extension View {
+    /// Regular secondary actions, independent of the surrounding row or header typography.
+    func plozzInlineActionButton(iconOnly: Bool = false) -> some View {
+        labelStyle(InlineActionLabelStyle(iconOnly: iconOnly))
+            .plozzActionButton(role: .secondary)
+            .buttonBorderShape(iconOnly ? .circle : .capsule)
+            .controlSize(.regular)
+            .font(.body)
+            .settingsControlTarget()
+    }
+
     func plozzActionButton(role: ActionButtonProminence = .primary) -> some View {
         modifier(NativeActionButtonModifier(prominence: role))
     }
 
     @ViewBuilder
-    func plozzPageActionButton(role: ActionButtonProminence = .primary) -> some View {
+    func plozzPageActionButton(role: ActionButtonProminence = .primary, size: ControlSize = .large) -> some View {
         #if os(iOS)
         modifier(NativeActionButtonModifier(prominence: role, usesPageActionAppearance: true))
-            .controlSize(.large)
+            .controlSize(size)
         #else
         plozzActionButton(role: role)
         #endif
@@ -29,10 +42,64 @@ public extension View {
             .font(.body)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, minHeight: 32)
+            .modifier(MobileActionLabelFrame(layout: .page))
         #else
         self
         #endif
+    }
+}
+
+#if os(iOS)
+private struct MobileActionLabelFrame: ViewModifier {
+    enum Layout { case icon, inline, page }
+
+    let layout: Layout
+    @Environment(\.controlSize) private var controlSize
+    // Two body ems inside the native regular border matches circles and capsules.
+    @ScaledMetric(relativeTo: .body) private var regularSide = 2 * UIFont.labelFontSize
+
+    func body(content: Content) -> some View {
+        content.frame(minWidth: layout == .icon ? regularSide : nil,
+                      maxWidth: layout == .page ? .infinity : nil,
+                      minHeight: layout == .page && controlSize != .regular ? 32 : regularSide)
+    }
+}
+#endif
+
+private struct InlineActionLabelStyle: LabelStyle {
+    let iconOnly: Bool
+    #if os(iOS)
+    @ScaledMetric(relativeTo: .body) private var spacing = PlozzTheme.Spacing.xSmall
+    @ScaledMetric(relativeTo: .body) private var endInset = PlozzTheme.Spacing.small
+    #else
+    @ScaledMetric(relativeTo: .body) private var spacing = PlozzTheme.Spacing.xxSmall
+    #endif
+
+    @ViewBuilder
+    func makeBody(configuration: Configuration) -> some View {
+        #if os(iOS)
+        label(configuration)
+            .modifier(MobileActionLabelFrame(layout: iconOnly ? .icon : .inline))
+        #else
+        label(configuration)
+        #endif
+    }
+
+    @ViewBuilder
+    private func label(_ configuration: Configuration) -> some View {
+        if iconOnly {
+            Label(configuration)
+                .labelStyle(.iconOnly)
+        } else {
+            HStack(spacing: spacing) {
+                configuration.icon.accessibilityHidden(true)
+                configuration.title
+            }
+            #if os(iOS)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, endInset)
+            #endif
+        }
     }
 }
 

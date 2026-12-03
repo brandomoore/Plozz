@@ -111,6 +111,43 @@ final class AccountsProvidersModelTests: XCTestCase {
         XCTAssertTrue(model.activeAccountIDs.isSubset(of: ["a", "b"]))
     }
 
+    func testUpgradeKeepsLegacySignInsWhenOneShareCredentialIsUnavailable() throws {
+        let secrets = InMemorySecureStore()
+        let original = AccountStore(
+            secureStore: secrets, mediaCredentialVault: MediaCredentialVault(secureStore: secrets),
+            credentialJournal: try CredentialMutationJournal(store: DurableLocalStateStore(secureStore: InMemorySecureStore()))
+        )
+        for (id, kind) in [("plex", ProviderKind.plex), ("jellyfin", .jellyfin), ("emby", .emby),
+                           ("disabled", .plex), ("removed", .emby), ("share", .mediaShare)] {
+            try original.add(account(id: id, host: "\(id).example", provider: kind), token: "fixture-\(id)")
+        }
+        original.setActiveAccountIDs(["plex", "jellyfin", "emby", "removed", "share"])
+        let profileStore = ProfileStore(defaults: makeDefaults())
+        let viewer = Profile(id: "legacy", name: "Viewer")
+        let restricted = Profile(id: "restricted", name: "Restricted")
+        profileStore.saveProfiles([viewer, restricted])
+        profileStore.setActiveProfileID(viewer.id)
+        profileStore.setActiveAccountIDs([], forProfile: restricted.id)
+
+        func launch(_ store: AccountStore) -> AccountsProvidersModel {
+            let hub = AccountsProvidersModel(accountStore: store, registry: ProviderRegistry(),
+                                             profilesModel: ProfilesModel(store: profileStore), removedAccountIDs: { ["removed"] })
+            hub.tokenResolver = { store.token(for: $0) }
+            for kind in [ProviderKind.plex, .emby, .jellyfin] {
+                hub.registry.register(kind) { LiveTVAccountsTestProvider(session: $0.session) }
+            }
+            hub.reloadAccounts()
+            return hub
+        }
+
+        let degraded = launch(AccountStore(secureStore: secrets))
+        XCTAssertEqual(Set(degraded.homeAccounts.map(\.account.id)), ["plex", "jellyfin", "emby"])
+        XCTAssertNil(degraded.provider(forAccountID: "share"))
+        XCTAssertEqual(Set(profileStore.activeAccountIDs(forProfile: viewer.id) ?? []), ["plex", "jellyfin", "emby", "share"])
+        XCTAssertEqual(profileStore.activeAccountIDs(forProfile: restricted.id), [])
+        XCTAssertEqual(launch(original).activeAccountIDs, ["plex", "jellyfin", "emby", "share"])
+    }
+
     private func makeHistoryModel() throws -> (AccountsProvidersModel, ProfilesModel) {
         let (model, store, profiles) = try makeModel(accountIDs: [("server", "server.test")])
         try store.add(account(id: "a", host: "share.test", provider: .mediaShare), token: "fixture")

@@ -1441,20 +1441,35 @@ final class SettingsInteractionTests: XCTestCase {
     }
 
     func testAppNavigationEntryAndTitleStayConsistent() {
-        openSettingsPage("Screens & Navigation")
+        openSettingsPage("Screens & Navigation", arguments: ["--libraries-in-more", "--all-libraries-fixture"])
         let navigation = button("App navigation")
         reveal(navigation, fullyVisible: true)
         XCTAssertGreaterThanOrEqual(navigation.frame.height, 44)
-        XCTAssertLessThan(navigation.frame.maxY, button("Customize Home").frame.minY)
+        XCTAssertLessThanOrEqual(navigation.frame.maxY, app.buttons["screens-all-screens"].frame.minY)
         XCTAssertFalse(button("Navigation").exists)
         capture("app-navigation-entry")
         navigation.tap()
         XCTAssertTrue(app.navigationBars["App navigation"].waitForExistence(timeout: 3))
         assertInlineTitle("App navigation")
+        let rows = app.tables.firstMatch
+        let hidden = rows.staticTexts["Hidden"]
+        let search = rows.cells.containing(.staticText, identifier: "Search").firstMatch
+        let discover = rows.staticTexts["Discover"]
+        XCTAssertGreaterThan(hidden.frame.minY - search.frame.maxY, discover.frame.minY - hidden.frame.maxY)
         capture("app-navigation-page")
         let reset = app.buttons["Reset Navigation"]
-        XCTAssertTrue(reset.isHittable)
-        XCTAssertTrue(app.windows.firstMatch.frame.contains(reset.frame))
+        reveal(reset, fullyVisible: true)
+        capture("app-navigation-reset")
+        let card = app.collectionViews.cells.containing(.button, identifier: "Reset Navigation").firstMatch
+        XCTAssertGreaterThanOrEqual(reset.frame.height, 44)
+        XCTAssertGreaterThanOrEqual(card.frame.maxY - reset.frame.maxY, 12)
+        reveal(discover, fullyVisible: true)
+        discover.press(forDuration: 1)
+        app.buttons["Show"].tap()
+        XCTAssertLessThan(discover.frame.maxY, hidden.frame.minY)
+        reveal(reset, fullyVisible: true)
+        reset.tap()
+        XCTAssertGreaterThan(discover.frame.minY, hidden.frame.maxY)
         app.navigationBars["App navigation"].buttons["BackButton"].tap()
         XCTAssertTrue(app.navigationBars["Screens & Navigation"].waitForExistence(timeout: 3))
         XCTAssertTrue(navigation.isHittable)

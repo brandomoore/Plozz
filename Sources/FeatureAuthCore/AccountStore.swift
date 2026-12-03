@@ -192,13 +192,13 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
 
     public func legacySourceSelection() throws -> (active: [String], playlists: Set<String>) {
         lock.lock(); defer { lock.unlock() }
-        let visible = visibleAccountsResultLocked()
-        guard visible.complete else { throw AccountStoreError.decodingFailed }
-        let known = visible.accounts.map(\.id)
+        // Freeze the saved roster even if an individual share's vault is unavailable.
+        let accounts = try persistedAccountsLockedThrowing()
+        let known = accounts.map(\.id)
         let raw = try secureStore.readString(for: activeIDsKey)
         let active = try raw.map { try JSONDecoder().decode([String].self, from: Data($0.utf8)) } ?? known
         let local = Set(known)
-        return (active.filter(local.contains), Set(visible.accounts.filter { $0.server.provider == .iptv }.map(\.id)))
+        return (active.filter(local.contains), Set(accounts.filter { $0.server.provider == .iptv }.map(\.id)))
     }
 
     public func setActiveAccountIDs(_ ids: [String]) {

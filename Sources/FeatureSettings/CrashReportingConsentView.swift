@@ -21,6 +21,9 @@ public struct CrashReportingConsentView: View {
                         CrashReportingConsentPrompt(onChoice: onChoice)
                             .frame(maxWidth: .infinity)
                     }
+                    #if os(iOS)
+                    .accessibilityElement(children: .contain)
+                    #endif
                     .accessibilityIdentifier("diagnostics-consent-card")
                     .overlay(alignment: .topTrailing) {
                         DiagnosticsInfoButton()
@@ -86,35 +89,35 @@ private struct CrashReportingConsentChoices: View {
     let onChoice: (Bool) -> Void
 
     var body: some View {
+        #if os(iOS)
+        VStack(spacing: 16) { buttons }
+        #else
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 24) {
-                shareButton
-                declineButton
-            }
-            .fixedSize(horizontal: true, vertical: false)
-            VStack(spacing: 16) {
-                shareButton
-                declineButton
-            }
+            HStack(spacing: 24) { buttons }
+                .fixedSize(horizontal: true, vertical: false)
+            VStack(spacing: 16) { buttons }
         }
         .controlSize(.large)
         #if os(tvOS)
         .focusSection()
         #endif
+        #endif
     }
 
-    private var shareButton: some View {
-        Button { onChoice(true) } label: { Text(SettingsCopy.shareDiagnostics) }
-            .fixedSize(horizontal: false, vertical: true)
-            .plozzActionButton(role: .primary)
-            .accessibilityIdentifier("diagnostics-consent-share")
-    }
+    @ViewBuilder private var buttons: some View {
+        Button { onChoice(true) } label: {
+            Text(SettingsCopy.shareDiagnostics).plozzPageActionLabel()
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .plozzPageActionButton(role: .primary, size: .regular)
+        .accessibilityIdentifier("diagnostics-consent-share")
 
-    private var declineButton: some View {
-        Button("Don't Share") { onChoice(false) }
-            .fixedSize(horizontal: false, vertical: true)
-            .plozzActionButton(role: .secondary)
-            .accessibilityIdentifier("diagnostics-consent-decline")
+        Button { onChoice(false) } label: {
+            Text("Don't Share").plozzPageActionLabel()
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .plozzPageActionButton(role: .secondary, size: .regular)
+        .accessibilityIdentifier("diagnostics-consent-decline")
     }
 }
 
@@ -138,10 +141,11 @@ private struct CrashReportingConsentFooter: View {
             }
             #endif
         }
+        #if os(iOS)
+        .plozzInlineActionButton()
+        #else
         .plozzActionButton(role: .secondary)
         .controlSize(.small)
-        #if os(iOS)
-        .modifier(DiagnosticsControlSize())
         #endif
         .accessibilityIdentifier("diagnostics-consent-repository")
         #if os(tvOS)
@@ -154,9 +158,6 @@ private struct CrashReportingConsentFooter: View {
     private var repositoryLabel: some View {
         Label {
             Text("GitHub repo")
-                #if os(iOS)
-                .padding(.trailing, 6)
-                #endif
         } icon: {
             Image("GitHubMark")
                 .renderingMode(.template)
@@ -164,7 +165,6 @@ private struct CrashReportingConsentFooter: View {
                 .scaledToFit()
                 .frame(width: iconSize, height: iconSize)
         }
-        .modifier(DiagnosticsControlLabelSize())
     }
 }
 

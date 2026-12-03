@@ -150,8 +150,9 @@ in the default suite.
   unchanged credentials keep their revision. Server names, addresses, and library
   overlap are not identities. Different users on the same server remain separate,
   and Plex Home bindings remain attached to their existing Plozz profiles.
-  If the current profile already selected a Plex server but still needs a Home
-  user, signing in again reopens the viewer choice. The picker uses selected
+  If a saved Plex server needs a Home user after an update, Plozz asks the
+  active viewer without making them link Plex again. A declined choice stays
+  dismissed; explicitly signing in again can reopen it. The picker uses selected
   servers, not resolved providers: the provider becomes available only after
   the viewer authenticates, including any required Plex PIN. On mobile a
   successful relink refreshes Home and its libraries even when the server

@@ -7,6 +7,7 @@ public enum PlaybackDiagnosticReport: Equatable, Sendable {
     case setup(IPTVSetupDiagnostic)
     case playback(LiveChannelFailureReport)
     case library(LibraryLoadDiagnostic)
+    case seasonEpisodes(SeasonEpisodeRosterFailure, httpStatus: Int?)
     case homeSection(HomeSectionIssue.Reason, provider: ProviderKind?)
     case onDemand(
         error: StreamingQualityError, provider: ProviderKind, engine: PlaybackEngineKind?,
@@ -17,6 +18,7 @@ public enum PlaybackDiagnosticReport: Equatable, Sendable {
     public var message: LocalizedStringResource? {
         switch self {
         case .library: return nil
+        case .seasonEpisodes(let failure, _): return failure.message
         case .homeSection(let reason, _): return reason.explanation
         case .onDemand(let error, _, _, _, _, _): return error.userMessage
         case .playback(let report): return report.message
@@ -43,6 +45,12 @@ public enum PlaybackDiagnosticReport: Equatable, Sendable {
         func number(_ key: String, _ value: Int?) { field(key, value.map(String.init)) }
         switch self {
         case .library: break
+        case .seasonEpisodes(let failure, let status):
+            fields[0] = "format=plozz-season-episodes-1"
+            field("source", "seerr")
+            field("operation", "seasonEpisodes")
+            field("reason", failure.rawValue)
+            number("http_status", status)
         case .homeSection(let reason, let provider):
             fields[0] = "format=plozz-home-section-1"
             field("operation", "homeSection")

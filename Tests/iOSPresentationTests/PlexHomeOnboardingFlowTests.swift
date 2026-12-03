@@ -161,6 +161,14 @@ final class PlexHomeOnboardingFlowTests: XCTestCase {
     }
 
     func testRepeatSignInRecoversSelectedServerWithoutBorrowingAnotherViewersIdentity() async throws {
+        try await verifySelectedServerRecovery(afterDeclineAndRelink: true)
+    }
+
+    func testUpgradeUnlocksSelectedServerWithoutSigningInAgain() async throws {
+        try await verifySelectedServerRecovery(afterDeclineAndRelink: false)
+    }
+
+    private func verifySelectedServerRecovery(afterDeclineAndRelink: Bool) async throws {
         let suite = "PlexReconnect.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -180,12 +188,16 @@ final class PlexHomeOnboardingFlowTests: XCTestCase {
         defer { app.downloads.beginProfileTransition() }
         app.selectProfile(viewer.id)
         XCTAssertTrue(app.accountsProviders.homeAccounts.isEmpty)
-        XCTAssertNil(app.pendingIdentityAccount)
-
-        for _ in 0..<2 {
-            XCTAssertTrue(app.persist([account.session(token: "same-owner-token")]))
-            XCTAssertEqual(app.presentableIdentityQuestion?.account.id, account.id)
-            XCTAssertTrue(app.accountsProviders.homeAccounts.isEmpty)
+        let question = try XCTUnwrap(app.presentableIdentityQuestion)
+        XCTAssertEqual(question.account.id, account.id)
+        if afterDeclineAndRelink {
+            app.declineIdentityPrompt(question)
+            XCTAssertNil(app.pendingIdentityAccount)
+            for _ in 0..<2 {
+                XCTAssertTrue(app.persist([account.session(token: "same-owner-token")]))
+                XCTAssertEqual(app.presentableIdentityQuestion?.account.id, account.id)
+                XCTAssertTrue(app.accountsProviders.homeAccounts.isEmpty)
+            }
         }
 
         let user = PlexHomeUser(id: "viewer", name: "Viewer", requiresPIN: true)
