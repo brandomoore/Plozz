@@ -10,6 +10,45 @@ import XCTest
 
 @MainActor
 final class ManagedHTTPAddressResolutionTests: XCTestCase {
+    func testUnlockRefreshesActiveSiloLibrariesWithoutPublishingANewSignIn() async throws {
+        let account = Account(id: "silo", server: .init(id: "server", name: "Silo",
+            baseURL: URL(string: "https://silo.test")!, provider: .silo),
+            userID: "user:viewer", userName: "Viewer", deviceID: "device")
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let saved = try JSONDecoder().decode(SiloCredential.self, from: Data("""
+            {"loginID":"\(UUID())","accountID":"user","profileID":"viewer","accessToken":"fixture",
+             "refreshToken":"refresh","expiresAt":2000000000}
+            """.utf8))
+        try store.add(account, token: saved.encoded())
+        store.setActiveAccountIDs([account.id])
+        let suite = "SiloUnlock.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profiles = ProfilesModel(store: ProfileStore(defaults: defaults))
+        let hub = AccountsProvidersModel(accountStore: store, registry: ProviderRegistry(),
+                                         profilesModel: profiles, removedAccountIDs: { [] })
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "/verify-pin", json: #"{"valid":true,"profile_token":"fresh"}"#)
+        http.stub(pathSuffix: "/user/libraries", json: #"{"items":[{"id":"movies","name":"Movies","type":"movie"}]}"#)
+        hub.registry.register(.silo) { try SiloProvider(context: $0, credentials: store, http: http) }
+        hub.tokenResolver = { store.token(for: $0) }
+        hub.reloadAccounts()
+        hub.onLocalAccountAuthentication = { _ in XCTFail("Unlock is not a new account sign-in") }
+        XCTAssertNil(hub.profileUnlockAccount(for: .profilePINRequired(accountID: account.id, revision: CredentialRevision())))
+        let target = try XCTUnwrap(hub.profileUnlockAccount(for: .profilePINRequired(accountID: account.id, revision: account.credentialRevision)))
+        let generation = hub.activeSignInGeneration
+        let recovery = hub.makeAccountReauthentication(account: target, profilePINOnly: true, isAuthorized: { true }, onComplete: {})
+        let submitted = try XCTUnwrap(recovery.submitProfilePIN("1234"))
+        await submitted.value
+        XCTAssertGreaterThan(hub.activeSignInGeneration, generation)
+        XCTAssertEqual(store.loadAccounts(), [account])
+        XCTAssertEqual(hub.activeAccountIDs, [account.id])
+        let provider = try XCTUnwrap(hub.homeAccounts.first?.provider)
+        let libraries = try await provider.libraries()
+        XCTAssertEqual(libraries.map(\.id), ["movies"])
+        XCTAssertEqual(http.sent.last?.headers["X-Profile-Token"], "fresh")
+    }
+
     func testSiloResumeGrantSurvivesOnlySameViewerAndLoginRefreshes() async throws {
         let account = Account(id: "a", server: MediaServer(id: "server1", name: "Silo",
             baseURL: URL(string: "https://silo.test")!, provider: .silo),

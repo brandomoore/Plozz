@@ -83,7 +83,7 @@ struct PlozziOSSettingsView: View {
             .presentationSizing(.page)
         }
         .plozzSheet(item: $providerSetupRouter.reauthenticationAccount) { account in
-            PlozziOSAccountReauthenticationView(appModel: appModel, account: account)
+            PlozziOSAccountReauthenticationView(appModel: appModel, account: account, profilePINOnly: providerSetupRouter.profilePINOnly)
                 .presentationSizing(.page)
         }
         .onChange(of: appModel.profiles.activeProfileID) { _, _ in

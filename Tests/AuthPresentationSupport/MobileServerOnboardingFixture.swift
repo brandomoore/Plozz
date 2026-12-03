@@ -152,13 +152,13 @@ struct MobileServerOnboardingFixture: View {
                 onAuthenticated: { completedIDs = [$0.server.id] },
                 onAuthenticatedMany: { completedIDs = $0.map(\.server.id) }
             ))
-        } else if page == "silo" {
+        } else if page == "silo" || page == "silo-pin" {
             SiloSignInView(
                 viewModel: SiloAuthViewModel(
                     server: Self.server(.silo), deviceID: "fixture",
                     service: SiloAuthentication(baseURL: Self.server(.silo).baseURL,
-                                                http: OnboardingPreviewHTTP()),
-                    onAuthenticated: { _ in }
+                                                http: OnboardingPreviewHTTP(approved: page == "silo-pin")),
+                    onAuthenticated: { completedIDs = [$0.userID] }
                 ),
                 server: Self.server(.silo), showsCancelButton: false, onCancel: {}
             )

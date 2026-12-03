@@ -154,6 +154,7 @@ private struct SettingsCategoryFocus: ViewModifier {
         .modifier(SettingsSectionFocusPreference(scope: scope, selected: navigation.section == route))
         .disabled(!canReceiveFocus)
         .accessibilityIdentifier("settings-section-\(route)")
+        .id(route)
         .accessibilityAddTraits(focused ? .isSelected : [])
         .navigationEntryFocus(navigation.section == route ? .content : nil)
         .background {

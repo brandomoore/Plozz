@@ -94,6 +94,19 @@ final class SiloOnboardingHostedTests: XCTestCase {
                 x: alex.boundingBox.midX * window.bounds.width,
                 y: (1 - alex.boundingBox.midY) * window.bounds.height
             )), "The actual focused avatar row must be Alex.")
+            guard case let .profiles(choices) = model.phase,
+                  let locked = choices.first(where: \.has_pin) else { return XCTFail("Missing protected profile.") }
+            model.select(locked)
+            try await wait {
+                guard let item = UIFocusSystem.focusSystem(for: window)?.focusedItem,
+                      let key = NavigationRowFocusRequester.frame(of: item, relativeTo: window) else { return false }
+                return key.width > 0 && abs(key.width - key.height) < 2 && window.bounds.contains(key)
+            }
+            let keypad = try recognize(capture(window, name: light ? "silo-pin-light" : "silo-pin-dark"))
+            for label in ["Enter your Silo PIN", locked.name] {
+                XCTAssertTrue(keypad.contains(label), keypad)
+            }
+            XCTAssertFalse(keypad.contains("Continue"), keypad)
         }
     }
 

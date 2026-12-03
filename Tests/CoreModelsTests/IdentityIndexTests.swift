@@ -820,7 +820,10 @@ final class IdentityIndexTests: XCTestCase {
             var ids: [String] = []
             func record(_ id: String) { ids.append(id) }
         }
-        for failure in [AppError.rateLimited(retryAfter: 120), .unauthorized, .cancelled] {
+        let failures: [AppError] = [
+            .rateLimited(retryAfter: 120), .unauthorized, .profilePINRequired(accountID: "silo", revision: .init()), .cancelled
+        ]
+        for failure in failures {
             let calls = Calls()
             let items = (0..<200).map { guidlessPlexSeries("p\($0)", account: "plex") }
             let result = await IdentityEnrichment.prepare(items, concurrency: 1) { item in

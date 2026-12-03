@@ -818,12 +818,7 @@ public enum IdentityEnrichment {
                     } catch is CancellationError {
                         return Result(indexable: [], inconclusive: true, interruption: .cancelled)
                     } catch let error as AppError {
-                        switch error {
-                        case .rateLimited, .unauthorized, .cancelled:
-                            return Result(indexable: [], inconclusive: true, interruption: error)
-                        default:
-                            return Result(indexable: [], inconclusive: true)
-                        }
+                        return Result(indexable: [], inconclusive: true, interruption: error.interruptsAccountReads ? error : nil)
                     } catch {
                         return Result(indexable: [], inconclusive: true)
                     }
