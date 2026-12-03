@@ -15,12 +15,15 @@ struct DownloadsInteractionFixture: View {
     @State private var downloads: PlozziOSDownloadsModel
     @State private var trailer = HeroTrailerController()
     @State private var sidebar = PlozziOSSidebarGeometryModel()
+    @State private var lookupGate: SeasonActionsLookupGate?
 
     init() {
         let sync = SyncSetupFeatureFlag()
         sync.isEnabled = false
         let accounts = AccountStore(secureStore: InMemorySecureStore())
         let seasonActions = ProcessInfo.processInfo.arguments.contains("--season-actions")
+        let gate = ProcessInfo.processInfo.arguments.contains("--step-season-lookups") ? SeasonActionsLookupGate() : nil
+        _lookupGate = State(initialValue: gate)
         let connection: SeerConnection? = ProcessInfo.processInfo.arguments.contains("--without-seerr") ? nil : .init(
                 baseURL: URL(string: "https://season-actions.invalid")!, apiKey: "fixture"
         )
@@ -35,7 +38,7 @@ struct DownloadsInteractionFixture: View {
         }
         if seasonActions { SeasonActionsHTTP.seedEpisodeStill() }
         if seasonActions || ProcessInfo.processInfo.arguments.contains("--download-details") {
-            let provider = DownloadFixtureProvider()
+            let provider = DownloadFixtureProvider(lookupGate: gate)
             app.accountsProviders.registry.register(.jellyfin) { _ in provider }
             do {
                 try accounts.add(provider.account, token: "fixture")
@@ -114,8 +117,13 @@ struct DownloadsInteractionFixture: View {
     var body: some View {
         NavigationStack {
             if ProcessInfo.processInfo.arguments.contains("--season-actions") {
-                let provider = DownloadFixtureProvider()
+                let provider = DownloadFixtureProvider(lookupGate: lookupGate)
                 PlozziOSItemDetailView(appModel: appModel, provider: provider, item: provider.actionTitle)
+                    .safeAreaInset(edge: .bottom) {
+                        if let lookupGate, let waiting = lookupGate.waiting {
+                            Button(waiting) { lookupGate.complete(waiting) }
+                        }
+                    }
             } else {
                 PlozziOSDownloadsView(model: downloads, appModel: appModel, onShowSettings: {})
                     .background { AppBackground(palette: .dark) }
@@ -137,7 +145,29 @@ struct DownloadsInteractionFixture: View {
     }
 }
 
+@MainActor @Observable
+private final class SeasonActionsLookupGate {
+    private(set) var waiting: String?
+    private var released = Set<String>()
+
+    func complete(_ step: String) {
+        released.insert(step)
+        waiting = nil
+    }
+
+    func wait(for step: String) async throws {
+        guard !released.contains(step) else { return }
+        waiting = step
+        let deadline = ContinuousClock.now.advanced(by: .seconds(45))
+        while !released.contains(step) {
+            guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+}
+
 private struct DownloadFixtureProvider: MediaProvider {
+    var lookupGate: SeasonActionsLookupGate?
     let kind = ProviderKind.jellyfin
     var actionTitle: MediaItem {
         if ProcessInfo.processInfo.arguments.contains("--unowned-movie") {
@@ -200,6 +230,7 @@ private struct DownloadFixtureProvider: MediaProvider {
     }
     func children(of itemID: String) async throws -> [MediaItem] {
         if itemID == seasonActionShow.id {
+            try await lookupGate?.wait(for: "Show seasons")
             if ProcessInfo.processInfo.arguments.contains("--library-list-fails") { throw AppError.notFound }
             if ProcessInfo.processInfo.arguments.contains("--virtual-seasons") {
                 return (1...3).map { (number: Int) in
@@ -222,6 +253,7 @@ private struct DownloadFixtureProvider: MediaProvider {
                           seasonID: itemID, locallyValidatedPlayableSource: false, sourceAccountID: "fixture")]
         }
         if itemID == "season-actions-2" {
+            try await lookupGate?.wait(for: "Show episodes")
             return [.init(id: "season-actions-2-1", title: "One Year Later", kind: .episode,
                           seasonNumber: 2, episodeNumber: 1, seriesID: seasonActionShow.id,
                           seasonID: itemID, posterURL: SeasonActionsHTTP.stillURL, sourceAccountID: "fixture")]

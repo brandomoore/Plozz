@@ -117,6 +117,7 @@ public struct EpisodeColumnCard: View, Equatable {
         .environment(\.plozzCardStyle, .borderless)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(presentation.accessibilityLabel)
+        .accessibilityValue(item.upcomingReleaseText.map { Text($0) } ?? Text(verbatim: ""))
     }
 
     private var episodeCaption: some View {

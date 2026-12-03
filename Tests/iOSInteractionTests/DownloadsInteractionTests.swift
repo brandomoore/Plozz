@@ -248,11 +248,28 @@ final class DownloadsInteractionTests: XCTestCase {
 
     func testPartialServerSeasonWithAllAiredEpisodesInVirtualFolderShowsCheck() {
         app.terminate()
-        app.launchArguments += ["--season-actions", "--virtual-seasons", "--caught-up"]
+        app.launchArguments += ["--season-actions", "--virtual-seasons", "--caught-up", "--step-season-lookups"]
         app.launch()
+        let requests = app.navigationBars.buttons["Season Requests"]
+        let downloads = app.navigationBars.buttons["Downloads"]
+        let showSeasons = app.buttons["Show seasons"]
+        XCTAssertTrue(showSeasons.waitForExistence(timeout: 10))
+        let downloadsFrame = downloads.frame
+        XCTAssertEqual(requests.value as? String, "Loading…")
+        showSeasons.tap()
+        let showEpisodes = app.buttons["Show episodes"]
+        XCTAssertTrue(showEpisodes.waitForExistence(timeout: 10))
+        XCTAssertEqual(requests.value as? String, "Loading…")
+        XCTAssertTrue(requests.isHittable)
+        let pending = XCTAttachment(screenshot: app.screenshot())
+        pending.name = "requests-awaiting-episode-coverage"
+        pending.lifetime = .keepAlways
+        add(pending)
+        showEpisodes.tap()
         wait(for: [XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", "All released episodes in library"), object: app.navigationBars.buttons["Season Requests"]
+            predicate: NSPredicate(format: "value == %@", "All released episodes in library"), object: requests
         )], timeout: 12)
+        XCTAssertEqual(downloads.frame, downloadsFrame)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "requests-caught-up-virtual-season"
         shot.lifetime = .keepAlways

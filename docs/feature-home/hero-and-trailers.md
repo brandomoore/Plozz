@@ -174,12 +174,17 @@ for a covered page, another item's theme, or a settings preview.
   In the iPhone and iPad episode list, missing episodes use the same treatment
   for their own landscape still. Without a still, only the dotted outline is
   shown. Spoiler protection blurs the still or skips loading it in placeholder mode.
+  In the series episode rail, upcoming cards show their release day over the
+  artwork even when spoilers are protected or captions are hidden. The date
+  describes the air schedule, not when a copy will appear in the library.
   On iPhone and iPad, show detail has separate toolbar buttons. The download
   arrow opens **Downloads** for offline copies of library episodes, whether or not Seerr is
   connected. A virtual season folder counts as library content once its provider
   returns a playable episode for this series; an empty folder or catalog listing
   alone does not. The **Requests** button shows a plus for requestable seasons
-  and a list for status only. A partially owned season can be inspected for
+  and a list for status only. While checking availability and released episodes,
+  the button shows a loading indicator, not a provisional list or checkmark.
+  A partially owned season can be inspected for
   missing episodes. A progress ring shows server transfers, not offline downloads.
   On movie detail, the plus requests the movie directly, with administrator
   confirmation only when required. For a tracked or available movie, tapping
