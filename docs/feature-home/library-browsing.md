@@ -332,8 +332,9 @@ library names or identifiers.
   partly visible posters must keep rendering until they leave the screen.
   Offscreen rows still recycle normally.
   Sort/filter choices are remembered per library, account, mode, and profile.
-  Genre/year options use each server's scoped facet endpoint; Jellyfin/Emby use
-  `/Items/Filters`, whose response contains genre names and years. Empty successful
+  Genre/year options use the selected user's library and media type. Jellyfin
+  returns both lists from `/Items/Filters`; Emby returns named items from
+  `/Genres` and `/Years` separately. Empty successful
   responses are cached, cancellation is not a load error, and actual failures
   retain a retry action separate from the selected quick filter.
   Facet requests belong to the library model and are shared across menu mounts,
