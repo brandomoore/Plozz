@@ -9,7 +9,6 @@ import MediaDownloads
 import MetadataKit
 import SeerService
 import SwiftUI
-import UIKit
 
 private struct PlozziOSDetailViewModelKey: Hashable {
     let itemID: String
@@ -696,7 +695,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
                         selectVersion($0, for: versionTarget)
                     },
                     loadVersions: viewModel.playbackVersionsLoader(for: versionTarget),
-                    copyLink: copyLinkAction(for: detail.item, target: versionTarget),
                     actionHandler: appModel.mediaItemActionHandler,
                     // Re-resolve the play target at FIRE time rather than using
                     // the one captured when the body was evaluated. A tap that
@@ -1358,34 +1356,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
         let scope = LibraryMatchScope(accountIDs: Set(appModel.accountsProviders.resolvedActiveAccounts.map(\.account.id)),
                                       disabledKeys: appModel.settings.homeVisibility.visibility.disabledKeys)
         return scope.allowsPlaybackTarget(target, for: item)
-    }
-
-    private func copyLinkAction(for root: MediaItem, target: MediaItem) -> (() -> Void)? {
-        guard !isDiscoveryItem, !isPreparationSourceSwitching, appModel.allowsHomeContentAccess else { return nil }
-        if sourceOverride == nil, versionOverride == nil, let linkedItem {
-            return copyLink(for: linkedItem, source: nil, target: linkedItem,
-                            versions: linkedItem.versions, explicitFile: linkedItem.selectedVersionID)
-        }
-        let selection = playbackSelection(for: target)
-        let selectedFile = versionOverride ?? (target.explicitVersionSelection ? target.selectedVersionID : nil)
-        return copyLink(for: root, source: selection.source, target: target,
-                        versions: selection.versions, explicitFile: selectedFile)
-    }
-
-    private func copyLink(for root: MediaItem, source: MediaSourceRef?, target: MediaItem,
-                          versions: [MediaVersion], explicitFile: String?) -> (() -> Void)? {
-        guard let url = PlozziOSDetailLink.url(
-            root: root, target: target, source: source,
-            versions: versions, explicitVersionID: explicitFile,
-            sourceID: { id in
-                appModel.accountsProviders.resolvedActiveAccounts.first { $0.account.id == id }?.account.mediaLinkSourceID
-            }
-        ) else { return nil }
-        let scope = appModel.navigationLibrariesScopeKey
-        return {
-            guard appModel.allowsHomeContentAccess, appModel.navigationLibrariesScopeKey == scope else { return }
-            UIPasteboard.general.url = url
-        }
     }
 
     private func downloadLookupID(for item: MediaItem) -> String {

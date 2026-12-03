@@ -100,7 +100,6 @@ public struct ItemDetailView: View {
     /// remembered preference, else the smart recommended default".
     @State private var versionOverride: String?
     @State private var linkedPlaybackItem: MediaItem?
-    @Environment(\.plozzLinkSourceIDs) private var linkSourceIDs
     /// The user's explicit server override for this visit (an `Account.id`). `nil`
     /// means "use the cross-server best-source default". Cleared sources reset it.
     @State private var sourceOverride: String?
@@ -779,7 +778,6 @@ public struct ItemDetailView: View {
                         trailerItem: viewModel.trailers.first,
                         versions: usesExternalDetail ? [] : effectiveVersions,
                         selectedVersionID: effectiveVersionID,
-                        plozzLink: usesExternalDetail ? nil : detailPlozzLink(for: detail.item, selection: selection),
                         onSelectVersion: { id in selectVersion(id, for: detail.item) },
                         loadVersions: viewModel.playbackVersionsLoader(for: detail.item),
                         sources: usesExternalDetail ? [] : serverChoices,
@@ -1022,17 +1020,6 @@ public struct ItemDetailView: View {
 
     private func currentPlayItem(for item: MediaItem) -> MediaItem {
         linkedPlaybackItem ?? playbackSelection(for: item).playItem
-    }
-
-    private func detailPlozzLink(for item: MediaItem, selection: DetailPlaybackSelection.Resolution) -> URL? {
-        if let linkedPlaybackItem {
-            return DetailPlozzLink.url(for: linkedPlaybackItem, sourceIDs: linkSourceIDs)
-        }
-        if let versionOverride {
-            guard let version = selection.versions.first(where: { $0.id == versionOverride }) else { return nil }
-            return DetailPlozzLink.url(for: selection.playItem, sourceIDs: linkSourceIDs, explicitVersion: version)
-        }
-        return DetailPlozzLink.url(for: sourceOverride == nil ? item : selection.playItem, sourceIDs: linkSourceIDs)
     }
 
     /// Records the user's server choice for this visit and clears the version

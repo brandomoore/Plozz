@@ -93,9 +93,6 @@ struct DetailSelectionFixture: View {
                 probe.record(account: item.sourceAccountID, item: item.id,
                              version: item.selectedVersionID, position: item.resumePosition)
             }, onSelectChild: { _ in }, versionPreferences: preferences)
-            .environment(\.plozzLinkSourceIDs, Dictionary(uniqueKeysWithValues: providers.map {
-                ($0.accountID, Account.stableID(for: $0.session))
-            }))
             #else
             PlozziOSItemDetailView(appModel: app, provider: providers[0], item: seed)
                 .environment(app)
@@ -103,10 +100,8 @@ struct DetailSelectionFixture: View {
             #endif
         }
         .overlay(alignment: .topTrailing) {
-            if !ProcessInfo.processInfo.arguments.contains("--hide-selection-receipt") {
-                Text(verbatim: probe.receipt).accessibilityIdentifier("selection-receipt")
-                    .allowsHitTesting(false)
-            }
+            Text(verbatim: probe.receipt).accessibilityIdentifier("selection-receipt")
+                .allowsHitTesting(false)
         }
         .environment(coordinator)
         .environment(trailer)

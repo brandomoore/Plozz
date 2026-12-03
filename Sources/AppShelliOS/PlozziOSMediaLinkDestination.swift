@@ -9,36 +9,6 @@ extension EnvironmentValues {
     @Entry var plozziOSMediaLinkIsCurrent: @MainActor () -> Bool = { true }
 }
 
-enum PlozziOSDetailLink {
-    static func url(
-        root: MediaItem, target: MediaItem, source: MediaSourceRef?,
-        versions: [MediaVersion], explicitVersionID: String?,
-        sourceID: (String) -> String?
-    ) -> URL? {
-        guard root.locallyValidatedPlayableSource, [.movie, .series, .video, .episode].contains(root.kind) else { return nil }
-        func url(owner: String, itemID: String, version: String? = nil) -> URL? {
-            guard let stableOwner = sourceID(owner) else { return nil }
-            return MediaDeepLink.itemURL(accountID: stableOwner, itemID: itemID, versionID: version)
-        }
-        if let id = explicitVersionID {
-            let version = versions.first { $0.id == id } ?? versions.first {
-                $0.playbackMediaSourceID == id &&
-                    ($0.sourceAccountID == nil || $0.sourceAccountID == target.sourceAccountID) &&
-                    ($0.sourceItemID == nil || $0.sourceItemID == target.id)
-            }
-            guard let version, let owner = version.sourceAccountID ?? target.sourceAccountID else { return nil }
-            return url(owner: owner, itemID: version.sourceItemID ?? target.id, version: version.playbackMediaSourceID)
-        }
-        // A series hero's Play action can front an episode. With no explicit
-        // file choice, copy the detail subject, not that suggested next episode.
-        if let source, source.kind == root.kind || (source.kind == nil && root.kind == target.kind) {
-            return url(owner: source.accountID, itemID: source.itemID)
-        }
-        guard let owner = root.sourceAccountID, source == nil || source?.accountID == owner else { return nil }
-        return url(owner: owner, itemID: root.id)
-    }
-}
-
 struct PlozziOSMediaLinkInbox {
     struct Context: Equatable {
         let viewer: String?

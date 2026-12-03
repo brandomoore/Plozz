@@ -12,16 +12,12 @@ import XCTest
 
 @MainActor
 final class LibraryNavigationTests: XCTestCase {
-    func testCopiedMediaLinkWaitsForAdmissionThenShowsTheChosenServersDetail() async throws {
+    func testItemLinkWaitsForAdmissionThenShowsTheChosenServersDetail() async throws {
         let fixture = LibraryNavigationFixture()
         let app = try makeApp(fixture: fixture)
         let accounts = app.accountsProviders.resolvedActiveAccounts.map(\.account)
-        let root = MediaItem(id: "42", title: "Other copy", kind: .movie, sourceAccountID: "jellyfin")
-        let source = MediaSourceRef(accountID: "plex", itemID: "4242", kind: .movie)
-        let url = try XCTUnwrap(PlozziOSDetailLink.url(
-            root: root, target: root, source: source, versions: [], explicitVersionID: nil,
-            sourceID: { id in accounts.first { $0.id == id }?.mediaLinkSourceID }
-        ))
+        let owner = try XCTUnwrap(accounts.first { $0.id == "plex" })
+        let url = try XCTUnwrap(MediaDeepLink.itemURL(accountID: owner.mediaLinkSourceID, itemID: "4242"))
         let link = try XCTUnwrap(MediaDeepLink.parse(url))
         var inbox = PlozziOSMediaLinkInbox()
         let cold = PlozziOSMediaLinkInbox.Context(viewer: "viewer", scope: nil, ready: false)
@@ -85,17 +81,8 @@ final class LibraryNavigationTests: XCTestCase {
         XCTFail("The selected Plex copy's detail did not appear.")
     }
 
-    func testMediaLinkFileChoiceUsesRawFileOwnerAndRejectsChangedViewer() throws {
-        let root = MediaItem(id: "root", title: "Title", kind: .movie, sourceAccountID: "local-a")
-        let file = MediaVersion(id: "file").qualified(accountID: "local-b", itemID: "edition")
-        func copied(_ selected: String?) -> URL? {
-            PlozziOSDetailLink.url(root: root, target: root, source: nil, versions: [file],
-                                   explicitVersionID: selected, sourceID: { "stable-\($0)" })
-        }
-        XCTAssertEqual(copied(nil), MediaDeepLink.itemURL(accountID: "stable-local-a", itemID: "root"))
-        let url = try XCTUnwrap(copied(file.id))
-        XCTAssertEqual(url, MediaDeepLink.itemURL(accountID: "stable-local-b", itemID: "edition", versionID: "file"))
-        XCTAssertNil(copied("missing"))
+    func testPendingFileLinkRejectsChangedViewer() throws {
+        let url = try XCTUnwrap(MediaDeepLink.itemURL(accountID: "stable-local-b", itemID: "edition", versionID: "file"))
         let viewer = PlozziOSMediaLinkRequest.Scope(authorization: "first", identity: "user", hiddenLibraries: [])
         var inbox = PlozziOSMediaLinkInbox()
         inbox.receive(try XCTUnwrap(MediaDeepLink.parse(url)), context: .init(viewer: "user", scope: viewer, ready: false))

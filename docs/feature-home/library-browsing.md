@@ -9,27 +9,65 @@ single column.
 
 ## Open a title with a link
 
-Open **More (…)** on the video's detail page. On iPhone or iPad, choose
-**Copy Plozz Link**. On Apple TV, **Show Plozz Link** displays a QR code. The resulting
-`plozz://item/<key>` opens that source's item, or the specific file if you
-selected a version. No catalog ID is required, including for personal videos
-on a NAS. The other device must have the same server and user, or the same
-share root and login. Moving or renaming a file can break its link; Plozz
-doesn't substitute a different file.
-
-If a shortcut or home-server automation already knows a title's ID, use:
+Have your shortcut or automation open a `plozz://` URL on the iPhone, iPad,
+or Apple TV running Plozz. Use the title ID your automation already knows:
 
 | URL | Result |
 | --- | --- |
 | `plozz://tmdb/1585239` | Open the matching movie or series. If both match, choose one. |
-| `plozz://tmdb/movie/1585239?play` | Play the matching movie. Use `tv` instead of `movie` for a series. |
+| `plozz://tmdb/movie/1585239?play` | Request playback of the movie, using the profile's usual resume preference. |
+| `plozz://tmdb/tv/42` | Open the series, even if a movie has the same number. |
 | `plozz://imdb/tt2543164` | Open the matching IMDb title in your libraries. |
 
-Links open details unless you append `?play`. Playback uses the receiving
-profile's access and ordinary playback controls. Title IDs are matched against
-the movies and series Plozz has indexed from that profile's libraries, not an
-online catalog search. Disabling online metadata doesn't disable an ID the
-library already supplies. For an unmatched title, use the copied item link.
+By default, links open details. Append `?play` to request playback instead.
+Plozz matches TMDB and IMDb IDs against movies and series indexed from the
+current profile's accessible libraries. It doesn't search an online catalog.
+Turning off online metadata is fine if the library already supplies the ID.
+
+### Exact items and NAS files
+
+Use `plozz://item/<key>` for a specific server copy, edition, or personal
+video with no catalog ID. The receiving profile needs access to the same
+source. For SMB, the configured share root and login must match. A raw `smb://`
+URL isn't an item key, and moving or renaming a file breaks its path-based link.
+
+An integration can generate the key outside Plozz. This Python example prints a link to
+`Family/Birthday.mp4` on the `Videos` share of `nas.local`, configured at the
+share root with guest access and the default SMB port:
+
+```python
+from base64 import urlsafe_b64encode
+from hashlib import sha256
+from unicodedata import normalize
+
+def b64(data):
+    return urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+def fingerprint(text):
+    return b64(sha256(normalize("NFC", text).encode("utf-8")).digest()[:12])
+
+owner = fingerprint("share:nas.local/videos#guest")
+path = "Family/Birthday.mp4"  # Relative to the configured root; preserve case.
+parts = [fingerprint(owner + "\0" + name) for name in path.split("/")]
+print(f"plozz://item/p1.{owner}.f.{'~'.join(parts)}")
+```
+
+For these inputs the URL is
+`plozz://item/p1.N3pXzXuZ3SHpTc2A.f.J2WkqqrkYXcZ-z_g~ud6glBFXPjhZfEZh`.
+
+For a server item, use `owner = fingerprint("provider|serverID|userID")`
+with the actual provider name (such as `jellyfin` or `plex`), server ID and user
+ID, not their display names. The key is `p1.<owner>.i.<item>`, where `item`
+is `b64(item_id.encode("utf-8"))`. For Plex, use the numeric server rating key.
+To pin one version, append `.` and the fingerprint of its provider file ID.
+
+For SMB, use the stored share server ID when available; older configurations
+can retain a legacy ID. New share-root IDs are `share:host/share#user`; roots
+below a share use `share:smb://host/share/Subfolder#user`. Host, share and login
+are lowercase; an empty login becomes `guest`. Keep subfolder case and include
+`:port` after the host only for non-default ports. Never include a password or
+access token. See the [reference encoder](../../Sources/CoreModels/MediaDeepLink.swift)
+and [share ID construction](../../Sources/AppRuntime/MediaShareAccountConfigurationService.swift).
 
 ## Emby Mixed Content
 

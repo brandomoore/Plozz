@@ -928,10 +928,6 @@ public struct RootView: View {
                         }
                     )
                     .id(rootScopeIdentity)
-                    .environment(\.plozzLinkSourceIDs, Dictionary(
-                        accounts.map { ($0.account.id, $0.account.mediaLinkSourceID) },
-                        uniquingKeysWith: { first, _ in first }
-                    ))
                     .transition(.opacity)
                     }
                 }

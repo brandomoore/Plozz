@@ -574,7 +574,6 @@ struct PlozziOSDetailHeroSection: View {
     let onSelectSource: (String) -> Void
     let onSelectVersion: (String) -> Void
     var loadVersions: MediaVersionInventoryLoader? = nil
-    var copyLink: (() -> Void)? = nil
     let actionHandler: any MediaItemActionHandling
     let onPlay: (MediaItem, Bool) -> Void
     var trailerItem: MediaItem?
@@ -631,7 +630,6 @@ struct PlozziOSDetailHeroSection: View {
                 onSelectSource: onSelectSource,
                 onSelectVersion: onSelectVersion,
                 loadVersions: loadVersions,
-                copyLink: copyLink,
                 presentation: presentation,
                 fallbackPresentation: backdropPresentation,
                 style: style,
@@ -2460,7 +2458,6 @@ struct PlozziOSDetailHeroForeground: View {
     let onSelectSource: (String) -> Void
     let onSelectVersion: (String) -> Void
     var loadVersions: MediaVersionInventoryLoader? = nil
-    var copyLink: (() -> Void)? = nil
     let presentation: HeroPresentation
     let fallbackPresentation: HeroPresentation
     let style: HeroArtworkStyle
@@ -2760,7 +2757,7 @@ struct PlozziOSDetailHeroForeground: View {
             ForEach(inline) { extra in
                 inlineExtraButton(extra)
             }
-            if hasSourceVersionOptions || !menu.isEmpty || fileBrowserAction != nil || copyLink != nil {
+            if hasSourceVersionOptions || !menu.isEmpty || fileBrowserAction != nil {
                 sourceVersionMenuButton(actions: menu, fileBrowserAction: fileBrowserAction)
             }
         }
@@ -2775,12 +2772,12 @@ struct PlozziOSDetailHeroForeground: View {
         ) {
             playActionButton(wrapsText: true)
             heroRequestButton
-            if !extras.isEmpty || hasSourceVersionOptions || fileBrowserAction != nil || copyLink != nil {
+            if !extras.isEmpty || hasSourceVersionOptions || fileBrowserAction != nil {
                 WrappingHStackLayout(alignment: style == .compactPortrait ? .center : .leading) {
                     ForEach(extras) { extra in
                         inlineExtraButton(extra)
                     }
-                    if hasSourceVersionOptions || fileBrowserAction != nil || copyLink != nil {
+                    if hasSourceVersionOptions || fileBrowserAction != nil {
                         sourceVersionMenuButton(actions: [], fileBrowserAction: fileBrowserAction)
                     }
                 }
@@ -2928,9 +2925,7 @@ struct PlozziOSDetailHeroForeground: View {
                     title: entry.action.title,
                     systemImage: entry.action.systemImage
                 )]
-            } ?? []) + (copyLink == nil ? [] : [
-                PlaybackSourceMenuAction(id: "copyLink", title: "Copy Plozz Link", systemImage: "link")
-            ])
+            } ?? [])
         ) {
             Image(systemName: "ellipsis")
                 .font(.headline.weight(.bold))
@@ -2964,7 +2959,6 @@ struct PlozziOSDetailHeroForeground: View {
     }
 
     private func performCompactPanelAction(_ id: String) {
-        if id == "copyLink" { copyLink?(); return }
         let entries = actions
         if id == "media.browseFiles", let fileBrowserAction = entries.first(where: { $0.action == .browseFiles }) {
             perform(fileBrowserAction)
