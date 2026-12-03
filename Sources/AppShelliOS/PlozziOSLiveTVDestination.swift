@@ -131,7 +131,8 @@ struct PlozziOSLiveTVDestination: View {
                             liveBufferPreference: { LivePlaybackBufferStore().load() },
                             videoUpscalingPreference: { [preferencesNamespace] in
                                 PlaybackSettingsStore(namespace: preferencesNamespace).load().videoUpscaling
-                            }
+                            },
+                            playbackPreferences: PlaybackPreferencesStore(namespace: preferencesNamespace)
                         ),
                         onCompleted: { [profiles, profileID, preferencesNamespace,
                                         completeLibraryChannelPlayback, weak runtime] item, token in

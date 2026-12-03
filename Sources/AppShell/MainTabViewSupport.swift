@@ -490,6 +490,7 @@ private func makePlayerViewModel(
     behavior: SubtitleBehavior,
     style: SubtitleStyle,
     playbackSettings: PlaybackSettings,
+    playbackPreferences: PlaybackPreferencesStore,
     spoilerSettings: SpoilerSettings,
     subtitlePolicy: SubtitlePolicy,
     audioPolicy: AudioPolicy,
@@ -588,7 +589,8 @@ private func makePlayerViewModel(
         scrobbler: scrobbler,
         engineFactory: HybridPlayback.engineFactory(
             networkFileResolver: networkFileResolver,
-            authenticatedHTTPResolver: authenticatedHTTPResolver
+            authenticatedHTTPResolver: authenticatedHTTPResolver,
+            playbackPreferences: playbackPreferences
         ),
         authenticatedHTTPResolver: authenticatedHTTPResolver,
         neighborResolver: neighborResolver,
@@ -759,6 +761,7 @@ extension View {
         behavior: SubtitleBehavior,
         style: SubtitleStyle,
         playbackSettingsModel: PlaybackSettingsModel,
+        playbackPreferences: PlaybackPreferencesStore,
         spoilerSettings: SpoilerSettings,
         subtitlePolicy: SubtitlePolicy,
         audioPolicy: AudioPolicy,
@@ -810,6 +813,7 @@ extension View {
                         behavior: behavior,
                         style: style,
                         playbackSettings: playbackSettingsModel.settings,
+                        playbackPreferences: playbackPreferences,
                         spoilerSettings: spoilerSettings,
                         subtitlePolicy: subtitlePolicy,
                         audioPolicy: audioPolicy,

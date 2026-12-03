@@ -584,16 +584,18 @@ the output/content; availability and preference acknowledgement are not proof of
 processing for every engine route. Undocumented integration carries OS
 compatibility and App Review risk. This system-preference bridge is tvOS-only.
 
-**Volume Boost** is a separate player adjustment, off for each new playback
-session. On Apple TV, focus its Audio row and press left or right; on iPhone
+**Volume Boost** defaults to Off. The Audio menu remembers the last selection,
+including Off, for this profile on this device. On Apple TV, focus its Audio
+row and press left or right; on iPhone
 and iPad, choose a percentage in Audio. Percentages are added signal amplitude
 (100% doubles it), not device volume. Plozzigen applies gain before its peak
 limiter, and turns shaping off at Off. Rapid presses settle into one adjustment.
 Boost is offered only where the engine can rebuild at the playhead. It is
 hidden for player-managed audio and on remuxed titles with any E-AC-3 track:
 the track can carry spatial audio even when its metadata doesn't say so.
-If the boosted pipeline drops audio, the player restores unboosted playback.
-Opening a new disc playlist or clip resets Boost to Off.
+Unsupported videos play unboosted without clearing the selection. If boosting
+drops audio, that video falls back to unboosted playback; the next eligible
+video, live channel, or disc clip uses the saved level.
 
 On iPhone and iPad, VOD and Live TV share adaptive native `PlayerMoreMenuButton`
 controls. Portrait uses one ellipsis. Landscape shows Audio, Subtitles, the

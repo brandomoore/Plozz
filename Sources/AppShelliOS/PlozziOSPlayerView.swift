@@ -575,7 +575,8 @@ struct PlozziOSPlayerView: View {
             scrobbler: session.scrobbler,
             engineFactory: PlozziOSPlaybackEngineComposition.engineFactory(
                 networkFileResolver: appModel.mediaShareRuntime.networkFileResolver,
-                authenticatedHTTPResolver: resolver
+                authenticatedHTTPResolver: resolver,
+                playbackPreferences: PlaybackPreferencesStore(namespace: appModel.profiles.activeNamespace)
             ),
             authenticatedHTTPResolver: resolver,
             neighborResolver: neighborResolver,

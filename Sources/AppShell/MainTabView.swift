@@ -2011,6 +2011,7 @@ struct MainTabView: View {
             behavior: subtitleBehaviorModel.settings,
             style: subtitleStyleModel.style,
             playbackSettingsModel: playbackModel,
+            playbackPreferences: PlaybackPreferencesStore(namespace: liveTVPreferencesNamespace),
             spoilerSettings: spoilerModel.settings,
             subtitlePolicy: subtitlePolicyModel.resolvedPolicy(behavior: subtitleBehaviorModel.settings),
             audioPolicy: audioPolicyModel.resolvedPolicy(settings: playbackModel.settings),

@@ -56,13 +56,9 @@ public struct PlayerEngineCapabilities: OptionSet, Sendable {
     public static let volumeBoost = PlayerEngineCapabilities(rawValue: 1 << 6)
 }
 
-/// Added signal amplitude, not device volume or a perceived-loudness target.
-public enum PlayerVolumeBoost: Int, CaseIterable, Sendable {
-    case off = 0, quarter = 25, half = 50, threeQuarters = 75, double = 100
-    case extra150 = 150, extra200 = 200, extra250 = 250, extra300 = 300
+public typealias PlayerVolumeBoost = CoreModels.PlayerVolumeBoost
 
-    public var gainDB: Double { 20 * log10(1 + Double(rawValue) / 100) }
-
+extension PlayerVolumeBoost {
     func stepped(_ direction: Int) -> Self {
         let levels = Self.allCases
         guard let index = levels.firstIndex(of: self) else { return self }

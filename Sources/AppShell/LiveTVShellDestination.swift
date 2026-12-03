@@ -203,7 +203,8 @@ struct LiveTVShellDestination: View {
                             liveBufferPreference: { LivePlaybackBufferStore().load() },
                             videoUpscalingPreference: { [preferencesNamespace] in
                                 PlaybackSettingsStore(namespace: preferencesNamespace).load().videoUpscaling
-                            }
+                            },
+                            playbackPreferences: PlaybackPreferencesStore(namespace: preferencesNamespace)
                         ),
                         onCompleted: completeLibraryChannelPlayback
                     )
