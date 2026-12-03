@@ -1249,7 +1249,9 @@ watch history and planning-list behavior are documented in
   Size is last inside Cards. Screens & Navigation groups App navigation,
   All screens, Home, Libraries, and Movie & show details. Mobile navigation editing includes
   every enabled video library from the shared discovery inventory and Music on beta
-  builds when a music library is available. Refreshing Libraries updates the available shortcuts
+  builds when the Music tab's library check finds music. Hiding Music removes only
+  the shortcut; it stays under Hidden so the profile can show it again.
+  Refreshing Libraries updates the available shortcuts
   without resetting saved hide/order choices.
   Home, Downloads, and Search are the iPhone/iPad defaults, even before content
   discovery. Watchlist, Live TV, Settings, All Libraries, and individual libraries

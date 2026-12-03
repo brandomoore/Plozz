@@ -270,6 +270,7 @@ public struct LiftableReorderList<Element: Hashable>: View {
             }
         }
         .listStyle(.plain)
+        .listRowSpacing(0)
         .scrollContentBackground(.hidden)
         .contentMargins(.vertical, 0, for: .scrollContent)
         .contentMargins(.horizontal, 0, for: .scrollContent)
