@@ -18,7 +18,7 @@ struct PlozzApp: App {
     #endif
 
     init() {
-        TopShelfPublisher.revoke()
+        if !TopShelfSettingsModel.shared.settings.isEnabled { TopShelfPublisher.revoke() }
         _ = AppInstallation.current
         _launchPrepared = State(initialValue: SyncSetupLaunchPreparation.prepare())
         ProcessSignalPolicy.ignoreBrokenPipe()

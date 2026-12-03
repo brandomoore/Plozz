@@ -16,15 +16,19 @@ public enum TopShelfPublisher {
     public typealias ArtworkResolver = @MainActor @Sendable (MediaItem) async -> Data?
     public typealias MetadataResolver = @MainActor @Sendable (MediaItem) async throws -> MediaItem
 
-    /// Also called at process entry, before launch preparation can suspend or present a gate.
     @MainActor
     public static func revoke() {
+        suspendDisplay()
+        TopShelfStore.pruneArtwork(keeping: [])
+    }
+
+    @MainActor
+    fileprivate static func suspendDisplay() {
         guard let files = TopShelfStore.files else { return }
         files.revoke()
         #if os(tvOS)
         TVTopShelfContentProvider.topShelfContentDidChange()
         #endif
-        TopShelfStore.pruneArtwork(keeping: [])
     }
 
     /// Builds and saves a snapshot from the Home screen's two playable rows.
@@ -310,59 +314,90 @@ public final class TopShelfPublication {
     @ObservationIgnored private var started = false
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var authorizedViewer: Viewer?
+    @ObservationIgnored private var settledOwner: Data?
+    private let displayOwner: @MainActor () -> Data?
     private let viewer: @MainActor () -> Viewer?
     private let settings: @MainActor () -> TopShelfSettings
     private let save: @MainActor (TopShelfSnapshot) -> Void
-    private let revoke: @MainActor () -> Void
+    private let load: @MainActor () -> TopShelfSnapshot?
+    private let suspendDisplay: @MainActor () -> Void
+    private let discard: @MainActor () -> Void
 
-    public convenience init(viewer: @escaping @MainActor () -> Viewer?) {
-        self.init(viewer: viewer, settings: { TopShelfSettingsModel.shared.settings },
-                  save: TopShelfPublisher.save, revoke: TopShelfPublisher.revoke)
+    public convenience init(displayOwner: @escaping @MainActor () -> Data?, viewer: @escaping @MainActor () -> Viewer?) {
+        self.init(displayOwner: displayOwner, viewer: viewer, settings: { TopShelfSettingsModel.shared.settings },
+                  load: TopShelfStore.load, save: TopShelfPublisher.save,
+                  suspendDisplay: TopShelfPublisher.suspendDisplay, discard: TopShelfPublisher.revoke)
     }
 
-    init(viewer: @escaping @MainActor () -> Viewer?, settings: @escaping @MainActor () -> TopShelfSettings,
-         save: @escaping @MainActor (TopShelfSnapshot) -> Void, revoke: @escaping @MainActor () -> Void) {
+    init(displayOwner: @escaping @MainActor () -> Data?, viewer: @escaping @MainActor () -> Viewer?,
+         settings: @escaping @MainActor () -> TopShelfSettings, load: @escaping @MainActor () -> TopShelfSnapshot?,
+         save: @escaping @MainActor (TopShelfSnapshot) -> Void, suspendDisplay: @escaping @MainActor () -> Void,
+         discard: @escaping @MainActor () -> Void) {
+        self.displayOwner = displayOwner
         self.viewer = viewer
         self.settings = settings
+        self.load = load
         self.save = save
-        self.revoke = revoke
+        self.suspendDisplay = suspendDisplay
+        self.discard = discard
     }
 
     public func start() {
         guard !started else { return }
         started = true
-        observe()
+        observeDisplay(previous: load())
+        observeWriter()
     }
 
-    private func observe() {
-        let owner = withObservationTracking {
-            settings().isEnabled ? viewer() : nil
+    private func observeDisplay(previous: TopShelfSnapshot?, suspendedSettings: TopShelfSettings? = nil) {
+        let (preferences, owner) = withObservationTracking {
+            let preferences = settings()
+            return (preferences, preferences.isEnabled ? displayOwner() : nil)
         } onChange: { [weak self] in
-            // All inputs are main-actor-owned. Observation fires before mutation:
-            // withdraw first, then evaluate the settled selection on the next turn.
+            // Observation is leading-edge. Hide before a possible identity change;
+            // an unrelated account/profile edit can restore the same verified cards.
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.withdraw()
-                Task { @MainActor [weak self] in self?.observe() }
+                let previous = self.load()
+                let previousSettings = self.settings()
+                self.settledOwner = nil
+                self.authorizationID = nil
+                self.suspendDisplay()
+                Task { @MainActor in self.observeDisplay(previous: previous, suspendedSettings: previousSettings) }
             }
         }
-        authorizedViewer = owner
-        if owner != nil { authorizationID = UUID() }
+        settledOwner = owner
+        if let owner, let previous, previous.displayOwner == owner,
+           suspendedSettings == nil || suspendedSettings == preferences {
+            if suspendedSettings != nil { save(previous) }
+        } else {
+            discard()
+        }
+        renewWriter()
     }
 
-    private func withdraw() {
-        guard authorizationID != nil else { return }
-        authorizedViewer = nil
-        authorizationID = nil
-        revoke()
+    private func observeWriter() {
+        authorizedViewer = withObservationTracking {
+            settings().isEnabled ? viewer() : nil
+        } onChange: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.authorizedViewer = nil
+                self.authorizationID = nil
+                Task { @MainActor in self.observeWriter() }
+            }
+        }
+        renewWriter()
+    }
+
+    private func renewWriter() {
+        authorizationID = settledOwner != nil && authorizedViewer != nil ? UUID() : nil
     }
 
     private func currentViewer() -> Viewer? {
         guard let authorizedViewer else { return nil }
-        guard settings().isEnabled, viewer() == authorizedViewer else {
-            withdraw()
-            return nil
-        }
+        guard settings().isEnabled, settledOwner != nil, settledOwner == displayOwner(),
+              viewer() == authorizedViewer else { return nil }
         return authorizedViewer
     }
 
@@ -376,6 +411,7 @@ public final class TopShelfPublication {
               currentGeneration == generation, authorization == authorizationID,
               !Task.isCancelled, currentViewer() == owner, settings() == preferences else { return }
         snapshot.authorizationID = authorization
+        snapshot.displayOwner = settledOwner
         save(snapshot)
     }
 }

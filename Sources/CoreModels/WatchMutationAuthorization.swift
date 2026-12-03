@@ -49,7 +49,7 @@ public struct WatchMutationServerScope: Codable, Hashable, Sendable {
 
     /// Length-delimited fields distinguish missing Home identity (owner) from a
     /// named user without storing tokens or process-local credential revisions.
-    var persistenceKey: String {
+    package var persistenceKey: String {
         ([profileID] + accounts.flatMap {
             [$0.accountID, $0.providerKind.rawValue, $0.serverID, $0.userID,
              $0.plexHomeUserID.map { "home:\($0)" } ?? "owner"]
