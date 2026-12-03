@@ -782,7 +782,8 @@ public struct PlexClient: Sendable {
         sort: CoreModels.SortDescriptor,
         filters: LibraryFilters = .all,
         genreID: String? = nil,
-        includeCollections: Bool = false
+        includeCollections: Bool = false,
+        includeStreams: Bool = true
     ) async throws -> PlexMediaContainer {
         var query = containerQuery(start: start, size: size)
         if let type {
@@ -792,9 +793,10 @@ public struct PlexClient: Sendable {
         query.append(URLQueryItem(name: "includeCollections", value: includeCollections ? "1" : "0"))
         query += try Self.libraryFilterQuery(filters, genreID: genreID)
         let path = "/library/sections/\(sectionID)/all"
-        if includeCollections {
+        if includeCollections || sort.field == .lastEpisodeDateAdded || !includeStreams {
             // Even optional Stream enrichment can silently omit collection cards
             // and reduce totalSize in HTTP 200 responses while keeping members hidden.
+            // Series ordered by their episodes also need no per-file stream payload.
             let container = try await decode(
                 PlexMediaContainerResponse.self,
                 Endpoint(path: path, queryItems: query, headers: headers)
@@ -2444,6 +2446,10 @@ public struct PlexClient: Sendable {
             field = "titleSort"
         case .dateAdded:
             field = "addedAt"
+        case .lastEpisodeDateAdded:
+            // Ascending on this Plex key selects each show's *earliest* addition.
+            guard sort.direction == .descending else { throw AppError.invalidResponse }
+            field = "episode.addedAt"
         case .releaseDate:
             field = "originallyAvailableAt"
         case .communityRating:

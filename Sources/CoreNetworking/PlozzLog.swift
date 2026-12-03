@@ -74,6 +74,8 @@ public enum PlozzLog {
     static let sensitiveHeaders: Set<String> = [
         "authorization",
         "x-emby-authorization",
+        "x-emby-token",
+        "x-connect-usertoken",
         "x-mediabrowser-token",
         "x-plex-token",
         "x-profile-token"

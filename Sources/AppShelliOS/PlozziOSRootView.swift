@@ -1644,15 +1644,11 @@ struct PlozziOSTabShell: View {
                     && !showingSettings && !appModel.isSettingsPresented
             )
             .toolbarBackground(.hidden, for: .navigationBar)
-            .toolbarBackground(.hidden, for: .tabBar)
             .background { AppBackground(palette: palette) }
-            .background {
-                PlozziOSHomeSidebarOverlapProbe(
-                    enabled: effectiveSelectedDestination == .home && !isShowingMorePage,
-                    geometryModel: sidebarGeometry
-                )
-                .frame(width: 0, height: 0)
-            }
+            .modifier(PlozziOSHomeTabBackground(
+                isActive: effectiveSelectedDestination == .home && !isShowingMorePage,
+                sidebar: sidebarGeometry
+            ))
         case .watchlist:
             PlozziOSDestinationView(
                 destination: .watchlist,

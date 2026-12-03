@@ -3,27 +3,31 @@ import CoreModels
 import ProviderJellyfin
 
 /// Explicitly configured, passwordless test accounts only. Never writes watch state.
+func liveEmbyTestProvider() async throws -> JellyfinProvider {
+    let environment = ProcessInfo.processInfo.environment
+    guard let address = environment["PLOZZ_TEST_EMBY_URL"],
+          let username = environment["PLOZZ_TEST_EMBY_USER"] else {
+        throw XCTSkip("Set PLOZZ_TEST_EMBY_URL and PLOZZ_TEST_EMBY_USER for an approved passwordless test account.")
+    }
+    let url = try XCTUnwrap(URL(string: address))
+    let deviceID = "plozz-read-only-home-validation"
+    let client = JellyfinClient(
+        baseURL: url, deviceProfile: JellyfinDeviceProfile(deviceID: deviceID),
+        providerKind: .emby
+    )
+    let auth = try await client.authenticate(username: username, password: "")
+    let server = MediaServer(
+        id: try XCTUnwrap(auth.serverID), name: "Test server", baseURL: url, provider: .emby
+    )
+    return JellyfinProvider(session: UserSession(
+        server: server, userID: auth.userID, userName: auth.userName,
+        deviceID: deviceID, accessToken: auth.token
+    ))
+}
+
 final class JellyfinRecentlyAddedLiveTests: XCTestCase {
     func testLiveEmbyRecentlyAddedContractAndWatchPolicy() async throws {
-        let environment = ProcessInfo.processInfo.environment
-        guard let address = environment["PLOZZ_TEST_EMBY_URL"],
-              let username = environment["PLOZZ_TEST_EMBY_USER"] else {
-            throw XCTSkip("Set PLOZZ_TEST_EMBY_URL and PLOZZ_TEST_EMBY_USER for an approved passwordless test account.")
-        }
-        let url = try XCTUnwrap(URL(string: address))
-        let deviceID = "plozz-read-only-home-validation"
-        let client = JellyfinClient(
-            baseURL: url, deviceProfile: JellyfinDeviceProfile(deviceID: deviceID),
-            providerKind: .emby
-        )
-        let auth = try await client.authenticate(username: username, password: "")
-        let server = MediaServer(
-            id: try XCTUnwrap(auth.serverID), name: "Test server", baseURL: url, provider: .emby
-        )
-        let provider = JellyfinProvider(session: UserSession(
-            server: server, userID: auth.userID, userName: auth.userName,
-            deviceID: deviceID, accessToken: auth.token
-        ))
+        let provider = try await liveEmbyTestProvider()
         let response = try await provider.serverHomeLayout()
         let layout = try XCTUnwrap(response)
         XCTAssertTrue(layout.sections.contains { $0.kind == .libraries })

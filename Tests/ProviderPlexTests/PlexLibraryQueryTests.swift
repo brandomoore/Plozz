@@ -5,6 +5,38 @@ import XCTest
 @testable import ProviderPlex
 
 final class PlexLibraryQueryTests: XCTestCase {
+    func testLastEpisodeDateAddedReversesTheGlobalSeriesOrderAcrossPages() async throws {
+        let http = StubHTTPClient()
+        func response(_ ids: [String], offset: Int) -> String {
+            let rows = ids.map { #"{"ratingKey":"\#($0)","type":"show","title":"\#($0)"}"# }
+            return #"{"MediaContainer":{"totalSize":3,"offset":\#(offset),"Metadata":[\#(rows.joined(separator: ","))]}}"#
+        }
+        let newest = response(["A"], offset: 0)
+        http.stubSequence(pathSuffix: "/library/sections/1/all", jsons: [
+            response(["A", "B"], offset: 0), newest, response(["B", "C"], offset: 1), newest
+        ])
+        let source = provider(http)
+        XCTAssertTrue(source.supportedSortFields(in: "1", kind: .series).contains(.lastEpisodeDateAdded))
+        XCTAssertFalse(source.supportedSortFields(in: "1", kind: .movie).contains(.lastEpisodeDateAdded))
+        var page = PageRequest(limit: 2, sort: .init(field: .lastEpisodeDateAdded, direction: .descending),
+                               filters: .init(year: 2020))
+        let desc = try await source.items(in: "1", kind: .series, page: page)
+        page.sort.direction = .ascending
+        let asc = try await source.items(in: "1", kind: .series, page: page)
+        let tail = try await source.items(in: "1", kind: .series, page: page.next())
+        XCTAssertEqual(desc.items.map(\.id), ["A", "B"])
+        XCTAssertEqual(asc.items.map(\.id) + tail.items.map(\.id), ["C", "B", "A"])
+        XCTAssertEqual(tail.totalCount, 3)
+        XCTAssertEqual(tail.startIndex, 2)
+        for (index, query) in http.sentQueryItems.enumerated() {
+            XCTAssertTrue(query.contains(.init(name: "type", value: "2")))
+            XCTAssertTrue(query.contains(.init(name: "sort", value: "episode.addedAt:desc")))
+            XCTAssertTrue(query.contains(.init(name: "year", value: "2020")))
+            XCTAssertTrue(query.contains(.init(name: "X-Plex-Container-Start", value: index == 2 ? "1" : "0")))
+            XCTAssertFalse(query.contains { $0.name == "includeElements" })
+        }
+    }
+
     func testBrowseFollowsServerCollectionPolicyWithoutRebuildingMembership() async throws {
         let http = StubHTTPClient()
         http.stubSequence(pathSuffix: "/library/sections/1/all", jsons: [

@@ -13,8 +13,8 @@ public struct MediaServer: Codable, Hashable, Identifiable, Sendable {
     public var provider: ProviderKind
     public var version: String?
     /// All known reachable base URLs for this server, most-preferred first
-    /// (`baseURL` is `connectionURLs.first`). Plex servers advertise several
-    /// connections (LAN, remote, relay); persisting the full set lets the client
+    /// (`baseURL` is `connectionURLs.first`). Plex and Emby Connect advertise
+    /// multiple routes (LAN, remote, and Plex relay); persisting the set lets the client
     /// probe and self-heal onto whichever path is reachable at launch, instead of
     /// being pinned to one address that may have gone unreachable. `nil` for
     /// servers reached through a single fixed URL (e.g. a manually-entered host).
@@ -49,6 +49,11 @@ public struct MediaServer: Codable, Hashable, Identifiable, Sendable {
 }
 
 public extension MediaServer {
+    /// With no discovered Emby routes left, the display base is a removable manual alias.
+    var originalConnectionURL: URL? {
+        provider == .emby && connectionURLs?.isEmpty == true ? nil : baseURL
+    }
+
     /// A stable de-duplication key for a server: the backend id when present,
     /// else `host:port`. Lets callers group/de-dupe the same box reached two
     /// ways (discovery, manual entry, an existing account) without duplicating

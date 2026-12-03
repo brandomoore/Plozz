@@ -71,6 +71,8 @@ public enum MediaItemSortOrder {
             order = compareNames(lhs, rhs, ascending: ascending, names: names)
         case .dateAdded:
             order = compare(lhs.librarySortValues?.dateAdded, rhs.librarySortValues?.dateAdded, ascending: ascending)
+        case .lastEpisodeDateAdded:
+            order = compare(lhs.librarySortValues?.lastEpisodeDateAdded, rhs.librarySortValues?.lastEpisodeDateAdded, ascending: ascending)
         case .communityRating:
             order = compare(lhs.librarySortValues?.audienceRating, rhs.librarySortValues?.audienceRating, ascending: ascending)
         case .year:

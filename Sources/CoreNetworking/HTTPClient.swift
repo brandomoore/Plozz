@@ -441,6 +441,17 @@ final class SameOriginHTTPRedirectDelegate: HTTPDeliveryTaskDelegate, @unchecked
 }
 
 public extension URLSession {
+    /// PIN polls and credential exchanges must not populate shared caches or cookie storage.
+    static let plozzSignIn: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.timeoutIntervalForRequest = 15
+        config.timeoutIntervalForResource = 20
+        return OfflineNetworkSession.make(configuration: config)
+    }()
+
     /// Session tuned for tvOS: short-ish timeouts so the UI can fail fast and
     /// show a graceful "server unreachable" state instead of hanging.
     static let plozzDefault: URLSession = {

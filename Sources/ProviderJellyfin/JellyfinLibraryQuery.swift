@@ -5,7 +5,7 @@ extension JellyfinProvider: MediaLibraryQueryProviding {
     public func supportedSortFields(in containerID: String, kind: MediaItemKind) -> [SortField] {
         if containerID == collectionDirectoryID { return [.name, .dateAdded, .random] }
         return [.name, .year, .releaseDate, .criticRating, .communityRating, .contentRating,
-         .runtime, .progress, .plays, .lastPlayed, .dateAdded, .random]
+         .runtime, .progress, .plays, .lastPlayed, .dateAdded] + (kind == .series ? [.lastEpisodeDateAdded] : []) + [.random]
     }
 
     public func libraryQueryCapabilities(in containerID: String, kind: MediaItemKind) -> LibraryQueryCapabilities {
@@ -28,9 +28,10 @@ extension JellyfinProvider: MediaLibraryQueryProviding {
 
     public func libraryQueryFacets(in containerID: String, kind: MediaItemKind) async throws -> LibraryQueryFacets {
         if containerID == collectionDirectoryID { return LibraryQueryFacets() }
+        let query = Self.query(forContainerKind: kind)
         return try await client.libraryFacets(
             userID: session.userID, parentID: containerID,
-            includeItemTypes: Self.query(forContainerKind: kind).includeItemTypes
+            includeItemTypes: query.includeItemTypes, recursive: query.recursive
         )
     }
 

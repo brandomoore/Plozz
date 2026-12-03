@@ -699,6 +699,66 @@ final class LibraryQuerySessionTests: XCTestCase {
         XCTAssertLessThanOrEqual(maximum, 3)
     }
 
+    func testLatestEpisodeSortRestoresOnlyForItsLibraryAndProfile() async throws {
+        let suite = "EpisodeSort.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let source = QueryInventoryProvider(items: [
+            MediaItem(id: "show", title: "Show", kind: .series,
+                      librarySortValues: .init(lastEpisodeDateAdded: Date(timeIntervalSince1970: 30)))
+        ])
+        func browse(_ library: String, _ profile: String) -> LibraryBrowseViewModel {
+            LibraryBrowseViewModel(provider: source, containerID: library, containerKind: .series, defaults: defaults,
+                                   initialContentMode: .titles, settingsNamespace: profile)
+        }
+        let chosen = CoreModels.SortDescriptor(field: .lastEpisodeDateAdded, direction: .ascending)
+        let model = browse("tv", "one")
+        await model.setSort(chosen)
+        XCTAssertEqual(model.item(at: 0)?.id, "show")
+        XCTAssertEqual(browse("tv", "one").sort, chosen)
+        XCTAssertEqual(browse("anime", "one").sort, .default)
+        XCTAssertEqual(browse("tv", "two").sort, .default)
+        let episodeRequests = await source.episodeRequests
+        XCTAssertEqual(episodeRequests, 0, "A catalog with series-level arrival dates needs no episode scan.")
+    }
+
+    func testCombinedSeriesSortUsesLatestAdditionAcrossSourcesAndPages() async throws {
+        func series(_ id: String, _ title: String, _ tmdb: String) -> MediaItem {
+            MediaItem(id: id, title: title, kind: .series, genres: ["Drama"], isPlayed: true, providerIDs: ["Tmdb": tmdb])
+        }
+        func episode(_ id: String, parent: String, added: Double) -> MediaItem {
+            MediaItem(id: id, title: "Episode", kind: .episode, seriesID: parent,
+                      librarySortValues: .init(dateAdded: Date(timeIntervalSince1970: added)))
+        }
+        let a = QueryInventoryProvider(items: [series("1", "Returning", "10"), series("2", "New", "20")],
+                                       episodes: [episode("e1", parent: "1", added: 10), episode("e2", parent: "2", added: 20)])
+        let b = QueryInventoryProvider(items: [series("2", "Returning", "10"), series("3", "Undated", "30")],
+                                       episodes: [episode("e1", parent: "2", added: 30)])
+        let sources: [AggregatedLibrarySource] = [
+            .init(accountID: "a", containerID: "tv", provider: a, kind: .series),
+            .init(accountID: "b", containerID: "tv", provider: b, kind: .series)
+        ]
+        let provider = AggregatedLibraryProvider(sources: sources)
+        let mixed = AggregatedLibraryProvider(sources: sources + [.init(accountID: "a", containerID: "movies", provider: a, kind: .movie)])
+        XCTAssertTrue(provider.supportedSortFields(in: "all", kind: .unknown).contains(.lastEpisodeDateAdded))
+        XCTAssertFalse(mixed.supportedSortFields(in: "all", kind: .unknown).contains(.lastEpisodeDateAdded))
+        let session = LibraryQuerySession(provider: provider, containerID: "all", kind: .unknown)
+        for direction in SortDirection.allCases {
+            var request = PageRequest(limit: 1, sort: .init(field: .lastEpisodeDateAdded, direction: direction),
+                                      filters: .init(genre: "Drama"))
+            var items: [MediaItem] = []
+            for _ in 0..<3 {
+                let page = try await session.page(request, progress: { _, _ in })
+                XCTAssertEqual(page.totalCount, 3)
+                items += page.items
+                request = request.next()
+            }
+            XCTAssertEqual(items.map(\.title), direction == .ascending ? ["New", "Returning", "Undated"] : ["Returning", "New", "Undated"])
+            XCTAssertEqual(items.first { $0.title == "Returning" }?.librarySortValues?.lastEpisodeDateAdded?.timeIntervalSince1970, 30)
+            XCTAssertTrue(items.allSatisfy(\.isPlayed), "Reading episode dates must not replace series watch state.")
+        }
+    }
+
     func testSeriesRollupDeduplicatesFilesAndStampsMaterializedCard() async throws {
         let parent = MediaItem(id: "s", title: "Series", kind: .series)
         let episodes = [

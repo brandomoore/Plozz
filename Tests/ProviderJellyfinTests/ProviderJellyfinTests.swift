@@ -1168,6 +1168,24 @@ final class JellyfinProviderMappingTests: XCTestCase {
         XCTAssertEqual(query.first(where: { $0.name == "SortOrder" })?.value, "Ascending")
     }
 
+    func testLastEpisodeDateAddedRequestsSeriesFromJellyfinAndEmby() async throws {
+        for kind in [ProviderKind.jellyfin, .emby] {
+            let stub = StubHTTPClient()
+            stub.stub(pathSuffix: "/Users/u1/Items", json: #"{"Items":[],"TotalRecordCount":0}"#)
+            let provider = JellyfinProvider(session: makeSession(provider: kind), http: stub)
+            XCTAssertTrue(provider.supportedSortFields(in: "lib", kind: .series).contains(.lastEpisodeDateAdded))
+            XCTAssertFalse(provider.supportedSortFields(in: "lib", kind: .mixedLibrary).contains(.lastEpisodeDateAdded))
+            for direction in SortDirection.allCases {
+                _ = try await provider.items(in: "lib", kind: .series,
+                                             page: .init(sort: .init(field: .lastEpisodeDateAdded, direction: direction)))
+                let query = try XCTUnwrap(stub.queryItems(forPathSuffix: "/Users/u1/Items"))
+                XCTAssertTrue(query.contains(.init(name: "IncludeItemTypes", value: "Series")))
+                XCTAssertTrue(query.contains(.init(name: "SortBy", value: "DateLastContentAdded")))
+                XCTAssertTrue(query.contains(.init(name: "SortOrder", value: direction == .ascending ? "Ascending" : "Descending")))
+            }
+        }
+    }
+
     func testItemsPageMapsEachSortFieldToJellyfinSortBy() async throws {
         let expected: [SortField: String] = [
             .name: "SortName",

@@ -14,6 +14,17 @@ account/session persistence.
     poll until accepted; clean cancel / retry / expiry).
   - `PlexAuthService` + `PlexAuthViewModel` + `PlexLinkView` — Plex
     **Link** (`plex.tv/link`) PIN-code OAuth flow, polling for activation.
+  - **Emby Connect** — approve the code at `emby.media/pin` and choose a linked
+    server, without entering its address. Plozz verifies the server ID before
+    exchanging its key for a local user's session. Only that server's grant
+    and local token are kept in the device Keychain, not the cloud login.
+    A restored connection exchanges the grant before its first authenticated
+    request; browsing and playback share the resulting local token. Recovery
+    can use an approved alternate address and retries temporary failures
+    without asking for a new code unless the server rejects the grant. An
+    address that identifies a different server is not restored as a discovered
+    route. Manual aliases remain removable even when only one works.
+    Nearby discovery and direct username/password sign-in remain available.
   - Native Silo setup and profile recovery use the standard four-digit profile
     keypad. The fourth digit submits; a rejected PIN clears for another attempt.
     Back during setup returns to the approved profile list. Recovery unlocks
@@ -78,8 +89,12 @@ account/session persistence.
   validation. Adding a Jellyfin or Emby account uses the provider's sign-in
   flow on both platforms, without listing saved usernames.
   `ServerOnboardingPage` keeps mobile discovery, Quick Connect, password, and
-  Plex screens scrollable and width-capped on iPhone and iPad. Plex keeps browser
-  linking and manual codes. No servers start checked, even if only one is
+  cloud account links scrollable and width-capped on iPhone and iPad. Plex setup
+  and reconnect render the same link page. Emby Connect shares the browser
+  action, manual code, and waiting status; only Plex shows a countdown. On TV
+  both use the same side-by-side QR and manual code layout. Plex's QR opens its
+  hosted link, while Emby's opens a page that still requires the displayed code.
+  In Plex setup, no servers start checked, even if only one is
   available. Empty selection cannot continue. Leaving the server
   selection asks for confirmation, and leaving authentication cancels its work.
   Mobile primary and secondary page actions use `plozzPageActionButton`, with matching

@@ -94,6 +94,19 @@ are lowercase; an empty login becomes `guest`. Keep subfolder case and include
 access token. See the [reference encoder](../../Sources/CoreModels/MediaDeepLink.swift)
 and [share ID construction](../../Sources/AppRuntime/MediaShareAccountConfigurationService.swift).
 
+## Sort TV shows by their newest episode addition
+
+In a TV library’s Browse grid, **Last Episode Date Added** puts a show first
+when an episode is added, even if it aired years ago. Each show keeps one poster.
+Reverse the sort to see which shows have gone longest without an addition.
+**Date Added** still uses the show's own library date; **Release Date** uses its premiere.
+
+Plex, Jellyfin, Emby and Silo use library arrival dates. Indexed TV and anime
+shares use the date Plozz first saw the episode, not its file modification date.
+Adding another copy of the same numbered episode doesn't move the show up.
+A combined TV library uses the latest addition across copies of the same show.
+Mixed libraries, IPTV and raw file browsers do not offer this sort.
+
 ## Emby Mixed Content
 
 Mixed Content libraries appear in Settings → Libraries. By default, Browse
@@ -419,8 +432,9 @@ library names or identifiers.
   partly visible posters must keep rendering until they leave the screen.
   Offscreen rows still recycle normally.
   Sort/filter choices are remembered per library, account, mode, and profile.
-  Genre/year options use each server's scoped facet endpoint; Jellyfin/Emby use
-  `/Items/Filters`, whose response contains genre names and years. Empty successful
+  Genre/year options use the selected user's library and media type. Jellyfin
+  returns both lists from `/Items/Filters`; Emby returns named items from
+  `/Genres` and `/Years` separately. Empty successful
   responses are cached, cancellation is not a load error, and actual failures
   retain a retry action separate from the selected quick filter.
   Facet requests belong to the library model and are shared across menu mounts,

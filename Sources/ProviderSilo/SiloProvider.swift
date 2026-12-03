@@ -56,6 +56,7 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
 
     public func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
         guard page.startIndex >= 0, page.limit > 0 else { throw AppError.invalidResponse }
+        if page.sort.field == .lastEpisodeDateAdded && kind != .series { throw AppError.invalidResponse }
         return try await catalogPage(
             [URLQueryItem(name: "library_id", value: containerID),
              URLQueryItem(name: "type", value: kind.rawValue)],
@@ -306,6 +307,7 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
         if kind == .collection { return [.name] }
         return [.name, .year, .releaseDate] + (libraryRatings.contains("rt_critic") ? [.criticRating] : [])
             + [.communityRating, .contentRating, .runtime, .progress, .plays, .lastPlayed, .dateAdded]
+            + (kind == .series ? [.lastEpisodeDateAdded] : [])
     }
 
     public func mediaSegments(for itemID: String) async throws -> [MediaSegment] {
@@ -330,6 +332,7 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
         switch page.sort.field {
         case .name: field = "title"
         case .dateAdded: field = "added_at"
+        case .lastEpisodeDateAdded: field = "latest_episode_added"
         case .releaseDate: field = "release_date"
         case .communityRating: field = libraryRatings.contains("rt_audience") ? "rating_rt_audience" : "rating_imdb"
         case .criticRating:
