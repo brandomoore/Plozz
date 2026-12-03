@@ -108,6 +108,9 @@ final class OfflineMediaProviderTests: XCTestCase {
         let folder = try storage.pinnedFolderURL(forKey: saved.identityKey)
         let landscape = folder.appendingPathComponent("landscape.jpg")
         let poster = folder.appendingPathComponent("poster.jpg")
+        let logo = folder.appendingPathComponent("show.png")
+        try Data("wordmark fixture".utf8).write(to: logo)
+        try await registry.setArtworkFileName(identityKey: saved.identityKey, fileName: "show.png", role: .logo)
         try Data("landscape fixture".utf8).write(to: landscape)
         try Data("portrait fixture".utf8).write(to: poster)
         try await registry.setArtworkFileName(identityKey: saved.identityKey, fileName: "landscape.jpg")
@@ -127,6 +130,9 @@ final class OfflineMediaProviderTests: XCTestCase {
         let episodes = try await provider.latest(limit: 10)
         let local = try await provider.item(id: "episode")
         XCTAssertEqual(show.posterURL, poster)
+        XCTAssertEqual(show.logoURL, logo)
+        XCTAssertTrue(seasons.allSatisfy { $0.logoURL == logo })
+        XCTAssertTrue(episodes.allSatisfy { $0.logoURL == logo })
         XCTAssertEqual(seasons.count, 2)
         XCTAssertTrue(seasons.allSatisfy { $0.posterURL == poster })
         XCTAssertEqual(episodes.count, 2)
@@ -161,6 +167,9 @@ final class OfflineMediaProviderTests: XCTestCase {
         item.libraryID = "movies"
         let current = try await pin(item, registry: registry, root: root, version: "current", sourceUserID: "viewer")
         let another = try await pin(item, registry: registry, root: root, version: "another", sourceUserID: "other")
+        let otherFolder = try FixedDownloadStorageLocator(root: root).pinnedFolderURL(forKey: another.identityKey)
+        try Data("other viewer's logo".utf8).write(to: otherFolder.appendingPathComponent("logo.png"))
+        try await registry.setArtworkFileName(identityKey: another.identityKey, fileName: "logo.png", role: .logo)
         let legacy = try await pin(item, registry: registry, root: root, version: "legacy")
         let provider = OfflineMediaProvider(
             account: account(), registry: registry, storage: FixedDownloadStorageLocator(root: root),
@@ -171,6 +180,7 @@ final class OfflineMediaProviderTests: XCTestCase {
         XCTAssertEqual(libraries.first?.title, "My Movies")
         let downloaded = try await provider.item(id: item.id)
         XCTAssertEqual(downloaded.versions.map(\.id), ["current"])
+        XCTAssertNil(downloaded.logoURL)
         try await provider.reportPlayback(
             .init(itemID: item.id, playSessionID: nil, positionSeconds: 30, isPaused: false), event: .progress
         )

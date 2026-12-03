@@ -122,6 +122,37 @@ final class LibraryCollectionModeTests: XCTestCase {
         }
     }
 
+    func testMixedLibraryDefaultsToTitlesAndCanReturnFromDirectFolders() async {
+        let provider = LibraryModeProvider(kind: .emby)
+        let mixed = model(provider, kind: .mixedLibrary)
+        XCTAssertEqual(mixed.contentMode, .titles)
+        await mixed.loadFirstPageIfNeeded()
+        await mixed.setContentMode(.folders)
+        await mixed.setContentMode(.titles)
+        let requests = await provider.requests
+        XCTAssertEqual(requests.map(\.kind), [.mixedLibrary, .folder, .mixedLibrary])
+        XCTAssertEqual(Set(requests.map(\.containerID)), ["real-library"])
+        XCTAssertFalse(model(provider, kind: .folder).availableContentModes.contains(.folders))
+    }
+
+    func testEmbyFolderModeRoutesEachDirectoryButNotTheMovieToAnotherGrid() async throws {
+        let provider = LibraryModeProvider(kind: .emby)
+        let mixed = model(provider, kind: .mixedLibrary)
+        let films = MediaItem(id: "films", title: "Films", kind: .folder).taggingSource("emby-user")
+        XCTAssertNil(mixed.childFolderLibrary(for: films))
+        await mixed.setContentMode(.folders)
+        let first = try XCTUnwrap(mixed.childFolderLibrary(for: films))
+        XCTAssertEqual(first.sourceContainerIDByAccount, ["emby-user": "films"])
+
+        let folderGrid = model(provider, kind: first.kind)
+        let directory = MediaItem(id: "arrival-dir", title: "Arrival (2016)", kind: .folder).taggingSource("emby-user")
+        let nested = try XCTUnwrap(folderGrid.childFolderLibrary(for: directory))
+        XCTAssertEqual(nested.sourceContainerIDByAccount, ["emby-user": "arrival-dir"])
+        XCTAssertNil(model(provider, kind: nested.kind).childFolderLibrary(
+            for: MediaItem(id: "arrival", title: "Arrival", kind: .movie)
+        ))
+    }
+
     func testRecommendedRowsStayScopedAndHaveDistinctPresentationIDs() async {
         let watching = MediaItem(id: "watching", title: "Watching", kind: .movie)
             .taggingLibrary("real-library")
@@ -469,7 +500,7 @@ final class LibraryCollectionModeTests: XCTestCase {
         await provider.waitForHeldRequest(.collections, at: 0)
         XCTAssertEqual(model.state, .loading)
         XCTAssertEqual(model.totalCount, 0)
-        XCTAssertTrue(model.loaded.isEmpty)
+        XCTAssertEqual(model.allocatedSlotCount, 0)
         XCTAssertNil(model.pageError)
         XCTAssertNil(model.topVisibleIndex)
         XCTAssertTrue(model.letterEntries.isEmpty)
@@ -620,7 +651,7 @@ final class LibraryCollectionModeTests: XCTestCase {
         await model.setContentMode(.collections)
         XCTAssertEqual(model.state, .empty)
         XCTAssertEqual(model.totalCount, 0)
-        XCTAssertTrue(model.loaded.isEmpty)
+        XCTAssertEqual(model.allocatedSlotCount, 0)
         XCTAssertTrue(model.supportsCollections)
         await model.setContentMode(.titles)
         XCTAssertEqual(model.state, .loaded(40))
@@ -633,7 +664,7 @@ final class LibraryCollectionModeTests: XCTestCase {
         await model.setContentMode(.collections)
         XCTAssertEqual(model.state, .failed(.serverUnreachable))
         XCTAssertEqual(model.totalCount, 0)
-        XCTAssertTrue(model.loaded.isEmpty)
+        XCTAssertEqual(model.allocatedSlotCount, 0)
         XCTAssertEqual(model.contentMode, .collections)
         XCTAssertEqual(model.browseDiagnostic?.operation, .libraryBrowse)
         XCTAssertEqual(model.browseDiagnostic?.failures.first?.section, .collections)

@@ -4,6 +4,51 @@ import notify
 
 @MainActor
 final class ShowcaseNavigationTests: XCTestCase {
+    func testRapidDownTwiceFromFeaturedHeroFocusesSecondShelf() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--stale-showcase-entry", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+
+        let hero = app.buttons["home-hero-action-row"]
+        var before: XCUIScreenshot?
+        let ready = NSPredicate { [self] _, _ in
+            guard hero.exists, hero.hasFocus, hero.label == "Harbor Signal, Resume" else { return false }
+            // The focus leaf is transparent and can be ready before Resume is drawn.
+            // Look for its broad bright fill, not just a few pixels of text.
+            let frame = hero.frame
+            let viewport = app.frame
+            let shot = app.screenshot()
+            before = shot
+            guard frame.width >= 160, frame.height > 0, viewport.contains(frame),
+                  let image = shot.image.cgImage else { return false }
+            let sx = CGFloat(image.width) / viewport.width, sy = CGFloat(image.height) / viewport.height
+            let primary = CGRect(x: (frame.minX - viewport.minX) * sx, y: (frame.midY - 12 - viewport.minY) * sy,
+                                 width: 160 * sx, height: 24 * sy)
+            guard let crop = image.cropping(to: primary), let bright = try? brightPixelCount(in: crop) else { return false }
+            return bright > crop.width * crop.height / 3
+        }
+        let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 15)
+        let witness = XCTAttachment(screenshot: before ?? app.screenshot())
+        witness.name = "Featured hero before Down"
+        witness.lifetime = .keepAlways
+        add(witness)
+        XCTAssertEqual(result, .completed, "Expected a painted, focused Resume action before input.")
+
+        let remote = XCUIRemote.shared
+        remote.press(.down)
+        remote.press(.down)
+
+        let second = app.buttons["Shelf 2 movie"]
+        let move = app.staticTexts["showcase-native-down"]
+        let arrived = NSPredicate { _, _ in
+            second.exists && second.hasFocus && move.exists && move.label == "Shelf 1 movie → Shelf 2 movie"
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: arrived, object: nil)], timeout: 5),
+                       .completed, "Expected native Down from shelf 1 to shelf 2.\n\(app.debugDescription)")
+    }
+
     func testLoadingDiscoveryCannotHideShortRowGutters() throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
@@ -287,12 +332,66 @@ final class ShowcaseNavigationTests: XCTestCase {
             waitForStableCard(in: app)
             XCTAssertEqual(focusedCard(in: app).label, card)
         }
+
         XCUIRemote.shared.press(.down)
         waitForStableCard(in: app)
         XCTAssertNotEqual(focusedCard(in: app).label, card)
         XCUIRemote.shared.press(.up)
         waitForStableCard(in: app)
         XCTAssertEqual(focusedCard(in: app).label, card)
+    }
+
+    func testFeaturedPosterShelvesWaitForHorizontalBrowsing() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = [
+            "--production-home-fixture", "--native-sidebar-home", "--hero-showcase-home",
+            "--cached-home-hero", "--short-showcase-rows", "--distinct-home-artwork", "--focus-style=system"
+        ]
+        // Full-width ordinary shelves 2 and 6; shelf 6 originally starts detached.
+        let starts = [24, 104]
+        app.launchEnvironment["PLOZZ_FIXTURE_POSTER_PROBE"] = starts.flatMap { Array($0..<($0 + 20)) }
+            .map(String.init).joined(separator: ",")
+        app.launch()
+        defer { app.terminate() }
+        let hero = app.buttons["home-hero-action-row"]
+        XCTAssertTrue(hero.waitForExistence(timeout: 30))
+        func awaitCondition(_ message: String, _ condition: @escaping () -> Bool) {
+            let check = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in condition() }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [check], timeout: 10), .completed, message)
+        }
+        awaitCondition("Featured action must own focus") { hero.hasFocus }
+        let probe = app.staticTexts["home-decoded-posters"]
+        func decoded(_ index: Int) -> Bool {
+            probe.exists && probe.label.split(separator: ",").contains(Substring(String(index)))
+        }
+        func press(_ key: XCUIRemote.Button, _ count: Int) {
+            for _ in 0..<count { XCUIRemote.shared.press(key) }
+        }
+        for start in starts {
+            press(.down, start == starts[0] ? 2 : 4)
+            waitForStableCard(in: app)
+            let label = focusedCard(in: app).label
+            let entry = try XCTUnwrap(Int(label.split(separator: " ").last ?? ""))
+            XCTAssertTrue((start..<(start + 20)).contains(entry), "Expected shelf starting at \(start); got \(label).")
+            XCTAssertLessThan(entry + 12, start + 20, "The fixture needs 12 browsable posters past native entry.")
+            awaitCondition("Vertical entry must load the displayed poster \(entry)") { decoded(entry) }
+            XCTAssertFalse(decoded(entry + 12), "Attachment or vertical entry warmed an offscreen full poster.")
+            press(.right, 4)
+            waitForStableCard(in: app)
+            XCTAssertEqual(focusedCard(in: app).label, "Fixture movie \(entry + 4)")
+            awaitCondition("Right must warm a full poster eight cards ahead of focus") { decoded(entry + 12) }
+            press(.right, 8)
+            waitForStableCard(in: app)
+            XCTAssertEqual(focusedCard(in: app).label, "Fixture movie \(entry + 12)")
+            let witness = XCTAttachment(screenshot: app.screenshot())
+            witness.name = "Featured horizontal traversal to poster \(entry + 12)"
+            witness.lifetime = .keepAlways
+            add(witness)
+            press(.left, 12)
+            waitForStableCard(in: app)
+            XCTAssertEqual(focusedCard(in: app).label, "Fixture movie \(entry)")
+        }
     }
 
     func testPartialServerFailureKeepsContinueWatchingFocusThroughReconciliation() throws {
@@ -401,6 +500,62 @@ final class ShowcaseNavigationTests: XCTestCase {
         waitForStableCard(in: app)
         XCTAssertEqual(focusedCard(in: app).label, card.label)
         XCTAssertEqual(focusedCard(in: app).frame.minY, before.minY, accuracy: 0.5)
+    }
+
+    func testDiscoverHeadingClearsFocusedTitlesRatingBadge() throws {
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = [
+            "--production-home-fixture", "--pinned-home", "--immersive-home",
+            "--showcase-discover-fixture", "--cached-showcase-discover", "--showcase-rated-discover"
+        ]
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.staticTexts["Production Home ready"].waitForExistence(timeout: 30))
+        try enterMediaRow(in: app)
+        XCUIRemote.shared.press(.down)
+        waitForStableCard(in: app)
+        let badge = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH[c] %@", "IMDb rating")).firstMatch
+        let heading = app.staticTexts["Discovery"]
+        XCTAssertTrue(badge.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(heading.exists)
+        let gap = heading.frame.minY - badge.frame.maxY
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = "showcase-ratings-to-discover"
+        image.lifetime = .keepAlways
+        add(image)
+        XCTAssertGreaterThanOrEqual(gap, 39, "Expected Home's 40-point metadata clearance; measured \(gap)")
+    }
+
+    func testLargestSeriesPostersKeepRatingAndGenresAboveEachShowcaseHeading() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--production-home-fixture", "--pinned-home", "--hero-showcase-home",
+                               "--cached-home-hero", "--cw-density=extraLarge", "--showcase-series-hubs",
+                               "--home-artwork-cache-namespace=series-hubs"]
+        app.launch()
+        defer { app.terminate() }
+        let hero = app.buttons["home-hero-action-row"]
+        XCTAssertTrue(hero.waitForExistence(timeout: 30))
+        XCTAssertTrue(hero.wait(for: \.hasFocus, toEqual: true, timeout: 8))
+        for (index, row, genre) in [(0, "Start Watching", "Comedy"), (24, "Rediscover", "Crime")] {
+            XCUIRemote.shared.press(.down)
+            waitForStableCard(in: app)
+            XCTAssertEqual(focusedCard(in: app).label, "Fixture movie \(index)")
+            let heading = app.staticTexts[row]
+            let metadata = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", genre)).firstMatch
+            let badge = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "TV-MA")).firstMatch
+            XCTAssertTrue(app.images["showcase-title-logo"].firstMatch.waitForExistence(timeout: 8),
+                          "Measure the decoded wordmark, not the fallback title.")
+            XCTAssertTrue(metadata.waitForExistence(timeout: 8), app.debugDescription)
+            XCTAssertTrue(heading.exists && badge.exists, app.debugDescription)
+            let gap = heading.frame.minY - max(metadata.frame.maxY, badge.frame.maxY)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "\(row) at largest poster size (\(Int(gap))pt clearance)"
+            shot.lifetime = .keepAlways
+            add(shot)
+            XCTAssertGreaterThanOrEqual(gap, 39, "\(row): metadata-to-heading gap \(gap)")
+        }
     }
 
     func testDiscoverReservesItsHeadingBeforeAnUncachedRequestFinishes() throws {
@@ -733,8 +888,19 @@ final class ShowcaseNavigationTests: XCTestCase {
         let scale = CGFloat(image.width) / app.frame.width
         let region = CGRect(x: 20 * scale, y: 20 * scale, width: 480 * scale, height: 140 * scale)
         let crop = try XCTUnwrap(image.cropping(to: region))
+        let visiblePixels = try brightPixelCount(in: crop)
+        if visible {
+            XCTAssertGreaterThan(visiblePixels, 100,
+                                 "The native sidebar label must be visibly painted, not merely present in accessibility.")
+        } else {
+            XCTAssertLessThanOrEqual(visiblePixels, 100,
+                                     "Preserve native chrome auto-hiding when browsing below the first row.")
+        }
+    }
+
+    private func brightPixelCount(in crop: CGImage) throws -> Int {
         var bytes = [UInt8](repeating: 0, count: crop.width * crop.height * 4)
-        let visiblePixels = try bytes.withUnsafeMutableBytes { buffer -> Int in
+        return try bytes.withUnsafeMutableBytes { buffer -> Int in
             let context = try XCTUnwrap(CGContext(
                 data: buffer.baseAddress, width: crop.width, height: crop.height,
                 bitsPerComponent: 8, bytesPerRow: crop.width * 4,
@@ -745,13 +911,6 @@ final class ShowcaseNavigationTests: XCTestCase {
             return stride(from: 0, to: buffer.count, by: 4).filter {
                 min(buffer[$0], buffer[$0 + 1], buffer[$0 + 2]) > 160
             }.count
-        }
-        if visible {
-            XCTAssertGreaterThan(visiblePixels, 100,
-                                 "The native sidebar label must be visibly painted, not merely present in accessibility.")
-        } else {
-            XCTAssertLessThanOrEqual(visiblePixels, 100,
-                                     "Preserve native chrome auto-hiding when browsing below the first row.")
         }
     }
 
@@ -1201,7 +1360,7 @@ final class ShowcaseNavigationTests: XCTestCase {
         var previousFrame = CGRect.zero
         var unchangedSince = Date()
         let settled = NSPredicate { [self] _, _ in
-            let card = focusedCard(in: app)
+            guard let card = try? focusedCard(in: app).snapshot() else { return false }
             let frame = card.frame
             guard card.elementType == .button, card.label == previousLabel,
                   abs(frame.minX - previousFrame.minX) < 0.5,

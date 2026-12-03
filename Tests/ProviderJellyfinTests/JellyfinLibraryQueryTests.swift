@@ -4,6 +4,37 @@ import XCTest
 @testable import ProviderJellyfin
 
 final class JellyfinLibraryQueryTests: XCTestCase {
+    func testMixedEmbyLibraryUsesOneScopedTitleQueryAndPreservesRawFolders() async throws {
+        let http = StubHTTPClient()
+        http.stub(pathSuffix: "/Views", json: """
+        {"Items":[{"Id":"mixed","Name":"Cinema","Type":"CollectionFolder","CollectionType":"mixed"},
+                  {"Id":"unspecified","Type":"CollectionFolder"},{"Id":"folder","Type":"Folder"},
+                  {"Id":"music","Type":"CollectionFolder","CollectionType":"music"},
+                  {"Id":"other","Type":"CollectionFolder","CollectionType":"other"}]}
+        """)
+        http.stub(pathSuffix: "/Items", json: """
+        {"Items":[{"Id":"film","Name":"Film","Type":"Movie"},{"Id":"show","Name":"Show","Type":"Series"}],"TotalRecordCount":10}
+        """)
+        let source = provider(http, kind: .emby)
+        let libraries = try await source.libraries()
+        XCTAssertEqual(libraries.map(\.kind), [.mixedLibrary, .mixedLibrary, .folder, .folder, .folder])
+        let library = try XCTUnwrap(libraries.first)
+        let page = try await source.items(in: library.id, kind: library.kind, page: .init(startIndex: 2, limit: 2))
+        XCTAssertEqual(page.items.map(\.kind), [.movie, .series])
+        XCTAssertEqual(page.totalCount, 10)
+        let flat = try XCTUnwrap(http.queryItems(forPathSuffix: "/Items"))
+        for (name, value) in [("ParentId", "mixed"), ("IncludeItemTypes", "Movie,Series"),
+                              ("Recursive", "true"), ("StartIndex", "2"), ("Limit", "2")] {
+            XCTAssertTrue(flat.contains(.init(name: name, value: value)))
+        }
+        _ = try await source.items(in: library.id, kind: .folder, page: .init())
+        let folders = try XCTUnwrap(http.queryItems(forPathSuffix: "/Items"))
+        XCTAssertTrue(folders.contains(.init(name: "ParentId", value: library.id)))
+        XCTAssertFalse(folders.contains { $0.name == "IncludeItemTypes" || ($0.name == "Recursive" && $0.value == "true") })
+        let jellyfin = try await provider(http).libraries()
+        XCTAssertTrue(jellyfin.allSatisfy { $0.kind == .folder })
+    }
+
     func testHomeRowSourcesExplicitlyRequestReleaseAndSortMetadata() async throws {
         for kind: ProviderKind in [.jellyfin, .emby] {
             let http = StubHTTPClient()

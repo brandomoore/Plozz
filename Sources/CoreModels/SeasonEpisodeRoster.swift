@@ -39,10 +39,29 @@ public struct SeasonEpisodeRoster: Equatable, Sendable {
     }
 }
 
+public enum SeasonEpisodeRosterFailure: String, Sendable {
+    case unreachable, accessDenied, notFound, rateLimited, requestFailed
+    case unreadable, wrongSeason, episodeNumbering, invalidAirDate
+
+    public var message: LocalizedStringResource {
+        switch self {
+        case .unreachable: "Couldn’t reach Seerr for the episode list."
+        case .accessDenied: "Seerr denied access to the episode list. Check the Seerr connection in Settings."
+        case .notFound: "Seerr couldn’t find this season."
+        case .rateLimited: "Seerr is receiving too many requests. Try again later."
+        case .requestFailed: "Seerr couldn’t provide the episode list."
+        case .unreadable: "The episode list from Seerr couldn’t be read."
+        case .wrongSeason: "Seerr returned a different season."
+        case .episodeNumbering: "Seerr returned missing or conflicting episode numbers or IDs."
+        case .invalidAirDate: "Seerr returned an invalid episode air date."
+        }
+    }
+}
+
 public enum SeasonEpisodeRosterResult: Equatable, Sendable {
     case loaded(SeasonEpisodeRoster)
     case unavailable
-    case failed
+    case failed(SeasonEpisodeRosterFailure, httpStatus: Int? = nil)
 }
 
 public enum SeasonEpisodeRosterLoadState: Equatable, Sendable {
@@ -50,7 +69,7 @@ public enum SeasonEpisodeRosterLoadState: Equatable, Sendable {
     case loading
     case loaded(SeasonEpisodeRoster)
     case unavailable
-    case failed
+    case failed(SeasonEpisodeRosterFailure, httpStatus: Int? = nil)
 
     public var roster: SeasonEpisodeRoster? {
         guard case .loaded(let roster) = self else { return nil }

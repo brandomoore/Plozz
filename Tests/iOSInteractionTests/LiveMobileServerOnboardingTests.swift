@@ -13,6 +13,19 @@ final class LiveMobileServerOnboardingTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testLiveEmbyDiscoveryOpensCredentialEntry() throws {
+        guard let id = ProcessInfo.processInfo.environment["PLOZZ_LIVE_EMBY_DISCOVERY_ID"], !id.isEmpty else {
+            throw XCTSkip("Set PLOZZ_LIVE_EMBY_DISCOVERY_ID to an advertised internal test server's public ID.")
+        }
+        let app = launch()
+        defer { app.terminate() }
+        app.buttons["add-server-provider-emby"].tap()
+        let row = app.buttons["discovered-server-\(id)"]
+        XCTAssertTrue(row.waitForExistence(timeout: 12))
+        row.tap()
+        XCTAssertTrue(app.textFields["server-sign-in-username"].waitForExistence(timeout: 12))
+    }
+
     func testLiveEmbyPasswordlessSignIn() async throws {
         let helper = try helperURL()
         let connection = try await connection("emby", helper: helper)

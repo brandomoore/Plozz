@@ -150,36 +150,71 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         case accountChanged
     }
 
-    private struct StoredRecord: Codable, Sendable {
-        let name: String
-        let value: Data
+    struct StoredRecord: Codable, Sendable {
+        var name: String
+        var value: Data
         let appliedConsentRevision: String?
         let pendingRemoteFingerprint: String?
         let localCaptureDigest: Data?
         let serverAccountID: String?
 
-        func encoded() throws -> Data {
+        // v2: version byte, one JSON receipt line, then the exact cloud bytes.
+        // The v1 JSON wrapper encoded those bytes a second time as Base64.
+        private static let version: UInt8 = 2
+
+        static func isLegacy(_ data: Data) -> Bool { data.first != version }
+
+        static func decode(_ data: Data) throws -> Self {
+            let decoder = JSONDecoder()
+            if isLegacy(data) { return try decoder.decode(Self.self, from: data) }
+            let body = data.dropFirst()
+            guard let newline = body.firstIndex(of: 0x0A) else { throw LiveTVPortableStateError.invalidRecord }
+            var record = try decoder.decode(Self.self, from: body[..<newline])
+            guard record.value.isEmpty else { throw LiveTVPortableStateError.invalidRecord }
+            record.value = Data(body[body.index(after: newline)...])
+            return record
+        }
+
+        private func header() throws -> Data {
+            var receipt = self
+            receipt.value = Data()
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.withoutEscapingSlashes]
-            return try encoder.encode(self)
+            return try encoder.encode(receipt)
+        }
+
+        func encoded() throws -> Data {
+            let header = try header()
+            var data = Data(capacity: header.count + value.count + 2)
+            data.append(Self.version)
+            data.append(header)
+            data.append(0x0A)
+            data.append(value)
+            return data
         }
 
         func encodedByteCount() throws -> Int {
-            let empty = Self(name: name, value: Data(), appliedConsentRevision: appliedConsentRevision,
-                             pendingRemoteFingerprint: pendingRemoteFingerprint, localCaptureDigest: localCaptureDigest,
-                             serverAccountID: serverAccountID)
-            return try empty.encoded().count + ((value.count + 2) / 3) * 4
+            try header().count + value.count + 2
         }
     }
 
     private enum JournalWrite: Sendable {
         case bytes(Data)
-        case record(StoredRecord)
+        case record(StoredRecord, size: Int, oldSize: Int, oldCharge: Int)
+
+        enum Order: CaseIterable { case releasesBudget, shrinksLegacyFile, growsFile }
+
+        var writeOrder: Order {
+            guard case let .record(_, size, oldSize, oldCharge) = self else { return .growsFile }
+            // A legacy file can shrink on disk while its compacted payload grows.
+            if size <= oldCharge { return .releasesBudget }
+            return size < oldSize ? .shrinksLegacyFile : .growsFile
+        }
 
         func encoded() throws -> Data {
             switch self {
             case .bytes(let bytes): return bytes
-            case .record(let record): return try record.encoded()
+            case .record(let record, _, _, _): return try record.encoded()
             }
         }
     }
@@ -202,6 +237,7 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         var records: [String: Data] = [:]
         var stored: [String: StoredRecord] = [:]
         var storedByteCounts: [String: Int] = [:]
+        var legacySizes: [String: (compact: Int, charge: Int)] = [:]
         var decoded: [String: ValidatedRecord] = [:]
         var storage: LiveTVPortableRecordStorage?
         var directoryExists = false
@@ -424,9 +460,13 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
                 try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             }
             // Observation receipts must never become durable before their records.
-            for (url, write) in writes where url.lastPathComponent != "observed-local.json" {
-                try Task.checkCancellation()
-                try autoreleasepool { try writeFile(write.encoded(), url) }
+            // Shrink before growing so interruption never strands a journal above quota.
+            for order in JournalWrite.Order.allCases {
+                for (url, write) in writes where url.lastPathComponent != "observed-local.json"
+                    && write.writeOrder == order {
+                    try Task.checkCancellation()
+                    try autoreleasepool { try writeFile(write.encoded(), url) }
+                }
             }
             if let write = writes[directory.appendingPathComponent("observed-local.json")] {
                 try Task.checkCancellation()
@@ -489,11 +529,6 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
     private func writeJournalFile(_ data: Data, to url: URL) throws {
         if stagedWrites != nil { stagedWrites?[url] = .bytes(data) }
         else { try writeFile(data, url) }
-    }
-
-    private func writeJournalRecord(_ stored: StoredRecord, to url: URL) throws {
-        if stagedWrites != nil { stagedWrites?[url] = .record(stored) }
-        else { try writeFile(stored.encoded(), url) }
     }
 
     /// Reads and fully validates the journal, observation, and incoming/fallback
@@ -1290,7 +1325,7 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
                 LiveTVSyncLimitDiagnostic.record(.journalRecordBytes, observed: data.count, maximum: LiveTVPortableRecord.maximumBytes * 2)
                 throw LiveTVPortableStateError.tooLarge
             }
-            let stored = try JSONDecoder().decode(StoredRecord.self, from: data)
+            let stored = try StoredRecord.decode(data)
             guard stored.name == recordKey.recordName else { throw LiveTVPortableStateError.wrongProfile }
             record = try decodedRecord(stored.value, key: recordKey, allowUnpreparedSource: true)
         }
@@ -1981,40 +2016,42 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
                 LiveTVSyncLimitDiagnostic.record(.journalRecordBytes, observed: size, maximum: LiveTVPortableRecord.maximumBytes * 2)
                 throw LiveTVPortableStateError.tooLarge
             }
-            guard size <= Self.maximumJournalBytes - total else {
-                LiveTVSyncLimitDiagnostic.record(.journalBytes, observed: total + size, maximum: Self.maximumJournalBytes)
-                throw LiveTVPortableStateError.tooLarge
-            }
-            let (stored, checked, count) = try autoreleasepool {
+            let (stored, checked, count, legacySizes) = try autoreleasepool {
                 let data = try Data(contentsOf: file, options: .alwaysMapped)
-                guard data.count <= LiveTVPortableRecord.maximumBytes * 2,
-                      data.count <= Self.maximumJournalBytes - total else {
+                guard data.count <= LiveTVPortableRecord.maximumBytes * 2 else {
                     LiveTVSyncLimitDiagnostic.record(.journalRecordBytes, observed: data.count,
                                                     maximum: LiveTVPortableRecord.maximumBytes * 2)
-                    LiveTVSyncLimitDiagnostic.record(.journalBytes, observed: total + data.count,
-                                                    maximum: Self.maximumJournalBytes)
                     throw LiveTVPortableStateError.tooLarge
                 }
-                let original = try JSONDecoder().decode(StoredRecord.self, from: data)
+                let original = try StoredRecord.decode(data)
                 guard let recordKey = LiveTVPortableRecordKey.parse(original.name),
                       recordKey.profileID == profileID,
                       file.deletingPathExtension().lastPathComponent == Self.digest(original.name) else {
                     throw LiveTVPortableStateError.wrongProfile
                 }
-                let value = try storage.store(original.value)
-                let decoded = try LiveTVPortableRecord.decode(value, key: recordKey)
+                let decoded = try LiveTVPortableRecord.decode(original.value, key: recordKey)
                 let accountID = decoded.source?.kind == .server ? decoded.source?.accountID
                     : (recordKey.kind == .source && decoded.isDeleted ? original.serverAccountID : nil)
-                let stored = StoredRecord(
-                    name: original.name, value: value,
+                var stored = StoredRecord(
+                    name: original.name, value: original.value,
                     appliedConsentRevision: original.appliedConsentRevision,
                     pendingRemoteFingerprint: original.pendingRemoteFingerprint,
                     localCaptureDigest: original.localCaptureDigest, serverAccountID: accountID
                 )
-                let checked = ValidatedRecord(bytes: value, value: decoded)
-                return (stored, checked, data.count)
+                // Only discount the old Base64 expansion, never arbitrary padding or unknown fields.
+                let compactSize = StoredRecord.isLegacy(data) ? try stored.encodedByteCount() : nil
+                let base64Overhead = ((stored.value.count + 2) / 3) * 4 - stored.value.count
+                let charge = compactSize.map { min(data.count, max($0, data.count - base64Overhead)) } ?? data.count
+                guard charge <= Self.maximumJournalBytes - total else {
+                    LiveTVSyncLimitDiagnostic.record(.journalBytes, observed: total + charge, maximum: Self.maximumJournalBytes)
+                    throw LiveTVPortableStateError.tooLarge
+                }
+                total += charge
+                stored.value = try storage.store(original.value)
+                let checked = ValidatedRecord(bytes: stored.value, value: decoded)
+                return (stored, checked, data.count, compactSize.map { (compact: $0, charge: charge) })
             }
-            total += count
+            journal.legacySizes[stored.name] = legacySizes
             journal.decoded[stored.name] = checked
             journal.records[stored.name] = stored.value
             journal.stored[stored.name] = stored
@@ -2070,12 +2107,13 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
             if payloadUnchanged, old?.appliedConsentRevision == revision,
                old?.pendingRemoteFingerprint == pending, old?.localCaptureDigest == captureDigest,
                old?.serverAccountID == accountID,
-               let size = journal.storedByteCounts[name] {
+               let size = journal.legacySizes[name]?.compact ?? journal.storedByteCounts[name] {
                 guard size <= Self.maximumJournalBytes - total else {
                     LiveTVSyncLimitDiagnostic.record(.journalBytes, observed: total + size, maximum: Self.maximumJournalBytes)
                     throw LiveTVPortableStateError.tooLarge
                 }
                 total += size
+                if journal.legacySizes[name] != nil { updates.append((stored, nil, size)) }
                 continue
             }
             guard let key = LiveTVPortableRecordKey.parse(name), key.profileID == profileID else {
@@ -2099,13 +2137,30 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         try mutateJournal {
             if stagedWrites != nil { stagedDirectoryCreation = true }
             else { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
-            for (stored, _, _) in updates {
+            var immediate: [(URL, JournalWrite)] = []
+            for (stored, _, size) in updates {
                 let url = directory.appendingPathComponent(Self.digest(stored.name)).appendingPathExtension("record")
-                try writeJournalRecord(stored, to: url)
+                let oldSize = journal.storedByteCounts[stored.name] ?? 0
+                let oldCharge = journal.legacySizes[stored.name]?.charge ?? oldSize
+                let write = JournalWrite.record(stored, size: size, oldSize: oldSize, oldCharge: oldCharge)
+                if case let .record(_, _, diskSize, diskCharge) = stagedWrites?[url] {
+                    // Coalesce receipt and payload changes against the original disk state.
+                    stagedWrites?[url] = .record(stored, size: size, oldSize: diskSize, oldCharge: diskCharge)
+                } else if stagedWrites != nil {
+                    stagedWrites?[url] = write
+                } else {
+                    immediate.append((url, write))
+                }
+            }
+            for order in JournalWrite.Order.allCases {
+                for (url, write) in immediate where write.writeOrder == order {
+                    try autoreleasepool { try writeFile(write.encoded(), url) }
+                }
             }
             for (stored, value, byteCount) in updates {
                 journal.stored[stored.name] = stored
                 journal.storedByteCounts[stored.name] = byteCount
+                journal.legacySizes[stored.name] = nil
                 // Receipt-only updates must not copy the shared payload dictionaries.
                 if let value {
                     journal.records[stored.name] = stored.value

@@ -11,17 +11,19 @@ import FeatureDiscoveryCore
 struct AddAccountView: View {
     let deviceID: String
     let canReturnToApp: Bool
-    let signedInServers: [SignedInServer]
     let onMediaBrowserServerSelected: (MediaServer) -> Void
-    let onPlexAuthenticated: (UserSession) -> Void
+    let onPlexAuthenticated: (UserSession) throws -> Void
     let onIPTVAuthenticated: (UserSession) throws -> Void
     let onSubsonicAuthenticated: (UserSession) throws -> Void
-    let onPlexAuthenticatedMany: ([UserSession]) -> Void
+    let onPlexAuthenticatedMany: ([UserSession]) throws -> Void
     let onShareConfigured: (ShareDraft) -> Void
     let onWebDAVShareConfigured: (WebDAVShareConfiguration) -> Void
     let onMediaShareConfigured: (MediaShareOnboardingResult) -> Void
     let onCancel: () -> Void
     var onSetUpFromAnotherDevice: (() -> Void)?
+    let onSkipSource: (() -> Void)?
+    let onCloseSetup: (() -> Void)?
+    let onLeaveProvider: (() -> Void)?
     let initialIPTVPlaylist: LiveTVPlaylistSource?
     let reconnectingIPTV: UserSession?
 
@@ -39,23 +41,24 @@ struct AddAccountView: View {
         initialProvider: ProviderKind? = nil,
         initialIPTVPlaylist: LiveTVPlaylistSource? = nil,
         reconnectingIPTV: UserSession? = nil,
-        signedInServers: [SignedInServer] = [],
         onMediaBrowserServerSelected: @escaping (MediaServer) -> Void,
-        onPlexAuthenticated: @escaping (UserSession) -> Void,
+        onPlexAuthenticated: @escaping (UserSession) throws -> Void,
         onIPTVAuthenticated: ((UserSession) throws -> Void)? = nil,
         onSubsonicAuthenticated: ((UserSession) throws -> Void)? = nil,
-        onPlexAuthenticatedMany: @escaping ([UserSession]) -> Void = { _ in },
+        onPlexAuthenticatedMany: @escaping ([UserSession]) throws -> Void = { _ in },
         onShareConfigured: @escaping (ShareDraft) -> Void = { _ in },
         onWebDAVShareConfigured: @escaping (WebDAVShareConfiguration) -> Void = { _ in },
         onMediaShareConfigured: @escaping (MediaShareOnboardingResult) -> Void = { _ in },
         onCancel: @escaping () -> Void,
-        onSetUpFromAnotherDevice: (() -> Void)? = nil
+        onSetUpFromAnotherDevice: (() -> Void)? = nil,
+        onSkipSource: (() -> Void)? = nil,
+        onCloseSetup: (() -> Void)? = nil,
+        onLeaveProvider: (() -> Void)? = nil
     ) {
         self.deviceID = deviceID
         self.initialIPTVPlaylist = initialIPTVPlaylist
         self.reconnectingIPTV = reconnectingIPTV
         self.canReturnToApp = canReturnToApp
-        self.signedInServers = signedInServers
         self.onMediaBrowserServerSelected = onMediaBrowserServerSelected
         self.onPlexAuthenticated = onPlexAuthenticated
         self.onIPTVAuthenticated = onIPTVAuthenticated ?? onPlexAuthenticated
@@ -66,6 +69,9 @@ struct AddAccountView: View {
         self.onMediaShareConfigured = onMediaShareConfigured
         self.onCancel = onCancel
         self.onSetUpFromAnotherDevice = onSetUpFromAnotherDevice
+        self.onSkipSource = onSkipSource
+        self.onCloseSetup = onCloseSetup
+        self.onLeaveProvider = onLeaveProvider
         // Seed the flow's starting screen. This also lets "Add Another Plex
         // Account" enter Plex linking directly instead of returning to the
         // provider chooser.
@@ -94,6 +100,9 @@ struct AddAccountView: View {
         .onChange(of: plexAuthViewModel.phase) { _, phase in
             continueToPreparedPlexPage(for: phase)
         }
+        .onDisappear {
+            if isPreparingPlex { plexAuthViewModel.cancel() }
+        }
     }
 
     @ViewBuilder
@@ -105,14 +114,12 @@ struct AddAccountView: View {
             ServerPickerView(
                 provider: .jellyfin,
                 isPageReady: pageIsReady,
-                signedInServers: signedInServers.filter { $0.server.provider == .jellyfin },
                 onBack: navigateBackToChooser
             ) { onMediaBrowserServerSelected($0) }
         case .emby:
             ServerPickerView(
                 provider: .emby,
                 isPageReady: pageIsReady,
-                signedInServers: signedInServers.filter { $0.server.provider == .emby },
                 onBack: navigateBackToChooser
             ) { onMediaBrowserServerSelected($0) }
         case .plex:
@@ -124,7 +131,6 @@ struct AddAccountView: View {
             ServerPickerView(
                 provider: .silo,
                 isPageReady: pageIsReady,
-                signedInServers: signedInServers.filter { $0.server.provider == .silo },
                 onBack: navigateBackToChooser
             ) { onMediaBrowserServerSelected($0) }
         case .iptv:
@@ -159,7 +165,8 @@ struct AddAccountView: View {
             isPreparingPlex: isPreparingPlex,
             onBack: cancelPreparationOrReturn,
             onSelect: navigate(to:),
-            onSetUpFromAnotherDevice: onSetUpFromAnotherDevice
+            onSetUpFromAnotherDevice: onSetUpFromAnotherDevice, onSkipSource: onSkipSource,
+            onCloseSetup: onCloseSetup
         )
     }
 
@@ -214,6 +221,7 @@ struct AddAccountView: View {
     }
 
     private func navigateBackToChooser() {
+        onLeaveProvider?()
         transition(to: nil, direction: .backward)
     }
 
@@ -236,7 +244,7 @@ struct AddAccountView: View {
 }
 
 private enum ProviderChooserFocus: Hashable {
-    case back
+    case back, close
     case jellyfin
     case emby
     case plex
@@ -266,6 +274,8 @@ private struct ProviderChooserView: View {
     let onBack: () -> Void
     let onSelect: (ProviderKind) -> Void
     var onSetUpFromAnotherDevice: (() -> Void)?
+    let onSkipSource: (() -> Void)?
+    let onCloseSetup: (() -> Void)?
     @FocusState private var focusedControl: ProviderChooserFocus?
 
     var body: some View {
@@ -299,6 +309,13 @@ private struct ProviderChooserView: View {
                 .focused($focusedControl, equals: .back)
             }
 
+            if let onCloseSetup {
+                Button("Close", action: onCloseSetup)
+                    .buttonStyle(.bordered)
+                    .focused($focusedControl, equals: .close)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+
             if let onSetUpFromAnotherDevice {
                 Button(action: onSetUpFromAnotherDevice) {
                     Label("Set up from another device", systemImage: "qrcode")
@@ -306,6 +323,11 @@ private struct ProviderChooserView: View {
                 .buttonStyle(.bordered)
                 .focused($focusedControl, equals: .setUpFromAnotherDevice)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            } else if let onSkipSource {
+                Button("Not Now", action: onSkipSource)
+                    .buttonStyle(.bordered)
+                    .disabled(isPreparingPlex)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             }
         }
         .padding(.horizontal, 80)
@@ -332,6 +354,10 @@ private struct ProviderChooserView: View {
              (.some(.mediaShare), .left):
             focusedControl = .back
         case (.some(.back), .right):
+            focusedControl = .jellyfin
+        case (.some(.jellyfin), .right) where onCloseSetup != nil:
+            focusedControl = .close
+        case (.some(.close), .left):
             focusedControl = .jellyfin
         default:
             break

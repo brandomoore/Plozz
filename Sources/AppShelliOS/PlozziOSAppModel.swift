@@ -53,7 +53,10 @@ final class PlozziOSAppModel {
     }
 
     var detailArtworkReplay: ArtworkBitmapReplay {
-        let scope = detailCacheScope.digest
+        detailArtworkReplay(for: detailCacheScope.digest)
+    }
+
+    private func detailArtworkReplay(for scope: String) -> ArtworkBitmapReplay {
         if let recentDetailArtwork, recentDetailArtwork.scope == scope { return recentDetailArtwork.replay }
         let replay = ArtworkBitmapReplay()
         recentDetailArtwork = (scope, replay)
@@ -61,6 +64,13 @@ final class PlozziOSAppModel {
     }
 
     var detailArtworkScopeID: String { detailCacheScope.digest }
+
+    /// Resolve the active viewer once, so validation and both caches use the same identity.
+    func detailRevisitResources(for expectedScope: String) -> (snapshots: DetailSnapshotCache, replay: ArtworkBitmapReplay)? {
+        let scope = detailCacheScope
+        guard scope.digest == expectedScope else { return nil }
+        return (detailCacheFactory.cache(for: scope), detailArtworkReplay(for: scope.digest))
+    }
 
     private var detailCacheScope: DetailSnapshotCacheScope {
         let accounts = accountsProviders.homeAccounts.map(\.account)
@@ -101,6 +111,12 @@ final class PlozziOSAppModel {
     var canEnterApp: Bool { admissionContext.canEnterApp }
     var isLiveTVProfileAuthorized: Bool { isActiveProfileAuthorized && !isOfflineMode }
 
+    func permitsSourceSetup(generation: Int) -> Bool {
+        profiles.selectionGeneration == generation && !mustChooseProfile && !activeProfileNeedsUnlock
+            && lockedSwitch == nil && parentalSwitch == nil && !managementRequiresParentalPIN
+            && plexHomeUsers.pendingPlexPINRequest == nil
+    }
+
     var liveTVAdmissionDiagnostic: String { // l10n:content - diagnostic log fields, never display copy.
         guard HandoffDiagnostics.isEnabled else { return "" }
         return "canEnter=\(canEnterApp) chooseProfile=\(mustChooseProfile)"
@@ -126,6 +142,13 @@ final class PlozziOSAppModel {
 
     var allowsHomeContentAccess: Bool {
         isActiveProfileAuthorized && !profiles.activeProfile.needsSetup
+    }
+
+    /// A manual switch hasn't changed the viewer yet. Keep the outgoing tabs
+    /// behind the picker, but never use this to authorize content or a new shell.
+    var isAwaitingOtherProfilePIN: Bool {
+        guard !mustChooseProfile, let request = parentalSwitch ?? lockedSwitch else { return false }
+        return request.target.id != profiles.activeProfileID
     }
     var allowsHomeContentLoading: Bool { allowsHomeContentAccess && !isSettingsPresented }
     var allowsStandalonePlayback: Bool { admissionContext.explicitStandaloneChoice }
@@ -153,6 +176,7 @@ final class PlozziOSAppModel {
     struct PendingLibrarySelection: Identifiable {
         let id = UUID()
         let accountIDs: [String]
+        let profileGeneration: Int
     }
 
     /// Every screen of the post-sign-in first-run sequence, in order.
@@ -178,11 +202,64 @@ final class PlozziOSAppModel {
 
     let accountsProviders: AccountsProvidersModel
     private let navigationLibraryDiscovery = NavigationLibraryDiscovery()
+    private var homeSignInRecovery = HomeSignInRecovery()
+
+    private struct HomeSignInRecovery {
+        var scope: String?
+        var dismissedAccountIDs: Set<String> = []
+
+        mutating func finishDiscovery(scope: String, failures: [String: AppError]) {
+            if self.scope == scope {
+                dismissedAccountIDs.formIntersection(failures.compactMap { $1.requiresSignIn ? $0 : nil })
+            } else {
+                dismissedAccountIDs.removeAll()
+                self.scope = scope
+            }
+        }
+    }
+
+    struct HomeSignInNotice: Equatable {
+        let scope: String
+        let accountID: String
+        let sourceName: String
+        let provider: ProviderKind
+
+        var title: LocalizedStringResource { "Sign in to \(sourceName) again" }
+    }
+
+    var homeSignInNotice: HomeSignInNotice? {
+        let failures = settings.discoveredLibraries.failures
+        guard !failures.isEmpty, !isOfflineMode, !isChangingOfflineMode,
+              offlineMode.hasNetworkConnection != false,
+              allowsHomeContentLoading, !profiles.activeProfile.isKids, !managementRequiresParentalPIN,
+              plexHomeUsers.pendingPlexUserSelection == nil, let scope = homeSignInRecovery.scope,
+              scope == navigationLibrariesScopeKey,
+              let account = accountsProviders.navigationAccounts.first(where: {
+                  failures[$0.id]?.requiresSignIn == true && $0.server.provider.supportsAccountReauthentication
+                      && !homeSignInRecovery.dismissedAccountIDs.contains($0.id)
+              })
+        else { return nil }
+        return HomeSignInNotice(scope: scope, accountID: account.id,
+                                sourceName: profiles.activeProfile.sourceDisplayName(for: account),
+                                provider: account.server.provider)
+    }
+
+    func dismissHomeSignIn(_ notice: HomeSignInNotice) {
+        guard homeSignInNotice == notice else { return }
+        homeSignInRecovery.dismissedAccountIDs.insert(notice.accountID)
+    }
+
+    func openHomeSignIn(_ notice: HomeSignInNotice, using router: ManagedProviderSetupRouter) {
+        guard homeSignInNotice == notice, router.reauthenticationAccount == nil,
+              let account = accountsProviders.navigationAccounts.first(where: { $0.id == notice.accountID })
+        else { return }
+        router.reauthenticationAccount = account
+    }
 
     var navigationLibrariesScopeKey: String {
         let credentials = accounts.map(\.connectionScopeKey).sorted().joined(separator: "|")
         let active = accountsProviders.activeAccountIDs.sorted().joined(separator: ",")
-        return "\(profiles.activeProfileID)#\(credentials)#\(active)#\(plexHomeUsers.plexIdentityGeneration)#\(offlineModeGeneration)"
+        return "\(profiles.activeProfileID)#\(credentials)#\(active)#\(plexHomeUsers.plexIdentityGeneration)#\(offlineModeGeneration)#\(accountsProviders.activeSignInGeneration)"
     }
 
     var visibleNavigationLibraries: [AggregatedLibrary] {
@@ -229,6 +306,7 @@ final class PlozziOSAppModel {
             failures: discovered.failures,
             request: request
         )
+        homeSignInRecovery.finishDiscovery(scope: scope, failures: discovered.failures)
         return true
     }
 
@@ -279,7 +357,10 @@ final class PlozziOSAppModel {
     lazy var providerCredentialSync = ProviderCredentialSync(
         accounts: accountStore,
         enabled: { SyncSetupFeatureFlag().allowsAutomaticSync && !OfflineMode.shared.isEnabled },
-        canRestore: { [weak self] in self?.managementRequiresParentalPIN == false },
+        canRestore: { [weak self] in
+            guard let self, !managementRequiresParentalPIN else { return false }
+            return (try? accountsProviders.prepareSourceRegistration()) != nil
+        },
         didRestore: { [weak self] in
             guard let self else { return }
             reloadAccountsAndCrashContext()
@@ -294,7 +375,10 @@ final class PlozziOSAppModel {
 
     /// Servers synced from other devices that this device isn't signed into yet — shown
     /// so the user can sign in / pair to use them here (parity with tvOS).
-    var pendingSyncedServers: [SyncedAccountDescriptor] = []
+    var pendingSyncedServerCandidates: [SyncedAccountDescriptor] = []
+    var pendingSyncedServers: [SyncedAccountDescriptor] {
+        accountsProviders.scopedSetupDescriptors(pendingSyncedServerCandidates)
+    }
 
     /// A newly-synced server from another device, queued for a one-time "set it up
     /// here?" prompt (nil = nothing to prompt). Nudged only once per server; drives the
@@ -389,6 +473,7 @@ final class PlozziOSAppModel {
                 let account = Account(id: desc.id, server: server, userID: desc.userID, userName: desc.userName,
                                       avatarURL: desc.avatarURL, deviceID: secret.deviceID)
                 do {
+                    try accountsProviders.prepareSourceRegistration()
                     try accountStore.add(account, token: secret.token)
                     added += 1
                 } catch {
@@ -420,6 +505,7 @@ final class PlozziOSAppModel {
                 let account = Account(id: desc.id, server: server, userID: desc.userID, userName: desc.userName,
                                       avatarURL: desc.avatarURL, deviceID: accountStore.deviceID())
                 do {
+                    try accountsProviders.prepareSourceRegistration()
                     try accountStore.addMediaShare(account, credential: envelope, generatedPrivateKey: nil)
                     added += 1
                 } catch {
@@ -452,16 +538,7 @@ final class PlozziOSAppModel {
             guard profiles.profiles.contains(where: { $0.id == pid }) else { continue }
             if pid == ProfileStore.defaultProfileID, receiverWasConfigured { continue }
             let usable = ids.filter { receivedAccountIDs.contains($0) }
-            // Storing an EMPTY set would read as "this profile chose to watch
-            // nothing" and blank its Home. An empty result here just means the
-            // sender's servers didn't all come across, which is not a choice the
-            // user made — clear the membership instead, which means "watches
-            // whatever the household has".
-            if usable.isEmpty, !ids.isEmpty {
-                profiles.clearActiveAccountIDs(for: pid)
-            } else {
-                profiles.setActiveAccountIDs(usable, for: pid)
-            }
+            profiles.setActiveAccountIDs(usable, for: pid)
         }
         // Mirror the tvOS receiver: complete first-run so the app never bounces
         // back to onboarding, refresh providers + identity index, and republish
@@ -675,6 +752,7 @@ final class PlozziOSAppModel {
     @ObservationIgnored
     private var queuedPlexUserSelection: PlexHomeUsersModel.PendingPlexUserSelection?
     @ObservationIgnored private var queuedLibraryAccountIDs: [String]?
+    @ObservationIgnored private var queuedLibraryProfileGeneration: Int?
     @ObservationIgnored private var queuedLibrarySelectionBeginsFirstRun = false
     @ObservationIgnored private var postAddPresentationGeneration: UInt64 = 0
     @ObservationIgnored private var watchReconcilers: [String: WatchStateReconciler] = [:]
@@ -730,16 +808,23 @@ final class PlozziOSAppModel {
         return reconciler
     }
 
-    var accountError: String?
+    enum AccountErrorMessage {
+        case copy(LocalizedStringResource)
+        case diagnostic(String)
+    }
+
+    var accountError: AccountErrorMessage?
 
     init(
         appAdmissionStore: any AppAdmissionStoring = AppAdmissionStore(),
         accountStore suppliedAccountStore: AccountStore? = nil,
         profileStore: (any ProfilePersisting)? = nil,
+        profileSetupCheckpoints: ProfileSetupCheckpointStore = .init(),
         seerService suppliedSeerService: SeerService? = nil,
         appLanguage: AppLanguageSettingsModel? = nil,
         runtimeFeatureFlags: RuntimeFeatureFlags = .buildDefault
     ) {
+        self.profileSetupCheckpoints = profileSetupCheckpoints
         let offlineAvailable = runtimeFeatureFlags.isEnabled(.offlineMode) && OfflineMode.shared.isAvailable
         let offline = offlineAvailable && UserDefaults.standard.bool(forKey: OfflineMode.preferenceKey)
         self.offlineMode = PlozziOSOfflineModeModel(isEnabled: offline, monitorsConnectivity: offlineAvailable)
@@ -789,8 +874,7 @@ final class PlozziOSAppModel {
         let profiles = ProfilesModel(
             store: profileStore ?? ProfileStore(
                 secureStore: KeychainStore(service: "com.plozz.app.household")
-            ),
-            defaultActiveAccountIDs: accountStore.activeAccountIDs()
+            )
         )
         // Forced when the profile we'd restore is locked, so its content never
         // renders behind the PIN prompt — the unlock then runs through the
@@ -879,6 +963,7 @@ final class PlozziOSAppModel {
             mediaShareRuntime: mediaShareRuntime,
             accountsProviders: accountsProviders,
             settingsNamespace: profiles.activeNamespace,
+            appLanguage: self.appLanguage,
             authenticatedHTTPResolver: authenticatedHTTPResolver,
             statusPresenter: transientStatusPresenter
         )
@@ -952,7 +1037,9 @@ final class PlozziOSAppModel {
             self?.plexHomeUsers.resolvedToken(for: accountID)
         }
         accountsProviders.onLocalAccountAuthentication = { [weak self] accountID in
-            self?.providerCredentialSync.didAuthenticateLocally(accountID: accountID)
+            guard let self else { return }
+            providerCredentialSync.didAuthenticateLocally(accountID: accountID)
+            plexHomeUsers.recoverViewerSelectionAfterSignIn(accountID: accountID)
         }
         accountsProviders.onAccountsInvalidated = { [weak self] in
             self?.mediaItemActionHandler.invalidateAccountCaches()
@@ -974,47 +1061,7 @@ final class PlozziOSAppModel {
             return try await self.plexHomeUsers.resolveCloudToken(for: account, expectedRevision: revision)
         }
         accountsProviders.configureAuthenticatedArtwork()
-        authenticatedHTTPResolver.configure { [weak accountsProviders] locator in
-            guard let accountsProviders,
-                  let account = accountsProviders.accounts.first(where: {
-                      $0.id == locator.accountID
-                  }),
-                  account.server.provider == locator.provider,
-                  accountsProviders.credentialRevision(account) == locator.credentialRevision,
-                  let token = accountsProviders.tokenResolver(account.id),
-                  !token.isEmpty else {
-                throw MediaTransportError.authentication(
-                    reason: "inactive authenticated HTTP identity"
-                )
-            }
-            let baseURL: URL
-            if account.server.provider == .plex {
-                let provider = try accountsProviders.registry.provider(
-                    for: accountsProviders.providerResolutionContext(
-                        for: account,
-                        token: token
-                    )
-                )
-                guard let originProvider = provider as? AuthenticatedHTTPOriginProviding else {
-                    throw MediaTransportError.unsupportedCapability(
-                        "dynamic authenticated HTTP origin"
-                    )
-                }
-                baseURL = originProvider.authenticatedHTTPOrigin
-            } else {
-                baseURL = account.server.baseURL
-            }
-            return ManagedAuthenticatedHTTPResolver.Context(
-                provider: account.server.provider,
-                accountID: account.id,
-                credentialRevision: accountsProviders.credentialRevision(account),
-                baseURL: baseURL,
-                token: token,
-                resourceResolver: accountsProviders.provider(forAccountID: account.id) as? any ProviderHTTPResourceResolving,
-                originProvider: accountsProviders.provider(forAccountID: account.id) as? any AuthenticatedHTTPOriginProviding,
-                connectionScopeKey: account.connectionScopeKey
-            )
-        }
+        accountsProviders.configureAuthenticatedHTTP(authenticatedHTTPResolver)
         do {
             try accountStore.recoverCredentialMutations()
         } catch {
@@ -1025,7 +1072,7 @@ final class PlozziOSAppModel {
                 "An interrupted network-share update could not be recovered."
             )
         }
-        accountError = launchErrors.isEmpty ? nil : launchErrors.joined(separator: "\n")
+        accountError = launchErrors.isEmpty ? nil : .diagnostic(launchErrors.joined(separator: "\n"))
         accountsProviders.reloadAccounts()
         refreshOfflineProviders()
         if plexHomeUsers.restoreAutomaticSignInAtLaunch() {
@@ -1412,7 +1459,7 @@ final class PlozziOSAppModel {
             try accountStore.clearAll()
         } catch {
             PlozzLog.auth.error("First-run reset could not remove every account")
-            accountError = error.localizedDescription
+            accountError = .diagnostic(error.localizedDescription)
             return false
         }
         // Clear cross-device sync state too, so a debug reset is a truly clean slate
@@ -1425,7 +1472,7 @@ final class PlozziOSAppModel {
         var removedSynced = RemovedAccountsStore()
         removedSynced.removeAll()
         HouseholdDevicesStore().removeAll()
-        pendingSyncedServers = []
+        pendingSyncedServerCandidates = []
         pendingSyncedServerPrompt = nil
         accountsProviders.reloadAccounts()
         guard accountsProviders.accounts.isEmpty else { return false }
@@ -1435,18 +1482,22 @@ final class PlozziOSAppModel {
             )
         } catch {
             PlozzLog.app.error("First-run reset could not erase Live TV last-seen rows")
-            accountError = error.localizedDescription
+            accountError = .diagnostic(error.localizedDescription)
             return false
         }
         plexHomeUsers.resetAllForDebug()
+        let resetProfileIDs = profiles.profiles.map(\.id)
         do {
             if afterSyncErasure { try profiles.resetToPristineDefaultAfterSyncErasure() }
             else { profiles.resetToPristineDefaultForDebugging() }
         } catch {
             PlozzLog.sync.error("First-run reset could not remove every profile")
-            accountError = error.localizedDescription
+            accountError = .diagnostic(error.localizedDescription)
             return false
         }
+        for id in resetProfileIDs { profileSetupCheckpoints.clear(for: id) }
+        profileOnboardingStep = nil
+        profileOnboardingID = nil
         resetLiveTVPortableSync()
         if accountsProviders.accounts.isEmpty { appAdmission.resetForDebugging() }
         pendingLibrarySelection = nil
@@ -1500,29 +1551,8 @@ final class PlozziOSAppModel {
     /// An explicit sequence rather than a handful of overlapping optionals: the
     /// steps are ordered, only one is ever on screen, and "which comes next" is a
     /// single `switch` instead of an invariant spread across five booleans.
-    enum ProfileOnboardingStep: String, Identifiable, CaseIterable {
-        /// Which servers this profile uses, and who it watches as on each.
-        case libraries
-        /// Optional household Seerr connection + this profile's acting user.
-        case seerr
-        /// Its colour scheme, which is per-profile.
-        case theme
-        /// Whether to put a PIN on it — offered at creation, like on tvOS, since
-        /// that's when someone setting up a household profile is thinking about
-        /// who should be able to open it.
-        case lockOffer
-
-        var id: Self { self }
-
-        var next: ProfileOnboardingStep? {
-            switch self {
-            case .libraries: .seerr
-            case .seerr: .theme
-            case .theme: .lockOffer
-            case .lockOffer: nil
-            }
-        }
-    }
+    typealias ProfileOnboardingStep = ProfileSetupCheckpoint
+    private let profileSetupCheckpoints: ProfileSetupCheckpointStore
 
     /// Which screen puts the setup sequence on screen.
     ///
@@ -1586,6 +1616,7 @@ final class PlozziOSAppModel {
 
     /// The setup step currently being presented, if any.
     private(set) var profileOnboardingStep: ProfileOnboardingStep?
+    @ObservationIgnored private(set) var profileSetupVisit = UUID()
     /// The profile being set up. Held by ID, not by value: the record changes
     /// underneath us as each step writes to it.
     private(set) var profileOnboardingID: String?
@@ -1596,6 +1627,153 @@ final class PlozziOSAppModel {
     var profileBeingOnboarded: Profile? {
         guard let profileOnboardingID else { return nil }
         return profiles.profiles.first { $0.id == profileOnboardingID }
+    }
+
+    var profileSetupOwnsSourcePresentation: Bool {
+        profileOnboardingStep == .source || profileOnboardingStep == .libraries
+    }
+
+    private var isConnectingFirstProfileSource: Bool {
+        profileOnboardingStep == .source && profileOnboardingID == profiles.activeProfileID
+    }
+
+    private var initialProfileOnboardingStep: ProfileOnboardingStep {
+        profiles.activeProfile.needsSetup && profiles.sourceMembershipsPrepared
+            && !profiles.unconfirmedAccountSelectionProfileIDs.contains(profiles.activeProfileID)
+            && profiles.storedActiveAccountIDs(for: profiles.activeProfileID) == []
+            && permitsSourceSetup(generation: profiles.selectionGeneration) ? .source : .libraries
+    }
+
+    private func showProfileSetupStep(_ step: ProfileOnboardingStep) {
+        guard let id = profileOnboardingID, id == profiles.activeProfileID else { return }
+        profileSetupCheckpoints.recordReached(step, for: id)
+        profileSetupVisit = UUID()
+        profileOnboardingStep = step
+    }
+
+    var canRevisitSource: Bool {
+        permitsSourceSetup(generation: profiles.selectionGeneration) && profiles.sourceMembershipsPrepared
+            && !profiles.unconfirmedAccountSelectionProfileIDs.contains(profiles.activeProfileID)
+            && profiles.storedActiveAccountIDs(for: profiles.activeProfileID) != nil
+    }
+
+    var connectedSetupAccounts: [Account] {
+        guard canRevisitSource, let id = profileOnboardingID, id == profiles.activeProfileID,
+              let reached = profileSetupCheckpoints.firstUnfinished(for: id),
+              reached != .source && reached != .details else { return [] }
+        return accountsProviders.navigationAccounts
+    }
+
+    private var needsRequiredSetupSource: Bool {
+        canRevisitSource && !allowsStandalonePlayback && profiles.storedActiveAccountIDs(for: profiles.activeProfileID) == []
+    }
+
+    func ownsProfileSetupStep(_ step: ProfileOnboardingStep, generation: Int) -> Bool {
+        profileOnboardingStep == step && profileOnboardingID == profiles.activeProfileID
+            && generation == profiles.selectionGeneration && !mustChooseProfile && !activeProfileNeedsUnlock
+            && lockedSwitch == nil && parentalSwitch == nil
+    }
+
+    private func canNavigateProfileSetup(_ step: ProfileOnboardingStep, generation: Int) -> Bool {
+        ownsProfileSetupStep(step, generation: generation) && !isManagedServerPresentationActive
+            && plexHomeUsers.pendingPlexUserSelection == nil && plexHomeUsers.pendingPlexPINRequest == nil
+    }
+
+    func skipProfileSource(generation: Int) {
+        guard canNavigateProfileSetup(.source, generation: generation), pendingLibrarySelection == nil,
+              allowsStandalonePlayback, permitsSourceSetup(generation: generation) else { return }
+        clearProfileSetupDetour()
+        advanceProfileOnboarding(from: .source)
+    }
+
+    func revisitProfileLibraries(generation: Int) {
+        guard canNavigateProfileSetup(.source, generation: generation), pendingLibrarySelection == nil,
+              !connectedSetupAccounts.isEmpty else { return }
+        showProfileSetupStep(.libraries)
+    }
+
+    var stagedSetupPlexAccounts: [Account] {
+        guard isConnectingFirstProfileSource, canRevisitSource, let id = profileOnboardingID else { return [] }
+        let revisions = profileSetupCheckpoints.stagedPlexAccounts(for: id)
+        let staged = accountsProviders.accounts.filter {
+            $0.server.provider == .plex && revisions[$0.id] == $0.credentialRevision.rawValue.uuidString
+        }
+        return staged.count == revisions.count ? staged : []
+    }
+
+    @discardableResult
+    func resumeStagedSetupPlex(generation: Int) -> Bool {
+        guard canNavigateProfileSetup(.source, generation: generation), canRevisitSource,
+              pendingLibrarySelection == nil, let id = profileOnboardingID else { return false }
+        let revisions = profileSetupCheckpoints.stagedPlexAccounts(for: id)
+        guard !revisions.isEmpty else { return false }
+        let accounts = plexHomeUsers.stagedSetupAccounts(matching: revisions, for: id)
+        guard !accounts.isEmpty else {
+            profileSetupCheckpoints.clearStagedPlexAccounts(for: id)
+            accountError = .copy(AppError.unauthorized.userMessage)
+            return false
+        }
+        accountError = nil
+        preparePostSignInOnboarding(for: accounts, beginsFirstRun: false, restoringPlexChoice: true)
+        return true
+    }
+
+    func leaveSetupPlexSelection(_ requestID: UUID, generation: Int, close: Bool) {
+        guard let step = profileOnboardingStep, profileSetupOwnsSourcePresentation,
+              ownsProfileSetupStep(step, generation: generation), permitsSourceSetup(generation: generation),
+              plexHomeUsers.pendingPlexUserSelection?.id == requestID else { return }
+        clearProfileSetupDetour()
+        if close { pauseProfileSetup(from: step, generation: generation) }
+    }
+
+    func goBackInProfileSetup(from step: ProfileOnboardingStep, generation: Int) {
+        guard canNavigateProfileSetup(step, generation: generation) else { return }
+        if pendingLibrarySelection != nil {
+            clearProfileSetupDetour()
+            return
+        }
+        switch step {
+        case .details: return
+        case .source:
+            guard permitsSourceSetup(generation: generation) else { return }
+            clearProfileSetupDetour()
+            showProfileSetupStep(.details)
+        case .libraries:
+            if canRevisitSource { showProfileSetupStep(.source) }
+            else if permitsSourceSetup(generation: generation) { showProfileSetupStep(.details) }
+        case .seerr:
+            showProfileSetupStep(canRevisitSource && accountsProviders.navigationAccounts.isEmpty ? .source : .libraries)
+        case .theme, .navigation: showProfileSetupStep(.seerr)
+        case .lockOffer: showProfileSetupStep(.theme)
+        }
+    }
+
+    func saveSetupDetails(_ draft: ProfileDraft, generation: Int, continuing: Bool) {
+        guard canNavigateProfileSetup(.details, generation: generation),
+              permitsSourceSetup(generation: generation), draft.id == profileOnboardingID,
+              var profile = profileBeingOnboarded else { return }
+        let name = draft.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        applyCosmetics(draft, name: name, to: &profile)
+        profiles.update(profile)
+        if continuing { showProfileSetupStep(canRevisitSource ? .source : .libraries) }
+    }
+
+    private func clearProfileSetupDetour() {
+        // Never allow an outstanding Plex roster lookup to reopen a dismissed step.
+        plexUserSelectionGeneration &+= 1
+        postAddPresentationGeneration &+= 1
+        plexHomeUsers.clearUserSelection()
+        pendingLibrarySelection = nil
+        appliesPlexIdentityAfterLibrarySelection = false
+    }
+
+    func pauseProfileSetup(from step: ProfileOnboardingStep, generation: Int) {
+        guard canNavigateProfileSetup(step, generation: generation) else { return }
+        clearProfileSetupDetour()
+        profileOnboardingStep = nil
+        profileOnboardingID = nil
+        mustChooseProfile = true
     }
 
     /// Re-presents setup for a profile that never finished it.
@@ -1609,19 +1787,43 @@ final class PlozziOSAppModel {
         // Creation claims the ID before switching, then yields for navigation.
         // Its switch also schedules a resume; that must not take over the flow
         // before creation publishes the first step.
-        guard profileOnboardingStep == nil, profileOnboardingID == nil,
+        guard !mustChooseProfile, !requiresLaunchProfileSelection || didCompleteLaunchProfileSelection,
+              !activeProfileNeedsUnlock, parentalSwitch == nil, lockedSwitch == nil,
+              profileOnboardingStep == nil, profileOnboardingID == nil,
               pendingFirstRunStep == nil, plexHomeUsers.pendingPlexUserSelection == nil,
               pendingLibrarySelection == nil else { return }
-        guard profiles.activeProfile.needsSetup || manualICloudSetup else { return }
+        let checkpoint = profileSetupCheckpoints.firstUnfinished(for: profiles.activeProfileID)
+        guard profiles.activeProfile.needsSetup || checkpoint != nil || manualICloudSetup else { return }
         profileOnboardingID = profiles.activeProfileID
-        profileOnboardingStep = .libraries
+        // A progress marker is not authority to skip an outstanding membership decision.
+        if canRevisitSource, !profileSetupCheckpoints.stagedPlexAccounts(for: profiles.activeProfileID).isEmpty {
+            showProfileSetupStep(.source)
+            resumeStagedSetupPlex(generation: profiles.selectionGeneration)
+        } else if checkpoint != nil, needsRequiredSetupSource {
+            showProfileSetupStep(.source)
+        } else if profiles.activeProfile.needsSetup || checkpoint == nil {
+            showProfileSetupStep(initialProfileOnboardingStep)
+        } else if let checkpoint {
+            showProfileSetupStep(checkpoint == .navigation ? .theme : checkpoint)
+        }
     }
 
     /// Advances to the next setup step, releasing the watchlist import when the
     /// server/identity step is finished.
     func advanceProfileOnboarding() {
-        guard let step = profileOnboardingStep, let id = profileOnboardingID else { return }
-        if step == .libraries {
+        guard let step = profileOnboardingStep, step != .source, step != .details,
+              canNavigateProfileSetup(step, generation: profiles.selectionGeneration), pendingLibrarySelection == nil else { return }
+        if step == .libraries, needsRequiredSetupSource {
+            showProfileSetupStep(.source)
+            return
+        }
+        advanceProfileOnboarding(from: step)
+    }
+
+    private func advanceProfileOnboarding(from step: ProfileOnboardingStep) {
+        guard profileOnboardingStep == step, let id = profileOnboardingID, id == profiles.activeProfileID else { return }
+        if step == .libraries || step == .source {
+            profileSetupCheckpoints.clearStagedPlexAccounts(for: id)
             // Only NOW — with this profile's servers and identity settled — is an
             // import meaningful. Until `finishSetup` clears the gate the profile
             // holds every server it inherited, and importing against that pulls
@@ -1634,9 +1836,13 @@ final class PlozziOSAppModel {
                 }
             }
         }
-        if let next = step.next {
-            profileOnboardingStep = next
-        } else {
+        switch step {
+        case .details: return
+        case .source, .libraries: showProfileSetupStep(.seerr)
+        case .seerr: showProfileSetupStep(.theme)
+        case .theme, .navigation: showProfileSetupStep(.lockOffer)
+        case .lockOffer:
+            profileSetupCheckpoints.clear(for: id)
             profileOnboardingStep = nil
             profileOnboardingID = nil
             if id == profiles.activeProfileID, profiles.profiles.contains(where: { $0.id == id }) {
@@ -1646,19 +1852,10 @@ final class PlozziOSAppModel {
         }
     }
 
-    /// Ends setup early (the cover was swiped away). The gate still has to be
-    /// released, or the profile would never import a watchlist at all.
+    /// Dismissal pauses the sequence; only deliberate forward navigation finishes a step.
     func cancelProfileOnboarding() {
-        guard let id = profileOnboardingID else { return }
-        if profiles.finishSetup(for: id) {
-            identityIndex.warmIdentityIndex()
-            Task { @MainActor in
-                await updateTrackersForActiveProfile()
-                await prepareUniversalWatchlist()
-            }
-        }
-        profileOnboardingStep = nil
-        profileOnboardingID = nil
+        guard let step = profileOnboardingStep else { return }
+        pauseProfileSetup(from: step, generation: profiles.selectionGeneration)
     }
 
     /// The Plex account this profile has just enabled and not yet picked a user
@@ -1668,17 +1865,7 @@ final class PlozziOSAppModel {
     /// relaunch, because the enabled-but-unidentified server does. See
     /// `Profile.accountsAwaitingIdentity`.
     var pendingIdentityAccount: Account? {
-        guard let id = profiles.actionableIdentityAccountIDs(
-            forProfile: profiles.activeProfileID,
-            importAccountIDs: ProfileServerIdentityPolicy
-                .importPlexAccountIDs(
-                    in: NativeWatchlistAccounts.resolve(
-                        profiles: profiles,
-                        accountsProviders: accountsProviders
-                    )
-                )
-        ).first else { return nil }
-        return accounts.first { $0.id == id }
+        accountsProviders.pendingIdentityAccount
     }
 
     private func noteServerAwaitingIdentity(_ accountID: String, profileID: String) {
@@ -1715,19 +1902,9 @@ final class PlozziOSAppModel {
         return .init(id: .init(profileID: profiles.activeProfileID, accountID: account.id), account: account)
     }
 
-    /// Closes the question when the sheet goes away.
-    ///
-    /// Closing is NOT declining. Inferring a decline from "no Home-user binding
-    /// was written" looked equivalent and was badly wrong: watching as the
-    /// account OWNER is the normal case and leaves no binding either, so simply
-    /// closing the sheet declined the viewer's own server and emptied their
-    /// watchlist completely. Declining has to be something a person chooses,
-    /// which is what `declineIdentityPrompt` and the button that calls it are
-    /// for.
-    func concludeIdentityPrompt(_ question: ServerIdentityQuestion, decline: Bool = false) {
+    func declineIdentityPrompt(_ question: ServerIdentityQuestion) {
         guard presentableIdentityQuestion?.id == question.id, inlinePlexPINRequest == nil else { return }
-        if decline { declineIdentityPrompt(for: question.account.id) }
-        else { resolveIdentityPrompt(for: question.account.id) }
+        applyIdentityAnswer(for: question.account.id) { $0.declineAccountWatchlist(question.account.id) }
     }
 
     /// Re-reads everything scoped to the Plex identity after "watching as"
@@ -1746,14 +1923,6 @@ final class PlozziOSAppModel {
     func resolveIdentityPrompt(for accountID: String) {
         applyIdentityAnswer(for: accountID) {
             $0.resolveAccountAwaitingIdentity(accountID)
-        }
-    }
-
-    /// Records that nobody said who this profile is on this server, so its own
-    /// watchlist is left alone. See `Profile.watchlistDeclinedAccountIDs`.
-    func declineIdentityPrompt(for accountID: String) {
-        applyIdentityAnswer(for: accountID) {
-            $0.declineAccountWatchlist(accountID)
         }
     }
 
@@ -1817,6 +1986,16 @@ final class PlozziOSAppModel {
     func selectProfile(_ id: String) {
         plexOnboardingSelection = nil
         requestProfileSelection(id)
+    }
+
+    /// Presentation only. Don't start a Home-bound animation that a PIN or live Plex check
+    /// would immediately reverse. An enabled binding can require verification even without a lock badge.
+    func canStartHomeFlightOnTap(for target: Profile) -> Bool {
+        !target.isLocked
+            && !profiles.requiresParentalPIN(switchingFrom: gate.parentalFallThrough ?? profiles.activeProfile, to: target)
+            && !accountsProviders.activeAccountIDs(forProfile: target.id).contains {
+                target.homeUserBinding(forPlexAccount: $0) != nil
+            }
     }
 
     private func requestProfileSelection(_ id: String) {
@@ -1993,9 +2172,13 @@ final class PlozziOSAppModel {
         // profile the gate exists to withhold, so everything below is conditional
         // on the switch having actually landed.
         guard profiles.activeProfileID == id else { return }
-        if onboarding != nil, profileOnboardingID != nil {
-            profileOnboardingID = profiles.activeProfile.needsSetup ? id : nil
-            profileOnboardingStep = profiles.activeProfile.needsSetup ? .libraries : nil
+        if let previous = profileOnboardingID, previous != id {
+            profileOnboardingID = nil
+            profileOnboardingStep = nil
+            if onboarding != nil, profiles.activeProfile.needsSetup {
+                profileOnboardingID = id
+                showProfileSetupStep(.libraries)
+            }
         }
         if let lock, profiles.activeProfile.lock == lock { profiles.noteProfileUnlocked(id) }
         TouchFeedback.shared.invalidatePendingConfirmations()
@@ -2091,6 +2274,7 @@ final class PlozziOSAppModel {
                 mediaShareRuntime: self.mediaShareRuntime,
                 accountsProviders: self.accountsProviders,
                 settingsNamespace: self.profiles.activeNamespace,
+                appLanguage: self.appLanguage,
                 startsActive: self.applicationIsActive,
                 authenticatedHTTPResolver: self.authenticatedHTTPResolver,
                 statusPresenter: self.transientStatusPresenter
@@ -2673,6 +2857,7 @@ final class PlozziOSAppModel {
         mediaShareRuntime: DefaultMediaShareRuntime,
         accountsProviders: AccountsProvidersModel,
         settingsNamespace: String?,
+        appLanguage: AppLanguageSettingsModel,
         startsActive: Bool = true,
         authenticatedHTTPResolver: ManagedAuthenticatedHTTPResolver,
         statusPresenter: TransientStatusPresenter
@@ -2719,7 +2904,9 @@ final class PlozziOSAppModel {
                         deviceLanguage: LanguageMatch.deviceLanguageCode
                     )
                 },
-                artworkSettings: { artworkStore.load() },
+                artworkPolicy: {
+                    PlozziOSDownloadArtwork.policy(settings: artworkStore.load(), appLanguage: appLanguage)
+                },
                 startsActive: startsActive,
                 resolveArtworkItem: { record in
                     guard let accountID = record.snapshot.sourceAccountID
@@ -2728,6 +2915,25 @@ final class PlozziOSAppModel {
                           let itemID = record.snapshot.sourceItemID ?? record.managedHTTPSource?.itemID,
                           let provider = accountsProviders.provider(forAccountID: accountID) else { return nil }
                     return try await provider.item(id: itemID).taggingSource(accountID)
+                },
+                loadLogoArtwork: { item, policy in
+                    try await PlozziOSDownloadArtwork.load(for: item, policy: policy, role: .logo) { @MainActor account, id in
+                        guard !OfflineMode.shared.isEnabled,
+                              let viewer = accountsProviders.downloadUserID(for: account, profileID: namespace),
+                              let provider = accountsProviders.provider(forAccountID: account) else { throw CancellationError() }
+                        let parent: MediaItem?
+                        do {
+                            parent = try await provider.item(id: id).taggingSource(account)
+                        } catch AppError.notFound {
+                            parent = nil
+                        }
+                        try Task.checkCancellation()
+                        guard !OfflineMode.shared.isEnabled,
+                              accountsProviders.downloadUserID(for: account, profileID: namespace) == viewer else {
+                            throw CancellationError()
+                        }
+                        return parent
+                    }
                 },
                 managedURLResolver: {
                     source,
@@ -2983,12 +3189,21 @@ final class PlozziOSAppModel {
         LanguageMatch.matches(preferred, candidate)
     }
 
+    private func applyCosmetics(_ draft: ProfileDraft, name: String, to profile: inout Profile) {
+        profile.name = name
+        profile.avatarSymbol = draft.avatarSymbol
+        profile.colorIndex = draft.colorIndex
+        profile.avatarImageURL = draft.avatarImageURL
+        profile.avatarEmoji = draft.avatarEmoji
+        profile.avatarEmojiColorIndex = draft.avatarEmojiColorIndex
+    }
+
     /// Creates or updates a profile from a shared `ProfileEditorView` draft —
     /// the single draft-based persistence path shared with tvOS. Cosmetic fields
     /// (name, avatar symbol/emoji/photo, colours) are written through; every
     /// non-cosmetic field (linked account, Plex Home bindings, Seerr identity,
-    /// active-account subset) is preserved. A new profile is seeded with the
-    /// current household accounts, selected, and handed to source setup.
+    /// active-account subset) is preserved. A new profile starts without
+    /// sources, is selected, and is handed to source setup.
     /// Settings-origin creation waits for the entire Settings sheet to dismiss:
     /// activating another profile rebuilds its presentation shell.
     /// - Parameter isKids: whether a NEWLY created profile is a Kids Profile.
@@ -3004,12 +3219,7 @@ final class PlozziOSAppModel {
                 return
             }
             // Cosmetics from the editor…
-            profile.name = trimmed
-            profile.avatarSymbol = draft.avatarSymbol
-            profile.colorIndex = draft.colorIndex
-            profile.avatarImageURL = draft.avatarImageURL
-            profile.avatarEmoji = draft.avatarEmoji
-            profile.avatarEmojiColorIndex = draft.avatarEmojiColorIndex
+            applyCosmetics(draft, name: trimmed, to: &profile)
             // …plus the preserved non-cosmetic fields the draft carried through
             // unchanged, so an edit never wipes Plex Home bindings / linked
             // accounts. Membership (`activeAccountIDs`) is intentionally NOT
@@ -3027,16 +3237,14 @@ final class PlozziOSAppModel {
                 settingsSheet.pendingProfileCreation = (draft, isKids)
                 return
             }
-            // Created AWAITING SETUP, exactly as on tvOS. A new profile inherits
-            // every server, so importing a watchlist before the user has said
-            // which servers it uses — and who it watches as on them — drops the
-            // household's aggregate watchlist into it. `addAwaitingSetup` gates
-            // the import until `advanceProfileOnboarding` releases it.
             let created = profiles.addAwaitingSetup(
                 draft,
-                isKids: isKids,
-                activeAccountIDs: accounts.map(\.id)
+                isKids: isKids
             )
+            guard (try? profiles.confirmPersistedProfile(created)) != nil else {
+                accountError = .copy("Couldn’t save this profile. Try again.")
+                return
+            }
             // Claimed BEFORE the switch: `performSelectProfile` schedules a
             // deferred resume, and this new profile does need setup, so without
             // the claim already in place that resume would take the flow over and
@@ -3048,7 +3256,8 @@ final class PlozziOSAppModel {
             // a runloop yield alone cannot wait for that dismissal.
             Task { @MainActor in
                 await Task.yield()
-                profileOnboardingStep = .libraries
+                guard profileOnboardingID == created.id, profiles.activeProfileID == created.id else { return }
+                showProfileSetupStep(initialProfileOnboardingStep)
             }
         }
     }
@@ -3059,6 +3268,7 @@ final class PlozziOSAppModel {
         let outgoingProfile = profiles.activeProfile
         removeMediaAliases(forProfileID: id)
         profiles.remove(id)
+        if !profiles.profiles.contains(where: { $0.id == id }) { profileSetupCheckpoints.clear(for: id) }
         watchReconcilers[id] = nil
         if profiles.activeProfileID != previousActiveProfileID {
             // Deleting the active profile falls the selection through to whatever
@@ -3150,27 +3360,18 @@ final class PlozziOSAppModel {
         if profiles.activeProfileID == profileID {
             return accountsProviders.activeAccountIDs
         }
-        return Set(
-            profiles.activeAccountIDs(
-                for: profileID,
-                fallback: accountStore.activeAccountIDs()
-            )
-        )
+        return Set(accountsProviders.activeAccountIDs(forProfile: profileID))
     }
 
     func setAccount(_ accountID: String, enabled: Bool, for profileID: String) {
-        let previous = activeAccountIDs(for: profileID)
-        var ids = previous
-        if enabled {
-            ids.insert(accountID)
-        } else {
-            ids.remove(accountID)
+        do {
+            try profiles.updateSourceMemberships(
+                adding: enabled ? [accountID] : [], removing: enabled ? [] : [accountID], for: profileID
+            )
+        } catch {
+            accountError = .diagnostic(error.localizedDescription)
+            return
         }
-        guard ids != previous
-            || profiles.storedActiveAccountIDs(for: profileID) == nil
-            || profiles.unconfirmedAccountSelectionProfileIDs.contains(profileID)
-        else { return }
-        profiles.setActiveAccountIDs(Array(ids), for: profileID)
         watchReconcilers[profileID] = nil
         // Noted BEFORE the reload below, which schedules a watchlist import: the
         // whole point is that the import waits for the answer, and a note taken
@@ -3202,10 +3403,10 @@ final class PlozziOSAppModel {
 
     @discardableResult
     func persist(_ sessions: [UserSession], activateIPTVAccount: Bool = false) -> Bool {
+        guard let first = sessions.first else { return false }
         do {
-            let existingIDs = Set(accountsProviders.accounts.map(\.id))
-            let isFirstRun = existingIDs.isEmpty
-                && !profiles.firstRunProfileSetupComplete
+            try accountsProviders.beginSourceAuthentication()
+            let isFirstRun = try !isConnectingFirstProfileSource && accountsProviders.beginsFirstRun(adding: first.server.provider)
             var addedAccounts: [Account] = []
             var addedLiveTV = false
             var guideAccountIDs: [String] = []
@@ -3214,13 +3415,19 @@ final class PlozziOSAppModel {
                 let account = registration.account
                 // A (re)added server clears any household-removal tombstone for it.
                 clearRemovalTombstone(for: account.id)
-                providerCredentialSync.didAuthenticateLocally(accountID: account.id)
-                if registration.previousAccount == nil || activateIPTVAccount {
-                    try accountsProviders.includeIPTVAccountInActiveProfile(account)
-                    addedLiveTV = addedLiveTV || account.server.provider == .iptv
-                    if account.server.provider == .iptv { guideAccountIDs.append(account.id) }
+                accountsProviders.didAuthenticateLocally(accountID: account.id)
+                if account.server.provider != .iptv || registration.previousAccount == nil || activateIPTVAccount {
+                    try accountsProviders.connectAuthenticatedSource(account)
+                    if account.server.provider == .iptv {
+                        addedLiveTV = true
+                        guideAccountIDs.append(account.id)
+                    }
                 }
-                if registration.previousAccount == nil {
+                if account.server.provider == .plex {
+                    if try isConnectingFirstProfileSource || accountsProviders.needsPlexConnectionDecision(for: account.id) {
+                        addedAccounts.append(account)
+                    }
+                } else {
                     addedAccounts.append(account)
                 }
             }
@@ -3233,10 +3440,10 @@ final class PlozziOSAppModel {
             accountError = nil
             if addedLiveTV { settings.navigation.showsLiveTV = true }
             reloadAccountsAndCrashContext()
-            selectNewlyAddedUserIfNeeded(from: addedAccounts)
+            if completesAdditionalIdentity { pendingAdditionalUser = nil }
             for id in guideAccountIDs { guidePreparation.start(accountID: id) }
             identityIndex.warmIdentityIndex()
-            if isFirstRun, let account = addedAccounts.first {
+            if isFirstRun, let account = addedAccounts.first, account.server.provider != .plex {
                 profiles.seedDefaultProfileIdentity(
                     name: account.userName,
                     avatarImageURL: account.avatarURL?.absoluteString
@@ -3252,7 +3459,7 @@ final class PlozziOSAppModel {
         } catch {
             PlozzLog.auth.error("Unable to save authenticated accounts")
             reloadAccountsAndCrashContext()
-            accountError = error.localizedDescription
+            accountError = .diagnostic(error.localizedDescription)
             return false
         }
     }
@@ -3265,56 +3472,35 @@ final class PlozziOSAppModel {
         beginManagedServerPresentation()
     }
 
-    private func selectNewlyAddedUserIfNeeded(from addedAccounts: [Account]) {
-        guard let pendingAdditionalUser,
-              let account = addedAccounts.last(where: {
-                  $0.server.identityKey == pendingAdditionalUser.serverKey
-              })
-        else { return }
-
-        var selected = activeAccountIDs(for: pendingAdditionalUser.profileID)
-        for existing in accountsProviders.accounts
-        where existing.server.identityKey == pendingAdditionalUser.serverKey {
-            selected.remove(existing.id)
+    @discardableResult
+    func selectPlexUserDuringOnboarding(_ user: PlexHomeUser, addAllProfiles: Bool) -> Bool {
+        let setupOwner = profileSetupOwnsSourcePresentation ? profileOnboardingID : nil
+        guard let pending = plexHomeUsers.pendingPlexUserSelection else { return false }
+        if isConnectingFirstProfileSource, let setupOwner {
+            let refs = profileSetupCheckpoints.stagedPlexAccounts(for: setupOwner)
+            guard canRevisitSource,
+                  Set(plexHomeUsers.stagedSetupAccounts(matching: refs, for: setupOwner).map(\.id)) == Set(pending.applyToAccountIDs)
+            else { return false }
         }
-        selected.insert(account.id)
-        profiles.setActiveAccountIDs(
-            Array(selected),
-            for: pendingAdditionalUser.profileID
-        )
-        watchReconcilers[pendingAdditionalUser.profileID] = nil
-        reloadAccountsAndCrashContext()
-        self.pendingAdditionalUser = nil
-    }
-
-    func selectPlexUserDuringOnboarding(_ user: PlexHomeUser, addAllProfiles: Bool) {
-        guard let pending = plexHomeUsers.pendingPlexUserSelection else { return }
-        guard plexHomeUsers.selectOnboardingUser(user, addAllProfiles: addAllProfiles) else { return }
-        if addAllProfiles, let profileID = plexHomeUsers.importedOnboardingProfileID(for: user) {
-            selectProfileForPlexOnboarding(profileID) { [weak self] in
-                self?.finishPlexUserOnboarding(user, pending: pending, imported: true)
-            }
-            return
+        guard plexHomeUsers.selectOnboardingUser(user, addAllProfiles: addAllProfiles),
+              let profileID = plexHomeUsers.importedOnboardingProfileID(for: user) else { return false }
+        selectProfileForPlexOnboarding(profileID) { [weak self] in
+            guard let self, plexHomeUsers.pendingPlexUserSelection?.id == pending.id,
+                  plexHomeUsers.importedOnboardingProfileID(for: user) == profiles.activeProfileID else { return }
+            if let setupOwner { profileSetupCheckpoints.clearStagedPlexAccounts(for: setupOwner) }
+            finishPlexUserOnboarding(pending)
         }
-        finishPlexUserOnboarding(user, pending: pending, imported: false)
+        return true
     }
 
     func importPlexHomeProfilesDuringOnboarding() -> PlexHomeProfileImportResult {
         plexHomeUsers.importOnboardingProfiles()
     }
 
-    private func finishPlexUserOnboarding(
-        _ user: PlexHomeUser, pending: PlexHomeUsersModel.PendingPlexUserSelection, imported: Bool
-    ) {
-        if pending.isFirstRun && !imported {
-            profiles.seedDefaultProfileIdentity(
-                name: user.name,
-                avatarImageURL: user.avatarURL?.absoluteString
-            )
-        }
+    private func finishPlexUserOnboarding(_ pending: PlexHomeUsersModel.PendingPlexUserSelection) {
         appliesPlexIdentityAfterLibrarySelection = true
         plexHomeUsers.clearUserSelection()
-        if imported, !pending.isFirstRun, profiles.activeProfile.needsSetup {
+        if !pending.isFirstRun, profiles.activeProfile.needsSetup, !isConnectingFirstProfileSource {
             appliesPlexIdentityAfterLibrarySelection = false
             resumeProfileOnboardingIfNeeded()
             plexHomeUsers.ensurePlexIdentityForActiveProfile()
@@ -3327,15 +3513,13 @@ final class PlozziOSAppModel {
     }
 
     func cancelPlexUserSelectionDuringOnboarding() {
-        guard let pending = plexHomeUsers.pendingPlexUserSelection else { return }
+        guard plexHomeUsers.pendingPlexUserSelection != nil else { return }
         plexHomeUsers.clearUserSelection()
-        scheduleLibrarySelection(
-            accountIDs: pending.applyToAccountIDs,
-            beginsFirstRun: pending.isFirstRun
-        )
+        if pendingFirstRunStep == .plexUser { pendingFirstRunStep = nil }
     }
 
     func beginManagedServerPresentation() {
+        plexHomeUsers.clearUserSelection()
         postAddPresentationGeneration &+= 1
         plexUserSelectionGeneration &+= 1
         queuedPlexUserSelection = nil
@@ -3348,19 +3532,18 @@ final class PlozziOSAppModel {
         isManagedServerPresentationActive = false
         if let selection = queuedPlexUserSelection {
             queuedPlexUserSelection = nil
-            plexHomeUsers.presentUserSelection(selection)
             // Mirrors schedulePlexUserSelection: this drain path bypasses it,
             // so it has to enter the flow itself or the step would present as a
             // bare sheet outside the cover.
-            if selection.isFirstRun { pendingFirstRunStep = .plexUser }
+            if plexHomeUsers.presentPreparedUserSelection(selection), selection.isFirstRun { pendingFirstRunStep = .plexUser }
         } else if let accountIDs = queuedLibraryAccountIDs {
             let beginsFirstRun = queuedLibrarySelectionBeginsFirstRun
             queuedLibraryAccountIDs = nil
             queuedLibrarySelectionBeginsFirstRun = false
-            scheduleLibrarySelection(
-                accountIDs: accountIDs,
-                beginsFirstRun: beginsFirstRun
-            )
+            if queuedLibraryProfileGeneration == profiles.selectionGeneration {
+                scheduleLibrarySelection(accountIDs: accountIDs, beginsFirstRun: beginsFirstRun)
+            }
+            queuedLibraryProfileGeneration = nil
         }
         // A dismissed add-user sheet must not make a later unrelated sign-in
         // auto-select itself for this profile.
@@ -3369,6 +3552,17 @@ final class PlozziOSAppModel {
 
     func completeLibrarySelection() {
         guard plexHomeUsers.pendingPlexPINRequest == nil else { return }
+        if profileOnboardingStep == .source {
+            guard isConnectingFirstProfileSource, let selection = pendingLibrarySelection,
+                  permitsSourceSetup(generation: selection.profileGeneration) else { return }
+            pendingLibrarySelection = nil
+            appliesPlexIdentityAfterLibrarySelection = false
+            // SMB roots can be turned off here. If none remain and a source
+            // is required, dismiss Libraries back to the provider choices.
+            guard allowsStandalonePlayback || !accountsProviders.activeAccountIDs.isDisjoint(with: selection.accountIDs) else { return }
+            advanceProfileOnboarding(from: .source)
+            return
+        }
         pendingLibrarySelection = nil
         if beginsFirstRunAfterLibrarySelection {
             beginsFirstRunAfterLibrarySelection = false
@@ -3404,46 +3598,56 @@ final class PlozziOSAppModel {
 
     private func preparePostSignInOnboarding(
         for accounts: [Account],
-        beginsFirstRun: Bool
+        beginsFirstRun: Bool,
+        restoringPlexChoice: Bool = false
     ) {
         plexUserSelectionGeneration &+= 1
         let generation = plexUserSelectionGeneration
-        guard let account = accounts.first(where: {
-            $0.server.provider == .plex
-                && profiles.activeProfile.homeUserBinding(
-                    forPlexAccount: $0.id
-                ) == nil
-        }) else {
+        let plexAccounts = accounts.filter { $0.server.provider == .plex }
+        let setupOwner = profileSetupOwnsSourcePresentation && canRevisitSource ? profileOnboardingID : nil
+        guard let first = plexAccounts.first else {
             scheduleLibrarySelection(
                 accountIDs: accounts.map(\.id),
                 beginsFirstRun: beginsFirstRun
             )
             return
         }
+        let request = plexHomeUsers.beginOnboarding(accountIDs: plexAccounts.map(\.id), forNewProfile: isConnectingFirstProfileSource)
         Task {
-            let users = await plexHomeUsers.plexHomeUsers(
-                forAccountID: account.id
-            )
-            guard generation == plexUserSelectionGeneration else { return }
-            guard users.count >= 2,
-                  accountsProviders.accounts.contains(where: {
-                      $0.id == account.id
-                  }) else {
-                scheduleLibrarySelection(
-                    accountIDs: accounts.map(\.id),
-                    beginsFirstRun: beginsFirstRun
+            do {
+                let route = try await plexHomeUsers.prepareOnboarding(
+                    request, isFirstRun: beginsFirstRun, requiresHomeSelection: restoringPlexChoice
                 )
+                guard generation == plexUserSelectionGeneration, plexHomeUsers.ownsOnboardingRequest(request) else { return }
+                switch route {
+                case .restored:
+                    if let setupOwner {
+                        profileSetupCheckpoints.clearStagedPlexAccounts(for: setupOwner)
+                        scheduleLibrarySelection(accountIDs: plexAccounts.map(\.id))
+                    }
+                    plexHomeUsers.ensurePlexIdentityForActiveProfile()
+                case .choose(let selection):
+                    if let setupOwner {
+                        let refs = Dictionary(uniqueKeysWithValues: accountsProviders.accounts.compactMap { account in
+                            selection.applyToAccountIDs.contains(account.id)
+                                ? (account.id, account.credentialRevision.rawValue.uuidString) : nil
+                        })
+                        profileSetupCheckpoints.stagePlexAccounts(refs, for: setupOwner)
+                    }
+                    schedulePlexUserSelection(selection)
+                case .libraries(let ids):
+                    if let setupOwner { profileSetupCheckpoints.clearStagedPlexAccounts(for: setupOwner) }
+                    if beginsFirstRun {
+                        profiles.seedDefaultProfileIdentity(name: first.userName, avatarImageURL: first.avatarURL?.absoluteString)
+                    }
+                    scheduleLibrarySelection(accountIDs: ids, beginsFirstRun: beginsFirstRun)
+                }
+            } catch is CancellationError {
                 return
+            } catch {
+                guard generation == plexUserSelectionGeneration, plexHomeUsers.ownsOnboardingRequest(request) else { return }
+                accountError = .copy((error as? AppError ?? .serverUnreachable).userMessage)
             }
-            schedulePlexUserSelection(
-                PlexHomeUsersModel.PendingPlexUserSelection(
-                    accountID: account.id,
-                    serverName: account.server.name,
-                    users: users,
-                    isFirstRun: beginsFirstRun,
-                    applyToAccountIDs: accounts.map(\.id)
-                )
-            )
         }
     }
 
@@ -3452,6 +3656,7 @@ final class PlozziOSAppModel {
         let shareAccountKey = mediaShareAccountService.mediaShareAccountKey(
             for: removedAccount
         )
+        plexHomeUsers.preserveLegacyOrigins(beforeRemoving: [id])
         do {
             try accountStore.remove(id: id)
             plexHomeUsers.forgetAccount(id)
@@ -3482,7 +3687,7 @@ final class PlozziOSAppModel {
             pending.ignore(id)
             accountError = nil
         } catch {
-            accountError = error.localizedDescription
+            accountError = .diagnostic(error.localizedDescription)
         }
     }
 
@@ -3496,7 +3701,7 @@ final class PlozziOSAppModel {
         libraryConfiguration: MediaShareLibraryConfiguration? = nil
     ) -> Bool {
         do {
-            let prepared = try mediaShareConfigurationService.saveNFS(
+            let prepared = try mediaShareConfigurationService.prepareNFS(
                 host: host,
                 port: port,
                 exportPath: exportPath,
@@ -3504,13 +3709,14 @@ final class PlozziOSAppModel {
                 displayName: displayName,
                 libraryConfiguration: libraryConfiguration
             )
+            try accountsProviders.registerMediaShare(prepared, using: mediaShareConfigurationService)
             reloadAccountsAndCrashContext()
             identityIndex.warmIdentityIndex()
             preparePostShareOnboarding(prepared)
             accountError = nil
             return true
         } catch {
-            accountError = error.localizedDescription
+            accountError = .diagnostic(error.localizedDescription)
             return false
         }
     }
@@ -3527,7 +3733,7 @@ final class PlozziOSAppModel {
         libraryConfiguration: MediaShareLibraryConfiguration? = nil
     ) -> Bool {
         do {
-            let prepared = try mediaShareConfigurationService.saveSMB(
+            let prepared = try mediaShareConfigurationService.prepareSMB(
                 host: host,
                 port: port,
                 share: share,
@@ -3537,13 +3743,14 @@ final class PlozziOSAppModel {
                 subpath: subpath,
                 libraryConfiguration: libraryConfiguration
             )
+            try accountsProviders.registerMediaShare(prepared, using: mediaShareConfigurationService)
             reloadAccountsAndCrashContext()
             identityIndex.warmIdentityIndex()
             preparePostShareOnboarding(prepared)
             accountError = nil
             return true
         } catch {
-            accountError = error.localizedDescription
+            accountError = .diagnostic(error.localizedDescription)
             return false
         }
     }
@@ -3557,20 +3764,21 @@ final class PlozziOSAppModel {
         libraryConfiguration: MediaShareLibraryConfiguration? = nil
     ) -> Bool {
         do {
-            let prepared = try mediaShareConfigurationService.saveWebDAV(
+            let prepared = try mediaShareConfigurationService.prepareWebDAV(
                 baseURL: baseURL,
                 auth: auth,
                 trustPin: trustPin,
                 displayName: displayName,
                 libraryConfiguration: libraryConfiguration
             )
+            try accountsProviders.registerMediaShare(prepared, using: mediaShareConfigurationService)
             reloadAccountsAndCrashContext()
             identityIndex.warmIdentityIndex()
             preparePostShareOnboarding(prepared)
             accountError = nil
             return true
         } catch {
-            accountError = error.localizedDescription
+            accountError = .diagnostic(error.localizedDescription)
             return false
         }
     }
@@ -3587,7 +3795,7 @@ final class PlozziOSAppModel {
         libraryConfiguration: MediaShareLibraryConfiguration? = nil
     ) -> Bool {
         do {
-            let prepared = try mediaShareConfigurationService.saveSFTP(
+            let prepared = try mediaShareConfigurationService.prepareSFTP(
                 host: host,
                 port: port,
                 path: path,
@@ -3597,13 +3805,14 @@ final class PlozziOSAppModel {
                 displayName: displayName,
                 libraryConfiguration: libraryConfiguration
             )
+            try accountsProviders.registerMediaShare(prepared, using: mediaShareConfigurationService)
             reloadAccountsAndCrashContext()
             identityIndex.warmIdentityIndex()
             preparePostShareOnboarding(prepared)
             accountError = nil
             return true
         } catch {
-            accountError = error.localizedDescription
+            accountError = .diagnostic(error.localizedDescription)
             return false
         }
     }
@@ -3616,25 +3825,26 @@ final class PlozziOSAppModel {
         libraryConfiguration: MediaShareLibraryConfiguration? = nil
     ) -> Bool {
         do {
-            let prepared = try mediaShareConfigurationService.saveFTP(
+            let prepared = try mediaShareConfigurationService.prepareFTP(
                 baseURL: baseURL,
                 auth: auth,
                 displayName: displayName,
                 libraryConfiguration: libraryConfiguration
             )
+            try accountsProviders.registerMediaShare(prepared, using: mediaShareConfigurationService)
             reloadAccountsAndCrashContext()
             identityIndex.warmIdentityIndex()
             preparePostShareOnboarding(prepared)
             accountError = nil
             return true
         } catch {
-            accountError = error.localizedDescription
+            accountError = .diagnostic(error.localizedDescription)
             return false
         }
     }
 
     private func presentLibrarySelection(accountIDs: [String]) {
-        let activeIDs = Set(accountsProviders.accounts.map(\.id))
+        let activeIDs = accountsProviders.activeAccountIDs
         let available = accountIDs.filter(activeIDs.contains)
         guard !available.isEmpty else {
             let wasFirstRun = beginsFirstRunAfterLibrarySelection
@@ -3646,7 +3856,10 @@ final class PlozziOSAppModel {
             if wasFirstRun { advanceFirstRunStep(to: .confirmProfile) }
             return
         }
-        pendingLibrarySelection = PendingLibrarySelection(accountIDs: available)
+        pendingLibrarySelection = PendingLibrarySelection(accountIDs: available, profileGeneration: profiles.selectionGeneration)
+        if isConnectingFirstProfileSource {
+            profileSetupCheckpoints.recordReached(.libraries, for: profiles.activeProfileID)
+        }
         if beginsFirstRunAfterLibrarySelection { pendingFirstRunStep = .libraries }
         plexHomeUsers.ensurePlexIdentityForActiveProfile()
     }
@@ -3654,8 +3867,8 @@ final class PlozziOSAppModel {
     private func preparePostShareOnboarding(
         _ prepared: PreparedMediaShareAccount
     ) {
-        guard prepared.previousAccount == nil else { return }
-        let beginsFirstRun = accountsProviders.accounts.count == 1
+        guard prepared.previousAccount == nil || isConnectingFirstProfileSource else { return }
+        let beginsFirstRun = !isConnectingFirstProfileSource && accountsProviders.accounts.count == 1
             && !profiles.firstRunProfileSetupComplete
         if beginsFirstRun {
             profiles.seedDefaultProfileIdentity(
@@ -3704,7 +3917,7 @@ final class PlozziOSAppModel {
         if isManagedServerPresentationActive {
             queuedPlexUserSelection = selection
         } else {
-            plexHomeUsers.presentUserSelection(selection)
+            guard plexHomeUsers.presentPreparedUserSelection(selection) else { return }
             // First run renders this step inside the flow cover; the standalone
             // sheet stays for the later add-a-server case.
             if selection.isFirstRun { pendingFirstRunStep = .plexUser }
@@ -3724,14 +3937,16 @@ final class PlozziOSAppModel {
         beginsFirstRunAfterLibrarySelection = beginsFirstRun
         postAddPresentationGeneration &+= 1
         let generation = postAddPresentationGeneration
+        let profileGeneration = profiles.selectionGeneration
         if isManagedServerPresentationActive {
             queuedLibraryAccountIDs = accountIDs
+            queuedLibraryProfileGeneration = profileGeneration
             queuedLibrarySelectionBeginsFirstRun = beginsFirstRun
             return
         }
         Task {
             await Task.yield()
-            guard generation == postAddPresentationGeneration else { return }
+            guard generation == postAddPresentationGeneration, profiles.selectionGeneration == profileGeneration else { return }
             presentLibrarySelection(accountIDs: accountIDs)
         }
     }

@@ -59,6 +59,8 @@ struct PlayerPresentation: View {
     @Environment(\.externalPlaybackContext) private var externalContext
     @State private var versionChoice = PlaybackVersionChoiceModel()
     @State private var versionChoiceFailed = false
+    @State private var rateLimited = false
+    @State private var preparationAttempt = 0
     @State private var sourceUnavailable = false
     @State private var versionChoiceFailureMessage: LocalizedStringResource = "Please try playing this video again."
 
@@ -109,7 +111,7 @@ struct PlayerPresentation: View {
                     .tint(.white)
             }
         }
-        .task {
+        .task(id: preparationAttempt) {
             if viewModel == nil {
                 guard externalContext?().isAuthorized != false else {
                     dismiss()
@@ -170,6 +172,9 @@ struct PlayerPresentation: View {
             dismiss()
         } : nil)
         .alert(sourceUnavailable ? "Source Unavailable" : "Couldn't load versions", isPresented: $versionChoiceFailed) {
+            if rateLimited && viewModel == nil {
+                Button("Try Again") { preparationAttempt += 1 }
+            }
             Button("Close player") { dismiss() }
         } message: {
             if sourceUnavailable {
@@ -403,6 +408,7 @@ struct PlayerPresentation: View {
         guard isPresented else { return }
         viewModel?.setPaused(true)
         sourceUnavailable = error as? AppError == .unauthorized
+        if case .rateLimited = error as? AppError { rateLimited = true } else { rateLimited = false }
         versionChoiceFailureMessage = PlaybackVersionChoiceModel.reportFailure(error)
         versionChoiceFailed = true
     }

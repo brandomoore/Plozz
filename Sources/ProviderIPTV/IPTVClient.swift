@@ -8,7 +8,7 @@ actor IPTVClient: ApplicationStorageParticipant {
     private static let playlistCatalogScope = "playlist-v5"
     private var cachedLineup: (stamp: LiveLineupStamp, entries: [IPTVLineupEntry])?
     private var cachedGuideLineup: SavedGuideLineup?
-    let credential: IPTVCredential
+    nonisolated let credential: IPTVCredential
     private let http: IPTVHTTP
     private let artworkSecrets: [String]
     let catalog: IPTVCatalog
@@ -21,7 +21,14 @@ actor IPTVClient: ApplicationStorageParticipant {
     private let storageLifecycle: ApplicationStorageLifecycle
     private var guideDiscoveryResult: Result<Void, Error>?
     private var authenticatedAt: Date?
-    private var liveExtension = "ts"
+    private var liveFormats: Set<String> = []
+    private let liveFormatPreference: XtreamLiveFormatPreference?
+    private var accountAuthTask: Task<Void, Never>?
+    private var accountAuthID: UUID?
+    private var accountAuthWaiters: [UUID: CheckedContinuation<Void, Error>] = [:]
+    private var backgroundAuthTask: Task<Void, Never>?
+    private var backgroundAuthID: UUID?
+    private var backgroundAuthRetryAfter: Date?
     private var cachedGuide: (url: URL, data: Data, expires: Date)?
     private var guideCacheExpiry: Task<Void, Never>?
     private var guideCacheGeneration = UUID()
@@ -79,9 +86,11 @@ actor IPTVClient: ApplicationStorageParticipant {
     init(
         credential: IPTVCredential, directory: URL? = nil, configuration: URLSessionConfiguration? = nil,
         storageLifecycle: ApplicationStorageLifecycle = .shared,
+        liveFormatPreference: XtreamLiveFormatPreference? = nil,
         progress: @escaping @Sendable (IPTVImportProgress) -> Void = { _ in }
     ) throws {
         self.credential = credential
+        self.liveFormatPreference = liveFormatPreference
         self.storageLifecycle = storageLifecycle
         artworkSecrets = IPTVRedirectPolicy.protectedValues(url: credential.address, headers: credential.headers)
             + [credential.password].filter { !$0.isEmpty }
@@ -102,6 +111,10 @@ actor IPTVClient: ApplicationStorageParticipant {
     func prepareForSuspension() {
         guard !storageLifecycle.isActive else { return }
         refresh?.cancel()
+        backgroundAuthID = nil
+        backgroundAuthTask?.cancel()
+        backgroundAuthTask = nil
+        cancelAccountAuthentication()
         cancelRefreshAdmissions()
         didReclaimJournal = false
         cachedLineup = nil
@@ -145,7 +158,38 @@ actor IPTVClient: ApplicationStorageParticipant {
             }
             return
         }
+        try Task.checkCancellation()
+        guard !isClosed else { throw CancellationError() }
+        if accountAuthTask == nil {
+            startAccountAuthentication()
+        }
+        try await waitForAccountAuthentication()
+    }
+
+    private func startAccountAuthentication() {
+        let id = UUID()
+        accountAuthID = id
+        accountAuthTask = Task {
+            let result: Result<Void, Error>
+            do {
+                try await self.performAccountAuthentication(id: id)
+                result = .success(())
+            } catch {
+                result = .failure(error)
+            }
+            guard self.accountAuthID == id else { return }
+            self.accountAuthID = nil
+            self.accountAuthTask = nil
+            let waiters = self.accountAuthWaiters.values
+            self.accountAuthWaiters.removeAll()
+            for waiter in waiters { waiter.resume(with: result) }
+        }
+    }
+
+    private func performAccountAuthentication(id: UUID) async throws {
         let response = try await object(url: endpoint())
+        try Task.checkCancellation()
+        guard !isClosed, accountAuthID == id else { throw CancellationError() }
         let user = response.object("user_info")
         guard user.integer("auth") == 1 else { throw IPTVError.authentication }
         if let status = user.text("status"), status.lowercased() != "active" { throw IPTVError.expired }
@@ -153,8 +197,40 @@ actor IPTVClient: ApplicationStorageParticipant {
             throw IPTVError.expired
         }
         let formats = user.array("allowed_output_formats").compactMap(\.text)
-        liveExtension = formats.contains("m3u8") ? "m3u8" : "ts"
+        liveFormats = Set(formats.map { $0.lowercased() })
         authenticatedAt = Date()
+        backgroundAuthRetryAfter = nil
+    }
+
+    private func waitForAccountAuthentication() async throws {
+        let id = UUID()
+        try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+                accountAuthWaiters[id] = continuation
+            }
+            try Task.checkCancellation()
+        } onCancel: {
+            Task { await self.cancelAccountAuthWaiter(id) }
+        }
+    }
+
+    private func cancelAccountAuthWaiter(_ id: UUID) {
+        accountAuthWaiters.removeValue(forKey: id)?.resume(throwing: CancellationError())
+        if accountAuthWaiters.isEmpty {
+            accountAuthID = nil
+            accountAuthTask?.cancel()
+            accountAuthTask = nil
+        }
+    }
+
+    private func cancelAccountAuthentication() {
+        accountAuthID = nil
+        accountAuthTask?.cancel()
+        accountAuthTask = nil
+        let waiters = accountAuthWaiters.values
+        accountAuthWaiters.removeAll()
+        for waiter in waiters { waiter.resume(throwing: CancellationError()) }
     }
 
     func ensureCatalog(_ library: String, force: Bool = false) async throws {
@@ -918,14 +994,89 @@ actor IPTVClient: ApplicationStorageParticipant {
         catch { PlozzLog.networking.info("IPTV lineup copy was not prepared") }
     }
 
+    #if DEBUG
+    private var beforeBackgroundAuthFailureCommitForTesting: (@Sendable () async -> Void)?
+
+    func setBeforeBackgroundAuthFailureCommitForTesting(_ hook: (@Sendable () async -> Void)?) {
+        beforeBackgroundAuthFailureCommitForTesting = hook
+    }
+
+    var isAuthenticatedForTesting: Bool { authenticatedAt != nil }
+    var hasBackgroundAuthRetryAfterForTesting: Bool { backgroundAuthRetryAfter != nil }
+
+    func backdateAuthenticationForTesting(by seconds: TimeInterval) {
+        authenticatedAt = authenticatedAt?.addingTimeInterval(-seconds)
+        backgroundAuthRetryAfter = nil
+    }
+
+    func awaitBackgroundAuthenticationForTesting() async {
+        await backgroundAuthTask?.value
+    }
+    #endif
+
+    private func ensureDeliveryAuthentication(isLive: Bool) async throws {
+        guard let authenticatedAt else {
+            try await authenticate()
+            return
+        }
+        guard Date().timeIntervalSince(authenticatedAt) > 300 else { return }
+        guard isLive else {
+            try await authenticate()
+            return
+        }
+        guard backgroundAuthTask == nil, !isClosed else { return }
+        if let retryAfter = backgroundAuthRetryAfter, retryAfter > Date() { return }
+        // Refresh Xtream account status in the background so live channel zaps do not stall on
+        // player_api.php, while revoking stale auth if credentials or subscription expired.
+        let id = UUID()
+        backgroundAuthID = id
+        backgroundAuthTask = Task {
+            await self.runBackgroundAuthentication(id: id)
+        }
+    }
+
+    private func runBackgroundAuthentication(id: UUID) async {
+        defer {
+            if backgroundAuthID == id {
+                backgroundAuthID = nil
+                backgroundAuthTask = nil
+            }
+        }
+        do {
+            try await authenticate()
+        } catch is CancellationError {
+            return
+        } catch IPTVError.authentication, IPTVError.expired, AppError.unauthorized, AppError.invalidCredentials {
+            #if DEBUG
+            await beforeBackgroundAuthFailureCommitForTesting?()
+            #endif
+            guard !isClosed, !Task.isCancelled, backgroundAuthID == id else { return }
+            authenticatedAt = nil
+            backgroundAuthRetryAfter = nil
+        } catch {
+            let nsError = error as NSError
+            if nsError.domain == NSURLErrorDomain, nsError.code == NSURLErrorCancelled { return }
+            #if DEBUG
+            await beforeBackgroundAuthFailureCommitForTesting?()
+            #endif
+            guard !isClosed, !Task.isCancelled, backgroundAuthID == id else { return }
+            backgroundAuthRetryAfter = Date().addingTimeInterval(15)
+        }
+    }
+
     func delivery(_ id: String) async throws -> (url: URL, headers: [String: String], formatHint: MediaFormatHint) {
-        let record = try await record(id)
+        try await delivery(for: try await record(id))
+    }
+
+    func delivery(for record: IPTVRecord) async throws -> (url: URL, headers: [String: String], formatHint: MediaFormatHint) {
         let url: URL
         if let address = record.streamURL { url = address }
         else if let nativeID = record.streamID {
-            if authenticatedAt.map({ Date().timeIntervalSince($0) > 300 }) != false { try await authenticate() }
+            try await ensureDeliveryAuthentication(isLive: record.isLive)
             let group = record.isLive ? "live" : record.item.kind == .episode ? "series" : "movie"
-            let fileExtension = record.isLive ? liveExtension : record.container ?? "mp4"
+            let fileExtension = record.isLive
+                ? try (liveFormatPreference?.load() ?? .hls).fileExtension(allowed: liveFormats)
+                : record.container ?? "mp4"
             let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
             let parts = [group, credential.username, credential.password, nativeID + "." + fileExtension]
             let encoded = parts.compactMap { $0.addingPercentEncoding(withAllowedCharacters: allowed) }
@@ -1296,6 +1447,10 @@ actor IPTVClient: ApplicationStorageParticipant {
     func cancel() {
         isClosed = true
         refresh?.cancel()
+        backgroundAuthID = nil
+        backgroundAuthTask?.cancel()
+        backgroundAuthTask = nil
+        cancelAccountAuthentication()
         cancelRefreshAdmissions()
         clearGuideCache()
         guideRefreshes.removeAll()

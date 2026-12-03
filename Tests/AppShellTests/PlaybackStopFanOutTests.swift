@@ -323,11 +323,11 @@ final class PlaybackStopFanOutTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
         let profiles = ProfilesModel(store: ProfileStore(defaults: defaults))
-        var first = profiles.add(name: "Viewer A")
+        var first = profiles.add(name: "Viewer A", activeAccountIDs: ["shared-plex"])
         first.plexHomeUserAccountID = "shared-plex"
         first.plexHomeUserID = "home-a"
         profiles.update(first)
-        var second = profiles.add(name: "Viewer B")
+        var second = profiles.add(name: "Viewer B", activeAccountIDs: ["shared-plex"])
         second.plexHomeUserAccountID = "shared-plex"
         second.plexHomeUserID = "home-b"
         profiles.update(second)

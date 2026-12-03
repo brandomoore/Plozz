@@ -2,6 +2,22 @@
 
 [Home task map](../../Sources/FeatureHome/README.md#where-to-look-first)
 
+In portrait at standard density, iPhone Library Browse fits three whole posters
+across on typical phones (375–440 pt wide). A short row starts at the same
+leading edge without enlarging its posters. Accessibility text sizes keep a
+single column.
+
+## Emby Mixed Content
+
+Mixed Content libraries appear in Settings → Libraries. By default, Browse
+lists movies and series together, including titles nested in folders. Emby
+pages this list within the selected library; movies open as movies and series
+open as shows. Choose **Folders** to see the server's original hierarchy.
+Opening a folder lists its immediate children, even when it contains only one movie.
+An enabled Mixed Content library also keeps Upcoming available, even when it is
+the profile's only library.
+Ordinary folders and music libraries keep their existing behavior.
+
 ## Inline library collections
 
 Movie Browse follows the server's collection presentation automatically under
@@ -68,6 +84,12 @@ long titles truncate to fit alongside Back and the menus. Watchlist
 and library grids use that same mobile toolbar placement, keeping supported
 query actions available while the content scrolls without adding a pinned
 content header.
+On iPhone and iPad, the expanded row keeps Home's ambient background (or the
+theme's solid color when gradients are off). Opening a row shows its already-loaded
+titles and cached posters immediately. A paged shelf still fetches from its original
+cursor: the response replaces the preview rather than appending duplicate cards or
+skipping records filtered out of Home. A first page without a usable preview or a
+replacement sort/filter shows grid placeholders; pagination keeps visible cards in place.
 Library Browse places Filter before Sort on both platforms, keeping Sort at the
 trailing end of the query controls.
 
@@ -109,6 +131,12 @@ the preview does not reinterpret its account-wide membership. Browse controls
 are destination-local and do not change the Home row's settings or order.
 
 ## Browse failures
+
+The library grid uses the reported total for scrolling, but allocates a slot
+only when its title is fetched or its cell appears. Opening All Libraries does
+not allocate a placeholder for every title across every included library.
+Crash reports distinguish `allLibraries` from `library` without including
+library names or identifiers.
 
 - **Library browse failures** — Browse, Collections, Playlists and their member
   pages use the shared Details / Try Again actions on mobile and TV, including

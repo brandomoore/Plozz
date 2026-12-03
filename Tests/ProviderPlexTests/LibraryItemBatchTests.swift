@@ -41,6 +41,34 @@ final class LibraryItemBatchTests: XCTestCase {
         XCTAssertEqual(items.map(\.id), ["2"])
     }
 
+    func testEpisodeDownloadBatchMatchesIndividualDetailEvenWhenSeasonChildrenAreSparse() async throws {
+        let http = StubHTTPClient()
+        let episode = """
+        {"ratingKey":"1","type":"episode","title":"Pilot","Media":[
+          {"id":101,"height":1080,"Part":[{"key":"/library/parts/11/file","file":"Pilot.HD.mkv"}]},
+          {"id":102,"height":2160,"Part":[{"key":"/library/parts/12/file","file":"Pilot.UHD.mkv"}]}]}
+        """
+        http.stub(pathSuffix: "/library/metadata/3/children", json: """
+        {"MediaContainer":{"Metadata":[{"ratingKey":"1","type":"episode","title":"Pilot",
+          "Media":[{"id":101,"height":1080}]}]}}
+        """)
+        http.stub(pathSuffix: "/library/metadata/1,2", json: """
+        {"MediaContainer":{"Metadata":[{"ratingKey":"2","type":"episode","title":"Second"},\(episode)]}}
+        """)
+        http.stub(pathSuffix: "/library/metadata/1", json: """
+        {"MediaContainer":{"Metadata":[\(episode)]}}
+        """)
+        let source: any DownloadVersionBatchProviding = provider(http: http)
+        let children = try await source.children(of: "3")
+        XCTAssertFalse(try XCTUnwrap(children.first).hasMultipleVersions)
+        let batch = try await source.libraryItems(ids: ["1", "2"])
+        let exact = try XCTUnwrap(batch.first { $0.id == "1" })
+        let detail = try await source.item(id: "1")
+        XCTAssertEqual(exact.versions, detail.versions)
+        XCTAssertEqual(exact.versions.map(\.playbackMediaSourceID), ["101", "102"])
+        XCTAssertEqual(exact.versions.map(\.fileName), ["Pilot.HD.mkv", "Pilot.UHD.mkv"])
+    }
+
     func testUnexpectedMissingAndDuplicateRatingKeysFail() async {
         for records in [
             #"[{"ratingKey":"3","type":"movie"}]"#,

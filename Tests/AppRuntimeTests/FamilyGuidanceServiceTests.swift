@@ -27,12 +27,10 @@ final class FamilyGuidanceServiceTests: XCTestCase {
             suite = "FamilyGuidanceTests.\(UUID())"
             defaults = UserDefaults(suiteName: suite)!
             let store = ProfileStore(defaults: defaults)
-            store.saveProfiles([
-                Profile(id: "owner", name: "Owner"),
-                Profile(id: "child", name: "Child").settingHomeUserBinding(
-                    .init(homeUserID: "child-user", name: "Child", requiresPIN: false), forPlexAccount: "account"
-                )
-            ])
+            let child = Profile(id: "child", name: "Child")
+            store.saveProfiles([Profile(id: "owner", name: "Owner"), homeUser ? child.settingHomeUserBinding(
+                .init(homeUserID: "child-user", name: "Child", requiresPIN: false), forPlexAccount: "account"
+            ) : child])
             store.setActiveProfileID(homeUser ? "child" : "owner")
             profiles = ProfilesModel(store: store)
             let accountStore = AccountStore(secureStore: InMemorySecureStore())

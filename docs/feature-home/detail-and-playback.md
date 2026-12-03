@@ -31,6 +31,12 @@ cached episode.
 
 ## Consistent navigation
 
+On a person page, **Known for** and the owned-library shelves use the same
+credit. A matching catalog ID connects translated titles without changing the
+library item that opens. Catalog names follow the display language with English
+as fallback; custom library names and server artwork stay intact. Returning to a
+person page resumes an interrupted catalog lookup without reloading owned credits.
+
 Ordinary Search, Home, Continue Watching, library and recommendation navigation
 use the same source-ranking policy. A library origin identifies an otherwise
 untagged seed's account; it is not a source preference. Equivalent sources use
@@ -149,6 +155,12 @@ strong catalog identity; native titles, artwork and watch state remain intact.
 Missing, stale or unavailable index entries fall back to the existing verified
 search. Index membership alone is not enough to display a synthetic library card.
 
+Ownership considers only active accounts and enabled libraries, in both display
+modes. The index retains each copy's library from its scan; fallback searches
+pass the account's own exclusions to its provider. Unknown library provenance
+cannot establish ownership on an account with disabled libraries. A discovery
+recommendation without an eligible copy remains external, rather than disappearing.
+
 Plex, Jellyfin and Emby fetch known copies in exact-ID batches scoped to the
 authenticated account, including when several accounts use the same provider.
 Silo, shares and other providers without the optional `LibraryItemBatchProviding`
@@ -159,12 +171,10 @@ Raw item IDs never identify an account or combine different servers' responses.
 At most six batch/individual lookup or search jobs run concurrently, with a 24-candidate budget and
 twelve distinct displayed results. Known indexed copies reserve display slots,
 so a full indexed row does not initiate searches for unused later recommendations.
-Unknown candidates retain bounded lookahead so a slow early search cannot hold
-back a full set of later matches.
-Provider order and continuation priority remain intact. Fast rows publish as a
-batch immediately on completion; slower fallbacks retain 400-ms coalesced progress.
-A cancellable publication timer exposes ready cards even when another server is
-still pending and no further result arrives to trigger publication.
+Fast rows appear together as soon as matching finishes. When a lookup stalls,
+both shells publish verified matches in recommendation order at 400-ms intervals,
+even if no other server responds. A full row can appear sooner. A late
+higher-ranked match can move ahead of earlier results. Posters load independently.
 The detail model owns cancellation, including native lookups, and resumes an
 interrupted row when returning. Cancelled recommendation responses do not enter
 the public cache. Discovery's external-inclusive mode remains network-free after
@@ -345,7 +355,9 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   Explicit episode entries retain that episode as the hero's watched-action
   target. The opening card selects identity, not ongoing watch state: TV and
   mobile resolve the loaded episode with live resume data, never reapplying the
-  original card's watched flag after a toggle.
+  original card's watched flag after a toggle. A returned season keeps the
+  local playback checkpoint if the server still reports the old episode state.
+  Completing an automatically selected episode releases Play to the next one.
   Playback resume reconciliation excludes sources of another media kind. A
   series page's source inventory must not clear its hero episode's saved position
   or contribute the show's watched state; eligible episode sources still use
@@ -395,12 +407,14 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   existing focus-restoration behavior rather than claiming Play again.
   Series with loose episodes but no season tabs retain the same browser-stage
   spacing, so the Episodes heading cannot overlap the resting hero action.
+  Enlarged episode captions grow the rail downward. They do not center taller
+  cards across the upper rail edge or move the browser's focus anchor.
   Episode-rail re-entry measures the remembered card before revealing it.
   An already-visible card keeps its horizontal position instead of snapping to
   the leading edge when focus moves to Seasons, the hero, or lower details.
   Ratings and Details count as leaving the browser, so returning restores its
   full vertical stage without replacing the browsed card with a loading slot.
-  Direct returns from Related to an episode restore that stage during UIKit's
+  Direct returns from a lower row to an episode restore that stage during UIKit's
   focus handoff. A SwiftUI focus-entry scroll alone can be
   overwritten by the native card's reveal, leaving actual focus offscreen.
   The page return starts its own 0.6-second ease-in/ease-out animation immediately,
@@ -411,11 +425,14 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   with Reduce Motion. Leaving the browser releases its scroll guard during the
   native focus handoff, before UIKit reveals the next row; stale SwiftUI reveal
   state cannot relock the page during rapid Up/Down reversals.
-  A populated Related rail owns a full-width native focus section, so Down from
-  a horizontally distant episode reaches even a single Related card before
-  Cast. Empty and loading Related rows add no focus stop.
+  Cast & Crew precedes Related, as on iOS. Each populated rail owns a full-width
+  native focus section, so Down from a horizontally distant episode reaches
+  even a single cast member. First entry lands on the first listed person;
+  after browsing Cast, re-entry returns to the last focused person. Without
+  credits, focus can go straight to Related.
+  Empty and loading Related rows add no focus stop.
   Leaving for lower details also re-arms the episode entry gate. Returning
-  through a different Related column, even while rapidly passing through to
+  through a different Cast column, even while rapidly passing through to
   the hero, preserves the last browsed episode instead of remembering a
   geometrically closer card encountered in transit.
   The compact logo above Seasons fits wholly inside its 200pt slot, including

@@ -108,10 +108,11 @@ extension HomeRowArrangementHostedTests {
                 ))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } inspect: { window in
-                let image = try await snapshot(window, name: "Continue Watching - \(name)")
-                let text = try recognizedText(in: image)
-                var headingBox = try XCTUnwrap(text.first { $0.0.contains("Continue Watching") }?.1)
-                let cardBox = try XCTUnwrap(text.first { $0.0.contains("Playable title") }?.1)
+                let image = try await snapshot(window, name: "Continue Watching - \(name)", scale: 2)
+                let text = try recognizedText(in: image, includesInverted: true)
+                let labels = text.map(\.0).joined(separator: " | ")
+                var headingBox = try XCTUnwrap(text.first { $0.0.localizedCaseInsensitiveContains("Continue") }?.1, labels)
+                let cardBox = try XCTUnwrap(text.first { $0.0.localizedCaseInsensitiveContains("Playable") }?.1, labels)
                 // Vision can group the status glyph with the heading; compare title ink only.
                 headingBox.size.width *= 0.4
                 let bitmap = try XCTUnwrap(image.cgImage)
@@ -954,30 +955,98 @@ extension HomeRowArrangementHostedTests {
         }
     }
 
-    func testFeaturedTVLayoutKeepsWholePointFourByFiveGeometry() {
+    func testFeaturedRailRevealsQuarterOfNextCardWithoutFractionalNativeClipBounds() {
         for width: CGFloat in [390, 1024, 1696, 1760.25, 1776, 1920] {
-            let size = FeaturedCardLayout.size(viewportWidth: width, television: true)
-            let unalignedWidth = min(560, max(280, (width - 96) / 3.15))
-            XCTAssertEqual(size.width.truncatingRemainder(dividingBy: 4), 0)
-            XCTAssertEqual(size.height, size.height.rounded())
-            XCTAssertEqual(size.height / size.width, 1.25)
-            XCTAssertGreaterThanOrEqual(size.width, unalignedWidth)
-            XCTAssertLessThan(size.width - unalignedWidth, 4)
-            for scale: CGFloat in [1, 2] {
-                XCTAssertEqual(size.width * scale, (size.width * scale).rounded())
-                XCTAssertEqual(size.height * scale, (size.height * scale).rounded())
+            for television in [true, false] {
+                let (size, spacing) = FeaturedCardLayout.rail(viewportWidth: width, television: television)
+                let available = width - (television ? PlozzTheme.Metrics.screenPadding : 20)
+                let pitch = size.width + spacing
+                let visible = available - floor(available / pitch) * pitch
+                XCTAssertEqual(visible / size.width, 0.25, accuracy: 0.0001)
+                XCTAssertEqual(size.height / size.width, television ? 1.25 : 1.125, accuracy: 0.0001)
+                if television {
+                    XCTAssertEqual(size.width.truncatingRemainder(dividingBy: 4), 0)
+                    XCTAssertEqual(size.height, size.height.rounded())
+                }
             }
         }
-        XCTAssertEqual(
-            FeaturedCardLayout.size(viewportWidth: 1776, television: true),
-            CGSize(width: 536, height: 670),
-            "The pinned-navigation case must not retain a half-point width or distort the aspect ratio."
-        )
-        XCTAssertEqual(
-            FeaturedCardLayout.size(viewportWidth: 393, television: false),
-            CGSize(width: 345, height: 388.125),
-            "TV alignment must not change the mobile layout."
-        )
+    }
+
+    func testDetailCastRailRevealsQuarterOfHeadshotAndFullFinalPerson() async throws {
+        let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
+        let base = try XCTUnwrap(URL(string: "https://cast-rail.invalid/\(UUID())/"))
+        let red = base.appendingPathComponent("red.png"), green = base.appendingPathComponent("green.png")
+        defer { for url in [red, green] { cache.removeCachedResponse(for: URLRequest(url: url)) } }
+        for (url, color) in [(red, UIColor.red), (green, UIColor.green)] {
+            let image = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).image { context in
+                color.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+            }
+            try seedArtwork(image, at: url, in: cache)
+            let loaded = await ArtworkImageCache.shared.image(for: .remote(url), variant: .personHeadshot)
+            XCTAssertNotNil(loaded)
+        }
+        let people = (1...30).map {
+            MediaPerson(id: "\($0)", name: "Person \($0)", kind: "Actor", imageURL: $0 == 30 ? green : red)
+        }
+        // Project only the painted portrait pixels onto the horizontal axis.
+        // Names, initials, and focus padding must not contribute to the diameter.
+        func portraitRanges(_ shot: UIImage, channel: Int) throws -> [Range<Int>] {
+            let bitmap = try XCTUnwrap(shot.cgImage)
+            let pixels = try rgba(bitmap)
+            var columns = IndexSet()
+            for y in stride(from: 0, to: bitmap.height, by: 4) {
+                for x in 0..<bitmap.width {
+                    let i = (y * bitmap.width + x) * 4
+                    if pixels[i + channel] > 100, pixels[i + 1 - channel] < 80, pixels[i + 2] < 80 {
+                        columns.insert(x)
+                    }
+                }
+            }
+            return Array(columns.rangeView)
+        }
+        for width: CGFloat in [1120, 1600] {
+            var alignMiddlePerson: (() -> Void)?
+            try await withWindow {
+                ScrollViewReader { proxy in
+                    CastRowView(title: nil, people: people, leadingInset: 64)
+                        .environment(\.plozzCardFocusStyle, .system)
+                        .disabled(true) // Measure resting artwork, not focus projection.
+                        .frame(width: width)
+                        .onAppear { alignMiddlePerson = { proxy.scrollTo(people[10].id, anchor: .leading) } }
+                }
+            } inspect: { window in
+                func descendants(_ view: UIView) -> [UIView] { [view] + view.subviews.flatMap(descendants) }
+                let opening = try await self.snapshot(window, name: "Cast quarter at \(width)")
+                let rail = try XCTUnwrap(descendants(window).compactMap { $0 as? UIScrollView }.first {
+                    $0.contentSize.width > $0.bounds.width
+                })
+                let edge = rail.convert(rail.bounds, to: window).maxX
+                let portraits = try portraitRanges(opening, channel: 0)
+                let diameter = CGFloat(try XCTUnwrap(portraits.first).count)
+                let next = try XCTUnwrap(portraits.last)
+                XCTAssertGreaterThan(portraits.count, 2)
+                for whole in portraits.dropLast() { XCTAssertEqual(CGFloat(whole.count), diameter, accuracy: 1) }
+                XCTAssertEqual(CGFloat(next.upperBound), edge, accuracy: 1)
+                XCTAssertEqual(CGFloat(next.count), diameter / 4, accuracy: 1.5)
+
+                let initialOffset = rail.contentOffset.x
+                try XCTUnwrap(alignMiddlePerson)()
+                let middle = try await self.snapshot(window, name: "Cast aligned middle at \(width)")
+                XCTAssertGreaterThan(rail.contentOffset.x - initialOffset, diameter)
+                let afterMiddle = try XCTUnwrap(try portraitRanges(middle, channel: 0).last)
+                XCTAssertEqual(CGFloat(afterMiddle.upperBound), edge, accuracy: 1)
+                XCTAssertEqual(CGFloat(afterMiddle.count), diameter / 4, accuracy: 1.5)
+
+                rail.setContentOffset(CGPoint(x: rail.contentSize.width - rail.bounds.width + rail.adjustedContentInset.right,
+                                              y: rail.contentOffset.y), animated: false)
+                let end = try await self.snapshot(window, name: "Cast end at \(width)")
+                let finalPortraits = try portraitRanges(end, channel: 1)
+                XCTAssertEqual(finalPortraits.count, 1)
+                let finalPerson = try XCTUnwrap(finalPortraits.first)
+                XCTAssertEqual(CGFloat(finalPerson.count), diameter, accuracy: 1.5)
+            }
+        }
     }
 
     func testFeaturedLabelDefersItsOnlyClipToTheNativeCard() async throws {
@@ -1113,13 +1182,6 @@ private final class SettingsInputFixtureState {
     var key = ""
 }
 
-#if os(tvOS)
-@MainActor
-@Observable
-private final class HomeBrowseNavigationProbe {
-    var path = NavigationPath()
-}
-
 @MainActor
 private final class HomeBrowsePageGate {
     private var continuation: CheckedContinuation<HomeRowPage, Error>?
@@ -1132,6 +1194,13 @@ private final class HomeBrowsePageGate {
         continuation?.resume(with: result)
         continuation = nil
     }
+}
+
+#if os(tvOS)
+@MainActor
+@Observable
+private final class HomeBrowseNavigationProbe {
+    var path = NavigationPath()
 }
 
 private struct HomeBrowseNavigationFixture: View {
@@ -1298,6 +1367,112 @@ final class HomeRowArrangementHostedTests: XCTestCase {
     }
 
     #if os(iOS)
+    func testHomeRowPaintsItsWarmPosterBeforeTheFirstPageReturns() async throws {
+        let url = try XCTUnwrap(URL(string: "https://home-preview.invalid/\(UUID()).png"))
+        let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
+        let size = CGSize(width: 120, height: 180)
+        let image = UIGraphicsImageRenderer(size: size).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        try seedArtwork(image, at: url, in: cache)
+        defer { cache.removeCachedResponse(for: URLRequest(url: url)) }
+        let decoded = await ArtworkImageCache.shared.image(for: .remote(url), variant: .posterCard)
+        XCTAssertNotNil(decoded)
+
+        let item = MediaItem(id: "home", title: "Home preview", kind: .movie, posterURL: url, allowsTitleBasedMetadataMatching: false)
+        let gate = HomeBrowsePageGate()
+        defer { gate.finish(.failure(CancellationError())) }
+        let model = HomeRowBrowseModel(title: "Shelf", snapshot: [item], loaders: [{ _, _ in try await gate.page() }])
+        var frame = CGRect.zero
+        try await withWindow(size: CGSize(width: 390, height: 844)) {
+            HomeRowBrowseView(model: model, columns: [GridItem(.fixed(150))]) { item in
+                PosterCardView(item: item, enablesAsyncArtworkFallback: false) {}
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+            }
+        } inspect: { window in
+            let pending = try await self.snapshot(window, name: "Home preview while page one is pending")
+            XCTAssertTrue(model.isLoading)
+            let bitmap = try XCTUnwrap(pending.cgImage)
+            let pixels = try self.rgba(bitmap)
+            let center = 4 * (Int(frame.midY) * bitmap.width + Int(frame.midX))
+            XCTAssertFalse(frame.isEmpty)
+            XCTAssertEqual(Array(pixels[center..<(center + 3)]), [255, 0, 0])
+            gate.finish(.success(.init(items: [item], nextOffset: nil)))
+        }
+    }
+
+    func testHomeRowContinuesPastAnEmptyFirstPage() async throws {
+        let next = MediaItem(id: "visible", title: "Visible movie", kind: .movie)
+        let model = HomeRowBrowseModel(title: "Filtered shelf", loaders: [{ start, _ in
+            start == 0 ? .init(items: [], nextOffset: 20) : .init(items: [next], nextOffset: nil)
+        }])
+        try await withWindow(size: CGSize(width: 390, height: 844)) {
+            HomeRowBrowseView(model: model, columns: [GridItem(.flexible())]) { Text($0.title) }
+        } inspect: { _ in
+            let continued = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in model.items == [next] }, object: nil)
+            await fulfillment(of: [continued], timeout: 5)
+        }
+    }
+
+    func testOpeningHomeRowPaintsMatchingGridSlotsAndHomeBackground() async throws {
+        let home = HomeAmbientPalette()
+        home.tint = [.red]
+        for (style, cardStyle, gradient): (LibrarySection.Style, CardStyle, Bool) in [
+            (.poster, .borderless, true), (.landscape, .framed, false)
+        ] {
+            let gate = HomeBrowsePageGate()
+            defer { gate.finish(.failure(CancellationError())) }
+            let model = HomeRowBrowseModel(title: "Delayed shelf", style: style, loaders: [{ _, _ in try await gate.page() }])
+            var frames = [String: CGRect]()
+            try await withWindow(size: CGSize(width: 390, height: 844)) {
+                NavigationStack {
+                    HomeRowBrowseView(model: model, columns: [GridItem(.adaptive(minimum: 150), spacing: 16)]) { item in
+                        PosterCardView(item: item, style: style == .poster ? .poster : .landscape, enablesAsyncArtworkFallback: false) {}
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames[item.id] = $0 }
+                    }
+                }
+                .environment(\.homeAmbientBackdrop, home)
+                .environment(\.gradientBackgroundsEnabled, gradient)
+                .environment(\.plozzMetrics, .touch(density: .standard))
+                .environment(\.plozzCardStyle, cardStyle)
+                .environment(\.plozzCardCaptionsHidden, true)
+                .environment(\.shimmerAnimationsEnabled, false)
+            } inspect: { window in
+                let pending = try await self.snapshot(window, name: "Home row pending \(style)")
+                XCTAssertTrue(model.isLoading)
+                let items = (0..<4).map { MediaItem(id: "\($0)", title: "Movie \($0)", kind: .movie, allowsTitleBasedMetadataMatching: false) }
+                gate.finish(.success(.init(items: items, nextOffset: nil)))
+                let ready = try await self.snapshot(window, name: "Home row ready \(style)")
+                XCTAssertEqual(model.items, items)
+                let bitmap = try XCTUnwrap(pending.cgImage)
+                let pixels = try self.rgba(bitmap)
+                let readyPixels = try self.rgba(XCTUnwrap(ready.cgImage))
+                func rgb(_ pixels: [UInt8], _ x: CGFloat, _ y: CGFloat) -> [Int] {
+                    let offset = 4 * (Int(y) * bitmap.width + Int(x))
+                    return pixels[offset..<(offset + 3)].map(Int.init)
+                }
+                for item in items {
+                    let frame = try XCTUnwrap(frames[item.id])
+                    XCTAssertTrue(window.bounds.contains(frame))
+                    guard window.bounds.contains(frame) else { continue }
+                    let gutter = rgb(pixels, 6, frame.midY)
+                    XCTAssertEqual(gutter, rgb(readyPixels, 6, frame.midY), "Loading must not switch backdrops.")
+                    if gradient {
+                        XCTAssertGreaterThan(gutter[0], gutter[1] + 8, "The pushed page should retain Home's red tint.")
+                    } else {
+                        XCTAssertGreaterThan(gutter[1], 15, "Use the dark theme surface, not system black.")
+                        XCTAssertEqual(gutter[0], gutter[1], accuracy: 3)
+                    }
+                    for y in [frame.minY + 12, frame.maxY - 12] {
+                        XCTAssertGreaterThan(rgb(pixels, frame.midX, y)[1], gutter[1] + 6,
+                                             "A skeleton must occupy the loaded card's slot before any titles arrive.")
+                    }
+                }
+            }
+        }
+    }
+
     func testHomeBrowseControlsUseTrailingToolbar() async throws {
         let model = HomeRowBrowseModel(
             title: "Recently Added in Movie Collections", snapshot: (0..<40).map {
@@ -1475,7 +1650,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 let lines = try await self.capture(window, name: "Home row edit profile \(currentProfile)")
                 XCTAssertEqual(fields(window).count, currentProfile ? 1 : 0)
                 if currentProfile {
-                    XCTAssertTrue(lines.contains { $0.0.localizedCaseInsensitiveContains("Row name") })
+                    XCTAssertEqual(fields(window).first?.placeholder, "Watchlist")
                 } else {
                     XCTAssertTrue(lines.contains { $0.0.contains("Setting unavailable") })
                 }
@@ -1744,17 +1919,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             UIColor(white: 0.15, alpha: 1).setFill()
             context.fill(CGRect(x: 0, y: 0, width: 600, height: 338))
         }
-        func seed(_ image: UIImage, at url: URL) throws {
-            let response = try XCTUnwrap(HTTPURLResponse(
-                url: url, statusCode: 200, httpVersion: nil,
-                headerFields: ["Content-Type": "image/png", "Cache-Control": "max-age=86400"]
-            ))
-            cache.storeCachedResponse(
-                CachedURLResponse(response: response, data: try XCTUnwrap(image.pngData())),
-                for: URLRequest(url: url)
-            )
-        }
-        try seed(artwork, at: artworkURL)
+        try seedArtwork(artwork, at: artworkURL, in: cache)
         defer { cache.removeCachedResponse(for: URLRequest(url: artworkURL)) }
         let loadedArtwork = await ArtworkImageCache.shared.image(for: .remote(artworkURL), variant: .posterCard)
         XCTAssertNotNil(loadedArtwork)
@@ -1768,15 +1933,15 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                     .font: UIFont.boldSystemFont(ofSize: 54), .foregroundColor: color
                 ])
             }
-            try seed(image, at: url)
+            try seedArtwork(image, at: url, in: cache)
             defer { cache.removeCachedResponse(for: URLRequest(url: url)) }
             let item = MediaItem(
                 id: UUID().uuidString, title: "Unresolved logo", kind: .movie,
                 backdropURL: artworkURL, logoURL: url, allowsTitleBasedMetadataMatching: false
             )
-            let policy = ArtworkPresentationPolicy().forPlacement(.logo)
+            let policy = ArtworkPresentationPolicy(logoLanguage: Self.windowLocale.identifier).forPlacement(.logo)
             let key = HeroLogoMemo.key(
-                for: [.remote(url)], fallback: HeroLogoFallback(for: item) { nil },
+                for: [.remote(url)], fallback: HeroLogoFallback(for: item) { nil }.localized(to: policy.logoLanguage),
                 prefersOnlineArtwork: policy.prefersOnlineArtwork, providerPolicyIdentity: policy.identity
             )
             for scheme in [ColorScheme.light, .dark] {
@@ -1809,6 +1974,17 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 }
             }
         }
+    }
+
+    private func seedArtwork(_ image: UIImage, at url: URL, in cache: URLCache) throws {
+        let response = try XCTUnwrap(HTTPURLResponse(
+            url: url, statusCode: 200, httpVersion: nil,
+            headerFields: ["Content-Type": "image/png", "Cache-Control": "max-age=86400"]
+        ))
+        cache.storeCachedResponse(
+            CachedURLResponse(response: response, data: try XCTUnwrap(image.pngData())),
+            for: URLRequest(url: url)
+        )
     }
 
     private func rgba(_ bitmap: CGImage) throws -> [UInt8] {
@@ -1862,7 +2038,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                       productionYear: 2024, officialRating: "PG", genres: ["Adventure"])
         }
         let phone = FeaturedCardLayout.size(viewportWidth: 393, television: false)
-        XCTAssertEqual(phone.width, 345)
+        XCTAssertEqual(393 - 20 - phone.width - 16, phone.width / 4, accuracy: 0.001)
         XCTAssertEqual(phone.height / phone.width, 1.125)
         let tv = FeaturedCardLayout.size(viewportWidth: 1920, television: true)
         XCTAssertEqual(tv.height / tv.width, 1.25)
@@ -3325,7 +3501,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         #endif
     }
 
-    func testSettingsInputsKeepLabelsAndNativeEditingTraits() async throws {
+    func testSettingsInputsUsePlaceholdersAndKeepNativeEditingTraits() async throws {
         let state = SettingsInputFixtureState()
         try await withWindow {
             @Bindable var state = state
@@ -3342,16 +3518,15 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                         .accessibilityIdentifier("input-address")
                 }
                 SettingsInputRow("API key") {
-                    SecureField("API key", text: $state.key, prompt: Text(""))
+                    SecureField("API key", text: $state.key)
                         .textContentType(.password)
                         .accessibilityIdentifier("input-key")
                 }
             }
         } inspect: { window in
-            let lines = try await self.capture(window, name: "Shared settings input labels")
-            for label in ["Row name", "Server address", "API key"] {
-                XCTAssertTrue(lines.contains { $0.0.contains(label) }, lines.map(\.0).joined(separator: " | "))
-            }
+            let lines = try await self.capture(window, name: "Shared settings input placeholders")
+            XCTAssertFalse(lines.contains { $0.0.contains("Row name") || $0.0.contains("Server address") })
+            XCTAssertTrue(lines.contains { $0.0.contains("API key") })
             #if os(iOS)
             func fields(_ view: UIView) -> [UITextField] {
                 (view as? UITextField).map { [$0] } ?? view.subviews.flatMap(fields)
@@ -3362,6 +3537,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             XCTAssertEqual(address.autocapitalizationType, .none)
             XCTAssertEqual(address.autocorrectionType, .no)
             let key = try XCTUnwrap(controls.first(where: \.isSecureTextEntry))
+            XCTAssertEqual(key.placeholder, "API key")
             XCTAssertEqual(key.textContentType, .password)
             XCTAssertTrue(address.becomeFirstResponder())
             address.selectAll(nil)
@@ -3373,16 +3549,16 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             XCTAssertTrue(fields(window).contains { $0 === address }, "Editing must retain the native field.")
             address.resignFirstResponder()
             let edited = try await self.capture(window, name: "Settings labels after typing")
-            XCTAssertTrue(edited.contains { $0.0.contains("Server address") })
+            XCTAssertFalse(edited.contains { $0.0.contains("Server address") })
             #endif
         }
     }
 
-    func testSettingsInputLabelWrapsAtAccessibleTextSize() async throws {
+    func testSettingsInputUsesNativeSecurePlaceholderAtAccessibleTextSize() async throws {
         try await withWindow(size: CGSize(width: 390, height: 844)) {
             SettingsSectionGroup {
                 SettingsInputRow("TMDB v4 API Read Access Token") {
-                    SecureField("TMDB v4 API Read Access Token", text: .constant(""), prompt: Text(""))
+                    SecureField("TMDB v4 API Read Access Token", text: .constant(""))
                 }
             }
             .padding(.horizontal, 24)
@@ -3392,7 +3568,12 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             let lines = try await self.capture(window, name: "Settings input accessible text")
             let text = lines.map(\.0).joined(separator: " ")
             XCTAssertTrue(text.contains("TMDB"), text)
-            XCTAssertTrue(text.contains("Access Token"), text)
+            // A single-line placeholder may truncate visually without losing its full text.
+            func secureField(in view: UIView) -> UITextField? {
+                if let field = view as? UITextField, field.isSecureTextEntry { return field }
+                return view.subviews.lazy.compactMap { secureField(in: $0) }.first
+            }
+            XCTAssertEqual(try XCTUnwrap(secureField(in: window)).placeholder, "TMDB v4 API Read Access Token")
             for (_, bounds) in lines {
                 XCTAssertGreaterThanOrEqual(bounds.minX, 0)
                 XCTAssertLessThanOrEqual(bounds.maxX, 1)
@@ -3466,7 +3647,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             XCTAssertTrue(lines.contains { $0.0.contains("Movie night") }, lines.map(\.0).joined(separator: " | "))
             #if os(iOS)
             XCTAssertFalse(lines.contains { $0.0.contains("Save changes") })
-            XCTAssertTrue(lines.contains { $0.0.localizedCaseInsensitiveContains("Row name") })
+            XCTAssertFalse(lines.contains { $0.0.localizedCaseInsensitiveContains("Row name") })
             let field = try XCTUnwrap(fields(window).first)
             XCTAssertEqual(field.text, "Movie night")
             XCTAssertEqual(field.returnKeyType, .done)
@@ -4125,7 +4306,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             LiftableReorderList(
                 sections: .init(enabled: ["Alpha", "Beta"], disabled: []),
                 disabledSectionTitle: "Hidden", disabledPlaceholder: "No hidden rows",
-                isLifting: .constant(false),
+                isLifting: .constant(false), allowsHiding: false,
                 row: { .init(title: Text(verbatim: $0), subtitle: Text("Movies")) },
                 onChange: { _ in }
             )
@@ -4734,6 +4915,8 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         return ink
     }
 
+    private static let windowLocale = Locale(identifier: "en_US")
+
     private func withWindow<Content: View>(
         size: CGSize? = nil,
         colorScheme: ColorScheme = .dark,
@@ -4758,7 +4941,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 .environment(CardStyleSettingsModel())
                 .environment(\.themePalette, colorScheme == .dark ? ThemePalette.dark : ThemePalette.light)
                 .environment(\.colorScheme, colorScheme)
-                .environment(\.locale, Locale(identifier: "en_US"))
+                .environment(\.locale, Self.windowLocale)
                 .background(.black)
         ))
         window.makeKeyAndVisible()

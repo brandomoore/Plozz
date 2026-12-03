@@ -1019,7 +1019,8 @@ final class NativeFocusRequestHostedTests: XCTestCase {
             )
             .resolvedBitmap { image, identity in
                 NativeTVPoster(
-                    image: image, artworkIdentity: identity, treatment: .original, aspectRatio: 2.0 / 3,
+                    image: image, artworkIdentity: identity, revealSubject: "native-bitmap-fixture",
+                    treatment: .original, aspectRatio: 2.0 / 3,
                     fallbackWidth: 280, title: .content("Native artwork"), subtitle: nil,
                     overlay: EmptyView(), focus: $focused, action: {}
                 )
@@ -1158,6 +1159,9 @@ final class NativeFocusRequestHostedTests: XCTestCase {
         )
         ArtworkSeedMemo.store(image, reference: reference, for: key)
         model.references = [reference]
+        if !UIAccessibility.isReduceMotionEnabled {
+            try await waitUntil { original.artworkView.layer.animation(forKey: PosterArtworkReveal.animationKey) != nil }
+        }
         try await waitUntil { self.hasBlueArtwork(original.image) }
         XCTAssertTrue(nativePoster(in: host.view) === original)
         XCTAssertTrue(original.isFocused)

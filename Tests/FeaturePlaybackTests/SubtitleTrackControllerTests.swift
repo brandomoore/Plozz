@@ -334,6 +334,57 @@ final class SubtitleTrackControllerTests: XCTestCase {
         }
     }
 
+    func testForcedFrenchLeavesEngineAndOverlayOffWithOnlyEnglishForced() {
+        for kind in [PlaybackEngineKind.native, .plozzigen] {
+            let (sut, host, engine) = makeSUT(engineKind: kind)
+            var forced = embeddedText(4, language: "eng")
+            forced.isForced = true
+            engine.subtitleTracks = [forced, embeddedText(8, language: "fre")]
+            host.rule = .init(mode: .forcedOnly, preferredLanguages: ["fr"])
+            let request = PlaybackRequest(
+                item: .init(id: "movie", title: "The Martian", kind: .movie),
+                streamURL: URL(fileURLWithPath: "/movie.mkv"), subtitleTracks: engine.subtitleTracks
+            )
+            host.request = request
+            sut.applyInitialSubtitleForNewLoad(for: request)
+            XCTAssertNil(sut.selectedSubtitleTrackID)
+            XCTAssertTrue(engine.lastSubtitleSelectionCleared)
+            XCTAssertFalse(host.liveSubtitles.rendersPrimary)
+        }
+    }
+
+    func testManualForcedPickSurvivesResumeAndRenumberedEpisodeTracks() throws {
+        let (sut, host, engine) = makeSUT(engineKind: .plozzigen)
+        func load(_ id: String, forcedID: Int?) {
+            var tracks = [embeddedText(1, language: "deu")]
+            if let forcedID {
+                var forced = embeddedText(forcedID, language: "deu")
+                forced.isForced = true
+                tracks.append(forced)
+            }
+            engine.subtitleTracks = tracks
+            let request = PlaybackRequest(item: .init(id: id, title: id, kind: .episode),
+                                          streamURL: URL(fileURLWithPath: "/episode.mkv"), subtitleTracks: tracks)
+            host.request = request
+            sut.applyInitialSubtitleForNewLoad(for: request)
+        }
+        host.rule = .init(mode: .all, preferredLanguages: ["de"])
+        load("first", forcedID: 4)
+        XCTAssertEqual(sut.selectedSubtitleTrackID, 1)
+        sut.selectSubtitleOption(id: 4)
+        host.remembered = try XCTUnwrap(host.recordedSubtitle.last ?? nil)
+        load("first", forcedID: 4)
+        XCTAssertEqual(sut.selectedSubtitleTrackID, 4)
+        load("next", forcedID: 7)
+        XCTAssertEqual(sut.selectedSubtitleTrackID, 7)
+        load("last", forcedID: nil)
+        XCTAssertNil(sut.selectedSubtitleTrackID)
+        host.remembered = .language("de")
+        host.rule = .init(mode: .forcedOnly, preferredLanguages: ["de"])
+        load("next", forcedID: 7)
+        XCTAssertEqual(sut.selectedSubtitleTrackID, 7, "Old language-only memory must not select full subtitles.")
+    }
+
     func testSDHDefaultsApplyAcrossEnginesAndPreserveManualChoice() throws {
         for kind in [PlaybackEngineKind.native, .plozzigen] {
             let (sut, host, engine) = makeSUT(engineKind: kind)

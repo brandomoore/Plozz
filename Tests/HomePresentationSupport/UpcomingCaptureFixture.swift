@@ -657,8 +657,8 @@ struct UpcomingCaptureFixture: View {
     private func posterMetrics(viewport: CGFloat, inset: CGFloat, compact: Bool) -> PlozzMetrics {
         let metrics = PlozzMetrics.touch(density: .standard)
         guard compact else { return metrics }
-        return PlozziOSHomeRailLayout<EmptyView>.posterMetrics(
-            in: viewport, inset: inset, metrics: metrics, cardStyle: .borderless
+        return PlozziOSPosterGridLayout.compactAgendaMetrics(
+            viewport: viewport, inset: inset, metrics: metrics, cardStyle: .borderless
         )
     }
     #endif
@@ -718,7 +718,9 @@ final class UpcomingCaptureState {
     let heroRuntime = HomeHeroRuntimeState()
     #else
     let app: PlozziOSAppModel
-    let shell: PlozziOSTabShell
+    private let tabs: PlozziOSTabShell
+    private let upcomingFeedLoader: PlozziOSUpcomingFeedLoader
+    var shell: some View { tabs.environment(\.plozziOSUpcomingFeedLoader, upcomingFeedLoader) }
     let sidebar = PlozziOSSidebarGeometryModel()
     #endif
 
@@ -787,12 +789,12 @@ final class UpcomingCaptureState {
             currentVisibility: { visibility.visibility }
         )
         #else
-        var shell = PlozziOSTabShell(
+        let shell = PlozziOSTabShell(
             appModel: app, homeViewModelBox: LazyViewState<HomeViewModel>(), onAddServer: {},
             showingSettings: .constant(false), showingProfileSwitcher: .constant(false),
             deferredPairingURL: .constant(nil), systemColorScheme: .dark
         )
-        shell.upcomingFeedLoader = { progress in
+        upcomingFeedLoader = { progress in
             if ProcessInfo.processInfo.arguments.contains("--capture-progressive") {
                 try await phases.wait(for: 1)
                 await progress(Array(releases.filter { Calendar.current.isDateInToday($0.date) }.prefix(1)))
@@ -800,7 +802,7 @@ final class UpcomingCaptureState {
             }
             return UpcomingFeedSnapshot(releases: releases)
         }
-        self.shell = shell
+        tabs = shell
         home = shell.sharedHomeViewModel
         #endif
     }

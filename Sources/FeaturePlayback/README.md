@@ -107,6 +107,10 @@ preference to embedded tracks and external files, including network shares and
 offline playback. Prefer SDH falls back to regular subtitles in the chosen
 language; Only SDH is strict, including remote search/download. Full dialogue
 still outranks forced-only passages unless the subtitle mode is Forced Only.
+Forced Only leaves subtitles off when no forced track matches the preferred language.
+Remembering a forced track keeps that choice on resume and later episodes, even
+when the track number changes. An older language-only choice still respects
+the current title's Forced Only mode, including on server-transcoded playback.
 Manual choices and remembered Off take precedence. Server conversion, native
 rendition matching, and bitmap-engine routing preserve the selected SDH class.
 Provider flags and explicit SDH/CC track titles identify accessibility tracks;
@@ -269,17 +273,22 @@ bounded language-match/accessibility flags without track titles or URLs.
   `SubtitleHLSComposer` / `SubtitleInjectingResourceLoader` for remote non-HLS
   sources; real provider HLS, trailer audio composition, and Plozzigen are unchanged.
   Saved sidecars use the in-app overlay, not native PiP/AirPlay caption injection.
-  When a local asset has no provider audio inventory, the native engine discovers
-  its audible selection group asynchronously and updates the existing track menu.
-  Selection uses the exact local option index, including unnamed and same-language
-  tracks; preferred-language startup selection and teardown remain item-scoped.
+  For original playback, each native audio row selects its exact audible option.
+  Unambiguous provider matches keep their IDs and labels; otherwise the menu
+  uses the asset’s own choices without assuming provider order. A manual choice
+  takes precedence over startup language preferences. Multi-track diagnostics
+  follow AVFoundation’s confirmed selection, including while paused. A field
+  that cannot be attributed to that option stays unknown. Managed server
+  rendition changes and live-stream sampling retain their separate paths.
 - **Trickplay scrubbing** — `ScrubGeometry`, `ScrubThumbnailProviding`,
   `TrickplayThumbnailLoader`, `PlexBIFThumbnailLoader`: focus-driven
   scrub bar with per-provider thumbnail loaders (Jellyfin "trickplay"
   PNG/JPG tiles + Plex BIF). When the server has neither,
   `GeneratedScrubThumbnailLoader` decodes keyframe stills on the device from
   the original file through `ScrubStillExtracting`, which Plozzigen supplies
-  via `EngineFactory.makeScrubStillExtractor`. Pending requests in the same
+  via `EngineFactory.makeScrubStillExtractor`. On-demand playback disables the
+  engine's separate background preview reader so it does not fetch distant
+  parts of the file for thumbnails nobody requested. Pending requests in the same
   two-second cell share one decode. The shared preview coordinator completes
   one request at a time and retains only the latest pending position, so
   continuous scanning cannot starve the decoder. Cache hits remain immediate;
@@ -573,6 +582,17 @@ Audio or head tracking. System processing and its audible effect still depend on
 the output/content; availability and preference acknowledgement are not proof of
 processing for every engine route. Undocumented integration carries OS
 compatibility and App Review risk. This system-preference bridge is tvOS-only.
+
+**Volume Boost** is a separate player adjustment, off for each new playback
+session. On Apple TV, focus its Audio row and press left or right; on iPhone
+and iPad, choose a percentage in Audio. Percentages are added signal amplitude
+(100% doubles it), not device volume. Plozzigen applies gain before its peak
+limiter, and turns shaping off at Off. Rapid presses settle into one adjustment.
+Boost is offered only where the engine can rebuild at the playhead. It is
+hidden for player-managed audio and on remuxed titles with any E-AC-3 track:
+the track can carry spatial audio even when its metadata doesn't say so.
+If the boosted pipeline drops audio, the player restores unboosted playback.
+Opening a new disc playlist or clip resets Boost to Off.
 
 On iPhone and iPad, VOD and Live TV share adaptive native `PlayerMoreMenuButton`
 controls. Portrait uses one ellipsis. Landscape shows Audio, Subtitles, the
@@ -919,6 +939,11 @@ window by seeking never offers it again. A skip's own landing offers nothing unt
 playback has moved the opening grace window into whatever begins there, so a
 marker starting where the skipped one ended cannot appear as a second press of the
 same gesture.
+
+On tvOS, Down on any focused segment-skip button dismisses that window and
+opens the last-used player tab (initially Info) without seeking. Up or Menu
+dismisses to the video instead. None of these dismissals pause playback or
+leave a pending automatic skip.
 
 Separate credits windows remain separate: a mid-credits scene is not a duplicate
 marker. Up Next owns only a credits window that reaches the known playback
@@ -1842,7 +1867,9 @@ This lives in the existing profile-scoped subtitle style, including the separate
 Live TV style. Bottom of video uses measured active bounds when available and otherwise
 the displayed video, intersected with the visible viewport. It does not change
 source aspect ratio or resize authored subtitle canvases. Ordinary dialogue and
-dual lanes use that reference; eligible lower bitmap regions move together
+dual lanes use that reference vertically; their horizontal center, offset, and
+wrapping width use the displayed video, not the detected side bars, so a held
+line doesn't slide as a scene changes. Eligible lower bitmap regions move together
 without scaling, while fixed artwork and independently source-positioned text
 retain their authored placement. Font/color controls do not apply to bitmap
 subtitles; their player editor exposes picture positioning instead.
@@ -2169,6 +2196,12 @@ Hiding the controls restores normal placement; style
 editing, previews, and saved position values are unchanged. The normal dialogue
 percentage remains screen-relative. Captions already encoded into video pixels
 cannot be repositioned.
+
+During letterboxed HDR playback on Apple TV, ordinary bottom-of-screen dialogue
+uses a fixed transparent drawing surface when the line fits below the picture.
+It requests a redraw of the old and new text bounds; UIKit can expand that area.
+A gap clears the old text without shaping or drawing glyphs. The renderer does
+not paint black bars or redraw a held line on clock ticks.
 
 Mobile on-demand subtitle settings include the existing subtitle-delay control
 directly, rather than a separate Playback Sync menu entry. Engines that support
@@ -2541,13 +2574,12 @@ collection owns directional focus and realizes cells throughout held Left/Right
 input. Stable episode IDs and layout offset adjustments preserve the focused cell
 and its exact viewport position when earlier seasons or retry rows arrive,
 including during native focus transitions and in RTL. Native scroll targets use
-complete card slots constrained to fully reveal the focused cell, with an initial 24pt
-peek of preceding artwork when available. The first episode retains its normal
-gutter. Entry targets the current/last-focused episode, not the partial previous
-card. Loading uses the same artwork dimensions, spacing, and peek offset, including
+complete card slots constrained to fully reveal the focused cell. A scrollable row
+opens on whole cards plus a quarter of the next still; the end reveals the final
+card fully. Entry targets the current/last-focused episode. Loading uses the same
+artwork dimensions and spacing, including
 right-to-left layout. Episode spacing uses the standard column gap without adding
 panel padding between cards (28pt between tvOS slots, 52pt between resting stills).
-Native focus can reveal more of the preceding card when making room for its lift.
 Mobile SwiftUI
 rows defer leading insertions until scrolling settles.
 tvOS resets artwork content when the row changes enabled state and when focus
@@ -2784,11 +2816,14 @@ the menus, keep measuring from a view in the same layout box — and verify the
 rendered frame rather than reasoning about it, because these boxes do not differ in
 any way you can see.
 
-**2. The bottom cluster is a fixed stage moved by ONE transform.** The Info card is a
-permanent stack member; "closed" is the whole cluster translated down so the card
-clears the screen (`infoCardLift`). Nothing is inserted and nothing reflows, which is
-what makes the reveal read as one object instead of parts arriving separately. The
-consequence: **any change to the cluster's height or margins moves the card**, and
+**2. The bottom cluster is a fixed stage moved by ONE transform.** The card's
+layout slot is permanent; its contents mount on the first opening and stay mounted
+when parked. "Closed" is the whole cluster translated down so the card clears the
+screen (`infoCardLift`). The first card must follow the slot's *in-flight* position,
+not appear immediately at its final position while the tab row passes through it.
+Verify the first Down from hidden controls after opening a video, a second Down
+in the same session, and the first Down after closing and reopening the player.
+The consequence: **any change to the cluster's height or margins moves the card**, and
 because it parks flush against the screen edge, a stray few points shows up as the
 card peeking into view. If the card peeks, something changed the cluster's layout —
 don't look at the card.

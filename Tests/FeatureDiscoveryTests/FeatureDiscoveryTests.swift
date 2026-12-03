@@ -191,6 +191,72 @@ final class ServerValidatorTests: XCTestCase {
 
 // MARK: - View-model behavior
 
+#if canImport(Darwin)
+final class EmbyServerDiscoveryTests: XCTestCase {
+    func testBonjourOnlyAndDualAdvertisementsYieldOneVerifiedServer() async throws {
+        let url = try XCTUnwrap(EmbyServerDiscovery.endpoint(host: "media.local.", port: 18096))
+        let native = MediaServer(id: "srv1", name: "Den", baseURL: URL(string: "http://10.0.0.5:18096")!, provider: .emby)
+        for nativeServers in [[], [native]] {
+            let http = StubHTTPClient()
+            http.stub(path: "/System/Info/Public", json: #"{"Id":"srv1","ServerName":"Den","LocalAddresses":[],"Version":"4.10.2.0"}"#)
+            http.stub(path: "/System/Ping", json: "Emby Server")
+            let scan = EmbyServerDiscovery(native: StubDiscovery(servers: nativeServers), browse: { _ in
+                AsyncStream { $0.yield(url); $0.yield(url); $0.finish() }
+            }, validator: ServerValidator(provider: .emby, http: http))
+            var found: [MediaServer] = []
+            for await server in scan.discover(timeout: 6) { found.append(server) }
+            XCTAssertEqual(found.map(\.id), ["srv1"])
+            XCTAssertEqual(found.first?.provider, .emby)
+            XCTAssertEqual(found.first?.baseURL.port, 18096)
+            if nativeServers.isEmpty { XCTAssertEqual(found.first?.baseURL.absoluteString, "http://media.local:18096") }
+            XCTAssertEqual(http.sentPaths, ["/System/Info/Public", "/System/Ping"])
+        }
+    }
+
+    func testRejectsForeignOrUnidentifiedAdvertiser() async {
+        for body in [#"{"Id":"srv1","ServerName":"Den","ProductName":"Jellyfin Server"}"#,
+                     #"{"Id":"srv1","ServerName":"Den"}"#, #"{"ServerName":"Den"}"#] {
+            let http = StubHTTPClient()
+            http.stub(path: "/System/Info/Public", json: body)
+            http.stub(path: "/System/Ping", json: "Jellyfin Server")
+            let validator = ServerValidator(provider: .emby, http: http)
+            do {
+                _ = try await validator.validateBonjourEmby(URL(string: "http://media.local:8096")!)
+                XCTFail("Unverified advertiser accepted")
+            } catch { XCTAssertEqual(error as? AppError, .invalidResponse) }
+        }
+    }
+
+    func testOnlyLocalSRVTargetsAndKnownSchemesAreProbed() {
+        for host in ["media.example.", "localhost", "remote.example/path.local.", "user@media.local.", ".local."] {
+            XCTAssertNil(EmbyServerDiscovery.endpoint(host: host, port: 80))
+        }
+        XCTAssertNil(EmbyServerDiscovery.endpoint(host: "media.local.", port: 0))
+        func endpoint(advertising field: String) -> URL? {
+            let record = Data([UInt8(field.utf8.count)]) + Data(field.utf8)
+            return EmbyServerDiscovery.endpoint(host: "media.local.", port: 8443, txtRecord: record)
+        }
+        XCTAssertEqual(endpoint(advertising: "Scheme=HTTPS")?.absoluteString, "https://media.local:8443")
+        XCTAssertEqual(endpoint(advertising: "other=value")?.scheme, "http")
+        for field in ["SCHEME=ftp", "Scheme=", "sChEmE"] {
+            XCTAssertNil(endpoint(advertising: field), "A declared but unusable scheme must not fall back to HTTP")
+        }
+    }
+
+    func testDeadlineStopsPendingBrowseWithoutSuppressingNativeResult() async {
+        let stopped = expectation(description: "Browse cancelled")
+        let native = MediaServer(id: "srv1", name: "Den", baseURL: URL(string: "http://10.0.0.5:8096")!, provider: .emby)
+        let scan = EmbyServerDiscovery(native: StubDiscovery(servers: [native]), browse: { _ in
+            AsyncStream { output in output.onTermination = { _ in stopped.fulfill() } }
+        })
+        var ids = [String]()
+        for await server in scan.discover(timeout: 0.2) { ids.append(server.id) }
+        XCTAssertEqual(ids, ["srv1"])
+        await fulfillment(of: [stopped], timeout: 1)
+    }
+}
+#endif
+
 private final class StubDiscovery: ServerDiscovering, @unchecked Sendable {
     let servers: [MediaServer]
     init(servers: [MediaServer]) { self.servers = servers }

@@ -44,22 +44,17 @@ struct ThemePreviewColors {
     )
 }
 
-/// A tiny mock "Home screen" painted with a fixed `ThemePreviewColors`: a title
-/// bar and two wide poster tiles that fill the rest of the window. ~16pt of inset
-/// padding all round. Horizontal metrics scale with width; the tiles fill the
-/// remaining height, so they stay proportionate at the full onboarding size, the
-/// compact Settings size, and at half width (each side of the System split).
+/// A miniature Home screen for the larger onboarding and TV previews.
 private struct MiniPreview: View {
     let colors: ThemePreviewColors
-    @Environment(\.gradientBackgroundsEnabled) private var gradientEnabled
 
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
             let h = geo.size.height
-            let pad: CGFloat = 16
+            let pad = min(16, min(w, h) * 0.14)
             let contentW = w - pad * 2
-            let gap = max(6, w * 0.05)
+            let gap = max(min(6, pad), w * 0.05)
             let cardW = (contentW - gap) / 2
             let barH = max(4, h * 0.05)
             let titleGap = h * 0.07
@@ -93,32 +88,58 @@ private struct MiniPreview: View {
             }
             .padding(pad)
             .frame(width: w, height: h, alignment: .topLeading)
-            .background {
-                if gradientEnabled {
-                    // Render the shared mesh without registering a miniature tvOS backdrop viewport.
-                    AmbientGradientBackground.mesh(
-                        colors: AmbientGradientBackground.meshColors(tint: nil, palette: colors.palette)
-                    )
-                } else {
-                    colors.palette.backgroundBase
-                }
-            }
         }
     }
 }
 
 /// The per-theme preview graphic. Light, Dark, and Pure Black show their own fixed look;
-/// System is one UI split light | dark down the middle (so the centre poster
-/// card straddles the seam) to signal "follows your device." Fills whatever
+/// System splits the same graphic between light and dark to signal "follows your device." Fills whatever
 /// frame the caller gives it, so it scales for both the full onboarding card
 /// and the compact Settings card.
 public struct ThemeSwatch: View {
     private let theme: AppTheme
     private let cornerRadius: CGFloat
+    private let compact: Bool
+    @Environment(\.gradientBackgroundsEnabled) private var gradientEnabled
 
-    public init(theme: AppTheme, cornerRadius: CGFloat = 16) {
+    public init(theme: AppTheme, cornerRadius: CGFloat = 16, compact: Bool = false) {
         self.theme = theme
         self.cornerRadius = cornerRadius
+        self.compact = compact
+    }
+
+    private func preview(_ colors: ThemePreviewColors) -> some View {
+        ZStack {
+            if gradientEnabled {
+                AmbientGradientBackground.mesh(
+                    colors: AmbientGradientBackground.meshColors(tint: nil, palette: colors.palette)
+                )
+            } else {
+                colors.palette.backgroundBase
+            }
+            if compact {
+                VStack(alignment: .leading, spacing: 4) {
+                    Capsule().fill(colors.textPrimary).frame(width: 17.5, height: 2.5)
+                    HStack(spacing: 6) {
+                        ForEach(0..<2, id: \.self) { index in
+                            VStack(alignment: .leading, spacing: 2.5) {
+                                let tile = RoundedRectangle(cornerRadius: 2.5)
+                                tile.fill(colors.card)
+                                    .overlay(tile.strokeBorder(colors.textSecondary, lineWidth: 1))
+                                    .frame(height: 21)
+                                Capsule().fill(colors.textSecondary)
+                                    .frame(width: index == 0 ? 11 : 9, height: 2)
+                            }
+                        }
+                    }
+                }
+                .frame(maxWidth: 40)
+                .padding(.horizontal, 8)
+                .accessibilityHidden(true)
+            } else {
+                MiniPreview(colors: colors)
+            }
+        }
     }
 
     public var body: some View {
@@ -131,22 +152,22 @@ public struct ThemeSwatch: View {
                 // the dark layer) to avoid a hairline gap.
                 GeometryReader { geo in
                     ZStack {
-                        MiniPreview(colors: .light)
+                        preview(.light)
                             .mask(alignment: .leading) {
                                 Rectangle().frame(width: geo.size.width / 2 + 0.5)
                             }
-                        MiniPreview(colors: .dark)
+                        preview(.dark)
                             .mask(alignment: .trailing) {
                                 Rectangle().frame(width: geo.size.width / 2)
                             }
                     }
                 }
             case .light:
-                MiniPreview(colors: .light)
+                preview(.light)
             case .dark:
-                MiniPreview(colors: .dark)
+                preview(.dark)
             case .pureBlack:
-                MiniPreview(colors: .pureBlack)
+                preview(.pureBlack)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))

@@ -12,8 +12,13 @@ catalog across playback states and locale changes on a retained pill.
 
 Home text sizing applies to both SwiftUI and persistent UIKit foregrounds.
 Detail Page, Showcase, and library Recommended have independent profile-scoped sizes.
-Title fallbacks, descriptions, metadata, and badge details scale together;
-artwork sizing and action controls remain independent. On Apple TV, Detail Page
+All tvOS hero text follows the full Apple TV Text Size curve. Above a surface's
+profile default, title fallbacks and descriptions receive the full local increase
+(up to 50%); genres, facts, credits and whole badges receive a quarter of that
+increase (up to 12.5%). Smaller profile sizes still reduce both together.
+Badge lettering, artwork, padding, gaps and borders keep their proportions.
+Home's custom action labels follow system button typography, not the profile
+slider; icon-only controls and wordmark sizing stay independent. On Apple TV, Detail Page
 text sizing also scales the episode titles and three-line synopses below episode
 artwork, including loading placeholders; other row/card labels remain independent.
 Compact mobile detail badges use their natural height when fully visible, with
@@ -21,24 +26,30 @@ Compact mobile detail badges use their natural height when fully visible, with
 Overflow disclosures retain their 44-point tap target.
 Episode synopses use the same font size and line spacing as hero descriptions at
 every adjustment, while episode titles stay larger and semibold.
+In the TV Detail settings preview, the episode row reserves space for its
+wrapped captions before the hero is positioned; the slider never shrinks the
+sample text to make it fit. The preview uses fictional content, not library data.
 TV episode descriptions are visible on every labeled card by default. The
 profile-scoped **Only show descriptions on focus** toggle in the detail-page label settings
 restores the delayed focus-only reveal. Hidden labels and spoiler protection
 still apply; label visibility presets do not reset this independent preference.
-Home's text column can use the same wider budget as an enlarged logo, even at
-default Text size. Smaller logos retain the original reading width; changing
-Text size alone never widens it. Both TV foreground renderers share this rule,
+Home's synopsis can use the same wider budget as an enlarged logo, even at
+default Text size. Smaller logos retain the original reading width. Enlarged
+certificates and genres may use more of the available width and wrap to a
+second line without widening the synopsis. Both TV foreground renderers share this rule,
 and mobile Home remains capped by its available screen width. Apple TV Detail
 descriptions can grow to the live facts/badges row's width, within the shared
 reading-width limit and the space reserved for right-side credits. Showcase
 and Recommended keep their existing column widths.
 Apple TV descriptions default to 24pt with 3pt additional line spacing; the
-slider spans 18–36pt. Detail descriptions stay capped at four lines, while Home
-may gain a fourth line when enlarged. Mobile typography is unchanged. Their scrims
+slider spans 18–36pt at standard system size. Detail descriptions stay capped at
+four lines, while Home may gain a fourth line when enlarged. Mobile typography is unchanged. Their scrims
 extend upward by the larger of the requested logo growth and description-height
 growth, without weakening default coverage or resizing the artwork.
-Showcase and Recommended keep their row positions and description budgets.
-Custom sizes use the actual space above the active row, not a fixed worst-case
+At larger native sizes Home reserves additional room before fitting its rails.
+Showcase and Recommended fit whole badge rows and shorten the synopsis before
+reducing the room for a wordmark. At standard system size,
+custom sizes use the actual space above the active row, not a fixed worst-case
 footprint. They fit the complete logo/metadata block down by one shared factor
 only when that space is insufficient; the requested proportions stay intact.
 Incoming titles use their destination size from the first frame, not a smaller
@@ -130,6 +141,23 @@ the same Showcase rows. Its native stage preserves the three hosting trees:
 the featured hero, Showcase details/artwork, and the row viewport. Down admits
 the first row before animating its viewport into place; Up from that row restores
 the existing hero action and slide, without a separate arrow-button focus stop.
+For long featured pages, Home measures every row but attaches the first shelves
+and upcoming focus targets first. Once a featured action or usable shelf control
+receives focus, more shelves join while Home remains active, even without scrolling.
+The loading skeleton can hold focus without starting that work. Only deferred
+shelves take an idle preparation slot. Attached rows stay available
+when moving back up. If an earlier shelf finishes loading, the nearest usable
+shelf above focus is prepared immediately, just like the next shelves below.
+Disabled recovery actions do not count as destinations. VoiceOver keeps the
+full row tree. This changes presentation
+work only: base row queries do not wait for focus. On staged pages, ordinary
+poster shelves (including the first four) load displayed art normally. Only a
+native horizontal move within the shelf starts directional poster prefetch;
+attaching the host or re-entering it vertically does not.
+
+The featured row host releases its first-entry reservation when UIKit commits
+focus to a row. A second Down must not wait for the focus animation or a later
+SwiftUI update to make the next row eligible.
 Each hosted root anchors its content at the top leading edge. The featured host
 uses symmetric horizontal viewport insets so its screen-wide backdrop stays
 centered on the display, including under pinned navigation's asymmetric row
@@ -446,6 +474,10 @@ An explicit configuration or profile/account-scope change resets the selection;
 retention never overrides source authorization. Fullscreen Hero keeps its
 existing carousel refresh policy.
 
+Before publishing a new lineup, Home fills slots lost when metadata identifies
+two selections as the same title. It uses only remaining eligible candidates;
+it does not grow or reorder a Discover lineup already on screen.
+
 Discover records exposure only after at least half a real card is visible for
 two seconds while Home is frontmost and the scene active. A single native row
 sampler respects horizontal/vertical clipping and the Showcase mask without
@@ -458,9 +490,11 @@ candidates; they never publish those replacements into the current lineup.
 Metadata belongs to the current Home view-model identity (profile, account set,
 and credential generation), never a process-global cache. Cached details only
 fill presentation gaps in the current row record: watched/resume state, source
-identity, availability, and the selected series remain current. Background
-enrichment publishes batches of at most four, and focus-driven loads share the
-same deduplication. Each title observes only its own metadata entry, so unrelated
+identity, availability, and the selected series remain current. Showcase prepares
+full details for cards to the left and right and the aligned card in the next
+eligible shelf above and below, not for every shelf as it arrives. A focused
+title joins a pending request for its details and retries if that work was
+cancelled. Each title observes only its own metadata entry, so unrelated
 enrichment does not rebuild the active hero. `FocusHeroMetadataTests` covers freshness and ownership;
 `ShowcaseNavigationTests` covers geometry and native presented-frame hitches.
 For existing-library coverage, the guarded physical driver supports

@@ -121,7 +121,15 @@ enum SeerMapper {
     static func requestAvailability(from details: SeerMediaDetails) -> MediaRequestAvailability {
         var titles: [Int: String] = [:]
         var premiereDates: [Int: Date] = [:]
+        var posters: [Int: URL] = [:]
+        var episodeCounts: [Int: Int] = [:]
         for season in details.seasons where season.seasonNumber > 0 {
+            if let count = season.episodeCount, count > 0 {
+                episodeCounts[season.seasonNumber] = max(count, episodeCounts[season.seasonNumber] ?? 0)
+            }
+            if posters[season.seasonNumber] == nil {
+                posters[season.seasonNumber] = imageURL(path: season.posterPath, size: posterSize)
+            }
             let title = season.name?.trimmingCharacters(in: .whitespacesAndNewlines).nonEmpty
                 ?? "Season \(season.seasonNumber)"
             if titles[season.seasonNumber] == nil
@@ -187,6 +195,15 @@ enum SeerMapper {
             .sorted()
             .map { number in
                 let coverage = tracked[number] ?? .unknown
+                let airedThrough: Int?
+                if let last = details.lastEpisodeToAir, last.seasonNumber == number {
+                    airedThrough = last.episodeNumber.flatMap { episode in
+                        episode > 0 && episodeCounts[number].map({ episode <= $0 }) != false ? episode : nil
+                    }
+                } else {
+                    // Owning the entire catalog season is sufficient even without an air schedule.
+                    airedThrough = episodeCounts[number]
+                }
                 let workflow = coverage == .available ? nil : requestStatuses[number]
                 let status: MediaAvailabilityStatus
                 if coverage.isRequestable {
@@ -204,6 +221,8 @@ enum SeerMapper {
                     status: status,
                     requestFailed: workflow == .failed,
                     requestStatus: workflow,
+                    posterURL: posters[number],
+                    episodesToCover: airedThrough,
                     premiereDate: premiereDates[number],
                     // The queue is title-wide. Without season attribution, do not
                     // claim any requested season is only waiting for its release.
@@ -214,6 +233,7 @@ enum SeerMapper {
             status: details.mediaInfo?.status.flatMap(MediaAvailabilityStatus.init(rawValue:)) ?? .unknown,
             downloadProgress: downloadProgress(from: details.mediaInfo?.downloadStatus),
             hasDownloadActivity: details.mediaInfo?.downloadStatus?.isEmpty == false,
+            seriesPosterURL: imageURL(path: details.posterPath, size: posterSize),
             seasons: seasons
         )
     }
@@ -280,16 +300,7 @@ enum SeerMapper {
     /// parses either a current `seer:<kind>:<id>` or legacy `seer:<id>` synthetic
     /// id. `nil` when neither yields an integer.
     static func tmdbID(for item: MediaItem) -> Int? {
-        if let raw = item.providerID(.tmdb), let value = Int(raw) {
-            return value
-        }
-        if item.id.hasPrefix("seer:"),
-           let raw = item.id.split(separator: ":").last,
-           let value = Int(raw)
-        {
-            return value
-        }
-        return nil
+        item.requestTMDbID
     }
 }
 

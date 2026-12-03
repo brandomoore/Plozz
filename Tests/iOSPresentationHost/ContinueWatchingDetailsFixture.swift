@@ -5,6 +5,7 @@ import FeatureAuth
 import FeatureHomeCore
 import SwiftUI
 import UIKit
+import notify
 @testable import AppShelliOS
 
 struct ContinueWatchingDetailsFixture: View {
@@ -28,7 +29,9 @@ struct ContinueWatchingDetailsFixture: View {
         // persisted-store first paint. Fixed suite + persistent stores mirror the real wiring.
         let testsHorizontalBack = ProcessInfo.processInfo.arguments.contains("--back-interaction")
         let revisitID = ProcessInfo.processInfo.environment["PLOZZ_TEST_REVISIT_ID"]
+        let resumeRun = ProcessInfo.processInfo.environment["PLOZZ_TEST_RESUMED_EPISODE"]
         let suite = revisitID.map { "DetailArtworkRevisit.\($0)" }
+            ?? resumeRun
             ?? (testsHorizontalBack ? "HorizontalHomeBack" : "ContinueWatchingDetails")
         let defaults = UserDefaults(suiteName: suite)!
         if testsHorizontalBack {
@@ -37,7 +40,8 @@ struct ContinueWatchingDetailsFixture: View {
             defaults.removePersistentDomain(forName: suite)
         }
         let homeLayoutStore = HomeLayoutStore(defaults: defaults, namespace: "fixture")
-        let homeContentStore = HomeContentStore(namespace: "fixture")
+        let homeContentStore: any HomeContentStoring = resumeRun == nil
+            ? HomeContentStore(namespace: "fixture") : InMemoryHomeContentStore()
         let model = PlozziOSAppModel(accountStore: accounts, profileStore: ProfileStore(defaults: defaults))
         let profile = revisitID != nil ? model.profiles.activeProfile : model.profiles.add(name: "Details", isAwaitingSetup: false)
         model.profiles.select(profile.id)
@@ -84,6 +88,12 @@ struct ContinueWatchingDetailsFixture: View {
         model.settings.homeVisibility.setContinueWatchingLayout(
             ProcessInfo.processInfo.arguments.contains("--portrait") ? .portrait : .landscape
         )
+        if ProcessInfo.processInfo.arguments.contains("--verify-resume-clock") {
+            model.settings.playback.settings.askBeforeResuming = true
+            model.settings.homeVisibility.setContinueWatchingAction(
+                ProcessInfo.processInfo.arguments.contains("--play-from-row") ? .play : .openDetails
+            )
+        }
         model.metadataProviderSettingsModel.settings = MetadataProviderSettings(
             orderMode: .custom, preferOnlineArtwork: false,
             disabledOrder: MetadataSourceAttribution.all.map(\.id)
@@ -116,6 +126,7 @@ struct ContinueWatchingDetailsFixture: View {
             }
         }
         .environment(appModel)
+        .environment(home)
         .environment(trailer)
         .environment(sidebar)
         .environment(contentRefreshCoordinator)
@@ -376,14 +387,27 @@ private struct ContinueWatchingDetailsProvider: MediaProvider, SeriesResumeProvi
     }
     func children(of itemID: String) async throws -> [MediaItem] {
         if itemID == "series" { return [try await item(id: "season")] }
-        if itemID == "season" { return [try await item(id: "episode"), try await item(id: "recent-episode")] }
+        if itemID == "season" {
+            var episodes = [try await item(id: "episode"), try await item(id: "recent-episode")]
+            if ProcessInfo.processInfo.arguments.contains("--verify-resume-clock") { episodes[0].resumePosition = nil }
+            return episodes
+        }
         return []
     }
     func search(query: String, limit: Int) async throws -> [MediaItem] {
         ProcessInfo.processInfo.arguments.contains("--detail-route-parity")
             ? [try await item(id: "series")] : []
     }
-    func playbackInfo(for itemID: String) async throws -> PlaybackRequest { throw AppError.notFound }
-    func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {}
+    func playbackInfo(for itemID: String) async throws -> PlaybackRequest {
+        guard ProcessInfo.processInfo.arguments.contains("--verify-resume-clock"), itemID == "episode",
+              let file = Bundle.main.url(forResource: "live-continuity", withExtension: "mp4") else { throw AppError.notFound }
+        return PlaybackRequest(item: try await item(id: itemID), streamURL: file)
+    }
+    func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {
+        guard event == .progress, progress.itemID == "episode", !progress.isPaused,
+              (301..<340).contains(progress.positionSeconds),
+              let name = ProcessInfo.processInfo.environment["PLOZZ_TEST_RESUMED_EPISODE"] else { return }
+        notify_post(name)
+    }
     func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? { nil }
 }

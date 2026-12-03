@@ -4947,20 +4947,27 @@ final class ItemDetailViewModelTests: XCTestCase {
         staleEpisode.isPlayed = false
         var liveEpisode = staleEpisode
         liveEpisode.isPlayed = true
+        var missingEpisode = episode("virtual", number: 6)
+        missingEpisode.locallyValidatedPlayableSource = false
         let snapshot = DetailSnapshotCache.Snapshot(
             item: show.taggingSource("share"),
-            children: [seasonItem.taggingSource("share")],
+            children: [seasonItem.taggingSource("share"), missingEpisode.taggingSource("share")],
             seasonEpisodes: [
-                seasonItem.id: [staleEpisode.taggingSource("share")]
+                seasonItem.id: [missingEpisode.taggingSource("share"), staleEpisode.taggingSource("share")]
             ]
         )
         await cache.store(snapshot, for: "share|show")
 
-        let provider = FakeMediaProvider(allItems: [show, seasonItem, liveEpisode])
+        let provider = FakeMediaProvider(allItems: [show, seasonItem, liveEpisode], kind: .jellyfin)
         provider.childrenByParent = [
             show.id: [seasonItem],
-            seasonItem.id: [liveEpisode]
+            seasonItem.id: [liveEpisode, missingEpisode]
         ]
+        provider.seasonEpisodeHandler = { [liveEpisode] seasonID, seriesID in
+            XCTAssertEqual(seriesID, show.id)
+            XCTAssertEqual(seasonID, seasonItem.id)
+            return [liveEpisode]
+        }
         let vm = ItemDetailViewModel(
             provider: provider,
             itemID: show.id,
@@ -4969,7 +4976,7 @@ final class ItemDetailViewModelTests: XCTestCase {
             prefetchesOpeningSeason: false
         )
         await vm.load()
-        try? await Task.sleep(for: .milliseconds(100))
+        await waitUntil { vm.episodes(for: seasonItem.id) != nil }
         // A revisit paints the cached rail immediately: withholding it until the
         // live season fetch lands is exactly the placeholder pass the viewer
         // reported on every reopen. The snapshot's played state may be a moment
@@ -4978,15 +4985,17 @@ final class ItemDetailViewModelTests: XCTestCase {
             vm.episodes(for: seasonItem.id)?.map(\.id), [staleEpisode.id],
             "A revisited series must paint its cached rail instead of a placeholder"
         )
+        let scopedShow = show.taggingSource("share")
+        XCTAssertEqual(vm.episodeRailEvidence(for: scopedShow, seasonID: seasonItem.id), .snapshot)
+        XCTAssertNil(vm.episodeRailEvidence(for: show.taggingSource("other"), seasonID: seasonItem.id))
 
         await vm.loadEpisodes(for: seasonItem.id)
 
+        XCTAssertEqual(vm.episodes(for: seasonItem.id)?.map(\.id), [liveEpisode.id])
+        XCTAssertEqual(vm.episodeRailEvidence(for: scopedShow, seasonID: seasonItem.id), .unknown,
+                       "A provider that reports no raw response count must not inherit the snapshot's provenance")
         XCTAssertEqual(vm.episodes(for: seasonItem.id)?.first?.isPlayed, true)
-        XCTAssertGreaterThanOrEqual(
-            provider.childrenCallCount[seasonItem.id, default: 0],
-            1,
-            "The visible rail must be decided by one live load from the selected server"
-        )
+        XCTAssertEqual(provider.childrenCallCount[seasonItem.id, default: 0], 0)
     }
 
     /// The Plex episode-badge bug: a season's `/children` listing can return a
@@ -5854,6 +5863,37 @@ final class DetailReturnRefreshTests: XCTestCase {
 
         XCTAssertEqual(vm.serverResumeEpisode?.id, secondResume.id)
         XCTAssertEqual(vm.preselectedSeasonID, season1.id)
+    }
+
+    func testStaleSeasonAndResumeReadsCannotRewindLocalEpisodePlayback() async throws {
+        let series = MediaItem(id: "show", title: "Show", kind: .series)
+        let season = MediaItem(id: "s1", title: "Season", kind: .season, seriesID: series.id)
+        let first = MediaItem(id: "e1", title: "First", kind: .episode,
+                              seasonNumber: 1, episodeNumber: 1, seriesID: series.id, seasonID: season.id)
+        let second = MediaItem(id: "e2", title: "Next", kind: .episode,
+                               seasonNumber: 1, episodeNumber: 2, seriesID: series.id, seasonID: season.id)
+        let provider = SeriesResumeFakeProvider(allItems: [series, season, first, second], accountID: "plex")
+        provider.childrenByParent = [series.id: [season], season.id: [first, second]]
+        provider.resumeHandler = { _ in first }
+        let vm = ItemDetailViewModel(provider: provider, itemID: series.id, sourceAccountID: "plex",
+                                     onlineTrailerResolver: { _ in [] })
+        defer { vm.suspendEnrichment() }
+        await vm.load()
+        await vm.loadEpisodes(for: season.id)
+        for finished in [false, true] {
+            vm.applyWatchedState(.init(itemIDs: [first.id], scopedItemIDs: ["plex:e1"], played: finished,
+                                       resumePosition: finished ? 0 : 600, playedPercentage: finished ? 1 : 0.4))
+            await vm.refreshSeriesContextAfterReturn()
+            let pool = try XCTUnwrap(vm.episodes(for: season.id))
+            XCTAssertEqual(pool.first?.isPlayed, finished)
+            XCTAssertEqual(pool.first?.resumePosition, finished ? nil : 600)
+            XCTAssertEqual(vm.serverResumeEpisode?.isPlayed, finished)
+            let opening = SeriesEpisodeEntry.resolvedOpeningEpisode(
+                initialEpisode: nil, initialSeasonID: nil, resumeEpisode: vm.serverResumeEpisode, in: pool
+            )
+            XCTAssertEqual((opening ?? SeriesResume.nextUp(in: pool))?.id, finished ? second.id : first.id)
+            XCTAssertEqual(opening?.resumePosition, finished ? nil : 600)
+        }
     }
 
     func testFailedSeriesRefreshPreservesContextButSuccessfulEmptyResumeClearsIt() async {

@@ -133,16 +133,7 @@ public struct SettingsRowLabel<Secondary: View, Trailing: View>: View {
                     customIcon
                         .alignmentGuide(.rowTitleIcon) { $0[VerticalAlignment.center] }
                 } else if let assetIcon {
-                    // Custom (non–SF Symbol) glyph from the asset catalog. It's
-                    // rendered as a TEMPLATE so it inherits the same tint / focus
-                    // inversion as the SF Symbols, and sized to ~22pt (the symbols'
-                    // optical size) inside the shared 30×30 alignment box so a
-                    // full-bleed vector doesn't read heavier than its neighbors.
-                    Image(assetIcon)
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 22, height: 22)
+                    SettingsBrandIcon(name: assetIcon)
                         .frame(width: SettingsRowMetrics.iconColumnWidth, height: SettingsRowMetrics.iconColumnWidth)
                         .settingsRowIcon()
                         .alignmentGuide(.rowTitleIcon) { $0[VerticalAlignment.center] }
@@ -162,6 +153,34 @@ public struct SettingsRowLabel<Secondary: View, Trailing: View>: View {
             Spacer(minLength: 12)
             trailing
         }
+    }
+}
+
+/// A template mark inside the same icon column as the neighboring SF Symbols.
+public struct SettingsBrandIcon: View {
+    private let name: String
+    #if os(iOS)
+    @ScaledMetric private var iconSize: CGFloat
+    #else
+    private let iconSize: CGFloat
+    #endif
+
+    public init(name: String) {
+        self.name = name
+        let isSeerr = name == ProfileSettingsCategory.seerr.assetIcon
+        #if os(iOS)
+        _iconSize = ScaledMetric(wrappedValue: isSeerr ? 16 : 22, relativeTo: .body)
+        #else
+        iconSize = isSeerr ? 20 : 22
+        #endif
+    }
+
+    public var body: some View {
+        Image(decorative: name)
+            .renderingMode(.template)
+            .resizable()
+            .scaledToFit()
+            .frame(width: iconSize, height: iconSize)
     }
 }
 #endif

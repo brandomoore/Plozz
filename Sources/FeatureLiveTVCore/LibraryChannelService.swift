@@ -564,7 +564,14 @@ public final class LibraryChannelService {
     }
 
     public func isAuthorized(_ item: LibraryChannelItem) -> Bool {
-        guard isActive(), let context = contexts[item.library.accountID],
+        isActive() && Self.allows(item, contexts: contexts, discoveredLibraries: discoveredLibraries)
+    }
+
+    nonisolated private static func allows(
+        _ item: LibraryChannelItem, contexts: [String: LibraryChannelProviderContext],
+        discoveredLibraries: Set<LibraryChannelLibrary>?
+    ) -> Bool {
+        guard let context = contexts[item.library.accountID],
               context.allowedLibraryIDs.contains(item.library.libraryID),
               discoveredLibraries?.contains(item.library) ?? true else { return false }
         return context.provider.session.server.id == item.serverID && context.provider.session.userID == item.userID
@@ -717,13 +724,7 @@ public final class LibraryChannelService {
             let slots = try schedule.slots(from: first, to: end)
             guard (slots.last?.end ?? first) >= end else { throw LibraryChannelError.catalogTooLarge }
             updated[index].publishedThrough = max(definition.publishedThrough, slots.last?.endSeconds ?? 0)
-            result += slots.filter { isAuthorized($0.item) }.map {
-                LiveTVPrototypeProgram(
-                    id: $0.id, channelID: definition.catalogID, title: $0.item.seriesTitle ?? $0.item.title,
-                    subtitle: $0.item.seriesTitle == nil ? "" : $0.item.title, start: $0.start, end: $0.end,
-                    libraryItem: $0.item
-                )
-            }
+            result += slots.filter { isAuthorized($0.item) }.map { Self.program($0, channelID: definition.catalogID) }
         }
         if updated != definitions {
             let previous = definitions
@@ -732,6 +733,76 @@ public final class LibraryChannelService {
             notifyStoredChange(replacing: previous)
         }
         return result
+    }
+
+    nonisolated private static func program(_ slot: LibraryChannelSlot, channelID: String) -> LiveTVPrototypeProgram {
+        LiveTVPrototypeProgram(
+            id: slot.id, channelID: channelID, title: slot.item.seriesTitle ?? slot.item.title,
+            subtitle: slot.item.seriesTitle == nil ? "" : slot.item.title, start: slot.start, end: slot.end,
+            libraryItem: slot.item
+        )
+    }
+
+    public static func programSearchLoader(
+        service: LibraryChannelService?, isAuthorized: @escaping @MainActor @Sendable () -> Bool
+    ) -> LiveTVGeneratedProgramLoader {
+        { [weak service] ids, range, matcher, limit in
+            guard let service, isAuthorized() else { throw LibraryChannelError.authorizationChanged }
+            let programs = try await service.searchPrograms(ids: ids, range: range, matcher: matcher, limit: limit)
+            guard isAuthorized() else { throw LibraryChannelError.authorizationChanged }
+            return programs
+        }
+    }
+
+    private func searchPrograms(
+        ids: Set<String>, range: DateInterval, matcher: LiveTVProgramSearchMatcher, limit: Int
+    ) async throws -> [LiveTVPrototypeProgram] {
+        let stamp = generation
+        try check(stamp)
+        let selected = definitions.compactMap { definition -> LibraryChannelSchedule? in
+            guard ids.contains(definition.catalogID), playbackEligibilityID(channelID: definition.id) != nil
+            else { return nil }
+            return schedules[definition.id]
+        }
+        guard !selected.isEmpty else { return [] }
+        let worker = Task.detached(priority: .userInitiated) { [store, contexts, discoveredLibraries] in
+            try Task.checkCancellation()
+            var result = LiveTVProgramSearchResults(limit: limit)
+            for schedule in selected {
+                let slots = try schedule.matchingSlots(in: range, limit: result.limit) { item in
+                    Self.allows(item, contexts: contexts, discoveredLibraries: discoveredLibraries)
+                        && matcher.matches(item.seriesTitle ?? item.title)
+                }
+                for slot in slots { result.insert(Self.program(slot, channelID: schedule.definition.catalogID)) }
+            }
+            let revision = store.changeRevision
+            guard Self.containsSearchSchedules(selected, in: try store.load()) else {
+                throw LibraryChannelError.publicationConflict
+            }
+            return (result.sorted, revision)
+        }
+        let (programs, revision) = try await withTaskCancellationHandler {
+            try await worker.value
+        } onCancel: { worker.cancel() }
+        try check(stamp)
+        guard revision == store.changeRevision, Self.containsSearchSchedules(selected, in: definitions),
+              selected.allSatisfy({ playbackEligibilityID(channelID: $0.definition.id) != nil }),
+              programs.allSatisfy({ $0.libraryItem.map(isAuthorized) == true }) else {
+            throw LibraryChannelError.authorizationChanged
+        }
+        return programs
+    }
+
+    nonisolated private static func containsSearchSchedules(
+        _ selected: [LibraryChannelSchedule], in definitions: [LibraryChannelDefinition]
+    ) -> Bool {
+        selected.allSatisfy { schedule in
+            let expected = schedule.definition
+            guard let current = definitions.first(where: { $0.id == expected.id }) else { return false }
+            // A guide publication may advance the horizon without changing any search result.
+            return current.isEnabled && current.profileID == expected.profileID && current.sourceID == expected.sourceID
+                && current.revisions == expected.revisions
+        }
     }
 
     private func notifyStoredChange(replacing previous: [LibraryChannelDefinition]) {

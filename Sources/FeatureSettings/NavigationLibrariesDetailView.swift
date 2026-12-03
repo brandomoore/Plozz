@@ -141,10 +141,15 @@ public struct NavigationLibrariesDetailView: View {
                 } icon: {
                     Image(systemName: "arrow.uturn.backward")
                 }
+                #if !os(iOS)
                 .frame(maxWidth: .infinity)
+                #endif
             }
             #if os(iOS)
-            .buttonStyle(.borderless)
+            .plozzInlineActionButton()
+            .frame(maxWidth: .infinity)
+            .accessibilityElement(children: .contain)
+            .padding(.bottom, MobileSettingsMetrics.rowInset - MobileSettingsMetrics.controlVerticalInset)
             #else
             .buttonStyle(SettingsFormButtonStyle())
             #endif

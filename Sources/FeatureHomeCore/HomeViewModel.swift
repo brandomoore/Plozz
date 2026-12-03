@@ -454,7 +454,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     /// accounts; the per-item row filter still lives in the view so toggles that
     /// need no re-fetch (Plex, already-tagged items) apply instantly.
     private let currentVisibility: () -> HomeLibraryVisibility
-    private let prepareVisibility: @MainActor () async -> Void
+    private let prepareVisibility: @MainActor (HomeLoadLibraryInventory) async -> Void
     private let sectionDiagnostics: HomeSectionDiagnosticsModel?
 
     /// A snapshot of the durable watch-outbox's not-yet-confirmed mutations, read
@@ -578,6 +578,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         identitySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef] = { _ in [] },
         currentVisibility: @escaping () -> HomeLibraryVisibility = { .default },
         prepareVisibility: @escaping @MainActor () async -> Void = {},
+        prepareHomeVisibility: (@MainActor (HomeLoadLibraryInventory) async -> Void)? = nil,
         isLoadingAllowed: @escaping @MainActor () -> Bool = { true },
         isSnapshotAccessAllowed: (@MainActor () -> Bool)? = nil,
         sectionDiagnostics: HomeSectionDiagnosticsModel? = nil,
@@ -604,7 +605,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         self.heroExposureState = HeroExposureState.state(for: contentStore)
         self.identitySources = identitySources
         self.currentVisibility = currentVisibility
-        self.prepareVisibility = prepareVisibility
+        self.prepareVisibility = prepareHomeVisibility ?? { _ in await prepareVisibility() }
         self.isLoadingAllowed = isLoadingAllowed
         self.isSnapshotAccessAllowed = isSnapshotAccessAllowed ?? isLoadingAllowed
         self.sectionDiagnostics = sectionDiagnostics
@@ -981,7 +982,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         }
         PlozzLog.boot("HomeVM.load START vm=\(UInt(bitPattern: ObjectIdentifier(self).hashValue)) accounts=\(accounts.count) state=\(state.diagnosticName) silent=\(!showLoadingState)")
         loadingVisibility = currentVisibility()
-        await prepareVisibility()
+        let homeLoad = HomeLoadLibraryInventory()
+        await prepareVisibility(homeLoad)
         guard canLoadContent, generation == loadGeneration else { return }
         guard !Task.isCancelled else {
             // A replacement view task may already have coalesced into this load.
@@ -1055,7 +1057,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             let aggregationTask = Task.detached(priority: .userInitiated) {
                 await HomeRecommendationScope.$current.withValue(recommendationContext) {
                     await aggregator.content(
-                        from: accounts, policy: policy, visibility: visibility,
+                        from: accounts, policy: policy, visibility: visibility, homeLoad: homeLoad,
                         identitySources: identitySources, onContinueWatching: receiveResume,
                         onProgress: receiveProgress
                     )
@@ -1117,7 +1119,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             let unmergedTask = Task.detached(priority: .userInitiated) {
                 await HomeRecommendationScope.$current.withValue(recommendationContext) {
                     await aggregator.unmergedContent(
-                        from: accounts, policy: policy, visibility: visibility,
+                        from: accounts, policy: policy, visibility: visibility, homeLoad: homeLoad,
                         identitySources: identitySources, onContinueWatching: receiveResume,
                         onProgress: receiveProgress
                     )
@@ -1298,6 +1300,9 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     }
 
     public func publishCurrentContent() {
+        // The launch cache is per Plozz profile, not per effective server viewer.
+        // It can seed Home, but it is never evidence for a system Home Screen export.
+        guard hasCompletedHomeLoad, canLoadContent else { return }
         let content: Content
         switch state {
         case .loaded(let loaded): content = loaded
@@ -1306,7 +1311,9 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         }
         let visibility = currentVisibility()
         let isLibraryVisible: (String) -> Bool = { visibility.isVisible($0) }
-        let continueWatching = content.continueWatching
+        let continueWatching = content.continueWatching.filter {
+            !serverConfirmedTargets.isDisjoint(with: Self.scopeKeys(of: $0))
+        }
         let latest = content.latest.filter { $0.isVisibleOnHome(isLibraryVisible: isLibraryVisible) }
         // Supersede any in-flight publish: the async per-item poster compositing
         // makes a publish take seconds, so two overlapping `load()`s would run two
@@ -2275,7 +2282,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 return try await self.contentSnapshot(for: kind, visibility: visibility)
             }
         ) { [weak self] in
-            self?.currentVisibility() == visibility
+            guard let self else { return false }
+            return !self.isInvalidated && self.isSnapshotAccessAllowed() && self.currentVisibility() == visibility
         }
     }
 

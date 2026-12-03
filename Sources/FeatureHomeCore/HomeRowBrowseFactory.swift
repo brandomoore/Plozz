@@ -34,9 +34,16 @@ enum HomeRowBrowseFactory {
                 return try await session.load(source, start: start, limit: limit)
             }
             let admitted = !sources.isEmpty && visibility.isHomeRowVisible(row.choice)
+            let preview: [MediaItem]
+            if sources == definition.sources, case let .library(shelf) = row.source {
+                preview = shelf.section.items
+            } else {
+                // A merged preview cannot be attributed to just the remaining sources.
+                preview = []
+            }
             return HomeRowBrowseModel(
                 title: definition.title, localizedTitle: definition.localizedTitle, style: .poster,
-                contentPager: pager, watchlistDates: definition.usesWatchlistDates,
+                snapshot: preview, contentPager: pager, watchlistDates: definition.usesWatchlistDates,
                 query: definition.query, isCurrent: { admitted && isCurrent() }
             )
         }
@@ -80,6 +87,7 @@ enum HomeRowBrowseFactory {
             isContinueWatching = home.kind == .continueWatching
             watchlistDates = home.kind == .watchlist
             if home.kind == .recentlyAdded {
+                style = .poster.forMediaGroup(snapshot)
                 mergesSources = true
                 isRecentlyAdded = true
                 for account in accounts {
@@ -118,6 +126,8 @@ enum HomeRowBrowseFactory {
             // not the special presentation of a history or collection-member rail.
             if CollectionCoverLayout.isCollectionGroup(section.items) {
                 style = section.style
+            } else if libraryRow.usesPersonalVideoLayout {
+                style = .poster.forMediaGroup(section.items)
             }
             title = section.title
             localizedTitle = section.localizedTitle
@@ -174,6 +184,10 @@ enum HomeRowBrowseFactory {
         let curatesProgress = isContinueWatching
         if curatesProgress { snapshot = snapshot.filter(ContinueWatchingPolicy.admits) }
         let serverInfo = accounts.sourceServerInfo()
+        if let sourceAccount = row.choice.serverRow?.accountID ?? row.choice.library?.accountID,
+           !loaders.isEmpty, !accounts.contains(where: { $0.account.id == sourceAccount }) {
+            snapshot = []
+        }
         let isAdmitted = (allowHiddenSource || visibility.isHomeRowVisible(row.choice))
             && row.choice.library.map { visibility.isEnabled($0.key) } != false
         return HomeRowBrowseModel(

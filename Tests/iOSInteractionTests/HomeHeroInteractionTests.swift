@@ -24,6 +24,34 @@ final class HomeHeroInteractionTests: XCTestCase {
         try await super.tearDown()
     }
 
+    func testPlayPassesTheHydratedLibraryMovieToPlayback() {
+        app.terminate()
+        app.launchArguments += ["--hero-hydrated-play"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Hydrated Movie"].firstMatch.waitForExistence(timeout: 15))
+        let play = app.buttons["home-hero-play"]
+        XCTAssertTrue(play.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        play.tap()
+        XCTAssertTrue(app.staticTexts["hero-play-payload"].wait(
+            for: \.label, toEqual: "jellyfin/movie:Hydrated Movie", timeout: 5
+        ))
+        XCTAssertEqual(app.staticTexts["hero-play-detail-reads"].label, "1")
+    }
+
+    func testPlayPassesTheHydratedLibraryEpisodeToPlayback() {
+        app.terminate()
+        app.launchArguments += ["--hero-hydrated-episode"]
+        app.launch()
+        XCTAssertTrue(app.staticTexts["Hero Series"].firstMatch.waitForExistence(timeout: 15))
+        let play = app.buttons["home-hero-play"]
+        XCTAssertTrue(play.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        play.tap()
+        XCTAssertTrue(app.staticTexts["hero-play-payload"].wait(
+            for: \.label, toEqual: "emby/episode:Hydrated Episode", timeout: 5
+        ))
+        XCTAssertEqual(app.staticTexts["hero-play-detail-reads"].label, "1")
+    }
+
     func testArtworkTapOpensCurrentItemAndAccountAfterPaging() {
         let artwork = app.buttons["home-hero-artwork-detail"]
         XCTAssertTrue(artwork.waitForExistence(timeout: 15), app.debugDescription)
@@ -59,6 +87,35 @@ final class HomeHeroInteractionTests: XCTestCase {
         capture("series-artwork-during-resolution")
         app.buttons["hero-complete-series-lookup"].tap()
         assertDetail("Details for series from emby")
+    }
+
+    func testPartialHeroSwipesWithTwoTitles() {
+        checkPartialHeroSwipes(count: 2)
+    }
+
+    func testPartialHeroSwipesWithThreeTitles() {
+        checkPartialHeroSwipes(count: 3)
+    }
+
+    private func checkPartialHeroSwipes(count: Int) {
+        app.terminate()
+        app.launchArguments += ["--hero-native-chrome", "--hero-paging-artwork"]
+        if count == 3 { app.launchArguments.append("--hero-third-slide") }
+        app.launch()
+        let indicator = app.otherElements["Hero item"]
+        XCTAssertTrue(indicator.waitForExistence(timeout: 15))
+        for (startX, endX, hold, page) in [
+            (0.50, 0.37, 0.5, 1), // Below the page threshold: return.
+            (0.65, 0.34, 0.5, 2),
+            (0.35, 0.66, 0.5, 1), // With two slides, next and previous share an ID.
+            (0.65, 0.34, 0.0, 2)  // Flick without pausing before lift.
+        ] {
+            let start = app.coordinate(withNormalizedOffset: .init(dx: startX, dy: 0.3))
+            let end = app.coordinate(withNormalizedOffset: .init(dx: endX, dy: 0.3))
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: hold > 0 ? .slow : .fast, thenHoldForDuration: hold)
+            let paged = expectation(for: NSPredicate(format: "value == %@", "\(page) of \(count)"), evaluatedWith: indicator)
+            wait(for: [paged], timeout: 4)
+        }
     }
 
     func testFailedShowLookupStillOffersRetryFromSeededDetail() throws {

@@ -85,6 +85,11 @@ struct PresentationHostApp: App {
                     ? ParentalPIN.make(pin: "1234", iterations: 1) : nil
             )
             DeveloperModeModel.shared.disable()
+            if ProcessInfo.processInfo.arguments.contains("--all-metadata-providers-enabled") {
+                let deps = model.makeMetadataSettingsDependencies()
+                deps.providers.settings.orderMode = .custom
+                deps.providers.settings.setLists(enabled: deps.baselineOrder, disabled: [])
+            }
         }
         model.settings.density.density = .standard
         model.settings.cardStyle.captions = .default
@@ -330,6 +335,8 @@ struct PresentationHostApp: App {
                 HeroRequestControlsFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--theme-mute-fixture") {
                 ThemeMusicMuteFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--dense-home-scroll") {
+                DenseHomeScrollFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--home-hero-fixture") {
                 HomeHeroInteractionFixture()
                     .fixtureNavigationBarAxis()

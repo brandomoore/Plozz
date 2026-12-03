@@ -23,6 +23,7 @@ struct PlayerActions {
     var setDolbyVisionFELConversion: (Bool) -> Void = { _ in }
     var setVideoUpscaling: (VideoUpscaling) -> Void = { _ in }
     var setAudioDelay: (TimeInterval) -> Void = { _ in }
+    var setVolumeBoost: (PlayerVolumeBoost) -> Void = { _ in }
     var setAudioDelayLive: (TimeInterval) -> Bool = { _ in false }
     var setSubtitleDelay: (TimeInterval) -> Void = { _ in }
     var setDialogEnhance: (Bool) -> Void = { _ in }
@@ -227,9 +228,8 @@ struct ThemePaletteBox {
     /// active segment; `onDismiss` hides it without seeking; `onPlayPause` toggles
     /// playback while the button holds focus (so Play/Pause still works there, and
     /// the countdown ring freezes in place because it tracks playback position).
-    /// `onSkip`/`onDismiss` also return focus to the scrub surface (the controller
-    /// owns that transition).
-    let makeSkipButton: (PlayerControlsModel, @escaping () -> Void, @escaping () -> Void, @escaping () -> Void) -> AnyView
+    /// Down dismisses into Info; Menu and Up dismiss to the scrub surface.
+    let makeSkipButton: (PlayerControlsModel, @escaping () -> Void, @escaping (SkipDismissDestination) -> Void, @escaping () -> Void) -> AnyView
     /// Builds the focusable Up Next card shown during the closing credits when a
     /// next episode is queued. `onPlayNext` advances to it (in-place VM swap);
     /// `onDismiss` hides the card without advancing; `onPlayPause` toggles playback
@@ -656,6 +656,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             setDolbyVisionFELConversion: { [weak self] in self?.actions.setDolbyVisionFELConversion($0) },
             setVideoUpscaling: { [weak self] in self?.actions.setVideoUpscaling($0) },
             setAudioDelay: { [weak self] in self?.actions.setAudioDelay($0) },
+            setVolumeBoost: { [weak self] in self?.actions.setVolumeBoost($0) },
             setAudioDelayLive: { [weak self] in self?.actions.setAudioDelayLive($0) ?? false },
             setSubtitleDelay: { [weak self] in self?.actions.setSubtitleDelay($0) },
             setDialogEnhance: { [weak self] in self?.actions.setDialogEnhance($0) },
@@ -698,7 +699,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             rootView: themePalette.makeSkipButton(
                 model,
                 { [weak self] in self?.performSkip() },
-                { [weak self] in self?.dismissSkipButton() },
+                { [weak self] destination in self?.dismissSkipButton(to: destination) },
                 { [weak self] in self?.togglePlayPauseFromOverlay() }
             )
         )
@@ -932,10 +933,11 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         exitSkipButton()
     }
 
-    /// Skip button Menu / swipe-up: hide without seeking, return to surface.
-    private func dismissSkipButton() {
+    private func dismissSkipButton(to destination: SkipDismissDestination) {
+        guard focusContext == .skipButton else { return }
         actions.dismissSkip()
         exitSkipButton()
+        if destination == .info { handleDown() }
     }
 
     // MARK: Up Next card presentation

@@ -18,6 +18,30 @@ private final class PlayerSupportFocusController<Content: View>: UIHostingContro
 
 @MainActor
 final class PlaybackSettingsHostedTests: XCTestCase {
+    func testSentDiagnosticCodeIsReadableOnTVWithoutMobileActions() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let reference = DiagnosticReference()
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView:
+            SettingsPanel(title: "Send Diagnostics") {
+                DiagnosticSubmissionStatus(result: .sent(reference))
+            }
+            .frame(width: SettingsFormMetrics.pageWidth)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .environment(\.themePalette, .dark)
+            .environment(\.locale, Locale(identifier: "en_US"))
+            .preferredColorScheme(.dark)
+        )
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        let text = try visibleText(in: window, attachment: "tv-diagnostic-code")
+        XCTAssertTrue(text.contains("Report code"), text)
+        XCTAssertTrue(text.contains("Include this code in your bug report."), text)
+        XCTAssertFalse(text.contains("GitHub"), text)
+    }
+
     func testDefaultZoomUpdatesItsNativeControlsWithoutChangingOtherPlatforms() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
@@ -55,10 +79,12 @@ final class PlaybackSettingsHostedTests: XCTestCase {
             defaults.removePersistentDomain(forName: suite)
         }
         try await Task.sleep(for: .milliseconds(350))
-        let initial = try visibleText(in: window, attachment: nil)
+        let initial = try visibleText(in: window, attachment: "Default-player-zoom")
         XCTAssertTrue(initial.contains("Default player zoom"), initial)
         XCTAssertEqual(playback.settings.videoZoom.television.mode, .fit)
-        XCTAssertTrue(initial.contains("Normal"), initial)
+        let zoomFrame = try XCTUnwrap(profileFocusFrames(in: window).first)
+        let zoomValue = try visibleText(in: window, attachment: nil, crop: zoomFrame)
+        XCTAssertTrue(zoomValue.localizedCaseInsensitiveContains("Normal"), zoomValue)
         XCTAssertTrue(initial.contains("Auto-hide controls"), initial)
         XCTAssertTrue(initial.contains("Player tabs"), initial)
         XCTAssertFalse(initial.contains("Chapters"), initial)
@@ -173,7 +199,7 @@ final class PlaybackSettingsHostedTests: XCTestCase {
         playback.settings.videoUpscaling = .off
         try await Task.sleep(for: .milliseconds(250))
         let disabled = try visibleText(in: window, attachment: "Video-upscaling-off-TV")
-        XCTAssertTrue(disabled.contains("Off"), disabled)
+        XCTAssertTrue(disabled.localizedCaseInsensitiveContains("Off"), disabled)
         XCTAssertFalse(disabled.contains("Uses Animation"), disabled)
         XCTAssertNotNil(UIFocusSystem.focusSystem(for: window)?.focusedItem)
         XCTAssertEqual(store.load().videoUpscaling, .off)

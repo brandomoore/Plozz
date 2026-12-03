@@ -13,9 +13,8 @@ import CoreNetworking
 /// shifts the page when the content lands.
 public enum PlozzRailTitle {
     /// The platform's own section header, not a tvOS size shrunk down.
-    /// `sectionHeaderFontSize` is tuned for a screen read across a room and takes
-    /// no account of Dynamic Type; `.title2` is what every other iOS surface in
-    /// this app titles a rail with, and it scales with the user's text size.
+    /// tvOS metrics resolve viewing-distance sizing and system text size;
+    /// iOS uses its native Dynamic Type title.
     public static func font(sectionHeaderFontSize: CGFloat) -> Font {
         #if os(tvOS)
         return .system(size: sectionHeaderFontSize, weight: .bold)
@@ -92,6 +91,10 @@ public struct MediaRowHeader: View {
 
     private var heading: some View {
         let header = title.font(PlozzRailTitle.font(sectionHeaderFontSize: metrics.sectionHeaderFontSize))
+            #if os(tvOS)
+            .minimumScaleFactor(1)
+            .fixedSize(horizontal: false, vertical: true)
+            #endif
             .accessibilityAddTraits(.isHeader)
         return Group {
             if redactionReasons.contains(.placeholder) {
@@ -110,7 +113,41 @@ public struct MediaRowHeader: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry public var plozzStagedPosterShelf: StagedPosterShelf? = nil
+}
+
+/// One native row host, not a remembered card index. SwiftUI focus may briefly
+/// be nil on a fast hold, or return to a different index after vertical travel.
+@MainActor
+public final class StagedPosterShelf {
+    private var physicalDirection: Int?
+    public init() {}
+
+    #if os(tvOS)
+    public func record(
+        _ heading: UIFocusHeading, from previous: (any UIFocusItem)?, to next: (any UIFocusItem)?, in shelf: UIView
+    ) {
+        physicalDirection = nil
+        guard heading == .left || heading == .right, let previous, let next, previous !== next,
+              shelf.contains(previous), shelf.contains(next) else { return }
+        physicalDirection = heading == .right ? 1 : -1
+    }
+    #endif
+
+    func takeDirection(in layout: LayoutDirection) -> Int? {
+        defer { physicalDirection = nil }
+        return physicalDirection.map { layout == .rightToLeft ? -$0 : $0 }
+    }
+}
+
 public struct MediaRowView: View {
+    @Environment(\.plozzStagedPosterShelf) private var stagedShelf
+    @Environment(\.layoutDirection) private var layoutDirection
+    private var stagedPosterShelf: StagedPosterShelf? {
+        presentation == .poster && !showsSeriesArtwork ? stagedShelf : nil
+    }
+
     public enum Presentation: Equatable, Sendable {
         case poster
         case landscape
@@ -158,7 +195,7 @@ public struct MediaRowView: View {
     /// Cross-server merging unions by external identity (TMDb and the like), so
     /// until enrichment has supplied those ids it has nothing to match on and
     /// both copies survive into the row.
-    private let items: [MediaItem]
+    package let items: [MediaItem]
     private let liveChannels: [HomeLiveTVChannel]
     private let onLiveChannelFocused: ((HomeLiveTVChannel) -> Void)?
     private let presentation: Presentation
@@ -211,13 +248,19 @@ public struct MediaRowView: View {
     /// fade out there instead of being cut off at a narrowed viewport edge.
     @Environment(\.plozzNavigationContentInset) private var navigationContentInset
     @Environment(\.plozzCardCaptionsHidden) private var captionsHidden
+    @Environment(\.plozzContinueWatchingCaptionsHidden) private var continueWatchingCaptionsHidden
+    @Environment(\.plozzContinueWatchingCaptionsHiddenWithArtworkTitle) private var artworkCaptionsHidden
     @Environment(\.plozzCardStyle) private var cardStyle
     @Environment(\.plozzArtworkPolicy) private var presentationArtworkPolicy
+    private var showsRailCaption: Bool {
+        if showsSeriesArtwork { return !artworkCaptionsHidden }
+        return !(presentationArtworkPolicy.area == .continueWatching ? continueWatchingCaptionsHidden : captionsHidden)
+    }
     /// Keeps branch-specific masking completely out of native navigation styles.
     @Environment(\.plozzPinnedSidebarActive) private var pinnedSidebarActive
     #if os(tvOS)
     @Environment(\.mediaRowHeaderTrailingInset) private var pageTrailingSafeInset
-    @State private var portraitViewportWidth: CGFloat = 0
+    @State private var rowViewportWidth: CGFloat = 0
     @Environment(\.mediaRowSizingViewportWidth) private var sizingViewportWidth
     @State private var trailingSafeInset: CGFloat = 0
     #endif
@@ -284,6 +327,7 @@ public struct MediaRowView: View {
     @State private var tracksLoadingFocus: Bool
     private var onBrowse: (() -> Void)?
     private var usesRowBrowsing = false
+    private var hasWidePersonalVideoSlots = false
     private var onLoadMore: (@MainActor () async -> Void)?
 
     public func loadingMore(_ action: (@MainActor () async -> Void)?) -> Self {
@@ -296,6 +340,12 @@ public struct MediaRowView: View {
         var copy = self
         copy.onBrowse = action
         copy.usesRowBrowsing = true
+        return copy
+    }
+
+    public func adaptingPersonalVideoSlots(_ enabled: Bool) -> Self {
+        var copy = self
+        copy.hasWidePersonalVideoSlots = enabled && presentation == .poster && items.contains(where: \.isPersonalVideo)
         return copy
     }
 
@@ -601,7 +651,7 @@ public struct MediaRowView: View {
                     isActive: pinnedSidebarActive,
                     inset: navigationContentInset,
                     verticalOverhang: layoutMetrics.railShadowClearance,
-                    cardPitch: presentation == .episodeColumn ? nil : cardSlotWidth + layoutMetrics.cardSpacing
+                    cardPitch: hasWidePersonalVideoSlots ? nil : cardSlotWidth + layoutMetrics.cardSpacing
                 ) {
                     ScrollViewReader { proxy in
                         MediaRowScroll(
@@ -659,13 +709,13 @@ public struct MediaRowView: View {
                             * (cardSlotWidth + layoutMetrics.cardSpacing)
                     )
                     #if os(tvOS)
-                    .ignoresSafeArea(.container, edges: presentation == .poster ? .trailing : [])
+                    .ignoresSafeArea(.container, edges: .trailing)
                     // This width already excludes the navigation safe area.
                     // Observe size only; scrolling must not invalidate the row.
                     .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                        presentation == .poster ? geometry.containerSize.width : 0
+                        geometry.containerSize.width
                     } action: { _, width in
-                        portraitViewportWidth = width
+                        rowViewportWidth = width
                     }
                     #endif
                     #if os(tvOS)
@@ -691,7 +741,7 @@ public struct MediaRowView: View {
                     }
                     #if os(tvOS)
                     .onGeometryChange(for: CGFloat.self) { geometry in
-                        presentation == .poster ? geometry.safeAreaInsets.trailing : 0
+                        geometry.safeAreaInsets.trailing
                     } action: { _, inset in
                         trailingSafeInset = inset
                     }
@@ -854,6 +904,8 @@ public struct MediaRowView: View {
                         }
                     }
                 }
+                .environment(\.episodeColumnArtworkSize, episodeColumnArtworkSize)
+                .environment(\.plozzMetrics, layoutMetrics)
                 .task(id: seriesArtworkPrefetchIdentity) {
                     activity.seriesArtworkPrefetch.cancelAll()
                     guard showsSeriesArtwork, !items.isEmpty else { return }
@@ -927,28 +979,11 @@ public struct MediaRowView: View {
     @ViewBuilder
     private func card(for item: MediaItem) -> some View {
         switch presentation {
-        case .poster:
+        case .poster, .landscape:
             trackedCard(
                 PosterCardView(
                     item: item,
-                    style: .poster,
-                    artworkPolicy: artworkPolicy,
-                    spoilerSettings: spoilerSettings,
-                    showsSeriesArtwork: showsSeriesArtwork,
-                    statusCue: statusCue?(item),
-                    playsOnSelect: playsOnSelect,
-                    showsResumeChip: showsResumeChip,
-                    isPendingRemoval: pendingRemovalIDs.contains(
-                        item.stablePresentationID
-                    )
-                ) { onSelect(item) },
-                for: item
-            )
-        case .landscape:
-            trackedCard(
-                PosterCardView(
-                    item: item,
-                    style: .landscape,
+                    style: artworkStyle(for: item),
                     artworkPolicy: artworkPolicy,
                     spoilerSettings: spoilerSettings,
                     showsSeriesArtwork: showsSeriesArtwork,
@@ -996,7 +1031,7 @@ public struct MediaRowView: View {
             // must remain live while the transparent loading overlay is present.
             .opacity(showsEntryPlaceholder ? 0 : 1)
             .accessibilityHidden(showsEntryPlaceholder)
-            .frame(width: cardSlotWidth)
+            .frame(width: hasWidePersonalVideoSlots && item.isPersonalVideo ? landscapeSlotWidth : cardSlotWidth)
             .id(item.stablePresentationID)
             .background {
                 #if os(tvOS)
@@ -1018,7 +1053,7 @@ public struct MediaRowView: View {
             }
             .onAppear {
                 activity.visibleIDs.insert(item.stablePresentationID)
-                prefetchArtwork(around: item)
+                if stagedPosterShelf == nil { prefetchArtwork(around: item) }
             }
             .onDisappear {
                 activity.visibleIDs.remove(item.stablePresentationID)
@@ -1057,22 +1092,40 @@ public struct MediaRowView: View {
         case .poster:
             #if os(tvOS)
             return metrics.portraitRowSlotWidth(
-                viewportWidth: sizingViewportWidth ?? portraitViewportWidth,
+                viewportWidth: sizingViewportWidth ?? rowViewportWidth,
                 leadingInset: leadingInset,
-                cardStyle: cardStyle
+                cardStyle: cardStyle, showsCaption: showsRailCaption
             )
             #else
             return metrics.posterWidth
             #endif
         case .landscape:
-            return metrics.cardSlotWidth(
-                for: .landscape,
-                cardStyle: .framed,
-                showsSeriesArtwork: showsSeriesArtwork
-            )
+            return landscapeSlotWidth
         case .episodeColumn:
-            return EpisodeColumnCard.slotWidth
+            return episodeColumnArtworkSize.width + EpisodeColumnCard.trailingSpacing
         }
+    }
+
+    private var episodeColumnArtworkSize: CGSize {
+        let original = EpisodeColumnCard.artworkSize
+        #if os(tvOS)
+        let available = (sizingViewportWidth ?? rowViewportWidth) - leadingInset
+        guard presentation == .episodeColumn, available > 0 else { return original }
+        let gap = layoutMetrics.cardSpacing + EpisodeColumnCard.trailingSpacing
+        let count = MediaRailLayout.wholeCards(available: available, preferredSlot: original.width, spacing: gap)
+        let width = MediaRailLayout.slotWidth(available: available, count: count, spacing: gap)
+        return CGSize(width: width, height: width * original.height / original.width)
+        #else
+        return original
+        #endif
+    }
+
+    private var landscapeSlotWidth: CGFloat {
+        #if os(tvOS)
+        layoutMetrics.cardSlotWidth(for: .landscape, cardStyle: cardStyle, showsSeriesArtwork: showsSeriesArtwork)
+        #else
+        metrics.cardSlotWidth(for: .landscape, cardStyle: .framed, showsSeriesArtwork: showsSeriesArtwork)
+        #endif
     }
 
     private var loadingPlaceholder: some View {
@@ -1124,11 +1177,23 @@ public struct MediaRowView: View {
     }
 
     private var layoutMetrics: PlozzMetrics {
-        presentation == .episodeColumn ? .standard : metrics
+        #if os(tvOS)
+        if presentation == .landscape {
+            return metrics.fittingLandscapeRow(
+                viewportWidth: sizingViewportWidth ?? rowViewportWidth, leadingInset: leadingInset,
+                cardStyle: cardStyle, showsSeriesArtwork: showsSeriesArtwork, showsCaption: showsRailCaption
+            )
+        }
+        #endif
+        return presentation == .episodeColumn ? .standard : metrics
     }
 
     private var artworkStyle: PosterCardView.Style {
         presentation == .poster ? .poster : .landscape
+    }
+
+    private func artworkStyle(for item: MediaItem) -> PosterCardView.Style {
+        hasWidePersonalVideoSlots && item.isPersonalVideo ? .landscape : artworkStyle
     }
 
     private var entryTargetReady: Bool {
@@ -1225,12 +1290,12 @@ public struct MediaRowView: View {
     /// far right, early posters have correctly been evicted. The old prefetcher
     /// only looked toward larger indexes and remembered every card forever, so the
     /// return trip did no work until an evicted card was already visible.
-    private func prefetchArtwork(around item: MediaItem) {
+    private func prefetchArtwork(around item: MediaItem, browseDirection: Int? = nil) {
         #if canImport(UIKit)
         guard let index = itemIndexByID[item.stablePresentationID] else {
             return
         }
-        let direction = MediaRowPrefetchWindow.direction(
+        let direction = browseDirection ?? MediaRowPrefetchWindow.direction(
             from: activity.lastArtworkPrefetchIndex,
             to: index,
             fallback: activity.artworkPrefetchDirection
@@ -1242,12 +1307,6 @@ public struct MediaRowView: View {
         }
         activity.artworkPrefetchDirection = direction
         activity.lastArtworkPrefetchIndex = index
-        let variant: ArtworkImageVariant = {
-            switch presentation {
-            case .poster: return .posterCard
-            case .landscape, .episodeColumn: return .landscapeCard
-            }
-        }()
         let fullIndices = MediaRowPrefetchWindow.indices(
             from: index,
             direction: direction,
@@ -1263,6 +1322,9 @@ public struct MediaRowView: View {
         }
         for i in fullIndices {
             let candidate = items[i]
+            // Realised posters already own their preview and full display requests.
+            // Do not claim them: after recycling they may need a later warm.
+            if browseDirection != nil, activity.visibleIDs.contains(candidate.stablePresentationID) { continue }
             if presentation == .episodeColumn {
                 if activity.prefetchedIDs.insert(candidate.stablePresentationID).inserted {
                     let source = EpisodeArtworkSource(
@@ -1278,17 +1340,19 @@ public struct MediaRowView: View {
                 }
                 continue
             }
+            let style = artworkStyle(for: candidate)
+            let variant: ArtworkImageVariant = style == .poster ? .posterCard : .landscapeCard
             let candidates = MediaArtworkPrefetchPolicy.candidates(
                 for: candidate,
-                style: artworkStyle,
+                style: style,
                 spoilerSettings: spoilerSettings,
                 showsSeriesArtwork: showsSeriesArtwork,
-                artworkPolicy: artworkPolicy
+                artworkPolicy: artworkPolicy, policy: presentationArtworkPolicy
             )
             // Queue a tiny nearest-first frame before this card's heavier full
             // decode. One preview candidate is enough; if the primary is invalid,
             // the full two-candidate ladder below still handles the fallback.
-            if presentation == .poster,
+            if style == .poster,
                let preview = candidates.first,
                MediaArtworkPrefetchPolicy.claimPreview(
                    for: candidate.stablePresentationID,
@@ -1314,12 +1378,14 @@ public struct MediaRowView: View {
                 lookahead: MediaRowPrefetchWindow.previewArtworkLookahead
             ) where !near.contains(i) {
                 let candidate = items[i]
-                guard let preview = MediaArtworkPrefetchPolicy.candidates(
+                if browseDirection != nil, activity.visibleIDs.contains(candidate.stablePresentationID) { continue }
+                guard artworkStyle(for: candidate) == .poster,
+                      let preview = MediaArtworkPrefetchPolicy.candidates(
                           for: candidate,
-                          style: artworkStyle,
+                          style: .poster,
                           spoilerSettings: spoilerSettings,
                           showsSeriesArtwork: showsSeriesArtwork,
-                          artworkPolicy: artworkPolicy
+                          artworkPolicy: artworkPolicy, policy: presentationArtworkPolicy
                       ).first,
                       MediaArtworkPrefetchPolicy.claimPreview(
                           for: candidate.stablePresentationID,
@@ -1422,6 +1488,9 @@ public struct MediaRowView: View {
         // (focus actually left the row, up to the season bar).
         guard let newValue else { return }
         activity.hasBrowsedSinceTargetChange = true
+        if let direction = stagedPosterShelf?.takeDirection(in: layoutDirection), let item = itemByID[newValue] {
+            prefetchArtwork(around: item, browseDirection: direction)
+        }
         if let onCardFocused, let item = itemByID[newValue] { onCardFocused(item) }
         if !activity.focusEngaged { onFocusEntered?() }
         activity.lastFocusedID = newValue
@@ -1710,14 +1779,15 @@ public enum MediaArtworkPrefetchPolicy {
         style: PosterCardView.Style,
         spoilerSettings: SpoilerSettings,
         showsSeriesArtwork: Bool = false,
-        artworkPolicy: CardArtworkPolicy = .standard
+        artworkPolicy: CardArtworkPolicy = .standard,
+        policy: ArtworkPresentationPolicy = .init()
     ) -> [URL] {
         // Series-artwork mode paints show art on every card regardless of watch
         // state, so warm that rather than a thumbnail the card will never draw.
         // Movies and series keep their own art — they already *are* the show.
         if showsSeriesArtwork {
             guard item.kind == .episode else {
-                return item.artworkCandidates(for: style, artworkPolicy: artworkPolicy)
+                return item.artworkCandidates(for: style, artworkPolicy: artworkPolicy, policy: policy)
             }
             return seriesArtworkCandidates(for: item, style: style)
         }
@@ -1742,7 +1812,7 @@ public enum MediaArtworkPrefetchPolicy {
             // poster the card is still drawing.
             return seriesArtworkCandidates(for: item, style: style)
         }
-        return item.artworkCandidates(for: style, artworkPolicy: artworkPolicy)
+        return item.artworkCandidates(for: style, artworkPolicy: artworkPolicy, policy: policy)
     }
 
     /// Spoiler-safe show art for an episode, ordered for the card's shape: a wide

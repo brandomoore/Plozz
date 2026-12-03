@@ -189,11 +189,19 @@ public final class PersonDetailViewModel {
     private var metadataLanguage = "en"
     private var nativeBiographyResolved = false
     private var biographyIsExternal = false
+    private var serverCredits: [MediaItem]?
+    private var creditsRevision = 0
 
     public func updateMetadataLanguage(_ language: String) async {
         let language = Locale.canonicalLanguageIdentifier(from: language)
         guard metadataLanguage != language else { return }
         metadataLanguage = language
+        async let credits: Void = refreshKnownFor()
+        await refreshBiography(language: language)
+        await credits
+    }
+
+    private func refreshBiography(language: String) async {
         guard nativeBiographyResolved, biography == nil || biographyIsExternal else { return }
         biography = nil
         let text = await fetchExternalBiography(language: language)
@@ -215,12 +223,6 @@ public final class PersonDetailViewModel {
         return nil
     }
 
-    /// See the known-for merge: title and kind, deliberately without a year.
-    /// Wide enough that no provider's list can run into the next provider's
-    /// range, so ordering stays "everything Wikidata ranked, then everything
-    /// TVmaze ranked" rather than interleaving two incomparable scales.
-    private static let providerRankStride = 1_000
-
     /// Finds artwork for credits that arrived without any, changing nothing else.
     ///
     /// Runs AFTER the order is settled and only ever writes `posterURL`, so the
@@ -235,7 +237,7 @@ public final class PersonDetailViewModel {
     /// artwork and this lifts it to 99.5%. The largest gains are where a keyless
     /// source carried the whole row — Trey Parker 58% to 100%, Shah Rukh Khan
     /// 75% to 100%.
-    private func backfillArtwork() async {
+    private func backfillArtwork(revision: Int) async {
         guard let artworkResolver, !Task.isCancelled else { return }
         let missing = libraryCredits.enumerated().filter { $0.element.posterURL == nil }
         guard !missing.isEmpty else { return }
@@ -256,7 +258,7 @@ public final class PersonDetailViewModel {
             for await result in group { found.append(result) }
             return found
         }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, creditsRevision == revision else { return }
 
         var updated = libraryCredits
         var filled = 0
@@ -293,10 +295,11 @@ public final class PersonDetailViewModel {
     private static func creditsBeforeDeadline(
         from provider: any PersonCreditsProviding,
         name: String,
-        limit: Int
-    ) async -> [MediaItem] {
-        await withTaskGroup(of: [MediaItem]?.self) { group in
-            group.addTask { await provider.credits(for: name, limit: limit) }
+        limit: Int,
+        language: String
+    ) async -> [PersonCredit] {
+        await withTaskGroup(of: [PersonCredit]?.self) { group in
+            group.addTask { await provider.localizedCredits(for: name, limit: limit, language: language) }
             group.addTask {
                 try? await Task.sleep(nanoseconds: UInt64(rungDeadline * 1_000_000_000))
                 return nil
@@ -346,8 +349,34 @@ public final class PersonDetailViewModel {
         TitleDedupe.collapsed(items, policy: .titleIgnoringYear)
     }
 
-    private static func knownForKey(_ item: MediaItem) -> String {
-        "\(item.kind.rawValue)|\(MediaItemIdentity.normalizedTitle(item.title))"
+    static func rankedCredits(owned: [MediaItem], external: [PersonCredit]) -> [MediaItem] {
+        let items = owned + external.map(\.item)
+        let groups = TitleDedupe.groups(items, policy: .titleIgnoringYear)
+        return groups.map { indices -> (rank: Int, first: Int, item: MediaItem) in
+            let first = indices[0]
+            let native = indices.prefix { $0 < owned.count }
+            var winner = native.count > 1 ? MediaItem.collapsingDedupeGroup(native.map { items[$0] }) : items[first]
+            let externalIndices = indices.filter { $0 >= owned.count }
+            for index in externalIndices {
+                let credit = external[index - owned.count]
+                if winner.posterURL == nil { winner.posterURL = credit.item.posterURL }
+                if first >= owned.count {
+                    for (key, value) in credit.item.providerIDs where winner.providerIDs[key] == nil {
+                        winner.providerIDs[key] = value
+                    }
+                }
+            }
+            // Only replace a catalog spelling, never a custom library title or a
+            // merely similar work. The native item still owns navigation and artwork.
+            if let credit = externalIndices.lazy.map({ external[$0 - owned.count] }).first(where: {
+                $0.preferredTitle != nil && $0.item.providerIDs.providerID(.tmdb) != nil
+                    && $0.item.providerIDs.providerID(.tmdb) == winner.providerIDs.providerID(.tmdb)
+                    && (winner.title == $0.item.title || winner.title == $0.item.originalTitle)
+            }), let title = credit.preferredTitle {
+                winner.title = title
+            }
+            return (externalIndices.first ?? Int.max, first, winner)
+        }.sorted { ($0.rank, $0.first) < ($1.rank, $1.first) }.map(\.item)
     }
 
     /// A provider's family, for telemetry — so a log line says WHICH kind of
@@ -403,15 +432,12 @@ public final class PersonDetailViewModel {
     }
 
     public func load() async {
-        guard state == .loading else { return }
-        // Settled on EVERY exit, including the early ones.
-        //
-        // Surfaces wait on this before drawing a row, so a path that returns
-        // without setting it leaves them on a spinner forever — and the paths
-        // that do return early are the failure ones, which is exactly when that
-        // is least acceptable. A `defer` makes it structural rather than
-        // something each new branch has to remember.
-        defer { creditsAreFinal = true }
+        guard state == .loading else {
+            // A retained page can reappear after its external lookup was cancelled.
+            if serverCredits != nil, !creditsAreFinal { await refreshKnownFor() }
+            return
+        }
+        defer { if serverCredits == nil { creditsAreFinal = true } }
         let started = Date()
         func elapsed(_ from: Date) -> Int { Int(Date().timeIntervalSince(from) * 1000) }
         // In flight while the servers are asked, and cancelled with this task if
@@ -538,180 +564,48 @@ public final class PersonDetailViewModel {
         // Sherlock and The Hobbit sat off the end of the row. Ownership is a
         // fact about the viewer's disk, not about the actor, so the ranking
         // below is applied after the merge and independently of it.
-        if !creditsProviders.isEmpty, !Task.isCancelled {
-            let stage = Date()
-            // The SAME title-only collapse the external rungs get below, applied
-            // to the servers' own answers first.
-            //
-            // The cross-server merge keys on title+year, and servers disagree
-            // about a show's year constantly: one dates a series by its premiere,
-            // another by whatever the scanner found, a third has no year at all.
-            // Billy West's row showed Futurama three times for exactly this
-            // reason — 1999, no year, and 1990 — one card per server, all of them
-            // the same show. Everything the comment below argues about outside
-            // sources applies at least as strongly here, because these are copies
-            // of one work rather than different opinions about it.
-            var merged = Self.collapsingAcrossServers(libraryCredits)
-            // Keyed on title alone, NOT title+year like the cross-server merge.
-            //
-            // An outside source dates a series by its premiere while a library
-            // dates it by whatever the scanner found, and the two disagree often
-            // enough that a year-sensitive key let the same show appear twice.
-            // In a known-for row a duplicate poster is the worse failure: the
-            // titles are famous ones, so a genuine collision between two works
-            // of the same name is rare, and losing one to the other costs a row
-            // entry rather than something the viewer owns.
-            var seen = Set(merged.map(Self.knownForKey))
-            // Snapshotted before the external rungs are folded in, so the log
-            // below can show what the servers actually answered with.
-            let ownedKeysForDiagnostics = merged.map {
-                "\($0.kind.rawValue)|\($0.title)|\($0.productionYear.map(String.init) ?? "-")"
-            }
-            // Concurrent, but merged in declaration order. Serially these cost
-            // the sum of the slowest of each — Wikidata's SPARQL endpoint alone
-            // runs to seconds — and the row cannot appear until the last one
-            // lands. Fanning out costs the slowest single provider instead.
-            //
-            // Order still matters after the fact: dedupe keeps whichever entry
-            // arrives first, so a stable declaration order is what stops the
-            // same person's row from being assembled differently run to run.
-            let name = person.name
-            let limit = limit
-            let ordered: [[MediaItem]] = await withTaskGroup(
-                of: (Int, [MediaItem]).self
-            ) { group in
-                for (index, provider) in creditsProviders.enumerated() {
-                    group.addTask {
-                        let started = Date()
-                        let items = await Self.creditsBeforeDeadline(
-                            from: provider, name: name, limit: limit
-                        )
-                        // Per rung, because "the row was slow" is not something
-                        // anyone can act on. One stalled request used to hold
-                        // the whole row for the full 12s HTTP timeout, and
-                        // without this there was no way to tell which.
-                        PersonDiagnostics.emit(
-                            "person.credits-rung index=\(index) name=\(name) "
-                            + "items=\(items.count) ms=\(Int(Date().timeIntervalSince(started) * 1000))"
-                        )
-                        return (index, items)
-                    }
-                }
-                var results = [[MediaItem]](repeating: [], count: creditsProviders.count)
-                for await (index, credits) in group { results[index] = credits }
-                return results
-            }
-            guard !Task.isCancelled else { return }
-            // Rank by position in the external lists, which arrive ordered by
-            // fame — Wikidata by how many Wikipedia editions carry an article on
-            // the work, which puts Sherlock and Black Panther at the top where
-            // they belong. A provider's whole list is ranked ahead of the next
-            // provider's, so the fame-ranked source leads and the others fill in
-            // behind it.
-            var rank: [String: Int] = [:]
-            var indexByKey: [String: Int] = [:]
-            for (providerIndex, credits) in ordered.enumerated() {
-                for (position, item) in credits.enumerated() {
-                    // First writer wins, so an earlier provider's opinion of a
-                    // shared title is not overwritten by a later one's.
-                    let key = Self.knownForKey(item)
-                    if rank[key] == nil {
-                        rank[key] = providerIndex * Self.providerRankStride + position
-                    }
-                    guard includeCredit(item) else { continue }
-                    guard seen.insert(key).inserted else {
-                        // Wikidata is ranked first because it knows what a person
-                        // is famous for, but it carries no artwork. When a later
-                        // provider has a poster for a title already held without
-                        // one, take it: the winning entry keeps its identity and
-                        // its rank, and only gains an image it was missing.
-                        if let index = indexByKey[key] {
-                            if merged[index].posterURL == nil,
-                               let poster = item.posterURL {
-                                merged[index].posterURL = poster
-                            }
-                            // And its EXTERNAL IDS, which matter more than the
-                            // poster. Wikidata and TVmaze credits carry no
-                            // catalogue ids at all, and Wikidata is ranked first
-                            // because it knows what a person is famous for — so an
-                            // id-less entry won every group and the TMDb duplicate
-                            // that did carry an id was thrown away. The survivor
-                            // then had nothing to match the identity index with,
-                            // and a show the viewer owns on four servers still wore
-                            // a request mark. A duplicate is another description of
-                            // the same work: fold in what it knows.
-                            for (namespace, value) in item.providerIDs
-                            where merged[index].providerIDs[namespace] == nil {
-                                merged[index].providerIDs[namespace] = value
-                            }
-                        }
-                        continue
-                    }
-                    indexByKey[key] = merged.count
-                    merged.append(item)
-                }
-            }
-            // Before anything is ranked or displayed, ask the index which of
-            // these the viewer actually owns. A credit that resolves stops being
-            // a discovery title everywhere at once: no "not in your library"
-            // mark on its poster, and its detail page opens on the real library
-            // copy with Play instead of a request pill.
-            merged = merged.map(reconciledWithLibrary)
-            // Titles nobody outside the library associates with this person sort
-            // last rather than being dropped: the viewer owns them, which is a
-            // reason to keep them reachable, just not to lead with them.
-            merged = merged.enumerated().sorted { lhs, rhs in
-                let lhsRank = rank[Self.knownForKey(lhs.element)] ?? Int.max
-                let rhsRank = rank[Self.knownForKey(rhs.element)] ?? Int.max
-                // Ties broken by original position so the order stays stable and
-                // the row does not reshuffle between openings.
-                return lhsRank == rhsRank ? lhs.offset < rhs.offset : lhsRank < rhsRank
-            }.map(\.element)
-            // Compared by identity and ORDER, not by count. Ranking can leave
-            // the set untouched and still change the row completely — reordering
-            // four owned titles so the famous one leads adds nothing and matters
-            // a great deal — and a count check would silently discard exactly
-            // that case.
-            if merged.map(\.id) != libraryCredits.map(\.id) {
-                libraryCredits = merged
-                state = .loaded
-            }
-            // TEMPORARY (issue: owned titles wearing the not-in-library mark).
-            // Counts alone cannot say WHICH entry failed to dedupe, so list the
-            // keys on both sides: what the servers own, and what survived from
-            // the external rungs still flagged unowned. The overlap between
-            // those two lists is the bug.
-            PersonDiagnostics.emit(
-                "person.owned-keys name=\(person.name) "
-                + ownedKeysForDiagnostics.joined(separator: " ~ ")
-            )
-            PersonDiagnostics.emit(
-                "person.unowned-keys name=\(person.name) "
-                + merged.filter(\.isNotInLibraryDiscovery)
-                    .map { "\($0.kind.rawValue)|\($0.title)|\($0.productionYear.map(String.init) ?? "-")" }
-                    .joined(separator: " ~ ")
-            )
-            // Announced BEFORE artwork is fetched, deliberately.
-            //
-            // The order is settled at this point, which is all a surface is
-            // waiting on; artwork only ever adds a poster to a row already in
-            // its final sequence. Waiting for it too would hold the row for
-            // another network pass to change nothing about what is in it or
-            // where. The `defer` above still covers the early exits.
-            creditsAreFinal = true
-            await backfillArtwork()
-            PersonDiagnostics.emit(
-                "person.known-for name=\(person.name) total=\(libraryCredits.count) "
-                + "ms=\(elapsed(stage))"
-            )
-            onProgress?()
+        if !creditsProviders.isEmpty {
+            serverCredits = Self.collapsingAcrossServers(libraryCredits)
+            await refreshKnownFor()
         }
-
 
         PersonDiagnostics.emit(
             "person.done name=\(person.name) credits=\(libraryCredits.count) "
             + "bio=\(biography == nil ? "MISS" : "hit") ms=\(elapsed(started))"
         )
+    }
+
+    private func refreshKnownFor() async {
+        guard let serverCredits, !Task.isCancelled else { return }
+        creditsRevision += 1
+        let revision = creditsRevision
+        let language = metadataLanguage
+        let name = person.name
+        let limit = self.limit
+        let ordered = await withTaskGroup(of: (Int, [PersonCredit]).self) { group in
+            for (index, provider) in creditsProviders.enumerated() {
+                group.addTask {
+                    let started = Date()
+                    let credits = await Self.creditsBeforeDeadline(
+                        from: provider, name: name, limit: limit, language: language
+                    )
+                    PersonDiagnostics.emit(
+                        "person.credits-rung index=\(index) name=\(name) "
+                        + "items=\(credits.count) ms=\(Int(Date().timeIntervalSince(started) * 1000))"
+                    )
+                    return (index, credits)
+                }
+            }
+            var results = [[PersonCredit]](repeating: [], count: creditsProviders.count)
+            for await (index, credits) in group { results[index] = credits }
+            return results.flatMap { $0 }.filter { includeCredit($0.item) }
+        }
+        guard !Task.isCancelled, revision == creditsRevision, language == metadataLanguage else { return }
+        libraryCredits = Self.rankedCredits(owned: serverCredits, external: ordered).map(reconciledWithLibrary)
+        if !libraryCredits.isEmpty { state = .loaded }
+        creditsAreFinal = true
+        onProgress?()
+        await backfillArtwork(revision: revision)
     }
 }
 #endif

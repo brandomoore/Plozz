@@ -20,6 +20,7 @@ import CoreUI
 /// later in Settings → Appearance.
 struct SelectThemeView: View {
     @Bindable var appState: AppState
+    var setupBack: (() -> Void)? = nil
     /// Called when the user accepts their choice (Continue, or Menu). The caller
     /// decides what "done" means (enter the app, or dismiss the cover).
     var onContinue: () -> Void
@@ -100,9 +101,7 @@ struct SelectThemeView: View {
         // scheme). Matches RootView so System follows the device.
         .environment(\.colorScheme, livePalette.isLight ? .light : .dark)
         .onAppear { focus = .theme(selectedTheme) }
-        // Pressing Menu accepts the current selection, so the app never suspends
-        // from this one-time setup screen.
-        .onExitCommand { onContinue() }
+        .onExitCommand(perform: setupBack ?? onContinue)
     }
 
     // MARK: Theme card

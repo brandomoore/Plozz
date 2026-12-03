@@ -94,10 +94,24 @@ public struct HeroDiscoveryRuntime: Sendable {
         var jobs: [LookupKey] = []
         var scheduled = Set<LookupKey>()
         var indexedLibraries: [LookupKey: Set<String>] = [:]
-        let references = external.map { item -> [LookupKey] in
+        let canVerifyPremiere = accountsByID.values.contains { $0.provider is any SeriesPremiereProviding }
+        var requiresPremiereProof = Set<Int>()
+        let references = external.enumerated().map { index, item -> [LookupKey] in
             guard MediaItemIdentity.hasStrongRetargetIdentity(item) else { return [] }
+            var sources = identitySources(item)
+            if sources.isEmpty, canVerifyPremiere, item.kind == .series,
+               item.productionYear != nil, item.releaseDate != nil {
+                // A bad series year can hide a correct ID. A yearless lookup is
+                // only a lead: the live series AND its first episode must agree.
+                var probe = item
+                probe.productionYear = nil
+                sources = identitySources(probe).filter {
+                    accountsByID[$0.accountID]?.provider is any SeriesPremiereProviding
+                }
+                requiresPremiereProof.insert(index)
+            }
             var seen = Set<LookupKey>()
-            return identitySources(item).compactMap { source in
+            return sources.compactMap { source in
                 guard accountsByID[source.accountID] != nil,
                       source.kind == nil || source.kind == item.kind,
                       !source.itemID.isEmpty else { return nil }
@@ -136,6 +150,20 @@ public struct HeroDiscoveryRuntime: Sendable {
                     visibility: visibility
                 )
                 guard library.isEligible else { continue }
+                if requiresPremiereProof.contains(index) {
+                    let title = MediaItemIdentity.normalizedTitle(item.title)
+                    guard !title.isEmpty, title == MediaItemIdentity.normalizedTitle(record.title),
+                          let premiere = item.releaseDate,
+                          let provider = account.provider as? any SeriesPremiereProviding,
+                          await allowsDiscovery(), !Task.isCancelled else { continue }
+                    do {
+                        guard try await provider.firstEpisodeAirDate(inSeries: record.id) == premiere else { continue }
+                    } catch {
+                        guard !Task.isCancelled else { return [] }
+                        PlozzLog.app.error("Discovery could not verify the series premiere; ignoring the unverified copy.")
+                        continue
+                    }
+                }
                 owned.append(Self.verifiedCopy(record, account: account, libraryID: library.id))
             }
             guard !owned.isEmpty else {

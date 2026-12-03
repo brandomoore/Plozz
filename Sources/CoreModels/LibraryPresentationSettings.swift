@@ -3,7 +3,7 @@ import Observation
 import os
 
 public enum LibraryContentMode: String, CaseIterable, Sendable {
-    case recommended, titles, collections, playlists
+    case recommended, titles, collections, playlists, folders
 
     public var displayName: LocalizedStringResource {
         switch self {
@@ -11,13 +11,14 @@ public enum LibraryContentMode: String, CaseIterable, Sendable {
         case .titles: "Browse"
         case .collections: "Collections"
         case .playlists: "Playlists"
+        case .folders: "Folders"
         }
     }
 
     public var cardCaptionView: CardCaptionView {
         switch self {
         case .recommended: .recommended
-        case .titles: .browse
+        case .titles, .folders: .browse
         case .collections: .collections
         case .playlists: .playlists
         }

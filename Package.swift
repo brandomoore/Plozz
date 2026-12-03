@@ -270,9 +270,10 @@ let package = Package(
         // Native media-selection IPC uses bounded off-main readers during media-service stalls.
         // Selective P7 conversion requires positive MEL/FEL evidence; unknown P7 keeps HDR10.
         // Buffered direct-rendering PCM supports audio-only sync correction without seeking.
+        // 7.75.0 with Plozz playback fixes; Aether owns FFmpegBuild 3.19.1.
         localASSEngine.map { .package(path: $0, traits: ["DolbyVisionFelCurves"]) } ?? .package(
             url: "https://github.com/brandomoore/AetherEngine",
-            revision: "d98f93de1bc05635279ab5ce7831910327452e3f",
+            revision: "6c5bc85ad3507cea9cfff762e2090dd0d45d5813",
             traits: ["DolbyVisionFelCurves"]
         ),
         // NOTE: FFmpegBuild (FFmpeg n8.1.x media libraries) and LibDovi (Dolby Vision
@@ -311,7 +312,8 @@ let package = Package(
         // This pin also consumes connection completion once across queued
         // network-state callbacks, including failure after a successful connect.
         // Its checked share-list decoder handles Windows replies with null fields.
-        .package(url: "https://github.com/thatcube/SMBClient.git", revision: "c778237de5e2525a46005241dc5e7926703bddcf"),
+        // Authenticated, unencrypted SMB 3.1.1 share connections are always signed.
+        .package(url: "https://github.com/thatcube/SMBClient.git", revision: "1a3cea5931e78fa8fb45d8dd3b617d537ae1e237"),
 
         // swift-nio-ssh — Apple's pure-Swift SSH protocol implementation
         // (Apache-2.0), used ONLY by the isolated **MediaTransportSFTP** adapter.
@@ -396,12 +398,11 @@ let package = Package(
             name: "ProviderPlex",
             dependencies: ["CoreModels", "CoreNetworking"]
         ),
-        // Second-class local media-share backend (SMB today). Scans a share into
-        // a synthesised library and conforms to `MediaProvider` so the rest of the
-        // app treats it like Plex/Jellyfin. Runtime browsing/scanning use injected
-        // MediaTransportCore sessions; SMBClient remains here only for setup-time
-        // SMB discovery/share enumeration. Playback still flows through
-        // EnginePlozzigen's existing SMB path. See docs/media-share-proposal.md.
+        // Network-share backend for SMB, WebDAV, NFS, SFTP and FTP/FTPS.
+        // Owns the local catalog and watch state behind `MediaProvider`.
+        // Browsing, scanning and playback use injected MediaTransportCore sessions;
+        // SMBClient remains for setup-time SMB discovery/share enumeration.
+        // See docs/media-share-work-scope.md and docs/playback-engines.md.
         .target(
             name: "ProviderShare",
             dependencies: [
@@ -1042,7 +1043,7 @@ let package = Package(
         ),
         .testTarget(
             name: "CrashReportingTests",
-            dependencies: ["CrashReporting"]
+            dependencies: ["CrashReporting", "TestSupportNetworking"]
         ),
         .testTarget(
             name: "FeatureWatchlistCoreTests",

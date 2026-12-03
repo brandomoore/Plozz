@@ -86,6 +86,7 @@ public actor DownloadedMediaRegistry {
         var snapshot = snapshot
         snapshot.artworkFileName = record.snapshot.artworkFileName
         snapshot.posterArtworkFileName = record.snapshot.posterArtworkFileName
+        snapshot.logoArtworkFileName = record.snapshot.logoArtworkFileName
         snapshot.resumePosition = record.snapshot.resumePosition ?? snapshot.resumePosition
         snapshot.isPlayed = record.snapshot.isPlayed ?? snapshot.isPlayed
         record.snapshot = snapshot
@@ -339,6 +340,7 @@ public actor DownloadedMediaRegistry {
         switch role {
         case .landscape: record.snapshot.artworkFileName = fileName
         case .poster: record.snapshot.posterArtworkFileName = fileName
+        case .logo: record.snapshot.logoArtworkFileName = fileName
         }
         record.updatedAt = Date()
         try persist(record)
@@ -598,6 +600,9 @@ public actor DownloadedMediaRegistry {
         }
         if merged.snapshot.posterArtworkFileName == nil {
             merged.snapshot.posterArtworkFileName = existing.snapshot.posterArtworkFileName
+        }
+        if merged.snapshot.logoArtworkFileName == nil {
+            merged.snapshot.logoArtworkFileName = existing.snapshot.logoArtworkFileName
         }
         return merged
     }

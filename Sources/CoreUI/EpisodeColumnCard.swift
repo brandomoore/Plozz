@@ -3,6 +3,36 @@ import SwiftUI
 import CoreModels
 import MetadataKit
 
+public extension View {
+    func plozzUpcomingEpisodeArtwork(_ isUpcoming: Bool) -> some View {
+        saturation(isUpcoming ? 0 : 1)
+            .opacity(isUpcoming ? 0.05 : 1)
+    }
+}
+
+public struct UpcomingEpisodeReleaseOverlay: View {
+    private let release: Text
+    private let title: Text?
+
+    public init(release: Text, title: Text?) {
+        self.release = release
+        self.title = title
+    }
+
+    public var body: some View {
+        VStack(spacing: 8) {
+            if let title { title.lineLimit(3) }
+            Label { release } icon: { Image(systemName: "clock") }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(.ultraThinMaterial, in: Capsule())
+        }
+        .multilineTextAlignment(.center)
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 12)
+    }
+}
+
 /// The fixed standard-size, borderless episode column used only on series detail.
 ///
 /// `Equatable` so callers can wrap it in `.equatable()`, and that is a measured
@@ -27,6 +57,7 @@ public struct EpisodeColumnCard: View, Equatable {
     public static let artworkSize = CGSize(width: 480, height: 270)
     public static let trailingSpacing: CGFloat = 16
     public static let slotWidth = artworkSize.width + trailingSpacing
+    @Environment(\.episodeColumnArtworkSize) private var fittedArtworkSize
 
     private let item: MediaItem
     private let spoilerSettings: SpoilerSettings
@@ -48,7 +79,7 @@ public struct EpisodeColumnCard: View, Equatable {
     @Environment(\.plozzCardCaptionSettings) private var captionSettings
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
     @Environment(\.detailHeaderSettings) private var detailSettings
-    @Environment(\.plozzAppTextScale) private var appTextScale
+    @Environment(\.plozzHeroBaseTextScale) private var appTextScale
 
     private let metrics = PlozzMetrics.standard
     private var descriptionsOnFocus: Bool {
@@ -85,7 +116,7 @@ public struct EpisodeColumnCard: View, Equatable {
     public var body: some View {
         let _ = plozzTraceBodyChanges { Self._printChanges() }
         cardContent
-        .frame(width: Self.artworkSize.width, alignment: .leading)
+        .frame(width: fittedArtworkSize.width, alignment: .leading)
         .padding(.trailing, Self.trailingSpacing)
         .focusableCard(
             isFocused: $isFocused,
@@ -116,6 +147,7 @@ public struct EpisodeColumnCard: View, Equatable {
         .environment(\.plozzCardStyle, .borderless)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(presentation.accessibilityLabel)
+        .accessibilityValue(item.upcomingReleaseText.map { Text($0) } ?? Text(verbatim: ""))
     }
 
     private var episodeCaption: some View {
@@ -136,7 +168,7 @@ public struct EpisodeColumnCard: View, Equatable {
                 lineCount: 3,
                 fontSize: PlozzTypography.episodeDescription.scaled(by: textScale).pointSize,
                 lineSpacing: PlozzTypography.episodeDescription.scaled(by: textScale).lineSpacing,
-                maxWidth: Self.artworkSize.width
+                maxWidth: fittedArtworkSize.width
             )
             .opacity(showsSynopsis ? 1 : 0)
             .animation(
@@ -203,7 +235,7 @@ public struct EpisodeColumnCard: View, Equatable {
 
     private var customEpisodeArtwork: some View {
         realArtwork
-            .frame(width: Self.artworkSize.width, height: Self.artworkSize.height)
+            .frame(width: fittedArtworkSize.width, height: fittedArtworkSize.height)
             .background { if presentation.isUpcoming { palette.cardSurface } }
             .overlay { episodeOverlays }
             .plozzCardArtworkClip(RoundedRectangle(cornerRadius: metrics.landscapeCardCornerRadius, style: .continuous))
@@ -226,22 +258,12 @@ public struct EpisodeColumnCard: View, Equatable {
     private func episodeOverlayContent(scrimOutset: CGFloat = 0) -> some View {
         ZStack {
             if presentation.isUpcoming, let air = item.upcomingReleaseText {
-                VStack(spacing: 8) {
-                    if captionsHidden {
-                        presentation.titleLine
-                            .font(.system(size: metrics.cardTitleFontSize, weight: .semibold))
-                            .multilineTextAlignment(.center)
-                            .lineLimit(3)
-                            .foregroundStyle(.white)
-                    }
-                    Label(air, systemImage: "clock")
-                        .font(.system(size: 21, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(.ultraThinMaterial, in: Capsule())
-                }
-                .padding(.horizontal, 12)
+                UpcomingEpisodeReleaseOverlay(
+                    release: Text(air),
+                    title: captionsHidden
+                        ? presentation.titleLine.font(.system(size: metrics.cardTitleFontSize, weight: .semibold)) : nil
+                )
+                .font(.system(size: 21, weight: .semibold))
             }
             if presentation.artworkTreatment != .blurred {
                 ResumeChipOverlay(item: item)
@@ -261,8 +283,8 @@ public struct EpisodeColumnCard: View, Equatable {
             : (presentation.artworkTreatment == .blurred ? .blurred : .original)
         return NativeTVPoster(
             image: nativeArtwork.image, treatment: treatment,
-            aspectRatio: Self.artworkSize.width / Self.artworkSize.height,
-            fallbackWidth: Self.artworkSize.width, title: nil, subtitle: nil,
+            aspectRatio: fittedArtworkSize.width / fittedArtworkSize.height,
+            fallbackWidth: fittedArtworkSize.width, title: nil, subtitle: nil,
             overlay: ZStack {
                 if captionsHidden && nativeArtwork.image == nil { neutralPlaceholder }
                 episodeOverlayContent(scrimOutset: 40)
@@ -275,7 +297,7 @@ public struct EpisodeColumnCard: View, Equatable {
             focus: $isFocused, action: action
         )
         .focused($isFocused.focusState)
-        .frame(width: Self.artworkSize.width)
+        .frame(width: fittedArtworkSize.width)
         .background {
             FallbackAsyncImage(
                 references: source.references, variant: .landscapeCard,
@@ -303,8 +325,7 @@ public struct EpisodeColumnCard: View, Equatable {
             content: { image in
                 ArtworkFillImage(image)
                     .blur(radius: presentation.artworkTreatment == .blurred ? 28 : 0)
-                    .saturation(presentation.isUpcoming ? 0 : 1)
-                    .opacity(presentation.isUpcoming ? 0.05 : 1)
+                    .plozzUpcomingEpisodeArtwork(presentation.isUpcoming)
             },
             placeholder: { neutralPlaceholder }
         )
@@ -317,7 +338,7 @@ public struct EpisodeColumnCard: View, Equatable {
             title: captionsHidden && !(presentation.isUpcoming && item.upcomingReleaseText != nil)
                 ? presentation.titleLine : nil
         )
-        .opacity(presentation.isUpcoming && !captionsHidden ? 0.05 : 1)
+        .plozzUpcomingEpisodeArtwork(presentation.isUpcoming && !captionsHidden)
     }
 
     private var statusIndicator: some View {

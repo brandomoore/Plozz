@@ -20,9 +20,10 @@ final class ProfileFlowModelTests: XCTestCase {
         return defaults
     }
 
-    private func makeModel() -> (ProfileFlowModel, ProfilesModel) {
+    private func makeModel(defaults: UserDefaults? = nil) -> (ProfileFlowModel, ProfilesModel) {
+        let defaults = defaults ?? makeDefaults()
         let store = AccountStore(secureStore: InMemorySecureStore())
-        let profiles = ProfilesModel(store: ProfileStore(defaults: makeDefaults()))
+        let profiles = ProfilesModel(store: ProfileStore(defaults: defaults))
         let hub = AccountsProvidersModel(
             accountStore: store,
             registry: ProviderRegistry(),
@@ -41,6 +42,8 @@ final class ProfileFlowModelTests: XCTestCase {
             plexHomeUsers: plex,
             profileSettings: settings,
             audioController: AudioPlaybackController(),
+            appearanceSetupStore: ProfileAppearanceSetupStore(defaults: defaults),
+            setupCheckpoints: .init(defaults: defaults),
             updateTrackersForActiveProfile: {},
             discardWatchReconciler: { _ in }
         )
@@ -114,6 +117,18 @@ final class ProfileFlowModelTests: XCTestCase {
         await env.plex.waitForPlexPINRequirementCheck()
         XCTAssertFalse(env.flow.isPresentingProfileSelection)
         XCTAssertNil(env.plex.pendingPlexPINRequest)
+        env.flow.finishProfilePickerPresentation()
+
+        let identity = env.plex.plexIdentityGeneration
+        env.flow.requestProfileSelection()
+        env.flow.selectProfileFromPicker(to: profile.id)
+        await env.plex.waitForPlexPINRequirementCheck()
+        XCTAssertFalse(env.flow.isPresentingProfileSelection)
+        XCTAssertFalse(env.flow.profilePickerOwnsAuthorization)
+        XCTAssertNil(env.flow.pendingLockedProfile)
+        XCTAssertNil(env.plex.pendingPlexPINRequest)
+        XCTAssertEqual(env.plex.plexIdentityGeneration, identity)
+        XCTAssertEqual(env.plex.resolvedToken(for: "plex"), "parent-server")
     }
 
     func testForegroundDepartureRevokesPickerPresentationAndPINAttempt() {
@@ -315,18 +330,36 @@ final class ProfileFlowModelTests: XCTestCase {
         XCTAssertFalse(profiles.activeProfile.needsSetup)
     }
 
-    func testImportedProfileResumesAppearanceIfOnlyItsLibrariesWereCompleted() {
+    func testImportedProfileResumesAtSeerrAfterCompletingLibraries() {
         let (model, profiles) = makeModel()
         let imported = profiles.add(name: "Imported", isAwaitingSetup: true)
         model.switchProfile(to: imported.id)
         model.completeLibrariesInsideSetup(for: imported.id)
         XCTAssertFalse(profiles.activeProfile.needsSetup)
-        model.finishSetupFlow()
+        model.pauseSetupAtProfilePicker(for: imported.id, visit: model.setupVisit)
         XCTAssertTrue(model.hasResumableSetup)
-        model.resumeSetupIfNeeded()
-        XCTAssertTrue(model.isPickingAppearanceForNewProfile)
-        model.completeAppearanceSetup(for: imported.id)
-        XCTAssertFalse(model.hasResumableSetup)
+        model.selectProfileFromPicker(to: imported.id)
+        XCTAssertEqual(model.pendingSetupProfile?.id, imported.id)
+        XCTAssertEqual(model.setupStep, .seerr)
+        XCTAssertFalse(model.isPickingAppearanceForNewProfile)
+    }
+
+    func testLegacyAppearanceAndStaleMilestonesNeverReleaseAnOutstandingLibraryDecision() {
+        let defaults = makeDefaults()
+        let (model, profiles) = makeModel(defaults: defaults)
+        let legacy = profiles.add(name: "Restored", activeAccountIDs: [])
+        ProfileAppearanceSetupStore(defaults: defaults).markPending(profileID: legacy.id)
+        model.switchProfile(to: legacy.id)
+        XCTAssertEqual(model.pendingSetupProfile?.id, legacy.id)
+        XCTAssertEqual(model.setupStep, .theme)
+        model.pauseSetupAtProfilePicker(for: legacy.id, visit: model.setupVisit)
+        var unresolved = profiles.activeProfile
+        unresolved.needsSetup = true
+        profiles.update(unresolved)
+        ProfileSetupCheckpointStore(defaults: defaults).recordReached(.lockOffer, for: legacy.id)
+        model.selectProfileFromPicker(to: legacy.id)
+        XCTAssertEqual(model.setupStep, .source)
+        XCTAssertTrue(profiles.activeProfile.needsSetup)
     }
 
     func testManualICloudSetupEntersLibrariesWithoutResettingRestoredProfile() {
@@ -336,7 +369,7 @@ final class ProfileFlowModelTests: XCTestCase {
         model.resumeSetupIfNeeded(manualICloudSetup: true)
         XCTAssertEqual(model.pendingSetupProfile?.id, original.id)
         XCTAssertEqual(profiles.activeProfile, original)
-        model.finishSetupFlow()
+        model.pauseSetupAtProfilePicker(for: original.id, visit: model.setupVisit)
         XCTAssertFalse(profiles.activeProfile.needsSetup)
     }
 
@@ -739,7 +772,7 @@ final class ProfileFlowModelTests: XCTestCase {
         let env = try makeEnv(accounts: [("a", .plex)])
         env.store.setActiveAccountIDs(["a"])
         let fallbackID = env.profiles.activeProfileID          // the default profile
-        let second = env.profiles.add(name: "Second")
+        let second = env.profiles.add(name: "Second", activeAccountIDs: ["a"])
         env.profiles.select(second.id)
         env.hub.reloadAccounts()
 
@@ -781,7 +814,7 @@ final class ProfileFlowModelTests: XCTestCase {
 
         XCTAssertFalse(env.flow.isAccountIncludedInActiveProfile("a"))
         XCTAssertTrue(env.flow.isAccountIncludedInActiveProfile("b"))
-        XCTAssertEqual(env.profiles.storedActiveAccountIDs(for: env.profiles.activeProfileID), ["b"])
+        XCTAssertEqual(env.profiles.storedActiveAccountIDs(for: env.profiles.activeProfileID), ["stale-removed", "b"])
     }
 
     /// switchProfile runs the full re-scope: selects the target, re-points trackers,
@@ -809,8 +842,8 @@ final class ProfileFlowModelTests: XCTestCase {
 
         XCTAssertEqual(env.profiles.activeProfileID, second.id, "target selected")
         XCTAssertFalse(env.flow.isChoosingProfile, "picker dismissed")
-        // ensure ran: the previous profile's override dropped (target has no binding).
-        XCTAssertEqual(env.plex.resolvedToken(for: "a"), "admin-a")
+        // The new profile did not connect this source. It gets neither credential.
+        XCTAssertNil(env.plex.resolvedToken(for: "a"))
 
         await settle()
         XCTAssertEqual(trackerReScopes, trackersBefore + 1, "trackers re-pointed once")

@@ -28,23 +28,21 @@ variable, a public-posting notice, and the workflow on `main`.
   no default is configured. Unique non-bot voters are counted across all Discord
   posts linked to an issue. Normal and burst reactions from the same person count
   once. The total is a bot-owned GitHub comment, not impersonated GitHub reactions.
-- One editable Discord status message shows the GitHub link, open/closed state,
-  latest validated automated assessment, latest human GitHub comment, and known
-  implementation/delivery status. Routine discussion and triage edits update
-  this message instead of posting another reply. Longer text is explicitly
-  excerpted with links to the complete GitHub discussion; structured triage JSON
-  is never copied. Comment creation time and ID determine the latest comment,
-  not edit time. Bot imports do not bounce between services.
-  New messages are reserved for bot-verified implementation and external
-  TestFlight milestones, not keyword guesses from ordinary comments.
-  Ordinary report mirroring never closes or reopens a GitHub issue.
-  The separate delivery watcher below closes explicitly declared fixes only
-  after external TestFlight availability.
+- The first Discord reply links the GitHub issue and says whether the bot created
+  it or linked the post to an existing issue. Automated assessments and new
+  GitHub discussion stay on GitHub. Existing tracking replies are edited in place.
+- A separate reply says when a fix or feature is ready but waiting for TestFlight.
+  Once external testers can install it on all affected platforms, another reply
+  names the devices, Plozz versions, and builds to try. The tracking reply also
+  shows the latest milestone. Closing an issue or mentioning a release in a
+  comment does not trigger either update. These threads do not announce App Store releases.
+  Ordinary report mirroring never closes or reopens a GitHub issue; the
+  [delivery watcher](#delivery-gated-issue-resolution) handles declared fixes.
 - Other channels, private threads, bot-created posts, and posts created before
   the published activation timestamp are excluded.
 
-New GitHub-to-Discord messages use the issue number rather than a username in the
-bot heading. Thread/message identifiers still maintain mappings, edits and votes;
+New GitHub-to-Discord messages link the issue rather than naming the reporter.
+Thread/message identifiers still maintain mappings, edits and votes;
 names are not required for synchronization. This is not anonymization: original
 links, user-written text and screenshots can still identify people.
 
@@ -453,8 +451,8 @@ actionlint .github/workflows/testflight-discord.yml
 ## Delivery-gated issue resolution
 
 **TestFlight issue resolutions** is a separate scheduled GitHub Actions workflow
-on GitHub-hosted Ubuntu runners. It runs approximately every 15 minutes and on
-published releases. It uses no Copilot/LLM, local session, local daemon, or
+on GitHub-hosted Ubuntu runners. It runs on pushes to `main`, published releases
+and a 15-minute schedule. It uses no Copilot/LLM, local session, local daemon, or
 self-hosted runner. It does not run inside Fastlane, delay a release, rebuild
 anything, or change App Store Connect. Ordinary new-report matching remains a
 separate hosted bridge operation.
@@ -471,20 +469,22 @@ the actual trailer block never enroll a report.
 
 For each declaration it:
 
-1. Leaves the issue open and records `awaiting release`, with a bot-owned comment
-   identifying the fixing commit and affected platforms.
+1. For a complete fix on `main`, posts the fixing commit and affected platforms,
+   adds `awaiting release`, and closes GitHub as completed. The notice says the
+   fix is coming in the next TestFlight, not that it is available. A release-branch
+   fix not on `main` still requires verified delivery on all affected platforms to close.
 2. Verifies actual external availability using the same read-only Apple checks
    as build announcements. A published GitHub release and matching tagged
    catalog must also exist; the fixing commit must be an ancestor of that exact
    source. Uploads, internal builds, pending review, and unrelated tags do not
    qualify.
 3. Records the first **observed and verified** delivered build for each affected
-   platform. Partial availability is reported but does not close the issue.
+   platform. A closed, labeled issue with the matching bot receipt still receives updates.
    Numeric dotted builds remain distinct. A build disappearing later does not
-   erase its recorded delivery history, but closing still requires a qualifying
+   erase its recorded delivery history, but a delivery announcement still requires a qualifying
    currently available build on every affected platform.
-4. Posts a new build-specific delivery comment, closes GitHub as completed, then
-   mirrors that comment and archives every already-linked Discord report.
+4. Posts a new build-specific delivery comment, removes `awaiting release`, then
+   announces the verified builds and archives every already-linked Discord report.
    Archival is not deletion or locking: history remains accessible, and a new
    reply can reopen an unlocked Discord post.
 
@@ -499,8 +499,8 @@ recognized Git reverts fail closed. Malformed declarations quarantine their
 referenced issues rather than block unrelated valid fixes; a new complete
 declaration after the malformed commit supersedes its issue's quarantine; the
 historical error clears once every affected issue is superseded. Unidentifiable malformed
-declarations also block older candidates. The run reports declaration errors and
-exits unsuccessfully even when unrelated reports synchronize successfully.
+declarations also block older candidates. Quarantined declarations produce warnings
+without failing unrelated work. API or verification failures still fail the run.
 After withdrawing
 an implementation, remove its `awaiting release` label; a replacement needs a
 new complete-fix declaration. As with any explicit resolution marker, maintainers
@@ -534,7 +534,15 @@ but release announcements and the local archive/upload lane remain independent.
 Discord delivery does not require new-report matching or a model call; it can
 retry even when ordinary report classification is failing.
 
-Failures remain visible in Actions. A GitHub close can succeed while a Discord
+The hosted watcher waits 20 seconds and retries **once** when all failures are
+temporary service errors. It reads remote state again before writing; it does
+not replay the last POST. If Apple cannot be checked, the watcher can still
+record a fix on `main`, but does not claim to know its release availability.
+Permission, configuration, and source errors are not retried. A failed recovery
+leaves a red run with an Actions error annotation; quarantined declarations get
+warnings naming the affected commit(s) without stopping unrelated work.
+
+A GitHub close can succeed while a Discord
 send/archive is pending; the next run retries the Discord work without another
 GitHub closure or notification. Locked posts remain pending rather than having
 their locks removed. Keep bot-owned resolution comments and message footers

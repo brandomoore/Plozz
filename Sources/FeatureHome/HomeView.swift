@@ -309,7 +309,7 @@ public struct HomeView: View {
     @Namespace private var heroFocusScope
 
     @Environment(\.plozzMetrics) private var metrics
-    @Environment(\.plozzArtworkSettings) private var artworkSettings
+    @Environment(\.plozzArtworkPolicy) private var artworkPolicy
     /// How far the navigation rail insets page content, so the libraries row can
     /// carry the same gutter as every media row.
     @Environment(\.plozzNavigationContentInset) private var navigationContentInset
@@ -340,7 +340,7 @@ public struct HomeView: View {
         heroRandomProvider: @escaping RandomLibraryContentProviding = HeroRandomProvider.none,
         heroArtworkProvider: @escaping HeroArtworkProviding = { item in
             switch item.kind {
-            case .folder, .collection, .unknown:
+            case .mixedLibrary, .folder, .collection, .unknown:
                 return nil
             default:
                 return await ArtworkRouter.shared.artworkURL(.hero, for: item)
@@ -420,10 +420,35 @@ public struct HomeView: View {
     public var body: some View {
         GeometryReader { geometry in
             screen
+                #if os(tvOS)
+                .environment(\.plozzMetrics, homeRailMetrics(viewportHeight: geometry.size.height))
+                #endif
                 .environment(\.mediaRowHeaderTrailingInset,
                              navigationStyle == .rail ? geometry.safeAreaInsets.trailing : 0)
         }
     }
+
+    #if os(tvOS)
+    @Environment(\.plozzCardFocusStyle) private var railFocusStyle
+    @Environment(\.plozzHeroBaseTextScale) private var heroBaseTextScale
+
+    private func homeRailMetrics(viewportHeight: CGFloat) -> PlozzMetrics {
+        let height: CGFloat
+        if let focusHeroSettings {
+            // The scrolling shelf and the stationary details must fit at the same time.
+            let local = focusHeroSettings.showcaseTextSize.scale
+            let scale = PlozzTypography.scale(local: local, app: heroBaseTextScale)
+            let metadataScale = PlozzTypography.heroMetadataScale(local: local, app: heroBaseTextScale)
+            height = FocusHeroLayout.rowsBottom(rowSpacing: FocusHeroLayout.rowSpacing) - FocusHeroLayout.lowestSlotTop
+                + FocusHeroLayout.rowTitleTightening + FocusHeroLayout.rowBottomTightening - FocusHeroLayout.activeTitleLift
+                - FocusHeroLayout.additionalMetadataHeight(scale: scale, metadataScale: metadataScale)
+        } else {
+            let lift = carouselSettings?.isActive == true ? Self.recedeRowLift : 0
+            height = viewportHeight - lift - metrics.rowSpacing - FocusHeroLayout.nextRowPeek
+        }
+        return metrics.fittingRailHeight(height, focusStyle: railFocusStyle)
+    }
+    #endif
 
     private var screen: some View {
         let _ = PlozzBodyRate.tick("HomeView")
@@ -902,7 +927,8 @@ public struct HomeView: View {
         .artworkGradientBackground(
             scope: ObjectIdentifier(viewModel), isVisible: heroIsFrontmost,
             tintSaturation: carouselSettings?.isActive == true
-                ? AmbientGradientBackground.fullscreenHeroTintSaturation : 1
+                ? AmbientGradientBackground.fullscreenHeroTintSaturation : 1,
+            isHome: true
         )
         .background(
             HomeShareScanRefreshObserver(
@@ -1226,7 +1252,6 @@ public struct HomeView: View {
                 artworkValidator: heroArtworkValidator
             )
         }
-        var items = result.items
         guard !Task.isCancelled else {
             let elapsedMS = Int(Date().timeIntervalSince(started) * 1_000)
             PlozzLog.boot("HomeHero.curate CANCEL ms=\(elapsedMS)")
@@ -1248,7 +1273,7 @@ public struct HomeView: View {
             candidates: heroRuntime.cachedItems, supportingCandidates: result.candidatePool
         )
         heroRuntime.sourceEligibility = fallbackEligibility
-        if items.isEmpty,
+        if result.items.isEmpty,
            !freshIsAuthoritative,
            seedMatchesConfiguration,
            !fallbackEligibility.filtering(heroRuntime.cachedItems).isEmpty {
@@ -1267,14 +1292,13 @@ public struct HomeView: View {
         // metadata—including shared cached ratings—is complete, then publish once.
         // This prevents badges and labels changing underneath the viewer.
         let enrichMetadata = heroMetadataEnricher
-        let enrichmentItems = items
         let runtime = heroRuntime
         let enriched = await HeroMetadataEnricher.withPinnedSeries({
             (runtime.items + runtime.cachedItems).filter {
                 $0.kind == .series && runtime.pinnedItemIDs.contains($0.id)
             }
         }) {
-            await enrichMetadata(enrichmentItems)
+            await heroCurator.enrichingLineup(result, enrich: enrichMetadata)
         }
         guard !Task.isCancelled else { return }
         let stableItems = heroCurator.reconcile(
@@ -1493,6 +1517,7 @@ public struct HomeView: View {
                 reservesLoadingFocus: reservesLoadingFocus,
                 onSelect: onSelectItem
             )
+            .adaptingPersonalVideoSlots(true)
             .browsingRow(row.items.isEmpty ? nil : onBrowse)
         case .libraries:
             if row.loadingPlaceholderCount > 0 {
@@ -1563,11 +1588,13 @@ public struct HomeView: View {
                     leadItem: row.items.first,
                     items: row.items,
                     isPlaceholder: row.loadingPlaceholderCount > 0,
+                    hasFocusableControls: (row.kind == .libraries && !row.libraries.isEmpty && row.loadingPlaceholderCount == 0)
+                        || (row.failure != nil && !viewModel.isRefreshing),
                     cardArtwork: row.style == .landscape
                         && !(row.kind == .continueWatching && visibility.continueWatchingLayout == .portrait)
                         ? { PosterCardView.leadingLandscapeArtwork(
-                            for: $0, showsSeriesArtwork: seriesArtwork,
-                            prefersTextlessArtwork: artworkSettings.prefersTextlessArtwork(in: .continueWatching)
+                            for: $0, showsSeriesArtwork: row.kind == .continueWatching && seriesArtwork,
+                            presentationPolicy: artworkPolicy.forArea(row.kind == .continueWatching ? .continueWatching : .homeRows)
                         ) }
                         : nil
                 ),
@@ -1597,8 +1624,11 @@ public struct HomeView: View {
                         itemIDs: section.items.map(\.stablePresentationID),
                         leadItem: section.items.first, items: section.items,
                         isPlaceholder: row.isLoading,
-                        cardArtwork: section.style == .landscape
-                            ? { PosterCardView.leadingLandscapeArtwork(for: $0, showsSeriesArtwork: false) }
+                        hasFocusableControls: (row.issue != nil || row.failure != nil) && !viewModel.isRefreshing,
+                        cardArtwork: row.cardStyle == .landscape
+                            ? { PosterCardView.leadingLandscapeArtwork(
+                                for: $0, showsSeriesArtwork: false, presentationPolicy: artworkPolicy.forArea(.homeRows)
+                            ) }
                             : nil
                     ),
                     .section(row, presentation)
@@ -1608,7 +1638,10 @@ public struct HomeView: View {
         // First, as in the classic layout: it names the setting hiding everything
         // else, and is what keeps a Home with nothing else to focus escapable.
         if let notice = contentNotice {
-            result.insert((FocusHeroRow(id: "home-notice", itemIDs: [], leadItem: nil), .notice(notice)), at: 0)
+            result.insert((
+                FocusHeroRow(id: "home-notice", itemIDs: [], leadItem: nil, hasFocusableControls: true),
+                .notice(notice)
+            ), at: 0)
         }
         // After Continue Watching, or first when there is none.
         if discoverState != .hidden {
@@ -1644,7 +1677,7 @@ public struct HomeView: View {
                 navigationStyle: navigationStyle,
                 isFrontmost: heroIsFrontmost,
                 featuredHero: settings.style == .heroShowcase && settings.hasFeaturedHero
-                    ? { _ in AnyView(HomeHeroSkeletonView()) } : nil
+                    ? { _, _ in AnyView(HomeHeroSkeletonView()) } : nil
             ) { row, _ in
                 // Redacted rows draw their names as skeleton pills at a real
                 // title's exact height.
@@ -1707,10 +1740,10 @@ public struct HomeView: View {
             enrich: heroMetadataEnricher,
             featuredHero: settings.style == .heroShowcase && settings.hasFeaturedHero
                 && showsFeaturedHero
-                ? { suspended in
+                ? { suspended, onActionFocused in
                     AnyView(showcaseFeaturedHero(
                         items: discoverItems, settings: settings, suspended: suspended,
-                        content: content
+                        content: content, onActionFocused: onActionFocused
                     ))
                 } : nil
         ) { row, reporter in
@@ -1728,7 +1761,8 @@ public struct HomeView: View {
     #if os(tvOS)
     @ViewBuilder
     private func showcaseFeaturedHero(
-        items: [MediaItem], settings: HeroSettings, suspended: Bool, content: HomeViewModel.Content
+        items: [MediaItem], settings: HeroSettings, suspended: Bool, content: HomeViewModel.Content,
+        onActionFocused: @escaping () -> Void
     ) -> some View {
         if items.isEmpty {
             HomeHeroSkeletonView()
@@ -1752,6 +1786,7 @@ public struct HomeView: View {
                 seerConnected: heroSeerConnected, canRequestDiscoveryItem: heroRequestIdentity,
                 onRequest: onRequestItem, requestAvailability: onRequestAvailability,
                 onRequestSeasons: onRequestSeasonsItem,
+                onFocusGained: onActionFocused,
                 onPinnedItemsChanged: { heroRuntime.pinnedItemIDs = $0 },
                 onTrailerReturnItemChanged: { heroRuntime.trailerReturnItemID = $0 },
                 onItemExposed: { viewModel.recordHeroExposure($0) },
@@ -1843,6 +1878,7 @@ public struct HomeView: View {
                         reservesLoadingFocus: reservesLoadingFocus,
                         onSelect: onSelectItem
                     )
+                    .adaptingPersonalVideoSlots(true)
                     .browsingRow(row.items.isEmpty ? nil : onBrowse)
                 case .libraries:
                     if row.loadingPlaceholderCount > 0 {
@@ -1857,6 +1893,7 @@ public struct HomeView: View {
                 notice: notice,
                 onReload: { Task { await viewModel.load() } }
             )
+            .background { NativeFocusRegionObserver(onFocusEntered: reporter.entered) }
         case .discover(let items, let isLoading):
             MediaRowView(
                 title: Text(LocalizedStringResource(
@@ -1898,7 +1935,7 @@ public struct HomeView: View {
                 MediaRowView(
                     title: section.displayName,
                     items: section.items,
-                    style: cardStyle(section.style),
+                    style: cardStyle(row.cardStyle),
                     spoilerSettings: spoilerSettings,
                     onFocusEntered: reporter.entered,
                     onFocusChange: onFocusChange,
@@ -1909,6 +1946,7 @@ public struct HomeView: View {
                     onSeeAll: row.browseItem.map { item in { onSelectItem(item) } },
                     onSelect: playsOnSelect ? onPlayItem : onSelectItem
                 )
+                .adaptingPersonalVideoSlots(row.usesPersonalVideoLayout)
                 .browsingRow(row.isLoading ? nil : onBrowse)
             }
         }
@@ -1967,13 +2005,14 @@ public struct HomeView: View {
                 MediaRowView(
                     title: section.displayName,
                     items: section.items,
-                    style: cardStyle(section.style),
+                    style: cardStyle(row.cardStyle),
                     spoilerSettings: spoilerSettings,
                     loadingPlaceholderCount: row.isLoading ? 8 : 0,
                     playsOnSelect: playsOnSelect,
                     onSeeAll: row.browseItem.map { item in { onSelectItem(item) } },
                     onSelect: playsOnSelect ? onPlayItem : onSelectItem
                 )
+                .adaptingPersonalVideoSlots(row.usesPersonalVideoLayout)
                 .browsingRow(row.isLoading ? nil : onBrowse)
         }
     }
@@ -2430,19 +2469,40 @@ struct HomeLibrariesRow: View {
     @Environment(\.plozzRowTitleTightening) private var titleTightening
     @Environment(\.plozzNavigationContentInset) private var navigationContentInset
     @Environment(\.plozzPinnedSidebarActive) private var pinnedSidebarActive
+    @Environment(\.plozzCardFocusStyle) private var focusStyle
+    @Environment(\.plozzCardCaptionSettings) private var captions
+    @Environment(\.plozzCardCaptionIsShowcase) private var isShowcase
+    @Environment(\.mediaRowHeaderTrailingInset) private var pageTrailingInset
+    @State private var viewportWidth: CGFloat = 0
+
+    private var usesBorderlessSurface: Bool { focusStyle.usesSystemEffect || cardStyle == .borderless }
+    private var leadingInset: CGFloat {
+        metrics.cardRowLeadingPadding(PlozzTheme.Metrics.screenPadding, cardStyle: usesBorderlessSurface ? .borderless : .framed)
+    }
+    private var slotWidth: CGFloat {
+        let style: CardStyle = usesBorderlessSurface ? .borderless : .framed
+        return metrics.fittingLandscapeRow(
+            viewportWidth: viewportWidth, leadingInset: PlozzTheme.Metrics.screenPadding,
+            cardStyle: style, showsSeriesArtwork: false,
+            showsCaption: captions.showsLabels(in: .homeLibraries, isShowcase: isShowcase)
+        ).cardSlotWidth(for: .landscape, cardStyle: style)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: metrics.sectionTitleSpacing - titleTightening) {
             title
                 .accessibilityIdentifier("media-row-title")
-                .font(.system(size: metrics.sectionHeaderFontSize, weight: .bold))
+                .font(PlozzRailTitle.font(sectionHeaderFontSize: metrics.sectionHeaderFontSize))
+                .minimumScaleFactor(1)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
                 .padding(.leading, PlozzTheme.Metrics.screenPadding + navigationContentInset)
                 .modifier(PlozzRowTitlePosition())
             PinnedSidebarLeadingFade(
                 isActive: pinnedSidebarActive,
                 inset: navigationContentInset,
                 verticalOverhang: metrics.railShadowClearance,
-                cardPitch: metrics.landscapeCardSlotWidth + metrics.cardSpacing
+                cardPitch: slotWidth + metrics.cardSpacing
             ) {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: metrics.cardSpacing) {
@@ -2450,6 +2510,7 @@ struct HomeLibrariesRow: View {
                             LibraryCardView(
                                 aggregated: aggregated,
                                 subtitle: HomeView.librarySubtitle(for: aggregated, in: libraries),
+                                railSlotWidth: slotWidth,
                                 action: { onSelectLibrary(aggregated.library) },
                                 onFocusChange: { focused in
                                     if focused { onFocused?(aggregated) }
@@ -2458,13 +2519,15 @@ struct HomeLibrariesRow: View {
                             )
                         }
                     }
-                    .padding(.leading, metrics.cardRowLeadingPadding(PlozzTheme.Metrics.screenPadding, cardStyle: cardStyle))
-                    .padding(.trailing, PlozzTheme.Metrics.screenPadding)
+                    .padding(.leading, leadingInset)
+                    .padding(.trailing, max(pageTrailingInset, metrics.railShadowClearance))
                     // Reserve room *inside* the clip for the focused tile's lift +
                     // shadow. The negative outer padding cancels that room in layout, so
                     // the row's height and spacing are unchanged — only the clip grows.
                     .padding(.vertical, metrics.railShadowClearance)
                 }
+                .ignoresSafeArea(.container, edges: .trailing)
+                .mediaRailViewportWidth($viewportWidth)
                 .scrollClipDisabled()
                 .padding(.top, metrics.railTopClearanceOffset)
                 .padding(.bottom, metrics.railBottomClearanceOffset)
@@ -2476,6 +2539,7 @@ struct HomeLibrariesRow: View {
 struct LibraryCardView: View {
     let aggregated: AggregatedLibrary
     let subtitle: String   // l10n:content — library card subtitle from the server
+    var railSlotWidth: CGFloat?
     /// When `true`, the card wears a subtle corner spinner — this library belongs
     /// to a media share that's currently scanning/enriching, so its contents and
     /// artwork are still filling in. Purely decorative (non-focusable).
@@ -2506,6 +2570,7 @@ struct LibraryCardView: View {
     /// and the caption keeps its resting ink, since the lift's white plate is
     /// what dark text needed to stay legible.
     private var surfaceFocused: Bool { isFocused && focusStyle.drawsFocusOutline }
+    private var slotWidth: CGFloat { railSlotWidth ?? metrics.landscapeCardSlotWidth }
 
     /// Title/subtitle colour, flipped to dark ink over a focused card's opaque
     /// "lift" surface — shared with every other card via `PlozzCardCaption` so the
@@ -2528,7 +2593,7 @@ struct LibraryCardView: View {
         #if os(tvOS)
         if focusStyle.usesSystemEffect {
             NativeArtworkPoster(
-                width: metrics.landscapeCardSlotWidth - metrics.borderlessCardSideMargin * 2,
+                width: max(1, slotWidth - metrics.borderlessCardSideMargin * 2),
                 aspectRatio: 16.0 / 9.0,
                 title: aggregated.library.title,
                 subtitle: subtitle.isEmpty ? nil : subtitle,
@@ -2565,7 +2630,7 @@ struct LibraryCardView: View {
     private var framedCard: some View {
         VStack(alignment: .leading, spacing: metrics.landscapeCaptionTopSpacing) {
             artwork
-                .frame(width: metrics.landscapeWidth, height: metrics.landscapeHeight)
+                .frame(width: framedArtworkWidth, height: framedArtworkWidth * metrics.landscapeHeight / metrics.landscapeWidth)
                 // Keep fill-scaled artwork inside its inset rounded bounds.
                 .clipShape(RoundedRectangle(cornerRadius: PlozzTheme.Metrics.mediumMediaCornerRadius, style: .continuous))
                 .plozzMediaEdge(cornerRadius: PlozzTheme.Metrics.mediumMediaCornerRadius)
@@ -2618,8 +2683,10 @@ struct LibraryCardView: View {
             .opacity(subtitle.isEmpty ? 0 : 1)
         }
         .padding(.bottom, metrics.landscapeCaptionInset)
-        .frame(width: metrics.landscapeWidth, alignment: .leading)
+        .frame(width: framedArtworkWidth, alignment: .leading)
     }
+
+    private var framedArtworkWidth: CGFloat { max(1, slotWidth - 2 * metrics.cardInset) }
 
     /// The borderless ("Posters") Libraries tile: the library artwork with no glass
     /// surface, rounded at the outer radius, wearing the shared `plozzFocusHalo`
@@ -2627,7 +2694,7 @@ struct LibraryCardView: View {
     /// Continue Watching / Latest landscape cards, so a Libraries tile stays flush
     /// with them in either card style.
     private var borderlessCard: some View {
-        let width = metrics.landscapeCardSlotWidth - metrics.borderlessCardSideMargin * 2
+        let width = max(1, slotWidth - metrics.borderlessCardSideMargin * 2)
         let push = metrics.focusCaptionPush(for: focusStyle)
         return VStack(alignment: .leading, spacing: metrics.landscapeCaptionTopSpacing + push) {
             Color.clear

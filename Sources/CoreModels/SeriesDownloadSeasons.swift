@@ -13,6 +13,7 @@ public struct SeriesDownloadSeason: Identifiable, Equatable, Sendable {
     public fileprivate(set) var librarySeasons: [MediaItem] = []
     public fileprivate(set) var looseEpisodes: [MediaItem] = []
     public fileprivate(set) var requestState: MediaSeasonRequestState?
+    public fileprivate(set) var catalogSeriesPosterURL: URL?
 
     public var hasLibraryContent: Bool {
         !librarySeasons.isEmpty || !looseEpisodes.isEmpty
@@ -115,6 +116,7 @@ public struct SeriesDownloadSeasons: Equatable, Sendable {
             let id = "season:\(state.number)"
             var row = byID[id] ?? SeriesDownloadSeason(id: id, number: state.number)
             row.requestState = state
+            row.catalogSeriesPosterURL = normalized?.seriesPosterURL
             byID[id] = row
         }
 

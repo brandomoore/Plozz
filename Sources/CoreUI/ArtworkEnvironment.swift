@@ -8,7 +8,8 @@ public struct ArtworkPresentationPolicy: Equatable, Sendable {
     public let settings: ArtworkSettings
     public let providers: MetadataProviderSettings
     public let placement: ArtworkPlacement?
-    public let logoLanguage: String
+    public let artworkLanguage: String
+    public var logoLanguage: String { MetadataQuery.normalizedArtworkLanguage(artworkLanguage) }
 
     public init(
         area: ArtworkArea = .browse,
@@ -21,7 +22,7 @@ public struct ArtworkPresentationPolicy: Equatable, Sendable {
         self.settings = settings
         self.providers = providers
         self.placement = placement
-        self.logoLanguage = MetadataQuery.normalizedArtworkLanguage(logoLanguage)
+        self.artworkLanguage = logoLanguage
     }
 
     public var prefersOnlineArtwork: Bool { settings.prefersOnlineArtwork(in: area, placement: placement) }
@@ -41,19 +42,36 @@ public struct ArtworkPresentationPolicy: Equatable, Sendable {
         metadataSettings.artworkPolicyIdentity
             + "|placement:\(placement?.rawValue ?? "_")"
             + "|preference:\(settings.preference(in: area).rawValue)"
-            + "|artwork-language:\(logoLanguage)"
+            + "|artwork-language:\(artworkLanguage)"
     }
 
     public func forArea(_ area: ArtworkArea) -> Self {
-        Self(area: area, settings: settings, providers: providers, placement: placement, logoLanguage: logoLanguage)
+        Self(area: area, settings: settings, providers: providers, placement: placement, logoLanguage: artworkLanguage)
     }
 
     public func forPlacement(_ placement: ArtworkPlacement?) -> Self {
-        Self(area: area, settings: settings, providers: providers, placement: placement, logoLanguage: logoLanguage)
+        Self(area: area, settings: settings, providers: providers, placement: placement, logoLanguage: artworkLanguage)
     }
 
     public var heroPolicy: Self {
         forArea(area == .recommended || area == .recommendedHero ? .recommendedHero : .home)
+    }
+}
+
+public extension CardCaptionView {
+    var artworkArea: ArtworkArea {
+        switch self {
+        case .home, .homeLibraries: .homeRows
+        case .recommended: .recommended
+        case .search: .search
+        case .watchlist: .watchlist
+        case .related, .filmography, .extras: .details
+        case .episodes: .episodes
+        case .browse: .browse
+        case .collections: .collections
+        case .playlists: .playlists
+        case .continueWatching: .continueWatching
+        }
     }
 }
 
@@ -106,25 +124,9 @@ public extension EnvironmentValues {
     }
 
     var plozzArtworkPolicy: ArtworkPresentationPolicy {
-        let area: ArtworkArea
-        if let explicit = plozzArtworkArea {
-            area = explicit
-        } else {
-            switch plozzCardCaptionView {
-            case .home, .homeLibraries: area = .homeRows
-            case .recommended: area = .recommended
-            case .search: area = .search
-            case .watchlist: area = .watchlist
-            case .related, .filmography, .extras: area = .details
-            case .episodes: area = .episodes
-            case .browse: area = .browse
-            case .collections: area = .collections
-            case .playlists: area = .playlists
-            case .continueWatching: area = .continueWatching
-            }
-        }
-        return ArtworkPresentationPolicy(
-            area: area, settings: plozzArtworkSettings, providers: plozzArtworkProviders,
+        ArtworkPresentationPolicy(
+            area: plozzArtworkArea ?? plozzCardCaptionView.artworkArea,
+            settings: plozzArtworkSettings, providers: plozzArtworkProviders,
             logoLanguage: locale.identifier
         )
     }

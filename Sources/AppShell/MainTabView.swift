@@ -2,6 +2,7 @@
 import SwiftUI
 import AppRuntime
 import CoreModels
+import CoreSecureStore
 import CoreNetworking
 import CoreUI
 import CrashReporting
@@ -275,9 +276,8 @@ struct MainTabView: View {
             Color.clear
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
-                .onChange(of: TopShelfSettingsModel.shared.settings, initial: true) { _, settings in
-                    TopShelfPublisher.settingsDidChange(settings)
-                    guard settings.isEnabled else { return }
+                .onChange(of: runtime.topShelf.authorizationID, initial: true) { _, authorization in
+                    guard authorization != nil else { return }
                     runtime.homeViewModel.existingValue(forKey: runtime.scopeKey)?.publishCurrentContent()
                 }
         }
@@ -1115,6 +1115,51 @@ struct MainTabView: View {
         )
     }
 
+    @Environment(ProfilesModel.self) private var sourceProfiles: ProfilesModel?
+
+    private func sourceScope(for profile: Profile) -> ProfileLibrariesScope {
+        ProfileLibrariesScope(
+            accounts: accountsProviders.accounts, activeProfile: profile,
+            discoveredLibraries: librariesStore.state, refreshingLibraryAccountIDs: librariesStore.refreshingAccountIDs,
+            unreachableLibraryAccountIDs: librariesStore.unreachableAccountIDs, libraryFailures: librariesStore.failures,
+            reloadLibraries: { await reloadLibrariesFromCurrentScope() }, homeVisibility: homeVisibility,
+            isAccountIncludedInActiveProfile: { sourceProfiles?.activeProfileID == profile.id && isAccountIncludedInActiveProfile($0) },
+            onSetAccountIncluded: { id, enabled in
+                guard sourceProfiles?.activeProfileID == profile.id else { return }
+                onSetAccountIncluded(id, enabled)
+                scheduleLibraryReloadFromCurrentScope(changedAccountID: id)
+            }, onAddAccount: onAddAccount, onAddUser: onAddUser, plexHomeUsersFetcher: plexHomeUsersFetcher,
+            onSelectPlexHomeUser: onSelectPlexHomeUser, onRescanShare: onRescanShare,
+            connectedIPTVMode: accountsProviders.connectedIPTVMode(accountID:)
+        )
+    }
+
+    private func profileLiveSection(_ presentation: LiveTVSourcesView.Presentation) -> some View {
+        LiveTVShellSourcesDestination(
+            profileID: activeProfile.id, preferencesNamespace: liveTVPreferencesNamespace,
+            accountsProviders: accountsProviders, connectServer: onAddAccount,
+            didConfigurePlaylist: onConfiguredIPTVPlaylist, isProfileAuthorized: isLiveTVProfileAuthorized,
+            sourcePresentation: presentation
+        )
+    }
+
+    private func sourceDestination(_ accountID: String, canManage: @escaping @MainActor () -> Bool) -> AnyView {
+        let profile = activeProfile
+        let owner = sourceProfiles
+        let pin = owner?.parentalPIN
+        let selection = owner?.selectionGeneration
+        return AnyView(ProfileSourceDetail(
+            profileID: profile.id, accountID: accountID, scope: { sourceScope(for: profile) },
+            isAuthorized: {
+                canManage() && isLiveTVProfileAuthorized() && owner?.activeProfileID == profile.id
+                    && owner?.selectionGeneration == selection
+                    && owner?.activeProfile.effectiveLockRevision == profile.effectiveLockRevision
+                    && owner?.activeProfile.effectiveKidsProfileRevision == profile.effectiveKidsProfileRevision
+                    && owner?.parentalPIN == pin
+            }, liveControls: { profileLiveSection(.profileAccount(accountID)) }
+        ).environment(owner))
+    }
+
     private var settingsViewContent: some View {
             SettingsView(
                 subtitleBehavior: subtitleBehaviorModel,
@@ -1290,6 +1335,8 @@ struct MainTabView: View {
     private var musicTabContent: some View {
         MusicAvailabilityScope(
             availability: musicAvailability,
+            accounts: accounts,
+            profileID: activeProfile.id,
             controller: audioController,
             authenticatedHTTPResolver: authenticatedHTTPResolver,
             appTheme: themeModel.theme,
@@ -1995,6 +2042,13 @@ struct MainTabView: View {
         let _ = plozzPrintChanges { Self._printChanges() }
         let _ = PlozzBodyRate.tick("MainTabView")
         return playbackShell
+        .homeAmbientGradientScope(homeRuntime.scopeKey)
+        .environment(\.profileSourceGuideStore, { id in
+            guard sourceProfiles?.activeProfileID == id, activeProfile.id == id else { return nil }
+            return LiveTVSourceStorage.approvalAwareStore(profileID: id, namespace: liveTVPreferencesNamespace)
+        })
+        .environment(\.profileSourceDestination, sourceDestination)
+        .environment(\.profileSourcePlaylists, { AnyView(profileLiveSection(.profilePlaylists)) })
         #if os(tvOS)
         .background(
             TVProfilePlaybackPresence(
@@ -2102,8 +2156,9 @@ struct MainTabView: View {
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled, showsMusicDestination else { return }
             await MusicLandingPrefetch.warm(
-                accounts: musicAvailability.detectedAccounts,
-                visibleLibraryIDs: musicAvailability.visibleLibraryIDs
+                accounts: musicAvailability.currentDetectedAccounts(in: accounts),
+                visibleLibraryIDs: musicAvailability.visibleLibraryIDs,
+                profileID: activeProfile.id
             )
         }
         .mediaItemActionHandler(mediaItemActionHandler)
@@ -2149,10 +2204,10 @@ struct MainTabView: View {
     /// **app-wide disabled** libraries change. Music availability keys off the
     /// enabled (disabled) state, not the Home-only "Show on Home" bit, so hiding a
     /// library from Home no longer re-probes Music while disabling it does.
-    private var musicProbeKey: String {
-        let ids = accounts.map(\.account.connectionScopeKey).sorted()
-        let disabled = homeVisibility.visibility.disabledKeys.sorted()
-        return (ids + ["|", scenePhase == .active ? "active" : "inactive"] + disabled).joined(separator: ",")
+    private var musicProbeKey: [[String]] {
+        [[activeProfile.id, scenePhase == .active ? "active" : "inactive"],
+         accounts.map(MusicContext.viewerKey), accounts.map(\.account.connectionScopeKey),
+         homeVisibility.visibility.disabledKeys.sorted()]
     }
 }
 #endif

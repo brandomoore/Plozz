@@ -18,7 +18,8 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
         let state = ToastNavigationFixtureState()
-        let host = UIHostingController(rootView: ToastNavigationFixture(state: state))
+        let host = UIHostingController(rootView: ToastNavigationFixture(state: state)
+            .environment(\.plozzReduceTransparency, true))
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer {
@@ -82,6 +83,7 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
         window.frame = scene.coordinateSpace.bounds
         let state = ToastSheetFixtureState()
         let host = UIHostingController(rootView: ToastSheetFixture(app: app, state: state)
+            .environment(\.plozzReduceTransparency, true)
             .environment(AppLanguageSettingsModel())
             .environment(\.locale, Locale(identifier: "en_US")))
         window.rootViewController = host
@@ -191,6 +193,7 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
                             .font(.headline)
                             .foregroundStyle(.white)
                             .transientStatusSurface(palette: .dark)
+                            .environment(\.plozzReduceTransparency, true)
                     }
             )
             host.view.semanticContentAttribute = direction
@@ -241,6 +244,7 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
                             .transientStatusSurface(palette: .dark)
                     }
                     .environment(\._accessibilityReduceMotion, reduceMotion)
+                    .environment(\.plozzReduceTransparency, true)
             )
             host.tabBarItem = UITabBarItem(title: "Live TV", image: UIImage(systemName: "tv"), tag: 0)
             let tabs = UITabBarController()
@@ -325,7 +329,6 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
         }
         for theme in [AppTheme.dark, .pureBlack, .light] {
             app.settings.theme.theme = theme
-            let palette = ThemePalette.palette(for: theme, systemColorScheme: .dark)
             for (width, textSize) in [
                 (CGFloat(390), DynamicTypeSize.large),
                 (CGFloat(320), DynamicTypeSize.large),
@@ -359,10 +362,6 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
                     CGPoint(x: searchFrame.midX, y: searchFrame.midY), with: nil
                 ))
                 XCTAssertTrue(target === search || target.isDescendant(of: search), "Search must remain tappable.")
-                let sample = try pixel(image, at: CGPoint(x: width / 2, y: caption.maxY + 8))
-                if !palette.isLight {
-                    XCTAssertGreaterThan(sample.min() ?? 0, 50, "Dark feedback must not use the near-black modal surface.")
-                }
                 app.transientStatusPresenter.present(icon: "bookmark", text: "Added to Watchlist")
                 try await settle(window)
                 let feedbackImage = snapshot(window)
@@ -375,6 +374,38 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
                 app.transientStatusPresenter.dismiss()
                 try await settle(window)
                 XCTAssertNotNil(app.guidePreparation.notificationStatus)
+            }
+        }
+    }
+
+    func testToastShowsBackdropOnlyWhenBothTransparencySettingsAllowIt() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        defer { window.isHidden = true; previous?.makeKeyAndVisible() }
+        for (appReduces, systemReduces) in [(false, false), (true, false), (false, true)] {
+            window.rootViewController = UIHostingController(rootView:
+                HStack(spacing: 0) { Color.red; Color.blue }
+                    .ignoresSafeArea()
+                    .overlay {
+                        Text("Offline Mode").foregroundStyle(.white)
+                            .frame(width: 230, height: 48)
+                            .transientStatusSurface(palette: .dark)
+                    }
+                    .environment(\.plozzReduceTransparency, appReduces)
+                    .environment(\._accessibilityReduceTransparency, systemReduces)
+            )
+            window.makeKeyAndVisible()
+            try await settle(window)
+            let image = snapshot(window)
+            let left = try pixel(image, at: CGPoint(x: window.bounds.midX - 100, y: window.bounds.midY))
+            let right = try pixel(image, at: CGPoint(x: window.bounds.midX + 100, y: window.bounds.midY))
+            if appReduces || systemReduces {
+                XCTAssertEqual(left, right, "Neither backdrop should show through the opaque toast.")
+                XCTAssertTrue(left.allSatisfy { (50...110).contains($0) }, "Expected the dark theme toast fill: \(left)")
+            } else {
+                XCTAssertGreaterThan(left[0], right[0], "Glass should pick up the red backdrop.")
+                XCTAssertGreaterThan(right[2], left[2], "Glass should pick up the blue backdrop.")
             }
         }
     }
@@ -554,6 +585,7 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(.white)
                     .environment(\.colorScheme, .light)
+                    .environment(\.themePalette, .light)
                     .environment(\.locale, Locale(identifier: "en_US"))
             )
             try await settle(window)
@@ -589,7 +621,11 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
         window.frame = CGRect(x: 0, y: 0, width: 390, height: 1024)
         window.rootViewController = UIHostingController(rootView:
             NavigationStack {
-                LiveTVServerSourceDetails(model: model, imports: imports, sourceID: source.id, removeSource: { _ in false })
+                LiveTVSettingsPage(title: "Source details", sourceName: source.name) {
+                    LiveTVProfileAccountControls(
+                        model: model, source: source, imports: imports, catalog: nil, retry: { _ in }, canManage: { true }
+                    )
+                }
             }
             .guidePreparationOverlay(model: preparation, presenter: presenter, palette: .light)
             .environment(preparation)
@@ -603,7 +639,7 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
             window.rootViewController = nil
             previous?.makeKeyAndVisible()
         }
-        func visibleText() async throws -> String {
+        func visibleLines() async throws -> [VNRecognizedText] {
             try await settle(window)
             let image = snapshot(window)
             let attachment = XCTAttachment(image: image)
@@ -614,13 +650,21 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
             request.recognitionLevel = .accurate
             request.recognitionLanguages = ["en-US"]
             try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
-            return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+            return (request.results ?? []).compactMap { $0.topCandidates(1).first }
         }
-        let initial = try await visibleText()
+        func leadingEdge(_ text: String, in lines: [VNRecognizedText]) throws -> CGFloat {
+            let line = try XCTUnwrap(lines.first { $0.string.contains(text) }, "Missing \(text)")
+            let range = try XCTUnwrap(line.string.range(of: text))
+            return try XCTUnwrap(line.boundingBox(for: range)).boundingBox.minX * window.bounds.width
+        }
+        let initialLines = try await visibleLines()
+        let initial = initialLines.map(\.string).joined(separator: " ")
         XCTAssertTrue(initial.contains("Refresh guide"), initial)
+        XCTAssertEqual(try leadingEdge("Ready to load", in: initialLines),
+                       try leadingEdge("Show in guide", in: initialLines), accuracy: 3)
         preparation.start(accountID: source.accountID, refresh: true)
         await fulfillment(of: [started], timeout: 3)
-        let loading = try await visibleText()
+        let loading = try await visibleLines().map(\.string).joined(separator: " ")
         XCTAssertTrue(loading.contains("Refreshing guide"), loading)
         XCTAssertEqual(loading.components(separatedBy: "Refreshing guide").count - 1, 1, loading)
         XCTAssertFalse(loading.contains("0 loaded program listings"), loading)
@@ -628,9 +672,17 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
         XCTAssertFalse(loading.contains("Ready to load"), loading)
         await provider.resume()
         await preparation.waitForCompletion(accountID: source.accountID)
-        let completed = try await visibleText()
+        let result = try XCTUnwrap(preparation.statuses[source.accountID])
+        preparation.dismissNotification(accountID: source.accountID, requestID: result.requestID)
+        let lines = try await visibleLines()
+        let completed = lines.map(\.string).joined(separator: " ")
         XCTAssertTrue(completed.contains("Guide ready"), completed)
-        XCTAssertTrue(completed.contains("current listings"), completed)
+        XCTAssertEqual(completed.components(separatedBy: "1 channel").count - 1, 1, completed)
+        XCTAssertFalse(completed.contains("current listings"), completed)
+        let titleEdge = try leadingEdge("Show in guide", in: lines)
+        for label in ["Guide ready", "Guide refreshed:", "Refresh channels", "Refresh guide"] {
+            XCTAssertEqual(try leadingEdge(label, in: lines), titleEdge, accuracy: 3, label)
+        }
     }
 
     func testSourceOverflowUsesMeasuredRowsAndDirectionalSharedFade() async throws {
@@ -836,7 +888,7 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
                 )
                 window.makeKeyAndVisible()
                 try await waitForHostedLayout(window)
-                let image = snapshot(window)
+                let image = snapshot(window, scale: scene.screen.scale)
                 let attachment = XCTAttachment(image: image)
                 attachment.name = "tablet-onboarding-\(Int(width))-\(direction)"
                 attachment.lifetime = .keepAlways
@@ -844,14 +896,35 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
                 let request = VNRecognizeTextRequest()
                 request.recognitionLevel = .accurate
                 request.recognitionLanguages = ["en-US"]
-                request.customWords = ["IPTV", "Plozz"]
+                request.customWords = ["M3U", "Xtream", "Jellyfin", "Emby", "Plex", "Plozz"]
                 try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
                 let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
                     .joined(separator: " ")
-                for choice in ["IPTV provider", "Media server", "Plozz channels"] {
+                for choice in ["playlist or Xtream", "Jellyfin", "Emby", "Plex",
+                               "Automatically generate channels from your libraries"] {
                     XCTAssertTrue(text.contains(choice), "\(choice) must be visible without scrolling: \(text)")
                 }
-                XCTAssertTrue(text.contains("Experimental"), "Setup must disclose Live TV's status: \(text)")
+                let providerLines = try ["Jellyfin", "Emby", "Plex"].map { name in
+                    try XCTUnwrap(request.results?.first {
+                        $0.topCandidates(1).first?.string.contains(name) == true
+                    }).boundingBox
+                }
+                for line in providerLines.dropFirst() {
+                    XCTAssertEqual(line.midY, providerLines[0].midY, accuracy: line.height / 2,
+                                   "Provider names should fit together at standard text size and width \(width).")
+                }
+                if direction == .leftToRight {
+                    let title = try XCTUnwrap(request.results?.first {
+                        $0.topCandidates(1).first?.string.contains("Xtream") == true
+                    }).boundingBox
+                    let leading = title.minX * image.size.width
+                    let y = (1 - title.midY) * image.size.height
+                    let row = try pixel(image, at: CGPoint(x: leading - 8, y: y))
+                    let panel = try pixel(image, at: CGPoint(x: leading - 24, y: y))
+                    for (inside, outside) in zip(row, panel) {
+                        XCTAssertEqual(inside, outside, accuracy: 5, "Setup rows must share the panel's surface.")
+                    }
+                }
             }
         }
     }
@@ -946,9 +1019,9 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
         window.layoutIfNeeded()
     }
 
-    private func snapshot(_ window: UIWindow) -> UIImage {
+    private func snapshot(_ window: UIWindow, scale: CGFloat = 1) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
+        format.scale = scale
         return UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
             XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
         }
@@ -994,7 +1067,8 @@ final class LiveTVSourcesPresentationTests: XCTestCase {
     }
 
     private func pixel(_ image: UIImage, at point: CGPoint) throws -> [Int] {
-        let crop = try XCTUnwrap(image.cgImage?.cropping(to: CGRect(origin: point, size: CGSize(width: 1, height: 1))))
+        let origin = CGPoint(x: point.x * image.scale, y: point.y * image.scale)
+        let crop = try XCTUnwrap(image.cgImage?.cropping(to: CGRect(origin: origin, size: CGSize(width: 1, height: 1))))
         var bytes = [UInt8](repeating: 0, count: 4)
         try bytes.withUnsafeMutableBytes {
             let context = try XCTUnwrap(CGContext(
@@ -1154,9 +1228,7 @@ private struct SetupBackgroundFixture: View {
             let layout = PrototypePreviewLayout(size: geometry.size, safeAreaInsets: geometry.safeAreaInsets)
             ZStack(alignment: .topLeading) {
                 AppBackground(palette: palette)
-                PrototypePreviewScrim(layout: layout, reduceTransparency: false)
-                    .frame(width: layout.bounds.width, height: layout.bounds.height)
-                    .position(x: layout.bounds.midX, y: layout.bounds.midY)
+                HomeAmbientMeshBackground(isActive: false)
                 if showsWelcome {
                     PrototypeGuidePlacement(frame: layout.contentFrame, canvasWidth: geometry.size.width) {
                         LiveTVSetupWelcome(addPlaylist: {}, useServer: {}, createChannel: {})

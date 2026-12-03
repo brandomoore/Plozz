@@ -198,7 +198,7 @@ public struct PINEntryScaffold<Badge: View>: View {
             if let profileTransition {
                 PINProfileEntryLayout(
                     transition: profileTransition, title: title, name: name, showsLock: showsLock,
-                    availability: availability, errorMessage: errorMessage,
+                    availability: availability, isSubmitting: isSubmitting, errorMessage: errorMessage,
                     footnote: footnote, sequenceStep: sequenceStep,
                     onRetry: onRetry, onCancel: cancelEntry,
                     badge: badge, pad: { padColumn }
@@ -324,6 +324,9 @@ public struct PINEntryScaffold<Badge: View>: View {
                         .font(PINMetrics.nameFont)
                         .foregroundStyle(palette.primaryText)
                         .lineLimit(1)
+                        #if os(iOS)
+                        .modifier(PINInlineSubmission(isSubmitting, diameter: 12, relativeTo: .headline))
+                        #endif
                 }
                 .padding(.top, 4)
             }
@@ -371,17 +374,28 @@ public struct PINEntryScaffold<Badge: View>: View {
         #endif
     }
 
+    @ViewBuilder private var entryProgress: some View {
+        let dots = PINProgressDots(filledCount: isSubmitting
+            ? max(entry.pin.count, entry.submittedDigitCount) : entry.pin.count)
+        #if os(iOS)
+        if !showsIdentity, profileTransition == nil {
+            dots.modifier(PINInlineSubmission(isSubmitting, diameter: 12, relativeTo: .headline))
+        } else {
+            dots
+        }
+        #else
+        HStack(spacing: 18) {
+            dots
+            if isSubmitting { ProgressView().controlSize(.large) }
+        }
+        #endif
+    }
+
     @ViewBuilder
     private var padColumn: some View {
         VStack(spacing: 28) {
-            HStack(spacing: 18) {
-                PINProgressDots(filledCount: isSubmitting
-                    ? max(entry.pin.count, entry.submittedDigitCount) : entry.pin.count)
-                if isSubmitting {
-                    ProgressView().controlSize(.large)
-                }
-            }
-            .modifier(PINKeyEntrance(enabled: animatesKeyEntrance, position: 0, reduceMotion: reduceMotion))
+            entryProgress
+                .modifier(PINKeyEntrance(enabled: animatesKeyEntrance, position: 0, reduceMotion: reduceMotion))
             PINDialPad(
                 animatesEntrance: animatesKeyEntrance,
                 onDigit: appendDigit, onDelete: deleteDigit
@@ -413,6 +427,41 @@ public struct PINEntryScaffold<Badge: View>: View {
         entry.deleteDigit()
     }
 }
+
+#if os(iOS)
+struct PINInlineSubmission: ViewModifier {
+    let isSubmitting: Bool
+    @ScaledMetric private var diameter: CGFloat
+    @Environment(\.themePalette) private var palette
+
+    init(_ isSubmitting: Bool, diameter: CGFloat, relativeTo style: Font.TextStyle) {
+        self.isSubmitting = isSubmitting
+        _diameter = ScaledMetric(wrappedValue: diameter, relativeTo: style)
+    }
+
+    func body(content: Content) -> some View {
+        let side = diameter
+        HStack(spacing: side / 2) {
+            // Balance the reserved trailing slot so wrapped names stay centered.
+            Color.clear.frame(width: side, height: side).accessibilityHidden(true)
+            content
+            ZStack {
+                if isSubmitting {
+                    ProgressView()
+                        .controlSize(.regular)
+                        .fixedSize()
+                        .visualEffect { effect, geometry in
+                            effect.scaleEffect(side / max(geometry.size.width, 1))
+                        }
+                        .tint(palette.secondaryText)
+                        .accessibilityLabel("Loading")
+                }
+            }
+            .frame(width: side, height: side)
+        }
+    }
+}
+#endif
 
 struct PINIdentityName: View {
     let name: Text
@@ -582,6 +631,10 @@ public struct PINDialPad: View {
     public let onDigit: (String) -> Void
     public let onDelete: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    #if os(tvOS)
+    @Environment(\.pinProfileTransition) private var profileTransition
+    @FocusState private var firstProfileKeyFocused: Bool
+    #endif
 
     public init(
         animatesEntrance: Bool = false,
@@ -598,22 +651,35 @@ public struct PINDialPad: View {
         .system(size: PINMetrics.keyDiameter * 0.34, weight: .semibold, design: .rounded)
     }
 
+    @ViewBuilder
+    private func digitKey(_ digit: String) -> some View {
+        let key = Button { onDigit(digit) } label: {
+            Text(verbatim: digit).font(digitFont)
+        }
+        .buttonStyle(PINKeyStyle(width: PINMetrics.keyDiameter))
+        #if os(tvOS)
+        if digit == "1", profileTransition?.isSource == true {
+            // Plex can confirm the PIN after the picker has already relinquished focus.
+            key.focused($firstProfileKeyFocused)
+                .onAppear { firstProfileKeyFocused = true }
+        } else {
+            key.settingsPageEntryFocus(enabled: digit == "1")
+        }
+        #else
+        key
+        #endif
+    }
+
     public var body: some View {
         VStack(spacing: PINMetrics.keySpacing) {
             ForEach(Array(Self.rows.enumerated()), id: \.offset) { rowIndex, row in
                 HStack(spacing: PINMetrics.keySpacing) {
                     ForEach(Array(row.enumerated()), id: \.element) { columnIndex, digit in
-                        Button { onDigit(digit) } label: {
-                            Text(verbatim: digit).font(digitFont)
-                        }
-                        .buttonStyle(PINKeyStyle(width: PINMetrics.keyDiameter))
-                        #if os(tvOS)
-                        .settingsPageEntryFocus(enabled: digit == "1")
-                        #endif
-                        .modifier(PINKeyEntrance(
-                            enabled: animatesEntrance, position: rowIndex * 3 + columnIndex,
-                            reduceMotion: reduceMotion
-                        ))
+                        digitKey(digit)
+                            .modifier(PINKeyEntrance(
+                                enabled: animatesEntrance, position: rowIndex * 3 + columnIndex,
+                                reduceMotion: reduceMotion
+                            ))
                     }
                 }
             }
@@ -732,7 +798,8 @@ private struct PINKeyBody: View {
 
     var body: some View {
         configuration.label
-            .foregroundStyle(palette.primaryText)
+            // The fallback focus plate is white in every palette.
+            .foregroundStyle(isHighlighted ? .black : palette.primaryText)
             .frame(width: width, height: PINMetrics.keyDiameter)
             // The app's own liquid-glass card surface, cornered to a capsule.
             // Using it rather than a hand-rolled fill means the keys pick up the

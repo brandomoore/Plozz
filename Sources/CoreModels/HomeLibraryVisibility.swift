@@ -1,5 +1,45 @@
 import Foundation
 
+/// Eligibility of supplemental library matches, not a filter on an account's viewing history.
+public struct LibraryMatchScope: Equatable, Sendable {
+    public static let unrestricted = Self(accountIDs: nil, disabledKeys: [])
+
+    private let accountIDs: Set<String>?
+    private let disabledKeys: Set<String>
+
+    public init(accountIDs: Set<String>?, disabledKeys: Set<String>) {
+        self.accountIDs = accountIDs
+        self.disabledKeys = disabledKeys
+    }
+
+    public func disabledLibraryIDs(for accountID: String) -> [String] {
+        let prefix = "\(accountID):"
+        return disabledKeys.compactMap {
+            $0.hasPrefix(prefix) ? String($0.dropFirst(prefix.count)) : nil
+        }.sorted()
+    }
+
+    public func includesAccount(_ accountID: String) -> Bool {
+        accountIDs?.contains(accountID) != false
+    }
+
+    public func allows(accountID: String?, libraryID: String?) -> Bool {
+        guard let accountID else { return self == .unrestricted }
+        guard includesAccount(accountID) else { return false }
+        if let libraryID { return !disabledKeys.contains("\(accountID):\(libraryID)") }
+        // A legacy index or sparse provider reply cannot establish which side of
+        // this account's library boundary the copy belongs to.
+        return !disabledKeys.contains { $0.hasPrefix("\(accountID):") }
+    }
+
+    public func scopedIndex(
+        _ lookup: @escaping @Sendable (MediaItem) -> [MediaSourceRef]
+    ) -> @Sendable (MediaItem) -> [MediaSourceRef] {
+        if self == .unrestricted { return lookup }
+        return { item in lookup(item).filter { allows(accountID: $0.accountID, libraryID: $0.libraryID) } }
+    }
+}
+
 /// A profile's **Home & library display preferences**: how libraries are laid out
 /// on Home, which libraries are available at all, and which rows appear on Home.
 ///
@@ -547,7 +587,8 @@ public enum LibraryHomeRowKind: String, CaseIterable, Sendable {
         guard !library.library.isMusic, !library.library.isServerCollectionDirectory,
               !library.isRetiredCollectionShortcut else { return [] }
         var kinds: [Self] = []
-        if library.providerKind.usesMediaBrowserAPI, library.library.kind == .series {
+        if library.library.kind == .series,
+           library.providerKind.usesMediaBrowserAPI || library.providerKind == .mediaShare {
             kinds.append(.nextUp)
         }
         kinds.append(.recentlyAdded)

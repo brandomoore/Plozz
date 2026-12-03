@@ -29,15 +29,18 @@ struct SettingsAboutSection: View {
 
     private var compactContent: some View {
         VStack(spacing: 12) {
-            SettingsPanel(contentPadding: .settingsPanelRowContent) {
+            SettingsPanel {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 20) {
-                        if let onActivate {
-                            Button(action: onActivate) { compactIdentity }
-                                .buttonStyle(SettingsFocusButtonStyle(size: .contained))
-                        } else {
-                            compactIdentity
+                        Group {
+                            if let onActivate {
+                                Button(action: onActivate) { compactIdentity }
+                                    .buttonStyle(SettingsFocusButtonStyle(size: .contained))
+                            } else {
+                                compactIdentity
+                            }
                         }
+                        .padding(.leading, -8)
                         Spacer(minLength: 12)
                         if showsReleaseNotes {
                             SettingsRouteLink(value: SettingsRoute.releaseNotes) {
@@ -46,9 +49,12 @@ struct SettingsAboutSection: View {
                             .buttonStyle(.bordered)
                         }
                     }
-                    Text("Bring all of your media together into one unified experience. Free forever and open source.")
-                        .settingsHelperText()
-                        .fixedSize(horizontal: false, vertical: true)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Bring all of your media together into one unified experience.")
+                        Text("Free forever and open source.")
+                    }
+                    .settingsHelperText()
+                    .fixedSize(horizontal: false, vertical: true)
                     PrivacyPolicyLink()
                         .buttonStyle(.bordered)
                 }

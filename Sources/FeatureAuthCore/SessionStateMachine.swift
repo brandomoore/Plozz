@@ -162,11 +162,8 @@ public struct SessionStateMachine: Sendable {
         case (.ready, .addAccountRequested):
             return .onboarding(.selectingServer, canReturnToApp: true)
 
-        // Server picked during onboarding.
-        case let (.onboarding(.selectingServer, canReturn), .serverSelected(server)):
-            return .onboarding(.authenticating(server), canReturnToApp: canReturn)
-        // Re-select a different server while authenticating.
-        case let (.onboarding(.authenticating, canReturn), .serverSelected(server)):
+        case let (.onboarding(.selectingServer, canReturn), .serverSelected(server)),
+             let (.onboarding(.authenticating, canReturn), .serverSelected(server)):
             return .onboarding(.authenticating(server), canReturnToApp: canReturn)
 
         // Authentication outcomes.

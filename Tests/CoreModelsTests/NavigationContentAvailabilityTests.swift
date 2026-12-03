@@ -104,6 +104,18 @@ final class NavigationContentAvailabilityTests: XCTestCase {
         XCTAssertTrue(availability(accounts: [iptv], discovery: true).hasUpcomingContent)
     }
 
+    func testUpcomingStaysVisibleAfterDiscoveringOnlyAnEmbyMixedLibrary() {
+        let emby = account("emby", provider: .emby)
+        let mixed = AggregatedLibrary(
+            accountID: emby.id, accountName: "Viewer", serverName: "Server", providerKind: .emby,
+            library: MediaLibrary(id: "mixed", title: "Mixed", kind: .mixedLibrary)
+        )
+        let facts = availability(accounts: [emby], libraries: [mixed], known: [emby.id])
+        XCTAssertFalse(facts.automaticallyHiddenKeys.contains(NavigationLibraryLayout.upcomingKey))
+        XCTAssertFalse(availability(accounts: [emby], libraries: [mixed], known: [emby.id],
+                                    disabled: [mixed.key]).hasUpcomingContent)
+    }
+
     @MainActor
     func testExplicitUpcomingShowIsProfileScopedAndResetRestoresAutomaticHiding() {
         let suite = "NavigationContentAvailabilityTests." + UUID().uuidString

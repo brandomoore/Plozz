@@ -462,6 +462,571 @@ final class IPTVAuthenticationTests: XCTestCase {
         XCTAssertEqual(IPTVFixture.state.requests.filter { $0.url?.query?.contains("action=") == false }.count, 2)
     }
 
+    func testLiveDeliveryUsesOnlyThisProfilesXtreamPreferenceAndHonorsServerFormats() async throws {
+        let accountID = UUID().uuidString
+        let owner = XtreamLiveFormatPreference(accountID: accountID, profileID: "owner")
+        let guest = XtreamLiveFormatPreference(accountID: accountID, profileID: "guest")
+        let credential = try IPTVCredential(mode: .xtream, address: XCTUnwrap(URL(string: "https://provider.test")),
+                                            username: "viewer", password: "fixture")
+        func serve(_ formats: [String]) {
+            IPTVFixture.state.handler = { request in
+                let query = request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?.queryItems
+                let data: Data
+                switch query?.first(where: { $0.name == "action" })?.value {
+                case nil: data = try JSONSerialization.data(withJSONObject: [
+                    "user_info": ["auth": "1", "status": "Active", "allowed_output_formats": formats] as [String: Any]
+                ])
+                case "get_live_categories": data = Data("[]".utf8)
+                case "get_live_streams": data = Data(#"[{"stream_id":10,"name":"Fixture"}]"#.utf8)
+                default: throw URLError(.unsupportedURL)
+                }
+                return (200, [:], data)
+            }
+        }
+        let directory = temporaryDirectory()
+        func client(_ preference: XtreamLiveFormatPreference) throws -> IPTVClient {
+            try IPTVClient(credential: credential, directory: directory, configuration: IPTVFixture.configuration(),
+                           liveFormatPreference: preference)
+        }
+        serve(["m3u8", "ts"])
+        let first = try client(owner)
+        _ = try await first.liveChannels()
+        let defaultURL = try await first.delivery("live:10").url
+        XCTAssertEqual(defaultURL.pathExtension, "m3u8")
+        try owner.save(.transportStream)
+        let changedURL = try await first.delivery("live:10").url
+        XCTAssertEqual(changedURL.pathExtension, "ts")
+        let otherURL = try await client(guest).delivery("live:10").url
+        XCTAssertEqual(otherURL.pathExtension, "m3u8")
+        serve(["m3u8"])
+        let fallbackURL = try await client(owner).delivery("live:10").url
+        XCTAssertEqual(fallbackURL.pathExtension, "m3u8")
+    }
+
+    func testWarmLiveTVConnectionWarmsXtreamOriginOnlyAndSkipsPlaylistAndFileModes() async throws {
+        let root = temporaryDirectory()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+
+        let playlistURL = try XCTUnwrap(URL(string: "https://provider.test/get.php?token=playlist-secret"))
+        IPTVFixture.state.handler = { _ in
+            (200, [:], Data("#EXTM3U\n#EXTINF:-1,One\nhttps://cdn.test/one.ts\n".utf8))
+        }
+        let playlistCred = try IPTVCredential(
+            mode: .playlist, address: playlistURL, headers: ["Authorization": "Bearer playlist-bearer"]
+        )
+        let playlistSession = try await IPTVProvider.signIn(
+            credential: playlistCred, name: "Playlist", deviceID: "fixture",
+            cacheDirectory: root, configuration: IPTVFixture.configuration()
+        )
+        IPTVFixture.state.reset()
+        let playlistProvider = try IPTVProvider(
+            context: .init(
+                session: playlistSession, accountID: "playlist", credentialRevision: .init(),
+                localMediaContext: .init(accountID: "playlist", profileID: "viewer", profileNamespace: nil)
+            ),
+            cacheDirectory: root, configuration: IPTVFixture.configuration()
+        )
+        addTeardownBlock { await playlistProvider.teardown() }
+        await playlistProvider.warmLiveTVConnection()
+        XCTAssertTrue(IPTVFixture.state.requests.isEmpty, "Playlist mode must not probe credential.address under playback redirect rules.")
+
+        let file = root.appendingPathComponent("local.m3u")
+        try Data("#EXTM3U\n#EXTINF:-1,Local\nhttps://cdn.test/local.ts\n".utf8).write(to: file)
+        let fileCred = try IPTVCredential(
+            mode: .file, address: XCTUnwrap(URL(string: "https://imported-playlist.invalid"))
+        )
+        let fileSession = try await IPTVProvider.importFile(
+            file, credential: fileCred, name: "File", deviceID: "fixture", cacheDirectory: root
+        )
+        let fileProvider = try IPTVProvider(
+            context: .init(
+                session: fileSession, accountID: "file", credentialRevision: .init(),
+                localMediaContext: .init(accountID: "file", profileID: "viewer", profileNamespace: nil)
+            ),
+            cacheDirectory: root, configuration: IPTVFixture.configuration()
+        )
+        addTeardownBlock { await fileProvider.teardown() }
+        await fileProvider.warmLiveTVConnection()
+        XCTAssertTrue(IPTVFixture.state.requests.isEmpty, "File mode must not issue network warmup requests.")
+
+        let xtreamHandler: @Sendable (URLRequest) throws -> IPTVFixture.Response = { request in
+            if request.httpMethod == "HEAD" { return (200, [:], Data()) }
+            let query = Dictionary(uniqueKeysWithValues: (
+                URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            ).map { ($0.name, $0.value ?? "") })
+            switch query["action"] {
+            case nil:
+                return (200, [:], Data(#"{"user_info":{"auth":1,"status":"Active","allowed_output_formats":["ts"]}}"#.utf8))
+            case "get_live_categories", "get_vod_categories", "get_series_categories",
+                 "get_vod_streams", "get_series":
+                return (200, [:], Data("[]".utf8))
+            case "get_live_streams":
+                return (200, [:], Data(#"[{"stream_id":42,"name":"Fast Channel"}]"#.utf8))
+            default:
+                throw URLError(.unsupportedURL)
+            }
+        }
+        IPTVFixture.state.handler = xtreamHandler
+        let xtreamCred = try IPTVCredential(
+            mode: .xtream, address: XCTUnwrap(URL(string: "https://provider.test/panel/player_api.php")),
+            username: "viewer", password: "xtream-password",
+            headers: ["X-Custom-Auth": "custom-secret"]
+        )
+        let xtreamSession = try await IPTVProvider.signIn(
+            credential: xtreamCred, name: "Xtream", deviceID: "fixture",
+            cacheDirectory: root, configuration: IPTVFixture.configuration()
+        )
+        IPTVFixture.state.reset()
+        IPTVFixture.state.handler = xtreamHandler
+        let xtreamProvider = try IPTVProvider(
+            context: .init(
+                session: xtreamSession, accountID: "xtream", credentialRevision: .init(),
+                localMediaContext: .init(accountID: "xtream", profileID: "viewer", profileNamespace: nil)
+            ),
+            cacheDirectory: root, configuration: IPTVFixture.configuration()
+        )
+        addTeardownBlock { await xtreamProvider.teardown() }
+
+        async let warmOne: Void = xtreamProvider.warmLiveTVConnection()
+        async let warmTwo: Void = xtreamProvider.warmLiveTVConnection()
+        _ = await (warmOne, warmTwo)
+
+        let warmRequests = IPTVFixture.state.requests
+        XCTAssertEqual(warmRequests.count, 2, "Concurrent warmups must coalesce to 1 Xtream auth + 1 origin HEAD.")
+        let headRequest = try XCTUnwrap(warmRequests.first { $0.httpMethod == "HEAD" })
+        XCTAssertEqual(headRequest.url?.absoluteString, "https://provider.test/")
+        XCTAssertNil(headRequest.value(forHTTPHeaderField: "X-Custom-Auth"))
+
+        IPTVFixture.state.reset()
+        IPTVFixture.state.handler = xtreamHandler
+        let lease = try await xtreamProvider.openLiveTVChannel(id: "live:42")
+        addTeardownBlock { await lease.close() }
+        guard case .authenticatedHTTP(let locator) = lease.playbackSource else {
+            return XCTFail("Expected authenticated HTTP locator.")
+        }
+        _ = try await xtreamProvider.resolveHTTPResource(locator)
+        XCTAssertTrue(
+            IPTVFixture.state.requests.isEmpty,
+            "First channel open after warmup must reuse pre-authenticated Xtream state with zero synchronous API calls."
+        )
+    }
+
+    func testBackgroundXtreamReauthenticationRevokesExpiredAccountWithoutFakingFreshnessOnOutage() async throws {
+        let stateLock = NSLock()
+        var authMode = "active"
+        let handler: @Sendable (URLRequest) throws -> IPTVFixture.Response = { request in
+            let query = Dictionary(uniqueKeysWithValues: (
+                URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            ).map { ($0.name, $0.value ?? "") })
+            switch query["action"] {
+            case nil:
+                let current = stateLock.withLock { authMode }
+                if current == "timeout" { throw URLError(.timedOut) }
+                if current == "expired" {
+                    return (200, [:], Data(#"{"user_info":{"auth":1,"status":"Expired"}}"#.utf8))
+                }
+                return (200, [:], Data(#"{"user_info":{"auth":1,"status":"Active","allowed_output_formats":["ts"]}}"#.utf8))
+            case "get_live_categories":
+                return (200, [:], Data("[]".utf8))
+            case "get_live_streams":
+                return (200, [:], Data(#"[{"stream_id":7,"name":"Channel Seven"}]"#.utf8))
+            default:
+                throw URLError(.unsupportedURL)
+            }
+        }
+        IPTVFixture.state.handler = handler
+        let credential = try IPTVCredential(
+            mode: .xtream, address: XCTUnwrap(URL(string: "https://provider.test")),
+            username: "viewer", password: "secret"
+        )
+        let client = try IPTVClient(
+            credential: credential, directory: temporaryDirectory(), configuration: IPTVFixture.configuration()
+        )
+        addTeardownBlock { await client.cancel() }
+        _ = try await client.liveChannels()
+        let record = try await client.record("live:7")
+
+        IPTVFixture.state.reset()
+        IPTVFixture.state.handler = handler
+        stateLock.withLock { authMode = "timeout" }
+        await client.backdateAuthenticationForTesting(by: 305)
+        _ = try await client.delivery(for: record)
+        await client.awaitBackgroundAuthenticationForTesting()
+        XCTAssertEqual(IPTVFixture.state.requests.count, 1)
+
+        // Within the 15s transient-error cooldown, rapid zaps do not spam player_api.php.
+        _ = try await client.delivery(for: record)
+        XCTAssertEqual(IPTVFixture.state.requests.count, 1)
+
+        // Once the cooldown is cleared, authentication is still older than 300s (not faked as fresh)
+        // and an Expired response revokes cached auth so the next delivery surfaces IPTVError.expired.
+        stateLock.withLock { authMode = "expired" }
+        await client.backdateAuthenticationForTesting(by: 1)
+        _ = try await client.delivery(for: record)
+        await client.awaitBackgroundAuthenticationForTesting()
+        XCTAssertEqual(IPTVFixture.state.requests.count, 2)
+
+        do {
+            _ = try await client.delivery(for: record)
+            XCTFail("Revoked background auth must force synchronous validation on the next delivery.")
+        } catch {
+            XCTAssertEqual(error as? IPTVError, .expired)
+        }
+    }
+
+    func testTeardownPreventsLateWarmupFromResurrectingSharedPlaybackHTTP() async throws {
+        let root = temporaryDirectory()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let handler: @Sendable (URLRequest) throws -> IPTVFixture.Response = { request in
+            if request.httpMethod == "HEAD" { return (200, [:], Data()) }
+            let query = Dictionary(uniqueKeysWithValues: (
+                URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            ).map { ($0.name, $0.value ?? "") })
+            switch query["action"] {
+            case nil:
+                return (200, [:], Data(#"{"user_info":{"auth":1,"status":"Active","allowed_output_formats":["ts"]}}"#.utf8))
+            case "get_live_categories", "get_vod_categories", "get_series_categories",
+                 "get_vod_streams", "get_series":
+                return (200, [:], Data("[]".utf8))
+            case "get_live_streams":
+                return (200, [:], Data(#"[{"stream_id":42,"name":"Fast Channel"}]"#.utf8))
+            default:
+                throw URLError(.unsupportedURL)
+            }
+        }
+        IPTVFixture.state.handler = handler
+        let credential = try IPTVCredential(
+            mode: .xtream, address: XCTUnwrap(URL(string: "https://provider.test/player_api.php")),
+            username: "viewer", password: "secret"
+        )
+        let session = try await IPTVProvider.signIn(
+            credential: credential, name: "Provider", deviceID: "fixture",
+            cacheDirectory: root, configuration: IPTVFixture.configuration()
+        )
+        IPTVFixture.state.reset()
+        IPTVFixture.state.handler = handler
+        let provider = try IPTVProvider(
+            context: .init(
+                session: session, accountID: "provider", credentialRevision: .init(),
+                localMediaContext: .init(accountID: "provider", profileID: "viewer", profileNamespace: nil)
+            ),
+            cacheDirectory: root, configuration: IPTVFixture.configuration()
+        )
+
+        await provider.teardown()
+        await provider.warmLiveTVConnection()
+
+        let hasHTTP = await provider.hasSharedPlaybackHTTPForTesting
+        XCTAssertFalse(hasHTTP, "Late warmup after teardown must not allocate a new sharedPlaybackHTTP.")
+        XCTAssertTrue(IPTVFixture.state.requests.isEmpty, "Late warmup after teardown must not hit the network.")
+    }
+
+    func testColdStartConcurrentAuthenticateAndDeliveryCoalesceSingleAuthRequest() async throws {
+        let directory = temporaryDirectory()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let server = try IPTVTestHTTPServer { request in
+            if request.contains("action=get_live_categories") {
+                return .init(data: Data("[]".utf8), headers: ["Content-Type": "application/json"])
+            }
+            if request.contains("action=get_live_streams") {
+                return .init(
+                    data: Data(#"[{"stream_id":9,"name":"Channel Nine"}]"#.utf8),
+                    headers: ["Content-Type": "application/json"]
+                )
+            }
+            return .init(
+                data: Data(#"{"user_info":{"auth":1,"status":"Active","allowed_output_formats":["ts"]}}"#.utf8),
+                headers: ["Content-Type": "application/json"],
+                headerDelay: .milliseconds(150)
+            )
+        }
+        let origin = try await server.start()
+        addTeardownBlock { await server.stop() }
+        let credential = try IPTVCredential(
+            mode: .xtream, address: origin, username: "viewer", password: "secret"
+        )
+        let seeder = try IPTVClient(credential: credential, directory: directory)
+        addTeardownBlock { await seeder.cancel() }
+        _ = try await seeder.liveChannels()
+        let record = try await seeder.record("live:9")
+        await seeder.cancel()
+
+        let before = await server.requestCount
+        let coldClient = try IPTVClient(credential: credential, directory: directory)
+        addTeardownBlock { await coldClient.cancel() }
+
+        async let warmupAuth: Void = coldClient.authenticate()
+        async let delivery = coldClient.delivery(for: record)
+        _ = try await (warmupAuth, delivery)
+
+        let authRequests = await server.requestCount - before
+        XCTAssertEqual(authRequests, 1, "Cold-start warmup and concurrent delivery must share one authentication request.")
+    }
+
+    func testBackgroundAuthCancellationAfterSuspensionDoesNotClobberReplacementTask() async throws {
+        let directory = temporaryDirectory()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let authCountLock = NSLock()
+        var authCount = 0
+        let firstAuthStarted = expectation(description: "first background auth started")
+        let secondAuthStarted = expectation(description: "second background auth started")
+        let releaseGate = IPTVAuthReleaseGate()
+        let server = try IPTVTestHTTPServer(
+            beforeBodyChunk: {
+                await releaseGate.wait()
+            },
+            respond: { request in
+                if request.contains("action=get_live_categories") {
+                    return .init(data: Data("[]".utf8), headers: ["Content-Type": "application/json"])
+                }
+                if request.contains("action=get_live_streams") {
+                    return .init(
+                        data: Data(#"[{"stream_id":11,"name":"Channel Eleven"}]"#.utf8),
+                        headers: ["Content-Type": "application/json"]
+                    )
+                }
+                let index = authCountLock.withLock {
+                    authCount += 1
+                    return authCount
+                }
+                if index == 2 { firstAuthStarted.fulfill() }
+                if index == 3 { secondAuthStarted.fulfill() }
+                return .init(
+                    data: Data(#"{"user_info":{"auth":1,"status":"Active","allowed_output_formats":["ts"]}}"#.utf8),
+                    headers: ["Content-Type": "application/json"],
+                    chunkSize: 16
+                )
+            }
+        )
+        let origin = try await server.start()
+        addTeardownBlock {
+            await releaseGate.releaseAll()
+            await server.stop()
+        }
+        let lifecycle = ApplicationStorageLifecycle()
+        let credential = try IPTVCredential(
+            mode: .xtream, address: origin, username: "viewer", password: "secret"
+        )
+        let client = try IPTVClient(
+            credential: credential, directory: directory, storageLifecycle: lifecycle
+        )
+        addTeardownBlock { await client.cancel() }
+
+        // Allow initial catalog load and initial auth (#1) through immediately.
+        await releaseGate.setBlocked(false)
+        _ = try await client.liveChannels()
+        let record = try await client.record("live:11")
+
+        // Block body delivery for background auth #1 (#2 overall) so it is suspended in-flight.
+        await releaseGate.setBlocked(true)
+        await client.backdateAuthenticationForTesting(by: 305)
+        _ = try await client.delivery(for: record)
+        await fulfillment(of: [firstAuthStarted], timeout: 5)
+
+        // Suspend then resume before the cancelled task #1 unwinds, starting replacement task #2 (#3 overall).
+        await lifecycle.setApplicationActive(false, revision: 1)
+        await lifecycle.setApplicationActive(true, revision: 2)
+        _ = try await client.delivery(for: record)
+        await fulfillment(of: [secondAuthStarted], timeout: 5)
+
+        // Give cancelled task #1 a chance to unwind its defer block while task #2 is still blocked in flight.
+        try await Task.sleep(for: .milliseconds(100))
+
+        // A subsequent zap while task #2 is still in flight must NOT spawn a third background auth.
+        _ = try await client.delivery(for: record)
+        try await Task.sleep(for: .milliseconds(100))
+        let countWhileSecondInFlight = authCountLock.withLock { authCount }
+        XCTAssertEqual(
+            countWhileSecondInFlight, 3,
+            "Cancelled pre-suspension background auth must not clobber the replacement backgroundAuthTask."
+        )
+        await releaseGate.releaseAll()
+        await client.awaitBackgroundAuthenticationForTesting()
+    }
+
+    func testStaleBackgroundAuthFailureAfterSuspensionDoesNotOverwriteReplacementAuth() async throws {
+        let directory = temporaryDirectory()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let authCountLock = NSLock()
+        var authCount = 0
+        let server = try IPTVTestHTTPServer { request in
+            if request.contains("action=get_live_categories") {
+                return .init(data: Data("[]".utf8), headers: ["Content-Type": "application/json"])
+            }
+            if request.contains("action=get_live_streams") {
+                return .init(
+                    data: Data(#"[{"stream_id":12,"name":"Channel Twelve"}]"#.utf8),
+                    headers: ["Content-Type": "application/json"]
+                )
+            }
+            let index = authCountLock.withLock {
+                authCount += 1
+                return authCount
+            }
+            if index == 2 {
+                return .init(data: Data(), status: 401, headers: ["Content-Type": "text/plain"])
+            }
+            if index == 4 {
+                return .init(data: Data(), status: 500, headers: ["Content-Type": "text/plain"])
+            }
+            return .init(
+                data: Data(#"{"user_info":{"auth":1,"status":"Active","allowed_output_formats":["ts"]}}"#.utf8),
+                headers: ["Content-Type": "application/json"]
+            )
+        }
+        let origin = try await server.start()
+        addTeardownBlock { await server.stop() }
+        let lifecycle = ApplicationStorageLifecycle()
+        let credential = try IPTVCredential(
+            mode: .xtream, address: origin, username: "viewer", password: "secret"
+        )
+        let client = try IPTVClient(
+            credential: credential, directory: directory, storageLifecycle: lifecycle
+        )
+        addTeardownBlock { await client.cancel() }
+
+        _ = try await client.liveChannels()
+        let record = try await client.record("live:12")
+
+        // Phase 1: stale 401 must not wipe out a replacement background auth's authenticatedAt.
+        let authErrorParked = expectation(description: "stale 401 parked before committing failure")
+        let releaseAuthError = IPTVAuthReleaseGate()
+        await releaseAuthError.setBlocked(true)
+        addTeardownBlock { await releaseAuthError.releaseAll() }
+        await client.setBeforeBackgroundAuthFailureCommitForTesting {
+            authErrorParked.fulfill()
+            await releaseAuthError.wait()
+        }
+        await client.backdateAuthenticationForTesting(by: 305)
+        _ = try await client.delivery(for: record)
+        await fulfillment(of: [authErrorParked], timeout: 5)
+        await client.setBeforeBackgroundAuthFailureCommitForTesting(nil)
+
+        await lifecycle.setApplicationActive(false, revision: 1)
+        await lifecycle.setApplicationActive(true, revision: 2)
+        _ = try await client.delivery(for: record)
+        await client.awaitBackgroundAuthenticationForTesting()
+        await releaseAuthError.releaseAll()
+        try await Task.sleep(for: .milliseconds(50))
+
+        let authenticatedAfterStale401 = await client.isAuthenticatedForTesting
+        XCTAssertTrue(
+            authenticatedAfterStale401,
+            "Stale pre-suspension 401 must not clear authenticatedAt after replacement auth succeeded."
+        )
+
+        // Phase 2: stale 500 must not set backgroundAuthRetryAfter on a replacement session.
+        let transientErrorParked = expectation(description: "stale 500 parked before committing backoff")
+        let releaseTransientError = IPTVAuthReleaseGate()
+        await releaseTransientError.setBlocked(true)
+        addTeardownBlock { await releaseTransientError.releaseAll() }
+        await client.setBeforeBackgroundAuthFailureCommitForTesting {
+            transientErrorParked.fulfill()
+            await releaseTransientError.wait()
+        }
+        await client.backdateAuthenticationForTesting(by: 305)
+        _ = try await client.delivery(for: record)
+        await fulfillment(of: [transientErrorParked], timeout: 5)
+        await client.setBeforeBackgroundAuthFailureCommitForTesting(nil)
+
+        await lifecycle.setApplicationActive(false, revision: 3)
+        await lifecycle.setApplicationActive(true, revision: 4)
+        _ = try await client.delivery(for: record)
+        await client.awaitBackgroundAuthenticationForTesting()
+        await releaseTransientError.releaseAll()
+        try await Task.sleep(for: .milliseconds(50))
+
+        let hasRetryAfterStale500 = await client.hasBackgroundAuthRetryAfterForTesting
+        XCTAssertFalse(
+            hasRetryAfterStale500,
+            "Stale pre-suspension 500 must not poison replacement auth with backgroundAuthRetryAfter."
+        )
+    }
+
+    func testCancelledWarmConnectionCancelsInFlightAuthAndSkipsOriginWarmup() async throws {
+        let root = temporaryDirectory()
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let lock = NSLock()
+        var authCount = 0
+        var headCount = 0
+        let warmupAuthStarted = expectation(description: "warmup auth request reached server")
+        let releaseGate = IPTVAuthReleaseGate()
+        let server = try IPTVTestHTTPServer(
+            beforeBodyChunk: {
+                await releaseGate.wait()
+            },
+            respond: { request in
+                if request.hasPrefix("HEAD ") {
+                    lock.withLock { headCount += 1 }
+                    return .init(data: Data(), headers: ["Content-Type": "text/plain"])
+                }
+                if request.contains("action=get_live_categories")
+                    || request.contains("action=get_vod_categories")
+                    || request.contains("action=get_series_categories")
+                    || request.contains("action=get_vod_streams")
+                    || request.contains("action=get_series") {
+                    return .init(data: Data("[]".utf8), headers: ["Content-Type": "application/json"])
+                }
+                if request.contains("action=get_live_streams") {
+                    return .init(
+                        data: Data(#"[{"stream_id":42,"name":"Fast Channel"}]"#.utf8),
+                        headers: ["Content-Type": "application/json"]
+                    )
+                }
+                let index = lock.withLock {
+                    authCount += 1
+                    return authCount
+                }
+                if index == 2 { warmupAuthStarted.fulfill() }
+                return .init(
+                    data: Data(#"{"user_info":{"auth":1,"status":"Active","allowed_output_formats":["ts"]}}"#.utf8),
+                    headers: ["Content-Type": "application/json"],
+                    chunkSize: 16
+                )
+            }
+        )
+        let origin = try await server.start()
+        addTeardownBlock {
+            await releaseGate.releaseAll()
+            await server.stop()
+        }
+        let credential = try IPTVCredential(
+            mode: .xtream, address: origin, username: "viewer", password: "secret"
+        )
+        let session = try await IPTVProvider.signIn(
+            credential: credential, name: "Provider", deviceID: "fixture",
+            cacheDirectory: root
+        )
+        let provider = try IPTVProvider(
+            context: .init(
+                session: session, accountID: "provider", credentialRevision: .init(),
+                localMediaContext: .init(accountID: "provider", profileID: "viewer", profileNamespace: nil)
+            ),
+            cacheDirectory: root
+        )
+        addTeardownBlock { await provider.teardown() }
+
+        await releaseGate.setBlocked(true)
+        let cancelledWarmup = Task { await provider.warmLiveTVConnection() }
+        await fulfillment(of: [warmupAuthStarted], timeout: 5)
+        cancelledWarmup.cancel()
+        await cancelledWarmup.value
+        await releaseGate.releaseAll()
+        try await Task.sleep(for: .milliseconds(100))
+
+        XCTAssertEqual(
+            lock.withLock { headCount }, 0,
+            "Cancelling the warmup caller must cancel in-flight warmup before sending HEAD origin warmup."
+        )
+
+        // A cancelled warmup must not trigger the 30-second throttle; the next warmup should run immediately.
+        await provider.warmLiveTVConnection()
+        XCTAssertEqual(
+            lock.withLock { headCount }, 1,
+            "Subsequent uncancelled warmup must proceed immediately and send HEAD origin warmup."
+        )
+    }
+
     private func checkPlayback(_ credential: IPTVCredential) async throws {
         let root = temporaryDirectory()
         let session = try await IPTVProvider.signIn(
@@ -515,4 +1080,26 @@ final class IPTVAuthenticationTests: XCTestCase {
     }
 
     private enum XCTUnwrapError: Error { case missingLocator }
+}
+
+private actor IPTVAuthReleaseGate {
+    private var blocked = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func setBlocked(_ value: Bool) {
+        blocked = value
+        if !value { releaseAll() }
+    }
+
+    func wait() async {
+        guard blocked else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func releaseAll() {
+        blocked = false
+        let pending = waiters
+        waiters.removeAll()
+        pending.forEach { $0.resume() }
+    }
 }

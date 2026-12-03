@@ -188,11 +188,18 @@ final class MobileSourceNavigationTests: XCTestCase {
             defer { app.terminate() }
             let cards = ["playlist", "server", "library"].map { app.buttons["live-tv-setup-\($0)"] }
             XCTAssertTrue(cards[0].waitForExistence(timeout: 10))
+            XCTAssertEqual(cards[0].label, "M3U playlist or Xtream")
+            XCTAssertEqual(cards[1].label, "Jellyfin, Emby, Plex")
+            XCTAssertEqual(cards[2].label, "Automatically generate channels from your libraries")
             XCTAssertLessThan(cards[0].frame.maxY, cards[1].frame.minY)
             if arguments.isEmpty {
+                for (upper, lower) in zip(cards, cards.dropFirst()) {
+                    XCTAssertGreaterThanOrEqual(lower.frame.minY - upper.frame.maxY, 10)
+                }
                 for card in cards {
                     XCTAssertTrue(card.isHittable)
                     XCTAssertLessThan(card.frame.maxY, app.frame.maxY - 34)
+                    XCTAssertGreaterThanOrEqual(card.frame.height, 60)
                     XCTAssertLessThan(card.frame.height, 200)
                 }
             }

@@ -213,7 +213,7 @@ public enum MediaItemActionCatalog {
         switch item.kind {
         case .movie, .episode, .video:
             return (item.resumePosition ?? 0) > 0
-        case .season, .series, .folder, .collection, .playlist, .unknown:
+        case .season, .series, .mixedLibrary, .folder, .collection, .playlist, .unknown:
             return false
         }
     }
@@ -221,7 +221,7 @@ public enum MediaItemActionCatalog {
     private static func isWatchStateEligible(_ item: MediaItem) -> Bool {
         switch item.kind {
         case .movie, .episode, .video, .season, .series: return true
-        case .folder, .collection, .playlist, .unknown: return false
+        case .mixedLibrary, .folder, .collection, .playlist, .unknown: return false
         }
     }
 
@@ -232,7 +232,7 @@ public enum MediaItemActionCatalog {
     private static func isWatchlistEligible(_ item: MediaItem) -> Bool {
         switch item.kind {
         case .movie, .series: return true
-        case .video, .episode, .season, .folder, .collection, .playlist, .unknown:
+        case .video, .episode, .season, .mixedLibrary, .folder, .collection, .playlist, .unknown:
             return false
         }
     }

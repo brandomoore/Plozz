@@ -118,10 +118,29 @@ struct ProfileSelectionInteractionFixture: View {
                     baseURL: URL(string: "https://plex.example")!, provider: .plex
                 ), userID: "owner", userName: "Owner", deviceID: "fixture"
             ), token: "FIXTURE-OWNER")
+            if arguments.contains("--connected-profile-setup") {
+                let source = Account(id: "jellyfin", server: MediaServer(
+                    id: "media", name: "Family Jellyfin", baseURL: URL(string: "https://media.invalid")!, provider: .jellyfin
+                ), userID: "viewer", userName: "Viewer", deviceID: "fixture")
+                try accounts.add(source, token: "fixture")
+                _ = profiles.add(name: "Connected viewer", activeAccountIDs: [source.id], isAwaitingSetup: true)
+            }
         } catch {
             preconditionFailure("Could not create synthetic account: \(error)")
         }
+        if Self.usesRoot {
+            profiles.markFirstRunProfileSetupComplete()
+        }
+        if arguments.contains("--switch-profile-theme") {
+            let incoming = ThemeSettingsStore(namespace: protected.settingsNamespace(isDefault: false))
+            incoming.save(.dark)
+            incoming.saveGradientEnabled(arguments.contains("--incoming-gradient"))
+        }
         let model = PlozziOSAppModel(accountStore: accounts, profileStore: store)
+        if arguments.contains("--switch-profile-theme") {
+            model.settings.theme.theme = .pureBlack
+            model.settings.theme.gradientEnabled = false
+        }
         let slowCheck = ProcessInfo.processInfo.arguments.contains("--slow-plex-check")
         let failedCheck = ProcessInfo.processInfo.arguments.contains("--failed-plex-check")
         model.plexHomeUsers.plexHomeUsersFetch = { _, _ in
@@ -151,6 +170,19 @@ struct ProfileSelectionInteractionFixture: View {
     }
 
     var body: some View {
+        if Self.usesRoot {
+            PlozziOSRootView(appModel: appModel)
+        } else {
+            selectionFixture
+        }
+    }
+
+    private static var usesRoot: Bool {
+        let arguments = ProcessInfo.processInfo.arguments
+        return arguments.contains("--root-profile-selection") || arguments.contains("--switch-profile-theme")
+    }
+
+    private var selectionFixture: some View {
         Group {
             if usesLaunchPicker, needsLaunchPicker {
                 PlozziOSProfileSelectionView(
@@ -171,9 +203,17 @@ struct ProfileSelectionInteractionFixture: View {
         .plozzFullScreenCover(isPresented: $showsPicker) {
             PlozziOSProfileSelectionView(
                 appModel: appModel,
-                onComplete: { completed = true; showsPicker = false },
+                onComplete: {
+                    completed = true
+                    if !arguments.contains("--hold-home-handoff") { showsPicker = false }
+                },
                 onCancel: { showsPicker = false }
             )
+            .overlay(alignment: .topTrailing) {
+                if completed, arguments.contains("--hold-home-handoff") {
+                    Button("Reveal Home") { showsPicker = false }
+                }
+            }
         }
         .environment(\.themePalette, .dark)
         .environment(\.locale, Locale(identifier: "en"))

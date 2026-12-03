@@ -486,9 +486,13 @@ puts JSON.generate(commands: harness.instance_variable_get(:@commands))
             with self.subTest(build=build):
                 commands = self.ruby(source, BUILD=build)["commands"]
                 tag = "release/" + build.zfill(3) if "." not in build else "release/0" + build
-                self.assertTrue(any(f"tag -a {tag} " in command for command in commands))
+                if build == "51.1":  # Already exists in the mocked tag list.
+                    self.assertTrue(any(f"refs/tags/{tag}^{{commit}}" in c for c in commands))
+                    self.assertFalse(any(f"tag -a {tag} " in c for c in commands))
+                else:
+                    self.assertTrue(any(f"tag -a {tag} " in c for c in commands))
                 self.assertTrue(any(f"{previous}..{tag}" in command for command in commands))
-                self.assertTrue(any(f"git push origin {tag}" in command for command in commands))
+                self.assertTrue(any(f"git push origin refs/tags/{tag}" in command for command in commands))
                 self.assertFalse(any(" -f " in command for command in commands))
 
     def test_empty_platform_fallback_retains_public_version(self) -> None:
@@ -522,6 +526,27 @@ puts JSON.generate(commands: harness.instance_variable_get(:@commands).map { |c|
         self.assertEqual(command[command.index("--title") + 1], "2026.9.29 (45)")
         self.assertIn("release/045", command)
         self.assertIn("--prerelease", command)
+
+    def test_store_upload_reuses_matching_source_tag_without_publishing(self) -> None:
+        source = FASTFILE_HARNESS.split("module AppleBuildLease")[0] + r"""
+def harness.sh(command)
+  (@commands ||= []) << command
+  return "release/045\n" if command.include?("git tag --list")
+  return "release/045\n" if command.include?("gh api") && ENV["EXISTING"] == "yes"
+  ""
+end
+harness.define_singleton_method(:marketing_version) { "2026.9.25" }
+harness.tag_github_release("45", "", false, "2026.9.29")
+puts JSON.generate(commands: harness.instance_variable_get(:@commands))
+"""
+        commands = self.ruby(source, EXISTING="yes")["commands"]
+        self.assertTrue(any("refs/tags/release/045^{commit}" in c and "rev-parse HEAD" in c for c in commands))
+        self.assertTrue(any("git push origin refs/tags/release/045" in c for c in commands))
+        self.assertFalse(any("tag -a" in c or "gh release" in c for c in commands))
+        commands = self.ruby(source, EXISTING="no")["commands"]
+        create, = [c for c in commands if "gh release create" in c]
+        self.assertIn("--prerelease", create)
+        self.assertNotIn("--latest", create)
 
     def test_failure_never_tags_or_blindly_retries(self) -> None:
         for scenario, last_event in (

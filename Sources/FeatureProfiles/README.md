@@ -64,22 +64,37 @@ household multi-user UI on top of `CoreModels.ProfileStore`.
   its parental, local, and Plex authorization steps. Its avatar and name share
   the mobile PIN transition; Plex verification keeps the selected Plozz identity.
   The surrounding picker elements fade and lift away before the identity moves.
-  Animation completion, not a timer, advances that handoff; cancelled or replaced
-  selections cannot advance it. The name and lock keep their picker typography.
+  The forward glide uses a fixed-duration ease rather than a spring so the PIN
+  instruction can rise and fade in as soon as the name lands, without waiting
+  for a spring to settle or delaying keypad focus. With Reduce Motion it appears in
+  place immediately. Animation completion, not a timer, advances the handoff;
+  cancelled or replaced selections cannot advance it. The name and lock keep
+  their picker typography.
   Recency changes do not move the source tile during authorization. The covered
   picker cannot receive input or accessibility focus. Menu cancels authorization
   immediately but retains the PIN identity as a geometry follower until it has
   moved back to the original tile. Only then do the surrounding controls reappear
   and normal visible-layout focus entry resume, without a timed correction.
-  Reduce Motion removes the handoff movement, and TV keys appear immediately so
-  native focus cannot land on an invisible key. Presentation ownership does not
+  Reduce Motion removes the handoff movement. The first key takes native focus
+  when the keypad appears, including after a live Plex check. Presentation ownership does not
   unlock a profile: existing local, parental, and live Plex checks still decide
   access, including cancellation and foreground reauthorization.
 - **Account selections survive removals.** An explicit profile selection only
   admits its locally present accounts. Deleting its last selected account,
   locally or everywhere, leaves no active sources instead of enabling excluded
-  household accounts. Saved IDs remain available for sync and reconnection;
-  only a profile that has never chosen a subset inherits the household defaults.
+  household accounts. Saved IDs remain available for sync and reconnection.
+  New profiles start empty. On upgrade, a legacy profile without a selection
+  keeps the accounts it previously used; it does not gain later additions.
+  Migration reads the saved account IDs, not the credentials for each server.
+  An unavailable network share cannot hide other servers or block the restore
+  of a profile's already selected servers.
+  If conversion is interrupted before a viewer's selection is available, sync
+  keeps its last known copy without granting access from it. A retry that finds
+  conversion already finished reloads each viewer's saved selection, including
+  removals.
+  For a single existing profile only, an exact saved Live TV source reference
+  can offer explicit restoration of a formerly active playlist. Other profiles,
+  playlists sharing an address, and unreferenced accounts are never candidates.
 - **tvOS profile selection on return.** Automatically Sign In is the only
   device-wide access preference. When it is on, warm returns keep the current
   profile authorized. When it is off, `CoreModels.ProfileReturnPolicy` derives
@@ -92,7 +107,9 @@ household multi-user UI on top of `CoreModels.ProfileStore`.
   sleep), not a background timer or browsing inactivity. Returning before the
   threshold starts a new grace period for the next departure. Expiry requires
   profile selection and fresh authorization for whichever profile is selected.
-  Retaining the current authorization never skips manual switching gates.
+  On Apple TV, iPhone, and iPad, picking your already-unlocked current profile
+  in the switcher just closes it. Picking a different profile (including
+  switching away and back) still requires its usual PINs.
   Cold launches keep the existing Automatically Sign In policy.
   Control Center and other inactive-only interruptions do not lock. Open video
   players (including paused/buffering sessions), visible Live TV players, Now
@@ -122,23 +139,33 @@ household multi-user UI on top of `CoreModels.ProfileStore`.
   after that handoff, without a timer or relaunch. Cancellation creates nothing;
   existing-profile edits remain immediate. New profiles retain their persistent
   setup gate until the user completes source and identity selection.
-- **Plex Home onboarding is opt-in.** After linking Plex, the shared page offers
-  Add all profiles or Just me. Add all commits the missing profiles first, confirms
-  Profiles added (or Profiles ready when already present), then offers Choose your
-  profile using those same Home identities. Just me offers Choose your Plex user
-  and binds only the current profile. Confirmation advances without another Continue
-  button; only the uncommitted Just me choice offers Back. Transitions use a short
-  lift/fade; Reduce Motion uses only a fade.
+- **Plex Home connections are per profile.** A new server asks “Who should use
+  [server]?” and groups named Plex avatars into people already on this device and
+  new profiles from Plex. Connect both profiles (or Connect all N profiles)
+  links those specific servers, then offers the ordinary profile picker.
+  Choose one profile opens the Plex user picker and connects only that person:
+  reuse their matched Plozz profile or create just theirs. Neither option
+  reassigns the initiating profile to someone else. A first-run placeholder
+  can become the selected viewer; choosing everyone seeds it with the Home
+  admin when present.
+  A same-server reconnect restores the previous bindings and source choices,
+  even when the initiating profile was not one of them. A batch that includes
+  another, new server asks only about the new server. Unavailable membership
+  storage, a failed Home-user lookup, a changed initiating profile, and a
+  stale server credential do not authorize an owner sign-in.
   Import preserves existing profiles and their customization. New profiles have
   non-authorizing Plex Home import provenance (owner and Home-user identity).
+  Before sign-out, older profiles with local bindings acquire this provenance
+  only if every bound account identifies the same owner and Home user. A later
+  sign-in can reuse that profile without matching names or bypassing its PIN.
   It syncs with the profile so an explicit import on another device can reuse
   that profile without matching names or transferring authentication. Existing
   device-local bindings take precedence; changing the mapped Home user clears
   the provenance. Older profiles without provenance and existing duplicate
   profiles are not automatically merged.
-  New profiles have
-  explicit membership in that login's selected
-  Plex servers, their own Home-user bindings/photos, and the normal setup gate.
+  New profiles have explicit membership in that login's selected Plex servers,
+  their own Home-user bindings/photos, and the normal setup gate. Existing
+  profiles keep their names, locks, settings and unrelated sources.
   Import is metadata-only: no other user's PIN or session is requested, and
   each user's current Plex protection is checked when they enter their profile.
   Choosing an imported profile uses the normal parental/local-lock gates before
@@ -169,15 +196,22 @@ household multi-user UI on top of `CoreModels.ProfileStore`.
   profile id from `CoreModels.ProfilesModel`.
 - **Continuous mobile selection.** Launch and Settings keep the picker and
   parental/profile/Plex PIN steps on one opaque surface until authorization
-  finishes.
+  finishes. When the selected avatar moves to the center, one window-filling
+  layer dissolves over the grid, status bar background, and home-indicator area
+  together. Switching themes fades to the new profile's color, even between
+  Black and Dark or when the palette changes after the avatar lands. When
+  verification keeps the grid on screen, switching between a solid background
+  and a gradient also crossfades. Reduce Motion applies the new appearance
+  immediately. The picker controls keep their normal safe-area insets.
   A pending PIN never opens automatically when the picker appears: only a
   profile tap starts authorization, including when a restored profile is locked.
   The modal owner sits outside the profile-scoped shell identity;
   launch keeps that identity stable through PIN entry and cancellation.
   Cancelling a PIN returns to the retained picker, not Home. Authorization
   still belongs to the existing profile/Plex models.
-  When Plex is the first gate, the profile tiles stay in place while Plex checks
-  the selected user. The check is cancellable; only a slower response shows
+  When Plex is the first gate, the profile tiles stay in place from the tap
+  until Plex checks the selected user; the animation toward Home does not start
+  and then reverse while the check is pending. The check is cancellable; only a slower response shows
   progress in the toolbar. A PIN-free user goes straight from the picker to Home
   after authorization. When a PIN is required, the other tiles fade and native
   matched geometry carries the Plozz avatar and name into the PIN screen. PIN

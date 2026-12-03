@@ -178,3 +178,13 @@ use the public date and build. Inspect `.build/testflight-uploads/` and both pla
 actual App Store Connect availability before reporting success. After partial
 success, never blindly rerun `beta`, increment the build, or reupload: reconcile
 the recorded per-platform outcomes first.
+
+GitHub **Latest** follows what is public on the App Store, not uploads or beta
+review. An App Store upload reuses its release or creates a prerelease. The
+hourly **Sync App Store releases** workflow also catches publication directly
+in App Store Connect. It reads the live version and linked build separately
+for Apple TV and iPhone/iPad and verifies each tag's release catalog. When
+platforms differ, both live tags are stable and the newest Apple version/build
+is Latest. TestFlight-only releases remain prereleases. The sync preserves
+release assets and existing notes and won't publish a draft or infer a missing
+source tag. Use the workflow's manual dispatch to reconcile sooner.

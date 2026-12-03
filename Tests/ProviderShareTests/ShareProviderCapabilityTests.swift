@@ -83,6 +83,9 @@ final class ShareProviderCapabilityTests: XCTestCase {
             return watchIdentities
         }
         func item(id: String) async -> MediaItem? { indexedItem[id] }
+        func seriesKeys(containingFiles ids: [String]) async -> Set<String> {
+            Set(ids.compactMap { indexedItem[$0]?.seriesID.flatMap(ShareCatalogID.seriesKey(forSeriesID:)) })
+        }
         func defaultMovieRelPath(forKey key: String) async -> String? {
             defaultMoviePaths[key]
         }

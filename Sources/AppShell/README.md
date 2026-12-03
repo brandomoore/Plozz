@@ -34,7 +34,9 @@ registry.
   - per-profile Trakt namespace swap (`updateTraktForActiveProfile`).
 - `RootView` + `MainTabView` — the root SwiftUI hierarchy
   (Auth → ProfileSelection → MainTab). Lives here because it must depend
-  on every feature module.
+  on every feature module. Keep the tvOS routing, environment and lifecycle
+  modifier chains separated by stable type-erasure boundaries: a single
+  concrete view type can overflow the main thread during the first layout.
 - `ProfileSelectionView` — hosts `FeatureProfiles.ProfilePickerView` and
   the create/edit sheet for both the launch picker and Settings.
 - `SystemProfileBridge` — narrow seam onto the tvOS `TVUserManager` API
@@ -146,10 +148,13 @@ registry.
   retryable errors rather than silently switching services.
   Rails fetch the next page automatically near the visible trailing edge; there
   is no manual pagination button. Loading appends skeleton cards inside the
-  rail, never a spinner below it. Empty filtered pages continue while visible,
-  and failures retain an explicit retry action. Seerr's Popular endpoints use
+  rail, never a spinner below it. A visible empty rail keeps loading filtered
+  pages even when its footer is below the screen; failures retain an explicit
+  retry action. Seerr's Popular endpoints use
   its configured locale: their `language` query is an original-language filter,
-  so Plozz must not send its display locale through that parameter.
+  so Plozz must not send its display locale through that parameter. Trending and
+  both Upcoming feeds send the selected display language (for example `pt-BR`)
+  without the device's date and number formatting overrides.
 
 - **Mobile Settings does not require an inherited language model.** The mobile
   app model owns the existing app-wide language preference and passes that same
@@ -274,12 +279,11 @@ registry.
   recommendations, related titles, extras, episodes, and cast derive widths from
   their actual content viewport. `DesktopMediaRailLayout` chooses a whole-card
   count below density-scaled width limits, then distributes the width while
-  preserving a gap-sized trailing peek. Featured rows use the same inset and
+  preserving a quarter of the next picture at the trailing edge. Featured rows use the same inset and
   heading style, with 4:5 cards; they do not inherit the fixed mobile width.
   Loading and loaded rows share this geometry. Profile density and Dynamic Type
   still apply. Hero actions keep their original native large control size and
   48-point minimum in both glass and reduced-effects presentations.
-  iPhone/iPad and TV retain their existing sizes.
 
 - **Mac hero paging controls** sit at the left/right midpoint only when the
   carousel has multiple titles. Native buttons use explicit hover recognition
@@ -447,9 +451,32 @@ registry.
 
 ## Appearance onboarding
 
-Apple TV first-run and new-profile setup share Theme then Navigation. Continue
-or Menu on Navigation completes appearance setup, including the durable profile
-resume marker and Plex identity reconciliation. There is no Home layout setup
+On Apple TV, iPhone, and iPad, Continue saves the profile details and opens the
+first-run provider picker if the profile has no sources. Back revisits the previous
+step: the same profile can be renamed, a connected source does not require another
+sign-in, and library and appearance choices are retained. Close pauses setup at the
+profile picker. Reopening the profile resumes the first unfinished step on that
+device, even after revisiting an earlier page or restarting the app. A resume marker
+never grants source access or skips a PIN. Standalone users can choose Not Now to continue
+without a source and return later to connect Plex to the same named profile.
+When connecting all Plex Home users, the viewer chooses
+their identity before import so an unmatched viewer keeps their local profile.
+Pausing at the Plex Home chooser retains only that profile's local account and
+credential-revision references. Resuming verifies them and fetches the roster
+again; the paused choice itself never connects a source.
+Profiles that already have sources keep their Libraries step; another
+profile's memberships are never inherited. On Apple TV, a protected Plex
+viewer's library list loads after PIN approval without reopening the page.
+
+Apple TV first-run and new-profile setup share Theme then Navigation. In added-profile
+setup, Menu goes back from Navigation to Theme; Continue advances to the PIN offer.
+The PIN offer uses the same Back/Close header, leaving only No PIN and Create PIN
+in the action row. Back from the keypad returns to the offer.
+Pages with a Back/Close header start focus in the page, not the header. On Choose
+your libraries, focus starts on the first library when available. Choose later
+remains usable during discovery. If you move up to the header while waiting,
+new rows do not steal focus; Down enters the list.
+First-run Navigation still accepts Continue or Menu to finish. There is no Home layout setup
 step or upgrade introduction. Existing navigation introductions remain available.
 
 Fresh profiles use the hero above Showcase rows. Settings > Home exposes

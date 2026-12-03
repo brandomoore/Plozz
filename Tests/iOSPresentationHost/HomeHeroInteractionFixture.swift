@@ -80,6 +80,7 @@ struct HomeHeroInteractionFixture: View {
     @State private var pull = PlozziOSHomeHeroPullModel()
     @State private var actions = HeroInteractionActions()
     @State private var playCount = 0
+    @State private var lastHeroPlay = ""
     @State private var settingsCount = 0
     @State private var isMuted = true
     @State private var presentsSeasons = false
@@ -99,26 +100,30 @@ struct HomeHeroInteractionFixture: View {
         SyncSetupFeatureFlag().isEnabled = false
         if ProcessInfo.processInfo.arguments.contains("--hero-native-chrome") {
             let size = CGSize(width: 900, height: 1200)
-            let image = UIGraphicsImageRenderer(size: size).image { context in
-                UIColor(red: 0.15, green: 0.75, blue: 0.95, alpha: 1).setFill()
-                context.fill(CGRect(origin: .zero, size: size))
-                UIColor(red: 0.25, green: 0.85, blue: 0.95, alpha: 1).setFill()
-                for x in stride(from: 0, to: 900, by: 100) {
-                    context.fill(CGRect(x: x, y: 0, width: 20, height: 1200))
+            var colors: [(URL, UIColor, UIColor)] = [
+                (HeroInteractionProvider.artworkURL, UIColor(red: 0.15, green: 0.75, blue: 0.95, alpha: 1),
+                 UIColor(red: 0.25, green: 0.85, blue: 0.95, alpha: 1))
+            ]
+            if HeroInteractionProvider.usesPagingArtwork {
+                colors.append((HeroInteractionProvider.secondArtworkURL, .systemOrange, .systemYellow))
+            }
+            for (url, background, stripe) in colors {
+                let image = UIGraphicsImageRenderer(size: size).image { context in
+                    background.setFill()
+                    context.fill(CGRect(origin: .zero, size: size))
+                    stripe.setFill()
+                    for x in stride(from: 0, to: 900, by: 100) {
+                        context.fill(CGRect(x: x, y: 0, width: 20, height: 1200))
+                    }
                 }
+                guard let data = image.pngData(),
+                      let cache = ArtworkSession.shared.configuration.urlCache,
+                      let response = HTTPURLResponse(
+                        url: url, statusCode: 200, httpVersion: nil,
+                        headerFields: ["Content-Type": "image/png", "Cache-Control": "max-age=86400"]
+                      ) else { fatalError("Unable to prepare full-width hero artwork") }
+                cache.storeCachedResponse(CachedURLResponse(response: response, data: data), for: URLRequest(url: url))
             }
-            guard let data = image.pngData(),
-                  let cache = ArtworkSession.shared.configuration.urlCache,
-                  let response = HTTPURLResponse(
-                    url: HeroInteractionProvider.artworkURL, statusCode: 200, httpVersion: nil,
-                    headerFields: ["Content-Type": "image/png", "Cache-Control": "max-age=86400"]
-                  ) else {
-                fatalError("Unable to prepare full-width hero artwork")
-            }
-            cache.storeCachedResponse(
-                CachedURLResponse(response: response, data: data),
-                for: URLRequest(url: HeroInteractionProvider.artworkURL)
-            )
         }
         if ProcessInfo.processInfo.arguments.contains("--hero-logo") {
             let image = UIGraphicsImageRenderer(size: CGSize(width: 560, height: 100)).image { _ in
@@ -151,6 +156,7 @@ struct HomeHeroInteractionFixture: View {
             model.accountsProviders.registry.register(kind) { _ in provider }
             do {
                 try accounts.add(provider.account, token: "fixture")
+                try model.accountsProviders.connectAuthenticatedSource(provider.account)
             } catch {
                 fatalError("Unable to prepare hero account: \(error)")
             }
@@ -171,10 +177,15 @@ struct HomeHeroInteractionFixture: View {
                 showsPageActions: usesScrollingPageActions
             ) {
                 PlozziOSHomeHeroCarousel(
-                    items: HeroInteractionProvider.slides,
+                    items: HeroInteractionProvider.checksEpisodePlay ? [HeroInteractionProvider.slides[1]] : HeroInteractionProvider.slides,
                     autoAdvance: testsAutoAdvance,
                     autoAdvanceSeconds: 3,
-                    onPlay: { _ in playCount += 1 },
+                    onPlay: { item in
+                        playCount += 1
+                        if HeroInteractionProvider.checksMoviePlay || HeroInteractionProvider.checksEpisodePlay {
+                            lastHeroPlay = "\(item.sourceAccountID ?? "-")/\(item.id):\(item.title)"
+                        }
+                    },
                     onPinnedItemsChanged: { pinnedIDs = $0.sorted().joined(separator: ",") },
                     isFrontmost: homePageIsVisible && !presentsSeasons,
                     pullModel: pull
@@ -272,6 +283,10 @@ struct HomeHeroInteractionFixture: View {
         .overlay(alignment: .bottomTrailing) {
             VStack {
                 Text(verbatim: "\(playCount)").accessibilityIdentifier("hero-play-count")
+                if HeroInteractionProvider.checksMoviePlay || HeroInteractionProvider.checksEpisodePlay {
+                    Text(verbatim: lastHeroPlay).accessibilityIdentifier("hero-play-payload")
+                    Text(verbatim: "\(seriesLookup.playableDetailRequests)").accessibilityIdentifier("hero-play-detail-reads")
+                }
                 Text(verbatim: "\(actions.watchlistCount)").accessibilityIdentifier("hero-watchlist-count")
                 Text(verbatim: "\(settingsCount)").accessibilityIdentifier("hero-settings-count")
                 if ProcessInfo.processInfo.arguments.contains("--hero-series-loading") {
@@ -341,8 +356,10 @@ private final class HeroInteractionActions: MediaItemActionHandling {
 @Observable
 private final class HeroInteractionLookupGate {
     private(set) var requests = 0
+    private(set) var playableDetailRequests = 0
     private var completions = 0
 
+    func recordPlayableRead() { playableDetailRequests += 1 }
     func complete() { completions += 1 }
 
     func wait(remainsOpen: Bool) async throws {
@@ -359,12 +376,16 @@ private final class HeroInteractionLookupGate {
 }
 
 private struct HeroInteractionProvider: MediaProvider {
+    static var checksEpisodePlay: Bool { ProcessInfo.processInfo.arguments.contains("--hero-hydrated-episode") }
+    static var checksMoviePlay: Bool { ProcessInfo.processInfo.arguments.contains("--hero-hydrated-play") }
     static var hasDetailTrailer: Bool { ProcessInfo.processInfo.arguments.contains("--hero-detail-trailer") }
     static let clip = MediaItem(id: "local-trailer", title: "Trailer", kind: .video, isTrailer: true)
     let kind: ProviderKind
     var seriesLookup: HeroInteractionLookupGate?
     static let logoURL = URL(string: "https://hero.invalid/logo.png")!
     static let artworkURL = URL(string: "https://hero.invalid/full-width.png")!
+    static let secondArtworkURL = URL(string: "https://hero.invalid/second-slide.png")!
+    static var usesPagingArtwork: Bool { ProcessInfo.processInfo.arguments.contains("--hero-paging-artwork") }
 
     var account: Account {
         Account(
@@ -396,6 +417,14 @@ private struct HeroInteractionProvider: MediaProvider {
                 allowsTitleBasedMetadataMatching: false
             ).taggingSource(ProviderKind.emby.rawValue)
         ]
+        if usesPagingArtwork {
+            let second = MediaItem(
+                id: "paging-movie", title: "Second Movie", kind: .movie, backdropURL: secondArtworkURL,
+                allowsTitleBasedMetadataMatching: false
+            ).taggingSource(ProviderKind.emby.rawValue)
+            return ProcessInfo.processInfo.arguments.contains("--hero-third-slide")
+                ? [items[0], second, items[1]] : [items[0], second]
+        }
         return ProcessInfo.processInfo.arguments.contains("--hero-series-loading") ? [items[1]] : items
     }
 
@@ -428,6 +457,10 @@ private struct HeroInteractionProvider: MediaProvider {
             throw AppError.notFound
         }
         item.overview = "Details for \(item.id) from \(account.id)"
+        if (Self.checksEpisodePlay && item.id == "episode") || (Self.checksMoviePlay && item.id == "movie") {
+            await seriesLookup?.recordPlayableRead()
+            item.title = Self.checksEpisodePlay ? "Hydrated Episode" : "Hydrated Movie"
+        }
         return item
     }
     func children(of itemID: String) async throws -> [MediaItem] { [] }

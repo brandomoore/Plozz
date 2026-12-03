@@ -417,6 +417,8 @@ final class NativePosterButton: UIButton {
     var onAvailable: (() -> Void)?
     var prepareArtwork: ((CGSize) -> UIImage?)?
     var prepareOverlay: ((CGSize) -> NativePosterOverlay?)?
+    var revealSubject: String?
+    var awaitsPosterArtwork = false
 
     init(image: UIImage, masksFocusEffectToContents: Bool = false) {
         artworkView = NativePosterImageView(masksFocusEffectToContents: masksFocusEffectToContents)
@@ -512,6 +514,7 @@ private final class NativePosterPresentationKey: NSObject {
 struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
     let image: UIImage?
     var artworkIdentity: String? = nil
+    var revealSubject: String? = nil
     var preservesArtworkTransparency = false
     let treatment: NativePosterImageTreatment
     let aspectRatio: CGFloat
@@ -739,8 +742,7 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
             let renderer = ImageRenderer(content: Group {
                 if case .upcoming(let background) = treatment {
                     Image(uiImage: image).resizable().scaledToFill()
-                        .saturation(0)
-                        .opacity(0.05)
+                        .plozzUpcomingEpisodeArtwork(true)
                         .background(background)
                 } else if treatment == .fitted {
                     Image(uiImage: image).resizable().scaledToFit()
@@ -862,14 +864,26 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
 
     private func configureArtwork(_ view: NativePosterButton, context: Context) {
         let environment = context.environment
-        view.prepareArtwork = { [weak coordinator = context.coordinator, weak view, image, artworkIdentity, preservesArtworkTransparency, treatment, indicators, artworkBackground] size in
-            coordinator?.presentationImage(
+        if view.revealSubject != revealSubject {
+            if view.revealSubject != nil { view.artworkView.layer.removeAnimation(forKey: PosterArtworkReveal.animationKey) }
+            view.revealSubject = revealSubject
+            view.awaitsPosterArtwork = false
+        }
+        view.prepareArtwork = { [weak coordinator = context.coordinator, weak view, image, artworkIdentity, revealSubject, preservesArtworkTransparency, treatment, indicators, artworkBackground] size in
+            if revealSubject != nil, image == nil, environment.plozzArtworkSourceReady {
+                view?.awaitsPosterArtwork = true
+            }
+            return coordinator?.presentationImage(
                 image, identity: artworkIdentity, preservesTransparency: preservesArtworkTransparency,
                 treatment: treatment, size: size, indicators: indicators,
                 artworkBackground: artworkBackground, environment: environment,
-                onReady: { [weak view, weak coordinator] image in
+                onReady: { [weak view, weak coordinator] presented in
                     guard let view else { return }
-                    view.updateImage(image)
+                    if view.awaitsPosterArtwork, image != nil, view.revealSubject == revealSubject {
+                        view.awaitsPosterArtwork = false
+                        PosterArtworkReveal.animate(view.artworkView, reduceMotion: environment.accessibilityReduceMotion)
+                    }
+                    view.updateImage(presented)
                     view.artworkView.updateIndicator(coordinator?.displayedOverlay, focused: view.isFocused)
                 }
             )

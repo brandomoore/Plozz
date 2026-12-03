@@ -342,6 +342,24 @@ part of the curation task identity so a genuinely empty response still finishes
 curation and removes its placeholder. Existing profile, visibility, and
 resume-snapshot restrictions continue to govern cached heroes.
 
+On mobile, when the profile picker hands off to Home, the authorized viewer's
+ordinary Home loads behind the picker. The selected avatar and the name below
+it move to the center together as the other profiles fade away. Once the pair
+has landed and Home is ready (or its wait has timed out), the picker holds for
+another 600 ms before fading. With Reduce Motion, the pair appears at the
+center without travel and the picker dismisses without the hold or fade. Loading never
+waits for an animation. Home reports readiness from the same presentation it
+draws: a configured hero with a usable item, media in the
+first ordered shelf, or the final empty/error screen. A lower shelf arriving
+first does not count. This signal does not request artwork or rows, and it does
+not mean every image has finished decoding. The entrance can end early and
+cannot wait indefinitely for a slow source. Measure from the **profile tap**,
+including the transition, rather than starting the clock when Home is revealed.
+
+Mobile Home evaluates its `HOMEFRAME` diagnostic key only when fan-out tracing
+is enabled. Building that key can read and decode the persisted Home snapshot
+on the UI thread; normal scrolling does not need that diagnostic read.
+
 Home shares its measured viewport width with loaded and skeleton rails.
 `PlozziOSHomeRowSlot` reserves each row's footprint using the real card sizing
 primitives, heading, captions, and current layout settings. Loading, populated,
@@ -351,6 +369,14 @@ Long status messages can scroll inside the reserved row instead of expanding
 the page. Browse headings reserve chevron space before their action is available;
 only actionable headings are buttons, with the native 44-point touch target.
 Library, featured, Continue Watching, and Live TV rows use their own geometry.
+
+Ordinary Home cards open detail and do not observe the page's Play handler.
+The detail page computes its own unscaled layout metrics when opened; browsing
+the rail does not calculate a detail layout for every card.
+Direct-play cards still open detail if no handler is installed. Download badges
+read the active profile's selected-version download index; mounting a card does
+not start a registry task or scan unrelated downloads for a source ID. Detail-art prewarming validates the current viewer
+once and uses that same scope for both the snapshot cache and bitmap replay.
 
 On iPad, landscape Continue Watching fits complete cards and matches the next
 poster card's visible peek at the same viewport width. Standard density uses
@@ -569,7 +595,9 @@ server addresses, credentials, media IDs/titles or response bodies.
   Watching suspends the merge so Next Up does not disappear with it. Preset changes
   retain the merge preference, and older profiles keep their existing behavior.
   Providers whose native feed already combines next episodes retain that behavior
-  when the override is off. This does not synthesize Next Up for network shares.
+  when the override is off. Indexed network shares derive the next numbered
+  episode from the active profile's completed episodes. An in-progress episode
+  takes precedence. Personal Videos and unindexed files have no inferred Next Up.
   Jellyfin uses its saved web Home preferences, Emby its native Home sections
   with an older-server fallback, and Plex its promoted hubs—not another client's
   private sidebar pins. Unsupported providers retain their normal default rows.
@@ -790,6 +818,8 @@ reflected. The metadata, actions and following row do not wait for the picture.
 The Home artwork, legibility scrim, and dissolve mask share window-wide bounds,
 including behind native side chrome. The title, actions, paging, and touch targets
 retain their safe-area layout; extending the artwork does not extend hit testing.
+On compact title pages, the backdrop also extends behind the native side bar.
+The title and actions stay inside the safe area, and the artwork moves with the page during a back swipe.
 On devices using a native vertical toolbar, root pages keep the profile/settings
 avatar in that rail, including Search and Live TV. The system's toolbar-edge
 environment selects this layout; ordinary iPhone and iPad placement is unchanged.
@@ -874,6 +904,10 @@ pruned with membership, and are discarded when the profile, active accounts,
 credentials, or Plex Home identity changes. They are not persisted or synced as
 ownership evidence; discovery items and synced identity hints remain unowned
 until a local provider verifies a copy.
+When a provider verifies an owned copy and returns its title, Watchlist shows
+that library title alongside its artwork. A source handle alone never renames
+a Discover item. A cached card matched by source alone can pick up the title
+on a later refresh; a current library item keeps its own title.
 
 Watchlist publication uses the canonical alias resolver, including exact
 account/item identities and alias redirects, to match current library candidates.

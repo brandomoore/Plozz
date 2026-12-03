@@ -483,9 +483,9 @@ final class SubtitleTrackController {
                 case .off:
                     language = nil
                     memory = "off"
-                case .language(let value):
+                case .language(let value, let forced):
                     language = value
-                    memory = "language"
+                    memory = forced == true ? "forced" : "language"
                 case nil:
                     language = rule?.preferredLanguage ?? host.trackBehavior.resolvedPreferredLanguage
                     memory = "none"
@@ -533,11 +533,14 @@ final class SubtitleTrackController {
         remembered: RememberedSubtitleSelection?, rule: SubtitlePolicy.Rule?, behavior: SubtitleBehavior,
         select: (SubtitleMode, String?) -> MediaTrack?
     ) -> MediaTrack? {
-        switch remembered {
-        case .off: return nil
-        case .language(let lang):
-            if let track = select(.all, lang), LanguageMatch.matches(track.language, lang) { return track }
-        case nil: break
+        if let remembered {
+            switch remembered {
+            case .off: return nil
+            case let .language(lang, _):
+                let mode = remembered.mode(over: rule?.mode ?? behavior.subtitleMode)
+                let track = select(mode, lang)
+                if mode == .forcedOnly || LanguageMatch.matches(track?.language, lang) { return track }
+            }
         }
         return select(rule?.mode ?? behavior.subtitleMode, rule?.preferredLanguage ?? behavior.resolvedPreferredLanguage)
     }
@@ -626,7 +629,7 @@ final class SubtitleTrackController {
             selectedSubtitleTrackID = id
             if userInitiated {
                 host.trackRecordSubtitleSelection(
-                    subtitleTrack(id: id)?.language.map(RememberedSubtitleSelection.language)
+                    subtitleTrack(id: id).flatMap(RememberedSubtitleSelection.init(track:))
                 )
             }
             HandoffDiagnostics.emit("subtitle PRIMARY route=server-burn-in track=\(id)")
@@ -652,7 +655,7 @@ final class SubtitleTrackController {
             // hot-loaded this session. Those are always text sidecars, so render
             // them through the overlay regardless of engine.
             if let hot = subtitleTrack(id: id) {
-                if userInitiated { host.trackRecordSubtitleSelection(hot.language.map(RememberedSubtitleSelection.language)) }
+                if userInitiated { host.trackRecordSubtitleSelection(RememberedSubtitleSelection(track: hot)) }
                 selectedSubtitleTrackID = id
                 engine.selectSubtitleTrack(nil)
                 #if DEBUG
@@ -663,7 +666,7 @@ final class SubtitleTrackController {
             }
             return
         }
-        if userInitiated { host.trackRecordSubtitleSelection(track.language.map(RememberedSubtitleSelection.language)) }
+        if userInitiated { host.trackRecordSubtitleSelection(RememberedSubtitleSelection(track: track)) }
 
         // Image-based subtitles (PGS/DVB/DVD/VOBSUB) can't be rendered by
         // AVPlayer. If the user picks one on the native engine, swap to Plozzigen

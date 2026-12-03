@@ -76,6 +76,7 @@ public struct CardAppearanceControls: View {
             SettingsSectionGroup("Labels") {
                 CardLabelControls(settings: $cards.captions, style: cards.style, visibility: visibility)
                     .settingsSearchAnchor("card-labels")
+                    .settingsIllustratedRow()
             }
             .settingsSearchGroup(["card-labels"])
             SettingsSectionGroup("Watch indicators") {
@@ -83,9 +84,11 @@ public struct CardAppearanceControls: View {
                     .settingsSearchAnchor(
                         "watch-indicators", fallbackFor: watchIndicator.indicator == .hidden ? ["watch-indicator-color"] : []
                     )
+                    .settingsIllustratedRow()
                 if watchIndicator.indicator != .hidden {
                     WatchIndicatorColorPicker(selection: $watchIndicator.color)
                         .settingsSearchAnchor("watch-indicator-color")
+                        .settingsIllustratedRow()
                 }
                 episodeCountToggle
                 if watchIndicator.showsUnwatchedEpisodeCount { episodeCountStyleMenu }
@@ -97,6 +100,7 @@ public struct CardAppearanceControls: View {
             SettingsSectionGroup("Style") {
                 CompactCardStylePicker(selection: $cards.style, swatchHeight: 112)
                     .settingsSearchAnchor("card-style")
+                    .settingsIllustratedRow()
             }
             .settingsSearchGroup(["card-style"])
             if let density {

@@ -342,6 +342,31 @@ public final class LiveTVApprovalAwareSourcesStore: LiveTVPortableSourcesStoring
     public func save(_ configuration: LiveTVSourcesConfiguration) throws {
         Self.lock.lock()
         defer { Self.lock.unlock() }
+        try saveLocked(configuration)
+    }
+
+    public func removeServer(accountID: String) throws {
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        var current = try load()
+        guard current.servers.contains(where: { $0.accountID == accountID }) else { return }
+        current.servers.removeAll { $0.accountID == accountID }
+        try saveLocked(current)
+    }
+
+    /// An explicit sign-in can reverse removal, but must not turn on a source
+    /// the viewer kept connected with "Show in guide" off.
+    public func restoreRemovedServer(_ source: LiveTVServerSource) throws {
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        guard try suppression.suppressedAccountIDs().contains(source.accountID) else { return }
+        var current = try load()
+        guard !current.servers.contains(where: { $0.accountID == source.accountID }) else { return }
+        current.servers.append(source)
+        try saveLocked(current)
+    }
+
+    private func saveLocked(_ configuration: LiveTVSourcesConfiguration) throws {
         LiveTVSourceDiagnostics.shared.configuration(
             configuration, namespace: approvals.namespace, event: .localMutation
         )

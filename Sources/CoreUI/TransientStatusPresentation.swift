@@ -223,19 +223,39 @@ public enum TransientStatusSurfaceStyle {
     }
 }
 
+private struct TransientStatusBackground: View {
+    let palette: ThemePalette
+    @Environment(\.plozzReduceTransparency) private var appReducesTransparency
+    @Environment(\.accessibilityReduceTransparency) private var systemReducesTransparency
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        if appReducesTransparency || systemReducesTransparency {
+            let surface = palette.toast
+            shape.fill(surface.fill)
+                .overlay {
+                    if let border = surface.border {
+                        shape.strokeBorder(border, lineWidth: surface.borderWidth)
+                    }
+                }
+                .modifier(OptionalSurfaceShadow(shadow: surface.shadow))
+        } else if #available(iOS 26.0, tvOS 26.0, *) {
+            Color.clear.glassEffect(.regular, in: shape)
+        } else {
+            shape.fill(.regularMaterial)
+        }
+    }
+}
+
 public extension View {
     func transientStatusSurface(
         palette: ThemePalette, style: TransientStatusSurfaceStyle = .standard
     ) -> some View {
         padding(style.insets)
-            .background(palette.toast.fill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay {
-                if let border = palette.toast.border {
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(border, lineWidth: palette.toast.borderWidth)
-                }
+            .background {
+                TransientStatusBackground(palette: palette)
+                    .environment(\.colorScheme, palette.isLight ? .light : .dark)
             }
-            .modifier(OptionalSurfaceShadow(shadow: palette.toast.shadow))
     }
 
     func transientStatusPresenter(

@@ -210,6 +210,53 @@ final class ProviderCredentialSyncTests: XCTestCase {
         }
     }
 
+    func testUnavailableShareDoesNotBlockSyncedSignInsOrGrantUnselectedServersOnUpgrade() async throws {
+        let suite = "ProviderUpgradeSync.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let secrets = InMemorySecureStore()
+        let original = AccountStore(
+            secureStore: secrets, mediaCredentialVault: MediaCredentialVault(secureStore: secrets),
+            credentialJournal: try CredentialMutationJournal(store: DurableLocalStateStore(secureStore: InMemorySecureStore()))
+        )
+        try original.addMediaShare(makeAccount(.mediaShare),
+                                   credential: MediaShareCredentialEnvelope(transport: .webDAV, authentication: .anonymous),
+                                   generatedPrivateKey: nil)
+        let receiver = AccountStore(secureStore: secrets)
+        let profileStore = ProfileStore(defaults: defaults)
+        let viewer = Profile(id: "legacy", name: "Viewer")
+        profileStore.saveProfiles([viewer])
+        profileStore.setActiveProfileID(viewer.id)
+        profileStore.setActiveAccountIDs(["plex", "emby"], forProfile: viewer.id)
+        let profiles = ProfilesModel(store: profileStore)
+        let hub = AccountsProvidersModel(accountStore: receiver, registry: ProviderRegistry(),
+                                         profilesModel: profiles, removedAccountIDs: { [] })
+        hub.reloadAccounts()
+        XCTAssertTrue(hub.activeAccountIDs.isEmpty)
+        var records: [String: Data] = [:]
+        var pending = PendingSyncedServersStore(defaults: defaults)
+        for provider in [ProviderKind.plex, .emby, .jellyfin] {
+            var account = makeAccount(provider)
+            account.id = provider.rawValue
+            let record = ProviderCredentialRecord(version: 1, sourceDeviceID: "source", account: account,
+                                                  token: "fixture", share: nil, silo: nil)
+            records[record.recordName] = try JSONEncoder().encode(record)
+            pending.upsertSynced(SyncedAccountDescriptor(account: account))
+        }
+        let bridge = ProviderCredentialSync(
+            accounts: receiver, storage: InMemorySecureStore(), ownership: InMemorySecureStore(),
+            defaults: defaults, enabled: { true }, canRestore: { (try? hub.prepareSourceRegistration()) != nil },
+            didRestore: { hub.reloadAccounts() })
+        try bridge.accountVerified("A", authority: bridge.snapshotAuthority)
+        bridge.apply(.init(sequence: 1, authority: bridge.snapshotAuthority, records: records, cloudAccountID: "A"))
+        await bridge.finishPendingRestoration()
+        XCTAssertEqual(Set(receiver.loadAccounts().map(\.id)), ["plex", "emby", "jellyfin"])
+        XCTAssertEqual(hub.activeAccountIDs, ["plex", "emby"])
+        profiles.clearActiveAccountIDs(for: viewer.id)
+        hub.reloadAccounts()
+        XCTAssertTrue(hub.activeAccountIDs.isEmpty, "A later membership removal still wins over the legacy list.")
+    }
+
     func testDescriptorCannotRedirectCredentialToAnotherServer() async throws {
         let suite = "ProviderSyncIdentity.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

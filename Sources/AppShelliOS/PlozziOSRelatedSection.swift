@@ -23,7 +23,7 @@ struct PlozziOSRelatedSection: View {
     var onSelect: (MediaItem, MediaArtworkZoomSource) -> Void
 
     var body: some View {
-        PlozziOSHomeRailLayout { metrics in
+        PlozziOSHomeRailLayout(pageInset: inset) { metrics in
             section(metrics: metrics)
         }
     }
@@ -49,7 +49,9 @@ struct PlozziOSRelatedSection: View {
                             card(item, width: metrics.cardSlotWidth(for: .poster, cardStyle: cardStyle))
                         }
                     }
+                    .scrollTargetLayout()
                 }
+                .scrollTargetBehavior(.viewAligned(limitBehavior: .never))
                 .contentMargins(
                     .horizontal,
                     PlozziOSMediaRailLayout.artworkAlignedInset(inset, metrics: metrics, cardStyle: cardStyle),
@@ -77,14 +79,22 @@ struct PlozziOSRelatedSection: View {
                 browser?.invalidate()
                 browser = nil
             }
+            .onChange(of: appModel.settings.homeVisibility.visibility.disabledKeys) { _, _ in
+                browser?.invalidate()
+                browser = nil
+            }
         }
     }
 
     static func makeBrowser(entries: [RelatedEntry], appModel: PlozziOSAppModel) -> HomeRowBrowseModel {
         let scope = appModel.navigationLibrariesScopeKey
+        let disabledKeys = appModel.settings.homeVisibility.visibility.disabledKeys
         return HomeRowBrowseModel(
             title: "Related", localizedTitle: "Related", snapshot: entries.map(\.item),
-            isCurrent: { appModel.navigationLibrariesScopeKey == scope }
+            isCurrent: {
+                appModel.navigationLibrariesScopeKey == scope
+                    && appModel.settings.homeVisibility.visibility.disabledKeys == disabledKeys
+            }
         )
     }
 

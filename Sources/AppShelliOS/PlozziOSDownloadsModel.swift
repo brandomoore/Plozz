@@ -87,6 +87,7 @@ final class PlozziOSDownloadsModel {
         } else {
             local.posterURL = poster ?? local.posterURL
         }
+        local.logoURL = matches.lazy.compactMap { self.artworkURL(for: $0, role: .logo) }.first
         local.isFavorite = true
         local.allowsTitleBasedMetadataMatching = false
         return local
@@ -186,7 +187,7 @@ final class PlozziOSDownloadsModel {
     private let storage: (any DownloadStorageLocating)?
     private let defaults: UserDefaults?
     @ObservationIgnored
-    private var artworkSettings: @MainActor () -> ArtworkSettings = { .default }
+    private var artworkPolicy: @MainActor () -> ArtworkPresentationPolicy = { .init(area: .downloads) }
     private let policyKey: String
     private let preferencesKey: String
     private let renditionCapabilitiesKey: String
@@ -221,6 +222,7 @@ final class PlozziOSDownloadsModel {
     private let resolveArtworkItem: @MainActor (DownloadedMediaRecord) async throws -> MediaItem?
     private let loadArtwork: @Sendable (MediaItem, ArtworkPresentationPolicy) async throws -> Data
     private let loadPosterArtwork: @Sendable (MediaItem, ArtworkPresentationPolicy) async throws -> Data
+    private let loadLogoArtwork: @Sendable (MediaItem, ArtworkPresentationPolicy) async throws -> Data
     @ObservationIgnored
     private var verifiedArtwork: Set<String> = []
     @ObservationIgnored
@@ -254,13 +256,14 @@ final class PlozziOSDownloadsModel {
         sourceUserID: (@MainActor @Sendable (String) -> String?)? = nil,
         preferredAudioLanguages:
             @escaping @MainActor (MediaItem) -> [String],
-        artworkSettings: @escaping @MainActor () -> ArtworkSettings = { .default },
+        artworkPolicy: @escaping @MainActor () -> ArtworkPresentationPolicy = { .init(area: .downloads) },
         startsActive: Bool = true,
         activityScheduler: (any PlozziOSDownloadActivityScheduling)? = PlozziOSDownloadActivity.systemScheduler(),
         notificationClient: any PlozziOSDownloadNotificationClient = PlozziOSSystemDownloadNotificationClient(),
         resolveArtworkItem: @escaping @MainActor (DownloadedMediaRecord) async throws -> MediaItem? = { _ in nil },
         loadArtwork: (@Sendable (MediaItem) async throws -> Data)? = nil,
         loadPosterArtwork: (@Sendable (MediaItem) async throws -> Data)? = nil,
+        loadLogoArtwork: (@Sendable (MediaItem, ArtworkPresentationPolicy) async throws -> Data)? = nil,
         managedURLResolver:
             @escaping PlozziOSBackgroundHTTPDownloadEngine.URLResolver,
         saveSubtitles: DownloadQueue.SubtitleSaver? = nil,
@@ -326,7 +329,7 @@ final class PlozziOSDownloadsModel {
         self.providerKind = providerKind
         self.sourceUserID = sourceUserID
         self.preferredAudioLanguages = preferredAudioLanguages
-        self.artworkSettings = artworkSettings
+        self.artworkPolicy = artworkPolicy
         self.resolveArtworkItem = resolveArtworkItem
         self.loadArtwork = { item, policy in
             if let loadArtwork { return try await loadArtwork(item) }
@@ -335,6 +338,9 @@ final class PlozziOSDownloadsModel {
         self.loadPosterArtwork = { item, policy in
             if let loadPosterArtwork { return try await loadPosterArtwork(item) }
             return try await PlozziOSDownloadArtwork.load(for: item, policy: policy, role: .poster)
+        }
+        self.loadLogoArtwork = loadLogoArtwork ?? { item, policy in
+            try await PlozziOSDownloadArtwork.load(for: item, policy: policy, role: .logo)
         }
         self.allowsCellular = policy.allowsExpensiveNetwork
         self.pausesOnLowDataMode = policy.pausesOnConstrainedNetwork
@@ -441,6 +447,7 @@ final class PlozziOSDownloadsModel {
         self.resolveArtworkItem = { _ in nil }
         self.loadArtwork = { try await PlozziOSDownloadArtwork.load(for: $0, policy: $1) }
         self.loadPosterArtwork = { try await PlozziOSDownloadArtwork.load(for: $0, policy: $1, role: .poster) }
+        self.loadLogoArtwork = { try await PlozziOSDownloadArtwork.load(for: $0, policy: $1, role: .logo) }
         self.allowsCellular = false
         self.pausesOnLowDataMode = true
         self.downloadQuality = .original
@@ -511,10 +518,9 @@ final class PlozziOSDownloadsModel {
     /// that must answer without awaiting (building a menu as it opens). `records`
     /// is the already-loaded published snapshot, so this needs no actor hop.
     func cachedRecord(forSelectedVersionOf item: MediaItem) -> DownloadedMediaRecord? {
-        let indexedRecords = recordIndex.records
-        guard !indexedRecords.isEmpty else { return nil }
+        guard !recordIndex.isEmpty else { return nil }
         if item.kind == .episode, item.explicitSourceSelection {
-            return DownloadMediaIdentity.selectedRecord(for: item, in: indexedRecords)
+            return DownloadMediaIdentity.selectedRecord(for: item, in: fallbackRecords(forSourceID: item.id))
                 .flatMap { recordIndex.record(forKey: $0.identityKey) }
         }
         // An item can carry SEVERAL identities (the same title on more than one
@@ -539,7 +545,7 @@ final class PlozziOSDownloadsModel {
            ) {
             return record
         }
-        return indexedRecords.first {
+        return fallbackRecords(forSourceID: item.id).first {
             $0.versionID == versionID && $0.snapshot.sourceItemID == item.id
         }.flatMap { recordIndex.record(forKey: $0.identityKey) }
     }
@@ -586,27 +592,24 @@ final class PlozziOSDownloadsModel {
     /// episode row has no explicit version selected, any downloaded copy satisfies
     /// its badge just as the registry's authoritative `record(for:)` lookup does.
     func cachedRecord(for item: MediaItem) -> DownloadedMediaRecord? {
-        let indexedRecords = recordIndex.records
-        guard !indexedRecords.isEmpty else { return nil }
+        guard !recordIndex.isEmpty else { return nil }
         let identities = MediaItemIdentity.identities(for: item)
-        for identity in identities {
-            let key = MediaIdentityKey.string(for: identity)
-            if let record = recordsByKey[key]
-                ?? recordsByIdentityKey[key]?.first {
-                return recordIndex.record(forKey: record.identityKey)
-            }
+        let keys = identities.map(MediaIdentityKey.string(for:))
+        for key in keys {
+            if let record = recordIndex.record(forKey: key) { return record }
         }
-        if identities.isEmpty, let identity = DownloadMediaIdentity.primary(for: item) {
-            let key = MediaIdentityKey.string(for: identity)
-            if let record = recordsByKey[key]
-                ?? recordsByIdentityKey[key]?.first {
-                return recordIndex.record(forKey: record.identityKey)
-            }
+        if identities.isEmpty, let identity = DownloadMediaIdentity.primary(for: item),
+           let record = recordIndex.record(forKey: MediaIdentityKey.string(for: identity)) {
+            return record
+        }
+        // Match the registry: exact copies across all identities precede versioned copies.
+        if let key = keys.compactMap({ recordsByIdentityKey[$0]?.first?.identityKey }).min() {
+            return recordIndex.record(forKey: key)
         }
         let expectedAccountSource = item.sourceAccountID.map {
             "\(DownloadMediaIdentity.accountSourcePrefix)\($0)"
         }
-        let sourceScopedMatches = indexedRecords.filter {
+        let sourceScopedMatches = fallbackRecords(forSourceID: item.id).filter {
             guard case .external(let source, let value) = $0.identity,
                   value == item.id else {
                 return false
@@ -619,6 +622,10 @@ final class PlozziOSDownloadsModel {
         guard expectedAccountSource != nil || sourceScopedMatches.count == 1 else { return nil }
         return sourceScopedMatches.sorted { $0.identityKey < $1.identityKey }.first
             .flatMap { recordIndex.record(forKey: $0.identityKey) }
+    }
+
+    private func fallbackRecords(forSourceID id: String) -> [DownloadedMediaRecord] {
+        recordIndex.fallbackKeys(forSourceID: id).compactMap { recordsByKey[$0] }
     }
 
     @discardableResult
@@ -755,7 +762,11 @@ final class PlozziOSDownloadsModel {
 
     func artworkURL(for record: DownloadedMediaRecord, role: PinnedMediaSnapshot.ArtworkRole) -> URL? {
         guard let entry = artworkFiles[record.identityKey], entry.matches(record) else { return nil }
-        return role == .poster ? entry.posterURL : entry.url
+        return switch role {
+        case .landscape: entry.url
+        case .poster: entry.posterURL
+        case .logo: entry.logoURL
+        }
     }
 
     func detailItem(for record: DownloadedMediaRecord) -> MediaItem? {
@@ -786,6 +797,7 @@ final class PlozziOSDownloadsModel {
                 ? artworkURL(for: record) : artworkURL(for: record, role: .poster) ?? artworkURL(for: record),
             seriesPosterURL: record.snapshot.kind == .episode ? artworkURL(for: record, role: .poster) : nil,
             backdropURL: artworkURL(for: record),
+            logoURL: artworkURL(for: record, role: .logo),
             providerIDs: record.snapshot.providerIDs,
             allowsTitleBasedMetadataMatching: !OfflineMode.shared.isEnabled,
             sourceAccountID: accountID,
@@ -1146,10 +1158,7 @@ final class PlozziOSDownloadsModel {
               ) else {
             return
         }
-        let artworkPolicy = ArtworkPresentationPolicy(
-            area: .downloads, settings: artworkSettings(),
-            providers: MetadataProviderSettingsStore().load()
-        )
+        let artworkPolicy = artworkPolicy()
         let taskID = UUID()
         let task = Task { @MainActor [weak self] in
             _ = await ArtworkSession.warmLimiter.runUnlessCancelled { [weak self] in
@@ -1211,7 +1220,11 @@ final class PlozziOSDownloadsModel {
                       artworkNetworkConditions.map(policy.allows) == true,
                       let current = await registry.record(forKey: identityKey),
                       current.createdAt == record.createdAt, recordIsAuthorized(current) else { return }
-                let load = role == .poster ? loadPosterArtwork : loadArtwork
+                let load = switch role {
+                case .landscape: loadArtwork
+                case .poster: loadPosterArtwork
+                case .logo: loadLogoArtwork
+                }
                 let data: Data
                 if let item = resolvedItem {
                     do {
@@ -1235,7 +1248,7 @@ final class PlozziOSDownloadsModel {
                       recordIsAuthorized(current), artworkNetworkConditions.map(policy.allows) == true else {
                     throw CancellationError()
                 }
-                let url = try await artworkIndex.write(data, for: record, storage: storage)
+                let url = try await artworkIndex.write(data, for: record, role: role, storage: storage)
                 unattachedFile = url
                 try Task.checkCancellation()
                 guard acceptsNewWork, applicationIsActive, !OfflineMode.shared.isEnabled,
@@ -1250,6 +1263,9 @@ final class PlozziOSDownloadsModel {
             } catch is CancellationError {
                 if let unattachedFile { await artworkIndex.removeUnattachedFile(at: unattachedFile) }
                 return
+            } catch PlozziOSDownloadArtwork.Failure.unavailable where role == .logo {
+                // A title need not have a wordmark. Recheck on the next active artwork refresh.
+                continue
             } catch {
                 complete = false
                 if let unattachedFile { await artworkIndex.removeUnattachedFile(at: unattachedFile) }

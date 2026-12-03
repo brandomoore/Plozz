@@ -12,6 +12,82 @@ import XCTest
 
 @MainActor
 final class HomeMultiServerLoadingTests: XCTestCase {
+    func testHomeSignInTracksCurrentProfileAndCompletedLibraryDiscovery() async throws {
+        let suite = "HomeSignIn.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let sync = UserDefaults.standard.object(forKey: SyncSetupFeatureFlag.storageKey)
+        UserDefaults.standard.set(false, forKey: SyncSetupFeatureFlag.storageKey)
+        defer {
+            UserDefaults.standard.set(sync, forKey: SyncSetupFeatureFlag.storageKey)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let account = Account(server: .init(id: "plex", name: "Home server", baseURL: URL(string: "https://plex.invalid")!,
+                                            provider: .plex), userID: "viewer", userName: "Viewer", deviceID: "fixture")
+        try store.add(account, token: "fixture")
+        let profileStore = ProfileStore(defaults: defaults)
+        let profiles = ProfilesModel(store: profileStore)
+        let profile = profiles.add(name: "Viewer", activeAccountIDs: [account.id], isAwaitingSetup: false)
+        profiles.markFirstRunProfileSetupComplete()
+        profiles.select(profile.id)
+        let app = PlozziOSAppModel(appAdmissionStore: AppAdmissionStore(defaults: defaults), accountStore: store, profileStore: profileStore)
+        defer { app.downloads.beginProfileTransition() }
+        app.selectProfile(profile.id)
+        var credentialAvailable = false
+        app.accountsProviders.tokenResolver = { id in credentialAvailable ? store.token(for: id) : nil }
+        app.accountsProviders.reloadAccounts()
+        let refreshed = await app.refreshNavigationLibraries()
+        XCTAssertTrue(refreshed)
+        XCTAssertEqual(app.settings.discoveredLibraries.failures[account.id], .unauthorized)
+        XCTAssertTrue(app.allowsHomeContentLoading, app.liveTVAdmissionDiagnostic)
+        let notice = try XCTUnwrap(app.homeSignInNotice, "offline=\(app.isOfflineMode), connected=\(String(describing: app.offlineMode.hasNetworkConnection))")
+        XCTAssertEqual(notice.provider, .plex)
+        let router = ManagedProviderSetupRouter()
+        app.openHomeSignIn(notice, using: router)
+        XCTAssertEqual(router.reauthenticationAccount?.id, account.id)
+        router.reauthenticationAccount = nil
+        app.offlineMode.updateNetworkConnection(false)
+        app.openHomeSignIn(notice, using: router)
+        XCTAssertNil(router.reauthenticationAccount)
+        app.offlineMode.updateNetworkConnection(true)
+        app.dismissHomeSignIn(notice)
+        _ = await app.refreshNavigationLibraries()
+        XCTAssertNil(app.homeSignInNotice, "Refreshing the same failure must not undo dismissal.")
+
+        app.accountsProviders.registry.register(.plex) { context in
+            MultiServerHomeProvider(session: context.session, requests: MultiServerHomeRequests(), artwork: nil, slowLoading: false)
+        }
+        let shell = PlozziOSTabShell(
+            appModel: app, homeViewModelBox: LazyViewState<HomeViewModel>(),
+            onAddServer: {}, showingSettings: .constant(false), showingProfileSwitcher: .constant(false),
+            deferredPairingURL: .constant(nil), systemColorScheme: .dark
+        )
+        let emptyHome = shell.sharedHomeViewModel
+        credentialAvailable = true
+        let recovery = app.accountsProviders.makeAccountReauthentication(account: account, isAuthorized: { true }, onComplete: {})
+        try recovery.complete(account.session(token: "fixture"))
+        XCTAssertEqual(app.accountsProviders.primaryActiveAccount?.credentialRevision, account.credentialRevision)
+        XCTAssertFalse(shell.sharedHomeViewModel === emptyHome, "Home must retry even when Plex returns the same credential.")
+        app.openHomeSignIn(notice, using: router)
+        XCTAssertNil(router.reauthenticationAccount, "The old action must expire after a successful sign-in.")
+        _ = await app.refreshNavigationLibraries()
+        XCTAssertEqual(app.settings.discoveredLibraries.state.value?.map(\.library.id), ["movies"])
+        XCTAssertNil(app.homeSignInNotice)
+        app.accountsProviders.tokenResolver = { _ in nil }
+        _ = await app.refreshNavigationLibraries()
+        let recurrence = try XCTUnwrap(app.homeSignInNotice, "A new failure after recovery must be actionable.")
+        app.settings.discoveredLibraries.failures = [account.id: .serverUnreachable]
+        XCTAssertNil(app.homeSignInNotice)
+        app.settings.discoveredLibraries.failures = [account.id: .invalidCredentials]
+        app.offlineMode.isEnabled = true
+        XCTAssertNil(app.homeSignInNotice)
+        app.offlineMode.isEnabled = false
+        let other = app.profiles.add(name: "Other viewer", isAwaitingSetup: false)
+        app.selectProfile(other.id)
+        app.openHomeSignIn(recurrence, using: router)
+        XCTAssertNil(router.reauthenticationAccount, "A tap captured for the old viewer must not open sign-in.")
+    }
+
     func testPerformanceHomeLoadingAcrossTwentyServers() async throws {
         try PerformanceProbe.requireEnabled()
         try await PerformanceProbe.measure(self, scenario: "mobile-home-multi-server-loading") {
@@ -604,7 +680,7 @@ private struct MultiServerHomeProvider: MediaProvider {
     let artwork: URL?
     let slowLoading: Bool
     var gate: HomeStartupResponseGate? = nil
-    var kind: ProviderKind { .jellyfin }
+    var kind: ProviderKind { session.server.provider }
 
     func libraries() async throws -> [MediaLibrary] {
         try await gate?.wait()

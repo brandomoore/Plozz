@@ -17,6 +17,19 @@ public struct CastRowView: View {
     private let onFocusEntered: (() -> Void)?
 
     @Environment(\.plozzMetrics) private var metrics
+    #if os(tvOS)
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @State private var castHasFocus = false
+    @State private var lastFocusedCreditID: String?
+
+    private var entryCreditID: String? {
+        guard !castHasFocus, !voiceOver else { return nil }
+        if let lastFocusedCreditID, credits.contains(where: { $0.id == lastFocusedCreditID }) {
+            return lastFocusedCreditID
+        }
+        return credits.first?.id
+    }
+    #endif
 
     public init(
         title: LocalizedStringResource? = "Cast",
@@ -32,6 +45,10 @@ public struct CastRowView: View {
 
     public var body: some View {
         if !credits.isEmpty {
+            let trailingInset = max(PlozzTheme.Metrics.screenPadding, metrics.circleFocusPadding)
+            #if os(tvOS)
+            let entryID = entryCreditID
+            #endif
             VStack(alignment: .leading, spacing: metrics.sectionTitleSpacing) {
                 if let title {
                     Text(title)
@@ -42,11 +59,18 @@ public struct CastRowView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: metrics.cardSpacing) {
                         ForEach(credits) { credit in
-                            CastMemberCard(credit: credit, onFocusEntered: onFocusEntered)
+                            CastMemberCard(credit: credit) {
+                                #if os(tvOS)
+                                lastFocusedCreditID = credit.id
+                                #endif
+                                onFocusEntered?()
+                            }
+                            #if os(tvOS)
+                            .disabled(entryID != nil && entryID != credit.id)
+                            #endif
                         }
                     }
-                    .padding(.leading, leadingInset)
-                    .padding(.trailing, PlozzTheme.Metrics.screenPadding)
+                    .scrollTargetLayout()
                     // Keep the rail clipping (no `scrollClipDisabled`) so the focus
                     // engine holds the first/last card at its inset, and reserve room
                     // *inside* the clip for the focused card's lift + shadow. The
@@ -54,6 +78,20 @@ public struct CastRowView: View {
                     // the row's height is unchanged — only the clip grows.
                     .padding(.vertical, metrics.railShadowClearance)
                 }
+                .contentMargins(.leading, leadingInset, for: .scrollContent)
+                .contentMargins(.trailing, trailingInset, for: .scrollContent)
+                #if os(tvOS)
+                .ignoresSafeArea(.container, edges: .trailing)
+                .background {
+                    NativeFocusRegionObserver(
+                        onFocusExited: { castHasFocus = false },
+                        onFocusEntered: { castHasFocus = true }
+                    )
+                }
+                #endif
+                .fittingSpecialtyMediaRail(leadingInset: leadingInset, spacing: metrics.cardSpacing,
+                                           horizontalContentMargins: leadingInset + trailingInset)
+                .scrollTargetBehavior(.viewAligned(limitBehavior: .never))
                 .accessibilityIdentifier("detail-cast-rail")
                 .padding(.top, metrics.railClearanceOffset(for: PlozzTheme.Spacing.small))
                 .padding(.bottom, metrics.railClearanceOffset(for: PlozzTheme.Spacing.large))
@@ -71,6 +109,7 @@ private struct CastMemberCard: View {
     private var person: MediaPerson { credit.person }
 
     @Environment(\.plozzMetrics) private var metrics
+    @Environment(\.specialtyMediaRailViewport) private var viewport
     @Environment(\.locale) private var locale
     /// Installed per navigation stack. When absent the tile stays inert, which is
     /// the right behaviour on surfaces that have nowhere to push a person to.
@@ -82,8 +121,9 @@ private struct CastMemberCard: View {
     private static let scale: CGFloat = 1.25
 
     var body: some View {
-        let diameter = metrics.castTileDiameter * Self.scale
-        let slot = diameter + metrics.circleFocusPadding * 2
+        let margin = metrics.circleFocusPadding
+        let slot = viewport.slot(preferred: metrics.castTileDiameter * Self.scale + 2 * margin, sideMargin: margin)
+        let diameter = max(1, slot - 2 * margin)
         CircularFocusTile(
             diameter: diameter,
             focusPadding: metrics.circleFocusPadding,

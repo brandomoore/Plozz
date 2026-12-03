@@ -127,7 +127,12 @@ public struct MediaPersonCredit: Identifiable, Equatable, Sendable {
         }
         let remainingCast = cast.filter { !shown.contains($0.id) }
         shown.formUnion(remainingCast.map(\.id))
-        return leading + featuredCrew + remainingCast + crew.filter { !shown.contains($0.id) }
+        var ordered = leading + featuredCrew + remainingCast + crew.filter { !shown.contains($0.id) }
+        if let index = ordered.firstIndex(where: { $0.crewRoles.contains(.director) }), index != 0 {
+            let director = ordered.remove(at: index)
+            ordered.insert(director, at: 0)
+        }
+        return ordered
     }
 }
 

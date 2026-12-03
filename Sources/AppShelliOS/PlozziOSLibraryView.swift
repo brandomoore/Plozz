@@ -204,6 +204,7 @@ struct PlozziOSLibraryCard: View {
 struct PlozziOSLibraryGridView: View {
     @Environment(PlozziOSAppModel.self) private var appModel
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.plozzMetrics) private var metrics
     @Environment(\.themePalette) private var palette
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -452,6 +453,7 @@ struct PlozziOSLibraryGridView: View {
                             style: viewModel.gridStyle == .landscape ? .landscape : .poster,
                             provider: provider,
                             isCombinedLibrary: isCombinedLibrary,
+                            childFolderLibrary: viewModel.childFolderLibrary(for:),
                             playlistOrigin: { viewModel.playlistOrigin(at: index) },
                             onAppear: { await viewModel.itemAppeared(at: index, generation: generation) },
                             onDisappear: { viewModel.itemDisappeared(at: index, generation: generation) }
@@ -459,7 +461,7 @@ struct PlozziOSLibraryGridView: View {
                         .id(index)
                     }
                 }
-                .padding(.horizontal, horizontalInset - posterArtworkInset)
+                .padding(.horizontal, gridInset)
                 .accessibilityIdentifier("library-grid")
             }
         case let .failed(error):
@@ -502,6 +504,13 @@ struct PlozziOSLibraryGridView: View {
                     horizontalSizeClass: horizontalSizeClass, isRunningOnMac: metrics.usesDesktopSizing
                 )
             }
+            if viewModel.browseScope == .library, settings.density.density == .standard,
+               UIDevice.current.userInterfaceIdiom == .phone, horizontalSizeClass == .compact, verticalSizeClass == .regular {
+                // Fit three whole columns from a 375-point phone up, keeping both artwork keylines.
+                let gap: CGFloat = 12
+                let minimum = (375 - 2 * gridInset - 2 * gap) / 3
+                return [GridItem(.adaptive(minimum: minimum), spacing: gap)]
+            }
             return settings.density.density.iOSPosterGridColumns(
                 horizontalSizeClass: horizontalSizeClass, isRunningOnMac: metrics.usesDesktopSizing
             )
@@ -543,6 +552,8 @@ struct PlozziOSLibraryGridView: View {
         PlozziOSPageLayout.horizontalInset(for: horizontalSizeClass)
     }
 
+    private var gridInset: CGFloat { horizontalInset - posterArtworkInset }
+
     private var sortControl: some View {
         BrowseSortMenu(sort: viewModel.sort, fields: viewModel.availableSortFields) { sort in
             Task { await viewModel.setSort(sort) }
@@ -573,10 +584,7 @@ private struct PlozziOSLibraryContentModeControl: View {
 
 struct PlozziOSLibraryRecommendationRow: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @Environment(\.plozzMetrics) private var metrics
     @Environment(\.plozzCardStyle) private var cardStyle
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @ScaledMetric(relativeTo: .headline) private var accessiblePosterWidth: CGFloat = 116
     let section: LibrarySection
     let spoilerSettings: SpoilerSettings
     let showsSeriesArtwork: Bool
@@ -584,13 +592,19 @@ struct PlozziOSLibraryRecommendationRow: View {
     let onSelect: (MediaItem, MediaArtworkZoomSource) -> Void
 
     var body: some View {
+        let style: PosterCardView.Style = section.id == "continueWatching"
+            ? continueWatchingLayout.cardStyle
+            : (section.style.forMediaGroup(section.items) == .poster ? .poster : .landscape)
+        PlozziOSHomeRailLayout(isContinueWatching: style == .landscape && section.id == "continueWatching") { metrics in
+            rail(metrics: metrics, style: style)
+        }
+    }
+
+    private func rail(metrics: PlozzMetrics, style: PosterCardView.Style) -> some View {
         let inset = PlozziOSPageLayout.horizontalInset(
             for: horizontalSizeClass, usesDesktopSizing: metrics.usesDesktopSizing
         )
-        let style: PosterCardView.Style = section.id == "continueWatching"
-            ? continueWatchingLayout.cardStyle
-            : (section.style == .poster ? .poster : .landscape)
-        PlozziOSMediaSection(
+        return PlozziOSMediaSection(
             title: section.displayName,
             artworkInset: cardStyle == .framed ? metrics.cardInset : 0
         ) {
@@ -600,21 +614,26 @@ struct PlozziOSLibraryRecommendationRow: View {
                     spacing: PlozziOSMediaRailLayout.stackSpacing(metrics: metrics, cardStyle: cardStyle)
                 ) {
                     ForEach(MediaRowView.uniqued(section.items), id: \.stablePresentationID) { item in
+                        let itemStyle: PosterCardView.Style = section.id != "continueWatching" && item.isPersonalVideo ? .landscape : style
                         MediaArtworkZoomButton(id: item.stablePresentationID) { source in
                             onSelect(item, source)
                         } label: {
                             PlozziOSPosterCard(
-                                item: item, style: style,
+                                item: item, style: itemStyle,
                                 showsSeriesArtwork: showsSeriesArtwork,
                                 spoilerSettings: spoilerSettings,
                                 showsResumeChip: section.id == "continueWatching"
                             )
-                            .frame(width: cardWidth(style: style))
+                            .frame(width: metrics.cardSlotWidth(
+                                for: itemStyle, cardStyle: cardStyle, showsSeriesArtwork: showsSeriesArtwork
+                            ))
                         }
                         .buttonStyle(.plain)
                     }
                 }
+                .scrollTargetLayout()
             }
+            .scrollTargetBehavior(.viewAligned(limitBehavior: .never))
             .contentMargins(.horizontal,
                             PlozziOSMediaRailLayout.artworkAlignedInset(inset, metrics: metrics, cardStyle: cardStyle),
                             for: .scrollContent)
@@ -622,12 +641,6 @@ struct PlozziOSLibraryRecommendationRow: View {
         }
     }
 
-    private func cardWidth(style: PosterCardView.Style) -> CGFloat {
-        let width = metrics.cardSlotWidth(for: style, cardStyle: cardStyle, showsSeriesArtwork: showsSeriesArtwork)
-        return style == .poster && dynamicTypeSize.isAccessibilitySize
-            ? max(width, accessiblePosterWidth)
-            : width
-    }
 }
 
 private struct PlozziOSLibraryItemCell: View {
@@ -638,6 +651,7 @@ private struct PlozziOSLibraryItemCell: View {
     var style: PosterCardView.Style = .poster
     let provider: any MediaProvider
     var isCombinedLibrary = false
+    let childFolderLibrary: (MediaItem) -> MediaLibrary?
     let playlistOrigin: () -> VideoPlaylistPlaybackOrigin?
     let onAppear: () async -> Void
     let onDisappear: () -> Void
@@ -654,10 +668,7 @@ private struct PlozziOSLibraryItemCell: View {
                         card
                     }
                     .buttonStyle(.plain)
-                } else if let library = MediaFolderNavigation.library(
-                    for: item,
-                    providerKind: provider.kind
-                ) {
+                } else if let library = childFolderLibrary(item) {
                     NavigationLink(
                         value: PlozziOSLibraryRoute(
                             library: library,

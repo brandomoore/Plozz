@@ -74,6 +74,7 @@ public struct SeasonEpisodeCoverage: Equatable, Sendable {
     public let unaired: Int
 
     public var hasUnavailableEpisodes: Bool { inLibrary < total }
+    public var hasGapsOtherThanUnaired: Bool { inLibrary < total - unaired }
 
     public var title: LocalizedStringResource {
         "\(inLibrary) of \(total) episodes in library"
@@ -87,15 +88,16 @@ public struct SeasonEpisodeList: Equatable, Sendable {
     public let coverage: SeasonEpisodeCoverage?
     public let hasNumberingConflict: Bool
 
+    public static func isLibraryEpisode(_ episode: MediaItem, of series: MediaItem) -> Bool {
+        episode.kind == .episode && episode.scheduledAirDate == nil && episode.locallyValidatedPlayableSource
+            && (series.sourceAccountID == nil || episode.sourceAccountID == series.sourceAccountID)
+            && (episode.seriesID == nil || episode.seriesID == series.id)
+    }
+
     public static func downloadableEpisodes(from episodes: [MediaItem], for series: MediaItem) -> [MediaItem] {
         var seen = Set<String>()
         return EpisodeSequence.sorted(episodes.filter {
-            $0.kind == .episode
-                && $0.scheduledAirDate == nil
-                && $0.locallyValidatedPlayableSource
-                && (series.sourceAccountID == nil || $0.sourceAccountID == series.sourceAccountID)
-                && ($0.seriesID == nil || $0.seriesID == series.id)
-                && seen.insert($0.stablePresentationID).inserted
+            isLibraryEpisode($0, of: series) && seen.insert($0.stablePresentationID).inserted
         })
     }
 

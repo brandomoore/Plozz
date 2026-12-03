@@ -72,6 +72,14 @@ struct SourceOnboardingFixture: View {
 
         }
         .environment(profiles)
+        .environment(\.profileSourceDestination, { accountID, canManage in
+            AnyView(Group {
+                if canManage() {
+                    Text(verbatim: accountID)
+                        .accessibilityIdentifier("fixture-profile-source")
+                }
+            })
+        })
         .environment(\.themePalette, ProcessInfo.processInfo.arguments.contains("--light") ? .light : .dark)
         .environment(\.colorScheme, ProcessInfo.processInfo.arguments.contains("--light") ? .light : .dark)
         .task {
@@ -294,6 +302,7 @@ private struct SetupCardsFixture: View {
             createChannel: { selectedAction = "library" }
         )
         .frame(width: arguments.contains("--setup-compact") ? 720 : nil)
+        .background { HomeAmbientMeshBackground(isActive: false) }
         .settingsPageBackground()
         .environment(\.layoutDirection, arguments.contains("--rtl") ? .rightToLeft : .leftToRight)
         .environment(\.themePalette, arguments.contains("--light") ? .light : .dark)

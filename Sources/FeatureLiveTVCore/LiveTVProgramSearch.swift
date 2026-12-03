@@ -1,13 +1,13 @@
 import Foundation
 
-struct LiveTVProgramSearchMatcher {
+public struct LiveTVProgramSearchMatcher: Sendable {
     let tokens: [String]
 
     init(_ query: String) {
         tokens = Self.words(String(query.prefix(2_048))).prefix(12).map { String($0.prefix(128)) }
     }
 
-    func matches(_ title: String) -> Bool {
+    public func matches(_ title: String) -> Bool {
         guard !tokens.isEmpty else { return false }
         let words = Self.words(title)
         return tokens.allSatisfy { token in words.contains { $0.hasPrefix(token) } }
@@ -22,7 +22,7 @@ struct LiveTVProgramSearchMatcher {
 /// Bounded merge for already-cached native programmes; never sort/materialize a
 /// second full catalogue on the main actor just to display the first 100 matches.
 struct LiveTVProgramSearchResults {
-    private let limit: Int
+    let limit: Int
     private var heap: [LiveTVPrototypeProgram] = []
     private var ids: Set<String> = []
 

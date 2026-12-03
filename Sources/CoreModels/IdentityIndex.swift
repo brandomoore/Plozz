@@ -17,6 +17,8 @@ public struct IndexedSource: Hashable, Sendable, Codable {
     public var accountID: String
     /// **This server's** local id for the title (Jellyfin item id / Plex ratingKey).
     public var itemID: String
+    /// Optional for snapshots written before library-scoped discovery.
+    public var libraryID: String?
     /// The backend kind — labels the picker and routes future per-backend logic.
     public var providerKind: ProviderKind?
     /// Friendly server name for the picker, when known.
@@ -44,6 +46,7 @@ public struct IndexedSource: Hashable, Sendable, Codable {
     public init(
         accountID: String,
         itemID: String,
+        libraryID: String? = nil,
         providerKind: ProviderKind? = nil,
         serverName: String? = nil,
         accountName: String? = nil,
@@ -54,6 +57,7 @@ public struct IndexedSource: Hashable, Sendable, Codable {
     ) {
         self.accountID = accountID
         self.itemID = itemID
+        self.libraryID = libraryID
         self.providerKind = providerKind
         self.serverName = serverName
         self.accountName = accountName
@@ -78,6 +82,7 @@ public struct IndexedSource: Hashable, Sendable, Codable {
         MediaSourceRef(
             accountID: accountID,
             itemID: itemID,
+            libraryID: libraryID,
             kind: kind,
             providerKind: providerKind,
             serverName: serverName,
@@ -525,7 +530,8 @@ public actor IdentityIndex {
     public func ingest(
         _ items: [MediaItem],
         accountID: String,
-        serverInfo: SourceServerInfo? = nil
+        serverInfo: SourceServerInfo? = nil,
+        libraryID: String? = nil
     ) {
         guard !items.isEmpty else { return }
         // While an account is rebuilding, ingest into its shadow bucket so the live
@@ -541,6 +547,7 @@ public actor IdentityIndex {
             let source = IndexedSource(
                 accountID: accountID,
                 itemID: item.id,
+                libraryID: item.libraryID ?? libraryID,
                 providerKind: serverInfo?.providerKind,
                 serverName: serverInfo?.serverName,
                 accountName: serverInfo?.accountName,

@@ -30,15 +30,21 @@ public final class ProfileSetupNavigationState: ObservableObject {
 public struct ProfileSetupLibrariesView: View {
     private let scope: ProfileLibrariesScope
     private let onDone: () -> Void
+    private let onBack: (() -> Void)?
+    private let onClose: (() -> Void)?
     @ObservedObject private var navigationState: ProfileSetupNavigationState
 
     public init(
         scope: ProfileLibrariesScope,
         navigationState: ProfileSetupNavigationState = ProfileSetupNavigationState(),
+        onBack: (() -> Void)? = nil,
+        onClose: (() -> Void)? = nil,
         onDone: @escaping () -> Void
     ) {
         self.scope = scope
         self.navigationState = navigationState
+        self.onBack = onBack
+        self.onClose = onClose
         self.onDone = onDone
     }
 
@@ -55,6 +61,9 @@ public struct ProfileSetupLibrariesView: View {
                     MyLibrariesDetailView(scope: scope)
                     doneBar
                 }
+                #if os(tvOS)
+                .onExitCommand(perform: onBack)
+                #endif
                 .navigationDestination(for: SettingsRoute.self) { route in
                     // Both identity pages the Libraries screen can push. Missing
                     // one here would dead-end that row during setup only, which
@@ -83,10 +92,16 @@ public struct ProfileSetupLibrariesView: View {
     private var doneBar: some View {
         HStack {
             Spacer()
+            if let onBack {
+                Button("Back", action: onBack).plozzActionButton(role: .secondary)
+            }
             Button(action: onDone) {
-                Text("Done")
+                Text("Continue")
             }
             .plozzActionButton()
+            if let onClose {
+                Button("Close", action: onClose).plozzActionButton(role: .secondary)
+            }
             Spacer()
         }
         .padding(.vertical, 24)

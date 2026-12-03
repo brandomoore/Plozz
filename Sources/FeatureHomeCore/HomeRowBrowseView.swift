@@ -12,6 +12,10 @@ public struct HomeRowBrowseView<Card: View>: View {
     @Environment(\.plozzMetrics) private var metrics
     @Environment(\.plozzNavigationContentInset) private var navigationInset
     @State private var moreRequest = 0
+    @State private var finishedOpeningLoad = false
+    #if os(iOS)
+    @Environment(\.themePalette) private var palette
+    #endif
     #if os(tvOS)
     @Namespace private var entryFocusScope
     @State private var hasResolvedEntryFocus = false
@@ -47,49 +51,17 @@ public struct HomeRowBrowseView<Card: View>: View {
                 .lineLimit(1)
                 .focusSection()
                 #endif
-                if model.query == model.appliedQuery {
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: metrics.gridSpacing) {
-                        ForEach(model.items, id: \.stablePresentationID) { item in
-                            card(item)
-                                #if os(tvOS)
-                                .disabled(!hasResolvedEntryFocus && item.stablePresentationID != model.items.first?.stablePresentationID)
-                                .prefersDefaultFocus(
-                                    !hasResolvedEntryFocus && item.stablePresentationID == model.items.first?.stablePresentationID,
-                                    in: entryFocusScope
-                                )
-                                #endif
-                                .onAppear {
-                                    if item.stablePresentationID == model.items.last?.stablePresentationID,
-                                       model.hasMore, !model.isLoading, model.error == nil {
-                                        moreRequest += 1
-                                    }
-                                }
-                        }
-                    }
-                    #if os(tvOS)
-                    .background {
-                        NativeFocusRegionObserver(isEnabled: !hasResolvedEntryFocus) { hasResolvedEntryFocus = true }
-                    }
-                    #endif
+                #if os(iOS)
+                PlozzReservedPlaceholder(isPending: awaitsGrid, revealsPlaceholder: true) {
+                    loadingGrid
+                } content: {
+                    mediaGrid
+                    footer
                 }
-                if let error = model.error {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(error.userMessage)
-                        Button("Retry") { moreRequest += 1 }
-                    }
-                } else if model.isLoading || model.query != model.appliedQuery {
-                    ProgressView()
-                        .frame(maxWidth: .infinity)
-                } else if model.hasMore {
-                    Button("Load more") { moreRequest += 1 }
-                        #if os(tvOS)
-                        .disabled(awaitsGridEntry)
-                        #endif
-                        .onAppear { moreRequest += 1 }
-                } else if model.items.isEmpty {
-                    Text("No titles to show")
-                        .plozzForeground(.secondary)
-                }
+                #else
+                mediaGrid
+                footer
+                #endif
             }
             .padding(.leading, horizontalPadding + navigationInset)
             .padding(.trailing, horizontalPadding)
@@ -97,7 +69,10 @@ public struct HomeRowBrowseView<Card: View>: View {
         }
         .scrollClipDisabled()
         .accessibilityIdentifier("home-row-browser")
-        .task(id: LoadKey(query: model.query, snapshot: model.liveSnapshot)) { await model.load() }
+        .task(id: LoadKey(query: model.query, snapshot: model.liveSnapshot)) {
+            await model.load()
+            if !Task.isCancelled { finishedOpeningLoad = true }
+        }
         .task(id: moreRequest) {
             guard moreRequest > 0, !model.isLoading else { return }
             await model.load()
@@ -117,6 +92,12 @@ public struct HomeRowBrowseView<Card: View>: View {
         }
         #endif
         #if os(iOS)
+        .background {
+            ZStack {
+                palette.backgroundBase.ignoresSafeArea()
+                HomeAmbientMeshBackground(isActive: false)
+            }
+        }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -126,6 +107,76 @@ public struct HomeRowBrowseView<Card: View>: View {
             }
         }
         #endif
+    }
+
+    #if os(iOS)
+    private var awaitsGrid: Bool {
+        model.error == nil && (model.query != model.appliedQuery
+            || (model.items.isEmpty && (model.isLoading || (!finishedOpeningLoad && model.hasMore))))
+    }
+
+    private var loadingGrid: some View {
+        // Reserve only the viewport, not a scrollable page of speculative titles.
+        Color.clear.containerRelativeFrame(.vertical)
+            .overlay(alignment: .top) {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: metrics.gridSpacing) {
+                    ForEach(0..<PageRequest.defaultLimit, id: \.self) { _ in
+                        SkeletonCardView(style: model.style == .landscape ? .landscape : .poster)
+                    }
+                }
+            }
+            .clipped()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+    #endif
+
+    @ViewBuilder private var mediaGrid: some View {
+        if model.query == model.appliedQuery {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: metrics.gridSpacing) {
+                ForEach(model.items, id: \.stablePresentationID) { item in
+                    card(item)
+                        #if os(tvOS)
+                        .disabled(!hasResolvedEntryFocus && item.stablePresentationID != model.items.first?.stablePresentationID)
+                        .prefersDefaultFocus(
+                            !hasResolvedEntryFocus && item.stablePresentationID == model.items.first?.stablePresentationID,
+                            in: entryFocusScope
+                        )
+                        #endif
+                        .onAppear {
+                            if finishedOpeningLoad, item.stablePresentationID == model.items.last?.stablePresentationID,
+                               model.hasMore, !model.isLoading, model.error == nil {
+                                moreRequest += 1
+                            }
+                        }
+                }
+            }
+            #if os(tvOS)
+            .background {
+                NativeFocusRegionObserver(isEnabled: !hasResolvedEntryFocus) { hasResolvedEntryFocus = true }
+            }
+            #endif
+        }
+    }
+
+    @ViewBuilder private var footer: some View {
+        if let error = model.error {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(error.userMessage)
+                Button("Retry") { moreRequest += 1 }
+            }
+        } else if model.isLoading || model.query != model.appliedQuery || (!finishedOpeningLoad && model.hasMore) {
+            ProgressView().frame(maxWidth: .infinity)
+        } else if model.hasMore {
+            Button("Load more") { moreRequest += 1 }
+                #if os(tvOS)
+                .disabled(awaitsGridEntry)
+                #endif
+                .onAppear { moreRequest += 1 }
+        } else if model.items.isEmpty {
+            Text("No titles to show")
+                .plozzForeground(.secondary)
+        }
     }
 
     #if os(tvOS)

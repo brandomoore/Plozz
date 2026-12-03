@@ -1,7 +1,7 @@
 # FeatureMusic
 
-Music browsing (artists / albums / tracks) and an app-scoped audio
-player that is **independent** of the full-screen video `PlayerViewModel`,
+Music browsing (artists / albums / tracks) on **Apple TV, iPhone and iPad**, with
+an app-scoped audio player that is **independent** of the full-screen video `PlayerViewModel`,
 so audio keeps playing as the user navigates the rest of the app.
 The Music tab is integrated into the tvOS shell and, in development/TestFlight
 builds only, the iOS/iPadOS shell. App Store builds do not create the mobile
@@ -60,6 +60,9 @@ the additional entry is not required to enable it. See
   missing, `MusicArtworkFallback` produces an async closure that asks
   `MetadataKit.ArtworkRouter` for a Deezer / Cover Art Archive image.
   One provider path, one cache.
+- **Cold landing.** While there is no usable snapshot, Music reserves the
+  profile's visible rails in order, with category pills, square covers, and
+  circular artist placeholders. A refresh keeps existing music on screen.
 
 ## Invariants
 
@@ -71,8 +74,10 @@ the additional entry is not required to enable it. See
   observe the same `AudioPlaybackController` injected at `AppShell`.
 - **Server art first.** `MetadataKit` art is a fallback, not the
   default.
-- **Dual-provider.** Browsing works against both Plex and Jellyfin via
-  `MediaProvider` / `JellyfinMusicProvider`.
+- **Capability-based sources.** Browsing detects optional `MusicProvider`
+  conformance on the resolved `MediaProvider` for Plex, Jellyfin and Emby, plus
+  Navidrome/Subsonic in development/TestFlight. A video, share or IPTV account
+  does not automatically provide a music library.
 - **Discovery failures are not empty libraries.** Retain cached availability for
   failed active accounts, while immediately applying disabled/removed accounts.
   Retry transient discovery failures twice (2s/8s); foreground activation and
@@ -85,7 +90,9 @@ the additional entry is not required to enable it. See
   superseded loads cannot publish/cache their fetch results; re-entering the
   page starts a fresh load even if an old cancelled request is still unwinding.
   Account, credential, profile and library-scope changes replace the retained
-  landing model instead of keeping its original provider context.
+  landing model instead of keeping its original provider context. Disk snapshots
+  and prewarming use the same identity, including the Plozz profile, server user,
+  Plex Home viewer and visible libraries. Older unscoped snapshots are discarded.
 - **Playlist occurrences are distinct.** Preserve authored order and repeated
   songs. `MusicTrack.playlistEntryID` identifies a loaded occurrence for selection
   and shuffle; `id` remains the provider media ID used for playback/reporting.

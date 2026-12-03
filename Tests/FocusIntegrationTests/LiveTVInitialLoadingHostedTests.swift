@@ -149,7 +149,7 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(300))
         window.layoutIfNeeded()
         let pending = try text(in: window)
-        XCTAssertFalse(pending.contains("Add your channels"), pending)
+        XCTAssertFalse(pending.contains("playlist or Xtream"), pending)
         XCTAssertFalse(pending.contains("No channels available"), pending)
         XCTAssertFalse(pending.contains("Loading your channels"), pending)
         XCTAssertFalse(pending.contains("Find your next channel"), pending)
@@ -169,7 +169,7 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(50))
         }
         XCTAssertTrue(loaded.contains("Saved movie channel"), loaded)
-        XCTAssertFalse(loaded.contains("Add your channels"), loaded)
+        XCTAssertFalse(loaded.contains("playlist or Xtream"), loaded)
         let content = XCTAttachment(image: DetailTransitionSnapshot.image(of: window))
         content.name = "Live TV loaded layout"
         content.lifetime = .keepAlways
@@ -179,6 +179,10 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
             let heroPresentation = geometry.presentedFrames.filter { $0.key != "page" }
             // Opening the rail above deliberately gives it focus. Once the saved
             // channel is visible, exercise entry rather than expecting load to steal it.
+            let rowDeadline = ContinuousClock.now + .seconds(5)
+            while geometry.guide?.visibleCells.first == nil, ContinuousClock.now < rowDeadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
             let cell = try XCTUnwrap(geometry.guide?.visibleCells.first)
             let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
             let owner = try XCTUnwrap(NavigationRailFocusHostController.containing(cell))
@@ -234,11 +238,11 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
             await Task.yield()
             window.layoutIfNeeded()
             empty = try text(in: window)
-            if empty.contains("Add your channels") { break }
+            if empty.contains("playlist or Xtream") { break }
             try await Task.sleep(for: .milliseconds(50))
         }
-        XCTAssertTrue(empty.contains("Add your channels"), "A confirmed empty catalog must still offer setup: \(empty)")
-        XCTAssertTrue(empty.contains("Experimental"), "The setup introduction must disclose Live TV's status: \(empty)")
+        XCTAssertTrue(empty.contains("playlist or Xtream"), "A confirmed empty catalog must still offer setup: \(empty)")
+        XCTAssertFalse(empty.contains("Experimental"), empty)
     }
 
     private func text(in window: UIWindow) throws -> String {

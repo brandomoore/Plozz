@@ -2840,6 +2840,15 @@ final class PlexAuthClientTests: XCTestCase {
         XCTAssertEqual(users[0].pinRequirementVerified, false)
     }
 
+    func testHomeRosterWithMissingViewerIdentityIsNotAnEmptyHome() async throws {
+        let stub = StubHTTPClient()
+        stub.stub(pathSuffix: "/api/v2/home/users", json: #"{"users":[{"title":"Guest"}]}"#)
+        do {
+            _ = try await client(stub).homeUsers(authToken: "fixture")
+            XCTFail("An unidentified member is not proof of an owner-only account")
+        } catch let error as AppError { XCTAssertEqual(error, .invalidResponse) }
+    }
+
     func testHomeUsersNeverTreatMissingProtectionMetadataAsPINRemoval() async throws {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/api/v2/home/users", json: """
@@ -2863,6 +2872,50 @@ final class PlexAuthClientTests: XCTestCase {
         XCTAssertEqual(stub.method(forPathSuffix: "/kid-uuid/switch"), .post)
         let pin = stub.queryItems(forPathSuffix: "/kid-uuid/switch")?.first { $0.name == "pin" }
         XCTAssertEqual(pin?.value, "1234")
+    }
+
+    func testSwitchDoesNotExposePINInRecentActivityOrTransportErrors() async throws {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [HomeSwitchProtocol.self]
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let client = PlexAuthClient(deviceProfile: PlexDeviceProfile(clientIdentifier: "fixture"),
+                                    http: URLSessionHTTPClient(session: session), probeHTTP: UnreachableProbe())
+        let pin = UUID().uuidString
+        _ = try await client.switchHomeUser(uuid: "accept", pin: pin, authToken: "fixture")
+        for id in ["reject", "offline"] {
+            do {
+                _ = try await client.switchHomeUser(uuid: id, pin: pin, authToken: "fixture")
+                XCTFail("Expected request failure")
+            } catch {
+                if id == "reject" { XCTAssertEqual(error as? AppError, .unauthorized) }
+                else {
+                    XCTAssertEqual((error as? URLError)?.code, .timedOut)
+                    XCTAssertNil((error as? URLError)?.failingURL)
+                }
+            }
+        }
+        let entries = PlozzLog.recentEntries().map(\.message)
+        XCTAssertTrue(entries.contains { $0.contains("401 POST <private>") })
+        XCTAssertFalse(entries.contains { $0.contains(pin) })
+    }
+
+    private final class HomeSwitchProtocol: URLProtocol {
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func startLoading() {
+            let url = request.url!
+            if url.pathComponents.contains("offline") {
+                client?.urlProtocol(self, didFailWithError: URLError(.timedOut, userInfo: [NSURLErrorFailingURLErrorKey: url]))
+                return
+            }
+            let status = url.pathComponents.contains("reject") ? 401 : 200
+            client?.urlProtocol(self, didReceive: HTTPURLResponse(url: url, statusCode: status,
+                                httpVersion: nil, headerFields: nil)!, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: Data(#"{"authToken":"fixture"}"#.utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        }
+        override func stopLoading() {}
     }
 
     func testSwitchHomeUserOmitsPinWhenNil() async throws {

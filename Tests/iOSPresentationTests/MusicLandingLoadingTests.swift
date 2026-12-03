@@ -6,6 +6,42 @@ import XCTest
 
 @MainActor
 final class MusicLandingLoadingTests: XCTestCase {
+    func testColdLandingReservesVisibleRailsUntilMusicArrives() async throws {
+        let gate = LandingRequestGate()
+        let entered = expectation(description: "Album request suspended")
+        let provider = LandingTestProvider { kind in
+            guard kind == .album else { return MusicPage() }
+            entered.fulfill()
+            await gate.wait()
+            return MusicPage(albums: [MusicAlbum(id: "album", title: "Album")])
+        }
+        let controller = AudioPlaybackController()
+        defer { controller.stop() }
+        let model = MusicLandingViewModel(context: MusicContext(accounts: [provider.resolved]))
+        let layout = MusicLandingLayout(items: MusicLandingSection.allCases.map {
+            .init(section: $0, isVisible: $0 == .albums || $0 == .artists)
+        })
+        let landing = MusicLandingView(
+            viewModel: model, controller: controller, onSelectRoute: { _ in }, onPlayTrack: { _ in }, layout: layout
+        )
+        try await withHost(AnyView(landing)) { host in
+            await fulfillment(of: [entered], timeout: 3)
+            func rails(in view: UIView) -> Int {
+                let rail = (view as? UIScrollView).map { $0.bounds.width > 0 && $0.bounds.height < $0.bounds.width } ?? false
+                return (rail ? 1 : 0) + view.subviews.reduce(0) { $0 + rails(in: $1) }
+            }
+            host.view.layoutIfNeeded()
+            XCTAssertEqual(rails(in: host.view), 2, "Reserve only Albums and Artists while the provider is pending.")
+            await gate.release()
+            let deadline = ContinuousClock.now + .seconds(3)
+            while (model.state.value == nil || rails(in: host.view) != 1), ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertEqual(model.state.value?.albums.map(\.id), ["album"])
+            XCTAssertEqual(rails(in: host.view), 1, "The empty artist rail must disappear, leaving real albums.")
+        }
+    }
+
     func testCancelledInitialLoadRemainsRetryableWithoutClaimingLibraryIsEmpty() async {
         let gate = LandingRequestGate()
         let entered = expectation(description: "Initial profile request entered")
@@ -69,14 +105,15 @@ final class MusicLandingLoadingTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let cache = MusicLandingCache(directory: directory)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let model = MusicLandingViewModel(context: MusicContext(accounts: [provider.resolved]), cache: cache)
+        let context = MusicContext(accounts: [provider.resolved])
+        let model = MusicLandingViewModel(context: context, cache: cache)
         let old = Task { await model.load() }
         await fulfillment(of: [entered], timeout: 2)
         await model.load()
         await gate.release()
         await old.value
         XCTAssertEqual(model.state.value?.albums.map(\.id), ["2"])
-        let snapshot = await cache.snapshot(for: MusicLandingCache.key(visibleLibraryIDs: [:]))
+        let snapshot = await cache.snapshot(for: context.landingCacheKey)
         XCTAssertEqual(snapshot?.albums.map(\.id), ["2"])
     }
 
@@ -196,7 +233,7 @@ final class MusicLandingLoadingTests: XCTestCase {
         let namespace = UUID().uuidString
         func tab(_ accounts: [ResolvedAccount], libraries: [String: [String]], profile: String) -> AnyView {
             AnyView(MusicTabView(
-                accounts: accounts, visibleLibraryIDs: libraries, controller: controller,
+                accounts: accounts, profileID: profile, visibleLibraryIDs: libraries, controller: controller,
                 authenticatedHTTPResolver: LandingHTTPResolver(), musicPlayer: settings,
                 showNowPlaying: .constant(false), namespace: profile
             ))

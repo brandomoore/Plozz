@@ -5,15 +5,24 @@ import CoreUI
 import ProviderShare
 import SwiftUI
 
+extension PlozziOSAppModel.AccountErrorMessage {
+    var text: Text {
+        switch self {
+        case .copy(let resource): Text(resource)
+        case .diagnostic(let message): Text(verbatim: message)
+        }
+    }
+}
+
 /// iOS/iPadOS "Add a Media Share" — a native port of the tvOS unified flow. Reuses
 /// the shared `UnifiedAddShareModel` (all discovery / connect / verify / location
-/// logic) and mirrors its five steps with native iOS idioms:
+/// logic) for SMB, WebDAV, NFS, SFTP and FTP/FTPS with native iOS idioms:
 ///
 ///  1. Choose device — "Detected automatically" list + "Enter an address manually"
 ///  2. Connect — Protocol → Address+Port → credentials → nickname
-///  3. Verify — TOFU fingerprint approval (WebDAV self-signed TLS / SFTP host key)
+///  3. Verify — TOFU fingerprint approval (WebDAV/FTPS TLS / SFTP host key)
 ///  4. Pick location — SMB shares, NFS exports, or drillable WebDAV/SFTP/FTP folders
-///  5. Coming soon — for transports not yet wired
+/// A separate coming-soon state is reserved for future unimplemented transports.
 ///
 /// Its three output callbacks are wired to the iOS app model's add* handlers.
 @MainActor
@@ -26,7 +35,7 @@ struct PlozziOSUnifiedAddShareView: View {
     private let onComplete: (() -> Void)?
     @State private var viewModel = UnifiedAddShareModel()
     @State private var wired = false
-    @State private var saveError: String?
+    @State private var saveError: PlozziOSAppModel.AccountErrorMessage?
 
     init(
         appModel: PlozziOSAppModel,
@@ -53,7 +62,9 @@ struct PlozziOSUnifiedAddShareView: View {
         .onAppear {
             if !wired {
                 wired = true
+                let generation = appModel.profiles.selectionGeneration
                 viewModel.onSMBConfigured = { draft in
+                    guard appModel.permitsSourceSetup(generation: generation) else { return }
                     saveError = nil
                     if appModel.addSMBShare(
                         host: draft.host,
@@ -68,10 +79,11 @@ struct PlozziOSUnifiedAddShareView: View {
                         finish()
                     } else {
                         saveError = appModel.accountError
-                            ?? "Couldn’t save this SMB share."
+                            ?? .copy("Couldn’t save this SMB share.")
                     }
                 }
                 viewModel.onWebDAVConfigured = { config in
+                    guard appModel.permitsSourceSetup(generation: generation) else { return }
                     saveError = nil
                     if appModel.addWebDAVShare(
                         baseURL: config.baseURL,
@@ -83,10 +95,11 @@ struct PlozziOSUnifiedAddShareView: View {
                         finish()
                     } else {
                         saveError = appModel.accountError
-                            ?? "Couldn’t save this WebDAV share."
+                            ?? .copy("Couldn’t save this WebDAV share.")
                     }
                 }
                 viewModel.onMediaShareConfigured = { result in
+                    guard appModel.permitsSourceSetup(generation: generation) else { return }
                     saveError = nil
                     let saved: Bool
                     switch result {
@@ -122,7 +135,7 @@ struct PlozziOSUnifiedAddShareView: View {
                         finish()
                     } else {
                         saveError = appModel.accountError
-                            ?? "Couldn’t save this network share."
+                            ?? .copy("Couldn’t save this network share.")
                     }
                 }
             }
@@ -413,7 +426,7 @@ struct PlozziOSUnifiedAddShareView: View {
         .safeAreaInset(edge: .bottom) {
             if let saveError {
                 Label {
-                    Text(verbatim: saveError)
+                    saveError.text
                 } icon: {
                     Image(systemName: "exclamationmark.triangle.fill")
                 }

@@ -128,6 +128,7 @@ final class HomeRowBrowseTests: XCTestCase {
                     primaryImageAspectRatio: 16.0 / 9
                 )
             }
+
             let section = LibrarySection(id: "shelf", title: "Shelf", style: .landscape, items: members)
             let choice = HomeRowChoice(section: section, library: movieLibrary)
             let visibility = HomeLibraryVisibility(rowCustomization: .init(
@@ -142,6 +143,31 @@ final class HomeRowBrowseTests: XCTestCase {
             XCTAssertEqual(browser.items, members)
             XCTAssertEqual(browser.style, .poster)
         }
+    }
+
+    func testPersonalVideoShelfUsesLandscapeWithoutOverridingMixedOrCustomRowLayout() {
+        let video = MediaItem(id: "video", title: "DJ set", kind: .movie, isPersonalVideo: true)
+        let movie = MediaItem(id: "movie", title: "Movie", kind: .movie)
+        let cases: [([MediaItem], LibrarySection.Style)] = [([video], .landscape), ([movie, video], .poster), ([movie], .poster)]
+        for (members, expected) in cases {
+            let section = LibrarySection(id: "recentlyAdded", title: "Recently Added", items: members)
+            let row = HomeLibrarySectionGroup.Row(section: section, isLoading: false, failure: nil)
+            XCTAssertEqual(row.cardStyle, expected)
+            let choice = HomeRowChoice(section: section, library: movieLibrary)
+            let browser = HomeRowBrowseFactory.make(
+                .init(choice: choice, source: .library(row)), accounts: [], visibility: .default, isCurrent: { true }
+            )
+            XCTAssertEqual(browser.style, expected)
+            let recent = HomeRow(kind: .recentlyAdded, items: members)
+            XCTAssertEqual(recent.style, expected == .landscape ? .landscape : .poster)
+            XCTAssertFalse(recent.playsOnSelect(continueWatchingAction: .play))
+        }
+        let custom = HomeLibrarySectionGroup.Row(
+            section: .init(id: "custom", title: "Custom", items: [video]),
+            isLoading: false, failure: nil, collectionCardStyle: .poster
+        )
+        XCTAssertEqual(custom.cardStyle, .poster)
+        XCTAssertFalse(custom.usesPersonalVideoLayout)
     }
 
     func testCollectionCoverAutoAndOverridesDoNotDependOnRailOrientation() throws {
@@ -198,6 +224,7 @@ final class HomeRowBrowseTests: XCTestCase {
             rows: [], content: .init(serverRows: content.serverRows), visibility: visibility
         ).first)
         let browser = HomeRowBrowseFactory.make(row, accounts: [account], visibility: visibility, isCurrent: { true })
+        XCTAssertEqual(browser.items, shelf.items, "The preview should be available before the first page is requested.")
         await browser.load()
         await browser.load()
         XCTAssertNil(browser.error)
@@ -363,9 +390,11 @@ final class HomeRowBrowseTests: XCTestCase {
     func testDefaultOrderLoadsBeyondHomePreviewAndStopsAtExhaustion() async {
         let all = items(145)
         let source = Pages(all)
-        let model = HomeRowBrowseModel(title: "Shelf", style: .landscape, loaders: [{ start, limit in
+        let preview = [all[4], MediaItem(id: "removed", title: "Removed since Home loaded", kind: .movie)]
+        let model = HomeRowBrowseModel(title: "Shelf", style: .landscape, snapshot: preview, loaders: [{ start, limit in
             await source.page(start, limit)
         }])
+        XCTAssertEqual(model.items, preview)
         await model.load()
         XCTAssertEqual(model.items, Array(all.prefix(60)))
         XCTAssertTrue(model.hasMore)
@@ -460,11 +489,13 @@ final class HomeRowBrowseTests: XCTestCase {
         var current = true
         let gate = PageGate()
         let model = HomeRowBrowseModel(
-            title: "Shelf", loaders: [{ _, _ in await gate.wait() }],
+            title: "Shelf", snapshot: items(2), loaders: [{ _, _ in await gate.wait() }],
             isCurrent: { current }
         )
         let work = Task { await model.load() }
         await gate.waitUntilStarted()
+        await model.applyMutation(.init(itemIDs: ["1"], played: true))
+        XCTAssertEqual(model.items.map(\.isPlayed), [true, true])
         current = false
         await gate.finish(.init(items: items(1), nextOffset: nil))
         await work.value

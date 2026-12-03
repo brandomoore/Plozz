@@ -713,7 +713,7 @@ struct PlozziOSActiveDownloadsSummary: View {
                     toggleButton
                 }
             }
-            Divider()
+            PlozzDivider()
             if dynamicTypeSize.isAccessibilitySize {
                 VStack(alignment: .leading, spacing: 8) {
                     speed
@@ -746,8 +746,8 @@ struct PlozziOSActiveDownloadsSummary: View {
                 .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(16)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .padding(MobileSettingsMetrics.rowInset)
+        .settingsGroupSurface(cornerRadius: MobileSettingsMetrics.groupCornerRadius)
     }
 
     private var title: some View {
@@ -1103,7 +1103,7 @@ struct DownloadArtwork: View {
             return "tv"
         case .movie, .video:
             return "film"
-        case .collection, .playlist, .folder, .unknown:
+        case .collection, .playlist, .mixedLibrary, .folder, .unknown:
             return "photo"
         }
     }

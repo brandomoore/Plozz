@@ -40,6 +40,45 @@ final class PlexHomeLayoutTests: XCTestCase {
         XCTAssertEqual(next.items.map(\.id), ["show"])
         XCTAssertEqual(next.items.first?.libraryID, "2")
         XCTAssertNil(next.nextOffset)
+        XCTAssertEqual(stub.sentPaths.count, 4)
+    }
+
+    func testMovieRecentlyAddedUsesSmallIndexAndEnrichedShelfPage() async throws {
+        let stub = StubHTTPClient()
+        stub.stub(pathSuffix: "/hubs/sections/1", json: keyedPromotion)
+        stub.stub(pathSuffix: "/library/sections/1/all", json: #"{"MediaContainer":{"totalSize":1,"Metadata":[{"ratingKey":"one","type":"movie"}]}}"#)
+        let shelf = try await PlexProvider(session: session(), http: stub)
+            .libraryRecentlyAddedPage(in: "1", kind: .movie, startIndex: 0, limit: 5)
+        XCTAssertEqual(shelf.items.map(\.id), ["one"])
+        XCTAssertEqual(stub.sentPaths, ["/hubs/sections/1", "/library/sections/1/all"])
+        XCTAssertEqual(stub.queryItems(forPathSuffix: "/hubs/sections/1"), [.init(name: "count", value: "1")])
+        let page = try XCTUnwrap(stub.queryItems(forPathSuffix: "/library/sections/1/all"))
+        XCTAssertTrue(page.contains(.init(name: "includeElements", value: "Stream")))
+    }
+
+    func testRecentlyAddedRecoversShelfOmittedFromSmallIndex() async throws {
+        let stub = StubHTTPClient()
+        stub.stubSequence(pathSuffix: "/hubs/sections/2", jsons: [
+            #"{"MediaContainer":{"Hub":[]}}"#,
+            #"{"MediaContainer":{"Hub":[{"hubIdentifier":"movie.recentlyadded","key":"/hubs/recent"}]}}"#
+        ])
+        stub.stub(pathSuffix: "/hubs/recent", json: #"{"MediaContainer":{"totalSize":1,"Metadata":[{"ratingKey":"one","type":"movie"}]}}"#)
+        let page = try await PlexProvider(session: session(), http: stub)
+            .libraryRecentlyAddedPage(in: "2", kind: .movie, startIndex: 0, limit: 5)
+        XCTAssertEqual(page.items.map(\.id), ["one"])
+    }
+
+    func testKeylessRecentlyAddedLoadsEnrichedInlinePageRatherThanReturningDiscoverySample() async throws {
+        let stub = StubHTTPClient()
+        stub.stubSequence(pathSuffix: "/hubs/sections/2", jsons: [
+            #"{"MediaContainer":{"Hub":[{"hubIdentifier":"movie.recentlyadded","more":true,"Metadata":[{"ratingKey":"first","type":"movie"}]}]}}"#,
+            #"{"MediaContainer":{"Hub":[{"hubIdentifier":"movie.recentlyadded","Metadata":[{"ratingKey":"first","type":"movie"},{"ratingKey":"next","type":"movie"}]}]}}"#
+        ])
+        let provider = PlexProvider(session: session(), http: stub)
+        let page = try await provider.libraryRecentlyAddedPage(in: "2", kind: .movie, startIndex: 1, limit: 1)
+        XCTAssertEqual(page.items.map(\.id), ["next"])
+        XCTAssertNil(page.nextOffset)
+        XCTAssertEqual(stub.sentPaths, ["/hubs/sections/2", "/hubs/sections/2"])
     }
 
     private let promoted = """

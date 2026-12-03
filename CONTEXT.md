@@ -35,6 +35,10 @@ or Featured cards.
 The optional featured area anchored at the top of Home. Its content and appearance
 are configurable, but its position is not.
 
+**Ratings**:
+Scores from critics or audiences, such as the IMDb rating for a movie.
+An age rating such as PG-13 describes suitability, not how well a title was received.
+
 **Showcase**:
 The Apple TV layout whose preview follows the focused card. The preview belongs
 to the page layout rather than to a movable section.

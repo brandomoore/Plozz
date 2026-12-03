@@ -1,5 +1,22 @@
 import Foundation
 
+/// A short lookup label, not a credential or proof of delivery.
+public struct DiagnosticReference: Equatable, Sendable {
+    public let code: String
+
+    public init() {
+        let alphabet = Array("23456789ABCDEFGHJKMNPQRSTUVWXYZ".utf8)
+        code = String(decoding: (0..<5).map { _ in alphabet[Int.random(in: alphabet.indices)] }, as: UTF8.self)
+    }
+
+    public var issueDraftURL: URL {
+        AppLinks.repository.appending(path: "issues/new").appending(queryItems: [
+            URLQueryItem(name: "template", value: "bug_report.yml"),
+            URLQueryItem(name: "logs", value: "Diagnostic reference: \(code)")
+        ])
+    }
+}
+
 /// Secret-free environment context and prefilled GitHub issue URL.
 public struct DiagnosticsReport {
     public let appVersion: String
@@ -8,6 +25,7 @@ public struct DiagnosticsReport {
     public let providers: String
     public let repoURL: String
     public let recentLogTail: String
+    private let episodeRail: EpisodeRailDiagnostic?
 
     public init(
         appVersion: String,
@@ -15,12 +33,14 @@ public struct DiagnosticsReport {
         providers: String,
         repoURL: String,
         recentLogTail: String = "",
-        marketingVersion: String? = nil
+        marketingVersion: String? = nil,
+        episodeRail: EpisodeRailDiagnostic? = nil
     ) {
         self.appVersion = appVersion
         self.appBuild = appBuild
         self.marketingVersion = marketingVersion
         self.providers = providers
+        self.episodeRail = episodeRail
         self.repoURL = repoURL
         self.recentLogTail = recentLogTail.count > 400
             ? "…" + String(recentLogTail.suffix(400))
@@ -95,7 +115,10 @@ public struct DiagnosticsReport {
         _Environment (auto-filled by Plozz — please keep):_
         \(environmentBlock)
         """
-        if !recentLogTail.isEmpty {
+        // Use the QR's limited scan area for the relevant selection instead of a generic log tail.
+        if let episodeRail {
+            body += "\n\n```\n\(episodeRail.supportText)\n```"
+        } else if !recentLogTail.isEmpty {
             body += """
 
 

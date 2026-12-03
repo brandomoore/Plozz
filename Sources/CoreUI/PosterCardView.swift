@@ -338,7 +338,7 @@ public struct PosterCardView: View {
         if showsSeriesArtwork {
             return style == .poster ? .extendedPortrait(blurredReflection: !reduceTransparency) : .extended
         }
-        if PosterCardPresentation.fitsContainerArtwork(for: item.kind) { return .fitted }
+        if PosterCardPresentation.fitsArtwork(for: item) { return .fitted }
         return hideThumbnail && !nativeUsesProtectedArtwork ? .blurred : .original
     }
 
@@ -378,6 +378,7 @@ public struct PosterCardView: View {
                 NativeTVPoster(
                     image: image,
                     artworkIdentity: identity,
+                    revealSubject: item.stablePresentationID,
                     treatment: nativePosterTreatment,
                     aspectRatio: borderlessAspectRatio,
                     fallbackWidth: size.width,
@@ -776,6 +777,9 @@ public struct PosterCardView: View {
         } else if reservesSubtitleSpace {
             Text(verbatim: " ")
                 .font(.system(size: captionSubtitleFontSize))
+                #if os(tvOS)
+                .fixedSize(horizontal: false, vertical: true)
+                #endif
                 .hidden()
         }
     }
@@ -941,7 +945,7 @@ public struct PosterCardView: View {
 
     // MARK: Artwork
     private var artworkReferences: [ArtworkReference] {
-        artworkPolicy.references(for: item, style: style)
+        artworkPolicy.references(for: item, style: style, policy: presentationArtworkPolicy)
     }
 
     private var cardArtworkPresentationPolicy: ArtworkPresentationPolicy {
@@ -1045,7 +1049,7 @@ public struct PosterCardView: View {
             pinIdentity: artworkPolicy.pinIdentity(for: item),
             content: { image in
                 image.resizable()
-                    .aspectRatio(contentMode: PosterCardPresentation.fitsContainerArtwork(for: item.kind) ? .fit : .fill)
+                    .aspectRatio(contentMode: PosterCardPresentation.fitsArtwork(for: item) ? .fit : .fill)
                     .blur(radius: hideThumbnail && spoilerSettings.mode == .blur ? 28 : 0)
                     .overlay(alignment: .topTrailing) {
                         if PosterCardPresentation.usesFolderArtwork(for: item.kind) {
@@ -1063,6 +1067,7 @@ public struct PosterCardView: View {
             }
         )
         .showingPlaceholderWhileLoading(placeholderTitle != nil)
+        .revealingVisiblePoster()
     }
 
     private var artworkVariant: ArtworkImageVariant {
@@ -1106,10 +1111,8 @@ public struct PosterCardView: View {
         ArtworkRouter.seriesArtworkItem(for: episode)
     }
 
-    /// Media posters reject landscape stills, but a container's curated cover
-    /// may legitimately be landscape or square.
     private var posterAspectGuard: CGFloat? {
-        style == .poster && !PosterCardPresentation.preservesContainerArtwork(for: item.kind) ? 0.9 : nil
+        PosterCardPresentation.maximumAspectRatio(for: item, style: style)
     }
 
     /// Spoiler-safe art for `.placeholder` mode: only ever **series-level** art,
@@ -1136,6 +1139,7 @@ public struct PosterCardView: View {
             neutralPlaceholder
         }
         .showingPlaceholderWhileLoading(placeholderTitle != nil)
+        .revealingVisiblePoster()
     }
 
     /// Server-supplied series art, ordered for this card's shape: a poster card
@@ -1155,10 +1159,11 @@ public struct PosterCardView: View {
         let snapshot = item
         let placements: [ArtworkPlacement] = style == .poster
             ? [.seriesPoster] : [.detailBackdrop, .seriesPoster]
+        let language = presentationArtworkPolicy.artworkLanguage
         return {
             await ArtworkSession.artworkResolveLimiter.run {
                 if Task.isCancelled { return nil }
-                return await ArtworkRouter.shared.artworkURL(for: snapshot, placements: placements)
+                return await ArtworkRouter.shared.artworkURL(for: snapshot, placements: placements, language: language)
             }
         }
     }
@@ -1295,6 +1300,7 @@ public struct PosterCardView: View {
         ) {
             neutralPlaceholder
         }
+        .revealingVisiblePoster()
         .overlay { if !suppressesSeriesLogo { seriesLogo } }
     }
 
@@ -1492,6 +1498,14 @@ struct ContinueWatchingSeriesLogo: View {
 /// SwiftUI. Folders retain the shared poster footprint/focus mechanics but never
 /// look like playable, unwatched media.
 enum PosterCardPresentation {
+    static func fitsArtwork(for item: MediaItem) -> Bool {
+        item.isPersonalVideo || fitsContainerArtwork(for: item.kind)
+    }
+
+    static func maximumAspectRatio(for item: MediaItem, style: PosterCardView.Style) -> CGFloat? {
+        style == .poster && !item.isPersonalVideo && !preservesContainerArtwork(for: item.kind) ? 0.9 : nil
+    }
+
     static func fitsContainerArtwork(for kind: MediaItemKind) -> Bool {
         kind == .playlist || kind == .folder
     }
@@ -1793,10 +1807,11 @@ public extension MediaItem {
     /// may use additional fallbacks after these preferred candidates fail.
     func artworkCandidates(
         for style: PosterCardView.Style,
-        artworkPolicy: CardArtworkPolicy = .standard
+        artworkPolicy: CardArtworkPolicy = .standard,
+        policy: ArtworkPresentationPolicy = .init()
     ) -> [URL] {
-        if artworkPolicy == .extra {
-            return artworkPolicy.references(for: self, style: style).compactMap {
+        if artworkPolicy == .extra || isPersonalVideo {
+            return artworkPolicy.references(for: self, style: style, policy: policy).compactMap {
                 if case .remote(let url) = $0 { return url }
                 return nil
             }
@@ -1816,7 +1831,7 @@ public extension MediaItem {
                 // display ladder may use show artwork only as a late fallback.
                 return [posterURL, backdropURL].compactMap(libraryArtworkURL)
             }
-            return artworkPolicy.references(for: self, style: style).compactMap {
+            return artworkPolicy.references(for: self, style: style, policy: policy).compactMap {
                 if case .remote(let url) = $0 { return url }
                 return nil
             }
@@ -1833,13 +1848,15 @@ public extension PosterCardView {
         for item: MediaItem,
         showsSeriesArtwork: Bool,
         policy: CardArtworkPolicy = .standard,
-        prefersTextlessArtwork: Bool = true
+        presentationPolicy: ArtworkPresentationPolicy
     ) -> [ArtworkReference] {
-        guard showsSeriesArtwork else { return policy.references(for: item, style: .landscape) }
+        guard showsSeriesArtwork else {
+            return policy.references(for: item, style: .landscape, policy: presentationPolicy)
+        }
         let ladder = item.kind == .episode
             ? item.seriesArtworkReferences(prefersPortrait: false)
-            : policy.references(for: item, style: .landscape, prefersLandscapeKeyArt: false)
-        guard prefersTextlessArtwork else { return ladder }
+            : policy.references(for: item, style: .landscape, prefersLandscapeKeyArt: false, policy: presentationPolicy)
+        guard !item.isPersonalVideo, presentationPolicy.prefersTextlessArtwork else { return ladder }
         return PosterCardPresentation.preferringTextless(
             TextlessBackdropStore.shared.backdrop(for: item),
             over: ladder

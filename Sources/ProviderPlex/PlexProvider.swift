@@ -7,11 +7,12 @@ import CoreNetworking
 /// Holds an authenticated `PlexClient` and maps Plex `Metadata`/`Directory`
 /// onto the provider-agnostic `CoreModels` types. Feature modules depend only on
 /// `MediaProvider`; this is the single place Plex specifics live.
-public struct PlexProvider: LibraryItemBatchProviding, AuthenticatedHTTPOriginProviding, ServerAddressUpdating {
+public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProviding, AuthenticatedHTTPOriginProviding, ServerAddressUpdating {
     public let kind: ProviderKind = .plex
     public let session: UserSession
     public let accountID: String
     public let credentialRevision: CredentialRevision
+    package let homeInventoryProviderID = UUID()
     let client: PlexClient
     let liveTVLeases = PlexLiveTVLeaseStore()
     let playbackFailureDiagnostics: PlaybackFailureDiagnostics
@@ -172,7 +173,11 @@ public struct PlexProvider: LibraryItemBatchProviding, AuthenticatedHTTPOriginPr
     }
 
     public func libraries() async throws -> [MediaLibrary] {
-        try await client.sections().compactMap { dir in
+        try await mediaLibraries(client.sections())
+    }
+
+    func mediaLibraries(_ sections: [PlexDirectory]) -> [MediaLibrary] {
+        sections.compactMap { dir in
             guard let id = dir.key else { return nil }
             return MediaLibrary(
                 id: id,
@@ -556,7 +561,7 @@ public struct PlexProvider: LibraryItemBatchProviding, AuthenticatedHTTPOriginPr
             // these — they only live in the per-section "full menu" — and they read
             // as noise (an actor/director the user has never heard of).
             guard !Self.isPersonHub(identifier: hub.hubIdentifier, context: hub.context, title: hub.title) else { return nil }
-            let items = (hub.Metadata ?? []).map(map(metadata:))
+            let items = (hub.Metadata ?? []).map { map(metadata: $0, libraryID: libraryID) }
             // Require enough items to justify a whole row — a near-empty shelf reads
             // as broken.
             guard items.count >= Self.minimumHubItems else { return nil }
@@ -605,7 +610,7 @@ public struct PlexProvider: LibraryItemBatchProviding, AuthenticatedHTTPOriginPr
             }
             let items = (hub.Metadata ?? []).filter {
                 $0.librarySectionID.map(String.init).map { $0 == libraryID } ?? true
-            }.map(map(metadata:))
+            }.map { map(metadata: $0, libraryID: libraryID) }
             guard !items.isEmpty else { return nil }
             return LibrarySection(
                 id: id, title: title, items: Array(items.prefix(max(1, limit))),
@@ -675,6 +680,17 @@ public struct PlexProvider: LibraryItemBatchProviding, AuthenticatedHTTPOriginPr
             }
         }
         return await stampExtras(metadata.map { map(metadata: $0) })
+    }
+
+    public func libraryCandidates(titles: [String], kind: MediaItemKind) async throws -> [MediaItem] {
+        try Task.checkCancellation()
+        guard !titles.isEmpty else { return [] }
+        guard titles.count <= 20, titles.allSatisfy({ !$0.isEmpty }),
+              kind == .movie || kind == .series,
+              let type = Self.sectionType(forContainerKind: kind) else { throw AppError.invalidResponse }
+        // PMS can report tmdb:// in the record but return nothing for that GUID
+        // filter. Its comma-separated title filter finds candidate rating keys.
+        return try await client.libraryCandidates(titles: titles, type: type).map(map(metadata:))
     }
 
     public func item(id: String) async throws -> MediaItem {
@@ -1027,7 +1043,7 @@ public struct PlexProvider: LibraryItemBatchProviding, AuthenticatedHTTPOriginPr
             if page.usesServerCollections(for: kind) {
                 try Self.validateCollectionPage(container, startIndex: page.startIndex)
             }
-            let items = (container.Metadata ?? []).map(map(metadata:))
+            let items = (container.Metadata ?? []).map { map(metadata: $0, libraryID: containerID) }
             let total = container.totalSize ?? container.size ?? (page.startIndex + items.count)
             PlozzLog.networking.info("Plex library browse: section=\(containerID) returned=\(items.count) total=\(total)")
             return MediaPage(items: items, startIndex: page.startIndex, totalCount: total)
@@ -1989,12 +2005,27 @@ public struct PlexProvider: LibraryItemBatchProviding, AuthenticatedHTTPOriginPr
     /// preference is passed through natively as Plex's `hearingImpaired`/`forced`
     /// query levels (0–3).
     public func remoteSubtitleSearch(itemID: String, language: String, preference: SubtitleSearchPreference) async throws -> [RemoteSubtitle] {
-        try await client.remoteSubtitleSearch(
-            ratingKey: itemID,
-            language: language,
-            hearingImpaired: preference.hearingImpaired.plexParameterValue,
-            forced: preference.forced.plexParameterValue
-        ).map(map(remoteSubtitle:))
+        func search(title: String? = nil) async throws -> [PlexSubtitleSearchStream] {  // l10n:content — Plex series title used as a subtitle search query
+            try await client.remoteSubtitleSearch(
+                ratingKey: itemID, language: language,
+                hearingImpaired: preference.hearingImpaired.plexParameterValue,
+                forced: preference.forced.plexParameterValue, title: title
+            )
+        }
+        let item = try await client.metadata(ratingKey: itemID)
+        let rows = try await search()
+        guard let episode = PlexSubtitleEpisode(item) else { return rows.map(map(remoteSubtitle:)) }
+
+        let candidates = rows.map { ($0, episode.match($0.title)) }
+        if !rows.isEmpty, !candidates.contains(where: { $0.1 == .conflict }) {
+            return rows.map(map(remoteSubtitle:))
+        }
+        let confirmed = candidates.filter { $0.1 == .confirmed }
+        if !confirmed.isEmpty { return confirmed.map { map(remoteSubtitle: $0.0) } }
+        // A title override searches across the whole series, not just this ratingKey.
+        try Task.checkCancellation()
+        return try await search(title: episode.series).filter { episode.match($0.title) == .confirmed }
+            .map(map(remoteSubtitle:))
     }
 
     /// Asks the server to download the chosen on-demand subtitle and attach it to
@@ -2045,7 +2076,13 @@ public struct PlexProvider: LibraryItemBatchProviding, AuthenticatedHTTPOriginPr
     }
 
     func map(metadata dto: PlexMetadata) -> MediaItem {
+        map(metadata: dto, libraryID: nil)
+    }
+
+    func map(metadata dto: PlexMetadata, libraryID: String?) -> MediaItem {
         let kind = Self.kind(forItemType: dto.type)
+        let sectionID = dto.librarySectionID.map(String.init) ?? libraryID
+        let personalVideo = isPersonalVideo(dto, kind: kind, sectionID: sectionID)
         let isEpisode = kind == .episode
         // For an episode, the series title is the grandparent; otherwise the
         // immediate parent (e.g. a season's show, a movie has none).
@@ -2055,8 +2092,7 @@ public struct PlexProvider: LibraryItemBatchProviding, AuthenticatedHTTPOriginPr
         // the show here meant an episode never exposed its still at all — every
         // surface asking for `.episodeThumbnail` got series art instead. Jellyfin
         // maps this the same way (own primary image, series poster separately).
-        let posterPath = isEpisode ? (dto.thumb ?? dto.grandparentThumb)
-            : (kind == .playlist ? (dto.composite ?? dto.thumb) : dto.thumb)
+        let posterPath = Self.posterPath(for: dto, kind: kind, personalVideo: personalVideo)
         let viewCount = dto.viewCount ?? 0
         let viewedLeafCount = dto.viewedLeafCount ?? 0
         let leafCount = dto.leafCount ?? 0
@@ -2104,6 +2140,7 @@ public struct PlexProvider: LibraryItemBatchProviding, AuthenticatedHTTPOriginPr
             kind: kind,
             isTrailer: Self.extraKind(for: dto) == .trailer,
             isExtra: dto.type == "clip" && (dto.extraType != nil || dto.subtype != nil),
+            isPersonalVideo: personalVideo,
             overview: dto.summary,
             parentTitle: parentTitle,
             // A season's own ordinal lives in `index`; an episode's season number
@@ -2153,7 +2190,7 @@ public struct PlexProvider: LibraryItemBatchProviding, AuthenticatedHTTPOriginPr
             providerIDs: Self.providerIDs(from: dto),
             artworkSelections: heroArtworkSelections(from: dto),
             mediaInfo: Self.sourceMetadata(from: dto),
-            libraryID: dto.librarySectionID.map(String.init),
+            libraryID: sectionID,
             edition: dto.editionTitle,
             versions: Self.versions(from: dto.Media, edition: dto.editionTitle),
             isFavorite: false,
@@ -2170,14 +2207,36 @@ public struct PlexProvider: LibraryItemBatchProviding, AuthenticatedHTTPOriginPr
         )
     }
 
+    private func isPersonalVideo(_ dto: PlexMetadata, kind: MediaItemKind, sectionID: String?) -> Bool {
+        guard kind == .movie || kind == .video, dto.extraType == nil, dto.subtype == nil else { return false }
+        let guid = dto.guid?.lowercased() ?? ""
+        if let scheme = guid.range(of: "://"), PlexDirectory.isPersonalAgent(String(guid[..<scheme.lowerBound])) {
+            return true
+        }
+        if let personal = client.isPersonalVideoSection(sectionID) { return personal }
+        // A local GUID on a movie also occurs in ordinary unmatched movie libraries.
+        guard dto.Guid?.isEmpty != false else { return false }
+        return kind == .video && (guid.isEmpty || guid.hasPrefix("local://"))
+    }
+
+    private static func posterPath(for dto: PlexMetadata, kind: MediaItemKind, personalVideo: Bool = false) -> String? {
+        if kind == .playlist, let composite = dto.composite, !composite.isEmpty { return composite }
+        if let thumb = dto.thumb, !thumb.isEmpty { return thumb }
+        let imageTypes = personalVideo ? ["snapshot", "coverposter"] : [kind == .episode ? "snapshot" : "coverposter"]
+        for imageType in imageTypes {
+            if let path = dto.Image?.first(where: {
+                $0.type?.lowercased() == imageType && $0.url?.isEmpty == false
+            })?.url { return path }
+        }
+        return kind == .episode ? dto.grandparentThumb : nil
+    }
+
     /// Maps metadata returned by plex.tv Discover without routing its image paths
     /// through the viewer's local Plex server.
     private func mapDiscover(metadata dto: PlexMetadata) -> MediaItem {
         var item = map(metadata: dto)
         let isEpisode = item.kind == .episode
-        let posterPath = isEpisode
-            ? (dto.thumb ?? dto.grandparentThumb)
-            : dto.thumb
+        let posterPath = Self.posterPath(for: dto, kind: item.kind)
         item.posterURL = client.discoverImageURL(path: posterPath)
         item.seriesPosterURL = isEpisode
             ? client.discoverImageURL(path: dto.grandparentThumb)

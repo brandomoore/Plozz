@@ -80,6 +80,75 @@ final class ProfilePickerInteractionTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["fixture-profile-result"].label, "Jamie")
     }
 
+    func testResumedProfileOpensSelectedSourceWithOneTap() {
+        app.launchArguments = ["--profile-selection-fixture", "--root-profile-selection"]
+        app.launch()
+
+        let addProfile = app.buttons["Add Profile"]
+        XCTAssertTrue(addProfile.waitForExistence(timeout: 10), app.debugDescription)
+        addProfile.tap()
+        let name = app.textFields["profile-name-input"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        name.typeText("Taylor")
+        app.buttons["Continue"].tap()
+
+        let jellyfin = app.buttons["add-server-provider-jellyfin"]
+        XCTAssertTrue(jellyfin.waitForExistence(timeout: 8), app.debugDescription)
+        app.navigationBars.buttons["Back"].tap()
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertEqual(name.value as? String, "Taylor")
+        name.tap()
+        name.typeText(" Smith")
+        app.buttons["Continue"].tap()
+        XCTAssertTrue(jellyfin.waitForExistence(timeout: 5))
+        app.navigationBars.buttons["Close"].tap()
+        let profile = app.buttons["Taylor Smith"]
+        XCTAssertTrue(profile.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["Taylor"].exists)
+        profile.tap()
+        XCTAssertTrue(jellyfin.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        jellyfin.tap()
+
+        let address = app.textFields["add-server-address"]
+        XCTAssertTrue(address.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Jellyfin"].exists)
+        app.navigationBars.buttons["Cancel"].tap()
+        let emby = app.buttons["add-server-provider-emby"]
+        XCTAssertTrue(emby.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        emby.tap()
+        XCTAssertTrue(address.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Emby"].exists)
+    }
+
+    func testRevisitingConnectedProfileKeepsItsSourceAndResumesAtAppearance() {
+        app.launchArguments = ["--profile-selection-fixture", "--root-profile-selection", "--connected-profile-setup"]
+        app.launch()
+        let profile = app.buttons["Connected viewer"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 10))
+        profile.tap()
+        let back = app.navigationBars.buttons["Back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 8))
+        back.tap()
+        XCTAssertTrue(app.staticTexts["Family Jellyfin"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.textFields["add-server-address"].exists)
+        app.buttons["Continue"].tap()
+        let next = app.navigationBars.buttons["Continue"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        next.tap()
+        let skip = app.buttons["Not now"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 5), app.debugDescription)
+        skip.tap()
+        let appearance = app.staticTexts["Choose Your Look"]
+        XCTAssertTrue(appearance.waitForExistence(timeout: 5))
+        back.tap()
+        XCTAssertTrue(skip.waitForExistence(timeout: 5))
+        app.navigationBars.buttons["Close"].tap()
+        XCTAssertTrue(profile.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        profile.tap()
+        XCTAssertTrue(appearance.waitForExistence(timeout: 8), app.debugDescription)
+    }
+
     func testPlexPINStaysInsidePickerAndCancelReturnsToProfiles() throws {
         app.launchArguments = ["--profile-selection-fixture"]
         app.launch()
@@ -121,6 +190,13 @@ final class ProfilePickerInteractionTests: XCTestCase {
         let result = app.staticTexts["fixture-selection-result"]
         XCTAssertTrue(result.wait(for: \.isHittable, toEqual: true, timeout: 8), app.debugDescription)
         XCTAssertEqual(result.label, "Selected")
+
+        app.buttons["Open picker"].tap()
+        let current = app.buttons["Protected"]
+        XCTAssertTrue(current.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        current.tap()
+        XCTAssertTrue(result.wait(for: \.isHittable, toEqual: true, timeout: 5),
+                      "Reselecting the unlocked profile should close the picker without either PIN.")
     }
 
     func testDisabledPlexSourceDoesNotAdvertiseOrAskForPIN() {
@@ -187,6 +263,50 @@ final class ProfilePickerInteractionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["fixture-selection-result"].wait(
             for: \.isHittable, toEqual: true, timeout: 6
         ))
+    }
+
+    func testAcceptedPlexPINStaysInPlaceUntilHomeIsRevealed() throws {
+        let standard = try measurePINHandoff(textSize: "UICTContentSizeCategoryL")
+        app.terminate()
+        let larger = try measurePINHandoff(textSize: "UICTContentSizeCategoryAccessibilityM")
+        XCTAssertGreaterThan(larger.diameter, standard.diameter)
+        XCTAssertEqual(larger.diameter / larger.lineHeight, standard.diameter / standard.lineHeight, accuracy: 0.1)
+    }
+
+    private func measurePINHandoff(textSize: String) throws -> (diameter: CGFloat, lineHeight: CGFloat) {
+        app.launchArguments = ["--profile-selection-fixture", "--hold-home-handoff",
+                               "-UIPreferredContentSizeCategoryName", textSize]
+        app.launch()
+        let profile = app.buttons["Protected"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 10))
+        profile.tap()
+        let heading = app.staticTexts["profile-pin-name"]
+        let key = app.buttons["2"]
+        XCTAssertTrue(key.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        let initialHeading = heading.frame
+        let initialKey = key.frame
+        let progress = app.activityIndicators["Loading"]
+        XCTAssertFalse(progress.exists)
+        enterPIN(["2", "4", "6", "8"])
+
+        let reveal = app.buttons["Reveal Home"]
+        XCTAssertTrue(reveal.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(heading.exists, "Keep the entered PIN on screen after authorization.")
+        XCTAssertEqual(heading.frame.midX, initialHeading.midX, accuracy: 1)
+        XCTAssertEqual(heading.frame.midY, initialHeading.midY, accuracy: 1)
+        XCTAssertTrue(progress.waitForExistence(timeout: 3), app.debugDescription)
+        let indicator = progress.frame
+        XCTAssertEqual(indicator.midY, heading.frame.midY, accuracy: 1)
+        XCTAssertGreaterThan(indicator.minX, heading.frame.maxX)
+        XCTAssertLessThan(indicator.minX - heading.frame.maxX, initialHeading.height / 2)
+        XCTAssertLessThan(indicator.height, initialHeading.height * 0.8)
+        XCTAssertEqual(key.frame.midX, initialKey.midX, accuracy: 1)
+        XCTAssertEqual(key.frame.midY, initialKey.midY, accuracy: 1)
+        XCTAssertFalse(key.isEnabled)
+        try assertHomeIsCovered()
+        reveal.tap()
+        XCTAssertTrue(app.staticTexts["fixture-selection-result"].wait(for: \.isHittable, toEqual: true, timeout: 5))
+        return (indicator.height, initialHeading.height)
     }
 
     private func enterPIN(_ digits: [String]) {

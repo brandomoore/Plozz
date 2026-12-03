@@ -42,10 +42,16 @@ Single and batch rating scores use native menu pickers with explicit accessible
 labels and values. Do not rely on the automatic tvOS picker style: it compresses
 all 101 scores into an unreadable segmented control.
 
-The household Sources page places Add Source before saved sources on TV and
-mobile. On TV, Add Source is also the workspace entry focus target and occupies
-its own connected card above saved sources, using the same grouped surfaces as Audio. IPTV source
-rows share the origin-only website-logo lookup and generic fallback across platforms.
+Settings → Sources lists the current viewer's connections before **Add Source**.
+Both Settings and the guide open the same account-ID-based editor. Libraries
+are the source's actual discovered libraries; changing guide visibility does
+not remove its movies or shows. Rename and removal affect only this profile,
+not the household sign-in or navigation shortcuts. Each saved IPTV playlist
+has its own row even when several share an origin. Website logos use the
+public origin only; playlist addresses stay in secure storage. Xtream sources
+also have a **Live stream format** menu. The choice applies to the next live
+channel this viewer opens from this account. If the server only offers one
+format, Plozz uses it. Ordinary playlists keep their supplied stream URLs.
 
 Mobile customization choice groups use the same Settings cards and content
 insets, including contained groups such as Hero content sources. TV row sizing
@@ -53,6 +59,11 @@ does not select a different mobile section style. Enabled switches keep the
 system green appearance instead of inheriting the page's monochrome navigation tint.
 
 The Settings screen and its detail pages. Profile-aware and integration-aware.
+
+In the Libraries picker, SMB roots on the same host and port share a header
+only for the same saved sign-in. Each named root controls its own profile
+membership. Mixed roots retain individual catalog choices; Browse Files stays
+inside the library. This grouping never changes connection or credential identity.
 
 On Apple TV, a newly opened Settings page should focus its first enabled
 content control, not the Back button. Back remains reachable with the remote.
@@ -238,38 +249,58 @@ the formatting rules and retained metadata are documented in
 
 On mobile, Appearance starts with the shared visual theme cards, Gradient
 Backgrounds and Liquid Glass. Cards, Artwork and Circadian Mode form a separate
-group below. Theme search results open Appearance directly.
+group below. Theme previews share one horizontally scrolling row. Mobile swatches
+are 75 by 55 points and widen equally for longer localized labels. Each shows a short heading line
+and two poster tiles with subtle caption lines, inset from the rounded corners.
+Theme search results open Appearance directly.
 Theme previews on mobile and TV update immediately with Gradient Backgrounds,
 using the app's shared ambient mesh or the theme's flat background. System
 continues to preview both light and dark.
 
-**Plozz logo** in Appearance changes the Home Screen icon for the installation.
-Default uses the filled wordmark, Plozzy uses the outlined mascot, and Classic
-restores the pixel icon and artwork. UIKit's installed icon determines the
-in-app artwork; this is not a profile or iCloud preference. The App Store image
-and static Apple TV Top Shelf banners do not change with the selection.
+**Plozz logo** chooses the Home Screen icon. Default uses the filled-letter
+wordmark; Plozzy uses the outlined TV icon. Both use the same in-app lettering and
+the outlined mascot for expressions; Classic keeps its pixel icon and
+expressions. UIKit's alternate icon is the source of truth for the whole
+installation, not a profile or iCloud preference. The App Store image and
+static TV Top Shelf banners are shared and don't follow this choice. On mobile,
+the final Appearance section shows app-icon-sized previews in a single horizontal
+row. Each icon is centered in a square above its label for equal top and side
+padding. The default icon keeps the framing and silhouette of its iOS export.
+tvOS declares its alternate image stacks as an array in `CFBundleIcons`.
+Keep Xcode's alternate app icon names setting on iOS only; it generates a
+dictionary that App Store Connect rejects on tvOS.
+To regenerate the artwork on macOS, install `tools/brand/requirements.txt` in a
+Python environment and run `python3 tools/generate_brand_assets.py` from that environment.
 
 On mobile beta builds, Appearance → Music player sits beneath the theme controls
 in the same group and exposes the per-profile choices Match App Theme (default),
-Artwork, Black, Dark, and Light. Its visual cards reuse the app-theme picker
-layout and shared preview-card styling, with each platform's actual player
+Artwork, Black, Dark, and Light. Its visual cards use shared preview-card
+styling, with each platform's actual player
 background. Match App Theme previews the current app theme and Gradient Backgrounds;
 explicit choices stay independent. The picker updates the active player's
 settings model directly, without changing the app theme or music browsing pages.
 Preview-card title heights match only within each visible row; wrapped labels
 do not add empty space to other rows or single-column accessibility layouts.
-Both mobile grids own even 8-point outer insets and gaps through
+Mobile preview grids and strips own even 8-point outer insets and gaps through
 `settingsPreviewRow()`, without a second row inset from the group. Their 18-point
 card corners nest inside the 26-point settings group; the 8-point preview inset
 leaves 10-point swatch corners. Ordinary rows keep their 16-point insets.
+Illustrated Cards rows, including the color picker, use `settingsIllustratedRow()`
+for a 16-point gutter on every side. Single-line controls keep their compact height.
 Onboarding and TV retain their standalone card geometry.
 Settings search reaches the same
 control; production mobile builds hide the page and its search entry. The TV-only track
 details toggle is not offered on mobile.
 
-Ordinary Settings text inputs use CoreUI's `SettingsInputRow` for a persistent
-label above the native field. Existing settings groups/panels own backgrounds and
-insets; the row does not add another surface or replace native editing, secure
+Metadata Providers → Custom uses the shared reorder list. Drag a provider across
+Disabled or use its context menu to disable or re-enable it. The Disabled area
+remains visible even when all providers are enabled. On mobile, the empty
+drop area's dotted outline sits equally far from the card's sides and bottom.
+
+Ordinary Settings text inputs use CoreUI's `SettingsInputRow` with a native
+placeholder and a persistent accessible name, not a caption above the field.
+Existing settings groups/panels own backgrounds and insets; the row does not
+add another surface or replace native editing, secure
 entry, keyboard traits, focus, validation, or save behavior. Home row names, Seerr
 connection fields, TMDB tokens, custom player URLs, and mobile subtitle-language
 codes share this treatment. Search, authorization-code entry, diagnostic-message
@@ -299,8 +330,10 @@ and video pickers do not repeat it.
 Follow [Settings copy and placement](../../docs/swiftui-guidelines.md#settings-copy-and-placement)
 when choosing between a plain control, a group footer, and `SettingsDescribedControl`.
 The shared components own helper typography, spacing, and separators.
-Seerr appears in the active profile's category list, not Manage Plozz. It edits only
-that profile's connections; the existing Kids-profile restrictions still apply.
+Seerr appears with its monochrome logo in the active profile's category list
+on TV and mobile, not under Manage Plozz. It edits only that profile's
+connections; the existing Kids-profile restrictions still apply. The full-bleed
+mark is sized against the Language globe without changing the icon column.
 Downloads follows Libraries in the mobile profile card and uses that profile's
 existing download model. It remains hidden for Kids profiles and unavailable on tvOS.
 On mobile, the active profile's avatar and name form the first row of this same
@@ -361,6 +394,16 @@ PublicMetaDB results lead to the current profile's Connect, Retry, or **Use Publ
 Search never starts pairing or grants device-local consent. **2-way sync** stays in the selected tracker:
 its grant, eligible media shares, and supported categories depend on that connection.
 Individual histories, transfers, contributions, and list contents are not indexed.
+Source-specific results reveal an appropriate source in the current profile's
+Sources list without opening or selecting an account automatically. Included
+libraries prefers a source with discovered libraries; Live stream format points
+to a connected Xtream source, or Add Source when none is available.
+Format discovery runs only for that search request, outside view rendering, and
+is scoped to the authorized profile and current account credential revisions.
+Lookup failures show an error and Retry instead of claiming no source exists.
+Source editors anchor the identity, library choices, and format menu itself, not its
+unopened options. Connection, rename, removal, and retry actions retain their
+normal authorization and confirmation flow rather than becoming search actions.
 On mobile, custom quality keeps its normal modal editor: Cancel discards the draft, Apply
 updates only the selected network, and either action returns to the search.
 
@@ -560,19 +603,14 @@ asked once after this migration; reporting stays off until they choose to share.
 Either choice continues setup and survives relaunch and profile switching.
 Help & Diagnostics can change it later. Consent is not synced or transferred.
 The prompt and its primary Share Diagnostics and secondary Don't Share actions
-use the shared Settings card, with
-48-point content insets on tvOS and the standard card insets on mobile.
+use the shared Settings card. On iPhone and iPad the two centered page actions
+stack and fill the width inside the standard card insets. Apple TV retains its
+adaptive arrangement, 48-point insets, and native focus sizing.
 Like other first-use prompts, it supplies the palette's neutral accent to native
 controls rather than inheriting the system-blue tint.
-Its circular info button uses the same native secondary action style as Don't
-Share (Liquid Glass where available). On mobile, the glass circle is 44 points
-across and the GitHub action is 44 points tall at the default text size, scaling
-with Dynamic Type. Flexible native button sizing sets the glass height rather
-than enlarging the label vertically. The mobile GitHub label adds 6 points of
-trailing padding while retaining the icon's native leading inset.
-Older mobile systems retain 44-point minimum
-targets, and tvOS keeps its native control sizing.
-It sits 12 points inside the card's top-trailing corner, independently of its
+The mobile GitHub link and circular Info button use the shared regular inline
+action, matching face heights and retaining a 44-point minimum tap target.
+Info sits 12 points inside the card's top-trailing corner, independently of its
 content insets. It opens the shared sheet with detailed disclosures, the
 optional-sharing explanation and the Privacy Policy link; opening or dismissing
 it does not choose consent. The footer contains only the GitHub repo link, which
@@ -586,8 +624,15 @@ Automatic reports describe technical errors, app/device information, screen
 categories and performance diagnostics, not a blanket anonymity guarantee.
 Manual uploads disclose additional playback/connection records and the user's
 required message, which is sent as written apart from surrounding whitespace.
-Submission copy does not promise confirmed server delivery. Privacy-policy
-content is maintained on the website.
+Send shows an inline spinner until the reporting endpoint acknowledges both
+the technical envelope and linked feedback by their full IDs. Only then does
+the form say **Sent** and clear the message. An unconfirmed or partial send
+keeps the draft for retry after a bounded wait; the SDK retains its normal
+offline delivery behavior. Ingestion acknowledgment does not guarantee indexing.
+Search `report.reference` for the five-character code; it is not a unique ID.
+On mobile, Copy sits beside the code. A separate action opens a public GitHub
+bug report draft containing only the code. Apple TV displays it for transcription.
+Privacy-policy content is maintained on the website.
 Manual attachments are constructed from typed activity categories/severity,
 bounded technical operation timings, and structured playback/source journals.
 Library browsing, recommendations and Continue Watching failures retain their
@@ -646,8 +691,14 @@ The complete preview-and-controls group is one native tvOS focus section, so
 vertical navigation reaches the size controls even from the preview's side.
 Artwork shares the layout picker's backdrop: Showcase fades in from the right,
 while Home and detail previews use edge-to-edge artwork.
-Mobile Home keeps native sliders beside their labels and one stacked preview.
+On iPhone and iPad, the Hero preview stacks above the native size sliders.
+Its top and side insets match the space below the last slider, with concentric
+card and artwork corners. The wordmark, details, and actions share the center
+on compact screens and the leading edge on regular-width screens.
 No artwork lookup is needed for these fictional previews.
+
+On iPhone and iPad, **Rating sources & order** keeps the switches and native
+reorder handles inside one shared Settings card.
 
 Movie & show details theme music uses the shared `ThemeMusicVolumeControl` on TV and mobile:
 0–100%, with native touch sliders and the shared remote-adjustable Settings stepper.
@@ -680,8 +731,8 @@ column. The stack retains the narrower parent page and its focus on return.
 
 On tvOS, **Everyone → Top Shelf** reuses the native left/right `SettingsStepper`
 for Continue Watching and Recently Added counts (4 by default, 1–20 each).
-`TopShelfSettingsModel` owns one device-local preference shared across Plozz
-profiles, excluded from profile transfer and sync. Household settings require an
+`TopShelfSettingsModel` stores preferences in the current Apple TV user's
+standard defaults, shared by that user's Plozz profiles and excluded from profile transfer and sync. Household settings require an
 adult profile; changing these counts never broadens the shelf's content access.
 The page explains how top-row apps appear on the Apple TV Home Screen. The
 default-on **Show Top Shelf** switch clears published media when disabled and
@@ -1015,7 +1066,7 @@ watch history and planning-list behavior are documented in
   On TV, ordinary row names, existing collection names, and navigation names save
   when native text editing ends, whether through Done or keyboard Back. Back
   closes the keyboard without also leaving the editor. There is no second Save
-  action. A secondary checkmark and **Saved** appear beside the field label only
+  action. A secondary checkmark and **Saved** appear below the field only
   after a changed name saves; the status remains until editing starts again.
   It adds no remote focus stop and announces success to VoiceOver.
   A failed name save retains the draft and shows **Couldn't save** with Retry.
@@ -1067,8 +1118,7 @@ watch history and planning-list behavior are documented in
   key path, so checkmarks update immediately in retained TV destinations without
   a separate selection cache.
   The editor separates Content from Layout (see [Home terminology](../../CONTEXT.md)).
-  Content, a single-line **Name** input, **Sort**, **Filter**, and **Layout** share one Settings group;
-  the name label stacks above its input at accessibility text sizes.
+  Content, a single-line **Name** input, **Sort**, **Filter**, and **Layout** share one Settings group.
   Mobile Sort, Filter, Layout and Logo menus match the other editor rows' 44-point minimum
   content height before group insets, without changing unrelated Settings menus.
   Choose Posters, Landscape or Featured presentation, with **Logo** below Layout
@@ -1293,8 +1343,8 @@ watch history and planning-list behavior are documented in
   sections. This keeps variable-height groups stable while scrolling rather
   than repeatedly revising lazy height estimates as sections enter view.
   Kids-profile gates and profile/household storage ownership are unchanged.
-  `SettingsLibrarySourcesSummary` shares configured source grouping and profile
-  inclusion with TV. Mobile keeps the source icons/names on one horizontal line,
+  `SettingsLibrarySourcesSummary` counts the same personal source IDs as the
+  full list, including separate connections on one host. Mobile keeps the source icons/names on one horizontal line,
   showing up to three names when they fit and counting the rest in `+N more`.
   Narrow sidebars and larger text show fewer names; an oversized first name
   truncates beside a compact `+N` count rather than wrapping or hiding the count.
@@ -1442,9 +1492,11 @@ watch history and planning-list behavior are documented in
   Appearance, Screens & Navigation and Trackers retain concise explanatory subtitles.
   Artwork remains profile-owned; Metadata Providers remains shared under Everyone.
   Kids profiles retain their existing parental authorization and household restrictions.
-  About is a compact
-  root summary with version/build, release notes and community QR codes; credits,
-  Help & Diagnostics and the adult-only sign-out action follow in one group.
+  About uses the standard uniform panel inset around its version, description,
+  release notes and Privacy Policy button. The version row shows Plozzy in blue
+  on light surfaces and pastel on dark ones, including when focus inverts the
+  row. Classic always keeps its original pixel colors. Community QR codes follow, then credits,
+  Help & Diagnostics and the adult-only sign-out action in one group.
   `SettingsRowStyle` and `SettingsContext` provide shared controls and dependencies.
   The navigation viewport extends through the vertical safe area, keeping
   the initial top inset inside its scrollable content instead of clipping pages
@@ -1565,7 +1617,9 @@ watch history and planning-list behavior are documented in
   player while watching.
 - **Send Diagnostics** on TV and mobile uses the existing crash-reporting consent.
   On mobile, the input gives the placeholder and draft the same inset. Successful
-  submission clears the draft; failure keeps it available for retry.
+  submission clears the draft on both platforms and keeps the field editable.
+  Starting a new message clears the confirmation without reopening the form.
+  Failure keeps the draft available for retry.
   The setting is labeled **Share Diagnostics** because it covers more than crashes.
   When sharing is off, the native **Enable Sharing** action opens the existing
   consent prompt; confirming only enables sharing, without submitting or clearing
@@ -1573,11 +1627,18 @@ watch history and planning-list behavior are documented in
   explain their limitation and cannot offer an opt-in action.
   Detailed automatic/manual data disclosures and the privacy policy are behind
   the native information button, which remains available while Send is disabled.
-  The main page retains only the message privacy reminder and actionable states.
-  Send uses native button/disabled styling and remains disabled until a nonblank
-  message is entered. The shared submission
-  path also rejects missing or whitespace-only messages before collecting or
-  submitting any diagnostics; automatic crash reports are unchanged.
+  Send stays disabled for an empty message or a pasted Plozz `key=value` export
+  without a description. The form prompts for a short description when the draft
+  is invalid; a few words alongside copied diagnostics are enough. The same check
+  runs before collecting or submitting diagnostics. Automatic crash reports are unchanged.
+  On Apple TV, selecting a Jellyfin episode card records the latest selection in
+  memory for the current profile and accounts. The manual attachment and **Report a
+  Problem** QR draft include the episode number, source of the list, server episode
+  count before filtering (unknown for a snapshot), library and upcoming card counts,
+  and whether the selected card was an upcoming placeholder. No media titles,
+  IDs, paths or server addresses are included. The QR text can be copied on a phone
+  without posting the issue. Reproduce, then report before selecting another card
+  or restarting the app.
   Each submission appears in Sentry's User Feedback inbox with the required message,
   linked to the diagnostic event in Issues and its `plozz-diagnostics.json`
   attachment. The playback section includes the last three independently
@@ -1848,9 +1909,10 @@ watch history and planning-list behavior are documented in
   values (`migrateLegacyIfNeeded` in `ProfileStore`).
 - **No tokens here.** Account & Trakt token management is delegated to
   `FeatureAuth.AccountStore` / `TraktService.TraktTokenStore`.
-- **Dual-provider.** Server/library management must work for both Plex
-  and Jellyfin accounts (Plex Home-user mapping is Plex-specific, but
-  the UI must clearly say so).
+- **Multi-source.** Account/library management must preserve all
+  [supported sources](../../.github/CONTRIBUTING.md#supported-sources) and their
+  capability differences. Plex Home-user mapping remains Plex-specific; the UI
+  must clearly say so.
 - **No persistence schema duplication.** Persistence lives in
   `CoreModels` / `FeatureAuth` / `TraktService`; this module only
   **edits** what they store.

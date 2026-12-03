@@ -2,22 +2,200 @@
   "schemaVersion": 1,
   "releases": [
     {
-      "id": "release/075.2",
+      "id": "release/076.5",
       "version": "2026.12.2",
-      "marketingVersion": "2026.11.24",
-      "build": "75.2",
+      "marketingVersion": "2026.11.29",
+      "build": "76.5",
+      "releasedAt": "2026-12-02",
+      "sections": [
+        {
+          "category": "Updated",
+          "items": [
+            "Finishing an anime movie or the final episode of a series can now mark it complete on AniList and MyAnimeList."
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            "An unavailable network share could hide other saved servers after an update.",
+            "Plex now asks who’s watching when a saved server needs a viewer, without making you link the server again.",
+            "Movies and episodes could fail to play on Emby Server 4.11 beta.",
+            "Watchlist changes or playback could overwrite existing AniList or MyAnimeList status and progress.",
+            "Music could briefly show another profile’s library after switching viewers.",
+            "Live TV search could miss upcoming programs on Plozz Channels.",
+            "Plex Home PINs could appear in activity logs."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "release/076.4",
+      "version": "2026.12.2",
+      "marketingVersion": "2026.11.29",
+      "build": "76.4",
       "releasedAt": "2026-12-02",
       "sections": [
         {
           "category": "New",
           "items": [
-            "New branding and app icon for Plozz.",
-            "Change the app icon any time in Settings → Appearance."
+            "Plozz can find Emby servers that advertise a custom port on your local network."
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            {"text": "TV shows now have separate controls for requesting missing seasons and downloading episodes to watch offline.", "platforms": ["iOS"]},
+            {"text": "Missing seasons and episodes show dimmed artwork when available.", "platforms": ["iOS"]},
+            "Music keeps its rows in place while loading, and new posters fade in as you browse.",
+            {"text": "After you enter a profile PIN, the keypad stays in place until Home opens.", "platforms": ["iOS"]}
           ]
         },
         {
           "category": "Fixed",
-          "items": ["Movies and episodes could fail to play on Emby Server 4.11 beta."]
+          "items": [
+            {"text": "Swiping back between two featured titles on Home could fail, and short swipes could snap back without animating.", "platforms": ["iOS"]},
+            "Discover could show a series as missing when it had the wrong year in your Jellyfin or Emby library.",
+            "Reconnecting Plex could leave a profile without a way to select its Plex Home viewer."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "release/076.3",
+      "version": "2026.12.1",
+      "marketingVersion": "2026.11.29",
+      "build": "76.3",
+      "releasedAt": "2026-12-01",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            {"text": "Choose the new Plozz logo, Plozzy, or the Classic app icon in Settings → Appearance. Artwork in the app follows your choice.", "platforms": ["tvOS"]}
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            {"text": "Refreshed the About section in Settings.", "platforms": ["tvOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            {"text": "Discover could miss movies and shows in your Plex library or leave filtered rows empty.", "platforms": ["tvOS"]},
+            {"text": "Large Live TV libraries could stop syncing even when their data fit within the storage limit.", "platforms": ["tvOS"]},
+            "An interrupted upgrade could lose a viewer profile’s saved source selections."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "release/076.2",
+      "version": "2026.12.1",
+      "marketingVersion": "2026.11.29",
+      "build": "76.2",
+      "releasedAt": "2026-12-01",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            "Choose the new Plozz logo, Plozzy, or the Classic app icon in Settings → Appearance. Artwork in the app follows your choice."
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            {"text": "Theme previews show miniature posters, and Cards settings have more even spacing.", "platforms": ["iOS"]},
+            {"text": "Refreshed the About section in Settings.", "platforms": ["tvOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            "Discover could miss movies and shows in your Plex library or leave filtered rows empty.",
+            "Large Live TV libraries could stop syncing even when their data fit within the storage limit."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "release/076.1",
+      "version": "2026.11.30",
+      "marketingVersion": "2026.11.29",
+      "build": "76.1",
+      "releasedAt": "2026-11-30",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            "Browse Emby Mixed Content libraries by title or folder, and see their shows in Upcoming."
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            "Related titles appear as matches are found. Home favors sharper wide artwork when available.",
+            {"text": "Cast & Crew appears before Related. Moving between episodes and cast keeps your place.", "platforms": ["tvOS"]},
+            {"text": "Library Browse fits three posters across on iPhone at standard size.", "platforms": ["iOS"]},
+            {"text": "Season downloads refresh the available Plex file versions before you choose.", "platforms": ["iOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            "Re-adding a removed Xtream account could leave the Live TV guide empty.",
+            {"text": "Live TV now opens to your preferred view when you return.", "platforms": ["tvOS"]},
+            "Emby playback could stall after changing quality mid-video.",
+            "Choosing between soundtracks in the same language now selects the right track in playback and Playback Info. Forced subtitles respect your language across episodes.",
+            {"text": "Press Down to dismiss a skip prompt without seeking. Failed version lookups can be retried without leaving the player.", "platforms": ["tvOS"]},
+            "Returning to a show preserves episode progress and the next Play target. Indexed network shares now suggest the next episode.",
+            "Home fills gaps left by duplicate banners, and Jellyfin and Emby live channels no longer appear in Continue Watching.",
+            "Disabled libraries no longer count as available copies in Related. Reconnecting Plex Home no longer duplicates matching profiles from older imports.",
+            "Seerr Discover handles regional language settings, Silo search includes shows alongside movies, and person pages use consistent translated titles.",
+            {"text": "Metadata providers can be moved into the empty Disabled section or turned off with a long press.", "platforms": ["iOS"]}
+          ]
+        }
+      ]
+    },
+    {
+      "id": "release/076",
+      "version": "2026.11.29",
+      "marketingVersion": "2026.11.29",
+      "build": 76,
+      "releasedAt": "2026-11-29",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            "Manage media sources and Live TV playlists separately for each profile. Connect a Plex server to one or all Plex Home users.",
+            "Choose HLS or MPEG-TS for each Xtream source when the server offers both.",
+            "Use Volume Boost in the player’s Audio menu when supported.",
+            "Send a diagnostic report directly from playback error details.",
+            {"text": "Each Apple TV user can have their own Top Shelf.", "platforms": ["tvOS"]},
+            {"text": "Turn off Offline Mode from its notice, or sign back in to an expired source from Home.", "platforms": ["iOS"]}
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            "Simpler Live TV setup and fewer connection steps when opening IPTV channels.",
+            "Media rows fit the screen, switching profiles has a new transition, and Cast & Crew lists the director first.",
+            "Watchlist keeps titles from your library, and online posters favor your language when available.",
+            {"text": "Showcase loads large Home pages in stages, and Home cards better respect Apple TV Text Size.", "platforms": ["tvOS"]},
+            {"text": "Native Player shows the embedded title when available for direct-play MKV files.", "platforms": ["tvOS"]},
+            {"text": "Downloads keep show posters and title logos for offline browsing when available.", "platforms": ["iOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            "Plex personal videos could show the wrong thumbnail, and some Plex artwork could fail to load.",
+            "Plex subtitle search could return the wrong episode. Missing Jellyfin and Emby episodes could appear playable.",
+            "Some SMB 3.1.1 shares rejected the connection after sign-in.",
+            "On-demand playback could read ahead through an entire file for unrequested preview thumbnails.",
+            {"text": "On the iPhone Duo outer screen, title artwork stopped short of the right-hand navigation bar.", "platforms": ["iOS"]},
+            {"text": "Focus could get stuck on More in Live TV. Subtitles could shift sideways as the picture changed.", "platforms": ["tvOS"]}
+          ]
         }
       ]
     },

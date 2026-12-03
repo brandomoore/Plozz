@@ -245,7 +245,7 @@ actor LibraryQuerySession {
         let key = Key(
             files: page.filters.filter.needsFileMetadata,
             sort: source.libraryQueryInventorySortKey(page.sort.field),
-            episodes: (kind == .series || kind == .unknown)
+            episodes: (kind == .series || kind == .mixedLibrary || kind == .unknown)
                 && (page.filters.filter.needsFileMetadata
                     || [.inProgress, .unwatched].contains(page.filters.filter)
                     || [.plays, .lastPlayed, .progress].contains(page.sort.field))

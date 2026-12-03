@@ -54,6 +54,23 @@ public actor PlaybackInfoRequestCoordinator {
         self.backoff = backoff
     }
 
+    /// Only read-only inventory may resume automatically; never replay a POST
+    /// that might already have allocated a playback session.
+    func inventory(
+        server: String, key: Key, retryRateLimit: Bool = true,
+        operation: @escaping @Sendable () async throws -> PlaybackInfoResponse
+    ) async throws -> PlaybackInfoResponse {
+        do {
+            return try await run(server: server, inventoryKey: key, operation: operation)
+        } catch let error as AppError {
+            guard retryRateLimit, case .rateLimited = error,
+                  let pause = blocked[server], case .rateLimited = pause.error,
+                  ContinuousClock.now.duration(to: pause.until) <= .seconds(30) else { throw error }
+            try await Task.sleep(until: pause.until, clock: .continuous)
+            return try await run(server: server, inventoryKey: key, operation: operation)
+        }
+    }
+
     func run(
         server: String,
         inventoryKey: Key? = nil,

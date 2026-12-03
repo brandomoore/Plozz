@@ -1,4 +1,5 @@
 import XCTest
+import notify
 
 @MainActor
 final class ContinueWatchingDetailsInteractionTests: XCTestCase {
@@ -34,6 +35,30 @@ final class ContinueWatchingDetailsInteractionTests: XCTestCase {
             openCard("E2")
             XCTAssertTrue(app.staticTexts["Whole-show synopsis."].waitForExistence(timeout: 10), app.debugDescription)
             XCTAssertTrue(app.descendants(matching: .any)["series-season-tabs"].waitForExistence(timeout: 10), app.debugDescription)
+            app.terminate()
+        }
+    }
+
+    func testBothContinueWatchingActionsResumePlexEpisodeAtFiveMinutes() {
+        for action in [[], ["--play-from-row"]] {
+            let name = "com.thatcube.Plozz.ResumedEpisode.\(UUID().uuidString)"
+            let playing = XCTestExpectation(description: "The episode reports playing beyond its saved five-minute position")
+            var token: Int32 = 0
+            XCTAssertEqual(notify_register_dispatch(name, &token, .main) { _ in playing.fulfill() }, UInt32(NOTIFY_STATUS_OK))
+            defer { notify_cancel(token) }
+            app.launchEnvironment["PLOZZ_TEST_RESUMED_EPISODE"] = name
+            launch(["--plex", "--verify-resume-clock", "--harness-no-session-driver"] + action)
+            openCard("E2", timeout: 30)
+            if action.isEmpty {
+                let play = app.buttons["detail-hero-play"]
+                XCTAssertTrue(play.waitForExistence(timeout: 10), app.debugDescription)
+                play.tap()
+            }
+            let resume = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Resume")).firstMatch
+            XCTAssertTrue(resume.waitForExistence(timeout: 10), app.debugDescription)
+            XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Start Over")).firstMatch.exists)
+            resume.tap()
+            XCTAssertEqual(XCTWaiter.wait(for: [playing], timeout: 35), .completed, app.debugDescription)
             app.terminate()
         }
     }
@@ -178,9 +203,9 @@ final class ContinueWatchingDetailsInteractionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Continue Watching"].waitForExistence(timeout: 15), app.debugDescription)
     }
 
-    private func openCard(_ labelFragment: String) {
+    private func openCard(_ labelFragment: String, timeout: TimeInterval = 10) {
         let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", labelFragment)).firstMatch
-        XCTAssertTrue(card.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(card.waitForExistence(timeout: timeout), app.debugDescription)
         for _ in 0..<3 where !card.isHittable { app.swipeUp() }
         card.tap()
     }

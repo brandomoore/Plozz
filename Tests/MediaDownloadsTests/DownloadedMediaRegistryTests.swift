@@ -100,6 +100,7 @@ final class DownloadedMediaRegistryTests: XCTestCase {
         let registry = DownloadedMediaRegistry(store: store)
         var original = try DownloadTestFactory.record(status: .completed)
         original.snapshot.artworkFileName = "landscape.jpg"
+        original.snapshot.logoArtworkFileName = "logo.png"
         _ = try await registry.beginDownload(original)
         let attached = try await registry.setArtworkFileName(
             identityKey: original.identityKey, fileName: "poster.jpg", role: .poster,
@@ -128,6 +129,7 @@ final class DownloadedMediaRegistryTests: XCTestCase {
         let reloaded = await DownloadedMediaRegistry(store: store).record(forKey: original.identityKey)
         XCTAssertEqual(reloaded?.snapshot.artworkFileName, "landscape.jpg")
         XCTAssertEqual(reloaded?.snapshot.posterArtworkFileName, "poster.jpg")
+        XCTAssertEqual(reloaded?.snapshot.logoArtworkFileName, "logo.png")
         XCTAssertEqual(reloaded?.snapshot.title, "Updated")
         XCTAssertEqual(reloaded?.status, .completed)
     }
@@ -137,8 +139,10 @@ final class DownloadedMediaRegistryTests: XCTestCase {
         let legacy = try JSONEncoder().encode(snapshot)
         let decodedLegacy = try JSONDecoder().decode(PinnedMediaSnapshot.self, from: legacy)
         XCTAssertNil(decodedLegacy.posterArtworkFileName)
+        XCTAssertNil(decodedLegacy.logoArtworkFileName)
         XCTAssertEqual(decodedLegacy.artworkFileName, "landscape.jpg")
         snapshot.posterArtworkFileName = "poster.jpg"
+        snapshot.logoArtworkFileName = "logo.png"
         XCTAssertEqual(
             try JSONDecoder().decode(PinnedMediaSnapshot.self, from: JSONEncoder().encode(snapshot)),
             snapshot

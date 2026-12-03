@@ -3,6 +3,13 @@ import XCTest
 @testable import MetadataKit
 
 final class LocalizedDetailMetadataTests: XCTestCase {
+    func testPersonCreditFallsBackToEnglishButKeepsTheOriginalWhenRequested() throws {
+        let json = #"{"id":201628,"media_type":"tv","name":"女士的法則","original_name":"女士的法則","original_language":"zh"}"#
+        let credit = try JSONDecoder().decode(TMDbPersonCreditsProvider.Credit.self, from: Data(json.utf8))
+        XCTAssertEqual(credit.preferredTitle(language: "es-ES", english: "Lady of Law"), "Lady of Law")
+        XCTAssertEqual(credit.preferredTitle(language: "zh-TW", english: "Lady of Law"), "女士的法則")
+    }
+
     func testWikipediaFollowsMatchedArticleLanguageLinkAndScript() async throws {
         for (language, edition, variant) in [
             ("fr-CA", "fr", ""), ("nb-NO", "no", ""),

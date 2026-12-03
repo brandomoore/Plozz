@@ -208,6 +208,17 @@ provider instance; there is no global ratings cache for this integration.
 
 ## Episode identity and order
 
+Jellyfin season rails use the same authenticated `/Shows/{seriesId}/Episodes`
+route as Jellyfin Web, with the selected season ID and `IsMissing=false`.
+An empty season stays empty; it is not retried as a generic folder.
+Emby and loose episodes retain their existing container queries.
+Both providers' child lists omit episodes marked `LocationType: Virtual`.
+Jellyfin uses that value for missing episodes even when it returns a title,
+synopsis, and artwork. An absent `MediaSources` list is not evidence of a
+missing file. Remote episodes, combined episode ranges, and virtual season
+containers are retained. Scheduled previews and the separate canonical episode
+roster do not establish playable library membership.
+
 `DisplayOrder` is retained as `MediaItem.episodeOrdering` for community-marker
 coordinate conversion, including Jellyfin/Emby's DVD (`altdvd`) and alternate
 (`alttwo`) spellings. Missing order stays absent; unrecognized values stay
@@ -403,8 +414,9 @@ preferences, override codecs, or leak into other versions.
 
 Remote movie/episode detail responses sometimes expose one generic source while
 `/Items/{id}/PlaybackInfo?UserId=...` contains the actual inventory. Jellyfin
-uses GET; Emby uses POST with `IsPlayback: false` and `AutoOpenLiveStream: false`.
-Emby 4.11 beta can return HTTP 500 for the bodyless GET.
+uses GET. Emby uses POST with `IsPlayback: false` and `AutoOpenLiveStream: false`:
+Emby 4.11.0.21 returns HTTP 500 for a bodyless GET. This request lists versions;
+the later playback negotiation still sends the device profile and selected source.
 `item(id:)` is strictly presentation metadata: Home rows, focused heroes, detail
 pages and episode badges never request PlaybackInfo as background enrichment.
 GET is not proof of a cheap read: Jellyfin can refresh STRM metadata and run
@@ -443,7 +455,9 @@ started negotiation responses still reach playback-session cleanup.
 An ambiguous timeout, connection failure, invalid response (including HTTP 5xx),
 or decoding failure stops queued requests and rejects new ones for at least
 30 seconds; longer numeric Retry-After values are safely bounded and honored.
-Nothing retries automatically when that pause expires. Inventory also disables address-failover
+Only a rate-limited inventory GET can retry once after a pause of up to 30 seconds.
+POST requests, ambiguous failures and longer waits do not retry automatically.
+Inventory requests also disable address-failover
 replay, so a lost response cannot trigger a second probe through the same server's
 other address.
 
@@ -459,7 +473,7 @@ IDs or payloads. The shared version gate and explicit detail/episode discovery
 capture these facts through `PlaybackPreparationDiagnostics`; failures remain
 visible without converting an unavailable inventory into a playable fallback.
 
-Inventory does not send a device profile, open a stream, or report playback.
+Inventory GET does not send a device profile, open a stream, or report playback.
 Its generated `PlaySessionId` is not an owned encoding session and needs no stop
 request. This differs from playback negotiation below; see the pinned
 [`MediaInfoController`](https://github.com/jellyfin/jellyfin/blob/e53a6d3e6ae29cb05c55c7b8edf2d237a1f75c16/Jellyfin.Api/Controllers/MediaInfoController.cs)
@@ -507,6 +521,13 @@ Swiftfin's ordered
 [`AVPlayer transcoding profiles`](https://github.com/jellyfin/Swiftfin/blob/791fe1249e12ffd066c763f28b4291866a14ac49/Shared/Objects/VideoPlayerType/VideoPlayerType%2BAVPlayer.swift).
 `JellyfinPlaybackNegotiationTests` covers both backends, including cancellation
 against a transport that requires an uncancelled cleanup request.
+
+For managed H.264/AAC HLS, Plozz requests MPEG-TS segments instead of
+Emby's fMP4 segments. After a mid-title switch, Emby 4.10.2.0 returned
+consecutive fMP4 fragments whose audio and video timestamps restarted at zero;
+the same segments in MPEG-TS had continuous timestamps. This changes neither
+the selected quality nor stream-copy policy. Direct files, HEVC, other audio
+formats, and Jellyfin keep their existing delivery.
 
 ## Transcode dynamic range
 

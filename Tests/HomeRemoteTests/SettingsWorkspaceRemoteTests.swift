@@ -557,57 +557,46 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
     private func verifyGeneralSourceEntryPoints(style: String) throws {
         let app = try launchSettings(style: style, syncEnabled: false)
         defer { app.terminate() }
-        for (route, identifier) in [
-            ("servers", "sources-add-source"),
-            ("myLibraries", "libraries-add-source")
-        ] {
-            try focus(section(route, in: app), in: app)
-            capture("source-entry-settings-\(route)", in: app)
-            XCUIRemote.shared.press(.select)
-            let add = app.buttons[identifier]
-            XCTAssertTrue(add.waitForExistence(timeout: 10), app.debugDescription)
-            if route == "myLibraries" {
-                XCTAssertTrue(app.staticTexts["Add a source under Everyone › Sources."].exists)
-            }
-            try focus(add, in: app)
-            capture("source-entry-\(route)", in: app)
-            XCUIRemote.shared.press(.select)
-            XCTAssertTrue(app.staticTexts["Jellyfin"].waitForExistence(timeout: 10), app.debugDescription)
-            XCTAssertTrue(app.staticTexts["Add Source"].exists)
-            capture("source-destination-\(route)", in: app)
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            request.recognitionLanguages = ["en-US"]
-            try VNImageRequestHandler(cgImage: XCTUnwrap(app.screenshot().image.cgImage)).perform([request])
-            let visibleText = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
-            XCTAssertTrue(visibleText.contains("Jellyfin"),
-                          "The chooser must be visible above Settings, not merely in its accessibility tree: \(visibleText)")
-            let plex = app.buttons.matching(NSPredicate(format: "label == %@", "Plex")).firstMatch
-            try focus(plex, in: app)
-            XCTAssertTrue(hasFocus(plex), "The foreground chooser must respond to the remote.")
-            if route == "servers" {
-                let music = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Navidrome")).firstMatch
-                try focus(music, in: app)
-                XCUIRemote.shared.press(.select)
-                let signIn = app.buttons["subsonic-sign-in"]
-                let cancel = app.buttons["subsonic-cancel"]
-                XCTAssertTrue(signIn.waitForExistence(timeout: 10), app.debugDescription)
-                XCTAssertTrue(cancel.exists)
-                XCTAssertFalse(signIn.isEnabled, "An empty form must not submit.")
-                XCTAssertEqual(signIn.frame.width, 840, accuracy: 2,
-                               "The native Sign In button must fill the form, not just its text.")
-                XCTAssertEqual(cancel.frame.width, signIn.frame.width, accuracy: 2)
-                XCTAssertEqual(cancel.frame.minX, signIn.frame.minX, accuracy: 2)
-                capture("source-navidrome-actions-\(style)", in: app)
-                try focus(cancel, in: app)
-                XCUIRemote.shared.press(.select)
-                XCTAssertTrue(plex.waitForExistence(timeout: 10), app.debugDescription)
-            }
-            XCUIRemote.shared.press(.menu)
-            XCTAssertTrue(add.waitForExistence(timeout: 10), app.debugDescription)
-            XCUIRemote.shared.press(.menu)
-            XCTAssertTrue(section(route, in: app).waitForExistence(timeout: 10), app.debugDescription)
-        }
+        let sources = section("myLibraries", in: app)
+        try focus(sources, in: app)
+        XCTAssertFalse(section("servers", in: app).exists)
+        capture("source-entry-settings-\(style)", in: app)
+        XCUIRemote.shared.press(.select)
+        let add = app.buttons["sources-add-source"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10), app.debugDescription)
+        try focus(add, in: app)
+        capture("source-entry-\(style)", in: app)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.staticTexts["Jellyfin"].waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Add Source"].exists)
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = ["en-US"]
+        try VNImageRequestHandler(cgImage: XCTUnwrap(app.screenshot().image.cgImage)).perform([request])
+        let visibleText = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }
+        XCTAssertTrue(visibleText.contains("Jellyfin"), "\(visibleText)")
+        let plex = app.buttons.matching(NSPredicate(format: "label == %@", "Plex")).firstMatch
+        try focus(plex, in: app)
+        XCTAssertTrue(hasFocus(plex))
+        let music = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Navidrome")).firstMatch
+        try focus(music, in: app)
+        XCUIRemote.shared.press(.select)
+        let signIn = app.buttons["subsonic-sign-in"]
+        let cancel = app.buttons["subsonic-cancel"]
+        XCTAssertTrue(signIn.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(cancel.exists)
+        XCTAssertFalse(signIn.isEnabled)
+        XCTAssertEqual(signIn.frame.width, 840, accuracy: 2)
+        XCTAssertEqual(cancel.frame.width, signIn.frame.width, accuracy: 2)
+        XCTAssertEqual(cancel.frame.minX, signIn.frame.minX, accuracy: 2)
+        capture("source-navidrome-actions-\(style)", in: app)
+        try focus(cancel, in: app)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(plex.waitForExistence(timeout: 10), app.debugDescription)
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(add.waitForExistence(timeout: 10), app.debugDescription)
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(sources.waitForExistence(timeout: 10), app.debugDescription)
     }
 
     func testInlineSearchKeepsQueryAndReturnsToCardInPinnedNavigation() throws {
@@ -1539,15 +1528,24 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
 
     func testCompactAboutRemainsAtSettingsRoot() throws {
         #if targetEnvironment(simulator)
-        let app = try launchSettings()
+        let app = try launchSettings(syncEnabled: false)
         XCTAssertTrue(section("screensNavigation", in: app).exists)
-        XCTAssertTrue(app.staticTexts["Trakt, Simkl, AniList, MyAnimeList, Last.fm"].exists)
+        let trackerSummary = section("integrations", in: app).staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH %@", "Trakt, Simkl,", "AniList, MyAnimeList, Last.fm")
+        ).firstMatch
+        XCTAssertTrue(trackerSummary.exists)
         XCTAssertFalse(section("about", in: app).exists)
         let version = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Version ")).firstMatch
         try focus(version, in: app)
-        let summary = app.descendants(matching: .any).matching(identifier: "settings-about-summary").firstMatch
-        XCTAssertTrue(summary.exists)
-        XCTAssertLessThanOrEqual(summary.frame.height, 400, "About should remain a compact root summary.")
+        let introduction = app.staticTexts["Bring all of your media together into one unified experience."]
+        let tagline = app.staticTexts["Free forever and open source."]
+        XCTAssertTrue(tagline.exists)
+        XCTAssertEqual(tagline.frame.minX, introduction.frame.minX, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(tagline.frame.minY, introduction.frame.maxY - 1)
+        capture("about-version-focused", in: app)
+        let privacy = app.buttons["Privacy Policy"]
+        try focus(privacy, in: app)
+        capture("about-privacy-focused", in: app)
         let attributions = app.buttons["Attributions"]
         try focus(attributions, in: app)
         capture("about-inline", in: app)
@@ -1559,6 +1557,11 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         ).firstMatch
         XCTAssertTrue(discord.exists)
         XCTAssertTrue(github.exists)
+        // The community cards share the panel's outer keylines and sit 12 points below it.
+        XCTAssertEqual(discord.frame.minY - 12 - privacy.frame.maxY,
+                       privacy.frame.minX - discord.frame.minX, accuracy: 1)
+        XCTAssertLessThanOrEqual(discord.frame.minY - version.frame.minY, 400,
+                                 "About should remain a compact root summary.")
         XCTAssertEqual(discord.frame.minY, github.frame.minY, accuracy: 1)
         XCTAssertEqual(discord.frame.height, github.frame.height, accuracy: 1)
         XCTAssertEqual(discord.frame.width, github.frame.width, accuracy: 1)
@@ -3564,7 +3567,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         XCUIRemote.shared.press(.select)
         try focus(app.buttons["settings-page-title-details"], in: app)
         XCUIRemote.shared.press(.select)
-        let showScores = app.switches["Show review scores"]
+        let showScores = app.switches["Show ratings"]
         XCTAssertTrue(showScores.waitForExistence(timeout: 5), app.debugDescription)
         let back = pageBack(in: app)
         XCTAssertTrue(back.exists)

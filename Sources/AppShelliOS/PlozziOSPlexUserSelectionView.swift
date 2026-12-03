@@ -8,15 +8,28 @@ struct PlozziOSPlexUserSelectionView: View {
     let appModel: PlozziOSAppModel
     let selection: PlexHomeUsersModel.PendingPlexUserSelection
     let onImportAll: () -> PlexHomeProfileImportResult
-    let onSelect: (PlexHomeUser, Bool) -> Void
+    let onSelect: (PlexHomeUser, Bool) -> Bool
+    var onSetupBack: (() -> Void)?
+    var onSetupClose: (() -> Void)?
     @State private var hasPresentedAuthorization = false
 
     var body: some View {
         ZStack {
             NavigationStack {
-                PlexHomeOnboardingView(users: selection.users, onImportAll: onImportAll, onSelect: onSelect)
+                PlexHomeOnboardingView(
+                    serverName: selection.serverName, users: selection.users, existingUserIDs: selection.existingUserIDs,
+                    onSetupBack: onSetupBack,
+                    onImportAll: onImportAll, onSelect: onSelect
+                )
                     .id(selection.id)
                     .settingsPageSurface()
+                    .toolbar {
+                        if let onSetupClose {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Close", systemImage: "xmark", action: onSetupClose)
+                            }
+                        }
+                    }
             }
             .opacity(presentsProfileAuthorization ? 0 : 1)
             .allowsHitTesting(!presentsProfileAuthorization)

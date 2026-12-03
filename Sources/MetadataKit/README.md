@@ -33,7 +33,8 @@ load-bearing.
   - **Music artwork** (`MusicArtworkProviders`) — Deezer artist
     `picture_xl` + Cover Art Archive / MusicBrainz album covers.
   - **TMDb** (`TMDbMetadataProvider`) — optional Tier-2 source for backdrops
-    / posters / per-episode stills / logos, used only when configured.
+    / posters / per-episode stills / logos, used only when configured. Within
+    each language tier, wide heroes prefer HD originals before comparing votes.
 - `MetadataDiskCache` — small persistent KV cache for resolved URLs so a
   library is enriched with a one-time burst of calls, then effectively
   none.
@@ -87,6 +88,12 @@ load-bearing.
   still comes from the requested-language endpoint.
   Provider-result keys and detail snapshots separate language variants. Query
   copies retain language when promoting series IDs or threading matched IDs.
+  Online poster selection uses the profile language for tagged TMDb and TheTVDB
+  artwork, including posters newly pinned for iOS downloads. TMDb uses base
+  language tags; TheTVDB keeps its regional and script variants separate in
+  both selection and cache. If no matching poster exists,
+  neutral or provider fallback art remains available. This does not change library
+  artwork preference, provider order, or textless hero selection.
   Providers without requested-language text support cannot fill descriptions,
   genres, titles or taglines for non-English requests; their artwork and other
   capabilities remain available. Once all applicable translated sources have been

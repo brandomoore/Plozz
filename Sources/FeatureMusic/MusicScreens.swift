@@ -54,26 +54,12 @@ struct MusicLandingView<LandingActions: View>: View {
                         landingActions
                     }
                     .padding(.bottom, 20)
-                    ContentStateView(state: viewModel.state, emptyMessage: "No music found in your libraries.", onRetry: { retryRevision += 1 }) { content in
-                        MusicLandingContent(
-                            content: content, controller: controller, onSelectRoute: onSelectRoute,
-                            onPlayTrack: onPlayTrack, layout: layout
-                        )
-                    }
+                    landingState
                 }
             }
             .scrollsTopNavigation()
             #else
-            ContentStateView(state: viewModel.state, emptyMessage: "No music found in your libraries.", onRetry: { retryRevision += 1 }) { content in
-                ScrollView {
-                    MusicLandingContent(
-                        content: content, controller: controller, onSelectRoute: onSelectRoute,
-                        onPlayTrack: onPlayTrack, layout: layout
-                    )
-                }
-                .scrollClipDisabled()
-                .scrollsTopNavigation()
-            }
+            landingState
             #endif
         }
         .navigationEntryFocus(viewModel.state == .idle || viewModel.state.isLoading ? .pending : nil)
@@ -90,10 +76,34 @@ struct MusicLandingView<LandingActions: View>: View {
             await viewModel.load()
         }
     }
+
+    private var landingState: some View {
+        ContentStateView(state: viewModel.state, emptyMessage: "No music found in your libraries.", onRetry: { retryRevision += 1 }) {
+            landing(nil)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        } content: { content in
+            landing(content)
+        }
+    }
+
+    @ViewBuilder private func landing(_ content: MusicLandingViewModel.Content?) -> some View {
+        let sections = MusicLandingContent(
+            content: content, controller: controller, onSelectRoute: onSelectRoute,
+            onPlayTrack: onPlayTrack, layout: layout
+        )
+        #if os(tvOS)
+        ScrollView { sections }
+            .scrollClipDisabled()
+            .scrollsTopNavigation()
+        #else
+        sections
+        #endif
+    }
 }
 
 struct MusicLandingContent: View {
-    let content: MusicLandingViewModel.Content
+    let content: MusicLandingViewModel.Content?
     let controller: AudioPlaybackController
     let onSelectRoute: (MusicRoute) -> Void
     let onPlayTrack: (MusicTrack) -> Void
@@ -114,10 +124,18 @@ struct MusicLandingContent: View {
     }
 
     var body: some View {
-        let firstSection = firstRenderedSection(content)
+        let firstSection = content.flatMap(firstRenderedSection)
         VStack(alignment: .leading, spacing: sectionSpacing) {
             ForEach(layout.visibleSections, id: \.self) { section in
-                sectionView(section, content: content, isFirst: section == firstSection)
+                if let content {
+                    sectionView(section, content: content, isFirst: section == firstSection)
+                } else if section == .browse {
+                    entryTiles(trailing: nil)
+                } else {
+                    MusicRow(title: section.railTitle) {
+                        MusicLoadingTiles(isArtist: section == .artists)
+                    }
+                }
             }
         }
         .padding(.top, MusicLayout.isMobile ? 0 : metrics.rowSpacing)
@@ -152,7 +170,7 @@ struct MusicLandingContent: View {
         switch section {
         case .recentlyPlayed:
             if !content.recentlyPlayed.isEmpty {
-                MusicRow(title: "Recently Played", trailing: trailing) {
+                MusicRow(title: section.railTitle, trailing: trailing) {
                     ForEach(content.recentlyPlayed) { item in
                         Group {
                             switch item {
@@ -172,7 +190,7 @@ struct MusicLandingContent: View {
             entryTiles(trailing: trailing)
         case .albums:
             if !content.albums.isEmpty {
-                MusicRow(title: "Albums", trailing: trailing) {
+                MusicRow(title: section.railTitle, trailing: trailing) {
                     ForEach(content.albums) { album in
                         AlbumCard(album: album) { onSelectRoute(.album(album)) }
                     }
@@ -180,7 +198,7 @@ struct MusicLandingContent: View {
             }
         case .artists:
             if !content.artists.isEmpty {
-                MusicRow(title: "Artists", trailing: trailing) {
+                MusicRow(title: section.railTitle, trailing: trailing) {
                     ForEach(content.artists) { artist in
                         ArtistCard(artist: artist) { onSelectRoute(.artist(artist)) }
                     }
@@ -188,7 +206,7 @@ struct MusicLandingContent: View {
             }
         case .playlists:
             if !content.playlists.isEmpty {
-                MusicRow(title: "Playlists", trailing: trailing) {
+                MusicRow(title: section.railTitle, trailing: trailing) {
                     ForEach(content.playlists) { playlist in
                         PlaylistCard(playlist: playlist) { onSelectRoute(.playlist(playlist)) }
                     }
@@ -229,13 +247,71 @@ struct MusicLandingContent: View {
         #endif
     }
 
-    private var browseButtons: some View {
-        Group {
+    @ViewBuilder private var browseButtons: some View {
+        if content == nil {
+            MusicLoadingCategories()
+        } else {
             BrowseButton(title: "Playlists") { onSelectRoute(.grid(.playlist)) }
                 .navigationEntryFocus(.fallback)
             BrowseButton(title: "Albums") { onSelectRoute(.grid(.album)) }
             BrowseButton(title: "Artists") { onSelectRoute(.grid(.artist)) }
             BrowseButton(title: "Genres") { onSelectRoute(.grid(.genre)) }
+        }
+    }
+}
+
+private extension MusicLandingSection {
+    var railTitle: LocalizedStringResource {
+        switch self {
+        case .recentlyPlayed: "Recently Played"
+        case .albums: "Albums"
+        case .artists: "Artists"
+        case .playlists: "Playlists"
+        case .browse: "Browse"
+        }
+    }
+}
+
+private struct MusicLoadingCategories: View {
+    @Environment(\.plozzMetrics) private var metrics
+    @Environment(\.themePalette) private var palette
+
+    var body: some View {
+        ForEach(0..<4) { _ in
+            RoundedRectangle(cornerRadius: MusicLayout.isMobile ? 22 : metrics.landscapeCardCornerRadius)
+                .fill(palette.fill)
+                .frame(width: MusicLayout.isMobile ? 76 : metrics.cardTitleFontSize * 4.5,
+                       height: MusicLayout.isMobile ? 44 : NowPlayingCard.nominalHeight)
+                .shimmering()
+        }
+    }
+}
+
+private struct MusicLoadingTiles: View {
+    let isArtist: Bool
+    @Environment(\.specialtyMediaRailViewport) private var viewport
+    @Environment(\.plozzMetrics) private var metrics
+    @Environment(\.plozzCardFocusStyle) private var focusStyle
+    @Environment(\.plozzCardStyle) private var cardStyle
+    @Environment(\.themePalette) private var palette
+
+    var body: some View {
+        let margin = MusicTileSizing.margin(isArtist: isArtist, metrics: metrics,
+                                            borderless: focusStyle.usesSystemEffect || cardStyle == .borderless)
+        let edge = MusicTileSizing.edge(isArtist: isArtist, viewport: viewport, metrics: metrics, margin: margin)
+        let count = PlozzPlaceholderCapacity.cards(forWidth: viewport.width, cardWidth: edge + 2 * margin, spacing: viewport.spacing)
+        ForEach(0..<max(1, count), id: \.self) { _ in
+            VStack(alignment: isArtist ? .center : .leading, spacing: 8) {
+                RoundedRectangle(cornerRadius: isArtist ? edge / 2 : metrics.landscapeCardCornerRadius)
+                    .frame(width: edge, height: edge)
+                Capsule().frame(width: edge * 0.66, height: metrics.posterTitleFontSize * 0.75)
+                if !isArtist {
+                    Capsule().frame(width: edge * 0.42, height: metrics.cardSubtitleFontSize * 0.75)
+                }
+            }
+            .foregroundStyle(palette.fill)
+            .padding(.horizontal, margin)
+            .shimmering()
         }
     }
 }
@@ -364,20 +440,22 @@ private struct MusicRow<Content: View>: View {
 
     var body: some View {
         #if os(iOS)
+        let spacing = PlozziOSMediaRailLayout.visibleGap(metrics: metrics)
+        let inset = PlozziOSMediaRailLayout.pageInset(for: sizeClass, usesDesktopSizing: metrics.usesDesktopSizing)
         PlozziOSMediaSection(title: Text(title)) {
             ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: PlozziOSMediaRailLayout.visibleGap(metrics: metrics)) {
+                LazyHStack(alignment: .top, spacing: spacing) {
                     content()
                 }
+                .scrollTargetLayout()
             }
-            .contentMargins(
-                .horizontal,
-                PlozziOSMediaRailLayout.pageInset(for: sizeClass, usesDesktopSizing: metrics.usesDesktopSizing),
-                for: .scrollContent
-            )
+            .contentMargins(.horizontal, inset, for: .scrollContent)
+            .fittingSpecialtyMediaRail(leadingInset: inset, spacing: spacing)
+            .scrollTargetBehavior(.viewAligned)
             .plozziOSMediaRailClearance()
         }
         #else
+        let trailingInset = max(MusicLayout.screenPadding, metrics.railShadowClearance)
         VStack(alignment: .leading, spacing: metrics.sectionTitleSpacing) {
             HStack(spacing: 24) {
                 Text(title)
@@ -405,13 +483,19 @@ private struct MusicRow<Content: View>: View {
                     LazyHStack(alignment: .top, spacing: MusicLayout.isMobile ? 12 : metrics.cardSpacing) {
                         content()
                     }
-                    .padding(.horizontal, MusicLayout.screenPadding)
+                    .scrollTargetLayout()
                     // Reserve space for focus growth without changing row spacing.
                     .padding(.vertical, MusicLayout.isMobile ? 0 : metrics.railShadowClearance)
                 }
+                .contentMargins(.leading, MusicLayout.screenPadding, for: .scrollContent)
+                .contentMargins(.trailing, trailingInset, for: .scrollContent)
                 #if os(tvOS)
                 .scrollClipDisabled(focusStyle.usesSystemEffect)
+                .ignoresSafeArea(.container, edges: .trailing)
                 #endif
+                .fittingSpecialtyMediaRail(leadingInset: MusicLayout.screenPadding, spacing: metrics.cardSpacing,
+                                           horizontalContentMargins: MusicLayout.screenPadding + trailingInset)
+                .scrollTargetBehavior(.viewAligned)
                 // Match the shared rails: a tight `railTopPadding`-based gap above the
                 // cards (not the wide `railVerticalPadding` used below the row), so the
                 // section header hugs the cards instead of floating far above them.

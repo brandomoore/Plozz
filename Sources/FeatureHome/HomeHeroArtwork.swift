@@ -43,9 +43,9 @@ enum HomeHeroArtwork {
         return (local + remote).filter { seen.insert($0).inserted }
     }
 
-    static func backdropFallback(for item: MediaItem) -> (@Sendable () async -> URL?)? {
+    static func backdropFallback(for item: MediaItem, language: String) -> (@Sendable () async -> URL?)? {
         switch item.kind {
-        case .folder, .collection, .unknown: return nil
+        case .mixedLibrary, .folder, .collection, .unknown: return nil
         default: break
         }
         // The resolver keeps an online poster as a last resort, after checking
@@ -53,14 +53,14 @@ enum HomeHeroArtwork {
         return {
             await ArtworkRouter.shared.heroArtworkURL(
                 for: item,
-                placement: .homeHero
+                placement: .homeHero, language: language
             )
         }
     }
 
     static func logoFallback(for item: MediaItem) -> HeroLogoFallback? {
         switch item.kind {
-        case .folder, .collection, .unknown: return nil
+        case .mixedLibrary, .folder, .collection, .unknown: return nil
         default: break
         }
         return HeroLogoFallback(for: item, localizedResolve: { language in
@@ -73,7 +73,7 @@ enum HomeHeroArtwork {
         item: MediaItem, logoItem: MediaItem, references: [ArtworkReference],
         policy: ArtworkPresentationPolicy
     ) async {
-        let backdropLookup = backdropFallback(for: item)
+        let backdropLookup = backdropFallback(for: item, language: policy.artworkLanguage)
         let logoLookup = logoFallback(for: logoItem)
         let fallback = logoLookup.map { lookup in
             HeroLogoFallback(for: logoItem, localizedResolve: { language in

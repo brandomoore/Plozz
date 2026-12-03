@@ -87,7 +87,7 @@ public struct LibraryPresentationSettingsView: View {
         if discoveryScope == requestID, let discovery {
             let libraries = discovery.libraries.filter {
                 visibility.isEnabled($0.key) && $0.providerKind != .mediaShare
-                    && [.movie, .series, .video, .collection].contains($0.library.kind)
+                    && [.movie, .series, .mixedLibrary, .video, .collection].contains($0.library.kind)
             }
             ForEach(libraries, id: \.key) { library in
                 if let account = accounts.first(where: { $0.account.id == library.accountID }) {
@@ -170,7 +170,7 @@ struct LibraryDisplaySettingsView: View {
     @State private var isLifting = false
 
     var showsRecommendedRows: Bool {
-        [.movie, .series, .video].contains(library.library.kind)
+        [.movie, .series, .mixedLibrary, .video].contains(library.library.kind)
     }
 
     var showsCollectionCovers: Bool {

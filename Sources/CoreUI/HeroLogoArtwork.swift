@@ -178,7 +178,7 @@ public struct HeroLogoFallback: Sendable {
         Self(
             identity: Identity(
                 itemID: identity.itemID, sourceAccountID: identity.sourceAccountID,
-                query: identity.query.forArtworkLanguage(language)
+                query: identity.query.forArtworkLanguage(MetadataQuery.normalizedArtworkLanguage(language))
             ),
             localizedResolve: localizedResolve
         )
@@ -936,6 +936,17 @@ public enum HeroUIKitLogoRenderer {
 /// Opportunistically prepares logo artwork before a hero slide becomes visible.
 /// The shared pipeline de-duplicates this work with any foreground request.
 public enum HeroLogoPreloader {
+    /// Downloads retain the same prepared wordmark that a live hero would use, including its alpha.
+    public static func imageForDownload(
+        references: [ArtworkReference], fallback: @escaping @Sendable () async -> URL?,
+        prefersOnlineArtwork: Bool
+    ) async -> UIImage? {
+        await loadPreparedHeroLogo(
+            references: references, asyncFallbackURL: fallback, priority: .background,
+            prefersOnlineArtwork: prefersOnlineArtwork, background: true
+        )?.image
+    }
+
     public static func warm(primaryURL: URL?) async {
         guard let primaryURL else { return }
         _ = await loadPreparedHeroLogo(
@@ -1281,6 +1292,10 @@ actor HeroLogoPipeline {
     private static func fetchAndPrepare(_ reference: ArtworkReference, background: Bool) async -> PreparedLogo? {
         switch reference {
         case .remote(let url):
+            if url.isFileURL {
+                guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+                return decodeAndPrepare(data)
+            }
             guard let (data, response) = try? await ArtworkSession.data(from: url) else {
                 return nil
             }
