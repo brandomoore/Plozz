@@ -9,17 +9,20 @@ public struct UpcomingFeedSnapshot: Sendable {
     public var failedAccountIDs: Set<String>
     public var requestsFailed: Bool
     public var failedTitleInterests: [String: Set<UpcomingInterest>]
+    public var failedEpisodeStateTitles: Set<String>
 
     public init(
         releases: [UpcomingRelease] = [], failedSourceCount: Int = 0,
         failedAccountIDs: Set<String> = [], requestsFailed: Bool = false,
-        failedTitleInterests: [String: Set<UpcomingInterest>] = [:]
+        failedTitleInterests: [String: Set<UpcomingInterest>] = [:],
+        failedEpisodeStateTitles: Set<String> = []
     ) {
         self.releases = releases
         self.failedSourceCount = failedSourceCount
         self.failedAccountIDs = failedAccountIDs
         self.requestsFailed = requestsFailed
         self.failedTitleInterests = failedTitleInterests
+        self.failedEpisodeStateTitles = failedEpisodeStateTitles
     }
 }
 
@@ -226,6 +229,14 @@ public final class UpcomingFeedModel {
                 try Task.checkCancellation()
                 guard let self, self.generation == generation, isCurrent() else { return }
                 var refreshed = snapshot.releases
+                if !snapshot.failedEpisodeStateTitles.isEmpty {
+                    let prior = Dictionary(self.releases.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                    for index in refreshed.indices where snapshot.failedEpisodeStateTitles.contains(refreshed[index].titleKey) {
+                        if let previous = prior[refreshed[index].id] {
+                            refreshed[index].retainHomeExclusions(from: previous)
+                        }
+                    }
+                }
                 for previous in self.releases {
                     var retainedInterests = Set<UpcomingInterest>()
                     if previous.item.sourceAccountID.map(snapshot.failedAccountIDs.contains) == true,
@@ -244,6 +255,9 @@ public final class UpcomingFeedModel {
                         }) {
                         if retainedInterests.contains(.watching), !refreshed[index].interests.contains(.watching) {
                             refreshed[index].item = previous.item
+                        }
+                        if retainedInterests.contains(.watching) {
+                            refreshed[index].retainHomeExclusions(from: previous)
                         }
                         refreshed[index].interests.formUnion(retainedInterests)
                     } else {

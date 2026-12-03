@@ -28,6 +28,8 @@ public struct UpcomingRelease: Identifiable, Equatable, Codable, Sendable {
     public var interests: Set<UpcomingInterest>
     public let episodes: [UpcomingEpisode]
     public let regionCode: String?
+    // Scoped to this season/day batch, not the series. The calendar keeps every episode.
+    private var excludedHomeNumbers: Set<Int>?
 
     public init(
         id: String, titleKey: String, item: MediaItem, date: Date,
@@ -48,6 +50,34 @@ public struct UpcomingRelease: Identifiable, Equatable, Codable, Sendable {
 
     var isMovieOrPremiere: Bool {
         kind == .digital || episodes.contains { $0.episodeNumber == 1 || $0.absoluteEpisodeNumber == 1 }
+    }
+
+    public mutating func excludeFromHome(_ presence: EpisodePresenceIndex) {
+        let numbers = episodes.compactMap { episode in
+            presence.presentItem(for: episode) == nil ? nil : episode.episodeNumber ?? episode.absoluteEpisodeNumber
+        }
+        if !numbers.isEmpty { excludedHomeNumbers = Set(numbers) }
+    }
+
+    public mutating func retainHomeExclusions(from other: Self) {
+        guard id == other.id, let numbers = other.excludedHomeNumbers else { return }
+        excludedHomeNumbers = (excludedHomeNumbers ?? []).union(numbers)
+    }
+
+    fileprivate func homeRelease(now: Date) -> Self? {
+        guard kind == .episode, !episodes.isEmpty else { return self }
+        let remaining = episodes.filter { episode in
+            if episode.datePrecision == .dateAndTime, episode.airDate <= now { return false }
+            guard let number = episode.episodeNumber ?? episode.absoluteEpisodeNumber else { return true }
+            return excludedHomeNumbers?.contains(number) != true
+        }
+        guard let first = remaining.first else { return nil }
+        guard remaining.count != episodes.count else { return self }
+        return Self(
+            id: id, titleKey: titleKey, item: item, date: first.airDate,
+            datePrecision: remaining.count == 1 ? first.datePrecision : .dateOnly,
+            kind: kind, interests: interests, episodes: remaining, regionCode: regionCode
+        )
     }
 
     public var subtitle: LocalizedStringResource? {
@@ -142,6 +172,7 @@ public enum UpcomingReleaseBuilder {
                     existing.item = release.item
                 }
                 existing.interests.formUnion(release.interests)
+                existing.retainHomeExclusions(from: release)
                 merged[key] = existing
             } else {
                 merged[key] = release
@@ -221,8 +252,11 @@ public struct UpcomingHomeReleases: Sendable {
         let today = calendar.startOfDay(for: now)
         var upcoming: [UpcomingRelease] = [], comingSoon: [UpcomingRelease] = []
         var seenTitles = Set<String>(), seenPremieres = Set<String>()
-        let ordered = releases.sorted { $0.date == $1.date ? $0.id < $1.id : $0.date < $1.date }
-        for release in ordered where release.date >= today && !hiddenTitles.contains(release.titleKey) {
+        let eligible = releases.compactMap { release -> UpcomingRelease? in
+            guard release.date >= today, !hiddenTitles.contains(release.titleKey) else { return nil }
+            return release.homeRelease(now: now)
+        }
+        for release in eligible.sorted(by: { $0.date == $1.date ? $0.id < $1.id : $0.date < $1.date }) {
             if upcoming.count >= limit && comingSoon.count >= limit { break }
             // A show whose next event is its premiere isn't an ongoing show yet.
             let isNext = seenTitles.insert(release.titleKey).inserted

@@ -301,8 +301,12 @@ Unavailable listings are not cached as authoritative negatives, so Retry
 can recover subject to the provider's existing outage cooldown.
 
 Coming Soon shows upcoming digital movie releases and series or season premieres.
-Upcoming shows the next episode of each ongoing show. A premiere batch stays together
-in Coming Soon; the show's later episodes move into Upcoming once its premiere date passes.
+Upcoming shows the next episode of each ongoing show. Both Home rows skip episodes
+the active viewer has watched or already has in Continue Watching. An episode with
+a known air time drops out at that time; a date-only episode stays eligible through
+its local air date unless the viewer's episode history rules it out. A batch shows
+only its remaining episodes and stays in Coming Soon while it includes the premiere.
+The full calendar keeps the original release dates and complete batches.
 Both rows use the personal agenda, sort by date, and allow up to 20 titles **each**.
 They respect hidden titles but not agenda filters. Both are enabled by default and
 can be hidden, renamed or reordered independently. A profile that hid the old
