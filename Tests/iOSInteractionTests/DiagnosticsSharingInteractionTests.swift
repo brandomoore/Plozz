@@ -168,7 +168,7 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(info.frame.height, 44)
             let repository = app.descendants(matching: .any)["diagnostics-consent-repository"].firstMatch
             XCTAssertTrue(repository.isHittable)
-            XCTAssertEqual(repository.frame.height, 44, accuracy: 0.5)
+            XCTAssertEqual(repository.frame.height, info.frame.height, accuracy: 1)
             try assertNeutralInk(info)
             capture("onboarding-neutral-\(isLight ? "light" : "dark")")
             tapInfoTargetEdge(info)
@@ -189,6 +189,14 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
             XCTAssertTrue(share.waitForExistence(timeout: 10), app.debugDescription)
             XCTAssertTrue(share.isHittable)
             XCTAssertTrue(decline.isHittable)
+            let card = app.otherElements["diagnostics-consent-card"]
+            XCTAssertTrue(card.exists, app.debugDescription)
+            let inner = card.frame.insetBy(dx: 28, dy: 0)
+            for button in [share, decline] {
+                XCTAssertEqual(button.frame.minX, inner.minX, accuracy: 1)
+                XCTAssertEqual(button.frame.maxX, inner.maxX, accuracy: 1)
+            }
+            XCTAssertLessThan(share.frame.maxY, decline.frame.minY)
             XCTAssertTrue(app.staticTexts["Help improve Plozz?"].exists)
             XCTAssertTrue(app.staticTexts[
                 "Send diagnostics when something goes wrong to help improve reliability and performance."
@@ -200,6 +208,8 @@ final class DiagnosticsSharingInteractionTests: XCTestCase {
             let info = app.buttons["About Diagnostic Sharing"]
             XCTAssertTrue(info.isHittable)
             XCTAssertEqual(repository.frame.height, info.frame.height, accuracy: 1)
+            XCTAssertEqual(share.frame.height, info.frame.height, accuracy: 1)
+            XCTAssertEqual(decline.frame.height, info.frame.height, accuracy: 1)
             capture("onboarding-simple")
             tapInfoTargetEdge(info)
             XCTAssertTrue(app.staticTexts["Automatic Reports"].waitForExistence(timeout: 5))

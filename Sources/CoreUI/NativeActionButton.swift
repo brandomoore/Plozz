@@ -25,10 +25,10 @@ public extension View {
     }
 
     @ViewBuilder
-    func plozzPageActionButton(role: ActionButtonProminence = .primary) -> some View {
+    func plozzPageActionButton(role: ActionButtonProminence = .primary, size: ControlSize = .large) -> some View {
         #if os(iOS)
         modifier(NativeActionButtonModifier(prominence: role, usesPageActionAppearance: true))
-            .controlSize(.large)
+            .controlSize(size)
         #else
         plozzActionButton(role: role)
         #endif
@@ -42,20 +42,35 @@ public extension View {
             .font(.body)
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, minHeight: 32)
+            .modifier(MobileActionLabelFrame(layout: .page))
         #else
         self
         #endif
     }
 }
 
+#if os(iOS)
+private struct MobileActionLabelFrame: ViewModifier {
+    enum Layout { case icon, inline, page }
+
+    let layout: Layout
+    @Environment(\.controlSize) private var controlSize
+    // Two body ems inside the native regular border matches circles and capsules.
+    @ScaledMetric(relativeTo: .body) private var regularSide = 2 * UIFont.labelFontSize
+
+    func body(content: Content) -> some View {
+        content.frame(minWidth: layout == .icon ? regularSide : nil,
+                      maxWidth: layout == .page ? .infinity : nil,
+                      minHeight: layout == .page && controlSize != .regular ? 32 : regularSide)
+    }
+}
+#endif
+
 private struct InlineActionLabelStyle: LabelStyle {
     let iconOnly: Bool
     #if os(iOS)
     @ScaledMetric(relativeTo: .body) private var spacing = PlozzTheme.Spacing.xSmall
     @ScaledMetric(relativeTo: .body) private var endInset = PlozzTheme.Spacing.small
-    // Two ems inside the native regular border gives both shapes the same face height.
-    @ScaledMetric(relativeTo: .body) private var labelSide = 2 * UIFont.labelFontSize
     #else
     @ScaledMetric(relativeTo: .body) private var spacing = PlozzTheme.Spacing.xxSmall
     #endif
@@ -64,7 +79,7 @@ private struct InlineActionLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
         #if os(iOS)
         label(configuration)
-            .frame(minWidth: iconOnly ? labelSide : nil, minHeight: labelSide)
+            .modifier(MobileActionLabelFrame(layout: iconOnly ? .icon : .inline))
         #else
         label(configuration)
         #endif

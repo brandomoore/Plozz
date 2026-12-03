@@ -419,7 +419,11 @@ inline actions, use `plozzInlineActionButton` on either a `Button` or a `Link`;
 pass `iconOnly: true` for a circular action. Both layouts use the same native
 secondary style and mobile tap target. On mobile the circle matches the capsule's
 height; the capsule keeps its content inside the curved ends and spaces the
-icon and title independently. Do not use a text-height focus strip
+icon and title independently. For a full-width mobile action, apply
+`plozzPageActionLabel()` **inside** the button and `plozzPageActionButton` to
+the button. Pass `size: .regular` to match the inline capsule's height or omit
+it for a large page action. The native face fills the parent's padded width
+and centers the label, including when it wraps. Do not use a text-height focus strip
 as a smaller action-button variant.
 The text-height disclosure-row treatment is deprecated: never apply
 `SettingsFocusButtonStyle` directly to a compact label such as
