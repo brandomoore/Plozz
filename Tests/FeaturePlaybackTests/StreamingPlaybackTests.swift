@@ -197,8 +197,10 @@ final class StreamingPlaybackTests: XCTestCase {
         let failure = try XCTUnwrap(entries.first { $0.event == .failed })
         let captured = try XCTUnwrap(entries.first { $0.event == .failureEvidence })
         XCTAssertEqual(failure.evidence?.nativeCapture, .pending)
+        XCTAssertNil(failure.evidence?.nativeHasBufferedMedia)
         XCTAssertEqual(captured.evidence?.nativeCapture, .captured)
         XCTAssertEqual(captured.evidence?.nativeStatus, .failed)
+        XCTAssertEqual(captured.evidence?.nativeHasBufferedMedia, true)
         XCTAssertEqual(captured.evidence?.nativeErrors.map(\.code), [-12889, -1001])
         XCTAssertEqual(captured.failure?.kind, .unknown, "Evidence is not a speculative new classification.")
         XCTAssertEqual(captured.stage, .opening)
@@ -256,7 +258,7 @@ final class StreamingPlaybackTests: XCTestCase {
         let engine = QualityEngine()
         let model = PlayerViewModel(
             provider: provider, itemID: "movie", streamingOptions: .init(quality: .sd480, codec: .preferHEVC),
-            engineFactory: .init(makeNative: { _ in engine }), diagnosticJournal: journal
+            startPosition: 125, engineFactory: .init(makeNative: { _ in engine }), diagnosticJournal: journal
         )
         await model.load()
         let oldPhase = engine.onDiagnosticPhaseChanged
@@ -264,11 +266,16 @@ final class StreamingPlaybackTests: XCTestCase {
         engine.onFailure?(.unknown("https://private.test?token=secret"))
         await wait { engine.positions.count == 2 && model.phase == .ready }
         oldPhase?(.stalled)
+        engine.liveTelemetry = .init(droppedFrameCount: 7)
+        engine.onDiagnosticPhaseChanged?(.rebuffering)
         engine.onDiagnosticPhaseChanged?(.playing)
         engine.onDiagnosticPhaseChanged?(.playing)
         engine.streamingOutputVideoCodec = .h264
+        engine.currentTime = 126.75
         model.upNextDidPresentFirstFrame()
         model.upNextDidPresentFirstFrame()
+        engine.currentTime = 130.25
+        engine.liveTelemetry = .init(droppedFrameCount: 11)
         await model.stop()
         oldPhase?(.stalled)
         await journal.flush()
@@ -286,9 +293,14 @@ final class StreamingPlaybackTests: XCTestCase {
         XCTAssertEqual(failure.attempt, loaded.first?.attempt)
         XCTAssertNotEqual(failure.attempt, loaded.last?.attempt)
         XCTAssertTrue(entries.contains { $0.event == .codecRetry })
-        XCTAssertEqual(entries.filter { $0.event == .phaseChanged }.map(\.phase), [.playing])
+        XCTAssertEqual(entries.filter { $0.event == .phaseChanged }.map(\.phase), [.rebuffering, .playing])
+        XCTAssertEqual(entries.first { $0.phase == .rebuffering }?.pipeline?.droppedFrames, 7)
+        XCTAssertEqual(entries.filter { $0.event == .loading }.compactMap(\.positionSeconds), engine.positions.map(Int.init))
         XCTAssertEqual(entries.filter { $0.event == .firstFrame }.count, 1)
         XCTAssertEqual(entries.first { $0.event == .firstFrame }?.facts.outputCodec, .h264)
+        XCTAssertEqual(entries.first { $0.event == .firstFrame }?.positionSeconds, 126)
+        XCTAssertEqual(entries.first { $0.event == .stopped }?.positionSeconds, 130)
+        XCTAssertEqual(entries.first { $0.event == .stopped }?.pipeline?.droppedFrames, 11)
         XCTAssertEqual(entries.filter { $0.event == .releaseStarted }.map(\.stopReason), [.replacement, .requested])
         XCTAssertFalse(report.contains("private"))
         XCTAssertFalse(report.contains("secret"))
@@ -2179,6 +2191,9 @@ private final class QualityEngine: VideoEngine {
 
 private final class DiagnosticFailureItem: AVPlayerItem, @unchecked Sendable {
     override var status: AVPlayerItem.Status { .failed }
+    override var loadedTimeRanges: [NSValue] {
+        [NSValue(timeRange: .init(start: .zero, duration: CMTime(value: 2, timescale: 1)))]
+    }
     override var error: (any Error)? {
         NSError(domain: "CoreMediaErrorDomain", code: -12889, userInfo: [
             NSLocalizedDescriptionKey: "private https://fixture.test?token=secret",

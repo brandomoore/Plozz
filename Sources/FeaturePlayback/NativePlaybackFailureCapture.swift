@@ -79,7 +79,9 @@ public final class NativePlaybackFailureCapture: @unchecked Sendable {
             nativeLogErrors: (item.errorLog()?.events.suffix(4) ?? []).map {
                 .init(domain: $0.errorDomain, code: $0.errorStatusCode)
             }.filter(\.isValid),
-            nativeStatus: status, nativeAccess: access
+            nativeStatus: status,
+            nativeHasBufferedMedia: item.loadedTimeRanges.contains { $0.timeRangeValue.duration.seconds > 0 },
+            nativeAccess: access
         )
     }
 

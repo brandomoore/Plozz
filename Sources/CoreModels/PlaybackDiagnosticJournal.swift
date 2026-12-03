@@ -145,6 +145,7 @@ public final class PlaybackDiagnosticJournal: @unchecked Sendable {
         let event: Event
         let facts: Facts
         let elapsedMilliseconds: Int?
+        let positionSeconds: Int?
         let route: PlaybackFailureEvidence.Route?
         let failure: Failure?
         let phase: Phase?
@@ -168,6 +169,7 @@ public final class PlaybackDiagnosticJournal: @unchecked Sendable {
     }
     enum StorageIssue: String, Encodable, Sendable {
         case locationUnavailable, readFailed, invalidJournal, invalidEvidence, oversized, writeFailed, encodeFailed
+        case readPermissionDenied, writePermissionDenied, outOfSpace
     }
 
     public static let shared = PlaybackDiagnosticJournal(
@@ -216,7 +218,8 @@ public final class PlaybackDiagnosticJournal: @unchecked Sendable {
         elapsed: TimeInterval? = nil, route: PlaybackFailureEvidence.Route? = nil,
         failure: Failure? = nil, phase: Phase? = nil, liveFailure: PlaybackFailureDiagnostic? = nil,
         stopReason: StopReason? = nil, stage: PlaybackDiagnosticReport.Stage? = nil,
-        evidence: PlaybackFailureEvidence? = nil, pipeline: PlaybackPipelineSnapshot? = nil
+        evidence: PlaybackFailureEvidence? = nil, pipeline: PlaybackPipelineSnapshot? = nil,
+        position: TimeInterval? = nil
     ) {
         guard facts.isValid, failure?.isValid != false, liveFailure?.isValid != false,
               evidence?.isValid != false, pipeline?.isValid != false else {
@@ -229,7 +232,9 @@ public final class PlaybackDiagnosticJournal: @unchecked Sendable {
         }
         let entry = Entry(
             timestamp: clock(), build: Self.build, session: session, attempt: attempt,
-            event: event, facts: facts, elapsedMilliseconds: milliseconds, route: route, failure: failure,
+            event: event, facts: facts, elapsedMilliseconds: milliseconds,
+            positionSeconds: position.flatMap { (0...31_536_000).contains($0) ? Int($0) : nil },
+            route: route, failure: failure,
             phase: phase, liveFailure: liveFailure, stopReason: stopReason, stage: stage, evidence: evidence,
             pipeline: pipeline
         )
@@ -312,6 +317,7 @@ public final class PlaybackDiagnosticJournal: @unchecked Sendable {
         let event: Event
         let facts: ExportFacts
         let elapsedMilliseconds: Int?
+        let positionSeconds: Int?
         let route: PlaybackFailureEvidence.Route?
         let failure: Failure?
         let phase: Phase?
@@ -329,6 +335,7 @@ public final class PlaybackDiagnosticJournal: @unchecked Sendable {
             event = entry.event
             facts = ExportFacts(entry.facts)
             elapsedMilliseconds = entry.elapsedMilliseconds
+            positionSeconds = entry.positionSeconds
             route = entry.route
             failure = entry.failure
             phase = entry.phase
@@ -493,6 +500,7 @@ public final class PlaybackDiagnosticJournal: @unchecked Sendable {
             && entry.liveFailure?.isValid != false && entry.evidence?.isValid != false
             && entry.pipeline?.isValid != false
             && entry.elapsedMilliseconds.map { (0...172_800_000).contains($0) } != false
+            && entry.positionSeconds.map { (0...31_536_000).contains($0) } != false
             && entry.timestamp <= clock().addingTimeInterval(300)
     }
 
@@ -524,8 +532,12 @@ public final class PlaybackDiagnosticJournal: @unchecked Sendable {
             }
             journal = value
             trim()
-        } catch CocoaError.fileReadNoSuchFile {
+        } catch CocoaError.fileNoSuchFile, CocoaError.fileReadNoSuchFile {
             return
+        } catch CocoaError.fileReadNoPermission {
+            storageFailed(.readPermissionDenied)
+        } catch is DecodingError {
+            storageFailed(.invalidJournal)
         } catch {
             storageFailed(.readFailed)
         }
@@ -542,6 +554,10 @@ public final class PlaybackDiagnosticJournal: @unchecked Sendable {
             values.isExcludedFromBackup = true
             try directory.setResourceValues(values)
             try data.write(to: url, options: .atomic)
+        } catch CocoaError.fileWriteNoPermission, CocoaError.fileWriteVolumeReadOnly {
+            storageFailed(.writePermissionDenied)
+        } catch CocoaError.fileWriteOutOfSpace {
+            storageFailed(.outOfSpace)
         } catch {
             storageFailed(.writeFailed)
         }

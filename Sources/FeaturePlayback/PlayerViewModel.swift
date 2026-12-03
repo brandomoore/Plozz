@@ -1020,7 +1020,8 @@ public final class PlayerViewModel {
                 .phaseChanged, session: self.diagnosticSession, attempt: self.diagnosticAttempt,
                 facts: self.diagnosticFacts,
                 elapsed: ProcessInfo.processInfo.systemUptime - self.diagnosticStartedAt,
-                route: self.engine.diagnosticRoute, phase: phase
+                route: self.engine.diagnosticRoute, phase: phase,
+                pipeline: phase == .stalled || phase == .rebuffering ? PlaybackPipelineSnapshot(self.engine.liveTelemetry) : nil
             )
         }
         engine.onProgress = { [weak self] in
@@ -2226,7 +2227,7 @@ public final class PlayerViewModel {
             streamingOptions: streamingOptions ?? .init(quality: .original)
         )
         if let sessionID = request.streamingSessionID { diagnosticServerAttempts[sessionID] = diagnosticAttempt }
-        recordPlayback(.loading)
+        recordPlayback(.loading, position: startPosition)
         if actualEngineKind != engineKind {
             recordPlayback(.engineUnavailable)
             inheritedPreservedDynamicRange = nil
@@ -2905,7 +2906,9 @@ public final class PlayerViewModel {
         stopSongWatch()
         endTemporarySpeedBoost()
         let suspendedPosition = foregroundReload.preservedPosition
-        recordPlayback(.stopped, stopReason: .requested)
+        recordPlayback(.stopped, stopReason: .requested,
+                       position: engine.isPlaybackPositionReady ? engine.currentTime : nil,
+                       pipeline: request == nil ? nil : PlaybackPipelineSnapshot(engine.liveTelemetry))
         HandoffDiagnostics.emit(
             "session STOP_INTENT origin=player-stop vm=\(instanceID)"
                 + " session=\(HandoffDiagnostics.correlationID(request?.playSessionID))"
@@ -3616,12 +3619,13 @@ extension PlayerViewModel: EngineHandoffCoordinatorHost {
     }
 
     private func recordPlayback(
-        _ event: PlaybackDiagnosticJournal.Event, stopReason: PlaybackDiagnosticJournal.StopReason? = nil
+        _ event: PlaybackDiagnosticJournal.Event, stopReason: PlaybackDiagnosticJournal.StopReason? = nil,
+        position: TimeInterval? = nil, pipeline: PlaybackPipelineSnapshot? = nil
     ) {
         diagnosticJournal.record(
             event, session: diagnosticSession, attempt: diagnosticAttempt, facts: diagnosticFacts,
             elapsed: ProcessInfo.processInfo.systemUptime - diagnosticStartedAt, route: engine.diagnosticRoute,
-            stopReason: stopReason
+            stopReason: stopReason, pipeline: pipeline, position: position
         )
     }
 
@@ -3665,7 +3669,7 @@ extension PlayerViewModel: EngineHandoffCoordinatorHost {
         guard !didStop, request != nil, diagnosticFirstFrameAttempt != diagnosticAttempt else { return }
         diagnosticFirstFrameAttempt = diagnosticAttempt
         refreshDiagnosticOutputFacts()
-        recordPlayback(.firstFrame)
+        recordPlayback(.firstFrame, position: engine.isPlaybackPositionReady ? engine.currentTime : nil)
     }
 
     private func refreshDiagnosticOutputFacts() {
