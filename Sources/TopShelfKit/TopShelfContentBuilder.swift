@@ -3,6 +3,16 @@ import TVServices
 
 /// Shared by the extension and tests, without the app's model or artwork stack.
 public enum TopShelfContentBuilder {
+    public static func currentContent() -> (any TVTopShelfContent)? {
+        currentContent(files: { TopShelfStore.files })
+    }
+
+    static func currentContent(files: () -> TopShelfStore.SnapshotFiles?) -> (any TVTopShelfContent)? {
+        guard let snapshot = files()?.load() else { return nil }
+        let content = makeContent(from: snapshot)
+        return files()?.isAuthorized(snapshot) == true ? content : nil
+    }
+
     public static func makeContent(from snapshot: TopShelfSnapshot) -> (any TVTopShelfContent)? {
         // tvOS may retain native items between reloads. A new viewer must not
         // reuse another viewer's card, even for the same server and item ID.

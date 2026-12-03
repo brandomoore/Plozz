@@ -128,16 +128,12 @@ public enum TopShelfStore {
     /// the snapshot under the writable `Library/Caches` subtree so both the app
     /// (which writes) and the extension (which loads the files referenced by the
     /// snapshot) resolve the same absolute paths.
+    @TaskLocal static var artworkOwner: Data?
     public static var artworkDirectoryURL: URL? {
-        snapshotDirectoryURL?.appendingPathComponent("topshelf-art", isDirectory: true)
+        files?.artworkDirectory(for: artworkOwner)
     }
 
-    /// Deletes composited posters whose filenames are no longer referenced by the
-    /// freshly published snapshot, so stale/superseded art (old progress buckets,
-    /// items that dropped off Continue Watching) doesn't accumulate. A no-op when
-    /// the directory doesn't exist yet.
-    public static func pruneArtwork(keeping keepFilenames: Set<String>) {
-        guard let directory = artworkDirectoryURL else { return }
+    static func pruneArtwork(in directory: URL, keeping keepFilenames: Set<String>) {
         let fileManager = FileManager.default
         guard let files = try? fileManager.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: nil
@@ -159,31 +155,77 @@ public enum TopShelfStore {
 
     struct SnapshotFiles {
         let directory: URL
-        private var snapshotURL: URL { directory.appendingPathComponent(TopShelf.snapshotFileName) }
+        private struct Selection: Codable, Equatable {
+            let owner: Data
+            let authorization: UUID
+        }
+
+        private var legacySnapshotURL: URL { directory.appendingPathComponent(TopShelf.snapshotFileName) }
         private var grantURL: URL { directory.appendingPathComponent("topshelf-authorization") }
         private var grant: Data? { try? Data(contentsOf: grantURL) }
+        private var viewersDirectory: URL { directory.appendingPathComponent("topshelf-viewers", isDirectory: true) }
+
+        private func viewerDirectory(_ owner: Data) -> URL {
+            viewersDirectory.appendingPathComponent(owner.map { String(format: "%02x", $0) }.joined(), isDirectory: true)
+        }
+
+        func artworkDirectory(for owner: Data?) -> URL {
+            (owner.map(viewerDirectory) ?? directory).appendingPathComponent("topshelf-art", isDirectory: true)
+        }
+
+        private func snapshotURL(for owner: Data) -> URL {
+            viewerDirectory(owner).appendingPathComponent(TopShelf.snapshotFileName)
+        }
 
         func isAuthorized(_ snapshot: TopShelfSnapshot) -> Bool {
-            guard snapshot.displayOwner != nil, let id = snapshot.authorizationID else { return false }
+            guard let owner = snapshot.displayOwner, !owner.isEmpty, let id = snapshot.authorizationID,
+                  let grant else { return false }
+            if let selection = try? JSONDecoder().decode(Selection.self, from: grant) {
+                return selection.owner == owner && selection.authorization == id
+            }
+            // An installed previous build may already have published this user's shelf.
             return grant == Data(id.uuidString.utf8)
         }
 
         func save(_ snapshot: TopShelfSnapshot) throws {
-            guard snapshot.displayOwner != nil, let id = snapshot.authorizationID else {
+            guard let owner = snapshot.displayOwner, !owner.isEmpty, let id = snapshot.authorizationID else {
                 throw CocoaError(.fileWriteInvalidFileName)
             }
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: viewerDirectory(owner), withIntermediateDirectories: true)
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
-            try encoder.encode(snapshot).write(to: snapshotURL, options: .atomic)
-            let authorization = Data(id.uuidString.utf8)
-            if grant != authorization { try authorization.write(to: grantURL, options: .atomic) }
+            try encoder.encode(snapshot).write(to: snapshotURL(for: owner), options: .atomic)
+            let selection = Selection(owner: owner, authorization: id)
+            if grant.flatMap({ try? JSONDecoder().decode(Selection.self, from: $0) }) != selection {
+                try encoder.encode(selection).write(to: grantURL, options: .atomic)
+            }
+            let retained = snapshot.sections.flatMap(\.items).compactMap(\.imageURL).filter(\.isFileURL)
+            TopShelfStore.pruneArtwork(in: artworkDirectory(for: owner), keeping: Set(retained.map(\.lastPathComponent)))
+        }
+
+        func suspendDisplay() {
+            remove([grantURL, legacySnapshotURL])
         }
 
         func revoke() {
-            // Either removal is enough to deny a subsequent read. Remove the grant
-            // first so an extension already constructing native content can recheck it.
-            for url in [grantURL, snapshotURL] {
+            suspendDisplay()
+            remove([viewersDirectory, artworkDirectory(for: nil)])
+        }
+
+        func retainViewers(_ owners: Set<Data>) {
+            if owners.isEmpty { remove([viewersDirectory, artworkDirectory(for: nil)]); return }
+            do {
+                let keep = Set(owners.map { viewerDirectory($0).lastPathComponent })
+                let directories = try FileManager.default.contentsOfDirectory(at: viewersDirectory, includingPropertiesForKeys: nil)
+                remove(directories.filter { !keep.contains($0.lastPathComponent) })
+            } catch let error as CocoaError where error.code == .fileReadNoSuchFile { return }
+            catch {
+                Logger(subsystem: "com.plozz.app", category: "top-shelf").error("Could not enumerate cached viewer shelves.")
+            }
+        }
+
+        private func remove(_ urls: [URL]) {
+            for url in urls {
                 do { try FileManager.default.removeItem(at: url) }
                 catch let error as CocoaError where error.code == .fileNoSuchFile { continue }
                 catch {
@@ -193,12 +235,29 @@ public enum TopShelfStore {
             }
         }
 
-        func load() -> TopShelfSnapshot? {
-            guard let data = try? Data(contentsOf: snapshotURL) else { return nil }
+        private func decode(at url: URL) -> TopShelfSnapshot? {
+            guard let data = try? Data(contentsOf: url) else { return nil }
             let decoder = JSONDecoder()
             decoder.dateDecodingStrategy = .iso8601
-            guard let snapshot = try? decoder.decode(TopShelfSnapshot.self, from: data),
-                  isAuthorized(snapshot) else { return nil }
+            return try? decoder.decode(TopShelfSnapshot.self, from: data)
+        }
+
+        /// App-side only: a saved shelf is not itself a grant to display it.
+        func cached(for owner: Data) -> TopShelfSnapshot? {
+            guard !owner.isEmpty, let snapshot = decode(at: snapshotURL(for: owner)),
+                  snapshot.displayOwner == owner, snapshot.authorizationID != nil else { return nil }
+            return snapshot
+        }
+
+        func load() -> TopShelfSnapshot? {
+            guard let grant else { return nil }
+            let snapshot: TopShelfSnapshot?
+            if let selection = try? JSONDecoder().decode(Selection.self, from: grant) {
+                snapshot = cached(for: selection.owner)
+            } else {
+                snapshot = decode(at: legacySnapshotURL)
+            }
+            guard let snapshot, isAuthorized(snapshot) else { return nil }
             return snapshot
         }
     }

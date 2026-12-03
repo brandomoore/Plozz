@@ -740,9 +740,7 @@ final class AppAdmissionIntegrationTests: XCTestCase {
         let files = TopShelfStore.SnapshotFiles(directory: directory)
         let publication = TopShelfPublication(
             displayOwner: { harness.state.topShelfDisplayOwner }, viewer: { harness.state.topShelfViewer },
-            settings: { .default }, load: files.load, save: { snapshot in
-                do { try files.save(snapshot) } catch { XCTFail("Could not save test shelf: \(error)") }
-            }, suspendDisplay: files.revoke, discard: files.revoke
+            settings: { .default }, files: files, notifyChange: {}
         )
         publication.start()
         let viewer = try XCTUnwrap(harness.state.topShelfViewer)

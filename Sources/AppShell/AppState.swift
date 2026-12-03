@@ -124,6 +124,7 @@ public final class AppState {
 
     @ObservationIgnored lazy var topShelfPublication = TopShelfPublication(
         displayOwner: { [weak self] in self?.topShelfDisplayOwner },
+        retainedOwners: { [weak self] in self?.topShelfRetainedOwners },
         viewer: { [weak self] in self?.topShelfViewer }
     )
 
@@ -133,7 +134,24 @@ public final class AppState {
         let accounts = accountsProviders.navigationAccounts.sorted { $0.id < $1.id }
         guard accountsProviders.hasResolvedAccounts, !accountsProviders.activeProfileAwaitsIdentity,
               !selected.isEmpty, Set(accounts.map(\.id)) == selected else { return nil }
-        let scope = WatchMutationServerScope(profile: profilesModel.activeProfile, accounts: accounts)
+        return Self.shelfOwner(profile: profilesModel.activeProfile, accounts: accounts)
+    }
+
+    /// Retire caches for deleted profiles, changed server identities and removed
+    /// credentials. An unresolved roster isn't evidence that a viewer was deleted.
+    private var topShelfRetainedOwners: Set<Data>? {
+        guard accountsProviders.hasResolvedAccounts, profilesModel.sourceMembershipsPrepared,
+              profilesModel.unconfirmedAccountSelectionProfileIDs.isEmpty else { return nil }
+        let accounts = accountsProviders.accounts.sorted { $0.id < $1.id }
+        return Set(profilesModel.profiles.compactMap { profile in
+            let selected = Set(accountsProviders.activeAccountIDs(forProfile: profile.id))
+            guard !selected.isEmpty else { return nil }
+            return Self.shelfOwner(profile: profile, accounts: accounts.filter { selected.contains($0.id) })
+        })
+    }
+
+    private static func shelfOwner(profile: Profile, accounts: [Account]) -> Data {
+        let scope = WatchMutationServerScope(profile: profile, accounts: accounts)
         let identity = scope.persistenceKey + accounts.map { $0.credentialRevision.rawValue.uuidString }.joined()
         return Data(SHA256.hash(data: Data(identity.utf8)))
     }

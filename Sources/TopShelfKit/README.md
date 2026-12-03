@@ -21,8 +21,9 @@ container, where the Top Shelf extension reads it.
 On the canonical tvOS build, the app and extension both run as the current
 Apple TV user. Each person opens Plozz under their Apple TV user, selects a
 Plozz profile, and lets Home load. When tvOS next requests the shelf for that
-user, the extension reads only that system user's App Group container. It
-requires the snapshot's opaque authorization ID to match the grant beside it,
+user, the extension reads that system user's selection from the App Group and
+opens only the named viewer's saved shelf. It checks both the display owner
+and the opaque authorization ID against the selection,
 including immediately before returning native content. A missing grant, legacy
 snapshot or unavailable App Group yields no personalized content. The grant
 contains no profile name, source URL or credentials. This applies to every provider
@@ -43,20 +44,27 @@ resolving artwork, without changing provider order, content identity, library
 visibility, or the active profile's artwork policy. Editing either count
 republishes current Home content, cancels superseded artwork work, and notifies
 tvOS after a successful snapshot write. Short feeds are not padded.
-Turning Top Shelf off withdraws the grant and snapshot immediately, even when
+Turning Top Shelf off withdraws the grant and clears that system user's saved shelves and artwork, even when
 Home is not mounted. It hides layout/count controls without erasing their
 values. Pressing Home, opening the picker, or requiring a PIN on return stops
 new exports but leaves the selected profile's published cards on the Home Screen.
 Turn off **Show Top Shelf** to keep those cards private. Changing Plozz profiles,
 server users or selected sources withdraws the old cards, even while locked.
+Returning to a previously published viewer restores their cards and artwork
+without opening Plozz Home or contacting a provider. Each Apple TV user's
+selection remains on disk for Control Center switches while Plozz isn't running.
+A viewer without a saved shelf shows the static logo, never another viewer's cards.
+The app drops saved shelves and their artwork when their profile or source
+identity is no longer in the resolved household roster.
 At launch the app checks the snapshot's owner against the restored selection;
 it never reuses a grant from another selection or an unowned legacy snapshot.
 Publication and revocation are serialized on the main actor. Both the producing
 Home scope and its current authorization must still match after artwork or
 metadata suspends. Superseded, cancelled and disabled work cannot restore the
 old snapshot. A profile's disk-cached Home rows alone cannot populate a shelf;
-publication needs a live load and only exports items from resolved, selected accounts.
-tvOS controls when its Home Screen redraws following the content-change notification.
+new cards need a live load and come only from resolved, selected accounts.
+On backgrounding, the app commits a pending selection and notifies tvOS before
+suspension. tvOS controls when its Home Screen requests and redraws the shelf.
 
 Artwork selection remains on the main actor, but `TopShelfArtworkEncoder`
 serializes PNG poster and JPEG backdrop compression on its own actor so an

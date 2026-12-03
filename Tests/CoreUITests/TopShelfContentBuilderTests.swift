@@ -6,6 +6,30 @@ import UIKit
 import XCTest
 
 final class TopShelfContentBuilderTests: XCTestCase {
+    func testSystemUserSwitchServesThatUsersSelectedShelfWithoutTheApp() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        func files(_ user: String) -> TopShelfStore.SnapshotFiles {
+            .init(directory: root.appendingPathComponent(user))
+        }
+        for user in ["first", "second"] {
+            var item = entry(account: "plex")
+            item.title = "\(user) movie"
+            var shelf = snapshot(item: item)
+            shelf.authorizationID = UUID()
+            shelf.displayOwner = Data(user.utf8)
+            try files(user).save(shelf)
+        }
+        for user in ["first", "second", "first"] {
+            let content = try XCTUnwrap(TopShelfContentBuilder.currentContent { files(user) } as? TVTopShelfSectionedContent)
+            XCTAssertEqual(content.sections.first?.items.first?.title, "\(user) movie")
+        }
+        XCTAssertNil(TopShelfContentBuilder.currentContent { files("unvisited") })
+        var users = ["first", "second"].makeIterator()
+        XCTAssertNil(TopShelfContentBuilder.currentContent { users.next().map(files) },
+                     "Switching system users during a request must not return the previous viewer's titles")
+    }
+
     func testDifferentViewerGrantsNeverReuseNativeCardIdentity() throws {
         let item = entry(account: "plex")
         for fullScreen in [false, true] {

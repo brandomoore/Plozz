@@ -1180,6 +1180,7 @@ public struct RootView: View {
                     if shouldLock || (phase == .background && appState.profileFlow.isForegroundLocked) {
                         appState.lockBrowsingForForegroundIfNeeded()
                     }
+                    if phase == .background { appState.topShelfPublication.prepareForHomeScreen() }
                     #endif
                 },
                 onBackgroundWorkAllowed: { allowed in
