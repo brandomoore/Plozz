@@ -854,6 +854,16 @@ public struct PlexClient: Sendable {
         }
     }
 
+    /// Discover a shelf's native paging key without requesting stream details for every hub.
+    func sectionHubIndex(sectionID: String) async throws -> [PlexHub] {
+        try await HTTPResponseDiagnostics.$route.withValue(.libraryHubs) {
+            try await decode(PlexMediaContainerResponse.self, Endpoint(
+                path: "/hubs/sections/\(sectionID)", queryItems: [.init(name: "count", value: "1")],
+                headers: headers, allowsRequestCoalescing: true
+            )).MediaContainer.Hub ?? []
+        }
+    }
+
     static func homeShelfKey(_ key: String?) -> String? {
         guard let key else { return nil }
         guard var parts = URLComponents(string: key),

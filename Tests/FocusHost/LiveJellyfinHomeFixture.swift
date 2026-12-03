@@ -86,7 +86,7 @@ struct LiveJellyfinHomeFixture: View {
     }
 }
 
-private final class LiveFixtureBroker: NSObject, URLSessionTaskDelegate {
+final class LiveFixtureBroker: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask,
                     willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
                     completionHandler: @escaping @Sendable (URLRequest?) -> Void) {

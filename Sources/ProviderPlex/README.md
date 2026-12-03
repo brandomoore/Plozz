@@ -187,6 +187,9 @@ excluded. The library Recommended view retains `libraryHubs` behavior.
 An explicitly added library Recently Added row follows the library's native
 Recently Added hub, including its paging key. In TV libraries this preserves
 Plex's choice of episode, season or show rather than sorting shows by `addedAt`.
+For movies, a one-item-per-hub index locates that key without downloading stream details
+for unrelated recommendations. If the small index omits the row or its key,
+retry the original stream-enriched menu and honor its keyed or inline result.
 Home continues to use the canonical Continue Watching feed rather than
 duplicating a resume/on-deck hub inside each library.
 
