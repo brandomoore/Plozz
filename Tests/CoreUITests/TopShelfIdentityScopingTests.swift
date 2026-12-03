@@ -86,6 +86,7 @@ final class TopShelfIdentityScopingTests: XCTestCase {
             id: "latest", title: "Latest", items: [.init(id: "1", accountID: "plex", title: "Alice only")]
         )])
         snapshot.authorizationID = UUID()
+        snapshot.displayOwner = Data("alice".utf8)
         try alice.save(snapshot)
         XCTAssertEqual(alice.load()?.sections.first?.items.first?.title, "Alice only")
         XCTAssertNil(bob.load())
@@ -94,6 +95,7 @@ final class TopShelfIdentityScopingTests: XCTestCase {
         let bytes = try Data(contentsOf: alice.directory.appendingPathComponent(file))
         var other = TopShelfSnapshot(sections: [])
         other.authorizationID = UUID()
+        other.displayOwner = Data("bob".utf8)
         try bob.save(other)
         try bytes.write(to: bob.directory.appendingPathComponent(file))
         XCTAssertNil(bob.load(), "A foreign snapshot must not match this system user's grant")
@@ -103,6 +105,9 @@ final class TopShelfIdentityScopingTests: XCTestCase {
         XCTAssertNil(alice.load(), "An orphan snapshot is not a grant")
 
         try bob.save(other)
+        var unowned = other
+        unowned.displayOwner = nil
+        XCTAssertFalse(bob.isAuthorized(unowned), "An older grant does not establish a display owner")
         let legacy = Data(#"{"generatedAt":"2025-01-01T00:00:00Z","sections":[]}"#.utf8)
         try legacy.write(to: bob.directory.appendingPathComponent(file))
         XCTAssertNil(bob.load(), "Pre-authorization snapshots cannot be displayed after upgrade")

@@ -123,6 +123,18 @@ struct SettingsSearchTelevisionView<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        ScrollViewReader { proxy in
+            rootScroll
+                .onChange(of: navigation.sidebarFocusRequest, initial: true) { _, _ in
+                    guard navigation.restoringSidebar, !navigation.isCategoryOpen else { return }
+                    // A remounted root starts at the top even when the retained
+                    // category is the only eligible entry farther down the list.
+                    proxy.scrollTo(navigation.section, anchor: navigation.section == .playback ? nil : .center)
+                }
+        }
+    }
+
+    private var rootScroll: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 searchCard

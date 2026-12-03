@@ -67,6 +67,8 @@ inside the library. This grouping never changes connection or credential identit
 
 On Apple TV, a newly opened Settings page should focus its first enabled
 content control, not the Back button. Back remains reachable with the remote.
+When the Settings root remounts, it scrolls the remembered category into view
+before the pinned sidebar hands focus back to it.
 
 PublicMetaDB connection and tracking settings are shared across TV and mobile.
 **Connect PublicMetaDB** opens direct, secure key entry on mobile without

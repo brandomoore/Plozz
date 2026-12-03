@@ -1113,7 +1113,6 @@ public struct RootView: View {
                 .environment(appState.profilesModel)
         }
         .task {
-            appState.topShelfPublication.start()
             while case .launching = appState.state {
                 let namespace = appState.profilesModel.activeNamespace
                 await HomeContentPrewarmer.shared.prepare {
@@ -1123,6 +1122,7 @@ public struct RootView: View {
                 guard namespace == appState.profilesModel.activeNamespace else { continue }
                 if case .launching = appState.state { appState.bootstrap() }
             }
+            appState.topShelfPublication.start()
             ScreenshotSeed.applyIfRequested(to: appState)
             appState.drainWatchOutbox()
             reconcileCrashReporting()

@@ -7,13 +7,16 @@ final class TopShelfPublisherTests: XCTestCase {
     @MainActor @Observable
     fileprivate final class Inputs {
         var viewer: TopShelfPublication.Viewer? = .init(homeScope: "alice", accountIDs: ["plex"])
+        var displayOwner: Data? = Data("alice".utf8)
         var settings = TopShelfSettings.default
         var saved: TopShelfSnapshot?
+        var onDiscard: (() -> Void)?
 
         func publication() -> TopShelfPublication {
             let result = TopShelfPublication(
-                viewer: { self.viewer }, settings: { self.settings },
-                save: { self.saved = $0 }, revoke: { self.saved = nil }
+                displayOwner: { self.displayOwner }, viewer: { self.viewer }, settings: { self.settings },
+                load: { self.saved }, save: { self.saved = $0 }, suspendDisplay: { self.saved = nil },
+                discard: { self.saved = nil; self.onDiscard?() }
             )
             result.start()
             return result
@@ -33,7 +36,7 @@ final class TopShelfPublisherTests: XCTestCase {
     }
 
     @MainActor
-    func testDisableOrPickerRevokesImmediatelyAndRejectsSuspendedAndLateHomeWork() async throws {
+    func testDisableOrViewerChangeWhileLockedRevokesAndRejectsSuspendedAndLateHomeWork() async throws {
         for disable in [false, true] {
             let input = Inputs()
             let publication = input.publication()
@@ -50,16 +53,20 @@ final class TopShelfPublisherTests: XCTestCase {
                 }
             }
             await fulfillment(of: [started], timeout: 5)
-            if disable { input.settings.isEnabled = false } else { input.viewer = nil }
+            input.viewer = nil
+            XCTAssertEqual(input.saved?.authorizationID, previous, "A PIN gate suspends writes, not display")
+            XCTAssertNil(publication.authorizationID)
+            let discarded = expectation(description: "Old selection discarded")
+            input.onDiscard = { discarded.fulfill() }
+            if disable { input.settings.isEnabled = false } else { input.displayOwner = Data("bob".utf8) }
             XCTAssertNil(input.saved, "Revocation must not wait for a view update or Home load")
             XCTAssertNil(publication.authorizationID)
             await publication.publish(for: "alice") { _, _ in XCTFail("Gate must precede artwork"); return nil }
+            await fulfillment(of: [discarded], timeout: 5)
+            input.onDiscard = nil
             let nextViewer = disable ? "alice" : "bob"
-            if disable {
-                input.settings.isEnabled = true
-            } else {
-                input.viewer = .init(homeScope: nextViewer, accountIDs: ["plex"])
-            }
+            if disable { input.settings.isEnabled = true }
+            input.viewer = .init(homeScope: nextViewer, accountIDs: ["plex"])
             let ready = expectation(description: "New viewer authorized")
             withObservationTracking { _ = publication.authorizationID } onChange: { ready.fulfill() }
             await fulfillment(of: [ready], timeout: 5)
@@ -69,12 +76,34 @@ final class TopShelfPublisherTests: XCTestCase {
             if !disable {
                 await publication.publish(for: "alice") { _, _ in XCTFail("Retired Home cannot publish"); return nil }
             }
+
             await publication.publish(for: nextViewer) { _, _ in
                 TopShelfSnapshot(sections: [.init(id: "new", title: "New", items: [])])
             }
             XCTAssertEqual(input.saved?.sections.map(\.id), ["new"])
             XCTAssertNotEqual(input.saved?.authorizationID, previous)
         }
+    }
+
+    @MainActor
+    func testLockedLaunchKeepsOnlyMatchingOwnersAuthorizedCards() async throws {
+        let input = Inputs()
+        let publication = input.publication()
+        await publication.publish(for: "alice") { _, _ in
+            TopShelfSnapshot(sections: [.init(id: "alice", title: "Alice", items: [])])
+        }
+        let snapshot = try XCTUnwrap(input.saved)
+        let launch = Inputs()
+        launch.viewer = nil
+        launch.saved = snapshot
+        XCTAssertNil(launch.publication().authorizationID)
+        XCTAssertEqual(launch.saved, snapshot)
+        let switched = Inputs()
+        switched.displayOwner = Data("bob".utf8)
+        switched.saved = snapshot
+        switched.viewer = nil
+        XCTAssertNil(switched.publication().authorizationID)
+        XCTAssertNil(switched.saved)
     }
 
     @MainActor
