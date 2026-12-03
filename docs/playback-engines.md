@@ -1213,6 +1213,17 @@ code, including MEL metadata conversion. Open-source licensing and Apple API ava
 are not a substitute for reviewing the actual shipped implementation and applicable
 third-party rights.
 
+## Remote HEVC Matroska startup
+
+When playing an original HTTP(S) file identified as HEVC in Matroska,
+Plozzigen lets AVPlayer read fragments of each local HLS segment as they are
+written. Otherwise, a high-bitrate opening with widely spaced keyframes can
+keep a playable movie waiting for a complete segment until the 30-second
+startup watchdog abandons it. Neither the watchdog nor the media probe changes.
+Live streams, server renditions, downloads, and custom network-file readers
+keep their existing delivery. A connection slower than the video may still
+need to buffer during playback.
+
 ## Remote AV1 Matroska startup
 
 For HTTP(S) original-file AV1 in MKV/Matroska/WebM with provider-known video
