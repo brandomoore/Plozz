@@ -179,6 +179,35 @@ final class IPTVHTTPLifecycleTests: XCTestCase {
         XCTAssertFalse(recorded.contains("viewer"))
     }
 
+    func testShutdownWithMultipleBackpressuredStreamsInvalidatesSessionExactlyOnce() async throws {
+        let totalBytes = 6 * 1_024 * 1_024
+        let payload = Data(repeating: 0x47, count: totalBytes)
+        let server = try IPTVTestHTTPServer { _ in
+            .init(data: payload, headers: ["Content-Type": "video/mp2t"], chunkSize: 65_536)
+        }
+        let url = try await server.start().appendingPathComponent("stream.ts")
+        addTeardownBlock { await server.stop() }
+        let http = IPTVHTTP(redirectScope: .playback)
+
+        let (first, _) = try await http.chunks(url: url, headers: [:])
+        let (second, _) = try await http.chunks(url: url, headers: [:])
+        try await Task.sleep(for: .milliseconds(250))
+
+        http.cancel()
+        XCTAssertEqual(
+            http.sessionInvalidationCountForTesting, 1,
+            "Session must be invalidated once after all active chunk streams resume and cancel."
+        )
+        for stream in [first, second] {
+            do {
+                _ = try await stream.nextChunk()
+                XCTFail("Shutdown must cancel every active chunk stream.")
+            } catch {
+                XCTAssertTrue(error is CancellationError || (error as? URLError)?.code == .cancelled)
+            }
+        }
+    }
+
     private func waitForRequest(_ server: IPTVTestHTTPServer) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while await server.requestCount == 0, ContinuousClock.now < deadline {

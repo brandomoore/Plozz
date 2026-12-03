@@ -2,6 +2,7 @@
 import Foundation
 import AVFoundation
 import Combine
+import os
 import CoreModels
 import CoreNetworking
 import FeaturePlayback
@@ -84,6 +85,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     private var sourceFormatCancellable: AnyCancellable?
     private var probePublicationGate = PlozzigenProbePublicationGate()
     private var liveAttemptGate = PlozzigenLiveAttemptGate()
+    private let activeLiveAttempt = OSAllocatedUnfairLock<UInt64?>(initialState: nil)
     private var liveSourceResetCancellable: AnyCancellable?
 
     public var currentTime: TimeInterval { engine.currentTime }
@@ -1071,7 +1073,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             // declaration. Activate only after that boundary: the bare
             // AetherPlayerView has no AVPlayerViewController to do it for us,
             // while Aether remains the sole owner of category configuration.
-            try await Self.activateLiveAudioSession()
+            try await Self.activateLiveAudioSession(
+                for: liveGeneration, current: activeLiveAttempt
+            )
             guard liveAttemptGate.accepts(liveGeneration), !Task.isCancelled else { return }
             if intendsPause {
                 engine.pause()
@@ -1357,12 +1361,28 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         try Task.checkCancellation()
     }
 
-    private nonisolated static func activateLiveAudioSession() async throws {
+    nonisolated static func activateLiveAudioSession(
+        for generation: UInt64, current: OSAllocatedUnfairLock<UInt64?>,
+        activate: @escaping @Sendable () throws -> Void = {
+            #if os(iOS) || os(tvOS)
+            try AVAudioSession.sharedInstance().setActive(true)
+            #endif
+        }
+    ) async throws {
         try Task.checkCancellation()
         #if os(iOS) || os(tvOS)
-        try await Task.detached(priority: .userInitiated) {
-            try AVAudioSession.sharedInstance().setActive(true)
-        }.value
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask(priority: .userInitiated) {
+                // Stop and channel replacement use this same lock. Neither can
+                // invalidate the attempt between admission and setActive(true).
+                try current.withLock { active in
+                    try Task.checkCancellation()
+                    guard active == generation else { throw CancellationError() }
+                    try activate()
+                }
+            }
+            try await group.waitForAll()
+        }
         #endif
         try Task.checkCancellation()
     }
@@ -1420,6 +1440,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         liveFailureCaptureTask?.cancel()
         liveFailureCaptureTask = nil
         let generation = liveAttemptGate.begin()
+        activeLiveAttempt.withLock { $0 = generation }
         liveFailureDiagnostic = PlaybackFailureDiagnostics.shared.begin(
             layer: .liveEngine, content: .live, captureForPresentation: true
         )
@@ -1445,6 +1466,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         liveFailureCaptureTask?.cancel()
         liveFailureCaptureTask = nil
         liveAttemptGate.invalidate()
+        activeLiveAttempt.withLock { $0 = nil }
         liveFailureDiagnostic = nil
         liveDeliveryFailure = nil
         liveSourceResetCancellable?.cancel()

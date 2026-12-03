@@ -742,8 +742,7 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
             let renderer = ImageRenderer(content: Group {
                 if case .upcoming(let background) = treatment {
                     Image(uiImage: image).resizable().scaledToFill()
-                        .saturation(0)
-                        .opacity(0.05)
+                        .plozzUpcomingEpisodeArtwork(true)
                         .background(background)
                 } else if treatment == .fitted {
                     Image(uiImage: image).resizable().scaledToFit()

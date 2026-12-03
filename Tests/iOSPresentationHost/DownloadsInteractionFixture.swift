@@ -15,22 +15,30 @@ struct DownloadsInteractionFixture: View {
     @State private var downloads: PlozziOSDownloadsModel
     @State private var trailer = HeroTrailerController()
     @State private var sidebar = PlozziOSSidebarGeometryModel()
+    @State private var lookupGate: SeasonActionsLookupGate?
 
     init() {
         let sync = SyncSetupFeatureFlag()
         sync.isEnabled = false
         let accounts = AccountStore(secureStore: InMemorySecureStore())
         let seasonActions = ProcessInfo.processInfo.arguments.contains("--season-actions")
+        let gate = ProcessInfo.processInfo.arguments.contains("--step-season-lookups") ? SeasonActionsLookupGate() : nil
+        _lookupGate = State(initialValue: gate)
         let connection: SeerConnection? = ProcessInfo.processInfo.arguments.contains("--without-seerr") ? nil : .init(
                 baseURL: URL(string: "https://season-actions.invalid")!, apiKey: "fixture"
         )
         let seer = seasonActions ? SeerService(
             connectionStore: InMemorySeerConnectionStore(connection: connection), http: SeasonActionsHTTP()
         ) : nil
-        let app = PlozziOSAppModel(accountStore: accounts, seerService: seer)
+        let defaults = UserDefaults(suiteName: "DownloadsInteractionFixture.profiles")!
+        defaults.removePersistentDomain(forName: "DownloadsInteractionFixture.profiles")
+        let app = PlozziOSAppModel(accountStore: accounts, profileStore: ProfileStore(defaults: defaults), seerService: seer)
+        if ProcessInfo.processInfo.arguments.contains("--confirm-admin-request") {
+            _ = app.profiles.add(name: "Other viewer", isAwaitingSetup: false)
+        }
         if seasonActions { SeasonActionsHTTP.seedEpisodeStill() }
         if seasonActions || ProcessInfo.processInfo.arguments.contains("--download-details") {
-            let provider = DownloadFixtureProvider()
+            let provider = DownloadFixtureProvider(lookupGate: gate)
             app.accountsProviders.registry.register(.jellyfin) { _ in provider }
             do {
                 try accounts.add(provider.account, token: "fixture")
@@ -109,8 +117,13 @@ struct DownloadsInteractionFixture: View {
     var body: some View {
         NavigationStack {
             if ProcessInfo.processInfo.arguments.contains("--season-actions") {
-                let provider = DownloadFixtureProvider()
+                let provider = DownloadFixtureProvider(lookupGate: lookupGate)
                 PlozziOSItemDetailView(appModel: appModel, provider: provider, item: provider.actionTitle)
+                    .safeAreaInset(edge: .bottom) {
+                        if let lookupGate, let waiting = lookupGate.waiting {
+                            Button(waiting) { lookupGate.complete(waiting) }
+                        }
+                    }
             } else {
                 PlozziOSDownloadsView(model: downloads, appModel: appModel, onShowSettings: {})
                     .background { AppBackground(palette: .dark) }
@@ -119,6 +132,7 @@ struct DownloadsInteractionFixture: View {
         .environment(appModel)
         .environment(trailer)
         .environment(sidebar)
+        .transientStatusOverlay(presenter: appModel.transientStatusPresenter, palette: .dark)
         .tint(ThemePalette.dark.primaryText)
         .environment(\.locale, Locale(identifier: "en"))
         .environment(\.themePalette, .dark)
@@ -131,7 +145,29 @@ struct DownloadsInteractionFixture: View {
     }
 }
 
+@MainActor @Observable
+private final class SeasonActionsLookupGate {
+    private(set) var waiting: String?
+    private var released = Set<String>()
+
+    func complete(_ step: String) {
+        released.insert(step)
+        waiting = nil
+    }
+
+    func wait(for step: String) async throws {
+        guard !released.contains(step) else { return }
+        waiting = step
+        let deadline = ContinuousClock.now.advanced(by: .seconds(45))
+        while !released.contains(step) {
+            guard ContinuousClock.now < deadline else { throw URLError(.timedOut) }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+    }
+}
+
 private struct DownloadFixtureProvider: MediaProvider {
+    var lookupGate: SeasonActionsLookupGate?
     let kind = ProviderKind.jellyfin
     var actionTitle: MediaItem {
         if ProcessInfo.processInfo.arguments.contains("--unowned-movie") {
@@ -194,10 +230,30 @@ private struct DownloadFixtureProvider: MediaProvider {
     }
     func children(of itemID: String) async throws -> [MediaItem] {
         if itemID == seasonActionShow.id {
+            try await lookupGate?.wait(for: "Show seasons")
+            if ProcessInfo.processInfo.arguments.contains("--library-list-fails") { throw AppError.notFound }
+            if ProcessInfo.processInfo.arguments.contains("--virtual-seasons") {
+                return (1...3).map { (number: Int) in
+                    MediaItem(id: "season-actions-\(number)", title: "Season \(number)", kind: .season,
+                              seasonNumber: number, seriesID: itemID,
+                              locallyValidatedPlayableSource: false, sourceAccountID: "fixture")
+                }
+            }
             return [.init(id: "season-actions-2", title: "Season 2", kind: .season, seasonNumber: 2,
                           seriesID: itemID, sourceAccountID: "fixture")]
         }
+        if itemID == "season-actions-1" {
+            return [.init(id: "season-actions-1-1", title: "Opening Day", kind: .episode,
+                          seasonNumber: 1, episodeNumber: 1, seriesID: seasonActionShow.id,
+                          seasonID: itemID, sourceAccountID: "fixture")]
+        }
+        if itemID == "season-actions-3" {
+            return [.init(id: "upcoming", title: "Not Yet Available", kind: .episode,
+                          seasonNumber: 3, episodeNumber: 1, seriesID: seasonActionShow.id,
+                          seasonID: itemID, locallyValidatedPlayableSource: false, sourceAccountID: "fixture")]
+        }
         if itemID == "season-actions-2" {
+            try await lookupGate?.wait(for: "Show episodes")
             return [.init(id: "season-actions-2-1", title: "One Year Later", kind: .episode,
                           seasonNumber: 2, episodeNumber: 1, seriesID: seasonActionShow.id,
                           seasonID: itemID, posterURL: SeasonActionsHTTP.stillURL, sourceAccountID: "fixture")]
@@ -210,7 +266,8 @@ private struct DownloadFixtureProvider: MediaProvider {
     func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? { nil }
 }
 
-private struct SeasonActionsHTTP: HTTPClient {
+private actor SeasonActionsHTTP: HTTPClient {
+    private var movieRequested = false
     static let stillPath = "/plozz-fixture-landscape.png"
     static let stillURL = URL(string: "https://image.tmdb.org/t/p/w500\(stillPath)")!
     static let showPoster = URL(string: "https://downloads.invalid/show-poster.png")!
@@ -240,6 +297,13 @@ private struct SeasonActionsHTTP: HTTPClient {
                 {"id":83867,"seasons":[{"seasonNumber":1},{"seasonNumber":2}],
                  "mediaInfo":{"status":5,"seasons":[{"seasonNumber":1,"status":5},{"seasonNumber":2,"status":5}]}}
                 """
+            } else if ProcessInfo.processInfo.arguments.contains("--virtual-seasons") {
+                let last = ProcessInfo.processInfo.arguments.contains("--caught-up") ? 1 : 2
+                json = """
+                {"id":83867,"seasons":[{"seasonNumber":1},{"seasonNumber":2,"episodeCount":3}],
+                 "lastEpisodeToAir":{"seasonNumber":2,"episodeNumber":\(last)},
+                 "mediaInfo":{"status":4,"seasons":[{"seasonNumber":1,"status":5},{"seasonNumber":2,"status":4}]}}
+                """
             } else if ProcessInfo.processInfo.arguments.contains("--season-airing") {
                 json = """
                 {"id":83867,"seasons":[{"seasonNumber":1},{"seasonNumber":2,"episodeCount":2}],
@@ -263,7 +327,16 @@ private struct SeasonActionsHTTP: HTTPClient {
              {"id":1,"name":"One Year Later","episodeNumber":1,"seasonNumber":2,"airDate":"2025-04-22"},
              {"id":2,"name":"Sagrona Teema","episodeNumber":2,"seasonNumber":2,"airDate":"\(secondAirDate)","stillPath":"\(Self.stillPath)"}]}
             """
-        case "/api/v1/movie/100": json = #"{"id":100,"mediaInfo":{"status":1}}"#
+        case "/api/v1/movie/100": json = #"{"id":100,"mediaInfo":{"status":\#(movieRequested ? 2 : 1)}}"#
+        case "/api/v1/service/radarr": json = "[]"
+        case "/api/v1/auth/me": json = #"{"id":1,"permissions":2}"#
+        case "/api/v1/request" where endpoint.method == .post:
+            struct Body: Decodable { let mediaType: String; let mediaId: Int }
+            let body = try JSONDecoder().decode(Body.self, from: endpoint.body ?? Data())
+            guard body.mediaType == "movie", body.mediaId == 100 else { throw AppError.notFound }
+            precondition(!movieRequested, "Duplicate movie request")
+            movieRequested = true
+            json = #"{"id":42,"media":{"status":2}}"#
         default: throw AppError.notFound
         }
         return (Data(json.utf8), HTTPURLResponse(url: baseURL, statusCode: 200, httpVersion: nil, headerFields: nil)!)

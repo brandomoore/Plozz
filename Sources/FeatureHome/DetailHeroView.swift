@@ -1372,7 +1372,7 @@ struct DetailHeroView: View, Equatable {
                 symbol: .init(for: item), cornerRadius: PlozzMetrics.standard.landscapeCardCornerRadius
             )
         }
-        .blur(radius: spoilerSettings.mode == .blur && spoilerSettings.shouldHideThumbnail(for: item) ? 28 : 0)
+        .blur(radius: source.treatment == .blurred ? 28 : 0)
         .frame(width: width, height: width * 9 / 16)
         .clipShape(
             RoundedRectangle(

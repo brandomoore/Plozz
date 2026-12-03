@@ -68,7 +68,7 @@ struct PlozziOSEpisodeStill<Placeholder: View>: View {
             asyncFallbackURL: source.fallbackURL, pinIdentity: source.pinIdentity,
             content: { image in
                 ArtworkFillImage(image)
-                    .blur(radius: spoilers.mode == .blur && spoilers.shouldHideThumbnail(for: item) ? 28 : 0)
+                    .blur(radius: source.treatment == .blurred ? 28 : 0)
             },
             placeholder: placeholder
         )

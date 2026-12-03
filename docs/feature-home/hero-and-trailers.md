@@ -174,13 +174,26 @@ for a covered page, another item's theme, or a settings preview.
   In the iPhone and iPad episode list, missing episodes use the same treatment
   for their own landscape still. Without a still, only the dotted outline is
   shown. Spoiler protection blurs the still or skips loading it in placeholder mode.
+  In the series episode rail, upcoming cards show their release day over the
+  show's artwork, never an episode still. On iPhone, iPad and Apple TV the
+  artwork is grayscale at 5% opacity to mark the episode as unavailable, not
+  blurred for spoilers. Only the artwork is dimmed. The release day stays
+  visible even when spoilers are protected or captions are hidden. The date
+  describes the air schedule, not when a copy will appear in the library.
   On iPhone and iPad, show detail has separate toolbar buttons. The download
   arrow opens **Downloads** for offline copies of library episodes, whether or not Seerr is
-  connected. The request plus opens **Requests** for season status, including
-  requests for missing episodes inside a partially owned season. A ring around
-  the plus shows reported server transfer progress, not progress on this device.
-  Movies also keep both controls. Missing prerequisites are explained rather
-  than offering a download or request the app cannot perform. A check replaces
+  connected. A virtual season folder counts as library content once its provider
+  returns a playable episode for this series; an empty folder or catalog listing
+  alone does not. The **Requests** button shows a plus for requestable seasons
+  and a list for status only. While checking availability and released episodes,
+  the button shows a loading indicator, not a provisional list or checkmark.
+  A partially owned season can be inspected for
+  missing episodes. A progress ring shows server transfers, not offline downloads.
+  On movie detail, the plus requests the movie directly, with administrator
+  confirmation only when required. For a tracked or available movie, tapping
+  the status icon explains its state without sending another request. Downloads
+  stays separate. Missing prerequisites are explained rather than offering an
+  action the app cannot perform. A check replaces
   the series plus when every numbered season is available or its released
   episodes are verified in this library. Future episodes do not create a gap;
   active requests keep their status. The check still opens Requests. Only

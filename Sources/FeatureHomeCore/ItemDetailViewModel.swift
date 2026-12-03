@@ -45,6 +45,7 @@ public final class ItemDetailViewModel {
         /// be distinguished from "still loading"). Leaf items — which never have
         /// children — are considered loaded immediately.
         public var childrenLoaded: Bool = false
+        public var childrenLoadFailed: Bool = false
         /// Collection membership failures are not authoritative empty results.
         public var collectionMembersState: LoadState<Int>?
         /// The series' cached upcoming-episode schedule, when one is known.
@@ -1046,6 +1047,7 @@ public final class ItemDetailViewModel {
                     item: taggedItem,
                     children: seededChildren,
                     childrenLoaded: state.value?.childrenLoaded ?? false,
+                    childrenLoadFailed: state.value?.childrenLoadFailed ?? false,
                     upcomingSchedule: state.value?.upcomingSchedule,
                     serverResumeEpisode: serverResumeEpisode
                 ))
@@ -1072,12 +1074,13 @@ public final class ItemDetailViewModel {
                 )
                 let listing = await fetchChildren(loadProvider, of: item.id)
                 guard !Task.isCancelled, isCurrent() else { return }
-                let fetchedChildren = listing.items
-                listEvidence.children = listing.evidence
+                let fetchedChildren = listing?.items ?? []
+                listEvidence.children = listing?.evidence ?? .unknown
                 publish(Detail(
                     item: tagged(state.value?.item ?? taggedItem),
                     children: fetchedChildren.map(tagged),
                     childrenLoaded: true,
+                    childrenLoadFailed: listing == nil,
                     upcomingSchedule: state.value?.upcomingSchedule,
                     serverResumeEpisode: serverResumeEpisode
                 ))
@@ -1489,6 +1492,26 @@ public final class ItemDetailViewModel {
     /// Already-loaded episodes for `seasonID`, or `nil` if not yet fetched.
     public func episodes(for seasonID: String) -> [MediaItem]? {
         seasonEpisodes[seasonID]
+    }
+
+    /// A virtual season is a folder, not a missing episode. Only promote it for
+    /// library actions when this source's episode listing proves it has media.
+    public func seriesLibraryChildren(for detail: Detail) -> [MediaItem] {
+        guard !isDiscoveryItem, detail.item.kind == .series else { return [] }
+        return detail.children.compactMap { child in
+            if child.kind == .episode {
+                return SeasonEpisodeList.isLibraryEpisode(child, of: detail.item) ? child : nil
+            }
+            guard child.kind == .season else { return nil }
+            if child.locallyValidatedPlayableSource { return child }
+            guard seasonLoadState(for: child.id).authoritativeEpisodes?.contains(where: {
+                SeasonEpisodeList.isLibraryEpisode($0, of: detail.item)
+                    && ($0.seasonID == nil || $0.seasonID == child.id)
+            }) == true else { return nil }
+            var season = child
+            season.locallyValidatedPlayableSource = true
+            return season
+        }
     }
 
     public func episodeRailEvidence(for series: MediaItem, seasonID: String?) -> EpisodeRailDiagnostic.List? {
@@ -2202,7 +2225,7 @@ public final class ItemDetailViewModel {
             await retryCollectionMembers()
             return
         }
-        let listing: EpisodeChildListing
+        let listing: EpisodeChildListing?
         switch item.kind {
         case .series, .season, .folder, .collection:
             listing = await fetchChildren(provider, of: item.id)
@@ -2210,13 +2233,14 @@ public final class ItemDetailViewModel {
             listing = EpisodeChildListing(items: [], evidence: .unknown)
         }
         guard !Task.isCancelled, isCurrent() else { return }
-        let children = listing.items
-        listEvidence.children = listing.evidence
+        let children = listing?.items ?? []
+        listEvidence.children = listing?.evidence ?? .unknown
         let upcomingSchedule = state.value?.upcomingSchedule
         publish(Detail(
             item: tagged(item),
             children: children.map(tagged),
             childrenLoaded: true,
+            childrenLoadFailed: listing == nil,
             upcomingSchedule: upcomingSchedule,
             serverResumeEpisode: serverResumeEpisode
         ))
@@ -2346,6 +2370,8 @@ public final class ItemDetailViewModel {
             if isSeries {
                 listEvidence.children = evidence
                 current.children = children.map(tagged)
+                current.childrenLoaded = true
+                current.childrenLoadFailed = false
                 current.serverResumeEpisode = resume.map(tagged)
             }
             publish(current)
@@ -2465,13 +2491,12 @@ public final class ItemDetailViewModel {
     /// a server that is up but degraded (e.g. a Jellyfin returning no libraries, or
     /// a stale cross-server id) can leave `children(of:)` hanging, which is what
     /// stranded the episode browser on "loading… forever". If the fetch doesn't
-    /// finish within `timeout`, it's abandoned (cancelled) and an empty list is
-    /// returned, so the caller can publish "no episodes" and/or fail over.
+    /// finish within `timeout`, it's cancelled. Failure is not a successful empty listing.
     private func fetchChildren(
         _ provider: any MediaProvider,
         of itemID: String,
         timeout: Duration = .seconds(20)
-    ) async -> EpisodeChildListing {
+    ) async -> EpisodeChildListing? {
         await withTaskGroup(of: EpisodeChildListing?.self) { group in
             group.addTask { try? await EpisodeChildListing.fetch(from: provider, containerID: itemID) }
             group.addTask {
@@ -2481,10 +2506,10 @@ public final class ItemDetailViewModel {
             defer { group.cancelAll() }
             for await result in group {
                 // First task to finish wins: the children fetch (even an empty
-                // list) → use it; the timeout (`nil`) → give up with [].
-                return result ?? EpisodeChildListing(items: [], evidence: .unknown)
+                // list) → use it; the timeout or a failed fetch → no listing.
+                return result
             }
-            return EpisodeChildListing(items: [], evidence: .unknown)
+            return nil
         }
     }
 
@@ -3167,7 +3192,7 @@ public final class ItemDetailViewModel {
     /// Only persists once a full detail has been published so a half-loaded page
     /// never overwrites a richer snapshot.
     private func persistSnapshot() {
-        guard let detail = state.value, !detail.item.id.isEmpty else { return }
+        guard let detail = state.value, !detail.item.id.isEmpty, !detail.childrenLoadFailed else { return }
         // Persist the episodes for the season this page shows, bounded.
         //
         // This used to be `[:]` — every snapshot was written without episodes — so the

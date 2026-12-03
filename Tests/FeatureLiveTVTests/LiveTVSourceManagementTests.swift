@@ -8,7 +8,7 @@ import XCTest
 @MainActor
 final class LiveTVSourceManagementTests: XCTestCase {
     func testWarmupRequiresBothAnActiveAccountAndAnEnabledGuideEnrollment() {
-        let choices = ["watching", "disabled", "never-enrolled"].map {
+        let choices = ["watching", "watching", "disabled", "never-enrolled"].map {
             LiveTVServerChoice(id: $0, name: "Server", userName: "", kind: .iptv)
         }
         let saved = LiveTVSourcesConfiguration(servers: [

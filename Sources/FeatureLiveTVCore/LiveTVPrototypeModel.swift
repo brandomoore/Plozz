@@ -1810,3 +1810,19 @@ public struct LiveTVCatalogActivation: Sendable {
         preloads && !hasAppeared
     }
 }
+
+/// Pure policy governing when Live TV may pre-warm provider HTTP/auth connections.
+public enum LiveTVConnectionWarmupPolicy {
+    public static func shouldWarm(
+        activation: LiveTVCatalogActivation,
+        allowsPlayback: Bool,
+        isBackground: Bool,
+        hasLoadedSources: Bool,
+        hasAppliedSources: Bool = true,
+        sourceApplicationFailed: Bool
+    ) -> Bool {
+        activation.loadsCatalog && activation.isAuthorized
+            && allowsPlayback && !isBackground
+            && hasLoadedSources && hasAppliedSources && !sourceApplicationFailed
+    }
+}

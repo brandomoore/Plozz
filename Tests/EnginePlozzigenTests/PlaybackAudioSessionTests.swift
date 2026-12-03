@@ -3,6 +3,7 @@ import AVFoundation
 import CoreModels
 import FeaturePlayback
 import XCTest
+import os
 @testable import EnginePlozzigen
 
 @MainActor
@@ -58,6 +59,64 @@ final class PlaybackAudioSessionTests: XCTestCase {
             XCTAssertTrue(session.categoryOptions.contains(.mixWithOthers))
             assertMissingSourceFailure(engine)
         }
+    }
+
+    func testLiveAudioSessionActivationSkipsWhenAttemptInvalidatedOrCancelled() async {
+        let current = OSAllocatedUnfairLock<UInt64?>(initialState: 2)
+
+        // Invalidated live attempt (e.g. engine.stop() raced activation) must not call setActive(true).
+        do {
+            try await PlozzigenVideoEngine.activateLiveAudioSession(
+                for: 1, current: current, activate: { XCTFail("Stale activation") }
+            )
+            XCTFail("Stale live attempt must throw CancellationError instead of activating audio session.")
+        } catch is CancellationError {
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+        let gate = DispatchSemaphore(value: 0)
+        let entered = expectation(description: "attempt ready")
+        let task = Task.detached {
+            entered.fulfill()
+            gate.wait()
+            try await PlozzigenVideoEngine.activateLiveAudioSession(
+                for: 2, current: current, activate: { XCTFail("Cancelled activation") }
+            )
+        }
+        await fulfillment(of: [entered], timeout: 5)
+        task.cancel()
+        gate.signal()
+        do {
+            try await task.value
+            XCTFail("Cancelled live audio session activation must throw CancellationError.")
+        } catch is CancellationError {
+        } catch {
+            XCTFail("Unexpected error: \(error)")
+        }
+    }
+
+    func testInvalidationCannotOvertakeAnAdmittedLiveAudioActivation() async throws {
+        let current = OSAllocatedUnfairLock<UInt64?>(initialState: 1)
+        let entered = expectation(description: "audio activation in progress")
+        let finish = DispatchSemaphore(value: 0)
+        let worker = Task {
+            try await PlozzigenVideoEngine.activateLiveAudioSession(for: 1, current: current) {
+                entered.fulfill()
+                XCTAssertEqual(finish.wait(timeout: .now() + 5), .success)
+            }
+        }
+        await fulfillment(of: [entered], timeout: 5)
+        let replaced = current.withLockIfAvailable { generation in generation = 2; return true }
+        finish.signal()
+        try await worker.value
+        XCTAssertNil(replaced, "Replacement must serialize with the actual audio activation, not just its check.")
+        current.withLock { $0 = 2 }
+        do {
+            try await PlozzigenVideoEngine.activateLiveAudioSession(for: 1, current: current) {
+                XCTFail("The replaced channel must not activate audio")
+            }
+            XCTFail("Expected cancellation for the replaced channel")
+        } catch is CancellationError {}
     }
 
     private var requestWithoutSource: PlaybackRequest {

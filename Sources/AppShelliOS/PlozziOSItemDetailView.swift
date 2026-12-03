@@ -439,7 +439,10 @@ private struct PlozziOSCanonicalItemDetailView: View {
                         PlozziOSSeasonRequestToolbarButton(
                             availability: currentSeasonRequestRefreshFailed(for: detail)
                                 ? nil : currentSeasonRequestAvailability(for: detail),
-                            caughtUpSeasons: caughtUpSeasonNumbers
+                            caughtUpSeasons: caughtUpSeasonNumbers,
+                            isUnavailable: currentSeasonRequestRefreshFailed(for: detail)
+                                || seerService?.isConfigured != true
+                                || (detail.item.requestTMDbID == nil && (detail.childrenLoaded || isDiscoveryItem))
                         ) { seasonSheet = .requests }
                         Button {
                             seasonSheet = .downloads
@@ -448,11 +451,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
                         }
                         .accessibilityLabel("Downloads")
                     } else if detail.item.kind == .movie {
-                        let status = movieRequestStatus(for: detail.item)
-                        Button { seasonSheet = .requests } label: {
-                            Image(systemName: status == .available ? "checkmark.circle" : "plus.circle")
-                        }
-                        .accessibilityLabel("Requests")
+                        movieRequestButton(for: detail.item)
                     }
                     if let downloadItem = detailPlayableItem(for: detail.item), !downloadItem.opensExternalSource {
                         let options = detailPlaybackOptions(for: detail.item)
@@ -472,7 +471,17 @@ private struct PlozziOSCanonicalItemDetailView: View {
                             .accessibilityLabel("Downloads")
                     }
                 } else if openingKind == .movie || openingKind == .series {
-                    Button("Requests", systemImage: "plus.circle") {}.disabled(true)
+                    if openingKind == .series {
+                        let isUnavailable = switch viewModel.state {
+                        case .empty, .failed: true
+                        default: seerService?.isConfigured != true
+                        }
+                        PlozziOSSeasonRequestToolbarButton(
+                            availability: nil, caughtUpSeasons: [], isUnavailable: isUnavailable
+                        ) {}.disabled(true)
+                    } else {
+                        Button("Requests", systemImage: "plus.circle") {}.disabled(true)
+                    }
                     Button("Downloads", systemImage: "arrow.down.circle") {}.disabled(true)
                 }
             }
@@ -491,39 +500,14 @@ private struct PlozziOSCanonicalItemDetailView: View {
                     }
                 case .requests:
                     Group {
-                        if detail.item.kind == .movie && movieRequestStatus(for: detail.item) == .available {
-                            actionInfoSheet(title: "Requests") {
-                                Label {
-                                    if detail.item.hasPlayableLibraryTarget(additionalSources: availableSources) {
-                                        Text("Available in your library")
-                                    } else {
-                                        Text("Available on Server")
-                                    }
-                                } icon: { Image(systemName: "checkmark.circle") }
-                            }
-                        } else if seerService?.isConfigured != true || detail.item.requestTMDbID == nil {
+                        if seerService?.isConfigured != true || detail.item.requestTMDbID == nil {
                             actionInfoSheet(title: "Requests") {
                                 ContentUnavailableView("Requests Unavailable", systemImage: "plus.circle",
                                     description: seerService?.isConfigured == true
                                         ? Text("This title has no matching TMDb ID.")
                                         : Text("Connect Seerr in Settings to request titles."))
                             }
-                        } else if detail.item.kind == .movie {
-                            actionInfoSheet(title: "Requests") {
-                                VStack(spacing: 16) {
-                                    Text(verbatim: detail.item.title)
-                                        .font(.headline)
-                                        .multilineTextAlignment(.center)
-                                    PlozziOSRequestAction(
-                                        item: detail.item, availability: movieRequestStatus(for: detail.item),
-                                        isRequesting: isRequesting, errorMessage: nil,
-                                        actingName: appModel.activeSeerrRequestActingName,
-                                        onRequest: { beginRequest($0) }
-                                    )
-                                }
-                                .padding()
-                            }
-                        } else if seriesDownloadPresentation(for: detail).hasLibraryDownloads {
+                        } else if !isDiscoveryItem {
                             seriesPicker(for: detail, mode: .requests)
                         } else {
                             PlozziOSSeasonRequestSheet(
@@ -953,7 +937,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
     ) -> SeriesDownloadPresentation {
         SeriesDownloadPresentation(
             item: detail.item,
-            children: detail.children,
+            children: viewModel.seriesLibraryChildren(for: detail),
             isDiscoveryItem: isDiscoveryItem,
             seerConnected: seerService?.isConfigured == true
         )
@@ -962,6 +946,51 @@ private struct PlozziOSCanonicalItemDetailView: View {
     private func movieRequestStatus(for item: MediaItem) -> MediaAvailabilityStatus {
         item.hasPlayableLibraryTarget(additionalSources: availableSources)
             ? .available : requestStatusOverride ?? item.availability ?? .unknown
+    }
+
+    @ViewBuilder
+    private func movieRequestButton(for item: MediaItem) -> some View {
+        let status = movieRequestStatus(for: item)
+        if status.isRequestable, seerService?.isConfigured == true, item.requestTMDbID != nil {
+            Button { beginRequest(item) } label: {
+                if isRequesting { ProgressView() } else { Image(systemName: "plus.circle") }
+            }
+            .accessibilityLabel("Request Movie")
+            .disabled(isRequesting)
+        } else {
+            let info = movieRequestInfo(for: item, status: status)
+            Button {
+                appModel.transientStatusPresenter.present(icon: info.icon, text: info.text)
+            } label: {
+                Label(info.text, systemImage: info.icon)
+            }
+            .labelStyle(.iconOnly)
+        }
+    }
+
+    private func movieRequestInfo(
+        for item: MediaItem, status: MediaAvailabilityStatus
+    ) -> (text: LocalizedStringResource, icon: String) {
+        switch status {
+        case .available:
+            (item.hasPlayableLibraryTarget(additionalSources: availableSources)
+                ? "Available in your library" : "Available on Server", "checkmark.circle")
+        case .partiallyAvailable: ("Partially available", "circle.lefthalf.filled")
+        case .pending: ("Requested — awaiting approval", "clock")
+        case .processing:
+            if MediaItem.heroCTA(
+                availability: status, downloadProgress: item.downloadProgress,
+                hasValidatedPlayableSource: false, seerConnected: true, releaseDate: item.releaseDate,
+                hasDownloadActivity: item.hasRequestDownloadActivity == true
+            ) == .awaitingRelease {
+                (HeroCTA.awaitingRelease.requestStatusTitle, "calendar")
+            } else {
+                ("Library Request Processing", "clock")
+            }
+        case .unknown, .deleted:
+            (seerService?.isConfigured == true ? "This title has no matching TMDb ID."
+                : "Connect Seerr in Settings to request titles.", "info.circle")
+        }
     }
 
     private func actionInfoSheet(title: LocalizedStringResource, @ViewBuilder content: () -> some View) -> some View {
@@ -980,10 +1009,25 @@ private struct PlozziOSCanonicalItemDetailView: View {
     }
 
     private func seriesPicker(for detail: ItemDetailViewModel.Detail, mode: PlozziOSSeasonPickerMode) -> some View {
-        PlozziOSSeriesDownloadPicker(
+        let children = viewModel.seriesLibraryChildren(for: detail)
+        let virtualSeasons = isDiscoveryItem ? [] : detail.children.filter { $0.kind == .season && !$0.locallyValidatedPlayableSource }
+        return PlozziOSSeriesDownloadPicker(
             series: detail.item,
-            seasons: detail.children.filter { $0.kind == .season },
-            looseEpisodes: detail.children.filter { $0.kind == .episode },
+            seasons: children.filter { $0.kind == .season },
+            looseEpisodes: children.filter { $0.kind == .episode },
+            isLoadingLibrary: (!isDiscoveryItem && !detail.childrenLoaded) || virtualSeasons.contains {
+                viewModel.seasonLoadState(for: $0.id) == .notLoaded
+            },
+            libraryLoadFailed: detail.childrenLoadFailed || virtualSeasons.contains {
+                viewModel.seasonLoadState(for: $0.id) == .failed
+            },
+            onRetryLibrary: {
+                if detail.childrenLoadFailed {
+                    await viewModel.reload()
+                } else {
+                    await loadVirtualSeasons(in: detail)
+                }
+            },
             viewModel: viewModel,
             mode: mode,
             seasonRequestAvailability: mode == .requests ? currentSeasonRequestAvailability(for: detail) : nil,
@@ -998,6 +1042,19 @@ private struct PlozziOSCanonicalItemDetailView: View {
         )
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
+        .task(id: virtualSeasons.map(\.stablePresentationID)) {
+            await loadVirtualSeasons(in: detail)
+        }
+    }
+
+    private func loadVirtualSeasons(in detail: ItemDetailViewModel.Detail) async {
+        guard !isDiscoveryItem else { return }
+        let profile = appModel.profiles.activeProfileID
+        for season in detail.children where season.kind == .season && !season.locallyValidatedPlayableSource {
+            guard !Task.isCancelled, appModel.profiles.activeProfileID == profile, appModel.isActiveProfileAuthorized,
+                  viewModel.state.value?.item.stablePresentationID == detail.item.stablePresentationID else { return }
+            await viewModel.loadEpisodes(for: season.id, rememberSeason: false)
+        }
     }
 
     private func requestPresentation(inRequestSheet: Bool) -> PlozziOSRequestPresentation {
@@ -1303,6 +1360,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
     }
 
     private func beginRequest(_ item: MediaItem, seasons: [Int]? = nil) {
+        guard !isRequesting, requestConfirmationItem == nil else { return }
         let context = appModel.plozziOSSeasonRequestContextID
         let selectedSeasons: [Int]?
         if let seasons {
@@ -1339,6 +1397,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
         seasons: [Int]? = nil,
         context: String
     ) async {
+        guard !isRequesting, item.kind != .movie || movieRequestStatus(for: item).isRequestable else { return }
         guard context == appModel.plozziOSSeasonRequestContextID else {
             requestError = "The request server or profile changed. Review the request and try again."
             return
@@ -1421,7 +1480,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
             requestConfirmationSeasons = nil
             requestConfirmationContext = nil
         }
-        guard scope != "disabled", scenePhase == .active else { return }
+        guard scope != "disabled", scenePhase == .active, isDiscoveryItem || detail.childrenLoaded else { return }
         repeat {
             await refreshSeasonRequestAvailability(for: detail.item)
             guard !seasonRequestRefreshFailed,
@@ -1475,41 +1534,41 @@ private struct PlozziOSCanonicalItemDetailView: View {
             seasonRequestRefreshFailed = true
             return false
         }
-        let presentSeasonNumbers = detail.children.compactMap {
-            ($0.kind == .season || $0.kind == .episode) && $0.locallyValidatedPlayableSource
-                ? $0.seasonNumber
-                : nil
-        }
+        guard let caughtUp = await verifiedCaughtUpSeasons(for: refreshed, detail: detail, scope: scope, refreshID: refreshID),
+              !Task.isCancelled, seasonRequestRefreshID == refreshID,
+              viewModel.state.value.map({ seasonRequestScopeKey(for: $0) }) == scope else { return false }
+        // Publish the server status and the local evidence in the same update.
         seasonRequestState.apply(
             refreshed,
-            presentInLibrary: presentSeasonNumbers
+            presentInLibrary: viewModel.seriesLibraryChildren(for: detail).compactMap(\.seasonNumber)
         )
+        caughtUpSeasonNumbers = caughtUp
         seasonRequestRefreshFailed = false
-        caughtUpSeasonNumbers = []
-        let pendingCoverage = refreshed.canonicalNumberedSeasons.filter { $0.status != .available }
-        let present = Set(presentSeasonNumbers)
-        guard !pendingCoverage.isEmpty, !refreshed.hasDownloadActivity, refreshed.downloadProgress == nil,
-              pendingCoverage.allSatisfy({
-                  present.contains($0.number) && $0.canVerifyReleasedEpisodes
-              }) else {
-            return true
+        return true
+    }
+
+    private func verifiedCaughtUpSeasons(
+        for availability: MediaRequestAvailability, detail: ItemDetailViewModel.Detail, scope: String, refreshID: UUID
+    ) async -> Set<Int>? {
+        let pendingCoverage = availability.canonicalNumberedSeasons.filter { $0.status != .available }
+        guard !pendingCoverage.isEmpty, !availability.hasDownloadActivity, availability.downloadProgress == nil,
+              !isDiscoveryItem, pendingCoverage.allSatisfy(\.canVerifyReleasedEpisodes) else {
+            return []
         }
         var caughtUp = Set<Int>()
         for season in pendingCoverage {
             var episodes = detail.children.filter { $0.kind == .episode && $0.seasonNumber == season.number }
-            for container in detail.children where container.kind == .season && container.seasonNumber == season.number
-                && container.locallyValidatedPlayableSource {
+            for container in detail.children where container.kind == .season && container.seasonNumber == season.number {
                 await viewModel.loadEpisodes(for: container.id, rememberSeason: false)
                 guard !Task.isCancelled, seasonRequestRefreshID == refreshID,
                       viewModel.state.value.map({ seasonRequestScopeKey(for: $0) }) == scope
-                else { return false }
+                else { return nil }
                 episodes += viewModel.seasonLoadState(for: container.id).authoritativeEpisodes ?? []
             }
-            guard season.ownsReleasedEpisodes(in: episodes, for: item) else { break }
+            guard season.ownsReleasedEpisodes(in: episodes, for: detail.item) else { break }
             caughtUp.insert(season.number)
         }
-        caughtUpSeasonNumbers = caughtUp
-        return true
+        return caughtUp
     }
 
     private func seasonRequestScopeKey(
@@ -1530,7 +1589,9 @@ private struct PlozziOSCanonicalItemDetailView: View {
         for detail: ItemDetailViewModel.Detail
     ) -> MediaRequestAvailability? {
         seasonRequestScope == seasonRequestScopeKey(for: detail)
-            ? seasonRequestState.availability
+            ? seasonRequestState.availability?.markingPresentInLibrary(
+                viewModel.seriesLibraryChildren(for: detail).compactMap(\.seasonNumber)
+            )
             : nil
     }
 
@@ -1549,6 +1610,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
             .joined(separator: ",")
         return [
             seasonRequestScopeKey(for: detail),
+            String(detail.childrenLoaded),
             seasons,
             String(seasonRequestRetryToken),
             scenePhase == .active ? "active" : "inactive"
@@ -2244,6 +2306,9 @@ private struct PlozziOSSeriesDownloadPicker: View {
     let series: MediaItem
     let seasons: [MediaItem]
     let looseEpisodes: [MediaItem]
+    let isLoadingLibrary: Bool
+    let libraryLoadFailed: Bool
+    let onRetryLibrary: () async -> Void
     let viewModel: ItemDetailViewModel
     let mode: PlozziOSSeasonPickerMode
     let seasonRequestAvailability: MediaRequestAvailability?
@@ -2292,8 +2357,9 @@ private struct PlozziOSSeriesDownloadPicker: View {
         NavigationStack {
             SettingsGroupedSheetList {
                 SeriesDownloadActions(
-                    hasDownloads: mode == .downloads && (!seasonList.rows.isEmpty || !seasonList.unassignedEpisodes.isEmpty),
-                    canRequestSeasons: mode == .requests,
+                    hasDownloads: mode == .downloads && (!seasonList.rows.isEmpty || !seasonList.unassignedEpisodes.isEmpty
+                        || activeShowBatchID != nil || pausedShowBatchID != nil),
+                    canRequestSeasons: mode == .requests && !isLoadingLibrary && !libraryLoadFailed,
                     availability: seasonList.requestAvailability,
                     isSubmitting: isRequestingSeasons,
                     isRefreshing: isRefreshingSeasons,
@@ -2306,14 +2372,16 @@ private struct PlozziOSSeriesDownloadPicker: View {
                         series: series, seasons: seasons, looseEpisodes: looseEpisodes,
                         viewModel: viewModel, isBusy: isPreparingBulkDownload, onDownload: beginShowDownload
                     )
+                    .disabled((isLoadingLibrary || libraryLoadFailed) && activeShowBatchID == nil && pausedShowBatchID == nil)
                 }
 
-                if mode == .downloads && seasonList.rows.isEmpty && seasonList.unassignedEpisodes.isEmpty {
-                    ContentUnavailableView(
-                        "No Downloads Available",
-                        systemImage: "arrow.down.circle",
-                        description: Text("Add episodes to your library to download them.")
-                    )
+                if libraryLoadFailed {
+                    InlineErrorMessage(Text("Unable to load episodes"))
+                    Button("Retry") { Task { await onRetryLibrary() } }
+                } else if isLoadingLibrary {
+                    ProgressView("Loading episodes")
+                } else if mode == .downloads && seasonList.rows.isEmpty && seasonList.unassignedEpisodes.isEmpty {
+                    ContentUnavailableView("No Downloads Available", systemImage: "arrow.down.circle")
                 }
 
                 if !seasonList.rows.isEmpty {
@@ -2405,6 +2473,7 @@ private struct PlozziOSSeriesDownloadPicker: View {
             PlozziOSSeasonRequestRow(
                 row: row, series: series, isRequesting: isRequestingSeasons, onRequest: onRequestSeasons
             )
+            .disabled(isLoadingLibrary || libraryLoadFailed)
         }
     }
 
@@ -3725,10 +3794,12 @@ private struct PlozziOSTransferProgressRing: View {
 private struct PlozziOSSeasonRequestToolbarButton: View {
     let availability: MediaRequestAvailability?
     let caughtUpSeasons: Set<Int>
+    let isUnavailable: Bool
     let onOpen: () -> Void
 
     var body: some View {
-        let complete = availability.map { SeasonRequestPresentation(availability: $0).allSeasonsAvailable } == true
+        let presentation = availability.map { SeasonRequestPresentation(availability: $0) }
+        let complete = presentation?.allSeasonsAvailable == true
         let seasons = availability?.canonicalNumberedSeasons ?? []
         let caughtUp = !complete && !seasons.isEmpty && availability?.hasDownloadActivity == false
             && availability?.downloadProgress == nil && seasons.allSatisfy {
@@ -3736,16 +3807,17 @@ private struct PlozziOSSeasonRequestToolbarButton: View {
             }
         let progress = complete ? nil : availability?.downloadProgress
         Button(action: onOpen) {
-            if let progress, progress > 0 {
+            if availability == nil && !isUnavailable {
+                Image(systemName: "circle").hidden().overlay { ProgressView().controlSize(.small) }
+            } else if let progress, progress > 0 {
                 Image(systemName: "plus.circle")
                     .hidden()
                     .overlay {
                         PlozziOSTransferProgressRing(fraction: progress, lineWidth: 2)
                             .padding(2)
-                        Image(systemName: "plus").imageScale(.small)
                     }
             } else {
-                Image(systemName: complete || caughtUp ? "checkmark.circle" : "plus.circle")
+                Image(systemName: caughtUp ? "checkmark.circle" : presentation?.systemImage ?? "exclamationmark.circle")
             }
         }
         .accessibilityLabel("Season Requests")
@@ -3753,7 +3825,8 @@ private struct PlozziOSSeasonRequestToolbarButton: View {
             complete ? Text("All seasons available")
                 : caughtUp ? Text("All released episodes in library")
                 : progress.map { Text("Server download: \($0, format: .percent.precision(.fractionLength(0)))") }
-                    ?? Text(verbatim: "")
+                    ?? (presentation?.systemImage == "list.bullet" ? Text("Status")
+                        : presentation.map { Text($0.title) } ?? (isUnavailable ? Text("Requests Unavailable") : Text("Loading…")))
         )
     }
 }
@@ -4127,65 +4200,7 @@ struct PlozziOSInlineEpisodeEntry: View {
         let hidesText = spoilers.shouldHideText(for: episode)
         let title = hidesText ? Text(spoilers.maskedTitle(for: episode)) : Text(verbatim: episode.title)
         return VStack(alignment: .leading, spacing: metrics.landscapeCaptionTopSpacing) {
-            Button {
-                onPlay(episode, false)
-            } label: {
-                episodeArtwork
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(title)
-            // An unreleased episode has no file behind it, so tapping it can only
-            // fail. It stays visible and legible — that IS the information — but
-            // is inert, and its actions menu is withdrawn since none apply.
-            .disabled(episode.isUpcomingUnaired)
-            .overlay(alignment: .topLeading) {
-                Menu {
-                    episodeMenuActions
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.system(size: metrics.artworkMenuGlyphSize, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(
-                            width: metrics.artworkMenuTargetSize,
-                            height: metrics.artworkMenuTargetSize
-                        )
-                        .contentShape(Circle())
-                }
-                .accessibilityLabel("More actions for \(title)")
-                .opacity(episode.isUpcomingUnaired ? 0 : 1)
-                .disabled(episode.isUpcomingUnaired)
-            }
-            .overlay(alignment: .topTrailing) {
-                MediaCardPlaybackIndicators(
-                    item: episode,
-                    showsProgressBar: false,
-                    badgeInset: 8,
-                    artworkCornerRadius: metrics.landscapeArtworkCornerRadius
-                )
-                .clipShape(
-                    RoundedRectangle(
-                        cornerRadius: metrics.landscapeArtworkCornerRadius,
-                        style: .continuous
-                    )
-                )
-            }
-            .overlay(alignment: .bottom) {
-                HStack(alignment: .center, spacing: 8) {
-                    EpisodeWatchStatePill(
-                        item: episode,
-                        showsWatched: false,
-                        showsBackground: false
-                    )
-                    .font(.caption.weight(.semibold))
-                    .frame(height: 24)
-                    Spacer(minLength: 8)
-                    if let state = currentDownloadRecord?.badgeState {
-                        MediaDownloadBadge(state: state, size: metrics.resumeChipAccessorySize)
-                    }
-                }
-                .padding(.horizontal, 14)
-                .padding(.bottom, 14)
-            }
+            artworkControl(title: title)
 
             if captionSettings.showsLabels(in: .episodes) {
                 VStack(alignment: .leading, spacing: 3) {
@@ -4223,9 +4238,10 @@ struct PlozziOSInlineEpisodeEntry: View {
         }
         .frame(width: cardWidth, alignment: .leading)
         .padding(cardStyle == .framed && !metrics.usesDesktopSizing ? 10 : 0)
-        .contextMenu { episodeMenuActions }
+        .contextMenu { if !episode.isUpcomingUnaired { episodeMenuActions } }
         .mediaItemMenuNavigation(target: $pendingNavigationTarget)
         .task(id: "\(episode.id)|\(episode.selectedVersionID ?? "")") {
+            guard !episode.isUpcomingUnaired else { return }
             downloadRecord = await appModel.downloads
                 .record(forSelectedVersionOf: episode)
         }
@@ -4239,6 +4255,61 @@ struct PlozziOSInlineEpisodeEntry: View {
             Button("OK", role: .cancel) {}
         } message: {
             Text(verbatim: downloadError ?? "")
+        }
+    }
+
+    @ViewBuilder
+    private func artworkControl(title: Text) -> some View {
+        if episode.isUpcomingUnaired {
+            let release = episode.upcomingReleaseText.map { Text($0) }
+            episodeArtwork
+                .overlay {
+                    if let release {
+                        UpcomingEpisodeReleaseOverlay(
+                            release: release, title: captionSettings.showsLabels(in: .episodes) ? nil : title
+                        )
+                        .font(.subheadline.weight(.semibold))
+                    }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(title)
+                .accessibilityValue(release ?? Text(verbatim: ""))
+        } else {
+            Button { onPlay(episode, false) } label: { episodeArtwork }
+                .buttonStyle(.plain)
+                .accessibilityLabel(title)
+                .overlay(alignment: .topLeading) {
+                    Menu {
+                        episodeMenuActions
+                    } label: {
+                        Image(systemName: "ellipsis")
+                            .font(.system(size: metrics.artworkMenuGlyphSize, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: metrics.artworkMenuTargetSize, height: metrics.artworkMenuTargetSize)
+                            .contentShape(Circle())
+                    }
+                    .accessibilityLabel("More actions for \(title)")
+                }
+                .overlay(alignment: .topTrailing) {
+                    MediaCardPlaybackIndicators(
+                        item: episode, showsProgressBar: false, badgeInset: 8,
+                        artworkCornerRadius: metrics.landscapeArtworkCornerRadius
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: metrics.landscapeArtworkCornerRadius, style: .continuous))
+                }
+                .overlay(alignment: .bottom) {
+                    HStack(alignment: .center, spacing: 8) {
+                        EpisodeWatchStatePill(item: episode, showsWatched: false, showsBackground: false)
+                            .font(.caption.weight(.semibold))
+                            .frame(height: 24)
+                        Spacer(minLength: 8)
+                        if let state = currentDownloadRecord?.badgeState {
+                            MediaDownloadBadge(state: state, size: metrics.resumeChipAccessorySize)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 14)
+                }
         }
     }
 
@@ -4258,15 +4329,18 @@ struct PlozziOSInlineEpisodeEntry: View {
             MediaArtworkPlaceholder(
                 glyphSize: 32, symbol: .init(for: episode),
                 cornerRadius: metrics.landscapeArtworkCornerRadius,
-                title: captionSettings.showsLabels(in: .episodes) ? nil : EpisodeColumnPresentation(
+                title: captionSettings.showsLabels(in: .episodes) || episode.upcomingReleaseText != nil ? nil : EpisodeColumnPresentation(
                     item: episode, spoilerSettings: appModel.settings.spoilers.settings
                 ).titleLine
             )
         }
         .frame(width: cardWidth, height: cardWidth * 9 / 16)
+        .plozzUpcomingEpisodeArtwork(episode.isUpcomingUnaired)
+        .background { if episode.isUpcomingUnaired { palette.cardSurface } }
         .overlay {
-            // The shared wash — this card's own gradient is where it came from.
-            MediaArtworkChromeScrim(top: true, bottom: true)
+            if !episode.isUpcomingUnaired {
+                MediaArtworkChromeScrim(top: true, bottom: true)
+            }
         }
         .clipShape(
             RoundedRectangle(
