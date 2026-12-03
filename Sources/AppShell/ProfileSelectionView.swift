@@ -338,6 +338,7 @@ struct ProfileSelectionView: View {
                     existingColorIndices: appState.profilesModel.profiles.map(\.colorIndex),
                     existingEmojiAvatars: appState.profilesModel.profiles.compactMap(\.avatarEmoji),
                     plexHomeUsersFetcher: { await appState.plexHomeUsers.plexHomeUsers(forAccountID: $0) },
+                    isSetupStep: true,
                     onSave: { draft in
                         // Creates, switches in, and hands off to the app-level
                         // setup step — the picker is dismissed by the switch, so

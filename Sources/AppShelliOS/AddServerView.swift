@@ -194,7 +194,7 @@ struct AddServerView: View {
                 }
                 .navigationDestination(item: $server) { server in
                     ManagedServerSignInView(
-                        server: server, appModel: appModel, offersSavedSignIns: true, sourceGeneration: initialGeneration,
+                        server: server, appModel: appModel, sourceGeneration: initialGeneration,
                         onComplete: { dismiss() }, http: http
                     )
                 }
@@ -300,16 +300,12 @@ struct ManagedServerSignInView: View {
     let appModel: PlozziOSAppModel
     let onAuthenticated: (UserSession) throws -> Void
     let verificationOnly: Bool
-    let offersSavedSignIns: Bool
-    let useSaved: (Account) throws -> Void
-    let setupGeneration: Int
     let onCancel: (() -> Void)?
     private let http: any HTTPClient
 
     init(
         server: MediaServer,
         appModel: PlozziOSAppModel,
-        offersSavedSignIns: Bool = false,
         sourceGeneration: Int? = nil,
         onComplete: @escaping () -> Void,
         verificationOnly: Bool = false,
@@ -319,31 +315,16 @@ struct ManagedServerSignInView: View {
     ) {
         self.server = server
         self.appModel = appModel
-        self.offersSavedSignIns = offersSavedSignIns
         self.verificationOnly = verificationOnly
         self.onCancel = onCancel
         self.http = http
         let generation = sourceGeneration ?? appModel.profiles.selectionGeneration
-        setupGeneration = generation
-        useSaved = { account in
-            guard appModel.permitsSourceSetup(generation: generation) else { throw AppError.cancelled }
-            try appModel.useSavedSignIn(account, for: server)
-            onComplete()
-        }
         self.onAuthenticated = onAuthenticated ?? {
             guard appModel.permitsSourceSetup(generation: generation) else { throw AppError.cancelled }
             guard appModel.persist([$0]) else { throw AppError.unknown("") }
             onComplete()
         }
         _usesPassword = State(initialValue: server.provider == .emby)
-    }
-
-    private var savedSignIns: SavedServerSignInActions {
-        SavedServerSignInActions(
-            accounts: offersSavedSignIns && appModel.permitsSourceSetup(generation: setupGeneration)
-                ? appModel.accountsProviders.savedSignIns(for: server) : [],
-            use: useSaved
-        )
     }
 
     var body: some View {
@@ -381,7 +362,6 @@ struct ManagedServerSignInView: View {
                 server: server,
                 appModel: appModel,
                 http: http,
-                savedSignIns: savedSignIns,
                 onAuthenticated: onAuthenticated,
                 onUseQuickConnect: server.provider == .jellyfin
                     ? { usesPassword = false }
@@ -392,7 +372,6 @@ struct ManagedServerSignInView: View {
                 server: server,
                 appModel: appModel,
                 http: http,
-                savedSignIns: savedSignIns,
                 onAuthenticated: onAuthenticated,
                 onUsePassword: { usesPassword = true }
             )
@@ -402,7 +381,6 @@ struct ManagedServerSignInView: View {
 
 struct QuickConnectServerSignInView: View {
     @State private var viewModel: QuickConnectViewModel
-    private let savedSignIns: SavedServerSignInActions?
     private let server: MediaServer
     private let onUsePassword: () -> Void
 
@@ -410,13 +388,11 @@ struct QuickConnectServerSignInView: View {
         server: MediaServer,
         appModel: PlozziOSAppModel,
         http: any HTTPClient = URLSessionHTTPClient(),
-        savedSignIns: SavedServerSignInActions? = nil,
         onAuthenticated: @escaping (UserSession) throws -> Void,
         onUsePassword: @escaping () -> Void
     ) {
         self.server = server
         self.onUsePassword = onUsePassword
-        self.savedSignIns = savedSignIns
         _viewModel = State(
             initialValue: QuickConnectViewModel(
                 service: QuickConnectService(
@@ -444,7 +420,6 @@ struct QuickConnectServerSignInView: View {
             }
             .plozzPageActionButton(role: .secondary)
             .controlSize(.large)
-            savedSignIns
         }
         .navigationBarTitleDisplayMode(.inline)
         .task { viewModel.start() }
@@ -482,7 +457,6 @@ struct QuickConnectServerSignInView: View {
 
 struct PasswordServerSignInView: View {
     @State private var viewModel: PasswordSignInViewModel
-    private let savedSignIns: SavedServerSignInActions?
     @FocusState private var field: Field?
     private enum Field { case username, password }
 
@@ -493,13 +467,11 @@ struct PasswordServerSignInView: View {
         server: MediaServer,
         appModel: PlozziOSAppModel,
         http: any HTTPClient = URLSessionHTTPClient(),
-        savedSignIns: SavedServerSignInActions? = nil,
         onAuthenticated: @escaping (UserSession) throws -> Void,
         onUseQuickConnect: (() -> Void)? = nil
     ) {
         self.server = server
         self.onUseQuickConnect = onUseQuickConnect
-        self.savedSignIns = savedSignIns
         _viewModel = State(
             initialValue: PasswordSignInViewModel(
                 service: PasswordSignInService(
@@ -569,7 +541,6 @@ struct PasswordServerSignInView: View {
                 .plozzPageActionButton(role: .secondary)
                 .controlSize(.large)
             }
-            savedSignIns
         }
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear { viewModel.cancel() }

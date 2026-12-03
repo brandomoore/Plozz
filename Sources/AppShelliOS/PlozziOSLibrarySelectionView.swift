@@ -11,11 +11,15 @@ import SwiftUI
 struct PlozziOSLibrarySelectionView: View {
     let appModel: PlozziOSAppModel
     let accountIDs: [String]
+    var selectionID: UUID?
     var hostsGuideProgress = true
     @Environment(\.themePalette) private var palette
 
     private var visibility: HomeLibraryVisibilityModel { appModel.settings.homeVisibility }
-    private func onContinue() { appModel.completeLibrarySelection() }
+    private func onContinue() {
+        guard selectionID == nil || appModel.pendingLibrarySelection?.id == selectionID else { return }
+        appModel.completeLibrarySelection()
+    }
 
     @State private var libraries: [AggregatedLibrary] = []
     @State private var isLoading = true
@@ -98,6 +102,21 @@ struct PlozziOSLibrarySelectionView: View {
             }
             .navigationTitle(libraries.isEmpty && !guides.isEmpty ? Text("Live TV") : Text("Choose Your Libraries"))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if let step = appModel.profileOnboardingStep, appModel.profileSetupOwnsSourcePresentation,
+                   let selection = appModel.pendingLibrarySelection {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Back", systemImage: "chevron.backward") {
+                            appModel.goBackInProfileSetup(from: step, generation: selection.profileGeneration)
+                        }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Close", systemImage: "xmark") {
+                            appModel.pauseProfileSetup(from: step, generation: selection.profileGeneration)
+                        }
+                    }
+                }
+            }
         }
     }
 

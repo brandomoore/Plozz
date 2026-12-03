@@ -55,6 +55,7 @@ public struct ProfileLockSetupView: View {
     @State private var showingPlexChoice = false
     @State private var isValidatingPlexPIN = false
     @State private var plexValidationUnavailable = false
+    @State private var validation: Task<Void, Never>?
 
     private var isConfirming: Bool { firstEntry != nil }
 
@@ -75,7 +76,10 @@ public struct ProfileLockSetupView: View {
             isSubmitting: isValidatingPlexPIN,
             footnote: syncEnabled ? nil : ProfileLockCopy.lockIsDeviceOnly,
             onSubmit: submit,
-            onCancel: onCancel
+            onCancel: {
+                validation?.cancel()
+                onCancel()
+            }
         ) {
             ProfileAvatarView(profile: profile, size: PINLayout.badgeSize)
         }
@@ -115,6 +119,7 @@ public struct ProfileLockSetupView: View {
         } message: {
             Text(ProfileLockCopy.plexPINUnavailableDetail)
         }
+        .onDisappear { validation?.cancel() }
     }
 
     /// Builds the lock from the confirmed PIN once the Plex question is settled.
@@ -135,8 +140,10 @@ public struct ProfileLockSetupView: View {
         guard let pin = confirmedPIN else { return }
         showingPlexChoice = false
         isValidatingPlexPIN = true
-        Task {
+        validation?.cancel()
+        validation = Task {
             let result = await validatePlexPIN(pin)
+            guard !Task.isCancelled else { return }
             isValidatingPlexPIN = false
             switch result {
             case .valid:

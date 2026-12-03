@@ -20,9 +20,10 @@ final class ProfileFlowModelTests: XCTestCase {
         return defaults
     }
 
-    private func makeModel() -> (ProfileFlowModel, ProfilesModel) {
+    private func makeModel(defaults: UserDefaults? = nil) -> (ProfileFlowModel, ProfilesModel) {
+        let defaults = defaults ?? makeDefaults()
         let store = AccountStore(secureStore: InMemorySecureStore())
-        let profiles = ProfilesModel(store: ProfileStore(defaults: makeDefaults()))
+        let profiles = ProfilesModel(store: ProfileStore(defaults: defaults))
         let hub = AccountsProvidersModel(
             accountStore: store,
             registry: ProviderRegistry(),
@@ -41,6 +42,8 @@ final class ProfileFlowModelTests: XCTestCase {
             plexHomeUsers: plex,
             profileSettings: settings,
             audioController: AudioPlaybackController(),
+            appearanceSetupStore: ProfileAppearanceSetupStore(defaults: defaults),
+            setupCheckpoints: .init(defaults: defaults),
             updateTrackersForActiveProfile: {},
             discardWatchReconciler: { _ in }
         )
@@ -327,18 +330,36 @@ final class ProfileFlowModelTests: XCTestCase {
         XCTAssertFalse(profiles.activeProfile.needsSetup)
     }
 
-    func testImportedProfileResumesAppearanceIfOnlyItsLibrariesWereCompleted() {
+    func testImportedProfileResumesAtSeerrAfterCompletingLibraries() {
         let (model, profiles) = makeModel()
         let imported = profiles.add(name: "Imported", isAwaitingSetup: true)
         model.switchProfile(to: imported.id)
         model.completeLibrariesInsideSetup(for: imported.id)
         XCTAssertFalse(profiles.activeProfile.needsSetup)
-        model.finishSetupFlow()
+        model.pauseSetupAtProfilePicker(for: imported.id, visit: model.setupVisit)
         XCTAssertTrue(model.hasResumableSetup)
-        model.resumeSetupIfNeeded()
-        XCTAssertTrue(model.isPickingAppearanceForNewProfile)
-        model.completeAppearanceSetup(for: imported.id)
-        XCTAssertFalse(model.hasResumableSetup)
+        model.selectProfileFromPicker(to: imported.id)
+        XCTAssertEqual(model.pendingSetupProfile?.id, imported.id)
+        XCTAssertEqual(model.setupStep, .seerr)
+        XCTAssertFalse(model.isPickingAppearanceForNewProfile)
+    }
+
+    func testLegacyAppearanceAndStaleMilestonesNeverReleaseAnOutstandingLibraryDecision() {
+        let defaults = makeDefaults()
+        let (model, profiles) = makeModel(defaults: defaults)
+        let legacy = profiles.add(name: "Restored", activeAccountIDs: [])
+        ProfileAppearanceSetupStore(defaults: defaults).markPending(profileID: legacy.id)
+        model.switchProfile(to: legacy.id)
+        XCTAssertEqual(model.pendingSetupProfile?.id, legacy.id)
+        XCTAssertEqual(model.setupStep, .theme)
+        model.pauseSetupAtProfilePicker(for: legacy.id, visit: model.setupVisit)
+        var unresolved = profiles.activeProfile
+        unresolved.needsSetup = true
+        profiles.update(unresolved)
+        ProfileSetupCheckpointStore(defaults: defaults).recordReached(.lockOffer, for: legacy.id)
+        model.selectProfileFromPicker(to: legacy.id)
+        XCTAssertEqual(model.setupStep, .source)
+        XCTAssertTrue(profiles.activeProfile.needsSetup)
     }
 
     func testManualICloudSetupEntersLibrariesWithoutResettingRestoredProfile() {
@@ -348,7 +369,7 @@ final class ProfileFlowModelTests: XCTestCase {
         model.resumeSetupIfNeeded(manualICloudSetup: true)
         XCTAssertEqual(model.pendingSetupProfile?.id, original.id)
         XCTAssertEqual(profiles.activeProfile, original)
-        model.finishSetupFlow()
+        model.pauseSetupAtProfilePicker(for: original.id, visit: model.setupVisit)
         XCTAssertFalse(profiles.activeProfile.needsSetup)
     }
 

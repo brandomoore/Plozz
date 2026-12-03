@@ -149,6 +149,7 @@ struct PlozziOSProfileEditorHost: View {
             plexHomeUsersFetcher: { accountID in
                 await appModel.plexHomeUsers.plexHomeUsers(forAccountID: accountID)
             },
+            isSetupStep: editingProfile == nil,
             onSave: { draft in
                 if draft.id == nil, let onCreate {
                     onCreate(draft)
