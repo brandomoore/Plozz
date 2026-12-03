@@ -104,7 +104,8 @@ struct PlozziOSSearchView: View {
         case .loading:
             ProgressView("Searching…")
         case .empty:
-            ContentUnavailableView.search(text: viewModel.query)
+            PlozzEmptyStateView("No results. Try a different search.", imageSize: 96)
+                .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
         case let .failed(error):
             ContentUnavailableView {
                 Label("Search unavailable", systemImage: "exclamationmark.triangle")

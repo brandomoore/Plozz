@@ -1980,6 +1980,10 @@ struct PlozziOSAppearanceSettingsView: View {
                     .accessibilityIdentifier("appearance-\(page.rawValue)")
                 }
             }
+            SettingsSectionGroup("Plozz logo") {
+                PlozzLogoPicker().settingsSearchAnchor("plozz-logo")
+            }
+            .settingsSearchGroup(["plozz-logo"])
         }
         .settingsPageSurface()
         .navigationTitle("Appearance")

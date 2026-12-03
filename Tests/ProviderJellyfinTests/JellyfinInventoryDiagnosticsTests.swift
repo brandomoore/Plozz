@@ -5,6 +5,24 @@ import XCTest
 @testable import ProviderJellyfin
 
 final class JellyfinInventoryDiagnosticsTests: XCTestCase {
+    func testRateLimitedEmbyInventoryPostIsNotReplayed() async throws {
+        let http = StubHTTPClient()
+        let refusal = AppError.rateLimited(retryAfter: 0.01)
+        http.error = refusal
+        let client = JellyfinClient(
+            baseURL: try XCTUnwrap(URL(string: "https://fixture.invalid")),
+            deviceProfile: .init(deviceID: "device"), providerKind: .emby,
+            http: http, playbackRequests: .init(backoff: .zero)
+        )
+        do {
+            _ = try await client.playbackSourceInventory(userID: "viewer", itemID: "item")
+            XCTFail("Expected the server's rate limit")
+        } catch {
+            XCTAssertEqual(error as? AppError, refusal)
+        }
+        XCTAssertEqual(http.sentMethods, [.post])
+    }
+
     func testEveryInventoryValidationFailureKeepsItsReasonAndOriginalError() async throws {
         for kind in [ProviderKind.jellyfin, .emby] {
             for (json, reason, count) in [

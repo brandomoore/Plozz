@@ -103,6 +103,12 @@ targets:
         # opt-in per-branch build sets it to " <slug>" so the separate app reads
         # "Plozz <slug>" and is distinguishable on the Apple TV home screen.
         CFBundleDisplayName: Plozz${PLOZZ_NAME_SUFFIX}
+        # tvOS expects image-stack names here. actool's alternate-icon setting
+        # emits the dictionary used by iOS, which Apple rejects on tvOS.
+        CFBundleIcons:
+          CFBundleAlternateIcons:
+            - Mascot
+            - Classic
         # Marketing version (CFBundleShortVersionString) comes from the shared
         # MARKETING_VERSION build setting so the app and Top Shelf extension match.
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
@@ -467,6 +473,7 @@ targets:
         PRODUCT_NAME: Plozz
         TARGETED_DEVICE_FAMILY: "1,2"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "Mascot Classic"
         # Canonical uses the full entitlements; a --branded per-branch build swaps
         # in the stripped variant (the empty ${PLOZZ_IOS_APP_ENTITLEMENTS} default
         # keeps the canonical path). Mirrors the tvOS target above.
@@ -593,6 +600,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.thatcube.Plozz.PresentationHost
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "Mascot Classic"
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
@@ -616,6 +624,7 @@ targets:
       - path: Tests/CoreUITests/DetailInformationPreviewTests.swift
       - path: Tests/CoreUITests/AmbientGradientTests.swift
       - path: Tests/CoreUITests/DetailHeaderMetadataRowTests.swift
+      - path: Tests/CoreUITests/PlozzStartupLogoTests.swift
       - path: Tests/EnginePlozzigenTests/SpatialAudioLayoutPreferenceTests.swift
       - path: Tests/FeaturePlaybackTests/NativePlaybackLifecycleTests.swift
       - path: Tests/FeaturePlaybackTests/PlayerVideoZoomTests.swift

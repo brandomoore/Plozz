@@ -402,7 +402,9 @@ Description languages never create selectable audio tracks, change playback
 preferences, override codecs, or leak into other versions.
 
 Remote movie/episode detail responses sometimes expose one generic source while
-`GET /Items/{id}/PlaybackInfo?UserId=...` contains the actual inventory.
+`/Items/{id}/PlaybackInfo?UserId=...` contains the actual inventory. Jellyfin
+uses GET; Emby uses POST with `IsPlayback: false` and `AutoOpenLiveStream: false`.
+Emby 4.11 beta can return HTTP 500 for the bodyless GET.
 `item(id:)` is strictly presentation metadata: Home rows, focused heroes, detail
 pages and episode badges never request PlaybackInfo as background enrichment.
 GET is not proof of a cheap read: Jellyfin can refresh STRM metadata and run
@@ -431,7 +433,7 @@ Both backends expose Version even when the cached list has zero or one source.
 Opening the overflow menu alone does not load it. The version page owns loading,
 failure and explicit Retry, and shares alternate-file resolution with the Play gate.
 
-`PlaybackInfoRequestCoordinator` admits one VOD inventory GET or negotiation POST
+`PlaybackInfoRequestCoordinator` admits one VOD inventory or negotiation request
 per server in this app process, with at most 16 queued requests. Concurrent inventory
 readers for the same client, user and item share in-flight work; changed credentials
 do not share results. Queued work retains its caller's task-local diagnostics and
@@ -441,7 +443,7 @@ started negotiation responses still reach playback-session cleanup.
 An ambiguous timeout, connection failure, invalid response (including HTTP 5xx),
 or decoding failure stops queued requests and rejects new ones for at least
 30 seconds; longer numeric Retry-After values are safely bounded and honored.
-Nothing retries automatically when that pause expires. Inventory GET also disables address-failover
+Nothing retries automatically when that pause expires. Inventory also disables address-failover
 replay, so a lost response cannot trigger a second probe through the same server's
 other address.
 
@@ -450,14 +452,14 @@ still probe multiple files, and other clients, plugins and scans remain independ
 It does not establish the cause or resolution of a reported server OOM.
 
 Version-preparation diagnostics distinguish the item-detail GET from the inventory
-GET, transport timeouts from HTTP failures, and decoding from source validation.
+request, transport timeouts from HTTP failures, and decoding from source validation.
 Validation identifies an empty inventory, missing/blank/duplicate source IDs,
 an explicit unavailable placeholder, or server refusal without retaining source
 IDs or payloads. The shared version gate and explicit detail/episode discovery
 capture these facts through `PlaybackPreparationDiagnostics`; failures remain
 visible without converting an unavailable inventory into a playable fallback.
 
-Inventory GET does not send a device profile, open a stream, or report playback.
+Inventory does not send a device profile, open a stream, or report playback.
 Its generated `PlaySessionId` is not an owned encoding session and needs no stop
 request. This differs from playback negotiation below; see the pinned
 [`MediaInfoController`](https://github.com/jellyfin/jellyfin/blob/e53a6d3e6ae29cb05c55c7b8edf2d237a1f75c16/Jellyfin.Api/Controllers/MediaInfoController.cs)

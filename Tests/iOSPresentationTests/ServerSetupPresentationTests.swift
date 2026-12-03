@@ -115,7 +115,7 @@ final class ServerSetupPresentationTests: XCTestCase {
         }
     }
 
-    func testHomeEmptyStatesRenderBlueMascotInBothAppearances() async throws {
+    func testClassicHomeEmptyStatesRenderBlueMascotInBothAppearances() async throws {
         XCTAssertNotNil(UIImage(named: "PlozzLogo"))
         for size in [CGSize(width: 390, height: 844), CGSize(width: 768, height: 1024)] {
             for hasAccounts in [false, true] {
@@ -126,6 +126,7 @@ final class ServerSetupPresentationTests: XCTestCase {
                             onReceiveSetup: hasAccounts ? nil : {}
                         )
                         .background(light ? ThemePalette.light.backgroundBase : ThemePalette.dark.backgroundBase)
+                        .environment(\.plozzBrand, .classic)
                         .environment(\.themePalette, light ? ThemePalette.light : .dark),
                         size: size, light: light
                     )

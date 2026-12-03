@@ -60,11 +60,7 @@ struct SettingsAboutSection: View {
 
     private var compactIdentity: some View {
         HStack(spacing: 16) {
-            Image("PlozzLogo")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 44, height: 44)
-                .accessibilityHidden(true)
+            CompactAboutMascot()
             VStack(alignment: .leading, spacing: 2) {
                 Text("Version \(version)").font(SettingsRowMetrics.titleFont)
                 Text("Build \(build)")
@@ -81,10 +77,7 @@ struct SettingsAboutSection: View {
         VStack(spacing: 24) {
             SettingsPanel {
                 VStack(alignment: .leading, spacing: 16) {
-                    Image("PlozzLogo")
-                        .resizable()
-                        .interpolation(.none)
-                        .scaledToFit()
+                    PlozzBrandArtwork(.neutral)
                         .frame(width: 72, height: 72)
 
                     if let onActivate {
@@ -130,6 +123,23 @@ struct SettingsAboutSection: View {
             title: "Version \(version) (Build \(build))"
         )
         .accessibilityLabel("Version \(version), build \(build)")
+    }
+}
+
+struct CompactAboutMascot: View {
+    @Environment(\.settingsRowIsFocused) private var focused
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.plozzBrand) private var brand
+
+    var body: some View {
+        PlozzBrandArtwork(.neutral)
+            .transformEnvironment(\.themePalette) { palette in
+                if focused { palette = colorScheme == .dark ? .light : .dark }
+            }
+            // The modern pose sheet includes transparent margins around its ink.
+            .scaleEffect(brand == .classic ? 1 : 4.0 / 3)
+            .frame(width: 52, height: 52)
+            .accessibilityHidden(true)
     }
 }
 

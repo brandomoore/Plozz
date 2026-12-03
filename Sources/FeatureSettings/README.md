@@ -243,6 +243,12 @@ Theme previews on mobile and TV update immediately with Gradient Backgrounds,
 using the app's shared ambient mesh or the theme's flat background. System
 continues to preview both light and dark.
 
+**Plozz logo** in Appearance changes the Home Screen icon for the installation.
+Default uses the filled wordmark, Plozzy uses the outlined mascot, and Classic
+restores the pixel icon and artwork. UIKit's installed icon determines the
+in-app artwork; this is not a profile or iCloud preference. The App Store image
+and static Apple TV Top Shelf banners do not change with the selection.
+
 On mobile beta builds, Appearance → Music player sits beneath the theme controls
 in the same group and exposes the per-profile choices Match App Theme (default),
 Artwork, Black, Dark, and Light. Its visual cards reuse the app-theme picker

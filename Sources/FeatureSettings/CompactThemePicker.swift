@@ -59,6 +59,20 @@ public struct CompactThemePicker: View {
 }
 
 #if os(iOS)
+struct AppearancePreviewStrip<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: MobileSettingsMetrics.previewGridInset) {
+                content()
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .settingsPreviewRow()
+    }
+}
+
 struct AppearancePreviewLayout<Option: Identifiable, Content: View>: View {
     let options: [Option]
     @ViewBuilder let content: (Option, [Option]) -> Content

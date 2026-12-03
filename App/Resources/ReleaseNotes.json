@@ -2,6 +2,29 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/075.2",
+      "version": "2026.12.2",
+      "marketingVersion": "2026.11.24",
+      "build": "75.2",
+      "releasedAt": "2026-12-02",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            "Choose your app icon in Settings → Appearance, including Plozzy and the classic pixel icon."
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": ["A new Plozz logo and refreshed in-app artwork."]
+        },
+        {
+          "category": "Fixed",
+          "items": ["Movies and episodes could fail to play on Emby Server 4.11 beta."]
+        }
+      ]
+    },
+    {
       "id": "release/075.1",
       "version": "2026.11.29",
       "marketingVersion": "2026.11.23",

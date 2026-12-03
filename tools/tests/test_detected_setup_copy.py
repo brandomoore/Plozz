@@ -7,8 +7,8 @@ ROOT = Path(__file__).resolve().parents[2]
 class DetectedSetupCopyTests(unittest.TestCase):
     def test_import_invitation_preserves_logos_and_existing_actions(self):
         source = (ROOT / "Sources/AppShelliOS/PlozziOSDetectedSetupView.swift").read_text()
-        self.assertIn('Image("PlozzLogo")', source)
-        self.assertIn("ProviderBrandMark(provider: group.provider", source)
+        self.assertIn("PlozzBrandArtwork(.neutral)", source)
+        self.assertRegex(source, r"ProviderBrandMark\(\s*provider: group\.provider")
         self.assertIn('case "tv": return "appletv.fill"', source)
         self.assertIn("ServerImportHeading(content: importContent, deviceName: originName, deviceIcon: originIcon)", source)
         self.assertIn("Button(action: onSetUpFromDevice)", source)
