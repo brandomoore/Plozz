@@ -14,19 +14,44 @@ or Apple TV running Plozz. Use the title ID your automation already knows:
 
 | URL | Result |
 | --- | --- |
+| `plozz://tmdb/movie/24428` | Open the details for *The Avengers* (2012). |
+| `plozz://tmdb/movie/24428?play` | Play *The Avengers* using the profile's usual resume preference. |
 | `plozz://tmdb/1585239` | Open the matching movie or series. If both match, choose one. |
-| `plozz://tmdb/movie/1585239?play` | Request playback of the movie, using the profile's usual resume preference. |
 | `plozz://tmdb/tv/42` | Open the series, even if a movie has the same number. |
 | `plozz://imdb/tt2543164` | Open the matching IMDb title in your libraries. |
 
 By default, links open details. Append `?play` to request playback instead.
 Plozz matches TMDB and IMDb IDs against movies and series indexed from the
 current profile's accessible libraries. It doesn't search an online catalog.
-Turning off online metadata is fine if the library already supplies the ID.
+Online metadata can stay off if the library already supplies the ID.
 
-### Exact items and NAS files
+### Play a movie from your NAS on Apple TV
 
-Use `plozz://item/<key>` for a specific server copy, edition, or personal
+The Apple TV opens the link; the NAS serves the video over SMB. If Plozz has
+indexed your NAS copy of [*The Avengers* (2012)](https://www.themoviedb.org/movie/24428-the-avengers)
+with TMDB ID `24428`, use `plozz://tmdb/movie/24428?play`. You don't need an
+SMB path, a Base64 key, or a filename change. If the file hasn't been matched,
+you can name it `The Avengers (2012) [tmdb-24428].mkv` and let Plozz scan the
+share. It can read that ID from the filename without an online lookup.
+
+If you run Home Assistant on your NAS, pair it with the Apple TV using the
+[Apple TV integration](https://www.home-assistant.io/integrations/apple_tv/#launching-apps).
+Use this action in your automation, replacing `media_player.living_room_apple_tv`
+with your TV's entity ID:
+
+```yaml
+action: media_player.play_media
+target:
+  entity_id: media_player.living_room_apple_tv
+data:
+  media_content_type: url
+  media_content_id: "plozz://tmdb/movie/24428?play"
+```
+
+### Link to a specific copy or file
+
+TMDB and IMDb links identify a title, not a particular file. Use
+`plozz://item/<key>` when you want one specific copy or edition, or a personal
 video with no catalog ID. The receiving profile needs access to the same
 source. For SMB, the configured share root and login must match. A raw `smb://`
 URL isn't an item key, and moving or renaming a file breaks its path-based link.
