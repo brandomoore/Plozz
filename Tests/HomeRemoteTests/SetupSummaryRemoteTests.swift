@@ -1,7 +1,75 @@
 import XCTest
+import notify
 
 @MainActor
 final class SetupSummaryRemoteTests: XCTestCase {
+    func testLibrarySetupEntersRowsAndRemoteReachesContinue() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--added-profile-setup-fixture", "--connected-setup-libraries"]
+        app.launch()
+        defer { app.terminate() }
+        func row(_ number: Int) -> XCUIElement {
+            app.switches["Library \(number)"]
+        }
+        func assertFocus(_ element: XCUIElement, line: UInt = #line) {
+            let expectation = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                element.exists && self.focused(element)
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [expectation], timeout: 5), .completed, app.debugDescription, line: line)
+        }
+        assertFocus(row(1))
+        XCUIRemote.shared.press(.up)
+        let back = app.buttons["Back"]
+        let close = app.buttons["Close"]
+        XCTAssertTrue(focused(back) || focused(close), app.debugDescription)
+        XCUIRemote.shared.press(.down)
+        assertFocus(row(1))
+        let initialValue = row(1).value as? String
+        XCUIRemote.shared.press(.select)
+        XCTAssertNotEqual(row(1).value as? String, initialValue)
+        for number in 2...8 {
+            XCUIRemote.shared.press(.down)
+            assertFocus(row(number))
+        }
+        XCUIRemote.shared.press(.down)
+        let next = app.buttons["library-selection-continue"]
+        assertFocus(next)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.staticTexts["Seerr"].waitForExistence(timeout: 5), app.debugDescription)
+        XCUIRemote.shared.press(.menu)
+        assertFocus(row(1))
+        XCTAssertNotEqual(row(1).value as? String, initialValue)
+    }
+
+    func testLibraryDiscoveryRespectsFocusDuringSetup() {
+        continueAfterFailure = false
+        for visitHeader in [false, true] {
+            let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+            let release = "com.thatcube.Plozz.library-focus.\(UUID().uuidString)"
+            app.launchArguments = ["--added-profile-setup-fixture", "--connected-setup-libraries"]
+            app.launchEnvironment["PLOZZ_SETUP_LIBRARIES_NOTIFICATION"] = release
+            app.launch()
+            defer { notify_post(release); app.terminate() }
+            let later = app.buttons["library-selection-continue"]
+            XCTAssertTrue(later.waitForExistence(timeout: 5))
+            XCTAssertEqual(later.label, "Choose later")
+            XCTAssertTrue(focused(later), app.debugDescription)
+            if visitHeader {
+                XCUIRemote.shared.press(.up)
+                XCTAssertTrue(focused(app.buttons["Back"]) || focused(app.buttons["Close"]), app.debugDescription)
+            }
+            XCTAssertEqual(notify_post(release), UInt32(NOTIFY_STATUS_OK))
+            let first = app.switches["Library 1"]
+            XCTAssertTrue(first.waitForExistence(timeout: 5))
+            if visitHeader {
+                XCTAssertTrue(focused(app.buttons["Back"]) || focused(app.buttons["Close"]), app.debugDescription)
+                XCUIRemote.shared.press(.down)
+            }
+            XCTAssertTrue(focused(first), app.debugDescription)
+        }
+    }
+
     func testMenuRevisitsAddedProfileStepsAndCloseReturnsToPicker() {
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         app.launchArguments = ["--added-profile-setup-fixture"]
@@ -11,6 +79,8 @@ final class SetupSummaryRemoteTests: XCTestCase {
         for title in ["Choose navigation for this profile", "Choose theme for this profile", "Seerr", "Add Source"] {
             XCUIRemote.shared.press(.menu)
             XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5), "\(title): \(app.debugDescription)")
+            let back = app.buttons["Back"]
+            XCTAssertFalse(back.exists && focused(back), "\(title): \(app.debugDescription)")
         }
         XCUIRemote.shared.press(.menu)
         XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 5), app.debugDescription)

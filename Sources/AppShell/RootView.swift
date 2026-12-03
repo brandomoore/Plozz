@@ -1743,13 +1743,13 @@ struct ProfileSetupFlowView: View {
                 )
                 if appState.isChoosingSetupPlexIdentity {
                     onboarding.onExitCommand(perform: back)
-                        .safeAreaInset(edge: .top) { controls(back: back, close: close) }
+                        .modifier(ProfileSetupControls(back: back, close: close))
                 } else {
                     onboarding
                 }
             } else if case let .failed(error, _) = appState.state {
                 FailureView(message: error.userMessage) { appState.retry() }
-                    .safeAreaInset(edge: .top) { controls(back: back, close: close) }
+                    .modifier(ProfileSetupControls(back: back, close: close))
                     .onExitCommand(perform: back)
             } else if !managesLibraries, flow.ownsSetup(for: profile.id, visit: visit) {
                 stageContent(visit: visit, advance: advance, back: back, close: close)
@@ -1842,7 +1842,7 @@ struct ProfileSetupFlowView: View {
                 .frame(maxWidth: .infinity)
             }
             .defaultScrollAnchor(.center, for: .alignment)
-            .safeAreaInset(edge: .top) { controls(back: back, close: close) }
+            .modifier(ProfileSetupControls(back: back, close: close))
             .onExitCommand(perform: back)
         case .libraries:
             librarySelection(visit: visit, advance: advance, back: back, close: close)
@@ -1856,14 +1856,14 @@ struct ProfileSetupFlowView: View {
                 },
                 onContinue: advance, onSetupBack: back
             )
-            .safeAreaInset(edge: .top) { controls(back: back, close: close) }
+            .modifier(ProfileSetupControls(back: back, close: close))
         case .theme:
             SelectThemeView(
                 appState: appState,
                 setupBack: back, onContinue: advance,
                 deviceColorScheme: deviceColorScheme
             )
-            .safeAreaInset(edge: .top) { controls(back: back, close: close) }
+            .modifier(ProfileSetupControls(back: back, close: close))
         case .navigation:
             SelectNavigationStyleView(
                 appState: appState,
@@ -1874,7 +1874,7 @@ struct ProfileSetupFlowView: View {
                     advance()
                 }
             )
-            .safeAreaInset(edge: .top) { controls(back: back, close: close) }
+            .modifier(ProfileSetupControls(back: back, close: close))
         case .lockOffer:
             if liveProfile.isLocked {
                 VStack(spacing: 28) {
@@ -1884,7 +1884,7 @@ struct ProfileSetupFlowView: View {
                         .plozzActionButton()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .safeAreaInset(edge: .top) { controls(back: back, close: close) }
+                .modifier(ProfileSetupControls(back: back, close: close))
                 .onExitCommand(perform: back)
             } else {
                 ProfileLockOfferView(
@@ -1910,19 +1910,35 @@ struct ProfileSetupFlowView: View {
             isCurrent: { appState.profileFlow.ownsSetup(for: profile.id, visit: visit) },
             onContinue: advance, onBack: back
         ))
-        .safeAreaInset(edge: .top) { controls(back: back, close: close) }
+        .modifier(ProfileSetupControls(back: back, close: close))
     }
+}
 
-    private func controls(back: @escaping () -> Void, close: @escaping () -> Void) -> some View {
-        HStack {
-            Button(action: back) { Label("Back", systemImage: "chevron.backward") }
-            Spacer()
-            Button("Close", action: close)
+private struct ProfileSetupControls: ViewModifier {
+    let back: () -> Void
+    let close: () -> Void
+    @State private var enteredContent = false
+
+    func body(content: Content) -> some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button(action: back) { Label("Back", systemImage: "chevron.backward") }
+                Spacer()
+                Button("Close", action: close)
+            }
+            .buttonStyle(.bordered)
+            .padding(.horizontal, PlozzTheme.Metrics.screenPadding)
+            .focusSection()
+            .disabled(!enteredContent)
+            .onExitCommand(perform: back)
+
+            content
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .focusSection()
+                .background {
+                    NativeFocusRegionObserver(isEnabled: !enteredContent) { enteredContent = true }
+                }
         }
-        .buttonStyle(.bordered)
-        .padding(.horizontal, PlozzTheme.Metrics.screenPadding)
-        .focusSection()
-        .onExitCommand(perform: back)
     }
 }
 

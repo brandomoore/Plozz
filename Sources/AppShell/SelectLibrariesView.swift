@@ -32,14 +32,14 @@ struct SelectLibrariesView: View {
 
     @State private var discovery = LibraryDiscoveryModel()
     @FocusState private var focused: Field?
+    @State private var awaitsInitialChoices = true
+
+    private enum Field: Hashable {
+        case choices, continueButton
+    }
 
     private var guides: [LiveTVGuidePreparationModel.Status] {
         accountIDs.compactMap { appState.guidePreparation.statuses[$0] }
-    }
-
-    private enum Field: Hashable {
-        case library(String)
-        case continueButton
     }
 
     /// The just-added accounts' libraries, grouped by server in discovery order.
@@ -138,6 +138,16 @@ struct SelectLibrariesView: View {
         .padding(.vertical, 48)
         .frame(maxWidth: 900)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onChange(of: focused) { previous, current in
+            // Leaving Choose later for the header cancels the pending entry handoff.
+            if previous == .continueButton, current == nil { awaitsInitialChoices = false }
+        }
+        .onChange(of: discovery.state.value != nil) { _, hasChoices in
+            if hasChoices, awaitsInitialChoices {
+                awaitsInitialChoices = false
+                focused = .choices
+            }
+        }
         .onExitCommand {
             if let setup { setup.onBack() } else { appState.confirmLibrarySelection() }
         }
@@ -230,13 +240,14 @@ struct SelectLibrariesView: View {
                                         library.library.displayName
                                     }
                                     .toggleStyle(SettingsSwitchToggleStyle())
-                                    .focused($focused, equals: .library(library.key))
                                 }
                             }
                         }
                     }
                     .padding(.horizontal, 40)
                     .padding(.vertical, 28)
+                    .focusSection()
+                    .focused($focused, equals: .choices)
                 }
             }
         }

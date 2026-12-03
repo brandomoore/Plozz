@@ -17,12 +17,23 @@ struct AddedProfileSetupFixture: View {
         profiles.markFirstRunProfileSetupComplete()
         let admission = AppAdmissionStore(defaults: defaults)
         admission.recordStandaloneChoice()
+        let registry = ProviderRegistry()
         let app = AppState(
-            accountStore: AccountStore(secureStore: InMemorySecureStore()), registry: ProviderRegistry(),
+            accountStore: AccountStore(secureStore: InMemorySecureStore()), registry: registry,
             profilesModel: profiles, appAdmissionStore: admission, setupCheckpoints: .init(defaults: defaults)
         )
         app.bootstrap()
         let viewer = app.createProfileForSetup(.init(id: nil, name: "Remote viewer", avatarSymbol: "star", colorIndex: 2), isKids: false)
+        if ProcessInfo.processInfo.arguments.contains("--connected-setup-libraries") {
+            let provider = ChannelSettingsProvider(kind: .jellyfin, catalog: (1...8).map {
+                MediaLibrary(id: "library-\($0)", title: "Library \($0)", kind: .movie)
+            }, libraryGate: FixtureLoadGate(notificationKey: "PLOZZ_SETUP_LIBRARIES_NOTIFICATION"))
+            registry.register(.jellyfin) { _ in provider }
+            app.beginFirstProfileSourceIfNeeded(for: viewer.id)
+            app.selectServer(provider.session.server)
+            precondition(app.didAuthenticate(provider.session))
+            return app
+        }
         app.skipFirstProfileSource(generation: profiles.selectionGeneration)
         for _ in 0..<3 { app.advanceProfileSetup(for: viewer.id, visit: app.profileFlow.setupVisit) }
         return app

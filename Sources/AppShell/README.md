@@ -468,6 +468,10 @@ profile's memberships are never inherited.
 
 Apple TV first-run and new-profile setup share Theme then Navigation. In added-profile
 setup, Menu goes back from Navigation to Theme; Continue advances to the PIN offer.
+Pages with a Back/Close header start focus in the page, not the header. On Choose
+your libraries, focus starts on the first library when available. Choose later
+remains usable during discovery. If you move up to the header while waiting,
+new rows do not steal focus; Down enters the list.
 First-run Navigation still accepts Continue or Menu to finish. There is no Home layout setup
 step or upgrade introduction. Existing navigation introductions remain available.
 
