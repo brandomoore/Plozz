@@ -208,6 +208,32 @@ final class MobileServerOnboardingInteractionTests: XCTestCase {
         }
     }
 
+    func testSiloKeypadReturnsToProfilesAndRetriesOnTheFourthDigit() {
+        let app = launch("silo-pin")
+        defer { app.terminate() }
+        let sam = app.buttons["silo-profile-sam"]
+        XCTAssertTrue(sam.waitForExistence(timeout: 10))
+        sam.tap()
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "Cancel").count, 1)
+        cancel.tap()
+        XCTAssertTrue(sam.waitForExistence(timeout: 5))
+        sam.tap()
+        for digit in 0...9 { XCTAssertTrue(app.buttons[String(digit)].isHittable) }
+        XCTAssertFalse(app.buttons["Continue"].exists)
+        XCTAssertFalse(app.secureTextFields.firstMatch.exists)
+        let wrong = app.staticTexts["That profile PIN did not match. Try again."]
+        for _ in 0..<3 { app.buttons["0"].tap() }
+        XCTAssertFalse(wrong.exists)
+        app.buttons["0"].tap()
+        XCTAssertTrue(wrong.waitForExistence(timeout: 5))
+        for digit in ["0", "2", "4", "6"] { app.buttons[digit].tap() }
+        let completion = app.staticTexts["onboarding-completed"]
+        XCTAssertTrue(completion.waitForExistence(timeout: 5))
+        XCTAssertEqual(completion.label, "Added: fixture:sam")
+    }
+
     func testProviderChoiceBackAndSeededAddress() throws {
         let app = launch("chooser")
         defer { app.terminate() }

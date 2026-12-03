@@ -21,8 +21,8 @@ final class AccountRecoveryPresentationHostedTests: XCTestCase {
         try await verify(
             AccountReauthenticationView(model: model, onCancel: {}) { _ in Text("Device pairing") },
             name: "Unlock saved Silo profile", palette: .dark,
-            expected: ["Unlock your profile", "Protected viewer", "Continue", "Cancel"],
-            notExpected: ["Device pairing", "Choose another profile"]
+            expected: ["Enter your Silo PIN", "Protected viewer"],
+            notExpected: ["Continue", "Device pairing", "Choose another profile"]
         )
     }
 

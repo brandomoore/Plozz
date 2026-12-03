@@ -3,7 +3,8 @@ import CoreNetworking
 import Foundation
 
 actor OnboardingPreviewHTTP: HTTPClient {
-    private var approved = false
+    private var approved: Bool
+    init(approved: Bool = false) { self.approved = approved }
     func approve() { approved = true }
 
     func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
@@ -31,6 +32,12 @@ actor OnboardingPreviewHTTP: HTTPClient {
             {"id":"sam","name":"Sam","has_pin":true,"is_child":false},
             {"id":"kids","name":"Kids","has_pin":true,"is_child":true}]}
             """
+        case "/api/v2/profiles/sam/verify-pin":
+            guard let data = endpoint.body else { throw AppError.invalidResponse }
+            let input = try JSONDecoder().decode([String: String].self, from: data)
+            body = input["pin"] == "0246" ? #"{"valid":true,"profile_token":"fixture-proof"}"# : #"{"valid":false}"#
+        case "/api/v2/playback/capabilities":
+            body = #"{"installation_id":"fixture","protocol_versions":[3],"features":[],"deliveries":[],"state":"available","allowed":true}"#
         default: throw AppError.notFound
         }
         return (Data(body.utf8), HTTPURLResponse(url: baseURL, statusCode: 200, httpVersion: nil, headerFields: nil)!)

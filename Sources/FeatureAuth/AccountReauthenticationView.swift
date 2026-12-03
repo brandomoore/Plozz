@@ -31,7 +31,10 @@ public struct AccountReauthenticationView<ManagedSignIn: View>: View {
                     onCancel: cancel
                 )
             } else if model.needsProfilePIN {
-                SiloProfileUnlockView(model: model, onCancel: cancel)
+                SiloProfilePINView(
+                    name: model.account.userName, error: model.pinError, isSubmitting: model.checkingPIN,
+                    submit: { model.submitProfilePIN($0) }, cancel: cancel
+                )
             } else if model.account.server.provider == .subsonic {
                 SubsonicSignInView(
                     deviceID: model.deviceID, address: model.account.server.baseURL.absoluteString,
@@ -58,39 +61,6 @@ public struct AccountReauthenticationView<ManagedSignIn: View>: View {
     private func cancel() {
         model.cancel()
         onCancel()
-    }
-}
-
-private struct SiloProfileUnlockView: View {
-    let model: AccountReauthenticationModel
-    let onCancel: () -> Void
-    @State private var pin = ""
-    @FocusState private var focused: SiloSignInFocus?
-    @Environment(\.themePalette) private var palette
-
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                OnboardingHeader(Text("Unlock your profile"))
-                SiloProfilePINFields(name: model.account.userName, pin: $pin, error: model.pinError, focused: $focused) {
-                    model.submitProfilePIN(pin.trimmingCharacters(in: .whitespacesAndNewlines))
-                    pin = ""
-                }
-                .disabled(model.checkingPIN)
-                if model.checkingPIN { ProgressView() }
-                Button("Cancel", role: .cancel, action: onCancel)
-                    .plozzPageActionButton(role: .secondary)
-            }
-            .frame(maxWidth: 640)
-            .frame(maxWidth: .infinity)
-            .padding()
-        }
-        #if os(iOS)
-        .settingsSignInFields()
-        #endif
-        .defaultFocus($focused, .pin)
-        .onChange(of: model.checkingPIN) { _, checking in if !checking { focused = .pin } }
-        .tint(palette.accent)
     }
 }
 
