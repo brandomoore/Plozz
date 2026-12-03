@@ -55,6 +55,7 @@ struct DetailHeroView: View, Equatable {
             && lhs.playSeasonEpisodeText == rhs.playSeasonEpisodeText
             && lhs.versions == rhs.versions
             && lhs.selectedVersionID == rhs.selectedVersionID
+            && lhs.plozzLink == rhs.plozzLink
             && lhs.sources == rhs.sources
             && lhs.offlineSourceAccountIDs == rhs.offlineSourceAccountIDs
             && lhs.selectedSourceAccountID == rhs.selectedSourceAccountID
@@ -184,6 +185,7 @@ struct DetailHeroView: View, Equatable {
     /// The currently-effective selected version id (drives the picker's label and
     /// the menu checkmark). `nil` falls back to the first/recommended version.
     var selectedVersionID: String? = nil
+    var plozzLink: URL?
     /// Invoked with the chosen `MediaVersion.id` when the user picks a version.
     var onSelectVersion: ((String) -> Void)? = nil
     var loadVersions: MediaVersionInventoryLoader? = nil
@@ -304,6 +306,8 @@ struct DetailHeroView: View, Equatable {
     /// movies and series).
     @State private var userInitiatedSourceSwitch = false
     @State private var isVersionPickerPresented = false
+    @State private var pendingShareLink: URL?
+    @State private var showsPlozzLink = false
     @State private var isPresentingSeasonChooser = false
     @State private var isVisible = false
     @State private var pendingPrimaryAction: PendingPrimaryAction?
@@ -1184,6 +1188,23 @@ struct DetailHeroView: View, Equatable {
         .contextMenu {
             heroContextMenu
         }
+        .plozzSheet(isPresented: $showsPlozzLink, onDismiss: { pendingShareLink = nil }) {
+            if let url = pendingShareLink {
+                VStack(spacing: 24) {
+                    Text("Plozz Link").font(.title2)
+                    QRCodeView(url.absoluteString)
+                        .frame(width: 300, height: 300)
+                        .padding(20)
+                        .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                    Text(verbatim: url.absoluteString)
+                        .font(.callout)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                    Button("Done") { showsPlozzLink = false }
+                }
+                .padding(40)
+            }
+        }
         .plozzSheet(isPresented: $isVersionPickerPresented) {
             MediaVersionPicker(versions: versions, selectedVersionID: selectedVersionID, loadVersions: loadVersions) {
                 cancelPendingPrimaryAction()
@@ -1684,6 +1705,7 @@ struct DetailHeroView: View, Equatable {
         (serverChoices.count > 1 && onSelectSource != nil)
             || (versions.count > 1 && onSelectVersion != nil)
             || heroMenuActions.contains(.browseFiles)
+            || plozzLink != nil
     }
 
     /// A single subtle trailing "…" menu that folds BOTH the cross-server picker
@@ -1715,7 +1737,7 @@ struct DetailHeroView: View, Equatable {
             loadVersions: loadVersions,
             actions: heroMenuActions.filter { $0 == .browseFiles }.map {
                 PlaybackSourceMenuAction(id: $0.rawValue, title: $0.title, systemImage: $0.systemImage)
-            },
+            } + (plozzLink == nil ? [] : [.init(id: "plozzLink", title: "Show Plozz Link", systemImage: "qrcode")]),
             onSelectSource: { accountID in
                 cancelPendingPrimaryAction()
                 userInitiatedSourceSwitch = true
@@ -1728,10 +1750,13 @@ struct DetailHeroView: View, Equatable {
             onPerformAction: { id in
                 if id == MediaItemAction.browseFiles.rawValue {
                     performHeroAction(.browseFiles)
+                } else if id == "plozzLink" {
+                    pendingShareLink = plozzLink
                 }
             },
             onDismiss: {
                 heroActionRowFocus = .more
+                if pendingShareLink != nil { showsPlozzLink = true }
             }
         ) {
             Image(systemName: "ellipsis")

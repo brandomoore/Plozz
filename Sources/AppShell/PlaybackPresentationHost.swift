@@ -5,8 +5,8 @@ import SwiftUI
 extension View {
     func playbackPresentation<Player: View>(
         playRequest: Binding<PlayRequest?>,
-        resumePrompt: Binding<MediaItem?>,
-        onResume: @escaping (MediaItem, TimeInterval) -> Void,
+        resumePrompt: Binding<PlaybackResumeIntent?>,
+        onResume: @escaping (PlaybackResumeIntent, TimeInterval) -> Void,
         @ViewBuilder player: @escaping (PlayRequest) -> Player
     ) -> some View {
         modifier(PlaybackPresentationHost(
@@ -18,8 +18,8 @@ extension View {
 
 private struct PlaybackPresentationHost<Player: View>: ViewModifier {
     @Binding var playRequest: PlayRequest?
-    @Binding var resumePrompt: MediaItem?
-    let onResume: (MediaItem, TimeInterval) -> Void
+    @Binding var resumePrompt: PlaybackResumeIntent?
+    let onResume: (PlaybackResumeIntent, TimeInterval) -> Void
     let player: (PlayRequest) -> Player
     @State private var presentedRequest: PlayRequest?
     // Retained until UIKit's dismissal completes, including interactive dismissal.
@@ -27,19 +27,27 @@ private struct PlaybackPresentationHost<Player: View>: ViewModifier {
 
     private struct Intent: Equatable {
         let traceID: UUID?
-        let resumeItem: MediaItem?
+        let resumeID: UUID?
     }
 
     func body(content: Content) -> some View {
+        let promptID = resumePrompt?.id
         content
             .fullScreenCover(item: $presentedRequest, onDismiss: didDismiss) { request in
                 player(request).id(request.traceID)
             }
-            .resumePrompt(item: Binding(
-                get: { presentedTraceID == nil ? resumePrompt : nil },
-                set: { resumePrompt = $0 }
-            ), onChoose: onResume)
-            .onChange(of: Intent(traceID: playRequest?.traceID, resumeItem: resumePrompt), initial: true) {
+            .resumePrompt(request: Binding(
+                get: { presentedTraceID == nil && resumePrompt?.isAuthorized == true ? resumePrompt : nil },
+                set: { if resumePrompt?.id == promptID { resumePrompt = $0 } }
+            ), mediaItem: \.item, onChoose: { intent, position in
+                guard intent.isAuthorized, playRequest == nil,
+                      resumePrompt == nil || resumePrompt?.id == intent.id else { return }
+                onResume(intent, position)
+            })
+            .onChange(of: resumePrompt?.isAuthorized) { _, authorized in
+                if authorized == false, resumePrompt?.id == promptID { resumePrompt = nil }
+            }
+            .onChange(of: Intent(traceID: playRequest?.traceID, resumeID: promptID), initial: true) {
                 reconcile()
             }
     }

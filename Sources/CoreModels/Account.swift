@@ -112,7 +112,15 @@ public extension Account {
     /// already encodes host/path/user) so their persisted Keychain credentials aren't
     /// orphaned by an id change.
     static func stableID(for session: UserSession) -> String {
-        if session.server.provider == .mediaShare { return session.server.id }
-        return "\(session.server.provider.rawValue)|\(session.server.id)|\(session.userID)"
+        stableID(server: session.server, userID: session.userID)
+    }
+
+    /// Also works for accounts whose persisted local ID predates stable IDs.
+    /// Hash before writing to a public link; share identities contain connection details.
+    var mediaLinkSourceID: String { Self.stableID(server: server, userID: userID) }
+
+    private static func stableID(server: MediaServer, userID: String) -> String {
+        if server.provider == .mediaShare { return server.id }
+        return "\(server.provider.rawValue)|\(server.id)|\(userID)"
     }
 }

@@ -1133,18 +1133,18 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProv
         // Original playback needs only metadata. Bounded conversion additionally
         // validates Plex's decision before handing a transcode URL to the player.
         let detail = try await client.metadata(ratingKey: itemID, includeChapters: true)
-        // Pick the chosen Media element (version) by id, else Plex's first.
         let mediaList = detail.Media ?? []
-        if streaming != nil, let mediaSourceID,
-           !mediaList.contains(where: { $0.id.map(String.init) == mediaSourceID }) {
-            PlozzLog.playback.error("Selected streaming media source is no longer available.")
-            throw StreamingQualityError.sourceUnavailable
+        let mediaIndex: Int?
+        if let mediaSourceID {
+            guard let index = mediaList.firstIndex(where: { $0.id.map(String.init) == mediaSourceID }) else {
+                PlozzLog.playback.error("Selected media source is no longer available.")
+                throw StreamingQualityError.sourceUnavailable
+            }
+            mediaIndex = index
+        } else {
+            mediaIndex = mediaList.indices.first
         }
-        let mediaIndex = mediaSourceID.flatMap { id in
-            mediaList.firstIndex { $0.id.map(String.init) == id }
-        } ?? mediaList.indices.first
         guard let mediaIndex,
-              mediaList.indices.contains(mediaIndex),
               let part = mediaList[mediaIndex].Part?.first else {
             throw AppError.notFound
         }

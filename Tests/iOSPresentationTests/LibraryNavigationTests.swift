@@ -12,6 +12,115 @@ import XCTest
 
 @MainActor
 final class LibraryNavigationTests: XCTestCase {
+    func testCopiedMediaLinkWaitsForAdmissionThenShowsTheChosenServersDetail() async throws {
+        let fixture = LibraryNavigationFixture()
+        let app = try makeApp(fixture: fixture)
+        let accounts = app.accountsProviders.resolvedActiveAccounts.map(\.account)
+        let root = MediaItem(id: "42", title: "Other copy", kind: .movie, sourceAccountID: "jellyfin")
+        let source = MediaSourceRef(accountID: "plex", itemID: "4242", kind: .movie)
+        let url = try XCTUnwrap(PlozziOSDetailLink.url(
+            root: root, target: root, source: source, versions: [], explicitVersionID: nil,
+            sourceID: { id in accounts.first { $0.id == id }?.mediaLinkSourceID }
+        ))
+        let link = try XCTUnwrap(MediaDeepLink.parse(url))
+        var inbox = PlozziOSMediaLinkInbox()
+        let cold = PlozziOSMediaLinkInbox.Context(viewer: "viewer", scope: nil, ready: false)
+        inbox.receive(link, context: cold)
+        XCTAssertNil(inbox.take(in: cold))
+        let scope = PlozziOSMediaLinkRequest.Scope(
+            authorization: app.accountsProviders.liveTVAuthorizationID, identity: app.navigationLibrariesScopeKey, hiddenLibraries: []
+        )
+        let request = try XCTUnwrap(inbox.take(in: .init(viewer: "viewer", scope: scope, ready: true)))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        let route = HostedMediaLink()
+        let host = UIHostingController(rootView:
+            PlozziOSTabShell(
+                appModel: app, homeViewModelBox: LazyViewState<HomeViewModel>(), onAddServer: {},
+                showingSettings: .constant(false), showingProfileSwitcher: .constant(false),
+                deferredPairingURL: .constant(nil), presentedMediaLink: Binding(get: { route.request }, set: { route.request = $0 }),
+                mediaLinkIsCurrent: { route.request?.id == $0.id }, systemColorScheme: .dark
+            )
+                .environment(app)
+                .environment(app.settings.playback)
+                .environment(app.settings.homeVisibility)
+                .environment(app.settings.navigation)
+                .environment(PlozziOSSidebarGeometryModel())
+                .environment(HeroTrailerController())
+                .environment(\.themePalette, .dark)
+                .environment(\.locale, Locale(identifier: "en"))
+        )
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        try await waitUntil(window: window) { self.tabController(in: host) != nil }
+        let tabs = try XCTUnwrap(tabController(in: host))
+        if let search = tabs.tabs.first(where: { $0.title == "Search" }) {
+            tabs.selectedTab = search
+        } else {
+            tabs.selectedViewController = try XCTUnwrap(tabs.viewControllers?.first { $0.tabBarItem.title == "Search" })
+        }
+        route.request = request
+        let deadline = ContinuousClock.now + .seconds(8)
+        repeat {
+            try await Task.sleep(for: .milliseconds(50))
+            window.layoutIfNeeded()
+            let capture = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            }
+            let text = VNRecognizeTextRequest()
+            try VNImageRequestHandler(cgImage: XCTUnwrap(capture.cgImage)).perform([text])
+            if text.results?.contains(where: {
+                $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains("Lighthouse") == true
+            }) == true {
+                let evidence = XCTAttachment(image: capture)
+                evidence.name = "media-link-selected-source-detail"
+                evidence.lifetime = .keepAlways
+                add(evidence)
+                XCTAssertEqual(tabs.selectedTab?.title ?? tabs.selectedViewController?.tabBarItem.title, "Search")
+                return
+            }
+        } while ContinuousClock.now < deadline
+        XCTFail("The selected Plex copy's detail did not appear.")
+    }
+
+    func testMediaLinkFileChoiceUsesRawFileOwnerAndRejectsChangedViewer() throws {
+        let root = MediaItem(id: "root", title: "Title", kind: .movie, sourceAccountID: "local-a")
+        let file = MediaVersion(id: "file").qualified(accountID: "local-b", itemID: "edition")
+        func copied(_ selected: String?) -> URL? {
+            PlozziOSDetailLink.url(root: root, target: root, source: nil, versions: [file],
+                                   explicitVersionID: selected, sourceID: { "stable-\($0)" })
+        }
+        XCTAssertEqual(copied(nil), MediaDeepLink.itemURL(accountID: "stable-local-a", itemID: "root"))
+        let url = try XCTUnwrap(copied(file.id))
+        XCTAssertEqual(url, MediaDeepLink.itemURL(accountID: "stable-local-b", itemID: "edition", versionID: "file"))
+        XCTAssertNil(copied("missing"))
+        let viewer = PlozziOSMediaLinkRequest.Scope(authorization: "first", identity: "user", hiddenLibraries: [])
+        var inbox = PlozziOSMediaLinkInbox()
+        inbox.receive(try XCTUnwrap(MediaDeepLink.parse(url)), context: .init(viewer: "user", scope: viewer, ready: false))
+        XCTAssertNil(inbox.take(in: .init(viewer: "user", scope: viewer, ready: false)))
+        XCTAssertNil(inbox.take(in: .init(viewer: "user", scope: .init(authorization: "new", identity: "user", hiddenLibraries: []), ready: true)))
+        XCTAssertNil(inbox.take(in: .init(viewer: "user", scope: viewer, ready: true)))
+    }
+
+    func testMediaLinkEpisodeCanInheritOnlyItsOwnParentsVisibleLibrary() {
+        let show = MediaItem(id: "show", title: "Series", kind: .series, sourceAccountID: "a", libraryID: "allowed")
+        var episode = MediaItem(id: "episode", title: "Episode", kind: .episode, seriesID: "show", sourceAccountID: "a")
+        let scope = LibraryMatchScope(accountIDs: ["a", "b"], disabledKeys: ["a:hidden"])
+        XCTAssertTrue(scope.allowsPlaybackTarget(episode, for: show))
+        episode.libraryID = "hidden"
+        XCTAssertFalse(scope.allowsPlaybackTarget(episode, for: show))
+        episode.libraryID = nil
+        episode.seriesID = "other"
+        XCTAssertFalse(scope.allowsPlaybackTarget(episode, for: show))
+        episode.libraryID = "allowed"
+        XCTAssertFalse(scope.allowsPlaybackTarget(episode, for: show))
+        episode.seriesID = "show"
+        episode.sourceAccountID = "b"
+        XCTAssertFalse(scope.allowsPlaybackTarget(episode, for: show))
+    }
+
     func testUpcomingVisibilityFollowsActiveProfileAndAllowsExplicitShowWithoutSources() throws {
         let app = try makeApp()
         XCTAssertTrue(PlozziOSTabShell.configuredDestinations(appModel: app).contains(.upcoming))
@@ -678,6 +787,10 @@ final class LibraryNavigationTests: XCTestCase {
     }
 }
 
+@MainActor @Observable private final class HostedMediaLink {
+    var request: PlozziOSMediaLinkRequest?
+}
+
 private struct LibraryNavigationProvider: MediaProvider {
     let session: UserSession
     let library: MediaLibrary
@@ -688,7 +801,10 @@ private struct LibraryNavigationProvider: MediaProvider {
     }
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] { [] }
-    func item(id: String) async throws -> MediaItem { throw AppError.notFound }
+    func item(id: String) async throws -> MediaItem {
+        guard session.server.id == "plex", id == "4242" else { throw AppError.notFound }
+        return MediaItem(id: id, title: "Lighthouse", kind: .movie, allowsTitleBasedMetadataMatching: false, libraryID: library.id)
+    }
     func children(of itemID: String) async throws -> [MediaItem] { [] }
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
         await fixture.recordBrowse(accountID: session.server.id, containerID: containerID)

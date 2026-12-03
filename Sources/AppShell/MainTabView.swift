@@ -251,6 +251,7 @@ struct MainTabView: View {
     private struct HomeRequestDestinationRouter: View {
         let pendingPlay: PendingPlayRequest
         let screenshotDirector: ScreenshotDirector
+        let onMediaLink: () -> Void
         let onRequireHome: () -> Void
 
         var body: some View {
@@ -258,7 +259,8 @@ struct MainTabView: View {
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
                 .task(id: pendingPlay.request) {
-                    guard pendingPlay.request != nil else { return }
+                    guard let request = pendingPlay.request else { return }
+                    if request.isMediaLink { onMediaLink() }
                     onRequireHome()
                 }
                 .task(id: screenshotDirector.request) {
@@ -520,7 +522,7 @@ struct MainTabView: View {
     /// is why playing from deep in a media-share folder tree only fired once the
     /// user backed all the way out to Home. HomeTab/SearchTab write these bindings.
     @State private var playRequest: PlayRequest?
-    @State private var resumePrompt: MediaItem?
+    @State private var resumePrompt: PlaybackResumeIntent?
     @State private var pendingPlaylistOrigin: VideoPlaylistPlaybackOrigin?
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
@@ -1913,6 +1915,7 @@ struct MainTabView: View {
             HomeRequestDestinationRouter(
                 pendingPlay: homeRuntime.pendingPlay,
                 screenshotDirector: homeRuntime.screenshotDirector,
+                onMediaLink: { showNowPlaying = false },
                 onRequireHome: requireHomeDestination
             )
         }

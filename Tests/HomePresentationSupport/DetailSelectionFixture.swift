@@ -56,7 +56,10 @@ struct DetailSelectionFixture: View {
         #else
         SyncSetupFeatureFlag().isEnabled = false
         let store = AccountStore(secureStore: InMemorySecureStore())
-        let model = PlozziOSAppModel(accountStore: store, profileStore: ProfileStore(defaults: .standard))
+        let suite = "DetailSelectionFixture.profiles"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        let model = PlozziOSAppModel(accountStore: store, profileStore: ProfileStore(defaults: defaults))
         let profile = model.profiles.add(name: "Selection fixture", isAwaitingSetup: false)
         model.profiles.select(profile.id)
         model.refreshActiveProfileSettings()
@@ -90,6 +93,9 @@ struct DetailSelectionFixture: View {
                 probe.record(account: item.sourceAccountID, item: item.id,
                              version: item.selectedVersionID, position: item.resumePosition)
             }, onSelectChild: { _ in }, versionPreferences: preferences)
+            .environment(\.plozzLinkSourceIDs, Dictionary(uniqueKeysWithValues: providers.map {
+                ($0.accountID, Account.stableID(for: $0.session))
+            }))
             #else
             PlozziOSItemDetailView(appModel: app, provider: providers[0], item: seed)
                 .environment(app)
@@ -97,8 +103,10 @@ struct DetailSelectionFixture: View {
             #endif
         }
         .overlay(alignment: .topTrailing) {
-            Text(verbatim: probe.receipt).accessibilityIdentifier("selection-receipt")
-                .allowsHitTesting(false)
+            if !ProcessInfo.processInfo.arguments.contains("--hide-selection-receipt") {
+                Text(verbatim: probe.receipt).accessibilityIdentifier("selection-receipt")
+                    .allowsHitTesting(false)
+            }
         }
         .environment(coordinator)
         .environment(trailer)

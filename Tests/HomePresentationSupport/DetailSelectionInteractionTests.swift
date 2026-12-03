@@ -1,4 +1,7 @@
 import XCTest
+#if os(tvOS)
+import CoreImage
+#endif
 
 @MainActor
 final class DetailSelectionInteractionTests: XCTestCase {
@@ -7,6 +10,53 @@ final class DetailSelectionInteractionTests: XCTestCase {
     func testMovieServerAndVersionReachPlayHandoff() {
         exerciseSelection(series: false)
     }
+
+    #if os(tvOS)
+    func testShowPlozzLinkDisplaysScannableItemURL() throws {
+        let app = launch(["--hide-selection-receipt"])
+        defer { app.terminate() }
+        openMore(app)
+        select(app.buttons["Show Plozz Link"], in: app)
+        let url = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'plozz://item/p1.'")).firstMatch
+        XCTAssertTrue(url.waitForExistence(timeout: 10), app.debugDescription)
+        let expected = url.label
+        let detector = try XCTUnwrap(CIDetector(
+            ofType: CIDetectorTypeQRCode, context: CIContext(options: [.useSoftwareRenderer: true]),
+            options: [CIDetectorAccuracy: CIDetectorAccuracyHigh]
+        ))
+        let deadline = ContinuousClock.now + .seconds(8)
+        repeat {
+            let screenshot = app.screenshot()
+            let image = CIImage(cgImage: try XCTUnwrap(screenshot.image.cgImage))
+            if detector.features(in: image).contains(where: { ($0 as? CIQRCodeFeature)?.messageString == expected }) {
+                let evidence = XCTAttachment(screenshot: screenshot)
+                evidence.name = "apple-tv-plozz-link"
+                evidence.lifetime = .keepAlways
+                add(evidence)
+                return
+            }
+        } while ContinuousClock.now < deadline
+        XCTFail("The displayed QR code did not decode to the item URL.")
+    }
+    #else
+    func testMovieDetailCopiesItsPlozzLinkFromMoreActions() {
+        let app = launch(["--hide-selection-receipt"])
+        defer { app.terminate() }
+        openMore(app)
+        select(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Server'")).firstMatch, in: app)
+        select(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fixture Jellyfin'")).firstMatch, in: app)
+        XCTAssertTrue(app.staticTexts["Fixture Jellyfin"].firstMatch.waitForExistence(timeout: 10), app.debugDescription)
+        openMore(app)
+        let copy = app.buttons["Copy Plozz Link"]
+        XCTAssertTrue(copy.wait(for: \.isHittable, toEqual: true, timeout: 10), app.debugDescription)
+        let evidence = XCTAttachment(screenshot: app.screenshot())
+        evidence.name = "copy-plozz-link"
+        evidence.lifetime = .keepAlways
+        add(evidence)
+        copy.tap()
+        XCTAssertTrue(copy.wait(for: \.exists, toEqual: false, timeout: 5))
+    }
+    #endif
 
     func testSeriesServerAndVersionHandOffAnEpisode() {
         exerciseSelection(series: true)
@@ -59,7 +109,10 @@ final class DetailSelectionInteractionTests: XCTestCase {
         #if os(tvOS)
         select(app.buttons["detail-hero-more"], in: app)
         #else
-        select(app.buttons["More actions"], in: app)
+        let more = app.buttons["More actions"]
+        XCTAssertTrue(more.waitForExistence(timeout: 10), app.debugDescription)
+        if more.frame.maxY > app.frame.maxY { app.swipeUp() }
+        select(more, in: app)
         #endif
     }
 

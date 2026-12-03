@@ -94,6 +94,7 @@ Live TV is experimental; Plozz supplies no channels or IPTV subscription.
 | **Versions and quality** | Switch between files or editions on the same server without leaving the player. Choose streaming quality on iPhone and iPad. |
 | **Offline downloads** | Save movies and episodes on iPhone and iPad, choose their quality, and browse saved artwork and details without a connection. |
 | **Library details** | Explore cast, ratings, collections, extras and trailers, depending on what your server provides. |
+| **[Deep links](docs/feature-home/library-browsing.md#open-a-title-with-a-link)** | Open a specific video or use a TMDB or IMDb title ID in a shortcut or automation. |
 | **Watchlists and history** | Keep a watchlist across services, mark episodes or seasons watched, and optionally sync watch history across servers. |
 
 ### Supported formats

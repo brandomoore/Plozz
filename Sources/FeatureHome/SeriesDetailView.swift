@@ -109,6 +109,8 @@ struct SeriesDetailView: View {
     /// no longer matches the target episode's versions (a different episode's files
     /// have different ids), so `effectivePlayVersionID` re-defaults to recommended.
     @State private var versionOverride: String?
+    @State private var versionChoiceOwner: MediaItemSourceIdentity?
+    @Environment(\.plozzLinkSourceIDs) private var linkSourceIDs
 
     /// The measured width of the season tab bar's scroll viewport (its own width,
     /// before the external leading inset), i.e. the right edge of the visible region
@@ -458,6 +460,7 @@ struct SeriesDetailView: View {
                         trailerItem: viewModel.trailers.first,
                         versions: playVersions,
                         selectedVersionID: effectivePlayVersionID,
+                        plozzLink: detailPlozzLink,
                         onSelectVersion: { selectVersion($0) },
                         loadVersions: playTarget.flatMap { viewModel.playbackVersionsLoader(for: $0) },
                         sources: distinctServerChoices,
@@ -1468,6 +1471,14 @@ struct SeriesDetailView: View {
         )
     }
 
+    private var detailPlozzLink: URL? {
+        if let versionOverride, let target = playTarget, versionChoiceOwner?.matches(target) == true,
+           let version = playVersions.first(where: { $0.id == versionOverride }) {
+            return DetailPlozzLink.url(for: target, sourceIDs: linkSourceIDs, explicitVersion: version)
+        }
+        return DetailPlozzLink.url(for: series, sourceIDs: linkSourceIDs)
+    }
+
     /// Applies to the WHOLE SHOW, not just this episode.
     ///
     /// `versionPreferenceKey` is `seriesID ?? id`, so an episode writes its
@@ -1476,6 +1487,9 @@ struct SeriesDetailView: View {
     private func selectVersion(_ id: String) {
         playbackPreparation.invalidate()
         versionOverride = id
+        versionChoiceOwner = playTarget.flatMap { item in
+            item.sourceAccountID.map { .init(accountID: $0, itemID: item.id) }
+        }
         guard versionPreferences.remembersSeriesVersions else { return }
         guard let target = playTarget,
               let version = playVersions.first(where: { $0.id == id }) else {

@@ -258,7 +258,7 @@ struct PlayerPresentation: View {
             let opened = try await ExternalPlaybackRuntime.shared.launch(
                 item: activeRequest.item, startPosition: activeRequest.startPosition,
                 settings: playbackSettings, selection: deviceSettings.settings,
-                context: externalContext, isPresented: { isPresented }
+                context: externalContext, isPresented: { isPresented && activeRequest.linkAuthorization?() != false }
             )
             if opened { dismiss() }
             return opened
@@ -381,6 +381,12 @@ struct PlayerPresentation: View {
     private func preparedRequest(_ request: PlayRequest) async throws -> PlayRequest {
         try checkPresentationAuthorization()
         guard !request.item.isYouTubeTrailer else { throw AppError.invalidResponse }
+        // The link resolver already verified this item/file. Normal preparation
+        // discovers alternate editions and can silently retarget that selection.
+        if let authorized = request.linkAuthorization {
+            guard authorized() else { throw CancellationError() }
+            return request
+        }
         let opened = request.item.effectiveDiscPlayback(default: playbackSettings.discPlayback) == .openMenu
             ? request.item.requestingDiscPlayback(.openMenu) : request.item
         let prepared = try await PlaybackVersionChoiceModel.prepareWithFailover(
@@ -401,7 +407,8 @@ struct PlayerPresentation: View {
 
     private func checkPresentationAuthorization() throws {
         try Task.checkCancellation()
-        guard isPresented, externalContext?().isAuthorized != false else { throw CancellationError() }
+        guard isPresented, externalContext?().isAuthorized != false,
+              activeRequest.linkAuthorization?() != false else { throw CancellationError() }
     }
 
     private func showVersionChoiceFailure(_ error: Error) {

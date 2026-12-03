@@ -18,7 +18,7 @@ import os
 /// watch-state stamping/writes through `ShareWatchStateService`, and playback
 /// file access (locator, sidecar subtitles, stream probe) through
 /// `SharePlaybackSourceService`. It keeps only browse/playback orchestration.
-public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, ExternalPlaybackProviding {
+public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, ExternalPlaybackProviding, MediaLinkFileProviding {
     public let kind: ProviderKind = .mediaShare
     public let session: UserSession
     public let localMediaContext: LocalMediaContext
@@ -364,6 +364,39 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
 
     public func item(id: String) async throws -> MediaItem {
         try await item(id: id, inspectDiscMenu: true)
+    }
+
+    public func linkedFile(components: [String], owner: String) async throws -> MediaItem {
+        var directory = ""
+        for (index, component) in components.enumerated() {
+            try Task.checkCancellation()
+            let entries = try await store.rawEntries(inDirectory: directory)
+            let matches = entries.filter {
+                $0.relativePath == (directory.isEmpty ? $0.name : directory + "/" + $0.name)
+                    && MediaDeepLink.fileComponent($0.name, owner: owner) == component
+            }
+            guard matches.count == 1, let entry = matches.first else { throw AppError.notFound }
+            if index != components.count - 1 {
+                guard entry.kind == .directory else { throw AppError.notFound }
+                directory = entry.relativePath
+                continue
+            }
+            guard entry.kind == .file, ShareMediaParser.isLibraryMediaFile(entry.name)
+                    || ShareBluRayFolder.isIndex(entry.relativePath) else { throw AppError.notFound }
+            let id = ShareCatalogID.file(entry.relativePath)
+            var file = try await item(id: id)
+            if file.id != id {
+                guard var raw = await store.item(id: id) else { throw AppError.notFound }
+                raw.libraryID = file.libraryID
+                file = raw
+            }
+            file.versions = [file.versions.first { $0.playbackMediaSourceID == entry.relativePath }
+                ?? MediaVersion(id: entry.relativePath, fileName: entry.name, isDefault: true)]
+            file.selectedVersionID = file.versions[0].id
+            if file.libraryID == nil { file.libraryID = ShareLibraryStore.rootLibraryID }
+            return file
+        }
+        throw AppError.notFound
     }
 
     public func trackerHistoryItem(id: String) async throws -> MediaItem {

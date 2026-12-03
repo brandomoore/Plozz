@@ -7,6 +7,30 @@ across on typical phones (375–440 pt wide). A short row starts at the same
 leading edge without enlarging its posters. Accessibility text sizes keep a
 single column.
 
+## Open a title with a link
+
+Open **More (…)** on the video's detail page. On iPhone or iPad, choose
+**Copy Plozz Link**. On Apple TV, **Show Plozz Link** displays a QR code. The resulting
+`plozz://item/<key>` opens that source's item, or the specific file if you
+selected a version. No catalog ID is required, including for personal videos
+on a NAS. The other device must have the same server and user, or the same
+share root and login. Moving or renaming a file can break its link; Plozz
+doesn't substitute a different file.
+
+If a shortcut or home-server automation already knows a title's ID, use:
+
+| URL | Result |
+| --- | --- |
+| `plozz://tmdb/1585239` | Open the matching movie or series. If both match, choose one. |
+| `plozz://tmdb/movie/1585239?play` | Play the matching movie. Use `tv` instead of `movie` for a series. |
+| `plozz://imdb/tt2543164` | Open the matching IMDb title in your libraries. |
+
+Links open details unless you append `?play`. Playback uses the receiving
+profile's access and ordinary playback controls. Title IDs are matched against
+the movies and series Plozz has indexed from that profile's libraries, not an
+online catalog search. Disabling online metadata doesn't disable an ID the
+library already supplies. For an unmatched title, use the copied item link.
+
 ## Emby Mixed Content
 
 Mixed Content libraries appear in Settings → Libraries. By default, Browse

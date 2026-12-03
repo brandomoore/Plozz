@@ -9,6 +9,7 @@ import MediaDownloads
 import MetadataKit
 import SeerService
 import SwiftUI
+import UIKit
 
 private struct PlozziOSDetailViewModelKey: Hashable {
     let itemID: String
@@ -32,6 +33,7 @@ struct PlozziOSItemDetailView: View {
     let originSourceAccountID: String?
     let playlistOrigin: VideoPlaylistPlaybackOrigin?
     let openingArtwork: PlozziOSHeroArtworkSeed?
+    let linkedItem: MediaItem?
     /// Show this episode as the page's own subject instead of redirecting to its
     /// series.
     ///
@@ -47,7 +49,8 @@ struct PlozziOSItemDetailView: View {
         originSourceAccountID: String? = nil,
         presentsEpisodeAsSubject: Bool = false,
         playlistOrigin: VideoPlaylistPlaybackOrigin? = nil,
-        openingArtwork: PlozziOSHeroArtworkSeed? = nil
+        openingArtwork: PlozziOSHeroArtworkSeed? = nil,
+        linkedItem: MediaItem? = nil
     ) {
         self.appModel = appModel
         self.provider = provider
@@ -57,6 +60,7 @@ struct PlozziOSItemDetailView: View {
         self.originSourceAccountID = originSourceAccountID
         self.playlistOrigin = playlistOrigin
         self.openingArtwork = openingArtwork
+        self.linkedItem = linkedItem
     }
 
     var body: some View {
@@ -157,7 +161,8 @@ struct PlozziOSItemDetailView: View {
                     ? contextItem
                     : nil,
                 presentsEpisodeAsSubject: presentsEpisodeAsSubject,
-                openingArtwork: openingArtwork
+                openingArtwork: openingArtwork,
+                linkedItem: linkedItem
             )
         } else {
             MediaSourceUnavailableView()
@@ -254,6 +259,7 @@ final class PlozziOSDetailScheduleReplay {
 }
 
 private struct PlozziOSCanonicalItemDetailView: View {
+    @Environment(\.plozziOSMediaLinkIsCurrent) private var isMediaLinkCurrent
     @Environment(\.plozzMetrics) private var metrics
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
     @Environment(\.locale) private var locale
@@ -318,6 +324,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
     /// page's fronted child — see `showsEpisodeSubjectHero`.
     private let presentsEpisodeAsSubject: Bool
     private let openingArtwork: PlozziOSHeroArtworkSeed?
+    private let linkedItem: MediaItem?
     private let capabilities = MediaCapabilities.detected()
 
     init(
@@ -329,7 +336,8 @@ private struct PlozziOSCanonicalItemDetailView: View {
         initialSeasonID: String? = nil,
         initialEpisode: MediaItem? = nil,
         presentsEpisodeAsSubject: Bool = false,
-        openingArtwork: PlozziOSHeroArtworkSeed? = nil
+        openingArtwork: PlozziOSHeroArtworkSeed? = nil,
+        linkedItem: MediaItem? = nil
     ) {
         self.seerService = seerService
         self.openingKind = openingKind
@@ -339,6 +347,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
         self.originProvider = provider
         self.presentsEpisodeAsSubject = presentsEpisodeAsSubject
         self.openingArtwork = openingArtwork
+        self.linkedItem = linkedItem
         _viewModel = State(initialValue: viewModel)
         if let selectedItem = viewModel.state.value?.item {
             _seriesPlayTarget = State(initialValue:
@@ -687,6 +696,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
                         selectVersion($0, for: versionTarget)
                     },
                     loadVersions: viewModel.playbackVersionsLoader(for: versionTarget),
+                    copyLink: copyLinkAction(for: detail.item, target: versionTarget),
                     actionHandler: appModel.mediaItemActionHandler,
                     // Re-resolve the play target at FIRE time rather than using
                     // the one captured when the body was evaluated. A tap that
@@ -1216,6 +1226,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
     }
 
     private func play(_ item: MediaItem, fromBeginning: Bool = false) {
+        guard isMediaLinkCurrent() else { return }
         guard !appModel.isOfflineMode || !item.isTrailer else { return }
         guard !item.isTrailer || appModel.settings.heroBackground.settings.trailerSources.allows(item) else {
             PlozzLog.app.info("Trailer action suppressed by profile settings")
@@ -1239,7 +1250,14 @@ private struct PlozziOSCanonicalItemDetailView: View {
         }
         // A series can't be played directly (see `playbackTarget`), so resolve
         // its next-up episode first. Every other kind plays as-is.
-        guard item.kind == .series else {
+        guard !item.kind.needsPlaybackTargetResolution else {
+            if usesLinkedSelection(for: item), let linkedItem {
+                guard linkAllowsPlayback(item, from: linkedItem) else { return }
+                var request = PlozziOSPlaybackRequest(resolvedLinkItem: item)
+                if fromBeginning { request.startPosition = 0 }
+                presentPlay(request)
+                return
+            }
             presentPlay(PlozziOSPlaybackRequest(
                 item: item,
                 startPosition: fromBeginning ? 0 : (item.resumePosition ?? 0),
@@ -1249,13 +1267,20 @@ private struct PlozziOSCanonicalItemDetailView: View {
             return
         }
         guard let provider = appModel.provider(for: item) else { return }
-        let profileID = appModel.profiles.activeProfileID
+        let scope = appModel.navigationLibrariesScopeKey
         Task { @MainActor in
             guard let episode = await HeroPlayTargetResolver.playbackTarget(
                 for: item,
                 provider: provider
-            ), !Task.isCancelled, appModel.profiles.activeProfileID == profileID,
-               appModel.isActiveProfileAuthorized else { return }
+            ), !Task.isCancelled, appModel.navigationLibrariesScopeKey == scope,
+               appModel.isActiveProfileAuthorized, isMediaLinkCurrent() else { return }
+            if usesLinkedSelection(for: item) {
+                guard linkAllowsPlayback(episode, from: item) else { return }
+                var request = PlozziOSPlaybackRequest(resolvedLinkItem: episode)
+                if fromBeginning { request.startPosition = 0 }
+                presentPlay(request)
+                return
+            }
             presentPlay(PlozziOSPlaybackRequest(
                 item: episode,
                 startPosition: fromBeginning ? 0 : (episode.resumePosition ?? 0),
@@ -1274,7 +1299,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
             Task {
                 await externalOpening.open(request.item, provider: provider) {
                     appModel.profiles.activeProfileID == profileID && appModel.isActiveProfileAuthorized
-                        && appModel.provider(for: request.item)?.session == provider.session
+                        && appModel.provider(for: request.item)?.session == provider.session && isMediaLinkCurrent()
                 }
             }
             return
@@ -1296,7 +1321,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
             for: item,
             sources: availableSources,
             sourceOverride: sourceOverride,
-            versionOverride: versionOverride,
+            versionOverride: versionOverride ?? (usesLinkedSelection(for: item) ? linkedItem?.selectedVersionID : nil),
             libraryOrigin: viewModel.originSourceAccountID,
             isLibraryOriginPinned: viewModel.isLibraryOriginPinned,
             preferences: appModel.versionPreferences,
@@ -1306,12 +1331,61 @@ private struct PlozziOSCanonicalItemDetailView: View {
 
     private func playbackItem(for item: MediaItem) -> MediaItem {
         let item = viewModel.episodeWithEnrichedBadges(item)
+        if sourceOverride == nil, versionOverride == nil, let linkedItem {
+            if item.kind == .episode, linkedItem.kind.needsPlaybackTargetResolution,
+               usesLinkedSelection(for: item) { return item }
+            // Detail refresh and merged snapshots cannot substitute a sibling
+            // edition. Only the user's own source/file picker releases the pin.
+            return linkedItem
+        }
         let selected = playbackSelection(for: item).playItem
         return PlaybackSourceSelection.bestPlayItem(
             selected,
             accounts: appModel.accountsProviders.resolvedActiveAccounts,
             identitySources: appModel.identityIndex.identitySourcesProvider
         )
+    }
+
+    private func usesLinkedSelection(for item: MediaItem) -> Bool {
+        guard sourceOverride == nil, versionOverride == nil, let linkedItem,
+              item.sourceAccountID == linkedItem.sourceAccountID else { return false }
+        return item.id == linkedItem.id || (item.kind == .episode &&
+            (linkedItem.kind == .series && item.seriesID == linkedItem.id
+             || linkedItem.kind == .season && item.seasonID == linkedItem.id))
+    }
+
+    private func linkAllowsPlayback(_ target: MediaItem, from item: MediaItem) -> Bool {
+        let scope = LibraryMatchScope(accountIDs: Set(appModel.accountsProviders.resolvedActiveAccounts.map(\.account.id)),
+                                      disabledKeys: appModel.settings.homeVisibility.visibility.disabledKeys)
+        return scope.allowsPlaybackTarget(target, for: item)
+    }
+
+    private func copyLinkAction(for root: MediaItem, target: MediaItem) -> (() -> Void)? {
+        guard !isDiscoveryItem, !isPreparationSourceSwitching, appModel.allowsHomeContentAccess else { return nil }
+        if sourceOverride == nil, versionOverride == nil, let linkedItem {
+            return copyLink(for: linkedItem, source: nil, target: linkedItem,
+                            versions: linkedItem.versions, explicitFile: linkedItem.selectedVersionID)
+        }
+        let selection = playbackSelection(for: target)
+        let selectedFile = versionOverride ?? (target.explicitVersionSelection ? target.selectedVersionID : nil)
+        return copyLink(for: root, source: selection.source, target: target,
+                        versions: selection.versions, explicitFile: selectedFile)
+    }
+
+    private func copyLink(for root: MediaItem, source: MediaSourceRef?, target: MediaItem,
+                          versions: [MediaVersion], explicitFile: String?) -> (() -> Void)? {
+        guard let url = PlozziOSDetailLink.url(
+            root: root, target: target, source: source,
+            versions: versions, explicitVersionID: explicitFile,
+            sourceID: { id in
+                appModel.accountsProviders.resolvedActiveAccounts.first { $0.account.id == id }?.account.mediaLinkSourceID
+            }
+        ) else { return nil }
+        let scope = appModel.navigationLibrariesScopeKey
+        return {
+            guard appModel.allowsHomeContentAccess, appModel.navigationLibrariesScopeKey == scope else { return }
+            UIPasteboard.general.url = url
+        }
     }
 
     private func downloadLookupID(for item: MediaItem) -> String {

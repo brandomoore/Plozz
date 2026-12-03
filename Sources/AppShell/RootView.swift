@@ -19,6 +19,17 @@ import FeatureSettings
 import FeatureSyncCloud
 import MetadataKit
 
+private struct DismissSettingsForMediaLink: ViewModifier {
+    let pending: PendingPlayRequest
+    @Environment(\.dismiss) private var dismiss
+
+    func body(content: Content) -> some View {
+        content.onChange(of: pending.request, initial: true) { _, request in
+            if request?.isMediaLink == true { dismiss() }
+        }
+    }
+}
+
 @MainActor
 private struct RuntimeHomeContentSnapshot: HomeContentSnapshotProviding {
     let appState: AppState
@@ -838,7 +849,9 @@ public struct RootView: View {
                             ),
                             topShelf: appState.topShelfPublication,
                             pendingPlay: appState.pendingPlay,
-                            screenshotDirector: appState.screenshotDirector
+                            screenshotDirector: appState.screenshotDirector,
+                            mediaLinkPresentationReady: allowsStartupContentFocus && !settingsCoverPresented,
+                            resolveMediaLink: { try await appState.identityIndex.resolveMediaLink($0, accounts: $1, scope: $2) }
                         ),
                         upcomingAccounts: { appState.upcomingAccounts },
                         upcomingWatchlist: { appState.resolvedUniversalWatchlistItems(candidates: []) },
@@ -915,6 +928,10 @@ public struct RootView: View {
                         }
                     )
                     .id(rootScopeIdentity)
+                    .environment(\.plozzLinkSourceIDs, Dictionary(
+                        accounts.map { ($0.account.id, $0.account.mediaLinkSourceID) },
+                        uniquingKeysWith: { first, _ in first }
+                    ))
                     .transition(.opacity)
                     }
                 }
@@ -943,6 +960,7 @@ public struct RootView: View {
             // Sidebar settings live above the root in a native cover, so that
             // cover must own account setup while retaining its navigation path.
             AnyView(content
+                .modifier(DismissSettingsForMediaLink(pending: appState.pendingPlay))
                 .modifier(AccountSetupOverlay(
                     appState: appState, deviceColorScheme: systemColorScheme,
                     onAppearanceSelected: completeAppearanceIntroductions
