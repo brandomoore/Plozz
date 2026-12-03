@@ -209,8 +209,7 @@ struct PlayerRotationFixture: View {
                 probe.playbackRate = rate
                 if let rate { probe.maximumRate = max(probe.maximumRate ?? rate, rate) }
                 if let rect = presentation.videoRect {
-                    let safe = presentation.fitBounds ?? presentation.bounds
-                    probe.videoFit = safe.insetBy(dx: -1, dy: -1).contains(rect) ? "safe" : "cropped"
+                    probe.videoFit = presentation.bounds.insetBy(dx: -1, dy: -1).contains(rect) ? "fitted" : "cropped"
                 }
             }
         }

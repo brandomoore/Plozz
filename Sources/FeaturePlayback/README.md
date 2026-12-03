@@ -348,8 +348,8 @@ On iPhone and iPad, the Live TV guide's inline preview uses the shared
 previous/play-pause/next controls and an in-place fullscreen action.
 Fullscreen also exposes a bottom-trailing inward-arrow action to return to the
 preview, matching the expand control's placement; the top-left Close remains.
-Mobile fullscreen video uses the full player bounds, with Normal and the cutout-safe
-Auto-crop level respecting horizontal cutout insets independently of controls and subtitles.
+Mobile fullscreen video in Normal uses the full player bounds. The cutout-safe
+Auto-crop level still respects horizontal cutout insets. Controls keep their own safe area.
 Showing or hiding controls does not resize
 the picture. The status bar and persistent system overlays hide with the
 fullscreen controls and return when controls are revealed or fullscreen ends.
@@ -1264,7 +1264,7 @@ rewind window, not speed boosting.
 In Auto-crop, pinch inward for cutout-safe active-picture fitting and outward for
 screen-edge active-picture fitting. Neither deliberately trims detected picture
 content, though the screen-edge level can extend behind the notch. Outside Auto-crop,
-pinch outward for explicit Crop and inward for Normal's whole-frame safe-area fit.
+pinch outward for explicit Crop and inward for Normal's whole-frame fit.
 Landscape safe fitting uses the full height behind the home indicator; portrait
 keeps the full safe-area inset. Controls and ordinary captions retain their safe-area
 placement. These choices use the existing zoom preference path without reloading video
@@ -1660,13 +1660,12 @@ which can retain duplicate highlights. Mobile adds Zoom Mode to its existing
 native playback menu. Live TV offers the same zoom controls without playback-speed
 changes.
 
-Normal fits the entire encoded frame inside the cutout-safe viewport without
-cropping picture content. It uses the largest proportional fit, so height-limited
-videos can leave space before the cutout. Safe bounds come from current view/window
-insets rather than device-model or notch-size constants. TV, inline and external
-surfaces retain their whole-frame fitting; Normal is not every player's default.
+Normal centers the entire encoded frame in the full video surface without cropping
+or stretching. Any letterboxing or pillarboxing from the fit is symmetric, even
+when the camera cutout is on one side. Normal is not every player's default.
 Crop enlarges proportionally, Stretch fills both axes without
-preserving proportions, and Custom scales relative to Normal. For these manual
+preserving proportions, and Custom scales from the cutout-safe fit in mobile
+fullscreen or the full surface elsewhere. For these manual
 modes, `VideoPresentationView` transforms and clips only the stable video surface,
 without restarting playback, changing the engine layer's gravity, or processing frames.
 The subtitle overlay uses the same displayed-video rectangle for source-positioned
