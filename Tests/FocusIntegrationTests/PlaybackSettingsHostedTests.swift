@@ -18,6 +18,30 @@ private final class PlayerSupportFocusController<Content: View>: UIHostingContro
 
 @MainActor
 final class PlaybackSettingsHostedTests: XCTestCase {
+    func testSentDiagnosticCodeIsReadableOnTVWithoutMobileActions() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let reference = DiagnosticReference()
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView:
+            SettingsPanel(title: "Send Diagnostics") {
+                DiagnosticSubmissionStatus(result: .sent(reference))
+            }
+            .frame(width: SettingsFormMetrics.pageWidth)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .environment(\.themePalette, .dark)
+            .environment(\.locale, Locale(identifier: "en_US"))
+            .preferredColorScheme(.dark)
+        )
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        let text = try visibleText(in: window, attachment: "tv-diagnostic-code")
+        XCTAssertTrue(text.contains("Report code"), text)
+        XCTAssertTrue(text.contains("Include this code in your bug report."), text)
+        XCTAssertFalse(text.contains("GitHub"), text)
+    }
+
     func testDefaultZoomUpdatesItsNativeControlsWithoutChangingOtherPlatforms() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })

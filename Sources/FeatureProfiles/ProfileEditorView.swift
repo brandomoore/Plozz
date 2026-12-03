@@ -114,6 +114,7 @@ public struct ProfileEditorView: View {
     /// scaffold's layout is: the caller knows, and the layout engine can only
     /// keep asking.
     private let ownsFullScreen: Bool
+    private let isSetupStep: Bool
 
     // Snapshot of the values this editor opened with — drives Revert (and, in
     // the explicit-Save flow, the discard warning).
@@ -171,6 +172,7 @@ public struct ProfileEditorView: View {
         existingColorIndices: [Int] = [],
         existingEmojiAvatars: [String] = [],
         plexHomeUsersFetcher: @escaping (String) async -> [PlexHomeUser] = { _ in [] },
+        isSetupStep: Bool = false,
         onSave: @escaping (ProfileDraft) -> Void,
         onLiveChange: ((ProfileDraft) -> Void)? = nil,
         ownsFullScreen: Bool = true,
@@ -184,6 +186,7 @@ public struct ProfileEditorView: View {
         self.onSave = onSave
         self.onLiveChange = onLiveChange
         self.ownsFullScreen = ownsFullScreen
+        self.isSetupStep = isSetupStep
         self.onDelete = onDelete
         self.onCancel = onCancel
 
@@ -239,8 +242,10 @@ public struct ProfileEditorView: View {
     }
 
     private var isEditing: Bool { editingProfile != nil }
+    private var saveTitle: LocalizedStringKey { isSetupStep ? "Continue" : (isEditing ? "Save" : "Create") }
+    private var cancelTitle: LocalizedStringKey { isSetupStep && isEditing ? "Close" : "Cancel" }
     /// Auto-save mode: an existing profile whose host wired a live-change hook.
-    private var autoSaves: Bool { isEditing && onLiveChange != nil }
+    private var autoSaves: Bool { isEditing && !isSetupStep && onLiveChange != nil }
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var canSave: Bool { !trimmedName.isEmpty }
 
@@ -420,9 +425,9 @@ public struct ProfileEditorView: View {
                 Button("Done", action: onCancel)
                     .plozzGlassPillButton(isSelected: true)
             } else {
-                Button("Cancel", action: attemptCancel)
+                Button(cancelTitle, action: attemptCancel)
                     .plozzGlassPillButton()
-                Button(isEditing ? "Save" : "Create", action: save)
+                Button(saveTitle, action: save)
                     .plozzGlassPillButton(isSelected: true)
                     .disabled(!canSave)
             }
@@ -452,7 +457,10 @@ public struct ProfileEditorView: View {
     }
 
     private func attemptCancel() {
-        if isDirty {
+        if isSetupStep, isEditing, canSave, let onLiveChange {
+            if isDirty { onLiveChange(currentDraft) }
+            onCancel()
+        } else if isDirty {
             showDiscardConfirmation = true
         } else {
             onCancel()
@@ -1062,10 +1070,10 @@ extension ProfileEditorView {
         .task { await loadPhotoCandidates() }
         .toolbar {
             ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel", systemImage: "xmark", action: attemptCancel)
+                Button(cancelTitle, systemImage: "xmark", action: attemptCancel)
             }
             ToolbarItem(placement: .confirmationAction) {
-                Button(isEditing ? "Save" : "Create", action: save)
+                Button(saveTitle, action: save)
                     .disabled(!canSave)
             }
         }

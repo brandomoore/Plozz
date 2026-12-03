@@ -118,11 +118,20 @@ struct ProfileSelectionInteractionFixture: View {
                     baseURL: URL(string: "https://plex.example")!, provider: .plex
                 ), userID: "owner", userName: "Owner", deviceID: "fixture"
             ), token: "FIXTURE-OWNER")
+            if arguments.contains("--connected-profile-setup") {
+                let source = Account(id: "jellyfin", server: MediaServer(
+                    id: "media", name: "Family Jellyfin", baseURL: URL(string: "https://media.invalid")!, provider: .jellyfin
+                ), userID: "viewer", userName: "Viewer", deviceID: "fixture")
+                try accounts.add(source, token: "fixture")
+                _ = profiles.add(name: "Connected viewer", activeAccountIDs: [source.id], isAwaitingSetup: true)
+            }
         } catch {
             preconditionFailure("Could not create synthetic account: \(error)")
         }
-        if arguments.contains("--switch-profile-theme") {
+        if Self.usesRoot {
             profiles.markFirstRunProfileSetupComplete()
+        }
+        if arguments.contains("--switch-profile-theme") {
             let incoming = ThemeSettingsStore(namespace: protected.settingsNamespace(isDefault: false))
             incoming.save(.dark)
             incoming.saveGradientEnabled(arguments.contains("--incoming-gradient"))
@@ -161,11 +170,16 @@ struct ProfileSelectionInteractionFixture: View {
     }
 
     var body: some View {
-        if arguments.contains("--switch-profile-theme") {
+        if Self.usesRoot {
             PlozziOSRootView(appModel: appModel)
         } else {
             selectionFixture
         }
+    }
+
+    private static var usesRoot: Bool {
+        let arguments = ProcessInfo.processInfo.arguments
+        return arguments.contains("--root-profile-selection") || arguments.contains("--switch-profile-theme")
     }
 
     private var selectionFixture: some View {

@@ -243,7 +243,6 @@ public struct LiftableReorderList<Element: Hashable>: View {
     @ScaledMetric(relativeTo: .body) private var mobileRowHeight: CGFloat = 54
 
     private func height(for item: OrderedVisibilityList.ListItem<Element>) -> CGFloat {
-        if item == .divider { return mobileRowHeight * 0.65 }
         if case let .element(element) = item, row(element).subtitle != nil {
             return mobileRowHeight * 1.5
         }
@@ -353,7 +352,8 @@ public struct LiftableReorderList<Element: Hashable>: View {
                 cell.showsReorderControl = item.element != nil
                 cell.contentConfiguration = UIHostingConfiguration {
                     owner.listRow(item, usesNativeMenu: true)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity,
+                               alignment: item == .divider ? .bottomLeading : .leading)
                         .padding(.vertical, item == .disabledPlaceholder ? 6 : 0)
                         .overlay(alignment: .bottom) { if item.element != nil { Divider() } }
                         .environment(\.self, environment)
@@ -444,6 +444,7 @@ public struct LiftableReorderList<Element: Hashable>: View {
         case let .element(element):
             let content = row(element)
             let isEnabled = sections.enabled.contains(element)
+            let destinationStyle: HierarchicalShapeStyle = isEnabled ? .primary : .secondary
             let label = HStack {
                 ReorderRank(
                     rank: sections.enabled.firstIndex(of: element).map { $0 + 1 },
@@ -464,12 +465,13 @@ public struct LiftableReorderList<Element: Hashable>: View {
                 } else if let symbolName = content.symbolName {
                     Image(systemName: symbolName)
                         .font(.callout)
+                        .foregroundStyle(destinationStyle)
                         .frame(width: 30)
                         .accessibilityHidden(true)
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     content.title
-                        .foregroundStyle(isEnabled ? .primary : .secondary)
+                        .foregroundStyle(destinationStyle)
                     if let subtitle = content.subtitle {
                         HStack(spacing: 6) {
                             if content.providerMarkInSubtitle, let providerKind = content.providerKind {
@@ -503,6 +505,7 @@ public struct LiftableReorderList<Element: Hashable>: View {
                 .font(.caption.weight(.semibold))
                 .plozzForeground(.secondary)
                 .textCase(.uppercase)
+                .accessibilityAddTraits(.isHeader)
         case .disabledPlaceholder:
             Text(disabledPlaceholder)
                 .font(.caption)

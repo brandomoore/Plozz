@@ -124,7 +124,7 @@ private struct MyLibrariesContentView: View {
             }
             .scrollClipDisabled()
         }
-        .task { await scope.reloadLibraries() }
+        .task(id: scope.discoveryRevision) { await scope.reloadLibraries() }
     }
 
     // MARK: - Empty state

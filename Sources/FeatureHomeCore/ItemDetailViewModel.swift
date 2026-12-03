@@ -2695,9 +2695,9 @@ public final class ItemDetailViewModel {
     /// Concurrent calls coalesce onto one request and all await its result. Fetch
     /// failures cache an empty list so a missing season does not retry on every
     /// focus change.
-    public func loadEpisodes(for seasonID: String, forceRefresh: Bool = false) async {
+    public func loadEpisodes(for seasonID: String, forceRefresh: Bool = false, rememberSeason: Bool = true) async {
         guard let provider = activeProvider else { return }
-        lastLoadedSeasonID = seasonID
+        if rememberSeason { lastLoadedSeasonID = seasonID }
         let sourceItemID = activeItemID
         let sourceAccountID = activeSourceAccountID
         let loadSourceGeneration = sourceGeneration

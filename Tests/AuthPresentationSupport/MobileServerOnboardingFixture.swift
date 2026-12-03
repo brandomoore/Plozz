@@ -30,14 +30,22 @@ struct MobileServerOnboardingFixture: View {
         if page == "libraries-empty" { admission.recordStandaloneChoice() }
         let model = PlozziOSAppModel(appAdmissionStore: admission, accountStore: accounts,
                                      profileStore: ProfileStore(defaults: defaults))
-        if ["discovery", "sources", "libraries"].contains(page) {
+        if ["discovery", "sources", "libraries", "saved-many"].contains(page) {
             do {
-                try accounts.add(Account(
-                    id: "fixture", server: Self.server(.jellyfin),
-                    userID: "alex", userName: "Alex", deviceID: "fixture"
-                ), token: "fixture")
-                try model.profiles.addSourceMemberships(["fixture"], for: model.profiles.activeProfileID)
+                let names = page == "saved-many" ? ["Alex", "Sam", "Taylor"] : ["Alex"]
+                for (index, name) in names.enumerated() {
+                    let id = index == 0 ? "fixture" : "fixture-\(index)"
+                    try accounts.add(Account(
+                        id: id, server: Self.server(.jellyfin),
+                        userID: name.lowercased(), userName: name, deviceID: "fixture"
+                    ), token: "fixture")
+                    try model.profiles.addSourceMemberships([id], for: model.profiles.activeProfileID)
+                }
                 model.accountsProviders.reloadAccounts()
+                if page == "saved-many" {
+                    model.profiles.markFirstRunProfileSetupComplete()
+                    model.selectProfile(model.profiles.activeProfileID)
+                }
             } catch {
                 fatalError("Could not prepare onboarding fixture: \(error)")
             }

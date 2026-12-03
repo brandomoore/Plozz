@@ -38,6 +38,7 @@ public struct ProfileLibrariesScope {
     /// reach this server" rather than "no libraries".
     public var unreachableLibraryAccountIDs: Set<String>
     public var libraryFailures: [String: AppError]
+    public var discoveryRevision: Int?
     public var reloadLibraries: () async -> Void
     public var homeVisibility: HomeLibraryVisibilityModel
     public var isAccountIncludedInActiveProfile: (String) -> Bool
@@ -64,6 +65,7 @@ public struct ProfileLibrariesScope {
         refreshingLibraryAccountIDs: Set<String>,
         unreachableLibraryAccountIDs: Set<String>,
         libraryFailures: [String: AppError] = [:],
+        discoveryRevision: Int? = nil,
         reloadLibraries: @escaping () async -> Void,
         homeVisibility: HomeLibraryVisibilityModel,
         isAccountIncludedInActiveProfile: @escaping (String) -> Bool,
@@ -82,6 +84,7 @@ public struct ProfileLibrariesScope {
         self.refreshingLibraryAccountIDs = refreshingLibraryAccountIDs
         self.unreachableLibraryAccountIDs = unreachableLibraryAccountIDs
         self.libraryFailures = libraryFailures
+        self.discoveryRevision = discoveryRevision
         self.reloadLibraries = reloadLibraries
         self.homeVisibility = homeVisibility
         self.isAccountIncludedInActiveProfile = isAccountIncludedInActiveProfile

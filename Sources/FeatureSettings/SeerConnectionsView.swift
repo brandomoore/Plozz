@@ -232,7 +232,7 @@ private struct SeerAccountEditor: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         SeerAccountPage(dismissTitle: "Cancel") {
-            SeerSignInForm(seer: seer, replacing: replacing) { dismiss() }
+            SeerSignInForm(seer: seer, replacing: replacing, onConnected: { dismiss() })
         }
     }
 }

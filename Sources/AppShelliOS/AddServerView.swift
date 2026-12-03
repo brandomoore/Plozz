@@ -194,7 +194,7 @@ struct AddServerView: View {
                 }
                 .navigationDestination(item: $server) { server in
                     ManagedServerSignInView(
-                        server: server, appModel: appModel, offersSavedSignIns: true, sourceGeneration: initialGeneration,
+                        server: server, appModel: appModel, sourceGeneration: initialGeneration,
                         onComplete: { dismiss() }, http: http
                     )
                 }
@@ -300,16 +300,12 @@ struct ManagedServerSignInView: View {
     let appModel: PlozziOSAppModel
     let onAuthenticated: (UserSession) throws -> Void
     let verificationOnly: Bool
-    let offersSavedSignIns: Bool
-    let useSaved: (Account) throws -> Void
-    let setupGeneration: Int
     let onCancel: (() -> Void)?
     private let http: any HTTPClient
 
     init(
         server: MediaServer,
         appModel: PlozziOSAppModel,
-        offersSavedSignIns: Bool = false,
         sourceGeneration: Int? = nil,
         onComplete: @escaping () -> Void,
         verificationOnly: Bool = false,
@@ -319,17 +315,10 @@ struct ManagedServerSignInView: View {
     ) {
         self.server = server
         self.appModel = appModel
-        self.offersSavedSignIns = offersSavedSignIns
         self.verificationOnly = verificationOnly
         self.onCancel = onCancel
         self.http = http
         let generation = sourceGeneration ?? appModel.profiles.selectionGeneration
-        setupGeneration = generation
-        useSaved = { account in
-            guard appModel.permitsSourceSetup(generation: generation) else { throw AppError.cancelled }
-            try appModel.useSavedSignIn(account, for: server)
-            onComplete()
-        }
         self.onAuthenticated = onAuthenticated ?? {
             guard appModel.permitsSourceSetup(generation: generation) else { throw AppError.cancelled }
             guard appModel.persist([$0]) else { throw AppError.unknown("") }
@@ -339,11 +328,7 @@ struct ManagedServerSignInView: View {
     }
 
     var body: some View {
-        SavedServerSignInChoices(
-            accounts: offersSavedSignIns && appModel.permitsSourceSetup(generation: setupGeneration)
-                ? appModel.accountsProviders.savedSignIns(for: server) : [],
-            use: useSaved
-        ) { signInContent }
+        signInContent
             .navigationBarBackButtonHidden(onCancel == nil)
             .toolbar {
                 if onCancel == nil {

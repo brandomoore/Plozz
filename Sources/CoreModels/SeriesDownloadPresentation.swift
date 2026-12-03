@@ -24,7 +24,7 @@ public struct SeriesDownloadPresentation: Equatable, Sendable {
                 ($0.kind == .season || $0.kind == .episode) && $0.locallyValidatedPlayableSource
             }
         canRequestSeasons = item.kind == .series
-            && item.providerIDs["Tmdb"] != nil
+            && item.requestTMDbID != nil
             && seerConnected
     }
 

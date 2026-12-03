@@ -763,18 +763,14 @@ public final class SeerService {
         else { return .unavailable }
 
         let activeClient = SeerClient(config: activeConfig, http: http)
-        do {
-            let season = try await activeClient.tvSeason(
-                tmdbID: tmdbID,
-                seasonNumber: seasonNumber
-            )
-            guard !Task.isCancelled,
-                  connectionRevision == activeRevision,
-                  connectionAttemptGeneration == activeConnectionAttempt
-            else {
-                return .unavailable
-            }
-            guard season.seasonNumber == seasonNumber else { return .failed }
+        let captured = await HTTPResponseDiagnostics.capture {
+            try await activeClient.tvSeason(tmdbID: tmdbID, seasonNumber: seasonNumber)
+        }
+        guard !Task.isCancelled, !captured.isCancelled, connectionRevision == activeRevision,
+              connectionAttemptGeneration == activeConnectionAttempt else { return .unavailable }
+        switch captured.result {
+        case .success(let season):
+            guard season.seasonNumber == seasonNumber else { return .failed(.wrongSeason) }
 
             var seenCoordinates: Set<EpisodeCoordinate> = []
             var seenIDs: Set<Int> = []
@@ -792,13 +788,13 @@ public final class SeerService {
                             episodeNumber: episode.episodeNumber
                         )
                       ).inserted
-                else { return .failed }
+                else { return .failed(.episodeNumbering) }
 
                 let airDate: Date?
                 if let rawAirDate = episode.airDate?.trimmingCharacters(in: .whitespacesAndNewlines),
                    !rawAirDate.isEmpty {
                     guard let parsed = MediaItem.calendarDayReleaseDate(from: rawAirDate) else {
-                        return .failed
+                        return .failed(.invalidAirDate)
                     }
                     airDate = parsed
                 } else {
@@ -833,14 +829,17 @@ public final class SeerService {
                     episodes: episodes
                 )
             )
-        } catch {
-            if Task.isCancelled
-                || connectionRevision != activeRevision
-                || connectionAttemptGeneration != activeConnectionAttempt
-            {
-                return .unavailable
+        case .failure(let error):
+            if (error as? URLError)?.code == .cancelled { return .unavailable }
+            let reason: SeasonEpisodeRosterFailure = switch error as? AppError {
+            case .serverUnreachable: .unreachable
+            case .unauthorized, .accessRestricted, .invalidCredentials: .accessDenied
+            case .notFound: .notFound
+            case .rateLimited: .rateLimited
+            case .decoding: .unreadable
+            default: .requestFailed
             }
-            return .failed
+            return .failed(reason, httpStatus: captured.http.last?.httpStatus ?? captured.responses.last?.httpStatus)
         }
     }
 

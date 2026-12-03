@@ -7,7 +7,7 @@ import UIKit
 #endif
 
 public enum PlexHomeProfileImportResult: Equatable, Sendable {
-    case added, existing, failed
+    case added, existing, chooseViewer, failed
 }
 
 /// One Plex Home decision followed by the viewer's identity, without authenticating
@@ -18,17 +18,20 @@ public struct PlexHomeOnboardingView: View {
     private let existingUserIDs: Set<String>
     private let onSelect: (PlexHomeUser, Bool) -> Bool
     private let onImportAll: () -> PlexHomeProfileImportResult
+    private let onSetupBack: (() -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         serverName: String, users: [PlexHomeUser], existingUserIDs: Set<String>,
+        onSetupBack: (() -> Void)? = nil,
         onImportAll: @escaping () -> PlexHomeProfileImportResult,
         onSelect: @escaping (PlexHomeUser, Bool) -> Bool
     ) {
         self.users = users
         self.serverName = serverName
         self.existingUserIDs = existingUserIDs
+        self.onSetupBack = onSetupBack
         self.onImportAll = onImportAll
         self.onSelect = onSelect
     }
@@ -36,7 +39,7 @@ public struct PlexHomeOnboardingView: View {
     public var body: some View {
         PlexHomeOnboardingContent(
             serverName: serverName, users: users, existingUserIDs: existingUserIDs,
-            reduceMotion: reduceMotion, onImportAll: onImportAll, onSelect: onSelect
+            reduceMotion: reduceMotion, onSetupBack: onSetupBack, onImportAll: onImportAll, onSelect: onSelect
         )
     }
 }
@@ -48,7 +51,8 @@ struct PlexHomeOnboardingContent: View {
     let reduceMotion: Bool
     let onSelect: (PlexHomeUser, Bool) -> Bool
     let onImportAll: () -> PlexHomeProfileImportResult
-    private enum Stage: Hashable { case choice, added, existing, allProfiles, oneUser }
+    let onSetupBack: (() -> Void)?
+    private enum Stage: Hashable { case choice, added, existing, allProfiles, pendingAllProfiles, oneUser }
     @State private var stage: Stage = .choice
     @State private var importFailed = false
     @State private var expandsExisting = false
@@ -57,6 +61,7 @@ struct PlexHomeOnboardingContent: View {
 
     init(
         serverName: String, users: [PlexHomeUser], existingUserIDs: Set<String>, reduceMotion: Bool,
+        onSetupBack: (() -> Void)? = nil,
         onImportAll: @escaping () -> PlexHomeProfileImportResult,
         onSelect: @escaping (PlexHomeUser, Bool) -> Bool
     ) {
@@ -65,6 +70,7 @@ struct PlexHomeOnboardingContent: View {
         self.existingUserIDs = existingUserIDs
         _stage = State(initialValue: users.count == 1 ? .oneUser : .choice)
         self.reduceMotion = reduceMotion
+        self.onSetupBack = onSetupBack
         self.onImportAll = onImportAll
         self.onSelect = onSelect
     }
@@ -87,8 +93,8 @@ struct PlexHomeOnboardingContent: View {
         ScrollView {
             ZStack(alignment: .top) {
                 switch stage {
-                case .allProfiles, .oneUser:
-                    userSelection(addAllProfiles: stage == .allProfiles)
+                case .allProfiles, .pendingAllProfiles, .oneUser:
+                    userSelection(addAllProfiles: stage != .oneUser)
                         .transition(pageTransition)
                 case .added, .existing:
                     importConfirmation
@@ -105,6 +111,20 @@ struct PlexHomeOnboardingContent: View {
         }
         .defaultScrollAnchor(.top)
         .defaultScrollAnchor(.center, for: .alignment)
+        #if os(iOS)
+        .toolbar {
+            if let onSetupBack {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Back", systemImage: "chevron.backward") {
+                        if (stage == .oneUser || stage == .pendingAllProfiles) && users.count > 1 {
+                            importFailed = false
+                            stage = .choice
+                        } else { onSetupBack() }
+                    }
+                }
+            }
+        }
+        #endif
         .animation(
             reduceMotion ? .easeInOut(duration: 0.14) : .smooth(duration: 0.38, extraBounce: 0),
             value: stage
@@ -137,6 +157,7 @@ struct PlexHomeOnboardingContent: View {
                     switch onImportAll() {
                     case .added: stage = .added
                     case .existing: stage = .existing
+                    case .chooseViewer: stage = .pendingAllProfiles
                     case .failed: importFailed = true
                     }
                 } label: {
@@ -268,16 +289,26 @@ struct PlexHomeOnboardingContent: View {
                 }
             }
             if importFailed { connectionError }
-            if !addAllProfiles && users.count > 1 {
+            if stage != .allProfiles && users.count > 1 && showsInlineBack {
                 Button("Back") { importFailed = false; stage = .choice }
                     .plozzActionButton(role: .secondary)
                     .accessibilityIdentifier("plex-home-back")
             }
+
         }
         #if os(tvOS)
         .onExitCommand {
-            if !addAllProfiles && users.count > 1 { importFailed = false; stage = .choice }
+            if stage != .allProfiles && users.count > 1 { importFailed = false; stage = .choice }
+            else { onSetupBack?() }
         }
+        #endif
+    }
+
+    private var showsInlineBack: Bool {
+        #if os(iOS)
+        onSetupBack == nil
+        #else
+        true
         #endif
     }
 }

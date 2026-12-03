@@ -75,8 +75,10 @@ struct LibraryChannelSettingsFixture: View {
     }
 }
 
-private struct ChannelSettingsProvider: LibraryChannelCatalogProviding {
+struct ChannelSettingsProvider: LibraryChannelCatalogProviding {
     let kind: ProviderKind
+    var catalog = [MediaLibrary(id: "movies", title: "Movies", kind: .movie)]
+    var libraryGate: FixtureLoadGate?
     var session: UserSession {
         .init(
             server: .init(id: kind.rawValue, name: "\(kind.rawValue.capitalized) fixture",
@@ -86,7 +88,8 @@ private struct ChannelSettingsProvider: LibraryChannelCatalogProviding {
     }
 
     func libraries() async throws -> [MediaLibrary] {
-        [.init(id: "movies", title: "Movies", kind: .movie)]
+        await libraryGate?.wait()
+        return catalog
     }
 
     func libraryChannelItems(in libraryID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {

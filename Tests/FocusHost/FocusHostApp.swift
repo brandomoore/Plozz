@@ -129,6 +129,8 @@ struct FocusHostApp: App {
                 PlaybackFailureFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--setup-picker-fixture") {
                 SetupPickerFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--added-profile-setup-fixture") {
+                AddedProfileSetupFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--setup-summary-fixture") {
                 SetupSummaryFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--player-presentation-back-fixture") {

@@ -219,20 +219,29 @@ struct SeerStatus: Decodable {
 /// include the complete TMDB season list while `mediaInfo.seasons` carries the
 /// subset Seerr currently tracks.
 struct SeerMediaDetails: Decodable {
+    struct LastAiredEpisode: Decodable {
+        let seasonNumber: Int?
+        let episodeNumber: Int?
+    }
+
     var mediaInfo: SeerMediaInfo?
     var seasons: [SeerSeasonSummary]
+    var lastEpisodeToAir: LastAiredEpisode?
+    var posterPath: String?
 
     init(mediaInfo: SeerMediaInfo? = nil, seasons: [SeerSeasonSummary] = []) {
         self.mediaInfo = mediaInfo
         self.seasons = seasons
     }
 
-    enum CodingKeys: String, CodingKey { case mediaInfo, seasons }
+    enum CodingKeys: String, CodingKey { case mediaInfo, seasons, lastEpisodeToAir, posterPath }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         mediaInfo = try c.decodeIfPresent(SeerMediaInfo.self, forKey: .mediaInfo)
         seasons = try c.decodeIfPresent([SeerSeasonSummary].self, forKey: .seasons) ?? []
+        lastEpisodeToAir = try c.decodeIfPresent(LastAiredEpisode.self, forKey: .lastEpisodeToAir)
+        posterPath = try c.decodeIfPresent(String.self, forKey: .posterPath)
     }
 }
 
@@ -241,6 +250,7 @@ struct SeerSeasonSummary: Decodable {
     var seasonNumber: Int
     var airDate: String?
     var posterPath: String?
+    var episodeCount: Int?
 
     init(name: String? = nil, seasonNumber: Int, airDate: String? = nil) {
         self.name = name

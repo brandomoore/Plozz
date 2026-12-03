@@ -21,10 +21,11 @@ struct DownloadsInteractionFixture: View {
         sync.isEnabled = false
         let accounts = AccountStore(secureStore: InMemorySecureStore())
         let seasonActions = ProcessInfo.processInfo.arguments.contains("--season-actions")
-        let seer = seasonActions ? SeerService(
-            connectionStore: InMemorySeerConnectionStore(connection: .init(
+        let connection: SeerConnection? = ProcessInfo.processInfo.arguments.contains("--without-seerr") ? nil : .init(
                 baseURL: URL(string: "https://season-actions.invalid")!, apiKey: "fixture"
-            )), http: SeasonActionsHTTP()
+        )
+        let seer = seasonActions ? SeerService(
+            connectionStore: InMemorySeerConnectionStore(connection: connection), http: SeasonActionsHTTP()
         ) : nil
         let app = PlozziOSAppModel(accountStore: accounts, seerService: seer)
         if seasonActions { SeasonActionsHTTP.seedEpisodeStill() }
@@ -109,9 +110,7 @@ struct DownloadsInteractionFixture: View {
         NavigationStack {
             if ProcessInfo.processInfo.arguments.contains("--season-actions") {
                 let provider = DownloadFixtureProvider()
-                PlozziOSItemDetailView(
-                    appModel: appModel, provider: provider, item: provider.seasonActionShow, seerService: appModel.seerService
-                )
+                PlozziOSItemDetailView(appModel: appModel, provider: provider, item: provider.actionTitle)
             } else {
                 PlozziOSDownloadsView(model: downloads, appModel: appModel, onShowSettings: {})
                     .background { AppBackground(palette: .dark) }
@@ -134,9 +133,17 @@ struct DownloadsInteractionFixture: View {
 
 private struct DownloadFixtureProvider: MediaProvider {
     let kind = ProviderKind.jellyfin
+    var actionTitle: MediaItem {
+        if ProcessInfo.processInfo.arguments.contains("--unowned-movie") {
+            return MediaItem(id: "seer:movie:100", title: "Catalog Movie", kind: .movie,
+                             providerIDs: ["Tmdb": "100"], availability: .unknown,
+                             locallyValidatedPlayableSource: false)
+        }
+        return seasonActionShow
+    }
     var seasonActionShow: MediaItem {
         MediaItem(id: "season-actions", title: "Andor", kind: .series,
-                  productionYear: 2022, providerIDs: ["Tmdb": "83867"],
+                  productionYear: 2022, posterURL: SeasonActionsHTTP.showPoster, providerIDs: ["Tmdb": "83867"],
                   allowsTitleBasedMetadataMatching: false, sourceAccountID: "fixture")
     }
     var account: Account {
@@ -206,11 +213,17 @@ private struct DownloadFixtureProvider: MediaProvider {
 private struct SeasonActionsHTTP: HTTPClient {
     static let stillPath = "/plozz-fixture-landscape.png"
     static let stillURL = URL(string: "https://image.tmdb.org/t/p/w500\(stillPath)")!
+    static let showPoster = URL(string: "https://downloads.invalid/show-poster.png")!
 
     @MainActor static func seedEpisodeStill() {
         let renderer = ImageRenderer(content: HomePreviewArtwork().frame(width: 320, height: 180))
         let data = renderer.uiImage!.pngData()!
-        let url = ArtworkImageVariant.landscapeCard.requestURL(for: stillURL)
+        seed(data, url: ArtworkImageVariant.landscapeCard.requestURL(for: stillURL))
+        let poster = ImageRenderer(content: HomePreviewArtwork().frame(width: 160, height: 240))
+        seed(poster.uiImage!.pngData()!, url: ArtworkImageVariant.posterCard.requestURL(for: showPoster))
+    }
+
+    static func seed(_ data: Data, url: URL) {
         let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
                                        headerFields: ["Content-Type": "image/png", "Cache-Control": "max-age=3600"])!
         ArtworkSession.shared.configuration.urlCache?.storeCachedResponse(
@@ -227,6 +240,12 @@ private struct SeasonActionsHTTP: HTTPClient {
                 {"id":83867,"seasons":[{"seasonNumber":1},{"seasonNumber":2}],
                  "mediaInfo":{"status":5,"seasons":[{"seasonNumber":1,"status":5},{"seasonNumber":2,"status":5}]}}
                 """
+            } else if ProcessInfo.processInfo.arguments.contains("--season-airing") {
+                json = """
+                {"id":83867,"seasons":[{"seasonNumber":1},{"seasonNumber":2,"episodeCount":2}],
+                 "lastEpisodeToAir":{"seasonNumber":2,"episodeNumber":1},
+                 "mediaInfo":{"status":4,"seasons":[{"seasonNumber":1,"status":5}]}}
+                """
             } else {
                 json = """
                 {"id":83867,"seasons":[{"seasonNumber":1},{"seasonNumber":2}],
@@ -234,11 +253,17 @@ private struct SeasonActionsHTTP: HTTPClient {
                 """
             }
         case "/api/v1/tv/83867/season/2":
+            if ProcessInfo.processInfo.arguments.contains("--roster-denied") {
+                HTTPResponseDiagnostics.recordHTTPFailure(status: 403)
+                throw AppError.unauthorized
+            }
+            let secondAirDate = ProcessInfo.processInfo.arguments.contains("--season-airing") ? "2099-01-01" : "2025-04-22"
             json = """
             {"seasonNumber":2,"episodes":[
              {"id":1,"name":"One Year Later","episodeNumber":1,"seasonNumber":2,"airDate":"2025-04-22"},
-             {"id":2,"name":"Sagrona Teema","episodeNumber":2,"seasonNumber":2,"airDate":"2025-04-22","stillPath":"\(Self.stillPath)"}]}
+             {"id":2,"name":"Sagrona Teema","episodeNumber":2,"seasonNumber":2,"airDate":"\(secondAirDate)","stillPath":"\(Self.stillPath)"}]}
             """
+        case "/api/v1/movie/100": json = #"{"id":100,"mediaInfo":{"status":1}}"#
         default: throw AppError.notFound
         }
         return (Data(json.utf8), HTTPURLResponse(url: baseURL, statusCode: 200, httpVersion: nil, headerFields: nil)!)

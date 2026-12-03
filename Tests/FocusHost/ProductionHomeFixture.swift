@@ -790,7 +790,7 @@ struct ProductionHomeFixture: View {
             return
         }
         if ProcessInfo.processInfo.arguments.contains("--hero-showcase-latency-probe") {
-            let gate = ProductionHomeProvider.ProductionHomeRowsGate(
+            let gate = FixtureLoadGate(
                 notificationKey: "PLOZZ_HERO_BOUNDARY_START"
             )
             onLatencyReport?("ready")
@@ -1686,10 +1686,10 @@ private struct ProductionHomeProvider: MediaProvider, WatchlistProviding {
     let logo: URL
     var isOffline = false
     private let heldArtworkRevision = CredentialRevision()
-    private let progressiveGate = ProductionHomeRowsGate()
-    private let recentGate = ProductionHomeRowsGate(notificationKey: "PLOZZ_HOME_RECENT_RELEASE_NOTIFICATION")
-    private let discoverGate = ProductionHomeRowsGate(notificationKey: "PLOZZ_HOME_DISCOVER_RELEASE_NOTIFICATION")
-    private let resumePublicationGate = ProductionHomeRowsGate(notificationKey: "PLOZZ_HOME_RESUME_PUBLICATION_NOTIFICATION")
+    private let progressiveGate = FixtureLoadGate(notificationKey: "PLOZZ_HOME_ROWS_RELEASE_NOTIFICATION")
+    private let recentGate = FixtureLoadGate(notificationKey: "PLOZZ_HOME_RECENT_RELEASE_NOTIFICATION")
+    private let discoverGate = FixtureLoadGate(notificationKey: "PLOZZ_HOME_DISCOVER_RELEASE_NOTIFICATION")
+    private let resumePublicationGate = FixtureLoadGate(notificationKey: "PLOZZ_HOME_RESUME_PUBLICATION_NOTIFICATION")
     private var rowCount: Int {
         ProcessInfo.processInfo.arguments.contains("--home-performance-fixture") ? 75 : 24
     }
@@ -1713,7 +1713,7 @@ private struct ProductionHomeProvider: MediaProvider, WatchlistProviding {
     func featuredContent(limit: Int) async -> [MediaItem] {
         // A cancelled curation must not release the next pending-Hero request.
         let gate = ProcessInfo.processInfo.arguments.contains("--pending-featured-hero")
-            ? ProductionHomeRowsGate(notificationKey: "PLOZZ_HOME_DISCOVER_RELEASE_NOTIFICATION")
+            ? FixtureLoadGate(notificationKey: "PLOZZ_HOME_DISCOVER_RELEASE_NOTIFICATION")
             : discoverGate
         await gate.wait()
         guard !Task.isCancelled else { return [] }
@@ -1929,54 +1929,55 @@ private struct ProductionHomeProvider: MediaProvider, WatchlistProviding {
         )
     }
 
-    fileprivate final class ProductionHomeRowsGate: @unchecked Sendable {
-        private let lock = NSLock()
-        private var opened = false
-        private var waiters: [CheckedContinuation<Void, Never>] = []
-        private var token: Int32 = -1
-
-        init(notificationKey: String = "PLOZZ_HOME_ROWS_RELEASE_NOTIFICATION") {
-            guard let name = ProcessInfo.processInfo.environment[notificationKey] else {
-                opened = true
-                return
-            }
-            let status = notify_register_dispatch(name, &token, .main) { [weak self] _ in self?.open() }
-            precondition(status == UInt32(NOTIFY_STATUS_OK), "The progressive Home fixture needs its release notification.")
-        }
-
-        deinit { if token >= 0 { notify_cancel(token) } }
-
-        private func open() {
-            lock.lock()
-            opened = true
-            let pending = waiters
-            waiters = []
-            lock.unlock()
-            pending.forEach { $0.resume() }
-        }
-
-        func wait() async {
-            await withTaskCancellationHandler {
-                await withCheckedContinuation { continuation in
-                    lock.lock()
-                    if opened {
-                        lock.unlock()
-                        continuation.resume()
-                    } else {
-                        waiters.append(continuation)
-                        lock.unlock()
-                    }
-                }
-            } onCancel: {
-                self.open()
-            }
-        }
-    }
     func search(query: String, limit: Int) async throws -> [MediaItem] { [] }
     func playbackInfo(for itemID: String) async throws -> PlaybackRequest { throw AppError.notFound }
     func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {}
     func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? {
         guard let index = Int(itemID.split(separator: "-").last ?? "") else { return poster }
         return reference(poster, index: index)
+    }
+}
+
+final class FixtureLoadGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var opened = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+    private var token: Int32 = -1
+
+    init(notificationKey: String) {
+        guard let name = ProcessInfo.processInfo.environment[notificationKey] else {
+            opened = true
+            return
+        }
+        let status = notify_register_dispatch(name, &token, .main) { [weak self] _ in self?.open() }
+        precondition(status == UInt32(NOTIFY_STATUS_OK), "The fixture needs its release notification.")
+    }
+
+    deinit { if token >= 0 { notify_cancel(token) } }
+
+    private func open() {
+        lock.lock()
+        opened = true
+        let pending = waiters
+        waiters = []
+        lock.unlock()
+        pending.forEach { $0.resume() }
+    }
+
+    func wait() async {
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                lock.lock()
+                if opened {
+                    lock.unlock()
+                    continuation.resume()
+                } else {
+                    waiters.append(continuation)
+                    lock.unlock()
+                }
+            }
+        } onCancel: {
+            self.open()
+        }
     }
 }

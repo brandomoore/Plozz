@@ -587,26 +587,6 @@ final class AccountsProvidersModelTests: XCTestCase {
         XCTAssertTrue(model.navigationAccounts.isEmpty)
     }
 
-    func testSavedSignInRequiresVerifiedEndpointAccountAndCurrentMembership() throws {
-        let (model, _, profiles) = try makeModel(accountIDs: [("mine", "shared.test"), ("other", "shared.test")])
-        profiles.setActiveAccountIDs(["mine"], for: profiles.activeProfileID)
-        model.reloadAccounts()
-        let mine = try XCTUnwrap(model.accounts.first { $0.id == "mine" })
-        let other = try XCTUnwrap(model.accounts.first { $0.id == "other" })
-        XCTAssertEqual(model.savedSignIns(for: mine.server), [mine])
-        XCTAssertTrue(model.savedSignIns(for: other.server).isEmpty)
-        var alias = mine.server
-        alias.baseURL.appendPathComponent("another-instance")
-        XCTAssertTrue(model.savedSignIns(for: alias).isEmpty)
-        alias = mine.server
-        alias.id = mine.server.baseURL.absoluteString
-        XCTAssertTrue(model.savedSignIns(for: alias).isEmpty)
-        XCTAssertNoThrow(try model.confirmSavedSignIn(mine, for: mine.server))
-        profiles.select(profiles.add(name: "Other", activeAccountIDs: ["other"]).id)
-        XCTAssertThrowsError(try model.confirmSavedSignIn(mine, for: mine.server))
-        XCTAssertTrue(model.savedSignIns(for: mine.server).isEmpty)
-    }
-
     func testStagedPlexIsNotAGrantAndFirstRunRetryRemainsAvailable() throws {
         let (model, store, profiles) = try makeModel(accountIDs: [])
         let plex = account(id: "plex", host: "plex.example", provider: .plex)

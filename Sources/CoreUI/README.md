@@ -414,8 +414,17 @@ Grouped checkable rows leave that outer clearance to the group on TV; their
 mobile hit-area inset ownership is unchanged. Horizontal `SettingsInputRow`
 uses the shared form layout so its label joins the other control labels.
 `SettingsFocusButtonStyle` is only for labels that already supply their own
-control geometry. Standalone and inline actions use `plozzActionButton`; do not
-use a text-height focus strip as a smaller action-button variant.
+control geometry. Standalone actions use `plozzActionButton`. For regular
+inline actions, use `plozzInlineActionButton` on either a `Button` or a `Link`;
+pass `iconOnly: true` for a circular action. Both layouts use the same native
+secondary style and mobile tap target. On mobile the circle matches the capsule's
+height; the capsule keeps its content inside the curved ends and spaces the
+icon and title independently. For a full-width mobile action, apply
+`plozzPageActionLabel()` **inside** the button and `plozzPageActionButton` to
+the button. Pass `size: .regular` to match the inline capsule's height or omit
+it for a large page action. The native face fills the parent's padded width
+and centers the label, including when it wraps. Do not use a text-height focus strip
+as a smaller action-button variant.
 The text-height disclosure-row treatment is deprecated: never apply
 `SettingsFocusButtonStyle` directly to a compact label such as
 `HomeEditorRowLabel`. Use a full-row wrapper such as `HomeEditorLink`, or a
@@ -623,6 +632,8 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   actions. Existing callers keep the reorder-and-hide behavior by default.
   On mobile, an empty hidden or disabled section is a dotted drop target with
   a centered hint. Only items have reorder handles, never the heading or hint.
+  Leave more space above the heading than below it. Hidden destination symbols
+  use the same secondary foreground as their titles; rows remain interactive.
   Rows can opt into `providerMarkInSubtitle` to place their provider/transport
   mark beside the secondary source name; other callers retain leading marks.
   Menu edge moves stay within the item's current section and preserve peer order.
@@ -929,7 +940,7 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
 - **Grouped settings navigation** — `SettingsDisclosureLabel` supplies a
   direction-aware disclosure indicator and optional value without adding row
   padding. `SettingsSectionGroup` owns those insets; do not nest a separately
-  padded `SettingsRowLabel` in it. Inline actions use `plozzActionButton`, not
+  padded `SettingsRowLabel` in it. Regular inline actions use `plozzInlineActionButton`, not
   the group's full-width row-button style. Place a standalone native action in
   a layout container so its accessibility bounds do not include the row's
   noninteractive space.

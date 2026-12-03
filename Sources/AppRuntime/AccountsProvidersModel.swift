@@ -756,29 +756,6 @@ public final class AccountsProvidersModel {
         return try profilesModel.confirmedSourceMembership(for: profilesModel.activeProfileID).isEmpty
     }
 
-    /// A URL manufactured as a fallback ID is not a verified server identity.
-    /// Only offer a credential back to its original endpoint, never a lookalike
-    /// host, a LAN advertisement, a playlist or an unverified redirect.
-    public func savedSignIns(for verified: MediaServer) -> [Account] {
-        guard verified.provider.usesMediaBrowserAPI, !verified.id.isEmpty,
-              URL(string: verified.id)?.scheme == nil else { return [] }
-        let authorized = Set(activeAccountIDs(forProfile: profilesModel.activeProfileID))
-        return accounts.filter {
-            authorized.contains($0.id) && $0.server.provider == verified.provider &&
-            $0.server.id == verified.id && $0.server.baseURL == verified.baseURL &&
-            !$0.userName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-            accountStore.token(for: $0.id)?.isEmpty == false
-        }
-    }
-
-    public func confirmSavedSignIn(_ account: Account, for verified: MediaServer) throws {
-        try profilesModel.confirmPersistedProfile(profilesModel.activeProfile)
-        guard try profilesModel.confirmedSourceMembership(for: profilesModel.activeProfileID).contains(account.id),
-              !removedAccountIDs().contains(account.id),
-              savedSignIns(for: verified).contains(account),
-              accountStore.loadAccounts().contains(account) else { throw AppError.unauthorized }
-    }
-
     public func recoverablePlaylistAccountIDs(referencedBy configuration: LiveTVSourcesConfiguration) -> Set<String> {
         profilesModel.legacyPlaylistRecoveryIDs.intersection(configuration.servers.map(\.accountID))
             .intersection(accounts.filter { $0.server.provider == .iptv }.map(\.id))

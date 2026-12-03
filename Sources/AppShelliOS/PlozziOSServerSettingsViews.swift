@@ -176,28 +176,22 @@ private struct PlozziOSMyLibrariesContent: View {
                 Text("Add a media server to choose who you watch as.")
                     .settingsSearchAnchor("watcher-server-user")
             }
-            if groups.isEmpty {
-                SettingsSectionGroup {
-                    Text("No sources are available on this \(deviceName).")
-                        .plozzForeground(.secondary)
-                }
-            } else {
-                ForEach(groups, id: \.serverKey) { group in
-                    if group.transportKind == .smb {
-                        SMBProfileLibrarySection(
-                            group: group, libraries: Dictionary(grouping: discovery.state.value ?? [], by: \.accountID),
-                            visibility: appModel.settings.homeVisibility,
-                            included: { appModel.activeAccountIDs(for: profileID).contains($0) },
-                            setIncluded: { appModel.setAccount($0, enabled: $1, for: profileID) },
-                            failures: libraryFailures, retry: { await loadLibraries() },
-                            first: group.serverKey == groups.first?.serverKey
-                        )
-                    } else {
-                        serverGroup(group)
-                    }
+            ForEach(groups, id: \.serverKey) { group in
+                if group.transportKind == .smb {
+                    SMBProfileLibrarySection(
+                        group: group, libraries: Dictionary(grouping: discovery.state.value ?? [], by: \.accountID),
+                        visibility: appModel.settings.homeVisibility,
+                        included: { appModel.activeAccountIDs(for: profileID).contains($0) },
+                        setIncluded: { appModel.setAccount($0, enabled: $1, for: profileID) },
+                        failures: libraryFailures, retry: { await loadLibraries() },
+                        first: group.serverKey == groups.first?.serverKey
+                    )
+                } else {
+                    serverGroup(group)
                 }
             }
-            if presentation == .settings || groups.isEmpty {
+            if (presentation == .settings || groups.isEmpty),
+               appModel.permitsSourceSetup(generation: appModel.profiles.selectionGeneration) {
                 SettingsSectionGroup {
                     Button(action: onAddServer) {
                         Label {
@@ -207,8 +201,6 @@ private struct PlozziOSMyLibrariesContent: View {
                         }
                     }
                     .accessibilityIdentifier("libraries-add-source")
-                } footer: {
-                    Text("Adds a source to this profile.")
                 }
             }
         }
