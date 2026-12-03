@@ -67,10 +67,11 @@ public final class LiveTVAlternateAddressesModel {
     }
 
     @discardableResult
-    public func remove(_ url: URL, accountID: String) -> Bool {
-        guard let current = alternateAddresses(accountID: accountID) else { return false }
+    public func remove(_ selected: Set<URL>, accountID: String) -> Bool {
+        guard let current = alternateAddresses(accountID: accountID) else { return fail(.couldNotSave) }
+        let remaining = current.filter { !selected.contains($0) }
         do {
-            try save(accountID, current.filter { $0 != url })
+            if remaining.count != current.count { try save(accountID, remaining) }
             issue = nil
             revision += 1
             return true

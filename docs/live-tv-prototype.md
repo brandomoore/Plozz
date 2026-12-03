@@ -99,10 +99,12 @@ Editing a connection or leaving **Show in guide** off does not restore it.
 For an Xtream or remote playlist account, **Alternate server addresses** accepts
 other addresses from the same provider, not a second subscription. The setup
 form keeps this under **Advanced options**; an authorized viewer can also edit
-it on the Live TV source page. Plozz times parallel requests to the configured
-server roots without sending sign-in details or opening streams. It prefers a
-responsive address and tries eligible alternatives one at a time using the same
-account. The check does not measure video bandwidth or buffering.
+it on the Live TV source page. Under **Saved addresses**, **Select** lets the
+viewer remove several addresses with one confirmation. Plozz times parallel
+requests to the configured server roots without sending sign-in details or
+opening streams. It prefers a responsive address and tries eligible alternatives
+one at a time using the same account. The check does not measure video bandwidth
+or buffering.
 
 An enrolled IPTV account offers **Refresh guide**, which revalidates the guide without
 refreshing the playlist or interrupting playback. Existing listings survive a
