@@ -220,6 +220,57 @@ final class DownloadsInteractionTests: XCTestCase {
         XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Request Season'")).firstMatch.exists)
     }
 
+    func testVirtualSeasonFoldersExposeTheirLibraryEpisodesButNotEmptyFolders() {
+        app.terminate()
+        app.launchArguments += ["--season-actions", "--virtual-seasons"]
+        app.launch()
+        let requests = app.navigationBars.buttons["Season Requests"]
+        wait(for: [XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "Status"), object: requests
+        )], timeout: 12)
+        requests.tap()
+        XCTAssertTrue(app.navigationBars["Requests"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Request Season'")).firstMatch.exists)
+        app.buttons["Close"].tap()
+        app.buttons["Downloads"].tap()
+        let rows = app.collectionViews.buttons
+        let first = rows.matching(NSPredicate(format: "label BEGINSWITH 'Season 1'")).firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(rows.matching(NSPredicate(format: "label BEGINSWITH 'Season 2'")).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(rows.matching(NSPredicate(format: "label BEGINSWITH 'Season 3'")).firstMatch.exists)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "downloads-for-virtual-season-folders"
+        shot.lifetime = .keepAlways
+        add(shot)
+        first.tap()
+        XCTAssertTrue(rows.matching(NSPredicate(format: "label BEGINSWITH 'Download Opening Day'")).firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testPartialServerSeasonWithAllAiredEpisodesInVirtualFolderShowsCheck() {
+        app.terminate()
+        app.launchArguments += ["--season-actions", "--virtual-seasons", "--caught-up"]
+        app.launch()
+        wait(for: [XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "value == %@", "All released episodes in library"), object: app.navigationBars.buttons["Season Requests"]
+        )], timeout: 12)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "requests-caught-up-virtual-season"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
+    func testFailedSeriesListingOffersRetryInsteadOfEmptyDownloads() {
+        app.terminate()
+        app.launchArguments += ["--season-actions", "--library-list-fails"]
+        app.launch()
+        let downloads = app.buttons["Downloads"]
+        XCTAssertTrue(downloads.waitForExistence(timeout: 10))
+        downloads.tap()
+        XCTAssertTrue(app.buttons["Retry"].waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Unable to load episodes"].exists)
+        XCTAssertFalse(app.staticTexts["No Downloads Available"].exists)
+    }
+
     func testMovieToolbarRequestsDirectlyAndKeepsDownloadsSeparate() {
         app.terminate()
         app.launchArguments += ["--season-actions", "--unowned-movie"]

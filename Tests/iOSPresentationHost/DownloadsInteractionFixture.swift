@@ -200,8 +200,26 @@ private struct DownloadFixtureProvider: MediaProvider {
     }
     func children(of itemID: String) async throws -> [MediaItem] {
         if itemID == seasonActionShow.id {
+            if ProcessInfo.processInfo.arguments.contains("--library-list-fails") { throw AppError.notFound }
+            if ProcessInfo.processInfo.arguments.contains("--virtual-seasons") {
+                return (1...3).map { (number: Int) in
+                    MediaItem(id: "season-actions-\(number)", title: "Season \(number)", kind: .season,
+                              seasonNumber: number, seriesID: itemID,
+                              locallyValidatedPlayableSource: false, sourceAccountID: "fixture")
+                }
+            }
             return [.init(id: "season-actions-2", title: "Season 2", kind: .season, seasonNumber: 2,
                           seriesID: itemID, sourceAccountID: "fixture")]
+        }
+        if itemID == "season-actions-1" {
+            return [.init(id: "season-actions-1-1", title: "Opening Day", kind: .episode,
+                          seasonNumber: 1, episodeNumber: 1, seriesID: seasonActionShow.id,
+                          seasonID: itemID, sourceAccountID: "fixture")]
+        }
+        if itemID == "season-actions-3" {
+            return [.init(id: "upcoming", title: "Not Yet Available", kind: .episode,
+                          seasonNumber: 3, episodeNumber: 1, seriesID: seasonActionShow.id,
+                          seasonID: itemID, locallyValidatedPlayableSource: false, sourceAccountID: "fixture")]
         }
         if itemID == "season-actions-2" {
             return [.init(id: "season-actions-2-1", title: "One Year Later", kind: .episode,
@@ -246,6 +264,13 @@ private actor SeasonActionsHTTP: HTTPClient {
                 json = """
                 {"id":83867,"seasons":[{"seasonNumber":1},{"seasonNumber":2}],
                  "mediaInfo":{"status":5,"seasons":[{"seasonNumber":1,"status":5},{"seasonNumber":2,"status":5}]}}
+                """
+            } else if ProcessInfo.processInfo.arguments.contains("--virtual-seasons") {
+                let last = ProcessInfo.processInfo.arguments.contains("--caught-up") ? 1 : 2
+                json = """
+                {"id":83867,"seasons":[{"seasonNumber":1},{"seasonNumber":2,"episodeCount":3}],
+                 "lastEpisodeToAir":{"seasonNumber":2,"episodeNumber":\(last)},
+                 "mediaInfo":{"status":4,"seasons":[{"seasonNumber":1,"status":5},{"seasonNumber":2,"status":4}]}}
                 """
             } else if ProcessInfo.processInfo.arguments.contains("--season-airing") {
                 json = """

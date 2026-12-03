@@ -176,9 +176,11 @@ for a covered page, another item's theme, or a settings preview.
   shown. Spoiler protection blurs the still or skips loading it in placeholder mode.
   On iPhone and iPad, show detail has separate toolbar buttons. The download
   arrow opens **Downloads** for offline copies of library episodes, whether or not Seerr is
-  connected. The request plus opens **Requests** for season status, including
-  requests for missing episodes inside a partially owned season. A ring around
-  the plus shows reported server transfer progress, not progress on this device.
+  connected. A virtual season folder counts as library content once its provider
+  returns a playable episode for this series; an empty folder or catalog listing
+  alone does not. The **Requests** button shows a plus for requestable seasons
+  and a list for status only. A partially owned season can be inspected for
+  missing episodes. A progress ring shows server transfers, not offline downloads.
   On movie detail, the plus requests the movie directly, with administrator
   confirmation only when required. For a tracked or available movie, tapping
   the status icon explains its state without sending another request. Downloads
