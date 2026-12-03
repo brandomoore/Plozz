@@ -33,11 +33,15 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
     }
 
     private static func addresses(for server: MediaServer, manual: [URL]) -> [URL] {
-        manual + (server.provider == .emby ? server.connectionURLs ?? [] : [])
+        manual + (server.provider == .emby ? server.connectionURLs ?? [server.baseURL] : [])
     }
 
     public func resolveAuthenticatedHTTPOrigin() async throws -> URL {
         try await client.addressResolver?.resolved() ?? client.baseURL
+    }
+
+    public func resolveAuthenticatedHTTPToken(stored: String) async throws -> String {
+        try await client.embyConnectionToken?.resolve() ?? stored
     }
 
     public init(
@@ -46,6 +50,7 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
         credentialRevision: CredentialRevision = CredentialRevision(),
         http: HTTPClient = URLSessionHTTPClient(),
         interactiveHTTP: HTTPClient? = nil,
+        embyConnectionToken: (@Sendable () async throws -> String)? = nil,
         hybridEngineEnabled: Bool = false,
         authenticatedStreamProber: (any AuthenticatedHTTPStreamProbing)? = nil,
         addressProbe: any HTTPClient = URLSessionHTTPClient(session: .plozzDiscovery),
@@ -64,13 +69,15 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
         self.authenticatedStreamProber = authenticatedStreamProber
         self.hybridEngineEnabled = hybridEngineEnabled
         self.probeDescriptors = MediaBrowserProbeDescriptorStore()
+        let device = JellyfinDeviceProfile(deviceID: session.deviceID)
         self.client = JellyfinClient(
             baseURL: session.server.baseURL,
-            deviceProfile: JellyfinDeviceProfile(deviceID: session.deviceID),
+            deviceProfile: device,
             providerKind: session.server.provider,
-            token: session.accessToken,
+            token: embyConnectionToken == nil ? session.accessToken : nil,
             http: http,
             interactiveHTTP: interactiveHTTP,
+            embyConnectionToken: embyConnectionToken,
             capabilityProfile: .detected(hybridEngineEnabled: hybridEngineEnabled),
             serverID: session.server.id,
             alternateURLs: Self.addresses(for: session.server, manual: session.server.alternateConnectionURLs ?? []),
@@ -2186,8 +2193,18 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
         guard let path = artworkPath(persistedURL) else { return nil }
         guard MediaProviderURLIdentity.isJellyfinArtworkResourcePath(path)
         else { return nil }
+        let baseURL: URL
+        let token: String
+        if let connectionToken = client.embyConnectionToken {
+            guard let resolved = connectionToken.current, let confirmed = client.addressResolver?.confirmed else { return nil }
+            baseURL = confirmed
+            token = resolved
+        } else {
+            baseURL = client.baseURL
+            token = session.accessToken
+        }
         guard var components = URLComponents(
-            url: client.baseURL,
+            url: baseURL,
             resolvingAgainstBaseURL: false
         ) else { return nil }
         var basePath = components.path
@@ -2213,7 +2230,7 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
         }
         query.append(URLQueryItem(
             name: "api_key",
-            value: session.accessToken
+            value: token
         ))
         components.queryItems = query
         return components.url

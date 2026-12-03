@@ -49,6 +49,11 @@ public struct MediaServer: Codable, Hashable, Identifiable, Sendable {
 }
 
 public extension MediaServer {
+    /// With no discovered Emby routes left, the display base is a removable manual alias.
+    var originalConnectionURL: URL? {
+        provider == .emby && connectionURLs?.isEmpty == true ? nil : baseURL
+    }
+
     /// A stable de-duplication key for a server: the backend id when present,
     /// else `host:port`. Lets callers group/de-dupe the same box reached two
     /// ways (discovery, manual entry, an existing account) without duplicating

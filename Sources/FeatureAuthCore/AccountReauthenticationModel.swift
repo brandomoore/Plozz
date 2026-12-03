@@ -41,15 +41,20 @@ public final class AccountReauthenticationModel {
 
     public func recoverEmbyIfLinked(service: EmbyConnectService) async {
         guard account.server.provider == .emby, !checkedEmbyGrant else { return }
-        defer { checkedEmbyGrant = true }
         do {
             guard isActive, isAuthorized(), !Task.isCancelled else { throw AppError.cancelled }
-            guard let grant = try store.embyConnectGrant(for: account) else { return }
-            embyRequiresNewCode = true
+            guard let grant = try store.embyConnectGrant(for: account) else {
+                checkedEmbyGrant = true
+                return
+            }
             let session = try await service.reconnect(grant, account: account)
             try complete(session)
         } catch {
             guard isActive, !Task.isCancelled, errorMessage == nil else { return }
+            if error as? AppError == .invalidCredentials {
+                embyRequiresNewCode = true
+                checkedEmbyGrant = true
+            }
             errorMessage = (error as? AppError ?? .invalidResponse).userMessage
         }
     }

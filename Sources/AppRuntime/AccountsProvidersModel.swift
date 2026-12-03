@@ -100,6 +100,7 @@ public final class AccountsProvidersModel {
     public var credentialRevision: @MainActor (Account) -> CredentialRevision = { $0.credentialRevision }
     @ObservationIgnored
     public var cloudTokenResolver: @MainActor (Account, CredentialRevision) async throws -> String? = { _, _ in nil }
+    @ObservationIgnored var embyConnectService: (String) -> EmbyConnectService = { .init(deviceID: $0) }
     /// Fired after `reloadAccounts` recomputes the active set, with the resolved
     /// active ids and the full account list, so the media-share runtime can update
     /// its preferred-account keys without the hub knowing about media shares.
@@ -621,12 +622,35 @@ public final class AccountsProvidersModel {
         } else {
             cloudTokenResolver = nil
         }
+        let embyConnectionToken: (@Sendable () async throws -> String)?
+        if account.server.provider == .emby, accountStore.requiresEmbyConnectExchange(for: account) {
+            let generation = profilesModel.selectionGeneration
+            embyConnectionToken = { @MainActor [weak self] in
+                guard let self else { throw CancellationError() }
+                @MainActor func currentAccount() throws -> Account {
+                    guard self.profilesModel.selectionGeneration == generation,
+                          self.localProviders == nil, self.activeAccountIDs.contains(account.id),
+                          let current = self.accounts.first(where: { $0.id == account.id }),
+                          current.credentialRevision == revision else { throw AppError.conflict }
+                    return current
+                }
+                let expected = try currentAccount()
+                guard let grant = try self.accountStore.embyConnectGrant(for: expected) else { throw AppError.conflict }
+                let session = try await self.embyConnectService(expected.deviceID).reconnect(grant, account: expected)
+                try Task.checkCancellation()
+                guard try currentAccount() == expected,
+                      try self.accountStore.embyConnectGrant(for: expected) == grant else { throw AppError.conflict }
+                return session.accessToken
+            }
+        } else {
+            embyConnectionToken = nil
+        }
         return ProviderResolutionContext(
             session: account.session(token: token),
             accountID: account.id,
             credentialRevision: revision,
             localMediaContext: localMediaContext,
-            cloudTokenResolver: cloudTokenResolver
+            cloudTokenResolver: cloudTokenResolver, embyConnectionToken: embyConnectionToken
         )
     }
 
@@ -710,6 +734,8 @@ public final class AccountsProvidersModel {
             let provider = published.connectionScopeKey == account.connectionScopeKey
                 ? self.provider(forAccountID: account.id) : nil
             let origin = provider as? any AuthenticatedHTTPOriginProviding
+            if account.server.provider == .emby, accountStore.requiresEmbyConnectExchange(for: account),
+               origin == nil { throw AppError.conflict }
             guard account.server.provider != .plex || origin != nil else {
                 throw MediaTransportError.unsupportedCapability("dynamic authenticated HTTP origin")
             }

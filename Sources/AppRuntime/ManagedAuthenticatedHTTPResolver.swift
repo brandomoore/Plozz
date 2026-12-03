@@ -61,6 +61,7 @@ public final class ManagedAuthenticatedHTTPResolver: AuthenticatedHTTPResourceRe
               context.credentialRevision == locator.credentialRevision else {
             throw MediaTransportError.authentication(reason: "authenticated HTTP identity mismatch")
         }
+        let token = try await context.originProvider?.resolveAuthenticatedHTTPToken(stored: context.token) ?? context.token
         let baseURL = try await context.originProvider?.resolveAuthenticatedHTTPOrigin() ?? context.baseURL
         try Task.checkCancellation()
         let latestContext = try contextProvider(locator)
@@ -109,7 +110,7 @@ public final class ManagedAuthenticatedHTTPResolver: AuthenticatedHTTPResourceRe
             // Jellyfin disables legacy api_key authentication by default.
             // Emby retains its existing query-token contract.
             let tokenParameter = locator.provider == .jellyfin ? "ApiKey" : "api_key"
-            queryItems.append(URLQueryItem(name: tokenParameter, value: context.token))
+            queryItems.append(URLQueryItem(name: tokenParameter, value: token))
             if let playSessionID = locator.playSessionID {
                 queryItems.append(
                     URLQueryItem(name: "playSessionId", value: playSessionID)

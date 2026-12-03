@@ -12,6 +12,7 @@ public protocol AccountPersisting: Sendable {
     func legacySourceSelection() throws -> (active: [String], playlists: Set<String>)
     func setActiveAccountIDs(_ ids: [String])
     func token(for accountID: String) -> String?
+    func requiresEmbyConnectExchange(for account: Account) -> Bool
     func embyConnectGrant(for expected: Account) throws -> EmbyConnectGrant?
     @discardableResult
     func retryUnconfirmedCredentials() -> Bool
@@ -45,6 +46,7 @@ public struct AccountRegistration: Sendable {
 }
 
 public extension AccountPersisting {
+    func requiresEmbyConnectExchange(for account: Account) -> Bool { false }
     func embyConnectGrant(for expected: Account) throws -> EmbyConnectGrant? { nil }
     func legacySourceSelection() throws -> (active: [String], playlists: Set<String>) {
         (activeAccountIDs(), Set(loadAccounts().filter { $0.server.provider == .iptv }.map(\.id)))
@@ -99,6 +101,7 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
     private struct CachedToken {
         let value: String?
         let isConfirmed: Bool
+        var hasEmbyGrant = false
     }
     private var cachedVisibleAccounts: [Account]?
     private var lastVisibleAccountIDs: Set<String>?
@@ -236,11 +239,8 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
                 return nil
             }
             let token = try readTokenLocked(for: account)
-            cachedTokens[accountID] = CachedToken(
-                value: token,
-                isConfirmed: true
-            )
-            return token
+            cachedTokens[accountID] = token
+            return token.value
         } catch {
             cachedTokens[accountID] = CachedToken(
                 value: nil,
@@ -253,23 +253,35 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         }
     }
 
-    private func readTokenLocked(for account: Account) throws -> String? {
+    public func requiresEmbyConnectExchange(for account: Account) -> Bool {
+        guard account.server.provider == .emby else { return false }
+        return lock.withLock {
+            synchronizeCredentialCacheGenerationLocked()
+            guard let cached = cachedTokens[account.id], cached.isConfirmed else { return true }
+            return cached.hasEmbyGrant
+        }
+    }
+
+    private func readTokenLocked(for account: Account) throws -> CachedToken {
         guard account.server.provider == .mediaShare else {
             let raw = try secureStore.readString(for: tokenKey(account.id))
-            return try Self.embyCredential(raw, for: account)?.token ?? raw
+            let credential = try Self.embyCredential(raw, for: account)
+            return CachedToken(value: credential?.token ?? raw, isConfirmed: true, hasEmbyGrant: credential != nil)
         }
 
         let credential = try mediaShareCredentialLocked(for: account)
+        let value: String?
         switch credential.authentication {
         case .anonymous, .noCredentials:
-            return ""
+            value = ""
         case .password(_, let password):
-            return password
+            value = password
         case .bearer(let token):
-            return token
+            value = token
         case .generatedKey:
-            return nil
+            value = nil
         }
+        return CachedToken(value: value, isConfirmed: true)
     }
 
     private struct EmbyCredential: Codable {
@@ -289,8 +301,10 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
 
     private func storedCredential(_ session: UserSession) throws -> String {
         guard let grant = session.embyConnectGrant else { return session.accessToken }
-        guard session.server.provider == .emby, grant.serverID == session.server.id,
-              grant.addresses.first == session.server.baseURL, grant.localUserID == session.userID else { throw AppError.conflict }
+        guard session.server.provider == .emby, grant.serverID == session.server.id, grant.localUserID == session.userID,
+              grant.addresses.first == session.server.originalConnectionURL,
+              session.server.originalConnectionURL != nil || session.server.alternateConnectionURLs?.contains(session.server.baseURL) == true
+        else { throw AppError.conflict }
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         let bytes = try encoder.encode(EmbyCredential(token: session.accessToken, grant: grant))
@@ -308,10 +322,7 @@ public final class AccountStore: AccountPersisting, RotatingCredentialStoring, @
         for account in accounts
             where cachedTokens[account.id]?.isConfirmed != true {
             do {
-                cachedTokens[account.id] = CachedToken(
-                    value: try readTokenLocked(for: account),
-                    isConfirmed: true
-                )
+                cachedTokens[account.id] = try readTokenLocked(for: account)
             } catch {
                 // Keep synchronous provider resolution out of Keychain after
                 // launch. A later account reload retries this unconfirmed entry.

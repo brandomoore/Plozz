@@ -65,11 +65,7 @@ public struct EmbyConnectService: Sendable {
             guard !server.SystemId.isEmpty, !server.AccessKey.isEmpty else { throw AppError.invalidResponse }
             guard seen.insert(server.SystemId).inserted else { return nil }
             let addresses = [server.LocalAddress ?? server.LocalAddres, server.Url].compactMap { raw -> URL? in
-                guard let raw, let parts = URLComponents(string: raw),
-                      let url = parts.url, parts.host?.isEmpty == false,
-                      parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
-                      parts.scheme == "https" || (parts.scheme == "http" && SourceLocalityClassifier.classify(url: url) == .local)
-                else { return nil }
+                guard let raw, let url = URL(string: raw), JellyfinClient.permitsEmbyConnectCredentials(at: url) else { return nil }
                 return url.lastPathComponent.lowercased() == "emby" ? url : url.appendingPathComponent("emby")
             }
             return Server(id: server.SystemId, name: server.Name, connectUserID: login.UserId,
@@ -77,11 +73,13 @@ public struct EmbyConnectService: Sendable {
         }
     }
 
-    func signIn(to server: Server) async throws -> UserSession {
-        guard !server.addresses.isEmpty else { throw Failure.noUsableAddress }
+    func signIn(to server: Server, alternateAddresses: [URL] = []) async throws -> UserSession {
         var failure: Error = AppError.serverUnreachable
         var mismatched = Set<URL>()
-        for address in server.addresses {
+        let candidates = (server.addresses + alternateAddresses.filter { !server.addresses.contains($0) })
+            .filter { JellyfinClient.permitsEmbyConnectCredentials(at: $0) }
+        guard !candidates.isEmpty else { throw Failure.noUsableAddress }
+        for address in candidates {
             try Task.checkCancellation()
             do {
                 try await JellyfinClient.verifyAddress(address, serverID: server.id, http: http)
@@ -101,7 +99,9 @@ public struct EmbyConnectService: Sendable {
                                     redirectPolicy: .doNotFollow, allowsAutomaticAddressRetry: false)
             exchange.redactsURLForLogging = true
             try Task.checkCancellation()
-            let local = try await http.decode(Exchange.self, from: exchange, baseURL: address)
+            let local: Exchange
+            do { local = try await http.decode(Exchange.self, from: exchange, baseURL: address) }
+            catch AppError.unauthorized { throw AppError.invalidCredentials }
             guard !local.AccessToken.isEmpty, !local.LocalUserId.isEmpty,
                   local.LocalUserId.utf8.allSatisfy({ (48...57).contains($0) || (65...90).contains($0)
                       || (97...122).contains($0) || $0 == 45 || $0 == 95 }) else { throw AppError.invalidResponse }
@@ -111,10 +111,14 @@ public struct EmbyConnectService: Sendable {
                 redirectPolicy: .doNotFollow, allowsAutomaticAddressRetry: false), baseURL: address)
             guard user.Id == local.LocalUserId else { throw AppError.conflict }
             try Task.checkCancellation()
-            let client = JellyfinClient(baseURL: address, deviceProfile: profile, providerKind: .emby, http: http)
-            let addresses = [address] + server.addresses.filter { $0 != address && !mismatched.contains($0) }
-            let mediaServer = MediaServer(id: server.id, name: server.name, baseURL: address, provider: .emby,
-                                         connectionURLs: addresses)
+            // A manual alias can carry this exchange without becoming a permanent discovered route.
+            let discovered = server.addresses.filter { !mismatched.contains($0) }
+            let addresses = discovered.contains(address) ? [address] + discovered.filter { $0 != address }
+                : discovered
+            let baseURL = addresses.first ?? address
+            let client = JellyfinClient(baseURL: baseURL, deviceProfile: profile, providerKind: .emby, http: http)
+            let mediaServer = MediaServer(id: server.id, name: server.name, baseURL: baseURL, provider: .emby,
+                                         connectionURLs: addresses, alternateConnectionURLs: alternateAddresses.isEmpty ? nil : alternateAddresses)
             var session = UserSession(server: mediaServer, userID: user.Id, userName: user.Name,
                                       avatarURL: client.userAvatarURL(userID: user.Id, maxWidth: 120, token: nil),
                                       deviceID: profile.deviceID, accessToken: local.AccessToken)
@@ -125,12 +129,13 @@ public struct EmbyConnectService: Sendable {
         throw failure
     }
 
-    func reconnect(_ grant: EmbyConnectGrant, account: Account) async throws -> UserSession {
+    public func reconnect(_ grant: EmbyConnectGrant, account: Account) async throws -> UserSession {
         guard account.server.provider == .emby, account.server.id == grant.serverID,
               account.userID == grant.localUserID else { throw AppError.conflict }
         let session = try await signIn(to: Server(id: grant.serverID, name: account.server.name,
                                                   connectUserID: grant.connectUserID, accessKey: grant.accessKey,
-                                                  addresses: grant.addresses))
+                                                  addresses: grant.addresses),
+                                       alternateAddresses: account.server.alternateConnectionURLs ?? [])
         guard session.userID == account.userID else { throw AppError.conflict }
         return session
     }

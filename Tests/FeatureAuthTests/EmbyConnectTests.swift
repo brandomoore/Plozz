@@ -44,6 +44,47 @@ final class EmbyConnectTests: XCTestCase {
         XCTAssertNil(try store.embyConnectGrant(for: XCTUnwrap(store.loadAccounts().first)))
     }
 
+    @MainActor
+    func testTemporaryFailureRetriesSavedGrantUsingManualAliasWithoutPromotingIt() async throws {
+        let original = URL(string: "https://old.example.test/emby")!
+        let alias = URL(string: "https://home.example.test/media/emby")!
+        var session = UserSession(server: .init(id: "selected", name: "Home", baseURL: original, provider: .emby),
+                                  userID: "local", userName: "Viewer", deviceID: "device", accessToken: "old")
+        session.embyConnectGrant = .init(serverID: "selected", localUserID: "local", addresses: [original],
+                                        connectUserID: "cloud-user", accessKey: "selected-key")
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let saved = try store.registerAuthenticatedSession(session).account
+        try store.updateServerAddresses(expected: saved, alternatives: [alias])
+        let expected = try XCTUnwrap(store.loadAccounts().first)
+        let model = AccountReauthenticationModel(account: expected, deviceID: "device", store: store,
+                                                  isAuthorized: { true }, onComplete: {})
+        let unavailable = StubHTTPClient()
+        unavailable.stubSequence(pathSuffix: "/System/Info/Public", responses: Array(repeating: .init(status: 503, json: ""), count: 2))
+        await model.recoverEmbyIfLinked(service: .init(deviceID: "device", http: unavailable))
+        XCTAssertNotNil(model.errorMessage)
+        XCTAssertFalse(model.checkedEmbyGrant)
+        model.retry()
+        await model.recoverEmbyIfLinked(service: .init(deviceID: "device", http: ConnectTransport()))
+        XCTAssertNil(model.errorMessage)
+        XCTAssertFalse(model.embyRequiresNewCode)
+        let restored = try XCTUnwrap(store.loadAccounts().first)
+        XCTAssertEqual(store.token(for: restored.id), "local-token")
+        XCTAssertEqual(restored.server.baseURL, alias)
+        XCTAssertNil(restored.server.originalConnectionURL)
+        XCTAssertEqual(restored.server.connectionURLs, [])
+        XCTAssertEqual(restored.server.alternateConnectionURLs, [alias])
+        let grant = try XCTUnwrap(store.embyConnectGrant(for: restored))
+        XCTAssertEqual(grant.addresses, [])
+        let retry = try await EmbyConnectService(deviceID: "device", http: ConnectTransport()).reconnect(grant, account: restored)
+        XCTAssertEqual(retry.server.baseURL, alias)
+        try store.updateServerAddresses(expected: restored, alternatives: [])
+        let removed = try XCTUnwrap(store.loadAccounts().first)
+        do {
+            _ = try await EmbyConnectService(deviceID: "device", http: ConnectTransport()).reconnect(grant, account: removed)
+            XCTFail("Removing the last manual route must not reinstate either address.")
+        } catch EmbyConnectService.Failure.noUsableAddress {}
+    }
+
     private actor ConnectTransport: HTTPClient {
         func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
             let json: String

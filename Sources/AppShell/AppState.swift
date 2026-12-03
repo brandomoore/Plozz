@@ -1641,18 +1641,10 @@ public final class AppState {
                 hybridEngineEnabled: HybridPlayback.enabled
             )
         }
-        registry.register(.emby) { context in
-            JellyfinProvider(
-                session: context.session,
-                accountID: context.accountID,
-                credentialRevision: context.credentialRevision,
-                interactiveHTTP: URLSessionHTTPClient(session: .plozzInteractive),
-                hybridEngineEnabled: HybridPlayback.enabled,
-                authenticatedStreamProber: PlozzigenAuthenticatedHTTPStreamProber(
-                    resolver: authenticatedHTTPResolver
-                )
-            )
-        }
+        ManagedProviderRegistry.registerEmby(
+            into: registry, hybridEngineEnabled: HybridPlayback.enabled,
+            authenticatedStreamProber: PlozzigenAuthenticatedHTTPStreamProber(resolver: authenticatedHTTPResolver)
+        )
         registry.register(.plex) { context in
             PlexProvider(
                 session: context.session,

@@ -18,7 +18,12 @@ account/session persistence.
     server, without entering its address. Plozz verifies the server ID before
     exchanging its key for a local user's session. Only that server's grant
     and local token are kept in the device Keychain, not the cloud login.
-    Sign-in recovery retries that grant, or asks for a new code if needed.
+    A restored connection exchanges the grant before its first authenticated
+    request; browsing and playback share the resulting local token. Recovery
+    can use an approved alternate address and retries temporary failures
+    without asking for a new code unless the server rejects the grant. An
+    address that identifies a different server is not restored as a discovered
+    route. Manual aliases remain removable even when only one works.
     Nearby discovery and direct username/password sign-in remain available.
   - Native Silo setup and profile recovery use the standard four-digit profile
     keypad. The fourth digit submits; a rejected PIN clears for another attempt.
