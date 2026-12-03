@@ -261,6 +261,12 @@ private struct DownloadFixtureProvider: MediaProvider {
         }
         if itemID == "season-actions-2" {
             try await lookupGate?.wait(for: "Show episodes")
+            if ProcessInfo.processInfo.arguments.contains("--upcoming-only") {
+                return [.init(id: "future-episode", title: "Future Episode", kind: .episode,
+                              seasonNumber: 2, episodeNumber: 1, seriesID: seasonActionShow.id,
+                              seasonID: itemID, locallyValidatedPlayableSource: false,
+                              sourceAccountID: "fixture", scheduledAirDate: Date.distantFuture)]
+            }
             return [.init(id: "season-actions-2-1", title: "One Year Later", kind: .episode,
                           seasonNumber: 2, episodeNumber: 1, seriesID: seasonActionShow.id,
                           seasonID: itemID, posterURL: SeasonActionsHTTP.stillURL, sourceAccountID: "fixture")]
@@ -275,6 +281,7 @@ private struct DownloadFixtureProvider: MediaProvider {
 
 private actor SeasonActionsHTTP: HTTPClient {
     private var movieRequested = false
+    private var didFailSeasonLookup = false
     static let stillPath = "/plozz-fixture-landscape.png"
     static let stillURL = URL(string: "https://image.tmdb.org/t/p/w500\(stillPath)")!
     static let showPoster = URL(string: "https://downloads.invalid/show-poster.png")!
@@ -299,10 +306,15 @@ private actor SeasonActionsHTTP: HTTPClient {
         let json: String
         switch endpoint.path {
         case "/api/v1/tv/83867":
+            if ProcessInfo.processInfo.arguments.contains("--fail-first-season-lookup"), !didFailSeasonLookup {
+                didFailSeasonLookup = true
+                throw AppError.notFound
+            }
             if ProcessInfo.processInfo.arguments.contains("--seasons-available") {
+                let queue = ProcessInfo.processInfo.arguments.contains("--server-transfer") ? #","downloadStatus":[{}]"# : ""
                 json = """
                 {"id":83867,"seasons":[{"seasonNumber":1},{"seasonNumber":2}],
-                 "mediaInfo":{"status":5,"seasons":[{"seasonNumber":1,"status":5},{"seasonNumber":2,"status":5}]}}
+                 "mediaInfo":{"status":5,"seasons":[{"seasonNumber":1,"status":5},{"seasonNumber":2,"status":5}]\(queue)}}
                 """
             } else if ProcessInfo.processInfo.arguments.contains("--virtual-seasons") {
                 let last = ProcessInfo.processInfo.arguments.contains("--caught-up") ? 1 : 2

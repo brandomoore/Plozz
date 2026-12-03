@@ -185,12 +185,13 @@ for a covered page, another item's theme, or a settings preview.
   A requested movie shows its status there until Play takes over; a playable
   movie has no Seerr completion icon. Administrator confirmation still applies
   when required.
-  On a library show, the season picker is where viewers request missing seasons,
-  inspect a partially owned season, or review pending requests, failures, and server
-  transfer progress. A virtual season folder counts as library content once its
-  provider returns a playable episode for this series; a catalog listing alone
-  does not. When every season is available or all released episodes are accounted
-  for, the picker shows that status in words and still opens the season details.
+  When a series has an episode to play, Play or Resume stays in the hero. A
+  separate **Season Requests** toolbar button opens missing seasons, partial
+  season details, and request status. The season picker is only for browsing.
+  A virtual folder counts as library content once its provider returns a playable
+  episode for this series. When every season is available or all released episodes
+  are accounted for and there is no request to track, no request control or
+  completion message appears.
   Future episodes do not create a gap. Only Requests loads Seerr's supplemental episode
   list. If it fails, library episodes stay visible and Details identifies the
   failure without exposing server addresses.

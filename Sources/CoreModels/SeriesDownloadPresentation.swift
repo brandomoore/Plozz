@@ -7,7 +7,7 @@ public struct SeriesDownloadPresentation: Equatable, Sendable {
 
     public var isVisible: Bool { hasLibraryDownloads || canRequestSeasons }
 
-    /// Once the show has a library action, season requests belong with its seasons.
+    /// Play or Resume takes precedence over a primary request action.
     public func showsHeroRequest(hasPlayAction: Bool) -> Bool {
         canRequestSeasons && !hasLibraryDownloads && !hasPlayAction
     }
