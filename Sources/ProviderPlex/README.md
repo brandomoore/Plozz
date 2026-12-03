@@ -359,7 +359,10 @@ segments, AAC audio, and WebVTT text subtitles for Automatic, H.264, and HEVC.
 The explicit target replaces the Generic profile's defaults; codec preferences
 and bitrate/resolution ceilings remain unchanged. Quality-controlled playback
 validates the same profile through `/decision` before opening `start.m3u8` and
-rejects an incompatible returned container or video codec.
+rejects an incompatible returned container or video codec. If Plex returns HTTP
+400 for Automatic's combined HEVC/H.264 offer, the player tries H.264 alone
+once, with the same version and quality limits. A device that already offered
+only H.264 does not repeat the request.
 
 WebVTT is a separate subtitle rendition, not a subtitle muxed into ordinary
 MP4: the profile declares an explicit HLS `subtitleProfile` target alongside

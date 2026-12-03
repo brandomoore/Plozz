@@ -96,6 +96,28 @@ final class PlozzigenReadAheadTests: XCTestCase {
     }
 
     private var item: MediaItem { MediaItem(id: "movie", title: "Fixture", kind: .movie) }
+
+    func testProgressiveSegmentsOnlyApplyToOriginalRemoteHEVCMatroska() {
+        var movie = PlaybackRequest(item: item, streamURL: remoteURL, sourceMetadata: .init(
+            container: "mkv", video: .init(codec: "hevc")
+        ))
+        let use = PlozzigenVideoEngine.usesProgressiveSegments
+        let resolved = URL(string: "https://example.invalid/videos/42/stream")!
+        XCTAssertTrue(use(movie, resolved), "Use source metadata, not a file extension on the provider URL.")
+        XCTAssertFalse(use(movie, URL(fileURLWithPath: "/movie.mkv")))
+        movie.deliveryMode = .remux
+        XCTAssertFalse(use(movie, resolved), "The original MKV facts need not describe the server's rendition.")
+        movie.deliveryMode = .plozzigen
+        XCTAssertTrue(use(movie, resolved))
+        movie.isManifestStream = true
+        XCTAssertFalse(use(movie, resolved))
+        movie.isManifestStream = false
+        movie.sourceMetadata?.video?.codec = "av1"
+        XCTAssertFalse(use(movie, resolved))
+        movie.sourceMetadata = .init(container: "mp4", video: .init(codec: "hevc"))
+        XCTAssertFalse(use(movie, resolved))
+    }
+
     func testVODHLSLeavesCarriageClassificationToAether() throws {
         let engine = try PlozzigenVideoEngine()
         let request = PlaybackRequest(item: item, streamURL: URL(string: "https://example.test/master.m3u8")!)

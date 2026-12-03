@@ -93,7 +93,7 @@ final class PlaybackDiagnosticJournalTests: XCTestCase {
             route: .nativeHLS, firstFrameReady: false, nativeCapture: .captured,
             nativeErrors: [.init(domain: "CoreMediaErrorDomain", code: -12889)],
             nativeLogErrors: [.init(domain: NSURLErrorDomain, code: -1001)],
-            nativeStatus: .failed,
+            nativeStatus: .failed, nativeHasBufferedMedia: false,
             nativeAccess: .init(
                 requests: 3, bytesTransferred: 123_456, stalls: 0, transferMilliseconds: 500,
                 startupMilliseconds: nil, observedBitrate: 2_000_000, indicatedBitrate: 4_000_000
@@ -140,7 +140,7 @@ final class PlaybackDiagnosticJournalTests: XCTestCase {
         XCTAssertTrue(try decode(rejected).entries.isEmpty)
         let entry = PlaybackDiagnosticJournal.Entry(
             timestamp: Date(), build: "62", session: UUID(), attempt: UUID(), event: .failureEvidence,
-            facts: .init(provider: .jellyfin), elapsedMilliseconds: 1, route: nil, failure: nil,
+            facts: .init(provider: .jellyfin), elapsedMilliseconds: 1, positionSeconds: nil, route: nil, failure: nil,
             phase: nil, liveFailure: nil, stopReason: nil, stage: .opening, evidence: bad, pipeline: nil
         )
         try JSONEncoder().encode(PlaybackDiagnosticJournal.Journal(entries: [entry])).write(to: url)
@@ -174,7 +174,7 @@ final class PlaybackDiagnosticJournalTests: XCTestCase {
         )
         for elapsed in [Double.nan, .infinity, -1, Double.greatestFiniteMagnitude] {
             journal.record(.failed, session: UUID(), attempt: UUID(),
-                           facts: .init(provider: .emby, request: request), elapsed: elapsed)
+                           facts: .init(provider: .emby, request: request), elapsed: elapsed, position: elapsed)
         }
         await journal.flush()
         let report = await journal.report()
@@ -184,6 +184,7 @@ final class PlaybackDiagnosticJournalTests: XCTestCase {
             $0.facts.sourceContainer == nil && $0.facts.sourceVideo == nil && $0.facts.sourceAudio == nil
         })
         XCTAssertEqual(entries.compactMap(\.elapsedMilliseconds), [172_800_000])
+        XCTAssertTrue(entries.compactMap(\.positionSeconds).isEmpty)
         XCTAssertFalse(report.contains("private"))
     }
 
@@ -226,9 +227,26 @@ final class PlaybackDiagnosticJournalTests: XCTestCase {
             let journal = PlaybackDiagnosticJournal(url: url)
             let report = await journal.report()
             XCTAssertFalse(report.contains("private"))
-            XCTAssertFalse(report.contains("storage=ok"))
+            XCTAssertTrue(report.contains(data.count > PlaybackDiagnosticJournal.maximumBytes
+                                         ? "storage=oversized\n" : "storage=invalidJournal\n"))
             XCTAssertTrue(try decode(report).entries.isEmpty)
         }
+    }
+
+    func testFreshJournalIsAvailableBeforeFirstPlaybackAndRestoresItsFirstEntry() async throws {
+        let url = try location().deletingLastPathComponent().appendingPathComponent("Diagnostics/playback.json")
+        let journal = PlaybackDiagnosticJournal(url: url)
+        let fresh = await journal.report()
+        XCTAssertTrue(fresh.contains("storage=ok\n"))
+        XCTAssertTrue(try decode(fresh).entries.isEmpty)
+        journal.record(.firstFrame, session: UUID(), attempt: UUID(), facts: .init(provider: .silo), position: 72.9)
+        await journal.flush()
+        let restored = PlaybackDiagnosticJournal(url: url)
+        let report = await restored.report()
+        XCTAssertTrue(report.contains("storage=ok\n"))
+        XCTAssertEqual(try decode(report).entries.map(\.event), [.firstFrame])
+        let export = try await JSONEncoder().encode(restored.export(scope: DiagnosticExportScope()))
+        XCTAssertTrue(String(decoding: export, as: UTF8.self).contains("\"positionSeconds\":72"))
     }
 
     func testStorageFailureIsExplicitAndDoesNotLoseInMemoryEvidence() async throws {

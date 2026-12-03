@@ -104,9 +104,9 @@ final class PlayerGestureInteractionTests: XCTestCase {
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 3))
     }
 
-    func testPinchFillsThenFitsSafeAreaWithoutReloadingVideo() {
+    func testPinchFillsThenFitsTheWindowWithoutReloadingVideo() {
         let surface = app.otherElements["gesture-pinch-area"].firstMatch
-        XCTAssertTrue(app.staticTexts["gesture-video-fit"].wait(for: \.label, toEqual: "safe", timeout: 5))
+        XCTAssertTrue(app.staticTexts["gesture-video-fit"].wait(for: \.label, toEqual: "fitted", timeout: 5))
         point(x: 0.5, y: 0.28).tap()
         XCTAssertTrue(app.buttons["Pause"].waitForNonExistence(timeout: 3))
         surface.pinch(withScale: 1.6, velocity: 1)
@@ -114,12 +114,12 @@ final class PlayerGestureInteractionTests: XCTestCase {
                       app.debugDescription)
         capture("edge-to-edge-fill")
         surface.pinch(withScale: 0.6, velocity: -1)
-        XCTAssertTrue(app.staticTexts["gesture-video-fit"].wait(for: \.label, toEqual: "safe", timeout: 5),
+        XCTAssertTrue(app.staticTexts["gesture-video-fit"].wait(for: \.label, toEqual: "fitted", timeout: 5),
                       app.debugDescription)
         XCTAssertEqual(app.staticTexts["rotation-load-count"].label, "Loads 1")
-        capture("safe-area-fit")
+        capture("whole-frame-fit")
         XCUIDevice.shared.orientation = .landscapeRight
-        XCTAssertTrue(app.staticTexts["gesture-video-fit"].wait(for: \.label, toEqual: "safe", timeout: 5))
+        XCTAssertTrue(app.staticTexts["gesture-video-fit"].wait(for: \.label, toEqual: "fitted", timeout: 5))
     }
 
     func testVerticalBrightnessSwipeShowsLevelWithoutSeekingOrRevealingTimeline() throws {

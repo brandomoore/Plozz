@@ -3909,6 +3909,29 @@ struct PlozziOSWindowSafeAreaTopReader: UIViewRepresentable {
     }
 }
 
+struct PlozziOSHomeTabBackground: ViewModifier {
+    @Environment(\.tabBarPlacement) private var placement
+    @Environment(\.plozziOSIsRunningOnMac) private var isRunningOnMac
+    let isActive: Bool
+    let sidebar: PlozziOSSidebarGeometryModel
+
+    private var usesClassicBottomBar: Bool {
+        guard #unavailable(iOS 26) else { return false }
+        return placement == .bottomBar && !isRunningOnMac
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .toolbarBackground(usesClassicBottomBar ? .visible : .hidden, for: .tabBar)
+            .background {
+                if !usesClassicBottomBar {
+                    PlozziOSHomeSidebarOverlapProbe(enabled: isActive, geometryModel: sidebar)
+                        .frame(width: 0, height: 0)
+                }
+            }
+    }
+}
+
 struct PlozziOSHomeSidebarOverlapProbe: UIViewControllerRepresentable {
     let enabled: Bool
     let geometryModel: PlozziOSSidebarGeometryModel

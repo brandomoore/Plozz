@@ -125,28 +125,26 @@ final class PlayerVideoZoomTests: XCTestCase {
     func testNormalPinchReturnsToTheWholeFrameEvenWhenAutoCropIsSupported() throws {
         let model = PlayerVideoZoomModel()
         model.supportsActivePicture = true
-        let bounds = CGRect(x: 0, y: 0, width: 874, height: 402)
-        let safe = bounds.insetBy(dx: 59, dy: 0)
+        let bounds = CGRect(x: 0, y: 0, width: 678, height: 466)
+        let safe = bounds.inset(by: UIEdgeInsets(top: 0, left: 84, bottom: 0, right: 0))
         model.setPinchZoom(fillsScreen: false)
         XCTAssertEqual(model.settings.mode, .fit)
-        let safeVideo = try XCTUnwrap(model.settings.videoRect(
+        let fittedVideo = try XCTUnwrap(model.settings.videoRect(
             in: bounds, aspectRatio: 16 / 9, fitBounds: safe
         ))
-        XCTAssertTrue(safe.insetBy(dx: -0.001, dy: -0.001).contains(safeVideo))
-        XCTAssertEqual(safeVideo.height, safe.height, accuracy: 0.001)
-        XCTAssertLessThan(safeVideo.width, safe.width, "Reaching the notch must not trim real picture.")
+        assertRect(fittedVideo, equals: CGRect(x: 0, y: 42.3125, width: 678, height: 381.375))
         model.setPinchZoom(fillsScreen: true)
         XCTAssertEqual(model.settings.mode, .fill)
         let fullVideo = try XCTUnwrap(model.settings.videoRect(
             in: bounds, aspectRatio: 16 / 9, fitBounds: safe
         ))
-        XCTAssertEqual(fullVideo.width, bounds.width, accuracy: 0.001)
-        XCTAssertGreaterThan(fullVideo.height, bounds.height, "Only explicit Crop may trim picture.")
+        XCTAssertEqual(fullVideo.height, bounds.height, accuracy: 0.001)
+        XCTAssertGreaterThan(fullVideo.width, bounds.width, "Only explicit Crop may trim picture.")
         model.setPinchZoom(fillsScreen: false)
         XCTAssertEqual(model.settings.mode, .fit)
         assertRect(try XCTUnwrap(model.settings.videoRect(
             in: bounds, aspectRatio: 16 / 9, fitBounds: safe
-        )), equals: safeVideo)
+        )), equals: fittedVideo)
         model.supportsActivePicture = false
         model.setPinchZoom(fillsScreen: true)
         model.setPinchZoom(fillsScreen: false)
@@ -256,19 +254,18 @@ final class PlayerVideoZoomTests: XCTestCase {
         }
     }
 
-    func testUnknownAndUnsafePictureGeometryFitTheWholeFrameAtBothAutoCropLevels() {
+    func testUnknownAndUnsafePictureGeometryFitTheWholeFrameAtBothAutoCropLevels() throws {
         for (bounds, insets) in safeAreaCases {
             let safe = bounds.inset(by: insets)
             for invalid: CGRect? in [nil, .zero, CGRect(x: 0, y: 0, width: 0.01, height: 0.01),
                                      CGRect(x: 0, y: 0, width: Double.nan, height: 1)] {
                 for safeLevel in [false, true] {
-                    XCTAssertEqual(
-                        PlayerVideoZoom(mode: .picture, pictureFitsInsideSafeArea: safeLevel).videoRect(
-                            in: bounds, aspectRatio: 16 / 9, fitBounds: safe, activePicture: invalid
-                        ),
-                        PlayerVideoZoom().videoRect(in: bounds, aspectRatio: 16 / 9,
-                                                   fitBounds: safeLevel ? safe : bounds)
-                    )
+                    let actual = try XCTUnwrap(PlayerVideoZoom(mode: .picture, pictureFitsInsideSafeArea: safeLevel)
+                        .videoRect(in: bounds, aspectRatio: 16 / 9, fitBounds: safe, activePicture: invalid))
+                    let expected = try XCTUnwrap(SubtitleOverlayGeometry.aspectFitRect(
+                        in: safeLevel ? safe : bounds, aspectRatio: 16 / 9
+                    ))
+                    assertRect(actual, equals: expected)
                 }
             }
         }
@@ -379,23 +376,23 @@ final class PlayerVideoZoomTests: XCTestCase {
         XCTAssertNil(zoom.videoRect(in: .zero, aspectRatio: 16 / 9))
     }
 
-    func testNormalFitsTheWholePictureInsidePortraitLandscapeAndTabletSafeAreas() throws {
+    func testNormalFitsTheWholePictureToTheViewportRegardlessOfCutout() throws {
         for (bounds, insets) in safeAreaCases {
             let safe = bounds.inset(by: insets)
             for aspect: Double in [4 / 3, 16 / 9, 2.4, 9 / 16] {
                 let normal = PlayerVideoZoom()
                 let expected = try XCTUnwrap(SubtitleOverlayGeometry.aspectFitRect(
-                    in: safe, aspectRatio: CGFloat(aspect)
+                    in: bounds, aspectRatio: CGFloat(aspect)
                 ))
                 let picture = try XCTUnwrap(normal.videoRect(in: bounds, aspectRatio: aspect, fitBounds: safe))
                 assertRect(picture, equals: expected)
-                XCTAssertTrue(safe.insetBy(dx: -0.001, dy: -0.001).contains(picture))
+                XCTAssertTrue(bounds.insetBy(dx: -0.001, dy: -0.001).contains(picture))
                 XCTAssertEqual(picture.width / picture.height, aspect, accuracy: 0.0001)
                 let scale = normal.scaleFactors(in: bounds, aspectRatio: aspect, fitBounds: safe)
                 XCTAssertEqual(scale.dx, scale.dy)
                 XCTAssertLessThanOrEqual(scale.dx, 1.0001)
-                XCTAssertEqual(picture.midX, safe.midX, accuracy: 0.0001)
-                XCTAssertEqual(picture.midY, safe.midY, accuracy: 0.0001)
+                XCTAssertEqual(picture.midX, bounds.midX, accuracy: 0.0001)
+                XCTAssertEqual(picture.midY, bounds.midY, accuracy: 0.0001)
 
                 let crop = PlayerVideoZoom(mode: .fill)
                 let cropped = try XCTUnwrap(crop.videoRect(in: bounds, aspectRatio: aspect, fitBounds: safe))
@@ -409,12 +406,10 @@ final class PlayerVideoZoomTests: XCTestCase {
         }
     }
 
-    func testCustomRemainsRelativeToNormalOnlyWhenTheCallerOptsIntoSafeFitting() throws {
+    func testCustomRemainsRelativeToTheSafeFitWhenTheCallerOptsIn() throws {
         for (bounds, insets) in safeAreaCases {
             let safe = bounds.inset(by: insets)
-            let normal = try XCTUnwrap(PlayerVideoZoom().videoRect(
-                in: bounds, aspectRatio: 16 / 9, fitBounds: safe
-            ))
+            let normal = try XCTUnwrap(SubtitleOverlayGeometry.aspectFitRect(in: safe, aspectRatio: 16 / 9))
             for percent in [50, 100, 150, 200] {
                 let zoom = PlayerVideoZoom(mode: .custom, customPercent: percent)
                 let rect = try XCTUnwrap(zoom.videoRect(in: bounds, aspectRatio: 16 / 9, fitBounds: safe))
@@ -428,13 +423,13 @@ final class PlayerVideoZoomTests: XCTestCase {
         }
     }
 
-    func testSafeFittingUsesTheSameShiftAndScaleForAuthoredTextAndBitmapCues() throws {
+    func testNormalUsesTheFullViewportForAuthoredTextAndBitmapCues() throws {
         for (bounds, insets) in safeAreaCases {
             let safe = bounds.inset(by: insets)
             let picture = try XCTUnwrap(PlayerVideoZoom().videoRect(
                 in: bounds, aspectRatio: 16 / 9, fitBounds: safe
             ))
-            let expected = try XCTUnwrap(SubtitleOverlayGeometry.aspectFitRect(in: safe, aspectRatio: 16 / 9))
+            let expected = try XCTUnwrap(SubtitleOverlayGeometry.aspectFitRect(in: bounds, aspectRatio: 16 / 9))
             let anchor = CGPoint(x: 0.2, y: 0.7)
             let origin = SubtitleOverlayGeometry.anchoredOrigin(
                 anchor: anchor, alignment: .topLeft, contentSize: CGSize(width: 20, height: 10),
@@ -457,17 +452,18 @@ final class PlayerVideoZoomTests: XCTestCase {
     func testMissingAspectAndInvalidSafeBoundsRemainFiniteAndPreserveLegacyDefaults() throws {
         let bounds = CGRect(x: 12, y: 20, width: 844, height: 390)
         let safe = bounds.inset(by: UIEdgeInsets(top: 9, left: 60, bottom: 21, right: 12))
+        let safeZoom = PlayerVideoZoom(mode: .custom)
         for aspect: Double? in [nil, 0, -.infinity, .nan] {
-            let frame = PlayerVideoZoom().surfaceFrame(in: bounds, aspectRatio: aspect, fitBounds: safe)
+            let frame = safeZoom.surfaceFrame(in: bounds, aspectRatio: aspect, fitBounds: safe)
             XCTAssertTrue(safe.insetBy(dx: -0.001, dy: -0.001).contains(frame))
             XCTAssertNil(PlayerVideoZoom().videoRect(in: bounds, aspectRatio: aspect, fitBounds: safe))
-            XCTAssertEqual(PlayerVideoZoom().surfaceFrame(in: bounds, aspectRatio: aspect), bounds)
+            XCTAssertEqual(PlayerVideoZoom().surfaceFrame(in: bounds, aspectRatio: aspect, fitBounds: safe), bounds)
         }
         for invalid in [CGRect.zero, .null, .infinite, CGRect(x: -500, y: -500, width: 1, height: 1)] {
-            XCTAssertEqual(PlayerVideoZoom().videoRect(in: bounds, aspectRatio: 16 / 9, fitBounds: invalid),
-                           PlayerVideoZoom().videoRect(in: bounds, aspectRatio: 16 / 9))
+            XCTAssertEqual(safeZoom.videoRect(in: bounds, aspectRatio: 16 / 9, fitBounds: invalid),
+                           safeZoom.videoRect(in: bounds, aspectRatio: 16 / 9))
         }
-        assertRect(try XCTUnwrap(PlayerVideoZoom().videoRect(
+        assertRect(try XCTUnwrap(safeZoom.videoRect(
             in: bounds, aspectRatio: 16 / 9, fitBounds: bounds.insetBy(dx: -30, dy: -40)
         )), equals: try XCTUnwrap(PlayerVideoZoom().videoRect(in: bounds, aspectRatio: 16 / 9)))
     }

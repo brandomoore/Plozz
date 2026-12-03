@@ -920,6 +920,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     for: request,
                     sourceURL: url
                 )
+                // A long opening GOP can take longer to seal than the startup watchdog allows.
+                options.progressiveSegmentDelivery = Self.usesProgressiveSegments(for: request, url: url)
                 let boundedProbe = PlozzigenRemoteProbePolicy.apply(to: &options, request: request, url: url)
                 if boundedProbe {
                     HandoffDiagnostics.emit("aether PROBE_POLICY kind=bounded-remote-av1")
@@ -1215,6 +1217,16 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     nonisolated static func supportsFELConversion(for request: PlaybackRequest) -> Bool {
         !request.suppressOrdinaryWatchReporting && request.externalAudioURL == nil
             && request.discPlayback != .openMenu
+    }
+
+    nonisolated static func usesProgressiveSegments(for request: PlaybackRequest, url: URL) -> Bool {
+        guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              request.deliveryMode == .directPlay || request.deliveryMode == .plozzigen,
+              !request.isManifestStream, !request.isTranscoding, !request.suppressOrdinaryWatchReporting,
+              request.discPlayback == .playVideo, request.externalAudioURL == nil,
+              let metadata = request.localRemuxSource?.sourceMetadata ?? request.sourceMetadata,
+              ["matroska", "mkv"].contains(metadata.container?.lowercased() ?? "") else { return false }
+        return ["hevc", "h265", "hvc1", "hev1"].contains(metadata.video?.codec?.lowercased() ?? "")
     }
 
     func onDemandLoadOptions(
