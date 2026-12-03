@@ -18,6 +18,7 @@ public struct SiloCredential: Codable, Sendable, CustomStringConvertible {
     public var expiresAt: Date
     public let profileToken: String?
     public var refreshPending: Bool?
+    var refreshRetryAt: Date?
 
     public var description: String { "SiloCredential(<redacted>)" }
 

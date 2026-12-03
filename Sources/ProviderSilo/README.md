@@ -175,7 +175,12 @@ These Home and device-login contracts were checked at upstream revision
   JWT; this client recovery policy is not a claim that Silo refresh is single-use.
   A refresh proven by transport metrics not to have been transmitted
   restores the original credential for a later retry after an outage; missing
-  evidence is never treated as proof. Library errors retain their real cause,
+  evidence is never treated as proof. When Silo explicitly refuses renewal
+  with `503 provider_unavailable` or `503 dependency_unavailable`, it guarantees
+  the session is still valid. Plozz keeps the login and honors `Retry-After`
+  across app restarts (one minute when absent) before the next request can
+  renew it. An unrecognized 503 does not carry that guarantee.
+  Library errors retain their real cause,
   so expired authentication offers sign-in rather than an endless offline retry.
   Silo logins are not cloned through device-to-device transfer or iCloud Keychain.
   With iCloud Sync enabled, the shared encrypted provider channel can use an
