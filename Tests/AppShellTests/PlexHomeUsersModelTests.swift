@@ -74,6 +74,32 @@ final class PlexHomeUsersModelTests: XCTestCase {
         return (model, hub, profiles)
     }
 
+    func testUpgradeWithMissingPlexViewerAsksWithoutRelinkingTheServer() throws {
+        let profileStore = ProfileStore(defaults: makeDefaults())
+        let viewer = Profile(id: "viewer", name: "Viewer")
+        let other = Profile(id: "other", name: "Other", plexHomeUserBindings: [
+            "shared": .init(homeUserID: "managed", name: "Managed", requiresPIN: true),
+            "disabled": .init(homeUserID: "managed", name: "Managed", requiresPIN: true)
+        ])
+        profileStore.saveProfiles([viewer, other])
+        profileStore.setActiveProfileID(viewer.id)
+        profileStore.setActiveAccountIDs(["shared", "ordinary"], forProfile: viewer.id)
+        let (model, hub, profiles) = try makeModel(accountIDs: ["shared", "ordinary", "disabled"], profileStore: profileStore)
+        model.ensurePlexIdentityForActiveProfile()
+        XCTAssertEqual(hub.pendingIdentityAccount?.id, "shared")
+        XCTAssertEqual(model.resolvedToken(for: "ordinary"), "admin-ordinary")
+        XCTAssertNil(model.resolvedToken(for: "shared"))
+        XCTAssertNil(model.resolvedToken(for: "disabled"))
+        XCTAssertEqual(profiles.profiles.first { $0.id == other.id }, other)
+
+        var declined = profiles.activeProfile
+        declined.declineAccountWatchlist("shared")
+        profiles.update(declined)
+        model.activeAccountsDidChange()
+        XCTAssertNil(hub.pendingIdentityAccount, "Dismissing the question must not trap the viewer in a loop.")
+        XCTAssertNil(model.resolvedToken(for: "shared"))
+    }
+
     func testLiveTVPlexHomeScopesAndUnbindingFailClosedUntilCredentialReconciliation() async throws {
         let (model, hub, profiles) = try makeModel(accountIDs: ["a"])
         hub.registry.register(.plex) { LiveTVAccountsTestProvider(session: $0.session) }

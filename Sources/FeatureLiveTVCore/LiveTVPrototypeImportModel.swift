@@ -69,7 +69,7 @@ private final class LiveTVImportGuideCoverage {
 }
 
 public typealias LiveTVGeneratedProgramLoader =
-    @MainActor (Set<String>, DateInterval) throws -> [LiveTVPrototypeProgram]
+    @MainActor (Set<String>, DateInterval, LiveTVProgramSearchMatcher, Int) async throws -> [LiveTVPrototypeProgram]
 
 @MainActor
 @Observable
@@ -1201,6 +1201,10 @@ public final class LiveTVPrototypeImportModel {
         let searchRevision = catalogRevision
         let catalog = catalog ?? publishedModel
         let modelRevision = catalog?.catalogRevision
+        func checkRequest() throws {
+            guard revision == request, searchRevision == catalogRevision, modelRevision == catalog?.catalogRevision,
+                  !Task.isCancelled, catalogIsAuthorized() else { throw CancellationError() }
+        }
         let known = Set((catalog?.channels ?? sourceChannels).map(\.id))
         let eligible = catalog?.programmeSearchChannelIDs ?? known
         let allowed = (allowedChannelIDs ?? eligible).intersection(known).intersection(eligible)
@@ -1208,6 +1212,7 @@ public final class LiveTVPrototypeImportModel {
         var results = LiveTVProgramSearchResults(limit: limit)
         let generatedIDs = Set((catalog?.channels ?? sourceChannels).filter { $0.source == .plozz }.map(\.id))
         let requestedGeneratedIDs = allowed.intersection(generatedIDs)
+        let generatedProgramLoader = self.generatedProgramLoader
         let cachedNativeIDs = generatedProgramLoader == nil ? allowed : allowed.subtracting(generatedIDs)
         if let catalog {
             for program in catalog.cachedNativePrograms(
@@ -1231,9 +1236,17 @@ public final class LiveTVPrototypeImportModel {
                 results.insert(program)
             }
         }
+        let indexed = try await cache?.searchPrograms(
+            query: query, sourceIDs: enabledSourceIDs, range: range, limit: results.limit,
+            selectedSourceByChannel: selectedSourceByChannel, allowedChannelIDs: allowed,
+            sourceURLs: Dictionary(uniqueKeysWithValues: guideSources.filter {
+                enabledSourceIDs.contains($0.id) && cachedPlaylists[$0.playlistSourceID] != nil
+            }.map { ($0.id, $0.source.url) })
+        )
         if let generatedProgramLoader, !requestedGeneratedIDs.isEmpty {
-            let programs = try generatedProgramLoader(requestedGeneratedIDs, range)
-            guard programs.count <= LiveTVXMLTVParser.maximumRetainedPrograms,
+            try checkRequest()
+            let programs = try await generatedProgramLoader(requestedGeneratedIDs, range, matcher, results.limit)
+            guard programs.count <= results.limit,
                   programs.allSatisfy({
                       requestedGeneratedIDs.contains($0.channelID)
                           && $0.start.timeIntervalSince1970.isFinite && $0.end.timeIntervalSince1970.isFinite
@@ -1243,18 +1256,8 @@ public final class LiveTVPrototypeImportModel {
         } else if generatedProgramLoader == nil {
             for program in generatedPrograms where matches(program) { results.insert(program) }
         }
-        if let cache {
-            let indexed = try await cache.searchPrograms(
-                query: query, sourceIDs: enabledSourceIDs, range: range, limit: limit,
-                selectedSourceByChannel: selectedSourceByChannel, allowedChannelIDs: allowed,
-                sourceURLs: Dictionary(uniqueKeysWithValues: guideSources.filter {
-                    enabledSourceIDs.contains($0.id) && cachedPlaylists[$0.playlistSourceID] != nil
-                }.map { ($0.id, $0.source.url) })
-            )
-            for program in indexed { results.insert(program) }
-        }
-        guard revision == request, searchRevision == catalogRevision, modelRevision == catalog?.catalogRevision,
-              !Task.isCancelled, catalogIsAuthorized() else { throw CancellationError() }
+        for program in indexed ?? [] { results.insert(program) }
+        try checkRequest()
         return results.sorted
     }
 

@@ -85,6 +85,9 @@ household multi-user UI on top of `CoreModels.ProfileStore`.
   household accounts. Saved IDs remain available for sync and reconnection.
   New profiles start empty. On upgrade, a legacy profile without a selection
   keeps the accounts it previously used; it does not gain later additions.
+  Migration reads the saved account IDs, not the credentials for each server.
+  An unavailable network share cannot hide other servers or block the restore
+  of a profile's already selected servers.
   If conversion is interrupted before a viewer's selection is available, sync
   keeps its last known copy without granting access from it. A retry that finds
   conversion already finished reloads each viewer's saved selection, including

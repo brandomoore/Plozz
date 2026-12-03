@@ -543,12 +543,22 @@ public final class PlexHomeUsersModel {
     /// Renewing the household login cannot supply a missing viewer identity.
     /// Reopen the viewer's question only for an already selected, unusable server.
     public func recoverViewerSelectionAfterSignIn(accountID: String) {
-        guard pendingBindingChange == nil, pendingPlexUserSelection == nil,
-              accountsProviders.activeAccountIDs.contains(accountID),
-              let account = accountsProviders.accounts.first(where: { $0.id == accountID && $0.server.provider == .plex }),
-              requiresUnresolvedHomeBinding(for: account) else { return }
+        guard accountsProviders.activeAccountIDs.contains(accountID),
+              let account = accountsProviders.accounts.first(where: { $0.id == accountID && $0.server.provider == .plex })
+        else { return }
+        recoverViewerSelection(for: [account], includingDeclined: true)
+    }
+
+    private func recoverViewerSelection(for selectedPlexAccounts: [Account], includingDeclined: Bool) {
+        guard pendingBindingChange == nil, pendingPlexUserSelection == nil else { return }
         var profile = profilesModel.activeProfile
-        if profile.noteAccountAwaitingIdentity(accountID) { profilesModel.update(profile) }
+        var changed = false
+        for account in selectedPlexAccounts
+        where (includingDeclined || !profile.declinedWatchlistAccountIDs.contains(account.id))
+            && requiresUnresolvedHomeBinding(for: account) {
+            if profile.noteAccountAwaitingIdentity(account.id) { changed = true }
+        }
+        if changed { profilesModel.update(profile) }
     }
 
     private func hasCurrentCredentialSource(for accountID: String) -> Bool {
@@ -1035,8 +1045,8 @@ public final class PlexHomeUsersModel {
     /// - Unresolved bindings verify current protection before authenticating.
     /// - Verification is neutral loading; only confirmed protection shows a PIN.
     ///   Subsequent accounts are processed after the current one authenticates.
-    /// - An account with no binding drops any existing override for that
-    ///   account (back to the admin user).
+    /// - An unbound account drops stale overrides. When a Home identity is
+    ///   required, ask the viewer rather than using the household credential.
     public func ensurePlexIdentityForActiveProfile() {
         reconciledProfileID = profilesModel.activeProfileID
         clearDisabledPlexIdentities()
@@ -1052,6 +1062,7 @@ public final class PlexHomeUsersModel {
         let plexAccounts = accountsProviders.accounts.filter {
             $0.server.provider == .plex && accountsProviders.activeAccountIDs.contains($0.id)
         }
+        recoverViewerSelection(for: plexAccounts, includingDeclined: false)
         let boundCount = plexAccounts.filter { profile.homeUserBinding(forPlexAccount: $0.id) != nil }.count
         PlozzLog.boot("ensurePlexIdentity profile=\(profile.id) plexAccounts=\(plexAccounts.count) withBinding=\(boundCount) gen=\(self.plexIdentityGeneration)")
 
@@ -1850,7 +1861,7 @@ public final class PlexHomeUsersModel {
             guard isCurrentSwitch() else {
                 return .failure(CancellationError())
             }
-            PlozzLog.auth.error("Plex Home-user switch failed: \(error)")
+            PlozzLog.auth.error("Plex Home-user switch request failed")
             HandoffDiagnostics.emit("plex-home SWITCH failed=request")
             if refreshServerCredential, pendingPlexPINRequest?.accountID == accountID {
                 plexPINError = ProfileLockCopy.plexSwitchFailed

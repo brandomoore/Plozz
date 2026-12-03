@@ -320,7 +320,8 @@ public struct URLSessionHTTPClient: HTTPClient {
                      .clientCertificateRejected, .clientCertificateRequired:
                     throw HTTPServerTrustFailure()
                 default:
-                    throw urlError
+                    // URLSession can attach the complete failing URL to userInfo.
+                    throw endpoint.redactsURLForLogging ? URLError(urlError.code) : urlError
                 }
             }
             throw Self.map(urlError)

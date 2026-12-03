@@ -7,7 +7,7 @@ import CoreModels
 /// derivation and Trakt-mirror policy live in exactly one place.
 public enum WatchMutationFactory {
     /// Considered "finished" at or above this watched percentage — finishing marks
-    /// the title played everywhere, clears resume, and mirrors to Trakt.
+    /// the title played, clears resume, and offers the report to eligible trackers.
     public static let finishedThreshold: Double = 90
 
     /// Every server target this title should converge on, addressed by *that
@@ -109,6 +109,8 @@ public enum WatchMutationFactory {
             year: item.productionYear,
             seasonNumber: item.seasonNumber,
             episodeNumber: item.episodeNumber,
+            episodeNumberEnd: item.episodeNumberEnd,
+            episodeOrdering: item.episodeOrdering,
             providerIDs: item.providerIDs,
             progress: progress
         )
@@ -150,7 +152,7 @@ public enum WatchMutationFactory {
     }
 
     /// Both explicit watch-state actions clear resume everywhere. Only marking
-    /// watched mirrors to Trakt (write-if-missing); unwatch never deletes history
+    /// watched offers a report to eligible trackers; unwatch never deletes history
     /// from external trackers.
     public static func playedToggle(item: MediaItem, played: Bool, primaryAccountID: String?, additionalSources: [MediaSourceRef] = [], crossServerSync: Bool = true, capturedAt: Date = Date()) -> WatchMutation? {
         let targets = targets(for: item, primaryAccountID: primaryAccountID, additionalSources: additionalSources, crossServerSync: crossServerSync)
@@ -204,12 +206,6 @@ public enum WatchMutationFactory {
         return mutation
     }
 
-    /// The convergence mutation for leaving the player: at/above the finished
-    /// threshold it marks the title played everywhere (clearing resume) and mirrors
-    /// to Trakt; otherwise it writes the resume position to every server so a
-    /// best-source switch resumes where you left off, on whichever server backs it.
-    /// Returns `nil` when there is nothing worth converging (no targets, or an
-    /// unfinished item barely started).
     /// Takes a title off Continue Watching by clearing its saved position, on
     /// every server that holds it.
     ///
@@ -281,8 +277,8 @@ public enum WatchMutationFactory {
         })
     }
 
-    /// External players cannot send Plozz's realtime scrobbles. Their return
-    /// opts into a durable Trakt pause without changing completed-watch mirrors.
+    /// A finished play queues watched state and eligible tracker reports. An
+    /// unfinished play can queue resume; external players also opt into a durable Trakt pause.
     public static func playbackStop(item: MediaItem, position: TimeInterval, watchedPercent: Double, primaryAccountID: String?, additionalSources: [MediaSourceRef] = [], crossServerSync: Bool = true, reportTraktProgress: Bool = false, capturedAt: Date = Date()) -> WatchMutation? {
         let targets = targets(for: item, primaryAccountID: primaryAccountID, additionalSources: additionalSources, crossServerSync: crossServerSync)
         guard !targets.isEmpty else { return nil }

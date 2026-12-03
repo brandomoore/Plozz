@@ -298,6 +298,7 @@ public struct PlexAuthClient: Sendable {
             queryItems: queryItems,
             headers: deviceProfile.headers(token: authToken)
         )
+        endpoint.redactsURLForLogging = true
         endpoint.reportsServerTrustFailures = true
         let dto = try await http.decode(PlexHomeSwitchDTO.self, from: endpoint, baseURL: baseURL)
         guard let token = dto.authToken ?? dto.authenticationToken, !token.isEmpty else {

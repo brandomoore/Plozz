@@ -43,7 +43,6 @@ public struct MusicTabView<LandingActions: View>: View {
     private let appTheme: AppTheme
     private let musicPlayer: MusicPlayerSettingsModel
     private let onNavigateBack: (() -> Void)?
-    private let namespace: String?
     private let landingActions: LandingActions
     private let keepsNavigationBar: Bool
     #if os(iOS)
@@ -62,29 +61,22 @@ public struct MusicTabView<LandingActions: View>: View {
     @Binding var showNowPlaying: Bool
     @State private var layoutModel: MusicLandingLayoutModel
 
-    public init(accounts: [ResolvedAccount], visibleLibraryIDs: [String: [String]] = [:], controller: AudioPlaybackController, authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving, appTheme: AppTheme = .system, musicPlayer: MusicPlayerSettingsModel, showNowPlaying: Binding<Bool>, navigation: MusicNavigation? = nil, namespace: String? = nil, onNavigateBack: (() -> Void)? = nil, keepsNavigationBar: Bool = false, @ViewBuilder landingActions: () -> LandingActions = { EmptyView() }) {
+    public init(accounts: [ResolvedAccount], profileID: String, visibleLibraryIDs: [String: [String]] = [:], controller: AudioPlaybackController, authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving, appTheme: AppTheme = .system, musicPlayer: MusicPlayerSettingsModel, showNowPlaying: Binding<Bool>, navigation: MusicNavigation? = nil, namespace: String? = nil, onNavigateBack: (() -> Void)? = nil, keepsNavigationBar: Bool = false, @ViewBuilder landingActions: () -> LandingActions = { EmptyView() }) {
         self.context = MusicContext(
             accounts: accounts,
-            visibleLibraryIDs: visibleLibraryIDs.isEmpty ? nil : visibleLibraryIDs
+            visibleLibraryIDs: visibleLibraryIDs.isEmpty ? nil : visibleLibraryIDs,
+            profileID: profileID
         )
         self.controller = controller
         self.authenticatedHTTPResolver = authenticatedHTTPResolver
         self.appTheme = appTheme
         self.musicPlayer = musicPlayer
         self.onNavigateBack = onNavigateBack
-        self.namespace = namespace
         self.landingActions = landingActions()
         self.keepsNavigationBar = keepsNavigationBar
         self._showNowPlaying = showNowPlaying
         self._navigation = State(initialValue: navigation ?? MusicNavigation())
         self._layoutModel = State(initialValue: MusicLandingLayoutModel(store: MusicLandingLayoutStore(namespace: namespace)))
-    }
-
-    private var landingID: [String] {
-        [namespace ?? ""] + context.accounts.flatMap {
-            [$0.account.id, $0.account.server.identityKey, $0.credentialRevision.rawValue.uuidString,
-             $0.provider.session.userID, $0.plexHomeUserID ?? ""]
-        } + [MusicLandingCache.key(visibleLibraryIDs: context.visibleLibraryIDs ?? [:])]
     }
 
     public var body: some View {
@@ -98,7 +90,7 @@ public struct MusicTabView<LandingActions: View>: View {
                 layout: layoutModel.layout,
                 landingActions: { landingActions }
             )
-            .id(landingID)
+            .id(context.landingCacheKey)
             .navigationDestination(for: MusicRoute.self) { route in
                 destination(for: route)
             }

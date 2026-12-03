@@ -12,7 +12,7 @@ final class WatchlistArtworkBatchTests: XCTestCase {
             secondAccount.id = "second"
             secondAccount.userID = "second-user"
             try host.accountsProviders.accountStore.add(secondAccount, token: "SECOND-TOKEN")
-            host.accountsProviders.accountStore.setActiveAccountIDs(["acct", "second"])
+            host.profiles.setActiveAccountIDs(["acct", "second"], for: host.profiles.activeProfileID)
             host.accountsProviders.reloadAccounts()
             let provider = try XCTUnwrap(host.accountsProviders.provider(forAccountID: "acct"))
             let url = SyncURLSanitizer.sanitize(try XCTUnwrap(

@@ -1240,24 +1240,26 @@ public struct JellyfinClient: Sendable {
 
     var canRequestHEVC: Bool { capabilityProfile.canRequestHEVC }
 
-    /// Explicit source discovery. GET can trigger server-side probing; it is not
-    /// a passive metadata read. Its PlaySessionId is not an encoding lease.
+    /// Explicit source discovery can trigger server-side probing. Its PlaySessionId is not an encoding lease.
     func playbackSourceInventory(userID: String, itemID: String) async throws -> PlaybackInfoResponse {
+        let endpoint = Endpoint(
+            method: providerKind == .emby ? .post : .get,
+            path: "/Items/\(itemID)/PlaybackInfo",
+            queryItems: [URLQueryItem(name: "UserId", value: userID)],
+            headers: authHeaders,
+            allowsAutomaticAddressRetry: false
+        )
+        // Emby 4.11 treats a bodyless request as playback negotiation, not inventory.
+        let request = providerKind == .emby
+            ? try endpoint.jsonBody(["IsPlayback": false, "AutoOpenLiveStream": false])
+            : endpoint
         let result = try await HTTPResponseDiagnostics.$route.withValue(.playbackInventory) {
             try await playbackRequests.inventory(
                 server: playbackServerKey,
-                key: .init(scope: inventoryScope, userID: userID, itemID: itemID)
+                key: .init(scope: inventoryScope, userID: userID, itemID: itemID),
+                retryRateLimit: request.method == .get
             ) {
-                try await interactiveHTTP.decode(
-                    PlaybackInfoResponse.self,
-                    from: Endpoint(
-                        path: "/Items/\(itemID)/PlaybackInfo",
-                        queryItems: [URLQueryItem(name: "UserId", value: userID)],
-                        headers: authHeaders,
-                        allowsAutomaticAddressRetry: false
-                    ),
-                    baseURL: baseURL
-                )
+                try await interactiveHTTP.decode(PlaybackInfoResponse.self, from: request, baseURL: baseURL)
             }
         }
         try Task.checkCancellation()
