@@ -66,6 +66,16 @@ new cards need a live load and come only from resolved, selected accounts.
 On backgrounding, the app commits a pending selection and notifies tvOS before
 suspension. tvOS controls when its Home Screen requests and redraws the shelf.
 
+To diagnose a stale Home Screen on hardware, distinguish a published snapshot
+from an extension response. In Debug builds the extension logs `Extension response`
+in the `com.plozz.app` / `top-shelf` log after calling tvOS's completion handler.
+When its App Group is available it also replaces `Library/Caches/topshelf-last-response-<uid>`
+there. The file's modification time, process UID/PID, result, and selection tag
+identify the last answer in that container. Compare the tag with the first eight
+bytes of SHA-256 of the snapshot's uppercase authorization UUID string (hex).
+Neither titles nor credentials are recorded. A response is not proof tvOS drew
+the cards; a missing receipt in one container says nothing about another user.
+
 Artwork selection remains on the main actor, but `TopShelfArtworkEncoder`
 serializes PNG poster and JPEG backdrop compression on its own actor so an
 export cannot block Home navigation. Cancellation skips queued compression and

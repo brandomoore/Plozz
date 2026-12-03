@@ -21,13 +21,20 @@ final class TopShelfContentBuilderTests: XCTestCase {
             try files(user).save(shelf)
         }
         for user in ["first", "second", "first"] {
-            let content = try XCTUnwrap(TopShelfContentBuilder.currentContent { files(user) } as? TVTopShelfSectionedContent)
+            let response = TopShelfContentBuilder.read { files(user) }
+            let content = try XCTUnwrap(response.content as? TVTopShelfSectionedContent)
             XCTAssertEqual(content.sections.first?.items.first?.title, "\(user) movie")
+            XCTAssertEqual(response.status, .served)
+            XCTAssertEqual(response.authorizationID, files(user).load()?.authorizationID)
         }
-        XCTAssertNil(TopShelfContentBuilder.currentContent { files("unvisited") })
+        let unvisited = TopShelfContentBuilder.read { files("unvisited") }
+        XCTAssertEqual(unvisited.status, .noAuthorizedSnapshot)
+        XCTAssertNil(unvisited.content)
         var users = ["first", "second"].makeIterator()
-        XCTAssertNil(TopShelfContentBuilder.currentContent { users.next().map(files) },
-                     "Switching system users during a request must not return the previous viewer's titles")
+        let changed = TopShelfContentBuilder.read { users.next().map(files) }
+        XCTAssertEqual(changed.status, .selectionChanged)
+        XCTAssertNil(changed.authorizationID)
+        XCTAssertNil(changed.content, "Switching system users during a request must not return the previous viewer's titles")
     }
 
     func testDifferentViewerGrantsNeverReuseNativeCardIdentity() throws {
