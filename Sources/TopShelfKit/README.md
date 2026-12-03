@@ -73,7 +73,9 @@ shelf, even if tvOS has since replaced the view task that requested the refresh.
 On backgrounding, the app commits a pending selection and notifies tvOS before
 suspension. tvOS controls when its Home Screen requests and redraws the shelf.
 
-**Managed Apple TV profiles:** On a physical tvOS 27.2.1 Apple TV, switching
+### Apple TV profile switching
+
+On a physical tvOS 27.2.1 Apple TV, switching
 between an Apple Account profile and a managed profile left both extension
 processes reading the same Keychain-selected directory. An on-device comparison
 also bound an app-private defaults marker to a directory in App Group
@@ -86,6 +88,15 @@ does not identify the selected Control Center profile. In this setup the
 shelf follows the viewer selected **in Plozz**, not the managed-profile switch.
 Do not treat a PID, the order of callbacks, or a switch between synthetic test
 directories as evidence that the viewer changed on the Home Screen.
+
+[Apple documents separate storage for system users](https://developer.apple.com/documentation/tvservices/mapping-apple-tv-users-to-app-profiles);
+it does not document a supported API to identify the viewer in a Top Shelf request.
+[Infuse documents a similar Home Screen issue](https://support.firecore.com/hc/en-us/articles/33562286594071-Multiple-User-Profiles)
+and says it reported it to Apple. This corroborates the symptom, not its cause.
+Settings describes what viewers may see and how to opt out, without promising
+that reopening Plozz refreshes the Home Screen.
+
+### Extension diagnostics
 
 To diagnose a stale Home Screen on hardware, distinguish a published snapshot
 from an extension response. In Debug builds the extension logs `Extension response`

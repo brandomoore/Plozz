@@ -63,7 +63,11 @@ final class TopShelfSettingsHostedTests: XCTestCase {
             XCTAssertEqual(TopShelfSettingsModel(defaults: defaults).settings, model.settings)
         }
         try await Task.sleep(for: .milliseconds(400))
-        let image = DetailTransitionSnapshot.image(of: window)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 2
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
+        }
         let attachment = XCTAttachment(image: image)
         attachment.name = "Apple TV user’s Top Shelf settings"
         attachment.lifetime = .keepAlways
@@ -80,7 +84,7 @@ final class TopShelfSettingsHostedTests: XCTestCase {
         let text = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
         for label in [
             "Top Shelf", "Show Top Shelf", "Continue Watching", "Recently Added",
-            "top row", "Home Screen", "current Apple TV user",
+            "top row", "Home Screen", "Control Center", "previous viewer", "off for privacy",
             "Posters", "Full Screen"
         ] {
             XCTAssertTrue(text.localizedCaseInsensitiveContains(label), "Missing settings copy \(label): \(text)")

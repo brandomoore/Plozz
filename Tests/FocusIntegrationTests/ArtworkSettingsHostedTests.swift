@@ -168,6 +168,8 @@ final class ArtworkSettingsHostedTests: XCTestCase {
         ) { window in
             let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
             let label = try XCTUnwrap(self.collectionLabelFrames(in: window, matchingText: "Show Top Shelf").first)
+            XCTAssertFalse(try self.collectionLabelFrames(in: window, matchingText: "privacy").isEmpty,
+                           "The privacy warning must be visible before enabling Top Shelf.")
             let focused = try self.nativeFocusedFrame(system, in: window)
             XCTAssertTrue(focused.contains(CGPoint(x: label.frame.midX, y: label.frame.midY)))
             XCTAssertEqual(model.settings, initial)

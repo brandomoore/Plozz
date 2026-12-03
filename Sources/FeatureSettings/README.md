@@ -736,8 +736,10 @@ for Continue Watching and Recently Added counts (4 by default, 1–20 each).
 `TopShelfSettingsModel` stores preferences in the current Apple TV user's
 standard defaults, shared by that user's Plozz profiles and excluded from profile transfer and sync. Household settings require an
 adult profile; changing these counts never broadens the shelf's content access.
-The page explains how top-row apps appear on the Apple TV Home Screen. The
-default-on **Show Top Shelf** switch clears published media when disabled and
+The **Show Top Shelf** label explains top-row placement and warns, before the
+switch is enabled or disabled, that switching profiles in Control Center can
+leave the previous viewer's titles visible. See the [on-device findings](../TopShelfKit/README.md#apple-tv-profile-switching).
+The default-on switch clears published media when disabled and
 hides the count controls while retaining both counts for re-enabling.
 The category uses a monochrome Home Screen icon with the shelf highlighted.
 Posters / Full Screen reuse the shared `PreviewCard` focus and selection style
