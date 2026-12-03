@@ -12,9 +12,9 @@ public struct HomeRowBrowseView<Card: View>: View {
     @Environment(\.plozzMetrics) private var metrics
     @Environment(\.plozzNavigationContentInset) private var navigationInset
     @State private var moreRequest = 0
+    @State private var finishedOpeningLoad = false
     #if os(iOS)
     @Environment(\.themePalette) private var palette
-    @State private var finishedOpeningLoad = false
     #endif
     #if os(tvOS)
     @Namespace private var entryFocusScope
@@ -71,9 +71,7 @@ public struct HomeRowBrowseView<Card: View>: View {
         .accessibilityIdentifier("home-row-browser")
         .task(id: LoadKey(query: model.query, snapshot: model.liveSnapshot)) {
             await model.load()
-            #if os(iOS)
             if !Task.isCancelled { finishedOpeningLoad = true }
-            #endif
         }
         .task(id: moreRequest) {
             guard moreRequest > 0, !model.isLoading else { return }
@@ -146,7 +144,7 @@ public struct HomeRowBrowseView<Card: View>: View {
                         )
                         #endif
                         .onAppear {
-                            if item.stablePresentationID == model.items.last?.stablePresentationID,
+                            if finishedOpeningLoad, item.stablePresentationID == model.items.last?.stablePresentationID,
                                model.hasMore, !model.isLoading, model.error == nil {
                                 moreRequest += 1
                             }
@@ -167,7 +165,7 @@ public struct HomeRowBrowseView<Card: View>: View {
                 Text(error.userMessage)
                 Button("Retry") { moreRequest += 1 }
             }
-        } else if model.isLoading || model.query != model.appliedQuery {
+        } else if model.isLoading || model.query != model.appliedQuery || (!finishedOpeningLoad && model.hasMore) {
             ProgressView().frame(maxWidth: .infinity)
         } else if model.hasMore {
             Button("Load more") { moreRequest += 1 }

@@ -85,9 +85,11 @@ and library grids use that same mobile toolbar placement, keeping supported
 query actions available while the content scrolls without adding a pinned
 content header.
 On iPhone and iPad, the expanded row keeps Home's ambient background (or the
-theme's solid color when gradients are off). A pending first page or replacement
-query shows placeholders in the same grid as the results. Cached shelves appear
-immediately; fetching another page leaves the visible cards in place.
+theme's solid color when gradients are off). Opening a row shows its already-loaded
+titles and cached posters immediately. A paged shelf still fetches from its original
+cursor: the response replaces the preview rather than appending duplicate cards or
+skipping records filtered out of Home. A first page without a usable preview or a
+replacement sort/filter shows grid placeholders; pagination keeps visible cards in place.
 Library Browse places Filter before Sort on both platforms, keeping Sort at the
 trailing end of the query controls.
 

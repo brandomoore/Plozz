@@ -94,6 +94,8 @@ final class MultiSourceRowTests: XCTestCase {
                 accounts: [account], visibility: visibility, isCurrent: { true }
             )
             XCTAssertEqual(browser.query, definition.query)
+            XCTAssertEqual(browser.appliedQuery, definition.query)
+            XCTAssertEqual(browser.items, row.items)
             await browser.load()
             XCTAssertNil(browser.error)
             XCTAssertEqual(browser.items, preview.items)
@@ -348,6 +350,9 @@ final class MultiSourceRowTests: XCTestCase {
         XCTAssertEqual(try model.contentSnapshot(for: .watchlist, visibility: .default), [saved])
         authorized = false
         XCTAssertThrowsError(try model.contentSnapshot(for: .watchlist, visibility: .default))
+        let choice = try XCTUnwrap(HomeRowChoice.shared.first { $0.id == .global(.recentlyAdded) })
+        let oldRow = HomePresentationRow(choice: choice, source: .home(.init(kind: .recentlyAdded, items: [saved])))
+        XCTAssertTrue(model.browseRow(oldRow).items.isEmpty)
         authorized = true
         visibility.setEnabled(false, for: "account:movies")
         XCTAssertThrowsError(try model.contentSnapshot(for: .watchlist, visibility: .default))

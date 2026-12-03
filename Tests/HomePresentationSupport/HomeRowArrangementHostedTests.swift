@@ -1367,6 +1367,41 @@ final class HomeRowArrangementHostedTests: XCTestCase {
     }
 
     #if os(iOS)
+    func testHomeRowPaintsItsWarmPosterBeforeTheFirstPageReturns() async throws {
+        let url = try XCTUnwrap(URL(string: "https://home-preview.invalid/\(UUID()).png"))
+        let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
+        let size = CGSize(width: 120, height: 180)
+        let image = UIGraphicsImageRenderer(size: size).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        try seedArtwork(image, at: url, in: cache)
+        defer { cache.removeCachedResponse(for: URLRequest(url: url)) }
+        let decoded = await ArtworkImageCache.shared.image(for: .remote(url), variant: .posterCard)
+        XCTAssertNotNil(decoded)
+
+        let item = MediaItem(id: "home", title: "Home preview", kind: .movie, posterURL: url, allowsTitleBasedMetadataMatching: false)
+        let gate = HomeBrowsePageGate()
+        defer { gate.finish(.failure(CancellationError())) }
+        let model = HomeRowBrowseModel(title: "Shelf", snapshot: [item], loaders: [{ _, _ in try await gate.page() }])
+        var frame = CGRect.zero
+        try await withWindow(size: CGSize(width: 390, height: 844)) {
+            HomeRowBrowseView(model: model, columns: [GridItem(.fixed(150))]) { item in
+                PosterCardView(item: item, enablesAsyncArtworkFallback: false) {}
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+            }
+        } inspect: { window in
+            let pending = try await self.snapshot(window, name: "Home preview while page one is pending")
+            XCTAssertTrue(model.isLoading)
+            let bitmap = try XCTUnwrap(pending.cgImage)
+            let pixels = try self.rgba(bitmap)
+            let center = 4 * (Int(frame.midY) * bitmap.width + Int(frame.midX))
+            XCTAssertFalse(frame.isEmpty)
+            XCTAssertEqual(Array(pixels[center..<(center + 3)]), [255, 0, 0])
+            gate.finish(.success(.init(items: [item], nextOffset: nil)))
+        }
+    }
+
     func testHomeRowContinuesPastAnEmptyFirstPage() async throws {
         let next = MediaItem(id: "visible", title: "Visible movie", kind: .movie)
         let model = HomeRowBrowseModel(title: "Filtered shelf", loaders: [{ start, _ in

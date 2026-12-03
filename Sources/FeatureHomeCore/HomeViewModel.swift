@@ -2282,7 +2282,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 return try await self.contentSnapshot(for: kind, visibility: visibility)
             }
         ) { [weak self] in
-            self?.currentVisibility() == visibility
+            guard let self else { return false }
+            return !self.isInvalidated && self.isSnapshotAccessAllowed() && self.currentVisibility() == visibility
         }
     }
 
