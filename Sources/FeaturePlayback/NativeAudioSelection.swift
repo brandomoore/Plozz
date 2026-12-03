@@ -65,7 +65,7 @@ struct NativeAudioSelection {
         let facts = records.indices.map { index in
             // isEnabled can still describe the previous soundtrack after a
             // confirmed paused switch. Never use it to identify an option.
-            if let match = counterpart(index, in: records, other: assetRecords) { return assetFacts[match] }
+            if let match = AudioLanguagePolicy.counterpart(index, in: records, other: assetRecords) { return assetFacts[match] }
             return .init(codec: records[index].codec)
         }
         for index in records.indices { records[index].channels = facts[index].channels }
@@ -74,7 +74,7 @@ struct NativeAudioSelection {
         let reserved = Set(provider.map(\.id))
         let choices = records.indices.map { index in
             var row = records[index]
-            if let match = counterpart(index, in: records, other: provider),
+            if let match = AudioLanguagePolicy.counterpart(index, in: records, other: provider),
                provider.filter({ $0.id == provider[match].id }).count == 1 {
                 row = provider[match]
                 row.sourceTitle = row.sourceTitle ?? records[index].sourceTitle
@@ -89,35 +89,6 @@ struct NativeAudioSelection {
             return Choice(option: options[index], track: row, facts: facts[index])
         }
         return Self(group: group, choices: choices)
-    }
-
-    /// Only join inventories when the evidence identifies one row in both
-    /// directions. Otherwise keep a native menu row instead of guessing order.
-    private static func counterpart(_ index: Int, in rows: [MediaTrack], other: [MediaTrack]) -> Int? {
-        func match(_ row: MediaTrack, in list: [MediaTrack]) -> Int? {
-            let compatible = list.indices.filter {
-                let candidate = list[$0]
-                if let title = row.sourceTitle, let otherTitle = candidate.sourceTitle,
-                   title.caseInsensitiveCompare(otherTitle) != .orderedSame { return false }
-                return (row.language == nil || candidate.language == nil || LanguageMatch.matches(row.language, candidate.language))
-                    && (row.codec == nil || candidate.codec == nil || row.codec?.lowercased() == candidate.codec?.lowercased())
-                    && (row.channels == nil || candidate.channels == nil || row.channels == candidate.channels)
-            }
-            let names = Set([row.sourceTitle, row.displayTitle].compactMap { $0?.lowercased() }.filter { !$0.isEmpty })
-            let named = compatible.filter { i in
-                [list[i].sourceTitle, list[i].displayTitle].contains { $0.map { names.contains($0.lowercased()) } == true }
-            }
-            if named.count == 1 { return named[0] }
-            guard compatible.count == 1 else { return nil }
-            let index = compatible[0]
-            let candidate = list[index]
-            guard LanguageMatch.matches(row.language, candidate.language)
-                    || (row.codec != nil && candidate.codec != nil)
-                    || (row.channels != nil && candidate.channels != nil) else { return nil }
-            return index
-        }
-        guard let i = match(rows[index], in: other), match(other[i], in: rows) == index else { return nil }
-        return i
     }
 
     private static func sourceName(in metadata: [AVMetadataItem]) async -> String? {

@@ -85,6 +85,36 @@ public enum AudioLanguagePolicy {
         return nil
     }
 
+    /// Only join independent inventories when metadata identifies one row in both directions.
+    public static func counterpart(_ index: Int, in rows: [MediaTrack], other: [MediaTrack]) -> Int? {
+        func match(_ row: MediaTrack, in list: [MediaTrack]) -> Int? {
+            let compatible = list.indices.filter {
+                let candidate = list[$0]
+                if let lhs = trackLanguage(row), let rhs = trackLanguage(candidate),
+                   lhs.contains("-"), rhs.contains("-"), lhs != rhs { return false }
+                if let title = row.sourceTitle, let otherTitle = candidate.sourceTitle,
+                   title.caseInsensitiveCompare(otherTitle) != .orderedSame { return false }
+                return (row.language == nil || candidate.language == nil || LanguageMatch.matches(row.language, candidate.language))
+                    && (row.codec == nil || candidate.codec == nil || row.codec?.lowercased() == candidate.codec?.lowercased())
+                    && (row.channels == nil || candidate.channels == nil || row.channels == candidate.channels)
+            }
+            let names = Set([row.sourceTitle, row.displayTitle].compactMap { $0?.lowercased() }.filter { !$0.isEmpty })
+            let named = compatible.filter { i in
+                [list[i].sourceTitle, list[i].displayTitle].contains { $0.map { names.contains($0.lowercased()) } == true }
+            }
+            if named.count == 1 { return named[0] }
+            guard compatible.count == 1, let i = compatible.first else { return nil }
+            let candidate = list[i]
+            guard LanguageMatch.matches(row.language, candidate.language)
+                    || (row.codec != nil && candidate.codec != nil)
+                    || (row.channels != nil && candidate.channels != nil) else { return nil }
+            return i
+        }
+        guard rows.indices.contains(index), let i = match(rows[index], in: other),
+              match(other[i], in: rows) == index else { return nil }
+        return i
+    }
+
     public static func preferredAudioLanguages(
         remembered: String?,
         preference: AudioLanguagePreference,

@@ -7,18 +7,21 @@ public struct RememberedMovieAudio: Codable, Hashable, Sendable {
     private let copy: Data
     private let id: Int
     private let signature: Data
+    private let decoderLocal: Bool?
 
-    public init?(track: MediaTrack, copyID: String?) {
+    public init?(track: MediaTrack, copyID: String?, decoderLocal: Bool = false) {
         guard let copyID, !copyID.isEmpty, track.kind == .audio else { return nil }
         copy = Self.digest(copyID)
         id = track.id
+        self.decoderLocal = decoderLocal ? true : nil
         signature = Self.signature(track)
     }
 
-    public func match(in tracks: [MediaTrack], copyID: String?) -> MediaTrack? {
+    public func match(in tracks: [MediaTrack], copyID: String?, decoderLocal: Bool = false) -> MediaTrack? {
         guard let copyID, Self.digest(copyID) == copy else { return nil }
         let matches = tracks.filter { $0.kind == .audio && Self.signature($0) == signature }
-        return matches.first { $0.id == id } ?? (matches.count == 1 ? matches.first : nil)
+        if (self.decoderLocal == true) == decoderLocal, let exact = matches.first(where: { $0.id == id }) { return exact }
+        return matches.count == 1 ? matches.first : nil
     }
 
     private static func signature(_ track: MediaTrack) -> Data {

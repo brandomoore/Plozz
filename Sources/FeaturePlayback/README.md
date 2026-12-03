@@ -1753,7 +1753,11 @@ releases only its owned tap.
 Manual movie audio selections remember the track for the same profile, account,
 movie and file, independently of the per-series audio-memory toggle. Playback checks
 current track metadata before reusing a stream index. Only the language preference
-travels across servers and versions. Regional preferences match the supplied tag
+travels across servers and versions. Silo's server audio ordinals are not
+container stream IDs: unless a managed rendition exposes provider rows, advanced
+playback matches the decoder inventory. Rendition changes map back to a provider
+row only when the metadata identifies it.
+Regional preferences match the supplied tag
 first; an unambiguous VFF/VFQ label can distinguish otherwise generically tagged
 French audio. Bare VF does not identify a region. Audio memory captures the outgoing title before
 a server-rendition replacement clears its request. Series audio/subtitle toggles

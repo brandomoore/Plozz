@@ -1742,6 +1742,72 @@ final class StreamingPlaybackTests: XCTestCase {
         }
     }
 
+    func testSiloAudioOrdinalsNeverSelectOrRememberAnUnrelatedDecoderStream() async throws {
+        let suite = "SiloAudio-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let provider = QualityPlaybackProvider()
+        let france = MediaTrack(id: 0, kind: .audio, displayTitle: "VFF", language: "fr", isDefault: true)
+        let canada = MediaTrack(id: 1, kind: .audio, displayTitle: "VFQ", language: "fr")
+        await provider.setMovieTracks([france, canada], source: .silo)
+        var firstStream = france, secondStream = canada
+        firstStream.id = 1
+        secondStream.id = 2
+        let engine = QualityEngine()
+        engine.didLoad = { [weak engine] in
+            guard let engine, engine.loadedRequests.last?.serverRenditionAudioOptions == nil else { return }
+            engine.audioTracks = [firstStream, secondStream]
+            engine.currentAudioTrackID = firstStream.id
+        }
+        let model = PlayerViewModel(provider: provider, itemID: "movie",
+            playbackSettings: .init(audioLanguagePreference: .language("fr-CA")),
+            streamingOptions: .init(quality: .original),
+            seriesTrackStore: SeriesTrackPreferenceStore(defaults: defaults), seriesAccountFallbackID: "test",
+            engineFactory: .init(makeNative: { _ in QualityEngine() }, makePlozzigen: { engine }))
+        await model.load()
+        XCTAssertNil(try XCTUnwrap(engine.loadedRequests.last).preferredAudioTrackID)
+        XCTAssertEqual(engine.currentAudioTrackID, 2)
+
+        model.selectAudioOption(id: 1)
+        XCTAssertEqual(model.continuationForVersionChange().tracks.audio?.id, france.id)
+        model.changeStreamingOptions(.init(quality: .hd720))
+        await wait { model.streamingOptions?.quality == .hd720 && model.phase == .ready }
+        let calls = await provider.calls
+        XCTAssertEqual(calls.map(\.options.quality), [.original, .hd720])
+        let options = try XCTUnwrap(calls.last?.options)
+        XCTAssertEqual(options.quality, .hd720)
+        XCTAssertEqual(options.audioTrack?.id, france.id)
+        XCTAssertEqual(options.rememberedMovieAudio?.match(in: [france, canada], copyID: "cut-A")?.id, france.id)
+        await model.stop()
+    }
+
+    func testUnmanagedSiloTranscodeRestoresTheRegionalBypassOption() async throws {
+        let provider = QualityPlaybackProvider()
+        let tracks = [
+            MediaTrack(id: 0, kind: .audio, displayTitle: "VFF", language: "fr"),
+            MediaTrack(id: 1, kind: .audio, displayTitle: "VFQ", language: "fr")
+        ]
+        await provider.setMovieTracks(tracks, source: .silo)
+        let engine = QualityEngine()
+        engine.didLoad = { [weak engine] in
+            engine?.audioTracks = tracks.map { row in
+                var row = row
+                row.id += 900_000
+                return row
+            }
+            engine?.currentAudioTrackID = 900_000
+        }
+        let model = PlayerViewModel(provider: provider, itemID: "movie",
+            playbackSettings: .init(audioLanguagePreference: .language("fr-CA")), streamingOptions: nil,
+            engineFactory: .init(makeNative: { _ in QualityEngine() }, makePlozzigen: { engine }))
+        await model.load()
+        let request = try XCTUnwrap(engine.loadedRequests.last)
+        XCTAssertTrue(request.isTranscoding)
+        XCTAssertNil(request.streamingOptions)
+        XCTAssertEqual(engine.currentAudioTrackID, 900_001)
+        await model.stop()
+    }
+
     func testRememberedForcedSubtitleReachesServerBeforeRenditionSelection() async throws {
         let suite = "StreamingForcedSubtitle-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -2040,7 +2106,11 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
     private var scrubStillSource: PlaybackSource?
     private var chapters: [MediaChapter] = []
     private var movieTracks: [MediaTrack]?
-    func setMovieTracks(_ tracks: [MediaTrack]) { movieTracks = tracks }
+    private var movieSource: ProviderKind?
+    func setMovieTracks(_ tracks: [MediaTrack], source: ProviderKind? = nil) {
+        movieTracks = tracks
+        movieSource = source
+    }
     private var gate: QualityDecisionGate?
     init(gate: QualityDecisionGate? = nil) { self.gate = gate }
     func installGate(_ gate: QualityDecisionGate) { self.gate = gate }
@@ -2119,6 +2189,7 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
         if let movieTracks {
             request.audioSourceID = "cut-A"
             request.audioTracks = movieTracks
+            request.sourceProvider = movieSource
         }
         return request
     }

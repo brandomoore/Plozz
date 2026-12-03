@@ -2055,17 +2055,23 @@ public final class PlayerViewModel {
     private func restoreDiscoveredAudio() {
         guard awaitsDiscoveredAudio, phase == .ready, !didStop,
               !subtitleController.viewerChangedAudioThisSession,
-              let request, let active = engine.currentAudioTrackID,
-              let track = request.preferredAudioTrack(in: engine.audioTracks) else { return }
+              let request, let active = engine.currentAudioTrackID else { return }
+        let tracks = engine.audioTracks
+        let independent = request.independentAudioIDs(engine: currentEngineKind)
+        let mapped = independent ? request.preferredAudioTrack(in: request.audioTracks)
+            .flatMap { request.decoderAudioTrack(for: $0, in: tracks) } : nil
+        guard let track = request.rememberedMovieAudio?.match(in: tracks, copyID: request.audioSourceID, decoderLocal: independent)
+            ?? mapped ?? AudioLanguagePolicy.regionalTrack(request.preferredAudioLanguages, in: tracks) else { return }
         awaitsDiscoveredAudio = false
         if track.id != active { engine.selectAudioTrack(track) }
     }
 
     private func resolveAudioTrack(in request: inout PlaybackRequest) {
         request.rememberedMovieAudio = seriesMemory.rememberedMovieAudio(for: request.item)
-        request.preferredAudioTrackID = request.preferredAudioTrack(in: request.audioTracks)?.id
+        let indexed = request.decoderIndexedAudioTracks
+        request.preferredAudioTrackID = request.preferredAudioTrack(in: indexed)?.id
             ?? AudioLanguagePolicy.fallbackTrackID(preferredLanguages: request.preferredAudioLanguages,
-                                                   tracks: request.audioTracks)
+                                                   tracks: indexed)
     }
 
     /// Remembered movie/series language; only series memory is gated by its toggle.
@@ -2310,9 +2316,10 @@ public final class PlayerViewModel {
         configureTracksAfterLoad(for: request)
         readySpeedBoostLoadGeneration = rangeLoadGeneration
         phase = .ready
-        awaitsDiscoveredAudio = actualEngineKind == .plozzigen && !request.isTranscoding
+        awaitsDiscoveredAudio = actualEngineKind == .plozzigen
+            && (!request.isTranscoding || request.independentAudioIDs(engine: actualEngineKind))
             && !request.usesUnidentifiedDiscTimeline
-            && request.preferredAudioTrack(in: request.audioTracks) == nil
+            && request.preferredAudioTrack(in: request.decoderIndexedAudioTracks) == nil
             && (request.rememberedMovieAudio != nil || request.preferredAudioLanguages.contains {
                 $0.contains("-") || $0 == "cmn" || $0 == "yue"
             })
@@ -3208,7 +3215,7 @@ public final class PlayerViewModel {
 
     /// Selects an audio track from the menu. Owned by ``SubtitleTrackController``.
     public func selectAudioOption(id: Int) {
-        if streamingOptions != nil, let request, request.isTranscoding,
+        if streamingOptions != nil, let request, request.serverRenditionAudioOptions != nil,
            let track = request.audioTracks.first(where: { $0.id == id }) {
             guard trackSelectAudioTrack(track) else { return }
             subtitleController.recordManualAudioSelection(track, request: request)
@@ -3468,15 +3475,17 @@ extension PlayerViewModel: SubtitleTrackControllerHost {
 
     func trackRecordAudioSelection(_ track: MediaTrack, request: PlaybackRequest?) {
         guard !didStop, let request, !request.usesUnidentifiedDiscTimeline else { return }
-        seriesMemory.recordAudioSelection(track, for: request)
+        let providerTrack = request.providerAudioTrack(for: track, in: engine.audioTracks, engine: currentEngineKind)
+        seriesMemory.recordAudioSelection(track, for: request, providerTrack: providerTrack,
+                                          decoderLocal: providerTrack == nil && request.independentAudioIDs(engine: currentEngineKind))
     }
 
     @discardableResult
     func trackSelectAudioTrack(_ track: MediaTrack) -> Bool {
         guard phase == .ready, !didStop else { return false }
         awaitsDiscoveredAudio = false
-        if streamingOptions != nil, let request, request.isTranscoding {
-            if request.streamingOptions?.selectedAudio(in: request.audioTracks)?.id == track.id { return true }
+        if streamingOptions != nil, let request, let streaming = request.serverRenditionAudioOptions {
+            if streaming.selectedAudio(in: request.audioTracks)?.id == track.id { return true }
             var snapshot = subtitleController.streamSnapshot()
             snapshot.audio = track
             restartStreamingRendition(

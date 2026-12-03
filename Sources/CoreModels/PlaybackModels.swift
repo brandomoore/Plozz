@@ -470,6 +470,25 @@ public struct PlaybackRequest: Hashable, Sendable {
     public var rememberedMovieAudio: RememberedMovieAudio?
     /// Explicit stream for a verified manual choice, a regional match, or an untagged default.
     public var preferredAudioTrackID: Int?
+    /// Silo identifies audio rows by audio-only ordinal, not the container stream index.
+    public var decoderIndexedAudioTracks: [MediaTrack] { sourceProvider == .silo ? [] : audioTracks }
+    public var serverRenditionAudioOptions: StreamingPlaybackOptions? {
+        isTranscoding && !audioTracks.isEmpty ? streamingOptions : nil
+    }
+    public func independentAudioIDs(engine: PlaybackEngineKind) -> Bool {
+        sourceProvider == .silo && serverRenditionAudioOptions == nil && engine == .plozzigen
+    }
+    public func providerAudioTrack(for track: MediaTrack, in playedTracks: [MediaTrack], engine: PlaybackEngineKind) -> MediaTrack? {
+        guard independentAudioIDs(engine: engine) else { return audioTracks.first { $0.id == track.id } }
+        guard let i = playedTracks.firstIndex(of: track),
+              let j = AudioLanguagePolicy.counterpart(i, in: playedTracks, other: audioTracks) else { return nil }
+        return audioTracks[j]
+    }
+    public func decoderAudioTrack(for track: MediaTrack, in discovered: [MediaTrack]) -> MediaTrack? {
+        guard let i = audioTracks.firstIndex(of: track),
+              let j = AudioLanguagePolicy.counterpart(i, in: audioTracks, other: discovered) else { return nil }
+        return discovered[j]
+    }
     public func preferredAudioTrack(in tracks: [MediaTrack]) -> MediaTrack? {
         rememberedMovieAudio?.match(in: tracks, copyID: audioSourceID)
             ?? AudioLanguagePolicy.regionalTrack(preferredAudioLanguages, in: tracks)

@@ -30,10 +30,15 @@ public enum TrackLabeling {
         return name.prefix(1).uppercased() + name.dropFirst()
     }
 
+    private static let mandarin = LocalizedStringResource(
+        "Mandarin", comment: "Spoken Chinese language in playback language and track menus; not a writing system."
+    )
+
     public static func trackLanguageName(forCode code: String?, in locale: Locale) -> String? {
         if AudioLanguagePolicy.tag(code) == "cmn" {
-            return String(localized: LocalizedStringResource("Mandarin", locale: locale,
-                comment: "Spoken Chinese language in playback language and track menus; not a writing system."))
+            var name = mandarin
+            name.locale = locale
+            return String(localized: name) // l10n:content - Track labels join localized names and source metadata in the current menu locale.
         }
         guard let code, let base = LanguageMatch.normalized(code),
               let baseName = languageName(forCode: code, in: locale) else { return nil }

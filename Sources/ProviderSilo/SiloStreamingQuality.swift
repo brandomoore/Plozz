@@ -209,7 +209,7 @@ extension SiloFileVersion {
             MediaTrack(
                 id: index, kind: .audio,
                 displayTitle: track.title ?? track.language ?? track.codec ?? String(index),
-                language: track.language, codec: track.codec,
+                sourceTitle: track.title, language: track.language, codec: track.codec,
                 isDefault: track.default, channels: track.channels
             )
         }

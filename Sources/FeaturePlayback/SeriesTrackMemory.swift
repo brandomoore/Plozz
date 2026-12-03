@@ -113,12 +113,14 @@ struct SeriesTrackMemory {
         }
     }
 
-    func recordAudioSelection(_ track: MediaTrack, for request: PlaybackRequest) {
-        let providerTrack = request.audioTracks.first { $0.id == track.id }
-        let enriched = track.enriched(withProvider: providerTrack)
+    func recordAudioSelection(_ track: MediaTrack, for request: PlaybackRequest, providerTrack: MediaTrack?, decoderLocal: Bool) {
+        var source = providerTrack
+        source?.id = track.id
+        let enriched = track.enriched(withProvider: source)
         recordAudioSelection(language: AudioLanguagePolicy.trackLanguage(enriched), for: request.item)
         guard request.item.kind == .movie, let key = localKey(for: request.item) else { return }
-        store?.setMovieAudio(RememberedMovieAudio(track: providerTrack ?? track, copyID: request.audioSourceID), forKey: key)
+        store?.setMovieAudio(RememberedMovieAudio(track: providerTrack ?? track, copyID: request.audioSourceID,
+                                                  decoderLocal: decoderLocal), forKey: key)
     }
 
     /// Records the viewer's manual subtitle pick (a language, or Off) for the
