@@ -198,7 +198,7 @@ vertical stack, matching Home's scrolling structure. Release IDs remain the card
 identity, preserving separate releases of the same title, episode captions, and
 Hide title actions. Episode numbers or grouped episode counts appear in the
 poster's subtitle, without extra containers
-or changes to the underlying detail-navigation item. Coming Soon uses full-size landscape
+or changes to the underlying detail-navigation item. Both Home release rows use full-size landscape
 media cards on both platforms, with the shared Home headings, spacing, captions
 and mobile row footprint. Dates and episode information use the shared artwork
 status cue rather than a separate compact-row design.
@@ -224,7 +224,7 @@ actual focus retains the much stronger native highlight and contrasting text.
 
 The presentation hosts support `--upcoming-capture-fixture` (Upcoming) and
 `--upcoming-capture-fixture --capture-home` (the production Home screen with
-Continue Watching, Coming Soon and Recently Added). These previews use sample
+Continue Watching, Coming Soon, Upcoming and Recently Added). These previews use sample
 dates/history and public artwork, not a signed-in account; Home's hero is disabled.
 Mobile previews mount the production `PlozziOSTabShell`, including its navigation
 and appearance bridges, with a seeded feed loader rather than live release lookup.
@@ -300,10 +300,14 @@ fallback failures remain distinguishable from that result.
 Unavailable listings are not cached as authoritative negatives, so Retry
 can recover subject to the provider's existing outage cooldown.
 
-Coming Soon is an ordinary Home row, enabled by default while respecting explicit
-hiding, renaming and saved ordering. It previews the next announced event per
-title, at most 20 cards, independently of agenda filters. Its See All action
-opens Upcoming even when that destination is hidden from primary navigation.
+Coming Soon shows upcoming digital movie releases and series or season premieres.
+Upcoming shows the next episode of each ongoing show. A premiere batch stays together
+in Coming Soon; the show's later episodes move into Upcoming once its premiere date passes.
+Both rows use the personal agenda, sort by date, and allow up to 20 titles **each**.
+They respect hidden titles but not agenda filters. Both are enabled by default and
+can be hidden, renamed or reordered independently. A profile that hid the old
+mixed row starts with both hidden. See All on either row opens the full Upcoming
+agenda even when that destination is hidden from primary navigation.
 The destination participates in all TV navigation styles and mobile's existing
 tab/More/sidebar arrangement. The TV Home row uses the shared native media rail,
 including Showcase card-focus reporting and the standard browse action.

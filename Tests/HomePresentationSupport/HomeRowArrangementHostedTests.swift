@@ -378,10 +378,6 @@ extension HomeRowArrangementHostedTests {
             interests: [.watchlist], regionCode: "US"
         ).first)
         let choice = HomeRowChoice(id: .global(.comingSoon), title: "Coming Soon", isProviderDefault: false)
-        let row = HomeLibrarySectionGroup.Row(
-            section: LibrarySection(id: "coming-soon", title: "Coming Soon", style: .landscape, items: [release.item]),
-            isLoading: false, failure: nil
-        )
         var upcomingHeight: CGFloat = 0
         var standardHeight: CGFloat = 0
         try await withWindow(size: CGSize(width: 390, height: 844)) {
@@ -389,7 +385,7 @@ extension HomeRowArrangementHostedTests {
                 VStack(spacing: PlozziOSMediaRailLayout.sectionSpacing) {
                     PlozziOSMediaSection(title: Text("Before")) { Color.clear.frame(height: 50) }
                     PlozziOSHomeRowSlot(
-                        presentation: HomePresentationRow(choice: choice, source: .library(row)),
+                        presentation: HomePresentationRow(choice: choice, source: .releases([release])),
                         captions: .default, continueWatchingLayout: .landscape,
                         continueWatchingUsesSeriesArtwork: true
                     ) {
@@ -1252,6 +1248,45 @@ final class HomeRowsFocusHost: UIHostingController<AnyView> {
 }
 @MainActor
 final class HomeRowArrangementHostedTests: XCTestCase {
+    #if os(tvOS)
+    func testHomeSeparatesWeeklyEpisodesAndPremieresInClassicAndShowcase() async throws {
+        let day = Date()
+        let weekly = UpcomingReleaseBuilder.episodes(
+            [.init(seriesIdentity: .external(source: "tvmaze", value: "12"), seasonNumber: 2, episodeNumber: 3,
+                   airDate: day, datePrecision: .dateOnly, source: .tvmaze, refreshedAt: day)],
+            for: MediaItem(id: "weekly", title: "Weekly Series", kind: .series)
+        )
+        let movie = UpcomingReleaseBuilder.movies(
+            [.init(kind: .digital, date: day, regionCode: "US")],
+            for: MediaItem(id: "movie", title: "Movie Premiere", kind: .movie), interests: [.requested], regionCode: "US"
+        )
+        let fixture = UpcomingCaptureState(releases: weekly + movie)
+        await fixture.load()
+        for (style, row, expected, excluded) in [
+            (HeroStyle.carousel, HomeGlobalRow.comingSoon, "Movie Premiere", "Weekly Series"),
+            (.followsFocus, .upcoming, "Weekly Series", "Movie Premiere")
+        ] {
+            fixture.hero.settings.style = style
+            fixture.visibility.applyRows(
+                .init(enabled: [.global(row)], disabled: HomeRowChoice.shared.map(\.id).filter { $0 != .global(row) }),
+                choices: HomeRowChoice.shared
+            )
+            try await withWindow {
+                HomeView(
+                    viewModel: fixture.home, visibility: fixture.visibility, heroSettings: fixture.hero,
+                    heroBackground: fixture.background, heroTrailerController: fixture.trailer,
+                    heroIsFrontmost: true, heroRuntime: fixture.heroRuntime, onSelectItem: { _ in },
+                    onPlayItem: { _ in }, onSelectLibrary: { _ in }, onBrowse: { _ in }
+                )
+            } inspect: { window in
+                let text = try await self.capture(window, name: "Home releases \(style)").map(\.0).joined(separator: " | ")
+                XCTAssertTrue(text.localizedCaseInsensitiveContains(expected), text)
+                XCTAssertFalse(text.localizedCaseInsensitiveContains(excluded), text)
+            }
+        }
+    }
+    #endif
+
     func testHomeContinueWatchingDoesNotRenderRecentLiveChannels() async throws {
         let suite = "HomeContinueWatchingChannels.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -3223,12 +3258,12 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 predicate: NSPredicate { _, _ in
                     !inventory.isLoading && inventory.serverFailures.isEmpty
                         && inventory.catalog.sections(in: visibility.visibility).enabled
-                            == [native, .global(.comingSoon)]
+                            == [native, .global(.comingSoon), .global(.upcoming)]
                 }, object: nil
             )
             await self.fulfillment(of: [recovered], timeout: 5)
             try visibility.setHomeSectionVisible(true, id: .libraries, catalog: inventory.catalog)
-            XCTAssertEqual(inventory.catalog.sections(in: visibility.visibility).enabled, [native, .global(.comingSoon), .libraries])
+            XCTAssertEqual(inventory.catalog.sections(in: visibility.visibility).enabled, [native, .global(.comingSoon), .global(.upcoming), .libraries])
             _ = try await self.capture(window, name: "Preset after server recovery")
         }
     }

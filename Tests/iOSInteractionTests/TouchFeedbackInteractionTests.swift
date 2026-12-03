@@ -8,10 +8,14 @@ final class TouchFeedbackInteractionTests: XCTestCase {
     }
 
     func testComingSoonPosterOpensTitleDetails() throws {
+        try verifyUpcomingPosterNavigation(fromHome: true, show: "Severance")
+    }
+
+    func testUpcomingHomePosterOpensTitleDetails() throws {
         try verifyUpcomingPosterNavigation(fromHome: true)
     }
 
-    private func verifyUpcomingPosterNavigation(fromHome: Bool) throws {
+    private func verifyUpcomingPosterNavigation(fromHome: Bool, show: String = "The Simpsons") throws {
         let previousOrientation = XCUIDevice.shared.orientation
         XCUIDevice.shared.orientation = .portrait
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
@@ -22,15 +26,19 @@ final class TouchFeedbackInteractionTests: XCTestCase {
             app.terminate()
             XCUIDevice.shared.orientation = previousOrientation
         }
-        let title = app.staticTexts["The Simpsons"].firstMatch
-        XCTAssertTrue(title.waitForExistence(timeout: 30), app.debugDescription)
-        for _ in 0..<3 where !title.isHittable { app.swipeUp() }
+        let title = app.staticTexts[show].firstMatch
+        if fromHome {
+            XCTAssertTrue(app.staticTexts["Coming Soon"].firstMatch.waitForExistence(timeout: 30), app.debugDescription)
+            for _ in 0..<3 where !title.isHittable { app.swipeUp() }
+        } else {
+            XCTAssertTrue(title.waitForExistence(timeout: 30), app.debugDescription)
+        }
         XCTAssertTrue(title.isHittable, app.debugDescription)
         title.tap()
-        let detail = app.staticTexts["Upcoming detail for The Simpsons."].firstMatch
+        let detail = app.staticTexts["Upcoming detail for \(show)."].firstMatch
         XCTAssertTrue(detail.waitForExistence(timeout: 10), app.debugDescription)
         guard detail.exists else { return }
-        attachScrub(app, name: fromHome ? "Coming Soon opens title details" : "Upcoming opens title details")
+        attachScrub(app, name: "\(fromHome ? "Home" : "Agenda") opens \(show)")
         app.navigationBars.buttons.element(boundBy: 0).tap()
         XCTAssertTrue(title.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(detail.exists, "Back must return to the originating page")

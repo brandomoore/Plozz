@@ -714,18 +714,16 @@ public struct HomeView: View {
                                                     && presentation.id == presentationRows.first?.id,
                                                 onBrowse: browseAction(for: presentation)
                                             )
+                                        case let .releases(releases):
+                                            UpcomingHomeRow(title: presentation.choice.displayName, releases: releases) {
+                                                onBrowse(.upcoming)
+                                            }
                                         case let .library(row):
-                                            if presentation.id == .global(.comingSoon) {
-                                                UpcomingHomeRow(title: row.section.displayName, releases: viewModel.upcoming.homeReleases) {
-                                                    onBrowse(.upcoming)
-                                                }
-                                            } else {
-                                                libraryRowView(row, onBrowse: browseAction(for: presentation))
+                                            libraryRowView(row, onBrowse: browseAction(for: presentation))
                                                 .environment(
                                                     \.plozzLandscapeTitleLogo,
                                                     presentation.choice.collectionSection?.titleLogo ?? .off
                                                 )
-                                            }
                                         case let .liveTV(channels):
                                             MediaRowView(
                                                 title: liveTVTitle, items: [], style: .landscape,
@@ -1459,7 +1457,6 @@ public struct HomeView: View {
     }
 
     private func browseAction(for row: HomePresentationRow) -> (() -> Void)? {
-        if row.id == .global(.comingSoon) { return { onBrowse(.upcoming) } }
         guard row.canBrowse else { return nil }
         if row.id == .global(.watchlist) { return { onBrowse(.watchlist) } }
         return { onBrowse(.row(viewModel.browseRow(row))) }
@@ -1566,6 +1563,7 @@ public struct HomeView: View {
     enum FocusHomeRowSource {
         case home(HomeRow, HomePresentationRow?)
         case section(HomeLibrarySectionGroup.Row, HomePresentationRow)
+        case releases(HomeRowChoice, [UpcomingRelease])
         case liveTV([HomeLiveTVChannel])
         case discover([MediaItem], isLoading: Bool)
         case notice(HomeContentNotice)
@@ -1608,6 +1606,18 @@ public struct HomeView: View {
         ) {
             switch presentation.source {
             case let .home(row): result.append(entry(row, presentation: presentation))
+            case let .releases(releases):
+                let items = releases.map(\.item)
+                result.append((
+                    FocusHeroRow(
+                        id: presentation.id.presentationID, itemIDs: items.map(\.stablePresentationID),
+                        leadItem: items.first, items: items,
+                        cardArtwork: { PosterCardView.leadingLandscapeArtwork(
+                            for: $0, showsSeriesArtwork: false, presentationPolicy: artworkPolicy.forArea(.homeRows)
+                        ) }
+                    ),
+                    .releases(presentation.choice, releases)
+                ))
             case let .liveTV(channels):
                 result.append((
                     FocusHeroRow(
@@ -1913,18 +1923,18 @@ public struct HomeView: View {
                 reservesLoadingFocus: reservesLoadingFocus,
                 onSelect: onSelectItem
             )
+        case .releases(let choice, let releases):
+            UpcomingHomeRow(
+                title: choice.displayName, releases: releases,
+                onFocusEntered: reporter.entered, onFocusChange: onFocusChange,
+                onCardFocused: reporter.cardFocused
+            ) { onBrowse(.upcoming) }
         case .section(let row, let presentation):
             let onBrowse = browseAction(for: presentation)
             let section = row.section
             let playsOnSelect = row.browseItem == nil && section.style == .landscape
                 && !CollectionCoverLayout.isCollectionGroup(section.items)
-            if presentation.id == .global(.comingSoon) {
-                UpcomingHomeRow(
-                    title: section.displayName, releases: viewModel.upcoming.homeReleases,
-                    onFocusEntered: reporter.entered, onFocusChange: onFocusChange,
-                    onCardFocused: reporter.cardFocused
-                ) { onBrowse?() }
-            } else if let issue = row.issue {
+            if let issue = row.issue {
                 sectionStatusView(issue, browseItem: row.browseItem)
                     .background { NativeFocusRegionObserver(onFocusEntered: reporter.entered) }
             } else if let failure = row.failure {

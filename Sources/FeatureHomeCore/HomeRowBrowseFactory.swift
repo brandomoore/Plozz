@@ -176,6 +176,9 @@ enum HomeRowBrowseFactory {
                     }
                 }
             }
+        case let .releases(releases):
+            snapshot = releases.map(\.item)
+            style = .landscape
         case .liveTV:
             break
         }

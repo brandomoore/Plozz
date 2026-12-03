@@ -242,11 +242,11 @@ final class UpcomingFeedTests: XCTestCase {
         var visibility = HomeLibraryVisibility()
         let release = Self.release("show")
         let state = HomePresentationRow.displayState(
-            .empty, liveTV: .empty, visibility: visibility, upcoming: [release])
+            .empty, liveTV: .empty, visibility: visibility, upcoming: .init([release], now: release.date))
         guard case .loaded = state else { return XCTFail("Upcoming alone is usable Home content") }
         visibility.rowCustomization = .init(defaults: .combined, hidden: [.global(.comingSoon)])
         let hidden = HomePresentationRow.displayState(
-            .empty, liveTV: .empty, visibility: visibility, upcoming: [release])
+            .empty, liveTV: .empty, visibility: visibility, upcoming: .init([release], now: release.date))
         guard case .empty = hidden else { return XCTFail("A hidden Upcoming row does not replace the empty state") }
     }
 

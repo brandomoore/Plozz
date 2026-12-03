@@ -23,7 +23,7 @@ struct PlozziOSHomeRowSlot<Content: View>: View {
         switch presentation.source {
         case let .home(row): return row.style == .landscape ? .landscape : .poster
         case let .library(row): return row.cardStyle == .landscape ? .landscape : .poster
-        case .liveTV: return .landscape
+        case .liveTV, .releases: return .landscape
         }
     }
 
@@ -31,7 +31,7 @@ struct PlozziOSHomeRowSlot<Content: View>: View {
         switch presentation.source {
         case let .home(row): row.displayName
         case let .library(row): row.section.displayName
-        case .liveTV: presentation.choice.localizedTitle.map(Text.init) ?? Text(verbatim: presentation.choice.title)
+        case .liveTV, .releases: presentation.choice.displayName
         }
     }
 
@@ -39,7 +39,7 @@ struct PlozziOSHomeRowSlot<Content: View>: View {
         switch presentation.source {
         case let .home(row): row.failure != nil && row.items.isEmpty && row.libraries.isEmpty
         case let .library(row): row.issue != nil || row.failure != nil
-        case .liveTV: false
+        case .liveTV, .releases: false
         }
     }
 

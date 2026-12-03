@@ -62,6 +62,7 @@ public struct HomeAggregator: Sendable {
         visibility: HomeLibraryVisibility = .default,
         forceLibraryScoping: Bool = false,
         homeLoad: HomeLoadLibraryInventory? = nil,
+        releaseRows: UpcomingHomeReleases = .init([]),
         identitySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef] = { _ in [] },
         onContinueWatching: @escaping @Sendable (String, [MediaItem]) async -> Void = { _, _ in },
         onProgress: @escaping @Sendable (Progress) async -> Void = { _ in }
@@ -71,7 +72,7 @@ public struct HomeAggregator: Sendable {
             continueWatchingLimit: continueWatchingLimit ?? policy.rowLimit,
             latestLimit: latestLimit, watchlistLimit: watchlistLimit,
             perLibraryLimit: nil, visibility: visibility, homeLoad: homeLoad,
-            forceLibraryScoping: forceLibraryScoping,
+            releaseRows: releaseRows, forceLibraryScoping: forceLibraryScoping,
             identitySources: identitySources,
             onContinueWatching: onContinueWatching, onProgress: onProgress
         )
@@ -254,6 +255,7 @@ public struct HomeAggregator: Sendable {
         perLibraryLimit: Int = 20,
         visibility: HomeLibraryVisibility = .default,
         homeLoad: HomeLoadLibraryInventory? = nil,
+        releaseRows: UpcomingHomeReleases = .init([]),
         identitySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef] = { _ in [] },
         onContinueWatching: @escaping @Sendable (String, [MediaItem]) async -> Void = { _, _ in },
         onProgress: @escaping @Sendable (Progress) async -> Void = { _ in }
@@ -262,7 +264,7 @@ public struct HomeAggregator: Sendable {
             from: accounts, policy: policy,
             continueWatchingLimit: continueWatchingLimit ?? policy.rowLimit,
             latestLimit: latestLimit, watchlistLimit: watchlistLimit,
-            perLibraryLimit: perLibraryLimit, visibility: visibility, homeLoad: homeLoad,
+            perLibraryLimit: perLibraryLimit, visibility: visibility, homeLoad: homeLoad, releaseRows: releaseRows,
             identitySources: identitySources,
             onContinueWatching: onContinueWatching, onProgress: onProgress
         )
@@ -461,6 +463,7 @@ public struct HomeAggregator: Sendable {
         perLibraryLimit: Int?,
         visibility: HomeLibraryVisibility,
         homeLoad: HomeLoadLibraryInventory?,
+        releaseRows: UpcomingHomeReleases,
         forceLibraryScoping: Bool = false,
         identitySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef],
         onContinueWatching: @escaping @Sendable (String, [MediaItem]) async -> Void,
@@ -718,6 +721,8 @@ public struct HomeAggregator: Sendable {
                        !pendingCollectionDefinitions.isEmpty {
                         let items: [HomeGlobalRow: [MediaItem]] = [
                             .continueWatching: content.continueWatching,
+                            .comingSoon: releaseRows.comingSoon.map(\.item),
+                            .upcoming: releaseRows.upcoming.map(\.item),
                             .watchlist: content.watchlist,
                             .recentlyAdded: HomeRecentlyAddedPolicy.items(
                                 content.recentlyAddedCandidates ?? content.latest,

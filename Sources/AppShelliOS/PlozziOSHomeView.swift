@@ -315,7 +315,6 @@ struct PlozziOSHomeView: View {
     private let heroMetadataEnricher: HeroMetadataEnricher
 
     private func browseAction(for row: HomePresentationRow) -> (() -> Void)? {
-        if row.id == .global(.comingSoon) { return { showingUpcoming = true } }
         guard row.supportsBrowsing(
             loadedItemThreshold: isRunningOnMac ? PlozziOSMediaRailLayout.desktopBrowseThreshold : nil
         ) else { return nil }
@@ -986,13 +985,12 @@ struct PlozziOSHomeView: View {
                             appModel: appModel, liveChannels: channels,
                             onNavigationInteraction: viewModel.noteHomeNavigationInteraction
                         )
+                    case let .releases(releases):
+                        UpcomingHomeRow(title: presentation.choice.displayName, releases: releases) {
+                            showingUpcoming = true
+                        }
                     case let .library(row):
-                        if presentation.id == .global(.comingSoon) {
-                            UpcomingHomeRow(title: row.section.displayName, releases: viewModel.upcoming.homeReleases) {
-                                showingUpcoming = true
-                            }
-                        } else {
-                            PlozziOSHomeLibraryPresentationRow(
+                        PlozziOSHomeLibraryPresentationRow(
                             choice: presentation.choice, row: row,
                             appModel: appModel, viewModel: viewModel,
                             coordinator: featuredTrailers, controller: trailerController,
@@ -1001,7 +999,6 @@ struct PlozziOSHomeView: View {
                             rowBrowser: $rowBrowser, showingHomeCustomization: $showingHomeCustomization
                         )
                         .equatable()
-                        }
                     }
                 }
                 .environment(\.plozzLandscapeTitleLogo, presentation.choice.collectionSection?.titleLogo ?? .off)

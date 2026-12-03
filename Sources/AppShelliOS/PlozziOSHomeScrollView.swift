@@ -14,6 +14,8 @@ extension HomePresentationRow {
                 && (!row.isLoading || row.collectionCardStyle == .featured)
         case let .liveTV(channels):
             !channels.isEmpty
+        case let .releases(releases):
+            !releases.isEmpty
         }
     }
 }

@@ -46,6 +46,10 @@ public struct UpcomingRelease: Identifiable, Equatable, Codable, Sendable {
         self.regionCode = regionCode
     }
 
+    var isMovieOrPremiere: Bool {
+        kind == .digital || episodes.contains { $0.episodeNumber == 1 || $0.absoluteEpisodeNumber == 1 }
+    }
+
     public var subtitle: LocalizedStringResource? {
         guard kind == .episode else { return nil }
         if let season = episodes.first?.seasonNumber {
@@ -123,10 +127,7 @@ public struct UpcomingFilters: Equatable, Codable, Sendable {
         if mediaType == .shows && release.kind != .episode { return false }
         if mediaType == .movies && release.kind == .episode { return false }
         if hideWatchedMovies && release.item.kind == .movie && release.item.isPlayed { return false }
-        if premieresOnly && release.kind == .episode {
-            return release.episodes.contains { $0.episodeNumber == 1 || $0.absoluteEpisodeNumber == 1 }
-        }
-        return true
+        return !premieresOnly || release.isMovieOrPremiere
     }
 }
 
@@ -207,16 +208,33 @@ public enum UpcomingReleaseBuilder {
         ]
     }
 
-    public static func home(
+}
+
+public struct UpcomingHomeReleases: Sendable {
+    public let upcoming: [UpcomingRelease]
+    public let comingSoon: [UpcomingRelease]
+
+    public init(
         _ releases: [UpcomingRelease], hiddenTitles: Set<String> = [],
         now: Date = Date(), calendar: Calendar = .current, limit: Int = 20
-    ) -> [UpcomingRelease] {
+    ) {
         let today = calendar.startOfDay(for: now)
-        var seen = Set<String>()
-        return Array(
-            releases.sorted { $0.date < $1.date }.filter {
-                $0.date >= today && !hiddenTitles.contains($0.titleKey)
-                    && seen.insert($0.titleKey).inserted
-            }.prefix(max(0, limit)))
+        var upcoming: [UpcomingRelease] = [], comingSoon: [UpcomingRelease] = []
+        var seenTitles = Set<String>(), seenPremieres = Set<String>()
+        let ordered = releases.sorted { $0.date == $1.date ? $0.id < $1.id : $0.date < $1.date }
+        for release in ordered where release.date >= today && !hiddenTitles.contains(release.titleKey) {
+            if upcoming.count >= limit && comingSoon.count >= limit { break }
+            // A show whose next event is its premiere isn't an ongoing show yet.
+            let isNext = seenTitles.insert(release.titleKey).inserted
+            if release.isMovieOrPremiere {
+                if comingSoon.count < limit, seenPremieres.insert(release.titleKey).inserted {
+                    comingSoon.append(release)
+                }
+            } else if isNext, upcoming.count < limit {
+                upcoming.append(release)
+            }
+        }
+        self.upcoming = upcoming
+        self.comingSoon = comingSoon
     }
 }

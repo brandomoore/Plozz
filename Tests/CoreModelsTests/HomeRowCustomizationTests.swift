@@ -10,7 +10,30 @@ final class HomeRowCustomizationTests: XCTestCase {
             XCTAssertEqual(layout.order, order)
             layout.hidden.insert(.global(.comingSoon))
             XCTAssertFalse(layout.isVisible(.global(.comingSoon), providerDefault: true))
+            XCTAssertTrue(layout.isVisible(.global(.upcoming), providerDefault: false))
             XCTAssertEqual(layout.order, order)
+        }
+    }
+
+    func testSplitPreservesOldHiddenRowAndAllowsIndependentEditsAfterSaving() throws {
+        let oldOrder: [HomeRowID] = [.libraries, .global(.comingSoon), .global(.watchlist)]
+        for customized in [true, false] {
+            let old = HomeLibraryVisibility(
+                disabledGlobalHomeRows: ["comingSoon"],
+                rowCustomization: customized ? .init(defaults: .custom, order: oldOrder, hidden: [.global(.comingSoon)]) : nil
+            )
+            var blob = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(old)) as? [String: Any])
+            blob.removeValue(forKey: "hasSeparateReleaseRows")
+            var migrated = try JSONDecoder().decode(HomeLibraryVisibility.self, from: JSONSerialization.data(withJSONObject: blob))
+            XCTAssertFalse(migrated.isGlobalRowEnabled(.comingSoon))
+            XCTAssertFalse(migrated.isGlobalRowEnabled(.upcoming))
+            if customized {
+                XCTAssertEqual(migrated.rowCustomization?.order, [.libraries, .global(.comingSoon), .global(.upcoming), .global(.watchlist)])
+            }
+            migrated.setGlobalRowEnabled(true, for: .upcoming)
+            let saved = try JSONDecoder().decode(HomeLibraryVisibility.self, from: JSONEncoder().encode(migrated))
+            XCTAssertTrue(saved.isGlobalRowEnabled(.upcoming))
+            XCTAssertFalse(saved.isGlobalRowEnabled(.comingSoon))
         }
     }
 
@@ -143,15 +166,15 @@ final class HomeRowCustomizationTests: XCTestCase {
         var unsupported = HomeRowCustomization(defaults: .matchServer)
         unsupported.resolvedDefaults = .init(mode: .providerFallback)
         let common: [HomeRowID] = [
-            .global(.continueWatching), .global(.comingSoon), .global(.watchlist), .global(.recentlyAdded), .liveTV
+            .global(.continueWatching), .global(.comingSoon), .global(.upcoming), .global(.watchlist), .global(.recentlyAdded), .liveTV
         ]
         let cases: [(HomeRowCustomization, [HomeRowID])] = [
             (.init(defaults: .combined), common + [.libraries]),
-            (single, [.global(.continueWatching), .liveTV, .global(.comingSoon), .libraries]),
+            (single, [.global(.continueWatching), .liveTV, .global(.comingSoon), .global(.upcoming), .libraries]),
             (multiple, common + [fallbackID, .libraries]),
-            (unsupported, [.global(.continueWatching), .global(.comingSoon), .global(.watchlist), fallbackID, .libraries]),
+            (unsupported, [.global(.continueWatching), .global(.comingSoon), .global(.upcoming), .global(.watchlist), fallbackID, .libraries]),
             (.init(defaults: .matchServer),
-             [.global(.continueWatching), .global(.comingSoon), .global(.watchlist), fallbackID, .libraries])
+             [.global(.continueWatching), .global(.comingSoon), .global(.upcoming), .global(.watchlist), fallbackID, .libraries])
         ]
         for (customization, expected) in cases {
             let visibility = HomeLibraryVisibility(rowCustomization: customization)
@@ -188,13 +211,13 @@ final class HomeRowCustomizationTests: XCTestCase {
         )
         customization.setVisible(false, for: .global(.continueWatching))
         XCTAssertEqual(customization.defaults, .custom)
-        XCTAssertEqual(customization.sections(choices: HomeRowChoice.shared).enabled, [.liveTV, .global(.comingSoon), .libraries])
+        XCTAssertEqual(customization.sections(choices: HomeRowChoice.shared).enabled, [.liveTV, .global(.comingSoon), .global(.upcoming), .libraries])
     }
 
     func testDefaultLibraryPositionDoesNotEnableAServerHiddenLibraryRowOrRewriteOldOrders() {
         var matched = HomeRowCustomization(defaults: .matchServer)
         matched.resolvedDefaults = .init(mode: .server, order: [.global(.continueWatching)])
-        XCTAssertEqual(matched.sections(choices: HomeRowChoice.shared).enabled, [.global(.continueWatching), .global(.comingSoon)])
+        XCTAssertEqual(matched.sections(choices: HomeRowChoice.shared).enabled, [.global(.continueWatching), .global(.comingSoon), .global(.upcoming)])
         for preset: HomeRowCustomization.Defaults in [.custom, .combined, .legacy, .provider] {
             let saved = HomeRowCustomization(
                 defaults: preset, order: [.libraries, .global(.continueWatching)],

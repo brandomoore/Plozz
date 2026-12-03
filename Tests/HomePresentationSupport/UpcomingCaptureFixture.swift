@@ -775,7 +775,7 @@ final class UpcomingCaptureState {
         hero.settings.style = .carousel
         visibility.useRowDefaults(.combined)
         visibility.setContinueWatchingLayout(.landscape)
-        let rows: [HomeRowID] = [.global(.continueWatching), .global(.comingSoon), .global(.recentlyAdded)]
+        let rows: [HomeRowID] = [.global(.continueWatching), .global(.comingSoon), .global(.upcoming), .global(.recentlyAdded)]
         visibility.applyRows(
             .init(enabled: rows, disabled: HomeRowChoice.shared.map(\.id).filter { !rows.contains($0) }),
             choices: HomeRowChoice.shared

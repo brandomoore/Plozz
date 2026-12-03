@@ -1053,11 +1053,13 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         // pre-play order while the server catches up (r8-cw-outbox-patch).
         var content: Content
         let recommendationContext = recommendationContext
+        let releaseRows = visibility.collectionSections.isEmpty ? UpcomingHomeReleases([]) : upcoming.homeReleases
         if !visibility.usesIndividualHomeRows {
             let aggregationTask = Task.detached(priority: .userInitiated) {
                 await HomeRecommendationScope.$current.withValue(recommendationContext) {
                     await aggregator.content(
                         from: accounts, policy: policy, visibility: visibility, homeLoad: homeLoad,
+                        releaseRows: releaseRows,
                         identitySources: identitySources, onContinueWatching: receiveResume,
                         onProgress: receiveProgress
                     )
@@ -1120,6 +1122,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 await HomeRecommendationScope.$current.withValue(recommendationContext) {
                     await aggregator.unmergedContent(
                         from: accounts, policy: policy, visibility: visibility, homeLoad: homeLoad,
+                        releaseRows: releaseRows,
                         identitySources: identitySources, onContinueWatching: receiveResume,
                         onProgress: receiveProgress
                     )
@@ -2290,7 +2293,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
               let content = state.value else { throw AppError.notFound }
         switch kind {
         case .continueWatching: return content.continueWatching
-        case .comingSoon: return upcoming.homeReleases.map(\.item)
+        case .comingSoon: return upcoming.homeReleases.comingSoon.map(\.item)
+        case .upcoming: return upcoming.homeReleases.upcoming.map(\.item)
         case .watchlist: return content.watchlist
         case .recentlyAdded:
             return HomeRecentlyAddedPolicy.items(

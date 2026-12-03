@@ -1196,8 +1196,8 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
                 case let .library(row):
                     XCTAssertTrue(row.section.items.isEmpty)
                     XCTAssertNotNil(row.issue)
-                case .liveTV:
-                    XCTFail("Unexpected Live TV row")
+                case .liveTV, .releases:
+                    XCTFail("Unexpected row source")
                 }
                 allowed = false
                 home.cancelPendingLoad()
