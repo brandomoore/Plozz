@@ -1640,6 +1640,9 @@ the preview unavailable while the new source loads; no second decoder or held-fr
 crossfade is used.
 Plozz channels play normal library files through that decoder, with a scheduling
 controller choosing the file and position; they are not actual live broadcasts.
+With **Original** audio selected, each scheduled title uses the same original-language
+lookup as ordinary playback. If the language is unknown, the file's default track
+plays. A manual language choice takes precedence on subsequent programs.
 Shared loading messages say **Loading channel** rather than “live stream.”
 Scheduled-channel playback uses **ON NOW**, **DELAYED**, and **Jump to now**;
 genuine stream sources retain their **LIVE** and **Go Live** controls.

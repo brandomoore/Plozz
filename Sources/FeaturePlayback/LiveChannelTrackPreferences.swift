@@ -7,7 +7,11 @@ import Observation
 @MainActor
 @Observable
 public final class LiveChannelTrackPreferences {
-    public var audioLanguage: String?
+    private(set) var audioPreference: AudioLanguagePreference?
+    public var audioLanguage: String? {
+        get { preferredAudioLanguages(originalLanguage: nil).first }
+        set { audioPreference = newValue.map(AudioLanguagePreference.language) }
+    }
     public var subtitleMode: SubtitleMode
     public var subtitleLanguage: String?
     public var subtitleStyle: SubtitleStyle
@@ -21,7 +25,7 @@ public final class LiveChannelTrackPreferences {
         subtitleStyle: SubtitleStyle = .default,
         styleStore: SubtitleStyleStoring? = nil
     ) {
-        self.audioLanguage = audioLanguage
+        self.audioPreference = audioLanguage.map(AudioLanguagePreference.language)
         self.subtitleMode = subtitleMode
         self.subtitleLanguage = subtitleLanguage
         self.subtitleStyle = subtitleStyle
@@ -48,22 +52,25 @@ public final class LiveChannelTrackPreferences {
 
     public var engineSubtitleStyle: SubtitleStyle { subtitleStyle }
 
+    func preferredAudioLanguages(originalLanguage: String?) -> [String] {
+        guard let audioPreference else { return [] }
+        return AudioLanguagePolicy.preferredAudioLanguages(
+            remembered: nil, preference: audioPreference,
+            originalLanguage: originalLanguage, deviceLanguage: LanguageMatch.deviceLanguageCode
+        )
+    }
+
     public convenience init(namespace: String?, defaults: UserDefaults = .standard) {
         let playback = PlaybackSettingsStore(defaults: defaults, namespace: namespace).load()
         let subtitles = SubtitleBehaviorStore(defaults: defaults, namespace: namespace).load()
         let styleStore = SubtitleStyleStore(defaults: defaults, namespace: namespace)
         self.init(
-            audioLanguage: AudioLanguagePolicy.preferredAudioLanguages(
-                remembered: nil,
-                preference: playback.audioLanguagePreference,
-                originalLanguage: nil,
-                deviceLanguage: LanguageMatch.deviceLanguageCode
-            ).first,
             subtitleMode: subtitles.subtitleMode,
             subtitleLanguage: subtitles.preferredSubtitleLanguage ?? LanguageMatch.deviceLanguageCode,
             subtitleStyle: styleStore.load().resolvedLiveTV,
             styleStore: styleStore
         )
+        audioPreference = playback.audioLanguagePreference
     }
 
     deinit {
