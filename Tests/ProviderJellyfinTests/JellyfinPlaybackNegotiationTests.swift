@@ -361,6 +361,48 @@ final class JellyfinPlaybackNegotiationTests: XCTestCase {
         }
     }
 
+    func testDefaultPlaybackSkipsUnavailablePlaceholderButExplicitSelectionNeverSwitchesFiles() async throws {
+        let response = """
+        {"PlaySessionId":"play","MediaSources":[
+          {"Id":"movie","IsRemote":true,"Name":"No streams · Unavailable","Container":"mkv",
+           "SupportsDirectPlay":true,"SupportsTranscoding":false},
+          {"Id":"real","Container":"mp4","Bitrate":5000000,"SupportsDirectPlay":true,
+           "SupportsTranscoding":false,"MediaStreams":[{"Index":0,"Type":"Video","Codec":"h264","Width":1920,"Height":1080}]}
+        ]}
+        """
+        for kind in [ProviderKind.jellyfin, .emby] {
+            for options in [nil, StreamingPlaybackOptions(quality: .hd1080), .init(quality: .hd1080High)] {
+                for selection: String? in [nil, "movie"] {
+                    let http = fixtureHTTP(decisions: [response])
+                    let provider = provider(kind, http: http)
+                    do {
+                        let request: PlaybackRequest
+                        if let options {
+                            request = try await provider.playbackInfo(
+                                for: "movie", mediaSourceID: selection, forceTranscode: false, streaming: options
+                            )
+                        } else {
+                            request = try await provider.playbackInfo(
+                                for: "movie", mediaSourceID: selection, forceTranscode: false
+                            )
+                        }
+                        XCTAssertNil(selection, "Never substitute another file for an explicitly selected version")
+                        guard case let .authenticatedHTTP(locator) = request.playbackSource else {
+                            return XCTFail("Expected direct playback of the real file")
+                        }
+                        XCTAssertEqual(locator.mediaSourceID, "real")
+                        XCTAssertFalse(request.isTranscoding)
+                    } catch {
+                        XCTAssertNotNil(selection, "Default Play should find the file the version picker offers")
+                        XCTAssertEqual(error as? StreamingQualityError, .sourceUnavailable)
+                        XCTAssertEqual(releasedSessions(http), ["play"])
+                    }
+                    XCTAssertEqual(http.sentPaths.filter { $0.hasSuffix("/PlaybackInfo") }.count, 1)
+                }
+            }
+        }
+    }
+
     func testOnlyForcedConversionDisablesBothCopyPermissionsInBodyAndQuery() async throws {
         for kind in [ProviderKind.jellyfin, .emby] {
             for streaming in [nil, StreamingPlaybackOptions(quality: .hd720)] {
