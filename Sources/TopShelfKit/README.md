@@ -24,8 +24,8 @@ Plozz profile, and lets Home load. When tvOS requests the shelf, the extension
 reads a random directory ID from that system user's local Keychain. Both targets
 use their existing App Group as the access group for that one nonsecret value;
 it never syncs and never uses the household Keychain. The ID selects a directory
-under `Library/Caches/topshelf-system-users` containing only that user's grants,
-snapshots and artwork. The raw App Group URL and Unix UID do not select a viewer.
+under `Library/Caches/topshelf-system-users` containing that Keychain context's
+grants, snapshots and artwork. The raw App Group URL and Unix UID do not select a viewer.
 The extension never creates an ID or falls back to the last writer. It checks both the display owner
 and the opaque authorization ID against the selection,
 including immediately before returning native content. A missing grant, legacy
@@ -37,9 +37,8 @@ capability on its own App ID and provisioning profile, but does not need the
 app's user-independent Keychain privilege.
 
 Top Shelf preferences belong to the **current Apple TV system user**. tvOS
-partitions the app's standard defaults and the canonical app/extension containers
-when it switches users. Plozz profiles within that user share the switch;
-another system user can turn it off independently. Settings →
+provides separate preferences when it runs the app as distinct system users.
+Plozz profiles within one such context share the switch. Settings →
 Everyone → Top Shelf explains the Apple TV Home Screen placement, offers a
 default-on **Show Top Shelf** switch with its explanation beneath the label, and
 exposes independent Continue Watching and Recently Added
@@ -55,9 +54,9 @@ new exports but leaves the selected profile's published cards on the Home Screen
 Turn off **Show Top Shelf** to keep those cards private. Changing Plozz profiles,
 server users or selected sources withdraws the old cards, even while locked.
 Returning to a previously published viewer restores their cards and artwork
-without opening Plozz Home or contacting a provider. Each Apple TV user's
-selection remains on disk for Control Center switches while Plozz isn't running.
-A viewer without a saved shelf shows the static logo, never another viewer's cards.
+without opening Plozz Home or contacting a provider. Each distinct system-user
+context keeps its selection on disk while Plozz isn't running. A context
+without a grant shows the static logo.
 The app drops saved shelves and their artwork when their profile or source
 identity is no longer in the resolved household roster.
 On the first app visit after upgrading from the container-wide selector, the
@@ -73,6 +72,20 @@ When Home accepts a completed refresh, it also sends its playable rows to the
 shelf, even if tvOS has since replaced the view task that requested the refresh.
 On backgrounding, the app commits a pending selection and notifies tvOS before
 suspension. tvOS controls when its Home Screen requests and redraws the shelf.
+
+**Managed Apple TV profiles:** On a physical tvOS 27.2.1 Apple TV, switching
+between an Apple Account profile and a managed profile left both extension
+processes reading the same Keychain-selected directory. An on-device comparison
+also bound an app-private defaults marker to a directory in App Group
+preferences. Both processes read the same binding, even though the two Plozz
+viewers had different saved cards. On switching back without opening Plozz,
+the extension returned the second viewer's cards. A refresh notification cannot
+choose between two viewers in the same context. The
+[Top Shelf callback](https://developer.apple.com/documentation/tvservices/tvtopshelfcontentprovider/loadtopshelfcontent(completionhandler:))
+does not identify the selected Control Center profile. In this setup the
+shelf follows the viewer selected **in Plozz**, not the managed-profile switch.
+Do not treat a PID, the order of callbacks, or a switch between synthetic test
+directories as evidence that the viewer changed on the Home Screen.
 
 To diagnose a stale Home Screen on hardware, distinguish a published snapshot
 from an extension response. In Debug builds the extension logs `Extension response`
