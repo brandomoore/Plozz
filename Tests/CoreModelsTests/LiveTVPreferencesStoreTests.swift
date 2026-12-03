@@ -234,4 +234,41 @@ final class LiveTVPreferencesStoreTests: XCTestCase {
         }
         XCTAssertEqual(defaults.string(forKey: key), "not-data")
     }
+
+    func testXtreamLiveFormatDefaultsToTransportStreamMigratesLegacyHLSOnceAndPersistsOverrides() throws {
+        let defaults = makeDefaults()
+        let accountID = "xtream-account-1"
+        let profileID = "profile-1"
+        let preference = XtreamLiveFormatPreference(accountID: accountID, profileID: profileID)
+
+        // Fresh profile defaults to MPEG-TS without persisting.
+        XCTAssertEqual(try preference.load(from: defaults), .transportStream)
+        XCTAssertEqual(XtreamLiveFormat.transportStream.fileExtension(allowed: ["m3u8", "ts"]), "ts")
+        XCTAssertEqual(XtreamLiveFormat.transportStream.fileExtension(allowed: ["m3u8"]), "m3u8")
+        let encodedAccount = Data(accountID.utf8).base64EncodedString()
+        let scopedKey = SettingsKey.scoped("com.plozz.iptv.liveFormat.\(encodedAccount)", namespace: profileID)
+        XCTAssertNil(defaults.object(forKey: scopedKey))
+
+        // Simulate legacy stored `.hls` from before the MPEG-TS default migration.
+        defaults.set(XtreamLiveFormat.hls.rawValue, forKey: scopedKey)
+        XCTAssertEqual(try preference.load(from: defaults), .transportStream)
+        XCTAssertNil(defaults.object(forKey: scopedKey))
+
+        // Post-migration explicit `.hls` choices persist across reloads.
+        try preference.save(.hls, to: defaults)
+        let reloaded = XtreamLiveFormatPreference(accountID: accountID, profileID: profileID)
+        XCTAssertEqual(try reloaded.load(from: defaults), .hls)
+        XCTAssertEqual(XtreamLiveFormat.hls.fileExtension(allowed: ["m3u8", "ts"]), "m3u8")
+        XCTAssertEqual(XtreamLiveFormat.hls.fileExtension(allowed: ["ts"]), "ts")
+
+        // Separate profile remains isolated at MPEG-TS default.
+        let other = XtreamLiveFormatPreference(accountID: accountID, profileID: "profile-2")
+        XCTAssertEqual(try other.load(from: defaults), .transportStream)
+
+        // Corrupt stored values still surface invalidStoredValue.
+        defaults.set(42, forKey: scopedKey)
+        XCTAssertThrowsError(try preference.load(from: defaults)) { error in
+            XCTAssertEqual(error as? LiveTVPreferencesStoreError, .invalidStoredValue)
+        }
+    }
 }
