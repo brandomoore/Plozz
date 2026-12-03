@@ -47,6 +47,21 @@ final class AccountReauthenticationTests: XCTestCase {
         }
     }
 
+    func testRenewalFailureLeavesTheKeypadOnlyWhenPairingIsRequired() async throws {
+        for failure in [AppError.unauthorized, .conflict, .rateLimited(retryAfter: 60)] {
+            let model = AccountReauthenticationModel(
+                account: fixture(.silo), deviceID: "device", store: AccountStore(secureStore: InMemorySecureStore()),
+                isAuthorized: { true }, profileVerifier: { PINVerifier { throw failure } },
+                onComplete: { XCTFail("Verification failed") }
+            )
+            let task = try XCTUnwrap(model.submitProfilePIN("1234"))
+            await task.value
+            XCTAssertEqual(model.errorMessage != nil, failure == .unauthorized)
+            model.retry()
+            XCTAssertEqual(model.needsProfilePIN, failure != .unauthorized)
+        }
+    }
+
     func testEveryManagedProviderPreservesAccountIdentityAndSelections() throws {
         for provider in ProviderKind.allCases where provider.supportsAccountReauthentication {
             let store = AccountStore(secureStore: InMemorySecureStore())

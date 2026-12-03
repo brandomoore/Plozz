@@ -72,10 +72,20 @@ actor SiloClient {
 
     func validateLogin() throws { _ = try currentCredential() }
 
+    private func profilePINCredential() throws -> (String, SiloCredential) {
+        do { return try currentCredential() }
+        catch AppError.unauthorized { throw AppError.conflict }
+    }
+
     func verifyProfilePIN(_ pin: String) async throws -> @Sendable () throws -> Void {
-        _ = try await authorizedCredential()
+        do { _ = try await authorizedCredential() }
+        catch AppError.unauthorized {
+            // Only a non-replayable refresh for this same login needs pairing.
+            guard try profilePINCredential().1.refreshPending == true else { throw AppError.conflict }
+            throw AppError.unauthorized
+        }
         try Task.checkCancellation()
-        let (raw, credential) = try currentCredential()
+        let (raw, credential) = try profilePINCredential()
         guard credential.refreshPending != true else { throw AppError.conflict }
         let service = SiloAuthentication(baseURL: baseURL, http: http)
         let proof = try await service.verifyPIN(pin, profileID: profileID, token: credential.accessToken)

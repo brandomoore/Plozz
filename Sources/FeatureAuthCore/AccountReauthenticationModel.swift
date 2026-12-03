@@ -55,8 +55,9 @@ public final class AccountReauthenticationModel {
                 onComplete()
             } catch {
                 guard isActive, !Task.isCancelled else { return }
-                if let failure = error as? SiloSetupFailure, failure.diagnostic.httpStatus == 401 {
-                    // This time the server rejected the account bearer itself.
+                if !isAuthorized() || error as? AppError == .conflict {
+                    pinError = "This connection changed. Close sign-in and try again."
+                } else if error as? AppError == .unauthorized || (error as? SiloSetupFailure)?.diagnostic.httpStatus == 401 {
                     self.profileVerifier = nil
                     errorMessage = AppError.unauthorized.userMessage
                 } else if let failure = error as? SiloSetupFailure, failure.underlying == .unauthorized {
@@ -65,8 +66,6 @@ public final class AccountReauthenticationModel {
                     pinError = failure.userMessage
                 } else if case SiloAuthenticationError.incorrectPIN = error {
                     pinError = "That profile PIN did not match. Try again."
-                } else if error as? AppError == .conflict {
-                    pinError = "This connection changed. Close sign-in and try again."
                 } else {
                     pinError = (error as? AppError)?.userMessage ?? "We couldn't verify your Silo profile PIN. Try again."
                 }

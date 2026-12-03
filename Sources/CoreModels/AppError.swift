@@ -49,6 +49,14 @@ public enum AppError: Error, Equatable, Sendable {
         return requiresSignIn || self == .accessRestricted
     }
 
+    /// Stop queued reads for this account, not just the item that failed.
+    public var interruptsAccountReads: Bool {
+        switch self {
+        case .rateLimited, .unauthorized, .profilePINRequired, .cancelled: return true
+        default: return false
+        }
+    }
+
     /// Whether this represents a *transport-level* failure — we never reached a
     /// server that could give us a real answer (offline, DNS, TLS, timeout,
     /// connection refused), the request was cancelled, or the session token was

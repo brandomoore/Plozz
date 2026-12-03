@@ -48,6 +48,9 @@ On mobile, browser approval stays primary and manual/QR alternatives share one
 disclosure instead of repeating the same instructions. Setup and recovery enter
 four digits on the shared profile keypad, like Silo's Apple client. PINs set
 outside that client with letters or a different length cannot be entered here.
+If the saved login itself needs renewal and cannot be recovered, the keypad
+returns to account sign-in. A profile lock stops queued Home and catalog reads
+for that account; it does not prevent other accounts from loading.
 
 If Silo advertises a configured public alias, Plozz keeps approval on the selected
 server's documented `/activate` page, including its reverse-proxy base path.

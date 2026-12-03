@@ -165,6 +165,8 @@ extension SiloProviderTests {
         let replacement = try credential().encoded()
         try store.rotateCredential(accountID: context.accountID, revision: context.credentialRevision, expected: raw, replacement: replacement)
         XCTAssertThrowsError(try commit()) { XCTAssertEqual($0 as? AppError, .conflict) }
+        do { _ = try await provider.verifyProfilePIN("1234"); XCTFail("A replaced login cannot be unlocked") }
+        catch { XCTAssertEqual(error as? AppError, .conflict) }
         XCTAssertEqual(try store.credential(accountID: context.accountID, revision: context.credentialRevision), replacement)
     }
 
@@ -449,6 +451,8 @@ extension SiloProviderTests {
             catch { XCTAssertEqual(error as? AppError, refusal.0 == 401 ? .unauthorized : .invalidResponse) }
             let reopened = try SiloClient(context: ctx, store: store, http: http)
             do { _ = try await reopened.send("/user/libraries"); XCTFail("Do not replay this refresh") }
+            catch { XCTAssertEqual(error as? AppError, .unauthorized) }
+            do { _ = try await reopened.verifyProfilePIN("1234"); XCTFail("A PIN cannot repair this login") }
             catch { XCTAssertEqual(error as? AppError, .unauthorized) }
             let count = await http.refreshCount
             XCTAssertEqual(count, 1)

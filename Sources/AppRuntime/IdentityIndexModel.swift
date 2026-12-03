@@ -514,10 +514,7 @@ public final class IdentityIndexModel {
                 } catch {
                     let failure = (error as? AppError) ?? (error is CancellationError ? .cancelled : .invalidResponse)
                     FanoutDiagnostics.emit("index.page failed reason=\(HandoffDiagnostics.errorCode(failure))")
-                    switch failure {
-                    case .rateLimited, .unauthorized, .cancelled: return
-                    default: break
-                    }
+                    if failure.interruptsAccountReads { return }
                     // A page fetch threw (network / server error), not a clean end
                     // of catalogue. Mark the scan inconclusive so this library —
                     // and thus the account — is re-warmed rather than finished as
