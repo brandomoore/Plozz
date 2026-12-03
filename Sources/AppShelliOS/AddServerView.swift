@@ -566,11 +566,7 @@ struct PasswordServerSignInView: View {
 
 struct PlexServerSignInView: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
     @State private var viewModel: PlexAuthViewModel
-    @State private var selectedServerIDs = Set<String>()
-    @State private var showCancelConfirm = false
-    @State private var browserOpenFailed = false
     private let isNavigationRoot: Bool
 
     init(appModel: PlozziOSAppModel, http: any HTTPClient = URLSessionHTTPClient(),
@@ -601,98 +597,7 @@ struct PlexServerSignInView: View {
     }
 
     var body: some View {
-        ServerOnboardingPage(
-            provider: .plex,
-            title: isChoosingServers ? Text("Choose your servers") : Text("Link your Plex account")
-        ) {
-            switch viewModel.phase {
-            case .idle, .requesting:
-                ProgressView("Requesting a Plex link code…")
-                    .frame(maxWidth: .infinity)
-            case let .awaitingLink(code, authorizationURL, expiresAt):
-                Button {
-                    openURL(authorizationURL) { accepted in
-                        browserOpenFailed = !accepted
-                    }
-                } label: {
-                    Label("Open Plex to link", systemImage: "safari")
-                        .plozzPageActionLabel()
-                }
-                .plozzPageActionButton()
-                .controlSize(.large)
-                if browserOpenFailed {
-                    Label("Could not open the browser. Enter the code at plex.tv/link on another device.",
-                          systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                VStack(spacing: 16) {
-                    VStack(spacing: 4) {
-                        Text("Or enter a code at")
-                            .foregroundStyle(.secondary)
-                        Text(verbatim: "plex.tv/link").font(.title3.bold())
-                    }
-                    ServerConnectionCode(code: code, expiresAt: expiresAt, lifetime: viewModel.codeLifetime)
-                }
-                .frame(maxWidth: .infinity)
-            case .loadingServers:
-                ProgressView("Loading your Plex servers…")
-                    .frame(maxWidth: .infinity)
-            case let .selectingServer(servers):
-                PlexServerSelection(servers: servers, selected: $selectedServerIDs)
-                Button {
-                    viewModel.selectServers(servers.filter { selectedServerIDs.contains($0.id) })
-                } label: {
-                    Text("Continue").plozzPageActionLabel()
-                }
-                .plozzPageActionButton()
-                .controlSize(.large)
-                .disabled(selectedServerIDs.isEmpty)
-                .accessibilityIdentifier("plex-servers-continue")
-            case let .error(message):
-                ContentUnavailableView {
-                    Label("Unable to link Plex", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(message)
-                } actions: {
-                    Button {
-                        selectedServerIDs.removeAll()
-                        viewModel.retry()
-                    } label: {
-                        Text("Try Again").plozzPageActionLabel()
-                    }
-                    .plozzPageActionButton()
-                    .controlSize(.large)
-                }
-            }
-        }
-        .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden()
-        .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button {
-                    if isChoosingServers { showCancelConfirm = true }
-                    else { dismiss() }
-                } label: {
-                    if isNavigationRoot { Label("Cancel", systemImage: "xmark") }
-                    else { Label("Back", systemImage: "chevron.backward").labelStyle(.iconOnly) }
-                }
-                .confirmationDialog("Start over?", isPresented: $showCancelConfirm, titleVisibility: .visible) {
-                    Button("Start Over", role: .destructive) { dismiss() }
-                    Button("Keep Going", role: .cancel) {}
-                } message: {
-                    Text("You'll go back to the start and no server will be added.")
-                }
-            }
-        }
-        .interactiveDismissDisabled(isChoosingServers)
-        .task { viewModel.startIfNeeded() }
-        .onDisappear { viewModel.cancel() }
-    }
-
-    private var isChoosingServers: Bool {
-        if case .selectingServer = viewModel.phase { return true }
-        return false
+        PlexMobileLinkView(viewModel: viewModel, isNavigationRoot: isNavigationRoot) { dismiss() }
     }
 }
 

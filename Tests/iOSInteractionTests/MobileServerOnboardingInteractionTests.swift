@@ -20,6 +20,46 @@ final class MobileServerOnboardingInteractionTests: XCTestCase {
         XCTAssertEqual(result.label, "Added: living-room")
     }
 
+    func testPlexSetupRecoveryAndEmbyUseTheSameMobileLinkLayout() {
+        let app = launch("plex")
+        defer { app.terminate() }
+        let plexButton = app.buttons["Open Plex to link"]
+        XCTAssertTrue(plexButton.waitForExistence(timeout: 8))
+        let buttonBounds = plexButton.frame
+        let code = app.staticTexts["connection-code"]
+        XCTAssertTrue(code.exists)
+        let codeY = code.frame.midY
+        attach(app, name: "Plex-setup-link")
+        app.terminate()
+
+        app.launchArguments = ["--onboarding-page=plex-recovery"]
+        app.launch()
+        let signInAgain = app.buttons["plex-recovery-sign-in"]
+        signInAgain.tap()
+        XCTAssertTrue(plexButton.waitForExistence(timeout: 8))
+        XCTAssertEqual(plexButton.frame, buttonBounds)
+        XCTAssertEqual(code.frame.midY, codeY, accuracy: 1)
+        XCTAssertTrue(app.descendants(matching: .any)["connection-code-countdown"].exists)
+        attach(app, name: "Plex-reconnect-link")
+        app.navigationBars.buttons["Back"].tap()
+        XCTAssertTrue(signInAgain.waitForExistence(timeout: 5))
+        app.terminate()
+
+        app.launchArguments = ["--onboarding-page=emby-waiting"]
+        app.launch()
+        app.buttons["emby-connect-sign-in"].tap()
+        let embyButton = app.buttons["Open Emby Connect"]
+        XCTAssertTrue(embyButton.waitForExistence(timeout: 8))
+        XCTAssertEqual(embyButton.frame.width, buttonBounds.width, accuracy: 1)
+        XCTAssertEqual(embyButton.frame.height, buttonBounds.height, accuracy: 1)
+        XCTAssertTrue(code.exists)
+        XCTAssertTrue(app.staticTexts["Waiting for approval…"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["connection-code-countdown"].exists)
+        attach(app, name: "Emby-setup-link")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["emby-connect-sign-in"].waitForExistence(timeout: 5))
+    }
+
     func testFirstLaunchKeepsPrimaryProvidersAndMusicSignInReachable() throws {
         let app = launch("welcome")
         defer { app.terminate() }

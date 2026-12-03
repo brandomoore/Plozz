@@ -21,72 +21,121 @@ public struct EmbyConnectView: View {
     }
 
     public var body: some View {
-        ScrollView {
-            VStack(spacing: 24) {
-                ProviderBrandMark(provider: .emby, size: 72).accessibilityHidden(true)
-                OnboardingHeader(Text(verbatim: "Emby Connect"))
-                switch model.phase {
-                case .loading:
-                    ProgressView("Connecting…")
-                case let .waiting(code):
-                    #if os(tvOS)
-                    BrandQRCodeView(payload: EmbyConnectService.approvalURL.absoluteString, size: 260)
-                        .accessibilityHidden(true)
-                    #endif
-                    Text("Enter this code at emby.media/pin.")
-                    #if os(iOS)
-                    ConnectionCodeView(code).textSelection(.enabled)
-                    Link("Open Emby Connect", destination: EmbyConnectService.approvalURL)
-                        .plozzPageActionButton()
-                    #else
-                    ConnectionCodeView(code)
-                    #endif
-                case let .servers(servers):
-                    if servers.isEmpty {
-                        Text("No servers are linked to this Emby Connect account.")
-                        Button("Try Again") { model.retry() }
-                            .focused($focus, equals: .retry)
-                    } else {
-                        Text("Choose a server").font(.headline)
-                        SettingsSectionGroup {
-                            ForEach(servers) { server in
-                                Button { model.select(server.id) } label: {
-                                    if let address = server.address {
-                                        ServerDiscoveryRow(name: Text(verbatim: server.name), address: address) {
-                                            ProviderBrandMark(provider: .emby, size: 32)
-                                        }
-                                    } else {
-                                        Text(verbatim: server.name)
-                                    }
-                                }
-                                .accessibilityIdentifier("emby-connect-server-\(server.id)")
-                                .focused($focus, equals: .server(server.id))
-                            }
-                        }
-                    }
-                case let .failed(message):
-                    Text(message)
-                    Button("Try Again") { model.retry() }
-                        .focused($focus, equals: .retry)
-                }
-                if showsCancelButton {
-                    Button("Back", action: cancel)
-                        .focused($focus, equals: .back)
+        page
+            .onAppear { model.start() }
+            .onDisappear { model.cancel() }
+    }
+
+    @ViewBuilder
+    private var page: some View {
+        #if os(iOS)
+        ServerOnboardingPage(provider: .emby, title: title) {
+            phaseContent
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if showsCancelButton {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", systemImage: "xmark", role: .cancel, action: cancel)
                 }
             }
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: 720)
-            .padding(24)
-            .frame(maxWidth: .infinity)
         }
+        #else
+        VStack(spacing: 24) {
+            if case .waiting = model.phase {
+                phaseContent.frame(maxHeight: .infinity)
+            } else {
+                serverPage
+            }
+            if showsCancelButton {
+                Button(action: cancel) { Text("Back").frame(minWidth: 200) }
+                    .focused($focus, equals: .back)
+            }
+        }
+        .padding(.horizontal, 60)
+        .padding(.top, 60)
+        .padding(.bottom, 40)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .tint(palette.accent)
         #if os(tvOS)
         .defaultFocus($focus, preferredFocus)
         .onChange(of: preferredFocus) { _, target in focus = target }
         .onExitCommand(perform: cancel)
         #endif
-        .onAppear { model.start() }
-        .onDisappear { model.cancel() }
+        #endif
+    }
+
+    private var title: Text {
+        if case let .servers(choices) = model.phase, !choices.isEmpty { return Text("Choose a server") }
+        return Text(verbatim: "Emby Connect")
+    }
+
+    private var serverPage: some View {
+        ScrollView {
+            VStack(spacing: 24) {
+                ProviderBrandMark(provider: .emby, size: 72).accessibilityHidden(true)
+                OnboardingHeader(title)
+                phaseContent
+            }
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: 720)
+            .padding(24)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    private var phaseContent: some View {
+        switch model.phase {
+        case .loading:
+            ProgressView("Connecting…")
+        case let .waiting(code):
+            #if os(iOS)
+            MobileAccountLinkInstructions(
+                buttonTitle: "Open Emby Connect", authorizationURL: EmbyConnectService.approvalURL,
+                manualAddress: "emby.media/pin", codePrompt: "Enter this code at",
+                browserFailure: "Could not open the browser. Enter the code at emby.media/pin on another device.",
+                code: ServerConnectionCode(code: code)
+            )
+            #else
+            TVAccountLinkInstructions(authorizationURL: EmbyConnectService.approvalURL,
+                                      address: "emby.media/pin", codePrompt: "Enter this code at",
+                                      tint: palette.primaryText, code: code) { EmptyView() }
+            #endif
+        case let .servers(servers):
+            if servers.isEmpty {
+                Text("No servers are linked to this Emby Connect account.")
+                retry
+            } else {
+                SettingsSectionGroup {
+                    ForEach(servers) { server in
+                        Button { model.select(server.id) } label: {
+                            if let address = server.address {
+                                ServerDiscoveryRow(name: Text(verbatim: server.name), address: address) {
+                                    ProviderBrandMark(provider: .emby, size: 32)
+                                }
+                            } else {
+                                Text(verbatim: server.name)
+                            }
+                        }
+                        .accessibilityIdentifier("emby-connect-server-\(server.id)")
+                        .focused($focus, equals: .server(server.id))
+                    }
+                }
+            }
+        case let .failed(message):
+            Text(message)
+            retry
+        }
+    }
+
+    private var retry: some View {
+        Button("Try Again") { model.retry() }
+            .focused($focus, equals: .retry)
+        #if os(iOS)
+            .plozzPageActionButton()
+            .controlSize(.large)
+        #endif
     }
 
     private var preferredFocus: Focus {

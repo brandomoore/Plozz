@@ -84,8 +84,12 @@ account/session persistence.
   validation. Adding a Jellyfin or Emby account uses the provider's sign-in
   flow on both platforms, without listing saved usernames.
   `ServerOnboardingPage` keeps mobile discovery, Quick Connect, password, and
-  Plex screens scrollable and width-capped on iPhone and iPad. Plex keeps browser
-  linking and manual codes. No servers start checked, even if only one is
+  cloud account links scrollable and width-capped on iPhone and iPad. Plex setup
+  and reconnect render the same link page. Emby Connect shares the browser
+  action, manual code, and waiting status; only Plex shows a countdown. On TV
+  both use the same side-by-side QR and manual code layout. Plex's QR opens its
+  hosted link, while Emby's opens a page that still requires the displayed code.
+  In Plex setup, no servers start checked, even if only one is
   available. Empty selection cannot continue. Leaving the server
   selection asks for confirmation, and leaving authentication cancels its work.
   Mobile primary and secondary page actions use `plozzPageActionButton`, with matching
