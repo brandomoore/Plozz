@@ -11,12 +11,9 @@
         {
           "category": "New",
           "items": [
-            "Choose your app icon in Settings → Appearance, including Plozzy and the classic pixel icon."
+            "New branding and app icon for Plozz.",
+            "Change the app icon any time in Settings → Appearance."
           ]
-        },
-        {
-          "category": "Updated",
-          "items": ["A new Plozz logo and refreshed in-app artwork."]
         },
         {
           "category": "Fixed",
