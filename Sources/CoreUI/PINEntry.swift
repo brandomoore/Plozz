@@ -16,6 +16,12 @@ public enum PINLayout {
 }
 
 enum PINMetrics {
+    #if os(iOS)
+    static let identitySpacing: CGFloat = 8
+    #else
+    static let identitySpacing: CGFloat = 14
+    #endif
+
     #if os(tvOS)
     static let horizontalPadding: CGFloat = 110
     static let badgeSize: CGFloat = 72
@@ -317,17 +323,17 @@ public struct PINEntryScaffold<Badge: View>: View {
             // who they picked; this is confirmation, not the headline. Skipped
             // entirely when the host has already said it.
             if showsIdentity {
-                HStack(spacing: 14) {
+                HStack(spacing: PINMetrics.identitySpacing) {
                     badge()
                         .clipShape(Circle())
                     PINIdentityName(name: name, showsLock: showsLock)
                         .font(PINMetrics.nameFont)
                         .foregroundStyle(palette.primaryText)
                         .lineLimit(1)
-                        #if os(iOS)
-                        .modifier(PINInlineSubmission(isSubmitting, diameter: 12, relativeTo: .headline))
-                        #endif
                 }
+                #if os(iOS)
+                .modifier(PINInlineSubmission(isSubmitting, diameter: 12, relativeTo: .headline))
+                #endif
                 .padding(.top, 4)
             }
 
@@ -468,11 +474,25 @@ struct PINIdentityName: View {
     let showsLock: Bool
 
     var body: some View {
+        #if os(iOS)
+        HStack(spacing: 4) {
+            name
+            if showsLock {
+                Image(systemName: "lock.fill")
+                    .imageScale(.small)
+                    .fixedSize()
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(name)
+        .accessibilityValue(showsLock ? Text(ProfileLockCopy.title) : Text(verbatim: ""))
+        #else
         (showsLock
             ? name + Text(verbatim: " ") + Text(Image(systemName: "lock.fill")).font(.caption2)
             : name)
             .accessibilityLabel(name)
             .accessibilityValue(showsLock ? Text(ProfileLockCopy.title) : Text(verbatim: ""))
+        #endif
     }
 }
 

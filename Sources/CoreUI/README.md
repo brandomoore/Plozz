@@ -1047,9 +1047,10 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   confirmed. After PIN entry the keypad stays in place until Home appears.
   Only selections that never presented a PIN use the centered avatar.
   The portrait stack and landscape columns scroll at constrained heights.
-  During submission a small indicator appears beside the mobile profile name.
-  It scales with the text and has reserved space, so neither the name nor the
-  keypad moves. Prompts without an identity use the PIN dots instead.
+  The mobile PIN row groups the avatar, name and vertically centered lock.
+  The submission indicator reserves space outside that group, so it neither
+  separates the avatar from the name nor shifts the keypad when it appears.
+  Prompts without an identity use the PIN dots instead.
   The detail information band retains its darker 40%-opaque surface.
   Compact mobile detail metadata and actions reveal the page gradient instead
   of covering it with a solid rectangle, including with Reduce Transparency:
