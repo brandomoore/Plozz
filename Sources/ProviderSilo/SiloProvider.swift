@@ -2,7 +2,7 @@ import Foundation
 import CoreModels
 import CoreNetworking
 
-public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFieldProviding, ServerAddressUpdating, Sendable {
+public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFieldProviding, ServerAddressUpdating, ServerProfilePINVerifying, Sendable {
     public let kind: ProviderKind = .silo
     public let session: UserSession
     public let accountID: String
@@ -15,6 +15,10 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
 
     public func updateServerAddresses(_ alternatives: [URL]) {
         client.addressResolver.updateAlternatives(alternatives)
+    }
+
+    public func verifyProfilePIN(_ pin: String) async throws -> @Sendable () throws -> Void {
+        try await client.verifyProfilePIN(pin)
     }
 
     public init(

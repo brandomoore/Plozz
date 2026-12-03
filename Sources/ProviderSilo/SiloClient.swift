@@ -72,6 +72,25 @@ actor SiloClient {
 
     func validateLogin() throws { _ = try currentCredential() }
 
+    func verifyProfilePIN(_ pin: String) async throws -> @Sendable () throws -> Void {
+        _ = try await authorizedCredential()
+        try Task.checkCancellation()
+        let (raw, credential) = try currentCredential()
+        guard credential.refreshPending != true else { throw AppError.conflict }
+        let service = SiloAuthentication(baseURL: baseURL, http: http)
+        let proof = try await service.verifyPIN(pin, profileID: profileID, token: credential.accessToken)
+        var updated = credential
+        updated.profileToken = proof
+        let replacement = try updated.encoded()
+        return { [store, accountID, revision] in
+            do {
+                try store.rotateCredential(accountID: accountID, revision: revision, expected: raw, replacement: replacement)
+            } catch AppError.unauthorized {
+                throw AppError.conflict
+            }
+        }
+    }
+
     func validateExternalMediaLifetime(_ url: URL, duration: TimeInterval) async throws {
         guard MediaProviderURLIdentity.matchingBaseURL(for: url, among: addressResolver.addresses) != nil else {
             return
@@ -309,6 +328,10 @@ actor SiloClient {
                 return value
             }.joined(separator: ",")
             HandoffDiagnostics.emit("silo api rejected operation=\(operation) status=\(result.1.statusCode) problem=\(safeCode) fields=\(fields)")
+            if result.1.statusCode == 403,
+               problem?.type == "https://siloserver.org/docs/api/v2/problems/profile_verification_required" {
+                throw AppError.profilePINRequired(accountID: accountID, revision: revision)
+            }
             if result.1.statusCode == 429 {
                 let limit = result.1.value(forHTTPHeaderField: "X-RateLimit-Limit").flatMap(Int.init).map(String.init) ?? "unknown"
                 HandoffDiagnostics.emit("silo api pressure sent=\(requestsSent) background=\(backgroundRequestsSent) details=\(detailRequestsSent) peakSecond=\(peakRequestsInSecond) advertisedLimit=\(limit)")

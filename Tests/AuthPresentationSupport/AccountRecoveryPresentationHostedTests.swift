@@ -9,6 +9,23 @@ import XCTest
 
 @MainActor
 final class AccountRecoveryPresentationHostedTests: XCTestCase {
+    func testLockedSiloProfileShowsPINWithoutStartingAnotherDeviceLogin() async throws {
+        let account = Account(
+            id: "silo", server: .init(id: "server", name: "Home", baseURL: URL(string: "https://silo.invalid")!, provider: .silo),
+            userID: "viewer:protected", userName: "Protected viewer", deviceID: "fixture"
+        )
+        let model = AccountReauthenticationModel(
+            account: account, deviceID: "fixture", store: AccountStore(secureStore: InMemorySecureStore()),
+            isAuthorized: { true }, profileVerifier: { throw AppError.conflict }, onComplete: {}
+        )
+        try await verify(
+            AccountReauthenticationView(model: model, onCancel: {}) { _ in Text("Device pairing") },
+            name: "Unlock saved Silo profile", palette: .dark,
+            expected: ["Unlock your profile", "Protected viewer", "Continue", "Cancel"],
+            notExpected: ["Device pairing", "Choose another profile"]
+        )
+    }
+
     #if os(tvOS)
     func testManagedSignInPhaseOwnsItsOpaqueSurfaceInsteadOfShowingTheExpiredPageBehindIt() async throws {
         let model = AccountReauthenticationModel(

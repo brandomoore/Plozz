@@ -165,8 +165,14 @@ public final class AccountsProvidersModel {
         ).downloadUserID
     }
 
+    public func profileUnlockAccount(for error: AppError) -> Account? {
+        guard case let .profilePINRequired(id, revision) = error, !accountSelectionIsUnavailable else { return nil }
+        return navigationAccounts.first { $0.id == id && $0.credentialRevision == revision && $0.server.provider == .silo }
+    }
+
     public func makeAccountReauthentication(
-        account: Account, isAuthorized: @escaping () -> Bool, onComplete: @escaping () -> Void
+        account: Account, profilePINOnly: Bool = false,
+        isAuthorized: @escaping () -> Bool, onComplete: @escaping () -> Void
     ) -> AccountReauthenticationModel {
         let profile = AutomaticSignInStore.Session.ProfileAccess(profilesModel.activeProfile)
         let generation = profilesModel.selectionGeneration
@@ -178,9 +184,16 @@ public final class AccountsProvidersModel {
                     && profile == .init(self.profilesModel.activeProfile) && isAuthorized()
                     && (try? self.profilesModel.confirmedSourceMembership(for: profile.id).contains(account.id)) == true
             },
+            profileVerifier: profilePINOnly ? { [weak self] in
+                guard let self, self.accounts.contains(account),
+                      let verifier = self.provider(forAccountID: account.id) as? any ServerProfilePINVerifying
+                else { throw AppError.conflict }
+                return verifier
+            } : nil,
+            onAuthenticated: { [weak self] in self?.onLocalAccountAuthentication(account.id) },
             onComplete: { [weak self] in
                 guard let self else { return }
-                self.didAuthenticateLocally(accountID: account.id)
+                if self.activeAccountIDs.contains(account.id) { self.activeSignInGeneration &+= 1 }
                 self.registry.invalidate(accountID: account.id)
                 self.reloadAccounts()
                 onComplete()

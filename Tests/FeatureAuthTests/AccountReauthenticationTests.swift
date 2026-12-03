@@ -1,9 +1,52 @@
 import XCTest
 import CoreModels
+import CoreNetworking
 @testable import FeatureAuthCore
 
 @MainActor
 final class AccountReauthenticationTests: XCTestCase {
+    private struct PINVerifier: ServerProfilePINVerifying {
+        let verify: @Sendable () async throws -> @Sendable () throws -> Void
+        func verifyProfilePIN(_ pin: String) async throws -> @Sendable () throws -> Void { try await verify() }
+    }
+
+    func testPINVerificationDoesNotCommitWhenViewerAuthorizationChanges() async throws {
+        var authorized = true
+        let verifier = PINVerifier {
+            await MainActor.run { authorized = false }
+            return { XCTFail("An obsolete PIN proof must not reach Keychain") }
+        }
+        let model = AccountReauthenticationModel(
+            account: fixture(.silo), deviceID: "device", store: AccountStore(secureStore: InMemorySecureStore()),
+            isAuthorized: { authorized }, profileVerifier: { verifier },
+            onComplete: { XCTFail("An obsolete recovery must not complete") }
+        )
+        let task = try XCTUnwrap(model.submitProfilePIN("1234"))
+        XCTAssertNil(model.submitProfilePIN("1234"))
+        await task.value
+        XCTAssertTrue(model.needsProfilePIN)
+        XCTAssertNotNil(model.pinError)
+        XCTAssertNil(model.errorMessage)
+    }
+
+    func testOnlyRejectedAccountBearerLeavesThePINFlow() async throws {
+        for status in [401, 403, 429] {
+            let verifier = PINVerifier {
+                throw SiloSetupFailure(.init(stage: .pin, reason: status == 429 ? .rateLimited : .unauthorized, httpStatus: status),
+                                       underlying: status == 429 ? .rateLimited(retryAfter: nil) : .unauthorized)
+            }
+            let model = AccountReauthenticationModel(
+                account: fixture(.silo), deviceID: "device", store: AccountStore(secureStore: InMemorySecureStore()),
+                isAuthorized: { true }, profileVerifier: { verifier }, onComplete: { XCTFail("Verification failed") }
+            )
+            let task = try XCTUnwrap(model.submitProfilePIN("1234"))
+            await task.value
+            XCTAssertEqual(model.needsProfilePIN, status != 401)
+            XCTAssertEqual(model.pinError != nil, status != 401)
+            XCTAssertEqual(model.errorMessage != nil, status == 401)
+        }
+    }
+
     func testEveryManagedProviderPreservesAccountIdentityAndSelections() throws {
         for provider in ProviderKind.allCases where provider.supportsAccountReauthentication {
             let store = AccountStore(secureStore: InMemorySecureStore())

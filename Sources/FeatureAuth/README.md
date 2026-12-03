@@ -14,6 +14,9 @@ account/session persistence.
     poll until accepted; clean cancel / retry / expiry).
   - `PlexAuthService` + `PlexAuthViewModel` + `PlexLinkView` — Plex
     **Link** (`plex.tv/link`) PIN-code OAuth flow, polling for activation.
+  - Native Silo profile recovery reuses the setup PIN field without pairing
+    the device again or offering another server profile. Successful unlock
+    refreshes Home and libraries without changing the saved account selection.
   - `PasswordSignInService` + `PasswordSignInViewModel` +
     `PasswordSignInView` — username/password sign-in for Emby and the
     fallback for Jellyfin servers without Quick Connect.

@@ -180,8 +180,10 @@ These Home and device-login contracts were checked at upstream revision
   the session is still valid. Plozz keeps the login and honors `Retry-After`
   across app restarts (one minute when absent) before the next request can
   renew it. An unrecognized 503 does not carry that guarantee.
-  Library errors retain their real cause,
-  so expired authentication offers sign-in rather than an endless offline retry.
+  An exact native `403 profile_verification_required` on a library read
+  asks for the saved server profile's PIN, not a new account sign-in. Verification
+  is never automatically retried. Only the proof is replaced, and only while
+  the viewer is authorized and the original login and credential still match.
   Silo logins are not cloned through device-to-device transfer or iCloud Keychain.
   With iCloud Sync enabled, the shared encrypted provider channel can use an
   existing login to approve an independent permanent device session. This

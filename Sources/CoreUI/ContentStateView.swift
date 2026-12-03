@@ -89,6 +89,7 @@ public struct ContentStateView<Value: Sendable, Content: View>: View {
                 icon: error == .serverUnreachable ? "wifi.slash" : "exclamationmark.triangle",
                 title: errorMessage ?? error.userMessage,
                 showRetry: true,
+                error: error,
                 servers: errorServers,
                 report: errorReport
             )
@@ -97,6 +98,7 @@ public struct ContentStateView<Value: Sendable, Content: View>: View {
 
     private func messageView(
         icon: String, title: LocalizedStringResource, showRetry: Bool,
+        error: AppError? = nil,
         servers: [MediaServer] = [],
         report: PlaybackDiagnosticReport? = nil
     ) -> some View {
@@ -113,6 +115,7 @@ public struct ContentStateView<Value: Sendable, Content: View>: View {
                 .plozzForeground(.secondary)
                 .frame(maxWidth: 800)
             if showRetry {
+                if let error { ProfileUnlockButton(error).plozzActionButton() }
                 if let report {
                     ContentFailureActions(report: report, onRetry: onRetry)
                 } else {

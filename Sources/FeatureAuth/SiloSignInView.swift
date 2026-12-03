@@ -5,7 +5,7 @@ import CoreUI
 import FeatureAuthCore
 import ProviderSilo
 
-private enum SiloSignInFocus: Hashable {
+enum SiloSignInFocus: Hashable {
     case profile(String), pin, confirm, retry, profiles, cancel
 }
 
@@ -178,32 +178,9 @@ public struct SiloSignInView: View {
             SiloProfileChoices(profiles: profiles, focused: $focused, select: model.select)
         case let .pin(profile):
             VStack(spacing: 20) {
-                Label(profile.name, systemImage: "lock.fill")
-                    .font(.title2.weight(.semibold))
-                Text("Enter the PIN you use for this profile in Silo.")
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                SecureField("Profile PIN", text: $model.pin)
-                    .textContentType(.password)
-                    .focused($focused, equals: .pin)
-                    .frame(maxWidth: 400)
-                    .onSubmit { model.submitPIN(profile) }
-                if let error = model.pinError { Text(error).foregroundStyle(.red) }
-                Button {
+                SiloProfilePINFields(name: profile.name, pin: $model.pin, error: model.pinError, focused: $focused) {
                     model.submitPIN(profile)
-                } label: {
-                    Text("Continue")
-                        .plozzPageActionLabel()
                 }
-                    #if os(tvOS)
-                    .buttonStyle(.borderedProminent)
-                    .foregroundStyle(palette.onAccent)
-                    #else
-                    .plozzPageActionButton()
-                    .controlSize(.large)
-                    #endif
-                    .focused($focused, equals: .confirm)
-                    .disabled(model.pin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 Button {
                     model.chooseAnotherProfile()
                 } label: {
@@ -258,6 +235,39 @@ public struct SiloSignInView: View {
                     .focused($focused, equals: .retry)
             }
         }
+    }
+}
+
+struct SiloProfilePINFields: View {
+    let name: String
+    @Binding var pin: String
+    let error: LocalizedStringResource?
+    let focused: FocusState<SiloSignInFocus?>.Binding
+    let submit: () -> Void
+    @Environment(\.themePalette) private var palette
+
+    var body: some View {
+        Label(name, systemImage: "lock.fill")
+            .font(.title2.weight(.semibold))
+        Text("Enter the PIN you use for this profile in Silo.")
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+        SecureField("Profile PIN", text: $pin)
+            .textContentType(.password)
+            .focused(focused, equals: .pin)
+            .frame(maxWidth: 400)
+            .onSubmit(submit)
+        if let error { Text(error).foregroundStyle(.red) }
+        Button(action: submit) { Text("Continue").plozzPageActionLabel() }
+            #if os(tvOS)
+            .buttonStyle(.borderedProminent)
+            .foregroundStyle(palette.onAccent)
+            #else
+            .plozzPageActionButton()
+            .controlSize(.large)
+            #endif
+            .focused(focused, equals: .confirm)
+            .disabled(pin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 }
 

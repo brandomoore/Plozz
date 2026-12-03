@@ -12,6 +12,43 @@ import XCTest
 
 @MainActor
 final class HomeMultiServerLoadingTests: XCTestCase {
+    func testHomeOpensPINOnlyForTheCurrentSiloLogin() async throws {
+        let suite = "HomeSiloUnlock.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let sync = UserDefaults.standard.object(forKey: SyncSetupFeatureFlag.storageKey)
+        UserDefaults.standard.set(false, forKey: SyncSetupFeatureFlag.storageKey)
+        defer {
+            UserDefaults.standard.set(sync, forKey: SyncSetupFeatureFlag.storageKey)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let account = Account(server: .init(id: "silo", name: "Home server", baseURL: URL(string: "https://silo.invalid")!,
+                                            provider: .silo), userID: "user:viewer", userName: "Viewer", deviceID: "fixture")
+        try store.add(account, token: "fixture")
+        let profileStore = ProfileStore(defaults: defaults)
+        let profiles = ProfilesModel(store: profileStore)
+        let viewer = profiles.add(name: "Viewer", activeAccountIDs: [account.id], isAwaitingSetup: false)
+        profiles.markFirstRunProfileSetupComplete()
+        profiles.select(viewer.id)
+        let app = PlozziOSAppModel(appAdmissionStore: AppAdmissionStore(defaults: defaults), accountStore: store, profileStore: profileStore)
+        defer { app.downloads.beginProfileTransition() }
+        app.selectProfile(viewer.id)
+        app.accountsProviders.tokenResolver = { _ in nil }
+        app.accountsProviders.reloadAccounts()
+        _ = await app.refreshNavigationLibraries()
+        app.settings.discoveredLibraries.failures = [account.id: .profilePINRequired(accountID: account.id, revision: account.credentialRevision)]
+        let notice = try XCTUnwrap(app.homeSignInNotice)
+        let router = ManagedProviderSetupRouter()
+        app.openHomeSignIn(notice, using: router)
+        XCTAssertEqual(router.reauthenticationAccount, account)
+        XCTAssertTrue(router.profilePINOnly)
+        router.reauthenticationAccount = nil
+        app.settings.discoveredLibraries.failures = [account.id: .profilePINRequired(accountID: account.id, revision: CredentialRevision())]
+        app.openHomeSignIn(notice, using: router)
+        XCTAssertNil(router.reauthenticationAccount)
+        XCTAssertNil(app.homeSignInNotice)
+    }
+
     func testHomeSignInTracksCurrentProfileAndCompletedLibraryDiscovery() async throws {
         let suite = "HomeSignIn.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

@@ -140,7 +140,8 @@ public final class AppState {
         // unavailable. Do not export cached titles or fall back to a household account.
         guard Set(resolved.map(\.id)) == selected else { return nil }
         return .init(homeScope: HomeRuntimeScope.homeScopeKey(
-            profileID: profileID, accounts: resolved, plexIdentityGeneration: generation
+            profileID: profileID, accounts: resolved, plexIdentityGeneration: generation,
+            signInGeneration: accountsProviders.activeSignInGeneration
         ), accountIDs: selected)
     }
 

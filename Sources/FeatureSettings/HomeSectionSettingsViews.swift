@@ -753,6 +753,7 @@ struct HomeCatalogStatus: View {
 
     private func message(server: String, error: AppError) -> Text {
         if error == .serverUnreachable { return Text("\(server) is offline.") }
+        if case .profilePINRequired = error { return Text(error.userMessage) }
         if error.requiresSignIn { return Text("Sign in to \(server) again.") }
         return Text("Couldn't load rows from \(server).")
     }

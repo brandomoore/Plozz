@@ -64,6 +64,7 @@ struct NavigationRailFocusHost<Content: View>: UIViewControllerRepresentable {
             target.profileSourcePlaylists = source.profileSourcePlaylists
             target.profileSourceGuideStore = source.profileSourceGuideStore
             target.managedProviderSetupRouter = source.managedProviderSetupRouter
+            target.profileUnlockAccount = source.profileUnlockAccount
             target[NavigationChromeModel.self] = source[NavigationChromeModel.self]
             target[ProfilesModel.self] = source[ProfilesModel.self]
             target[HeroTrailerController.self] = source[HeroTrailerController.self]

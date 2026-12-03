@@ -28,7 +28,8 @@ private struct RuntimeHomeContentSnapshot: HomeContentSnapshotProviding {
         let key = HomeRuntimeScope.homeScopeKey(
             profileID: appState.profilesModel.activeProfileID,
             accounts: appState.accountsProviders.homeAccounts.map(\.account),
-            plexIdentityGeneration: appState.plexHomeUsers.plexIdentityGeneration
+            plexIdentityGeneration: appState.plexHomeUsers.plexIdentityGeneration,
+            signInGeneration: appState.accountsProviders.activeSignInGeneration
         )
         return models.existingValue(forKey: key)?.recommendationScope
     }
@@ -37,7 +38,8 @@ private struct RuntimeHomeContentSnapshot: HomeContentSnapshotProviding {
         let key = HomeRuntimeScope.homeScopeKey(
             profileID: appState.profilesModel.activeProfileID,
             accounts: appState.accountsProviders.homeAccounts.map(\.account),
-            plexIdentityGeneration: appState.plexHomeUsers.plexIdentityGeneration
+            plexIdentityGeneration: appState.plexHomeUsers.plexIdentityGeneration,
+            signInGeneration: appState.accountsProviders.activeSignInGeneration
         )
         guard let model = models.existingValue(forKey: key) else { throw AppError.notFound }
         return try model.contentSnapshot(for: kind, visibility: visibility)
@@ -79,9 +81,10 @@ enum HomeRuntimeScope {
     static func homeScopeKey(
         profileID: String,
         accounts: [Account],
-        plexIdentityGeneration: Int = 0
+        plexIdentityGeneration: Int = 0, signInGeneration: UInt64 = 0
     ) -> String {
         "\(profileID)|\(plexIdentityGeneration)|" + accountScopeKey(accounts)
+            + (signInGeneration == 0 ? "" : "#auth:\(signInGeneration)")
     }
 }
 
@@ -163,7 +166,8 @@ public struct RootView: View {
         let key = HomeRuntimeScope.homeScopeKey(
             profileID: appState.profilesModel.activeProfileID,
             accounts: appState.accountsProviders.homeAccounts.map(\.account),
-            plexIdentityGeneration: appState.plexHomeUsers.plexIdentityGeneration
+            plexIdentityGeneration: appState.plexHomeUsers.plexIdentityGeneration,
+            signInGeneration: appState.accountsProviders.activeSignInGeneration
         )
         return episodeDiagnosticBox.value(forKey: key, onDiscard: { $0.invalidate() }) { EpisodeRailDiagnosticStore() }
     }
@@ -477,7 +481,7 @@ public struct RootView: View {
             if let account = providerSetupRouter.reauthenticationAccount {
                 AccountReauthenticationView(
                     model: appState.accountsProviders.makeAccountReauthentication(
-                        account: account,
+                        account: account, profilePINOnly: providerSetupRouter.profilePINOnly,
                         isAuthorized: {
                             appState.isLiveTVProfileAuthorized
                                 && !appState.profileFlow.managementRequiresParentalPIN
@@ -829,7 +833,8 @@ public struct RootView: View {
                                 profileID: appState.profilesModel.activeProfileID,
                                 accounts: accounts.map(\.account),
                                 plexIdentityGeneration:
-                                    appState.plexHomeUsers.plexIdentityGeneration
+                                    appState.plexHomeUsers.plexIdentityGeneration,
+                                signInGeneration: appState.accountsProviders.activeSignInGeneration
                             ),
                             topShelf: appState.topShelfPublication,
                             pendingPlay: appState.pendingPlay,
@@ -949,6 +954,10 @@ public struct RootView: View {
         .environment(\.themePalette, resolvedPalette)
         .environment(contentRefreshCoordinator)
         .environment(\.managedProviderSetupRouter, providerSetupRouter)
+        .environment(\.profileUnlockAccount, { error in
+            guard appState.isActiveProfileAuthorized, !appState.profileFlow.managementRequiresParentalPIN else { return nil }
+            return appState.accountsProviders.profileUnlockAccount(for: error)
+        })
         .onChange(of: appState.profilesModel.activeProfileID) { _, _ in
             providerSetupRouter.addressAccount = nil
             providerSetupRouter.reauthenticationAccount = nil
