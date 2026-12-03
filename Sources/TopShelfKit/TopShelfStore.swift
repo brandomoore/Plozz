@@ -1,5 +1,6 @@
 import Foundation
 import OSLog
+import Security
 
 /// Shared constants and deep-link helpers that bridge the main app and the Top
 /// Shelf extension. Both targets compile this file.
@@ -128,9 +129,9 @@ public enum TopShelfStore {
     /// the snapshot under the writable `Library/Caches` subtree so both the app
     /// (which writes) and the extension (which loads the files referenced by the
     /// snapshot) resolve the same absolute paths.
-    @TaskLocal static var artworkOwner: Data?
+    @TaskLocal static var publicationArtworkDirectory: URL?
     public static var artworkDirectoryURL: URL? {
-        files?.artworkDirectory(for: artworkOwner)
+        publicationArtworkDirectory ?? files?.artworkDirectory(for: nil)
     }
 
     static func pruneArtwork(in directory: URL, keeping keepFilenames: Set<String>) {
@@ -143,7 +144,64 @@ public enum TopShelfStore {
         }
     }
 
-    static var files: SnapshotFiles? { snapshotDirectoryURL.map(SnapshotFiles.init) }
+    // Both targets can use their App Group as a Keychain access group. Unlike
+    // the household sign-in, this one random, device-local value belongs to the
+    // current tvOS user. The extension must never mint it or guess a default.
+    private static func systemUserID(create: Bool) throws -> (id: UUID, created: Bool)? {
+        let key: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrAccessGroup as String: TopShelf.appGroupID,
+            kSecAttrService as String: "com.thatcube.Plozz.TopShelf.partition",
+            kSecAttrAccount as String: "local",
+            kSecAttrSynchronizable as String: false
+        ]
+        var query = key
+        query[kSecReturnData as String] = true
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound {
+            guard create else { return nil }
+            let id = UUID()
+            var item = key
+            item[kSecValueData as String] = Data(id.uuidString.utf8)
+            item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            let added = SecItemAdd(item as CFDictionary, nil)
+            if added == errSecDuplicateItem { return try systemUserID(create: false) }
+            guard added == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(added)) }
+            return (id, true)
+        }
+        guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
+        guard let data = result as? Data, let id = UUID(uuidString: String(decoding: data, as: UTF8.self)) else {
+            throw CocoaError(.coderReadCorrupt)
+        }
+        return (id, false)
+    }
+
+    static var files: SnapshotFiles? { resolveFiles(create: false, legacyOwner: nil) }
+
+    static func bindFiles(legacyOwner: Data?) -> SnapshotFiles? {
+        resolveFiles(create: true, legacyOwner: legacyOwner)
+    }
+
+    private static func resolveFiles(create: Bool, legacyOwner: Data?) -> SnapshotFiles? {
+        guard let root = snapshotDirectoryURL else { return nil }
+        do {
+            guard let partition = try systemUserID(create: create) else { return nil }
+            let files = SnapshotFiles(groupDirectory: root, systemUser: partition.id)
+            if partition.created, let legacyOwner {
+                do { try files.importLegacyViewer(legacyOwner, from: SnapshotFiles(directory: root)) }
+                catch {
+                    Logger(subsystem: "com.plozz.app", category: "top-shelf")
+                        .error("Could not import the selected viewer's legacy shelf; awaiting live Home content.")
+                }
+            }
+            return files
+        } catch {
+            Logger(subsystem: "com.plozz.app", category: "top-shelf")
+                .error("Current user's shelf storage unavailable (code \((error as NSError).code)).")
+            return nil
+        }
+    }
 
     /// The extension never falls back to another user, an unowned legacy snapshot,
     /// or the last readable snapshot when the current viewer's grant is missing.
@@ -155,6 +213,12 @@ public enum TopShelfStore {
 
     struct SnapshotFiles {
         let directory: URL
+        init(directory: URL) { self.directory = directory }
+
+        init(groupDirectory: URL, systemUser: UUID) {
+            self.init(directory: groupDirectory.appendingPathComponent("topshelf-system-users", isDirectory: true)
+                .appendingPathComponent(systemUser.uuidString, isDirectory: true))
+        }
         private struct Selection: Codable, Equatable {
             let owner: Data
             let authorization: UUID
@@ -247,6 +311,33 @@ public enum TopShelfStore {
             guard !owner.isEmpty, let snapshot = decode(at: snapshotURL(for: owner)),
                   snapshot.displayOwner == owner, snapshot.authorizationID != nil else { return nil }
             return snapshot
+        }
+
+        /// App-only, once, for the verified Plozz viewer. Never adopt the
+        /// former container-wide selection or guess a viewer from its files.
+        func importLegacyViewer(_ owner: Data, from legacy: Self) throws {
+            guard var shelf = legacy.cached(for: owner) ?? legacy.load(), shelf.displayOwner == owner else { return }
+            let manager = FileManager.default
+            let sourceDirectories = [legacy.artworkDirectory(for: owner), legacy.artworkDirectory(for: nil)]
+                .map(\.standardizedFileURL)
+            let newArt = artworkDirectory(for: owner)
+            var imported = Set<URL>()
+            for section in shelf.sections.indices {
+                for index in shelf.sections[section].items.indices {
+                    guard let image = shelf.sections[section].items[index].imageURL, image.isFileURL else { continue }
+                    guard sourceDirectories.contains(image.deletingLastPathComponent().standardizedFileURL) else {
+                        throw CocoaError(.fileReadInvalidFileName)
+                    }
+                    let destination = newArt.appendingPathComponent(image.lastPathComponent)
+                    if imported.insert(image).inserted {
+                        try manager.createDirectory(at: newArt, withIntermediateDirectories: true)
+                        try manager.linkItem(at: image, to: destination)
+                    }
+                    shelf.sections[section].items[index].imageURL = destination
+                }
+            }
+            shelf.authorizationID = UUID()
+            try save(shelf)
         }
 
         func load() -> TopShelfSnapshot? {

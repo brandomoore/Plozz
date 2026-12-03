@@ -20,9 +20,13 @@ container, where the Top Shelf extension reads it.
 
 On the canonical tvOS build, the app and extension both run as the current
 Apple TV user. Each person opens Plozz under their Apple TV user, selects a
-Plozz profile, and lets Home load. When tvOS next requests the shelf for that
-user, the extension reads that system user's selection from the App Group and
-opens only the named viewer's saved shelf. It checks both the display owner
+Plozz profile, and lets Home load. When tvOS requests the shelf, the extension
+reads a random directory ID from that system user's local Keychain. Both targets
+use their existing App Group as the access group for that one nonsecret value;
+it never syncs and never uses the household Keychain. The ID selects a directory
+under `Library/Caches/topshelf-system-users` containing only that user's grants,
+snapshots and artwork. The raw App Group URL and Unix UID do not select a viewer.
+The extension never creates an ID or falls back to the last writer. It checks both the display owner
 and the opaque authorization ID against the selection,
 including immediately before returning native content. A missing grant, legacy
 snapshot or unavailable App Group yields no personalized content. The grant
@@ -56,8 +60,10 @@ selection remains on disk for Control Center switches while Plozz isn't running.
 A viewer without a saved shelf shows the static logo, never another viewer's cards.
 The app drops saved shelves and their artwork when their profile or source
 identity is no longer in the resolved household roster.
-At launch the app checks the snapshot's owner against the restored selection;
-it never reuses a grant from another selection or an unowned legacy snapshot.
+On the first app visit after upgrading from the container-wide selector, the
+app can bind the verified current Plozz viewer's existing shelf and artwork
+without loading Home. Until that binding, the extension shows no personalized
+cards for that Apple TV user. It never imports a legacy grant by itself.
 Publication and revocation are serialized on the main actor. Both the producing
 Home scope and its current authorization must still match after artwork or
 metadata suspends. Superseded, cancelled and disabled work cannot restore the
@@ -71,9 +77,9 @@ suspension. tvOS controls when its Home Screen requests and redraws the shelf.
 To diagnose a stale Home Screen on hardware, distinguish a published snapshot
 from an extension response. In Debug builds the extension logs `Extension response`
 in the `com.plozz.app` / `top-shelf` log after calling tvOS's completion handler.
-When its App Group is available it also replaces `Library/Caches/topshelf-last-response-<uid>`
+When its scoped directory is available it also replaces `topshelf-last-response-<uid>`
 there. The file's modification time, process UID/PID, result, and selection tag
-identify the last answer in that container. Compare the tag with the first eight
+identify the last answer in that directory. Compare the tag with the first eight
 bytes of SHA-256 of the snapshot's uppercase authorization UUID string (hex).
 Neither titles nor credentials are recorded. A response is not proof tvOS drew
 the cards; a missing receipt in one container says nothing about another user.

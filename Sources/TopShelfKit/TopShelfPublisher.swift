@@ -18,7 +18,7 @@ public enum TopShelfPublisher {
 
     @MainActor
     public static func revoke() {
-        TopShelfStore.files?.revoke()
+        TopShelfStore.bindFiles(legacyOwner: nil)?.revoke()
         notifyChange()
     }
 
@@ -297,24 +297,28 @@ public final class TopShelfPublication {
     private let retainedOwners: @MainActor () -> Set<Data>?
     private let viewer: @MainActor () -> Viewer?
     private let settings: @MainActor () -> TopShelfSettings
-    private let files: TopShelfStore.SnapshotFiles?
+    @ObservationIgnored private var files: TopShelfStore.SnapshotFiles?
+    private let bindFiles: ((Data?) -> TopShelfStore.SnapshotFiles?)?
     private let notifyChange: @MainActor () -> Void
 
     public convenience init(displayOwner: @escaping @MainActor () -> Data?, retainedOwners: @escaping @MainActor () -> Set<Data>?,
                             viewer: @escaping @MainActor () -> Viewer?) {
         self.init(displayOwner: displayOwner, retainedOwners: retainedOwners, viewer: viewer, settings: { TopShelfSettingsModel.shared.settings },
-                  files: TopShelfStore.files, notifyChange: TopShelfPublisher.notifyChange)
+                  files: TopShelfStore.files, bindFiles: TopShelfStore.bindFiles,
+                  notifyChange: TopShelfPublisher.notifyChange)
     }
 
     init(displayOwner: @escaping @MainActor () -> Data?, retainedOwners: @escaping @MainActor () -> Set<Data>? = { nil },
          viewer: @escaping @MainActor () -> Viewer?,
          settings: @escaping @MainActor () -> TopShelfSettings, files: TopShelfStore.SnapshotFiles?,
+         bindFiles: ((Data?) -> TopShelfStore.SnapshotFiles?)? = nil,
          notifyChange: @escaping @MainActor () -> Void) {
         self.displayOwner = displayOwner
         self.retainedOwners = retainedOwners
         self.viewer = viewer
         self.settings = settings
         self.files = files
+        self.bindFiles = bindFiles
         self.notifyChange = notifyChange
     }
 
@@ -357,6 +361,9 @@ public final class TopShelfPublication {
             }
         }
         settledOwner = owner
+        if files == nil, !preferences.isEnabled || owner != nil {
+            files = bindFiles?(preferences.isEnabled ? owner : nil)
+        }
         if !preferences.isEnabled || (suspendedSettings != nil && suspendedSettings != preferences) {
             files?.revoke()
             notifyChange()
@@ -416,12 +423,15 @@ public final class TopShelfPublication {
     func publish(for homeScope: String, makeSnapshot: (TopShelfSettings, Set<String>) async -> TopShelfSnapshot?) async {
         guard !Task.isCancelled, let authorization = authorizationID, let displayOwner = settledOwner,
               let owner = currentViewer(), owner.homeScope == homeScope else { return }
+        if files == nil { files = bindFiles?(displayOwner) }
+        guard let files else { return }
         let preferences = settings()
         generation = UUID()
         let currentGeneration = generation
-        guard var snapshot = await TopShelfStore.$artworkOwner.withValue(displayOwner, operation: {
-            await makeSnapshot(preferences, owner.accountIDs)
-        }),
+        guard var snapshot = await TopShelfStore.$publicationArtworkDirectory.withValue(
+            files.artworkDirectory(for: displayOwner), operation: {
+                await makeSnapshot(preferences, owner.accountIDs)
+            }),
               currentGeneration == generation, authorization == authorizationID,
               !Task.isCancelled, currentViewer() == owner, settings() == preferences else { return }
         snapshot.authorizationID = authorization

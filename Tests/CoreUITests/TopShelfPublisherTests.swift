@@ -127,8 +127,9 @@ final class TopShelfPublisherTests: XCTestCase {
         }
         func publish(_ title: String, for viewer: String) async {
             await publication.publish(for: viewer) { _, _ in
-                guard let owner = TopShelfStore.artworkOwner else { XCTFail("Missing artwork owner"); return nil }
-                let directory = input.files.artworkDirectory(for: owner)
+                guard let directory = TopShelfStore.publicationArtworkDirectory else {
+                    XCTFail("Missing scoped artwork directory"); return nil
+                }
                 let art = directory.appendingPathComponent("poster.png")
                 do {
                     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
