@@ -66,7 +66,7 @@ private struct SavedAlternateAddresses: View {
                 selected.removeAll()
                 isSelecting.toggle()
             } label: {
-                if isSelecting { Text("Cancel") } else { Text("Select") }
+                if isSelecting { Text("Done") } else { Text("Edit") }
             }
             .plozzInlineActionButton()
             .accessibilityIdentifier("live-tv-select-alternate-addresses")
