@@ -1182,13 +1182,6 @@ private final class SettingsInputFixtureState {
     var key = ""
 }
 
-#if os(tvOS)
-@MainActor
-@Observable
-private final class HomeBrowseNavigationProbe {
-    var path = NavigationPath()
-}
-
 @MainActor
 private final class HomeBrowsePageGate {
     private var continuation: CheckedContinuation<HomeRowPage, Error>?
@@ -1201,6 +1194,13 @@ private final class HomeBrowsePageGate {
         continuation?.resume(with: result)
         continuation = nil
     }
+}
+
+#if os(tvOS)
+@MainActor
+@Observable
+private final class HomeBrowseNavigationProbe {
+    var path = NavigationPath()
 }
 
 private struct HomeBrowseNavigationFixture: View {
@@ -1367,6 +1367,112 @@ final class HomeRowArrangementHostedTests: XCTestCase {
     }
 
     #if os(iOS)
+    func testHomeRowPaintsItsWarmPosterBeforeTheFirstPageReturns() async throws {
+        let url = try XCTUnwrap(URL(string: "https://home-preview.invalid/\(UUID()).png"))
+        let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
+        let size = CGSize(width: 120, height: 180)
+        let image = UIGraphicsImageRenderer(size: size).image { context in
+            UIColor.red.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        try seedArtwork(image, at: url, in: cache)
+        defer { cache.removeCachedResponse(for: URLRequest(url: url)) }
+        let decoded = await ArtworkImageCache.shared.image(for: .remote(url), variant: .posterCard)
+        XCTAssertNotNil(decoded)
+
+        let item = MediaItem(id: "home", title: "Home preview", kind: .movie, posterURL: url, allowsTitleBasedMetadataMatching: false)
+        let gate = HomeBrowsePageGate()
+        defer { gate.finish(.failure(CancellationError())) }
+        let model = HomeRowBrowseModel(title: "Shelf", snapshot: [item], loaders: [{ _, _ in try await gate.page() }])
+        var frame = CGRect.zero
+        try await withWindow(size: CGSize(width: 390, height: 844)) {
+            HomeRowBrowseView(model: model, columns: [GridItem(.fixed(150))]) { item in
+                PosterCardView(item: item, enablesAsyncArtworkFallback: false) {}
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+            }
+        } inspect: { window in
+            let pending = try await self.snapshot(window, name: "Home preview while page one is pending")
+            XCTAssertTrue(model.isLoading)
+            let bitmap = try XCTUnwrap(pending.cgImage)
+            let pixels = try self.rgba(bitmap)
+            let center = 4 * (Int(frame.midY) * bitmap.width + Int(frame.midX))
+            XCTAssertFalse(frame.isEmpty)
+            XCTAssertEqual(Array(pixels[center..<(center + 3)]), [255, 0, 0])
+            gate.finish(.success(.init(items: [item], nextOffset: nil)))
+        }
+    }
+
+    func testHomeRowContinuesPastAnEmptyFirstPage() async throws {
+        let next = MediaItem(id: "visible", title: "Visible movie", kind: .movie)
+        let model = HomeRowBrowseModel(title: "Filtered shelf", loaders: [{ start, _ in
+            start == 0 ? .init(items: [], nextOffset: 20) : .init(items: [next], nextOffset: nil)
+        }])
+        try await withWindow(size: CGSize(width: 390, height: 844)) {
+            HomeRowBrowseView(model: model, columns: [GridItem(.flexible())]) { Text($0.title) }
+        } inspect: { _ in
+            let continued = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in model.items == [next] }, object: nil)
+            await fulfillment(of: [continued], timeout: 5)
+        }
+    }
+
+    func testOpeningHomeRowPaintsMatchingGridSlotsAndHomeBackground() async throws {
+        let home = HomeAmbientPalette()
+        home.tint = [.red]
+        for (style, cardStyle, gradient): (LibrarySection.Style, CardStyle, Bool) in [
+            (.poster, .borderless, true), (.landscape, .framed, false)
+        ] {
+            let gate = HomeBrowsePageGate()
+            defer { gate.finish(.failure(CancellationError())) }
+            let model = HomeRowBrowseModel(title: "Delayed shelf", style: style, loaders: [{ _, _ in try await gate.page() }])
+            var frames = [String: CGRect]()
+            try await withWindow(size: CGSize(width: 390, height: 844)) {
+                NavigationStack {
+                    HomeRowBrowseView(model: model, columns: [GridItem(.adaptive(minimum: 150), spacing: 16)]) { item in
+                        PosterCardView(item: item, style: style == .poster ? .poster : .landscape, enablesAsyncArtworkFallback: false) {}
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frames[item.id] = $0 }
+                    }
+                }
+                .environment(\.homeAmbientBackdrop, home)
+                .environment(\.gradientBackgroundsEnabled, gradient)
+                .environment(\.plozzMetrics, .touch(density: .standard))
+                .environment(\.plozzCardStyle, cardStyle)
+                .environment(\.plozzCardCaptionsHidden, true)
+                .environment(\.shimmerAnimationsEnabled, false)
+            } inspect: { window in
+                let pending = try await self.snapshot(window, name: "Home row pending \(style)")
+                XCTAssertTrue(model.isLoading)
+                let items = (0..<4).map { MediaItem(id: "\($0)", title: "Movie \($0)", kind: .movie, allowsTitleBasedMetadataMatching: false) }
+                gate.finish(.success(.init(items: items, nextOffset: nil)))
+                let ready = try await self.snapshot(window, name: "Home row ready \(style)")
+                XCTAssertEqual(model.items, items)
+                let bitmap = try XCTUnwrap(pending.cgImage)
+                let pixels = try self.rgba(bitmap)
+                let readyPixels = try self.rgba(XCTUnwrap(ready.cgImage))
+                func rgb(_ pixels: [UInt8], _ x: CGFloat, _ y: CGFloat) -> [Int] {
+                    let offset = 4 * (Int(y) * bitmap.width + Int(x))
+                    return pixels[offset..<(offset + 3)].map(Int.init)
+                }
+                for item in items {
+                    let frame = try XCTUnwrap(frames[item.id])
+                    XCTAssertTrue(window.bounds.contains(frame))
+                    guard window.bounds.contains(frame) else { continue }
+                    let gutter = rgb(pixels, 6, frame.midY)
+                    XCTAssertEqual(gutter, rgb(readyPixels, 6, frame.midY), "Loading must not switch backdrops.")
+                    if gradient {
+                        XCTAssertGreaterThan(gutter[0], gutter[1] + 8, "The pushed page should retain Home's red tint.")
+                    } else {
+                        XCTAssertGreaterThan(gutter[1], 15, "Use the dark theme surface, not system black.")
+                        XCTAssertEqual(gutter[0], gutter[1], accuracy: 3)
+                    }
+                    for y in [frame.minY + 12, frame.maxY - 12] {
+                        XCTAssertGreaterThan(rgb(pixels, frame.midX, y)[1], gutter[1] + 6,
+                                             "A skeleton must occupy the loaded card's slot before any titles arrive.")
+                    }
+                }
+            }
+        }
+    }
+
     func testHomeBrowseControlsUseTrailingToolbar() async throws {
         let model = HomeRowBrowseModel(
             title: "Recently Added in Movie Collections", snapshot: (0..<40).map {

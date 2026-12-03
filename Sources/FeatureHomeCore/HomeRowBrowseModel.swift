@@ -29,6 +29,7 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
     @ObservationIgnored private let snapshotProvider: (@MainActor () -> [MediaItem]?)?
     @ObservationIgnored private let watchlistDates: Bool
     @ObservationIgnored private var mutations: [MediaItemMutation] = []
+    @ObservationIgnored private var openingPreview: [MediaItem]?
     @ObservationIgnored private var groups: [[MediaItem]]
     @ObservationIgnored private var offsets: [Int?]
     @ObservationIgnored private var generation = 0
@@ -53,10 +54,15 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
         self.snapshotProvider = snapshotProvider
         self.watchlistDates = watchlistDates
         self.query = query
+        let snapshot = isCurrent() ? snapshot : []
         groups = contentPager != nil ? [[]] : loaders.isEmpty ? [snapshot] : Array(repeating: [], count: loaders.count)
         offsets = Array(repeating: 0, count: loaders.count)
         hasMore = contentPager != nil || !loaders.isEmpty
-        items = contentPager == nil && loaders.isEmpty ? query.applying(to: snapshot, watchlistDates: watchlistDates) : []
+        // A Home preview can be filtered or merged across servers. It is display
+        // data, not a fetched page or a count of consumed provider records.
+        openingPreview = hasMore && !snapshot.isEmpty ? snapshot : nil
+        items = query.applying(to: snapshot, watchlistDates: watchlistDates)
+        appliedQuery = query
     }
 
     public var liveSnapshot: [MediaItem]? { snapshotProvider?() }
@@ -121,7 +127,8 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
         let merge = merge
         let watchlistDates = watchlistDates
         while true {
-            let groups = groups
+            let preview = isMutation ? openingPreview : nil
+            let groups = preview.map { [$0] } ?? self.groups
             let mutations = mutations
             let projection = Task.detached {
                 try Task.checkCancellation()
@@ -144,14 +151,17 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
             guard isCurrent() else { invalidate(); throw CancellationError() }
             guard token == generation else { throw CancellationError() }
             guard !isMutation || appliedQuery == query else { throw CancellationError() }
+            guard preview == nil || openingPreview != nil else { continue }
             guard mutations.count == self.mutations.count else { continue }
             items = result
+            if !isMutation { openingPreview = nil }
             return
         }
     }
 
     public func invalidate() {
         generation += 1
+        openingPreview = nil
         groups = []
         offsets = []
         items = []
