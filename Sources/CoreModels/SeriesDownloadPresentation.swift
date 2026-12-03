@@ -7,7 +7,7 @@ public struct SeriesDownloadPresentation: Equatable, Sendable {
 
     public var isVisible: Bool { hasLibraryDownloads || canRequestSeasons }
 
-    /// Request-only shows need a primary action, not just the toolbar's season manager.
+    /// Once the show has a library action, season requests belong with its seasons.
     public func showsHeroRequest(hasPlayAction: Bool) -> Bool {
         canRequestSeasons && !hasLibraryDownloads && !hasPlayAction
     }

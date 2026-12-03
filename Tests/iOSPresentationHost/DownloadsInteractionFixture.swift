@@ -170,12 +170,25 @@ private struct DownloadFixtureProvider: MediaProvider {
     var lookupGate: SeasonActionsLookupGate?
     let kind = ProviderKind.jellyfin
     var actionTitle: MediaItem {
+        if ProcessInfo.processInfo.arguments.contains("--owned-movie") {
+            return libraryMovie
+        }
+        if ProcessInfo.processInfo.arguments.contains("--unowned-series") {
+            return MediaItem(id: "seer:series:83867", title: "Catalog Series", kind: .series,
+                             providerIDs: ["Tmdb": "83867"], availability: .unknown,
+                             locallyValidatedPlayableSource: false)
+        }
         if ProcessInfo.processInfo.arguments.contains("--unowned-movie") {
             return MediaItem(id: "seer:movie:100", title: "Catalog Movie", kind: .movie,
                              providerIDs: ["Tmdb": "100"], availability: .unknown,
                              locallyValidatedPlayableSource: false)
         }
         return seasonActionShow
+    }
+    private var libraryMovie: MediaItem {
+        MediaItem(id: "movie", title: "Downloaded Movie", kind: .movie,
+                  overview: "Downloaded movie fixture details.", providerIDs: ["Tmdb": "100"],
+                  allowsTitleBasedMetadataMatching: false, sourceAccountID: "fixture")
     }
     var seasonActionShow: MediaItem {
         MediaItem(id: "season-actions", title: "Andor", kind: .series,
@@ -202,13 +215,7 @@ private struct DownloadFixtureProvider: MediaProvider {
     }
     func item(id: String) async throws -> MediaItem {
         if id == seasonActionShow.id { return seasonActionShow }
-        if id == "movie" {
-            return MediaItem(
-                id: id, title: "Downloaded Movie", kind: .movie,
-                overview: "Downloaded movie fixture details.",
-                allowsTitleBasedMetadataMatching: false, sourceAccountID: "fixture"
-            )
-        }
+        if id == libraryMovie.id { return libraryMovie }
         if id == "andor" || id.hasPrefix("show-") {
             return MediaItem(
                 id: id, title: id == "andor" ? "Andor" : "Downloaded Show \(id.dropFirst(5))",

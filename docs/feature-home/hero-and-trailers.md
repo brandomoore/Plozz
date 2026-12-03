@@ -180,24 +180,18 @@ for a covered page, another item's theme, or a settings preview.
   blurred for spoilers. Only the artwork is dimmed. The release day stays
   visible even when spoilers are protected or captions are hidden. The date
   describes the air schedule, not when a copy will appear in the library.
-  On iPhone and iPad, show detail has separate toolbar buttons. The download
-  arrow opens **Downloads** for offline copies of library episodes, whether or not Seerr is
-  connected. A virtual season folder counts as library content once its provider
-  returns a playable episode for this series; an empty folder or catalog listing
-  alone does not. The **Requests** button shows a plus for requestable seasons
-  and a list for status only. While checking availability and released episodes,
-  the button shows a loading indicator, not a provisional list or checkmark.
-  A partially owned season can be inspected for
-  missing episodes. A progress ring shows server transfers, not offline downloads.
-  On movie detail, the plus requests the movie directly, with administrator
-  confirmation only when required. For a tracked or available movie, tapping
-  the status icon explains its state without sending another request. Downloads
-  stays separate. Missing prerequisites are explained rather than offering an
-  action the app cannot perform. A check replaces
-  the series plus when every numbered season is available or its released
-  episodes are verified in this library. Future episodes do not create a gap;
-  active requests keep their status. The check still opens Requests. Only
-  Requests loads Seerr's supplemental episode
+  On iPhone and iPad, **Downloads** in the detail toolbar is for offline copies.
+  When nothing is playable, the hero offers **Request Movie** or **Request Seasons**.
+  A requested movie shows its status there until Play takes over; a playable
+  movie has no Seerr completion icon. Administrator confirmation still applies
+  when required.
+  On a library show, the season picker is where viewers request missing seasons,
+  inspect a partially owned season, or review pending requests, failures, and server
+  transfer progress. A virtual season folder counts as library content once its
+  provider returns a playable episode for this series; a catalog listing alone
+  does not. When every season is available or all released episodes are accounted
+  for, the picker shows that status in words and still opens the season details.
+  Future episodes do not create a gap. Only Requests loads Seerr's supplemental episode
   list. If it fails, library episodes stay visible and Details identifies the
   failure without exposing server addresses.
   Home pauses hero navigation/auto-advance while the sheet is open, dismisses it
