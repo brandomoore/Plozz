@@ -31,8 +31,8 @@ public protocol ServerLiveTVProviding: Sendable {
     func updateSavedLiveTVGuide() async throws -> Date?
     func openLiveTVChannel(id: String) async throws -> any LiveTVStreamLease
     /// Optional non-blocking warmup called when Live TV preloads or becomes active so providers
-    /// can pre-authenticate and warm their pooled playback HTTP connection before the first tune.
-    /// Must never open a media stream or consume a provider stream slot.
+    /// can probe backup portals, pre-authenticate, and warm their pooled playback HTTP connection
+    /// before the first tune. Must never open a media stream or consume a provider stream slot.
     func warmLiveTVConnection() async
 }
 

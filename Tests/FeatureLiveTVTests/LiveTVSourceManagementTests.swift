@@ -7,6 +7,39 @@ import XCTest
 
 @MainActor
 final class LiveTVSourceManagementTests: XCTestCase {
+    func testRemovingSelectedAlternateAddressesWritesOnceAndPreservesCurrentUnselectedAddresses() throws {
+        let urls = try (1...4).map { try XCTUnwrap(URL(string: "https://tv\($0).example.com")) }
+        var stored = Array(urls.prefix(3))
+        var writes = 0
+        let model = LiveTVAlternateAddressesModel(
+            load: { _ in stored },
+            save: { account, updated in
+                XCTAssertEqual(account, "source")
+                writes += 1
+                stored = updated
+            }
+        )
+        let selected: Set = [urls[0], urls[2]]
+        stored.insert(urls[3], at: 0)
+        XCTAssertTrue(model.remove(selected, accountID: "source"))
+        XCTAssertEqual(stored, [urls[3], urls[1]])
+        XCTAssertEqual(writes, 1)
+
+        XCTAssertTrue(model.remove(selected, accountID: "source"))
+        XCTAssertEqual(writes, 1, "An already-removed selection must not invalidate the provider again")
+    }
+
+    func testFailedBulkAddressRemovalIsNotReportedAsSuccess() throws {
+        let urls = try ["one", "two"].map { try XCTUnwrap(URL(string: "https://\($0).example.com")) }
+        let model = LiveTVAlternateAddressesModel(
+            load: { _ in urls },
+            save: { _, _ in throw CocoaError(.fileWriteUnknown) }
+        )
+        XCTAssertFalse(model.remove(Set(urls), accountID: "source"))
+        XCTAssertEqual(model.issue, .couldNotSave)
+        XCTAssertEqual(model.alternateAddresses(accountID: "source"), urls)
+    }
+
     func testWarmupRequiresBothAnActiveAccountAndAnEnabledGuideEnrollment() {
         let choices = ["watching", "watching", "disabled", "never-enrolled"].map {
             LiveTVServerChoice(id: $0, name: "Server", userName: "", kind: .iptv)
