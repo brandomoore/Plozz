@@ -171,9 +171,10 @@ public struct SkeletonCardView: View {
     // Mirrors `PosterCardView.landscapeCard`.
     private var landscapeCard: some View {
         VStack(alignment: .leading, spacing: metrics.landscapeCaptionTopSpacing) {
-            RoundedRectangle(cornerRadius: metrics.landscapeArtworkCornerRadius, style: .continuous)
-                .fill(palette.fill)
-                .frame(width: artworkSize.width, height: artworkSize.height)
+            Color.clear
+                .aspectRatio(borderlessAspectRatio, contentMode: .fit)
+                .frame(idealWidth: artworkSize.width, maxWidth: .infinity)
+                .overlay(palette.fill)
                 .clipShape(RoundedRectangle(cornerRadius: metrics.landscapeArtworkCornerRadius, style: .continuous))
                 .plozzMediaEdge(cornerRadius: metrics.landscapeArtworkCornerRadius)
                 .overlay {
@@ -185,7 +186,7 @@ public struct SkeletonCardView: View {
                 textLines(contentWidth: artworkSize.width - 2 * metrics.landscapeCaptionHorizontalInset, spacing: 4)
                     .padding(.horizontal, metrics.landscapeCaptionHorizontalInset)
                     .padding(.bottom, metrics.landscapeCaptionInset)
-                    .frame(width: artworkSize.width, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .shimmering()
