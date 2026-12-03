@@ -1334,7 +1334,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
                usesLinkedSelection(for: item) { return item }
             // Detail refresh and merged snapshots cannot substitute a sibling
             // edition. Only the user's own source/file picker releases the pin.
-            return linkedItem
+            return DetailPlaybackSelection.applyingResumeItem(item, to: linkedItem)
         }
         let selected = playbackSelection(for: item).playItem
         return PlaybackSourceSelection.bestPlayItem(

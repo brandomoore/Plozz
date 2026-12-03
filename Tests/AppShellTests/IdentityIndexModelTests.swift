@@ -58,6 +58,19 @@ final class IdentityIndexModelTests: XCTestCase {
         } catch AppError.notFound {}
     }
 
+    func testCatalogLinkUsesReachableCopyButPreservesFailureWhenNoCopyIsAvailable() async throws {
+        let offline = resolved("a", movies: [movie("1", account: "a", tmdb: "42")], itemError: .serverUnreachable)
+        let online = resolved("b", movies: [movie("2", account: "b", tmdb: "42")])
+        let model = makeWarmModel(namespace: uniqueNamespace(), accounts: { [offline, online] })
+        let link = try XCTUnwrap(MediaDeepLink.parse(XCTUnwrap(URL(string: "plozz://tmdb/movie/42"))))
+        let matches = try await model.resolveMediaLink(link, accounts: [offline, online])
+        XCTAssertEqual(matches.map(\.sourceAccountID), ["b"])
+        do {
+            _ = try await model.resolveMediaLink(link, accounts: [offline])
+            XCTFail("An unreachable copy is not a missing title")
+        } catch AppError.serverUnreachable {}
+    }
+
     func testExactLinkNeverSubstitutesServerOrVersion() async throws {
         var item = movie("123", account: "a", tmdb: "1")
         item.versions = [MediaVersion(id: "first"), MediaVersion(id: "second")]
@@ -294,7 +307,8 @@ final class IdentityIndexModelTests: XCTestCase {
         libraryKind: MediaItemKind = .movie,
         movies: [MediaItem],
         gate: IdentityWarmGate? = nil,
-        librariesUnavailable: Bool = false
+        librariesUnavailable: Bool = false,
+        itemError: AppError? = nil
     ) -> ResolvedAccount {
         let userSession = session(accountID, kind: kind)
         let account = Account(
@@ -308,7 +322,7 @@ final class IdentityIndexModelTests: XCTestCase {
             account: account,
             provider: FakeIndexProvider(
                 kind: kind, session: userSession, libraryKind: libraryKind, movies: movies, gate: gate,
-                librariesUnavailable: librariesUnavailable
+                librariesUnavailable: librariesUnavailable, itemError: itemError
             )
         )
     }
@@ -721,11 +735,12 @@ private final class FakeIndexProvider: MediaProvider, @unchecked Sendable {
     private let movies: [MediaItem]
     private let gate: IdentityWarmGate?
     private let librariesUnavailable: Bool
+    private let itemError: AppError?
     var catalogIdentityRequiresEnrichment: Bool { kind == .silo }
 
     init(
         kind: ProviderKind, session: UserSession, libraryKind: MediaItemKind, movies: [MediaItem],
-        gate: IdentityWarmGate?, librariesUnavailable: Bool
+        gate: IdentityWarmGate?, librariesUnavailable: Bool, itemError: AppError?
     ) {
         self.kind = kind
         self.session = session
@@ -733,6 +748,7 @@ private final class FakeIndexProvider: MediaProvider, @unchecked Sendable {
         self.movies = movies
         self.gate = gate
         self.librariesUnavailable = librariesUnavailable
+        self.itemError = itemError
     }
 
     func libraries() async throws -> [MediaLibrary] {
@@ -752,6 +768,7 @@ private final class FakeIndexProvider: MediaProvider, @unchecked Sendable {
 
     func item(id: String) async throws -> MediaItem {
         await gate?.recordScope()
+        if let itemError { throw itemError }
         guard let match = movies.first(where: { $0.id == id }) else { throw AppError.notFound }
         return match
     }

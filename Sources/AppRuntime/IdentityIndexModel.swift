@@ -509,6 +509,7 @@ public final class IdentityIndexModel {
             let identity = MediaIdentity.external(source: namespace, value: id)
             let references = identitySnapshot.candidates(forCatalogIdentity: identity)
             var items: [MediaItem] = []
+            var availabilityError: AppError?
             for ref in references where (ref.kind == .movie || ref.kind == .series) && (kind == nil || kind == ref.kind) {
                 guard scope.allows(accountID: ref.accountID, libraryID: ref.libraryID),
                       let source = accounts.first(where: { $0.account.id == ref.accountID }) else { continue }
@@ -518,6 +519,14 @@ public final class IdentityIndexModel {
                     item = try await source.provider.item(id: ref.itemID)
                 } catch AppError.notFound { continue }
                 catch AppError.accessRestricted { continue }
+                catch let error as AppError {
+                    switch error {
+                    case .serverUnreachable, .rateLimited:
+                        availabilityError = availabilityError ?? error
+                        continue
+                    default: throw error
+                    }
+                }
                 guard item.id == ref.itemID, item.kind == ref.kind, item.locallyValidatedPlayableSource,
                       MediaItemIdentity.identities(for: item).contains(identity) else { continue }
                 var match = item.taggingSource(source.account.id)
@@ -526,7 +535,7 @@ public final class IdentityIndexModel {
                 items.append(match)
             }
             try checkScope()
-            guard !items.isEmpty else { throw AppError.notFound }
+            guard !items.isEmpty else { throw availabilityError ?? .notFound }
             let serverInfo = accounts.sourceServerInfo()
             return MediaItemMerger.merge(items, serverInfo: { serverInfo[$0] })
         }

@@ -13,17 +13,25 @@ final class DetailSelectionInteractionTests: XCTestCase {
     }
 
     func testRefreshedAndClearedProgressReachNextPlay() {
-        let app = launch(["--selection-single"])
+        exerciseRefreshedProgress(flags: ["--selection-single"], version: "file-large")
+    }
+
+    func testLinkedVersionKeepsItsFileAndUsesRefreshedAndClearedProgress() {
+        exerciseRefreshedProgress(flags: ["--selection-single", "--selection-linked"], version: "file-small")
+    }
+
+    private func exerciseRefreshedProgress(flags: [String], version: String) {
+        let app = launch(flags)
         defer { app.terminate() }
         let play = app.buttons["detail-hero-play"]
         XCTAssertTrue(play.waitForExistence(timeout: 20), app.debugDescription)
-        handoff(app, expected: "plex|plex-movie|file-large|0")
+        handoff(app, expected: "plex|plex-movie|\(version)|0")
         backgroundAndReturn(app)
         waitUntil { play.label.contains("15m") }
-        handoff(app, expected: "plex|plex-movie|file-large|900")
+        handoff(app, expected: "plex|plex-movie|\(version)|900")
         backgroundAndReturn(app)
         waitUntil { !play.label.contains("15m") }
-        handoff(app, expected: "plex|plex-movie|file-large|0")
+        handoff(app, expected: "plex|plex-movie|\(version)|0")
     }
 
     private func exerciseSelection(series: Bool) {

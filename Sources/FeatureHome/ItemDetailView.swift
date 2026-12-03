@@ -681,7 +681,9 @@ public struct ItemDetailView: View {
         let effectiveSource = selection.source
         let effectiveVersions = selection.versions
         let effectiveVersionID = selection.selectedVersionID
-        let selectedPlayItem = linkedPlaybackItem ?? selection.playItem
+        let selectedPlayItem = linkedPlaybackItem.map {
+            DetailPlaybackSelection.applyingResumeItem(detail.item, to: $0)
+        } ?? selection.playItem
         // A not-in-library Plex Discover title (a Watchlist movie the user doesn't
         // own on any server) resolves to a global Discover stub with nothing to
         // play — so it must NOT offer a dead Play button. The body (overview/cast/
@@ -1019,7 +1021,10 @@ public struct ItemDetailView: View {
     }
 
     private func currentPlayItem(for item: MediaItem) -> MediaItem {
-        linkedPlaybackItem ?? playbackSelection(for: item).playItem
+        if let linkedPlaybackItem {
+            return DetailPlaybackSelection.applyingResumeItem(viewModel.state.value?.item ?? item, to: linkedPlaybackItem)
+        }
+        return playbackSelection(for: item).playItem
     }
 
     /// Records the user's server choice for this visit and clears the version

@@ -1231,7 +1231,7 @@ struct HomeTab: View {
                         ? pendingPlay.scope(for: scopeKey) : nil,
                     isActive: isActive
                 )) { await route() }
-                .confirmationDialog("Choose a Title", isPresented: Binding(
+                .confirmationDialog("Choose a title", isPresented: Binding(
                     get: { currentChoice != nil }, set: { if !$0 { choice = nil } }
                 ), titleVisibility: .visible, presenting: currentChoice) { selection in
                     ForEach(selection.items.indices, id: \.self) { index in
@@ -1240,7 +1240,7 @@ struct HomeTab: View {
                             guard isActive, pendingPlay.allowsPresentation(selection.request, scope: selection.scope)
                             else { return }
                             pendingPlay.select(item, for: selection.request, scope: selection.scope)
-                        } label: { Text(verbatim: choiceLabel(item)) }
+                        } label: { choiceLabel(item) }
                     }
                     Button("Cancel", role: .cancel) {}
                 }
@@ -1331,11 +1331,13 @@ struct HomeTab: View {
             return item
         }
 
-        private func choiceLabel(_ item: MediaItem) -> String {
+        private func choiceLabel(_ item: MediaItem) -> Text {
             let server = accounts.first { $0.account.id == item.sourceAccountID }?.account.server.name
-            let kind = item.kind == .series ? String(localized: "Series") : String(localized: "Movie")
-            return [item.title, kind, item.productionYear.map { String($0) },
-                    item.edition, server].compactMap { $0 }.joined(separator: " · ")
+            let kind = item.kind == .series ? Text("Series") : Text("Movie")
+            let title = Text("\(item.title) · \(kind)")
+            let details = [item.productionYear.map { String($0) }, item.edition, server]
+                .compactMap { $0 }.joined(separator: " · ")
+            return details.isEmpty ? title : Text("\(title) · \(details)")
         }
     }
 
