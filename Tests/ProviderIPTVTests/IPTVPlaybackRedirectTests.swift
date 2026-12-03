@@ -354,4 +354,45 @@ final class IPTVPlaybackRedirectTests: XCTestCase {
         let received = await delivery.requestCount
         XCTAssertEqual(received, 0)
     }
+
+    func testLiveRedirectCacheExpiresAndDisablesSingleUseOrNetNegativeHosts() throws {
+        var now: TimeInterval = 1_000
+        let cache = IPTVLiveRedirectCache(ttl: 60, singleUseWindow: 30, uptime: { now })
+        let originA = try XCTUnwrap(URL(string: "http://panel.example/live/u/p/1.ts"))
+        let targetA = try XCTUnwrap(URL(string: "http://edge1.example/stream/token-a"))
+        let originB = try XCTUnwrap(URL(string: "http://panel.example/live/u/p/2.ts"))
+        let targetB = try XCTUnwrap(URL(string: "http://edge2.example/stream/token-b"))
+
+        // Records and hits before TTL, expires at TTL.
+        XCTAssertTrue(cache.record(origin: originA, target: targetA))
+        XCTAssertEqual(cache.target(for: originA), targetA)
+        now += 61
+        XCTAssertNil(cache.target(for: originA))
+
+        // Hard single-use rejection (e.g. 403) within window disables the origin host immediately.
+        XCTAssertTrue(cache.record(origin: originA, target: targetA))
+        XCTAssertTrue(cache.record(origin: originB, target: targetB))
+        now += 5
+        XCTAssertTrue(cache.recordFailure(origin: originA, target: targetA, isAuthOrExpiredStatus: true))
+        XCTAssertNil(cache.target(for: originA))
+        XCTAssertNil(cache.target(for: originB))
+        XCTAssertFalse(cache.record(origin: originB, target: targetB))
+
+        // Transient 509 does not disable on the first probe, but disables once failures exceed hits (>= 2).
+        cache.clear()
+        XCTAssertTrue(cache.record(origin: originA, target: targetA))
+        XCTAssertFalse(cache.recordFailure(origin: originA, target: targetA, isAuthOrExpiredStatus: false))
+        XCTAssertTrue(cache.record(origin: originB, target: targetB))
+        XCTAssertTrue(cache.recordFailure(origin: originB, target: targetB, isAuthOrExpiredStatus: false))
+        XCTAssertFalse(cache.record(origin: originA, target: targetA))
+
+        // Reusable host with successful hits stays enabled across an isolated transient failure.
+        cache.clear()
+        XCTAssertTrue(cache.record(origin: originA, target: targetA))
+        cache.recordSuccess(origin: originA)
+        cache.recordSuccess(origin: originA)
+        XCTAssertFalse(cache.recordFailure(origin: originA, target: targetA, isAuthOrExpiredStatus: false))
+        XCTAssertTrue(cache.record(origin: originB, target: targetB))
+        XCTAssertEqual(cache.target(for: originB), targetB)
+    }
 }

@@ -4,6 +4,121 @@ import CryptoKit
 import Foundation
 import Network
 
+/// Session-scoped, in-memory cache of resolved HTTP redirect targets for live IPTV entrypoints.
+/// Avoids re-paying the origin panel's redirect round-trip when returning to a recently tuned
+/// channel. Self-learning: if a cached target is rejected shortly after recording (single-use
+/// signed tokens), caching is automatically disabled for that origin host for the session.
+final class IPTVLiveRedirectCache: @unchecked Sendable {
+    static let defaultTTLSeconds: TimeInterval = 300
+    static let singleUseDetectionWindowSeconds: TimeInterval = 60
+    static let maxEntries = 64
+    /// Status codes that indicate a provider rejects reusing a cached redirect target
+    /// with single-use tokens. Transient concurrency/rate-limit codes (429/509) evict
+    /// the entry and fall back to origin without permanently disabling a reusable host.
+    static let singleUseFailureStatuses: Set<Int> = [400, 401, 403, 404, 410, 451]
+
+    private struct Entry {
+        let target: URL
+        let recordedAt: TimeInterval
+        let expiresAt: TimeInterval
+    }
+
+    private struct HostStats {
+        var hits = 0
+        var failures = 0
+    }
+
+    private let lock = NSLock()
+    private var entries: [URL: Entry] = [:]
+    private var disabledOriginHosts: Set<String> = []
+    private var hostStats: [String: HostStats] = [:]
+    private let ttl: TimeInterval
+    private let singleUseWindow: TimeInterval
+    private let uptime: @Sendable () -> TimeInterval
+
+    init(
+        ttl: TimeInterval = defaultTTLSeconds,
+        singleUseWindow: TimeInterval = singleUseDetectionWindowSeconds,
+        uptime: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    ) {
+        self.ttl = ttl
+        self.singleUseWindow = singleUseWindow
+        self.uptime = uptime
+    }
+
+    private static func hostKey(for url: URL) -> String? {
+        url.host?.lowercased()
+    }
+
+    func target(for origin: URL) -> URL? {
+        let now = uptime()
+        lock.lock()
+        defer { lock.unlock() }
+        if let host = Self.hostKey(for: origin), disabledOriginHosts.contains(host) {
+            return nil
+        }
+        guard let entry = entries[origin] else { return nil }
+        if now >= entry.expiresAt {
+            entries.removeValue(forKey: origin)
+            return nil
+        }
+        return entry.target
+    }
+
+    @discardableResult
+    func record(origin: URL, target: URL) -> Bool {
+        guard origin != target, LiveTVPlaylistSource.isSupportedURL(target) else { return false }
+        let now = uptime()
+        lock.lock()
+        defer { lock.unlock() }
+        if let host = Self.hostKey(for: origin), disabledOriginHosts.contains(host) {
+            return false
+        }
+        if entries.count >= Self.maxEntries, entries[origin] == nil,
+           let oldest = entries.min(by: { $0.value.recordedAt < $1.value.recordedAt })?.key {
+            entries.removeValue(forKey: oldest)
+        }
+        entries[origin] = Entry(target: target, recordedAt: now, expiresAt: now + ttl)
+        return true
+    }
+
+    func recordSuccess(origin: URL) {
+        guard let host = Self.hostKey(for: origin) else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        hostStats[host, default: HostStats()].hits += 1
+    }
+
+    @discardableResult
+    func recordFailure(origin: URL, target: URL, isAuthOrExpiredStatus: Bool) -> Bool {
+        let now = uptime()
+        lock.lock()
+        defer { lock.unlock() }
+        guard let existing = entries[origin], existing.target == target else { return false }
+        entries.removeValue(forKey: origin)
+        guard let host = Self.hostKey(for: origin) else { return false }
+        var stats = hostStats[host, default: HostStats()]
+        stats.failures += 1
+        hostStats[host] = stats
+        let hardSingleUse = isAuthOrExpiredStatus && now - existing.recordedAt <= singleUseWindow && stats.hits == 0
+        let netNegative = stats.failures >= 2 && stats.failures > stats.hits
+        if hardSingleUse || netNegative {
+            disabledOriginHosts.insert(host)
+            entries = entries.filter { Self.hostKey(for: $0.key) != host }
+            return true
+        }
+        return false
+    }
+
+    func clear() {
+        lock.lock()
+        defer { lock.unlock() }
+        entries.removeAll()
+        disabledOriginHosts.removeAll()
+        hostStats.removeAll()
+    }
+}
+
 /// AVFoundation forwards custom headers to every HLS host. Keep credentials
 /// behind a per-playback, loopback-only endpoint and authorize each upstream
 /// request against the original stream origin instead.
@@ -29,6 +144,7 @@ actor IPTVPlaybackProxy {
     private let originPortal: URL?
     private let alternateOrigins: [IPTVStreamDelivery.AlternateOrigin]
     private let portalPool: IPTVPortalPool?
+    private let redirectCache: IPTVLiveRedirectCache?
     private var activeOrigin: URL
     private let headers: [String: String]
     private let formatHint: MediaFormatHint
@@ -76,6 +192,7 @@ actor IPTVPlaybackProxy {
         originPortal: URL? = nil,
         alternateOrigins: [IPTVStreamDelivery.AlternateOrigin] = [],
         portalPool: IPTVPortalPool? = nil,
+        redirectCache: IPTVLiveRedirectCache? = nil,
         sensitiveValues: [String] = [], content: PlaybackFailureDiagnostic.Content = .live,
         diagnostics: PlaybackFailureDiagnostics = .shared,
         uptime: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
@@ -84,6 +201,7 @@ actor IPTVPlaybackProxy {
         self.originPortal = originPortal
         self.alternateOrigins = alternateOrigins
         self.portalPool = portalPool
+        self.redirectCache = redirectCache
         self.activeOrigin = origin
         self.headers = headers
         self.formatHint = formatHint
@@ -208,6 +326,10 @@ actor IPTVPlaybackProxy {
             guard !stopped else { throw CancellationError() }
             if response.statusCode != 206, response.value(forHTTPHeaderField: "Content-Range") == nil,
                let format = Self.nonVideoBodyFormat(prefix) {
+                if let finalURL = response.url, finalURL != origin,
+                   let disabled = redirectCache?.recordFailure(origin: origin, target: finalURL, isAuthOrExpiredStatus: true) {
+                    HandoffDiagnostics.emit("IPTV_REDIRECT event=rejectedBody hostDisabled=\(disabled)")
+                }
                 receivedBytes = min(receivedBytes, 16)
                 evidence.received(receivedBytes)
                 evidence.detect(format)
@@ -591,6 +713,10 @@ actor IPTVPlaybackProxy {
                     if isLive, url == origin, !outgoing.keys.contains(where: { $0.lowercased() == "range" }),
                        response.statusCode != 206, response.value(forHTTPHeaderField: "Content-Range") == nil,
                        let format = Self.nonVideoBodyFormat(prefix) {
+                        if let finalURL = response.url, finalURL != origin,
+                           let disabled = redirectCache?.recordFailure(origin: origin, target: finalURL, isAuthOrExpiredStatus: true) {
+                            HandoffDiagnostics.emit("IPTV_REDIRECT event=rejectedBody hostDisabled=\(disabled)")
+                        }
                         receivedBytes = min(receivedBytes, 16)
                         activeEvidence.received(receivedBytes)
                         activeEvidence.detect(format)
@@ -837,40 +963,62 @@ actor IPTVPlaybackProxy {
         }
         if url == origin, !alternateOrigins.isEmpty {
             let redirectedLive = isLive ? livePlaylistURL : nil
+            let cachedRedirect: URL? = if isLive, method == "GET", redirectedLive == nil {
+                redirectCache?.target(for: origin)
+            } else {
+                nil
+            }
+            if isLive, method == "GET", redirectedLive == nil, redirectCache != nil {
+                HandoffDiagnostics.emit("IPTV_REDIRECT event=\(cachedRedirect != nil ? "hit" : "miss")")
+            }
             struct Attempt {
                 let portal: URL?
                 let url: URL
                 let isRedirectedLive: Bool
+                let isCachedRedirect: Bool
             }
             var attempts: [Attempt] = []
             var seenURLs = Set<URL>()
             if let redirectedLive, redirectedLive != origin, redirectedLive != activeOrigin,
                !alternateOrigins.contains(where: { $0.url == redirectedLive }) {
-                attempts.append(.init(portal: originPortal, url: redirectedLive, isRedirectedLive: true))
+                attempts.append(.init(portal: originPortal, url: redirectedLive, isRedirectedLive: true, isCachedRedirect: false))
                 seenURLs.insert(redirectedLive)
+            } else if let cachedRedirect {
+                attempts.append(.init(portal: originPortal, url: cachedRedirect, isRedirectedLive: false, isCachedRedirect: true))
+                seenURLs.insert(cachedRedirect)
             }
             if seenURLs.insert(activeOrigin).inserted {
                 let activePortal = activeOrigin == origin
                     ? originPortal
                     : alternateOrigins.first(where: { $0.url == activeOrigin })?.portal
-                attempts.append(.init(portal: activePortal, url: activeOrigin, isRedirectedLive: false))
+                attempts.append(.init(portal: activePortal, url: activeOrigin, isRedirectedLive: false, isCachedRedirect: false))
             }
             if seenURLs.insert(origin).inserted {
-                attempts.append(.init(portal: originPortal, url: origin, isRedirectedLive: false))
+                attempts.append(.init(portal: originPortal, url: origin, isRedirectedLive: false, isCachedRedirect: false))
             }
             for alternate in alternateOrigins where seenURLs.insert(alternate.url).inserted {
-                attempts.append(.init(portal: alternate.portal, url: alternate.url, isRedirectedLive: false))
+                attempts.append(.init(portal: alternate.portal, url: alternate.url, isRedirectedLive: false, isCachedRedirect: false))
             }
             var didFailOver = false
             for (index, attempt) in attempts.enumerated() {
                 let isLast = index == attempts.count - 1
-                let timeout: TimeInterval? = isLast ? nil : failoverTimeout
+                let timeout: TimeInterval? = attempt.isCachedRedirect ? 4 : (isLast ? nil : failoverTimeout)
                 do {
                     let result = try await fetch(attempt.url, timeout: timeout)
-                    if !attempt.isRedirectedLive {
+                    if attempt.isCachedRedirect {
+                        let contentType = result.1.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
+                        if !contentType.contains("html") {
+                            redirectCache?.recordSuccess(origin: origin)
+                        }
+                    } else if !attempt.isRedirectedLive {
                         if attempt.url != activeOrigin {
                             activeOrigin = attempt.url
                             livePlaylistURL = nil
+                        }
+                        if isLive, method == "GET", attempt.url == origin,
+                           let finalURL = result.1.url, finalURL != origin, let redirectCache,
+                           redirectCache.record(origin: origin, target: finalURL) {
+                            HandoffDiagnostics.emit("IPTV_REDIRECT event=recorded")
                         }
                     }
                     if didFailOver, let portal = attempt.portal {
@@ -880,6 +1028,19 @@ actor IPTVPlaybackProxy {
                     }
                     return result
                 } catch {
+                    if attempt.isCachedRedirect, !Task.isCancelled, !(error is CancellationError) {
+                        let status = evidence.snapshot.status
+                        let isAuthOrExpired = status.map { IPTVLiveRedirectCache.singleUseFailureStatuses.contains($0) } ?? false
+                        let disabled = redirectCache?.recordFailure(
+                            origin: origin, target: attempt.url, isAuthOrExpiredStatus: isAuthOrExpired
+                        ) ?? false
+                        evidence.finish(outcome: .upstreamFailure, receivedBytes: 0)
+                        evidence.reset()
+                        HandoffDiagnostics.emit(
+                            "IPTV_REDIRECT event=fallback status=\(status.map(String.init) ?? "transport") hostDisabled=\(disabled)"
+                        )
+                        continue
+                    }
                     if attempt.isRedirectedLive, !Task.isCancelled, !(error is CancellationError),
                        let status = evidence.snapshot.status, [401, 403, 404, 410].contains(status) {
                         evidence.finish(outcome: .upstreamFailure, receivedBytes: 0)
@@ -902,10 +1063,48 @@ actor IPTVPlaybackProxy {
                 }
             }
         }
-        let target = isLive && url == origin ? livePlaylistURL ?? url : url
+        let cachedRedirect: URL? = if isLive, url == origin, method == "GET", livePlaylistURL == nil {
+            redirectCache?.target(for: origin)
+        } else {
+            nil
+        }
+        if isLive, url == origin, method == "GET", livePlaylistURL == nil, redirectCache != nil {
+            HandoffDiagnostics.emit("IPTV_REDIRECT event=\(cachedRedirect != nil ? "hit" : "miss")")
+        }
+        let target = isLive && url == origin ? (livePlaylistURL ?? cachedRedirect ?? url) : url
+        let usingCachedRedirect = cachedRedirect != nil && target == cachedRedirect
         do {
-            return try await fetch(target)
+            let result = try await fetch(target, timeout: usingCachedRedirect ? 4 : nil)
+            if usingCachedRedirect {
+                let contentType = result.1.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
+                if !contentType.contains("html") {
+                    redirectCache?.recordSuccess(origin: origin)
+                }
+            } else if isLive, url == origin, method == "GET",
+               let finalURL = result.1.url, finalURL != origin, let redirectCache,
+               redirectCache.record(origin: origin, target: finalURL) {
+                HandoffDiagnostics.emit("IPTV_REDIRECT event=recorded")
+            }
+            return result
         } catch {
+            if usingCachedRedirect, !Task.isCancelled, !(error is CancellationError) {
+                let status = evidence.snapshot.status
+                let isAuthOrExpired = status.map { IPTVLiveRedirectCache.singleUseFailureStatuses.contains($0) } ?? false
+                let disabled = redirectCache?.recordFailure(
+                    origin: origin, target: target, isAuthOrExpiredStatus: isAuthOrExpired
+                ) ?? false
+                evidence.finish(outcome: .upstreamFailure, receivedBytes: 0)
+                evidence.reset()
+                HandoffDiagnostics.emit(
+                    "IPTV_REDIRECT event=fallback status=\(status.map(String.init) ?? "transport") hostDisabled=\(disabled)"
+                )
+                let fallback = try await fetch(url)
+                if let finalURL = fallback.1.url, finalURL != origin, let redirectCache,
+                   redirectCache.record(origin: origin, target: finalURL) {
+                    HandoffDiagnostics.emit("IPTV_REDIRECT event=recorded")
+                }
+                return fallback
+            }
             guard target != url, !Task.isCancelled, !(error is CancellationError),
                   let status = evidence.snapshot.status, [401, 403, 404, 410].contains(status) else { throw error }
             evidence.finish(outcome: .upstreamFailure, receivedBytes: 0)
