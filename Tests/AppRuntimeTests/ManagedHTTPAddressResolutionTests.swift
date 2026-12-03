@@ -1,15 +1,88 @@
-import AppRuntime
+@testable import AppRuntime
 import CoreModels
 import CoreSecureStore
 import FeatureAuthCore
 import Foundation
 import MediaTransportCore
+import ProviderJellyfin
 import ProviderSilo
 @testable import TestSupportNetworking
 import XCTest
 
 @MainActor
 final class ManagedHTTPAddressResolutionTests: XCTestCase {
+    func testSharedEmbyRegistrationUsesConnectionCredential() async throws {
+        let server = MediaServer(id: "server", name: "Emby", baseURL: URL(string: "https://emby.test")!, provider: .emby)
+        let session = UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "device", accessToken: "old")
+        let context = ProviderResolutionContext(session: session, accountID: "account", credentialRevision: .init(),
+                                                embyConnectionToken: { "renewed" })
+        let provider = try ManagedProviderRegistry.make().provider(for: context)
+        let origin = try XCTUnwrap(provider as? any AuthenticatedHTTPOriginProviding)
+        let token = try await origin.resolveAuthenticatedHTTPToken(stored: session.accessToken)
+        XCTAssertEqual(token, "renewed")
+    }
+
+    func testRestoredEmbyConnectionExchangesOnceForBrowsingAndPlayback() async throws {
+        let address = URL(string: "https://emby.test/emby")!
+        let server = MediaServer(id: "server", name: "Emby", baseURL: address, provider: .emby)
+        var saved = UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "device", accessToken: "expired")
+        saved.embyConnectGrant = .init(serverID: server.id, localUserID: saved.userID, addresses: [address],
+                                      connectUserID: "cloud", accessKey: "grant")
+        let secure = InMemorySecureStore()
+        let account = try AccountStore(secureStore: secure).registerAuthenticatedSession(saved).account
+        let store = AccountStore(secureStore: secure)
+        let suite = "EmbyRestoration.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let hub = AccountsProvidersModel(accountStore: store, registry: ProviderRegistry(),
+            profilesModel: ProfilesModel(store: ProfileStore(defaults: defaults)), removedAccountIDs: { [] })
+        let http = RecordingHTTPClient()
+        let probe = RecordingHTTPClient()
+        probe.stub(pathSuffix: "/System/Info/Public", json: #"{"Id":"server"}"#)
+        http.stub(pathSuffix: "/System/Info/Public", json: #"{"Id":"server"}"#)
+        http.stub(pathSuffix: "/Connect/Exchange", json: #"{"LocalUserId":"viewer","AccessToken":"fresh"}"#)
+        http.stub(pathSuffix: "/Users/viewer", json: #"{"Id":"viewer","Name":"Viewer"}"#)
+        http.stub(pathSuffix: "/Views", json: #"{"Items":[]}"#)
+        hub.embyConnectService = { .init(deviceID: $0, http: http) }
+        hub.registry.register(.emby) { context in
+            JellyfinProvider(session: context.session, accountID: context.accountID, credentialRevision: context.credentialRevision,
+                             http: http, embyConnectionToken: context.embyConnectionToken, addressProbe: probe)
+        }
+        hub.tokenResolver = { store.token(for: $0) }
+        hub.reloadAccounts()
+        let provider = try XCTUnwrap(hub.provider(forAccountID: account.id))
+        let resolver = ManagedAuthenticatedHTTPResolver()
+        hub.configureAuthenticatedHTTP(resolver)
+        let locator = try AuthenticatedHTTPPlaybackLocator(provider: .emby, accountID: account.id,
+            credentialRevision: account.credentialRevision, itemID: "movie", deliveryMode: .directFile,
+            resource: .init(pathBase: .configuredBaseURL, path: "Videos/movie/stream"))
+        async let playback = resolver.resolve(locator)
+        _ = try await provider.libraries()
+        let url = try await playback
+        XCTAssertEqual(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "api_key" })?.value, "fresh")
+        XCTAssertEqual(http.sent.filter { $0.path == "/Connect/Exchange" }.count, 1)
+        let views = try XCTUnwrap(http.sent.first { $0.path.hasSuffix("/Views") })
+        XCTAssertTrue(views.headers["Authorization"]?.contains("Token=\"fresh\"") == true)
+
+        let alias = URL(string: "https://alias.test/emby")!
+        try store.updateServerAddresses(expected: account, alternatives: [alias])
+        hub.reloadAccounts(updatingServerAddressesFor: account.id)
+        try store.updateServerAddresses(expected: XCTUnwrap(hub.accounts.first), alternatives: [])
+        hub.reloadAccounts(updatingServerAddressesFor: account.id)
+        probe.error = .conflict
+        let art = address.appendingPathComponent("Items/movie/Images/Primary")
+        XCTAssertNil(provider.reauthenticatedImageURL(art, maxWidth: nil))
+        do {
+            _ = try await resolver.resolve(locator)
+            XCTFail("A retained token must not authorize an unverified single route.")
+        } catch { XCTAssertEqual(error as? AppError, .serverUnreachable) }
+        do {
+            _ = try await provider.libraries()
+            XCTFail("Browsing must also verify the remaining route.")
+        } catch { XCTAssertEqual(error as? AppError, .serverUnreachable) }
+        XCTAssertEqual(http.sent.filter { $0.path.hasSuffix("/Views") }.count, 1)
+    }
+
     func testUnlockRefreshesActiveSiloLibrariesWithoutPublishingANewSignIn() async throws {
         let account = Account(id: "silo", server: .init(id: "server", name: "Silo",
             baseURL: URL(string: "https://silo.test")!, provider: .silo),

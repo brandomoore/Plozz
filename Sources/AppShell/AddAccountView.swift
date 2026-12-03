@@ -12,7 +12,7 @@ struct AddAccountView: View {
     let deviceID: String
     let canReturnToApp: Bool
     let onMediaBrowserServerSelected: (MediaServer) -> Void
-    let onPlexAuthenticated: (UserSession) throws -> Void
+    let onAuthenticated: (UserSession) throws -> Void
     let onIPTVAuthenticated: (UserSession) throws -> Void
     let onSubsonicAuthenticated: (UserSession) throws -> Void
     let onPlexAuthenticatedMany: ([UserSession]) throws -> Void
@@ -34,6 +34,7 @@ struct AddAccountView: View {
     @State private var pageIsReady = true
     @State private var isTransitioning = false
     @State private var isPreparingPlex = false
+    @State private var showsEmbyConnect = false
 
     init(
         deviceID: String,
@@ -60,7 +61,7 @@ struct AddAccountView: View {
         self.reconnectingIPTV = reconnectingIPTV
         self.canReturnToApp = canReturnToApp
         self.onMediaBrowserServerSelected = onMediaBrowserServerSelected
-        self.onPlexAuthenticated = onPlexAuthenticated
+        self.onAuthenticated = onPlexAuthenticated
         self.onIPTVAuthenticated = onIPTVAuthenticated ?? onPlexAuthenticated
         self.onSubsonicAuthenticated = onSubsonicAuthenticated ?? onPlexAuthenticated
         self.onPlexAuthenticatedMany = onPlexAuthenticatedMany
@@ -117,11 +118,15 @@ struct AddAccountView: View {
                 onBack: navigateBackToChooser
             ) { onMediaBrowserServerSelected($0) }
         case .emby:
-            ServerPickerView(
-                provider: .emby,
-                isPageReady: pageIsReady,
-                onBack: navigateBackToChooser
-            ) { onMediaBrowserServerSelected($0) }
+            if showsEmbyConnect {
+                EmbyConnectView(service: .init(deviceID: deviceID), onAuthenticated: onAuthenticated,
+                                onCancel: { showsEmbyConnect = false })
+            } else {
+                ServerPickerView(
+                    provider: .emby, isPageReady: pageIsReady, onBack: navigateBackToChooser,
+                    onEmbyConnect: { showsEmbyConnect = true }
+                ) { onMediaBrowserServerSelected($0) }
+            }
         case .plex:
             PlexLinkView(
                 viewModel: plexAuthViewModel,

@@ -35,6 +35,12 @@ public struct AccountReauthenticationView<ManagedSignIn: View>: View {
                     name: model.account.userName, error: model.pinError, isSubmitting: model.checkingPIN,
                     submit: { model.submitProfilePIN($0) }, cancel: cancel
                 )
+            } else if model.account.server.provider == .emby && !model.checkedEmbyGrant {
+                ProgressView("Connecting…")
+                    .task { await model.recoverEmbyIfLinked(service: .init(deviceID: model.deviceID)) }
+            } else if model.embyRequiresNewCode {
+                EmbyConnectView(service: .init(deviceID: model.deviceID), existingAccount: model.account,
+                                onAuthenticated: model.complete, onCancel: cancel)
             } else if model.account.server.provider == .subsonic {
                 SubsonicSignInView(
                     deviceID: model.deviceID, address: model.account.server.baseURL.absoluteString,

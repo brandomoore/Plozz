@@ -2,6 +2,7 @@
 import AppRuntime
 import CoreModels
 import CoreUI
+import FeatureAuth
 import FeatureLiveTV
 import FeatureProfiles
 import FeatureSettings

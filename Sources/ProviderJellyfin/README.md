@@ -14,7 +14,8 @@ into name sorting. This applies to library, collection, playlist, and Home feeds
 - `JellyfinProvider` (the `MediaProvider` conformer) — libraries, items,
   continue-watching, latest, seasons/episodes, search, watched state,
   playback URL/streaming info, progress reporting, and Jellyfin Quick Connect.
-- Emby compatibility — password authentication, Emby UDP discovery, chapter
+- Emby compatibility — password authentication, Emby UDP discovery, identity-checked
+  local and remote addresses from Emby Connect, chapter
   intro/credit markers, BIF trickplay, combined theme media, and Emby playback
   negotiation while preserving the shared feature surface.
 - Delayed E-AC-3 JOC enrichment — when Emby omits Atmos from its API, Plozz

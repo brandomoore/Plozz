@@ -20,6 +20,8 @@ public final class AccountReauthenticationModel {
     public private(set) var checkingPIN = false
     public private(set) var pinError: LocalizedStringResource?
     private var pinTask: Task<Void, Never>?
+    public private(set) var embyRequiresNewCode = false
+    public private(set) var checkedEmbyGrant = false
 
     public init(
         account: Account, deviceID: String, store: AccountPersisting,
@@ -35,6 +37,26 @@ public final class AccountReauthenticationModel {
         self.profileVerifier = profileVerifier
         self.onAuthenticated = onAuthenticated
         self.onComplete = onComplete
+    }
+
+    public func recoverEmbyIfLinked(service: EmbyConnectService) async {
+        guard account.server.provider == .emby, !checkedEmbyGrant else { return }
+        do {
+            guard isActive, isAuthorized(), !Task.isCancelled else { throw AppError.cancelled }
+            guard let grant = try store.embyConnectGrant(for: account) else {
+                checkedEmbyGrant = true
+                return
+            }
+            let session = try await service.reconnect(grant, account: account)
+            try complete(session)
+        } catch {
+            guard isActive, !Task.isCancelled, errorMessage == nil else { return }
+            if error as? AppError == .invalidCredentials {
+                embyRequiresNewCode = true
+                checkedEmbyGrant = true
+            }
+            errorMessage = (error as? AppError ?? .invalidResponse).userMessage
+        }
     }
 
     @discardableResult

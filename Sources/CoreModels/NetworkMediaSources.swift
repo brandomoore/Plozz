@@ -473,10 +473,12 @@ public protocol AuthenticatedHTTPResourceResolving: Sendable {
 public protocol AuthenticatedHTTPOriginProviding: Sendable {
     var authenticatedHTTPOrigin: URL { get }
     func resolveAuthenticatedHTTPOrigin() async throws -> URL
+    func resolveAuthenticatedHTTPToken(stored: String) async throws -> String
 }
 
 public extension AuthenticatedHTTPOriginProviding {
     func resolveAuthenticatedHTTPOrigin() async throws -> URL { authenticatedHTTPOrigin }
+    func resolveAuthenticatedHTTPToken(stored: String) async throws -> String { stored }
 }
 
 /// Scheme, host, and effective port accepted for one DLNA resource.

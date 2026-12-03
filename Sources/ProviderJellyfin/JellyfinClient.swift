@@ -12,6 +12,7 @@ public struct JellyfinClient: Sendable {
     private let savedBaseURL: URL
     public var baseURL: URL { addressResolver?.current ?? savedBaseURL }
     let addressResolver: ServerAddressResolver?
+    let embyConnectionToken: EmbyConnectionToken?
     public let deviceProfile: JellyfinDeviceProfile
     public let providerKind: ProviderKind
     private let token: String?
@@ -40,6 +41,7 @@ public struct JellyfinClient: Sendable {
         token: String? = nil,
         http: HTTPClient = URLSessionHTTPClient(),
         interactiveHTTP: HTTPClient? = nil,
+        embyConnectionToken: (@Sendable () async throws -> String)? = nil,
         capabilityProfile: JellyfinCapabilityProfile = .detected(),
         serverID: String? = nil,
         alternateURLs: [URL] = [],
@@ -49,24 +51,33 @@ public struct JellyfinClient: Sendable {
         self.playbackRequests = playbackRequests
         self.playbackServerKey = "\(providerKind.rawValue)|\(serverID ?? baseURL.absoluteString)"
         let latch = ReachabilityLatch()
+        let connectionToken = embyConnectionToken.map(EmbyConnectionToken.init)
+        self.embyConnectionToken = connectionToken
         let resolver: ServerAddressResolver?
         if let serverID {
-            resolver = ServerAddressResolver(baseURL: baseURL, alternatives: alternateURLs) { url in
+            resolver = ServerAddressResolver(baseURL: baseURL, alternatives: alternateURLs,
+                                             verifiedCandidatesOnly: connectionToken != nil) { url in
+                if connectionToken != nil, !Self.permitsEmbyConnectCredentials(at: url) { throw AppError.conflict }
                 try await Self.verifyAddress(url, serverID: serverID, http: addressProbe)
             }
         } else {
             resolver = nil
         }
         addressResolver = resolver
-        let routedHTTP: any HTTPClient
-        if let resolver { routedHTTP = ServerAddressHTTPClient(wrapped: http, resolver: resolver) }
-        else { routedHTTP = http }
+        func routed(_ transport: any HTTPClient) -> any HTTPClient {
+            let routed: any HTTPClient
+            if let resolver { routed = ServerAddressHTTPClient(wrapped: transport, resolver: resolver) }
+            else { routed = transport }
+            guard let connectionToken else { return routed }
+            // Resolve the grant first so an address edit during exchange cannot reuse an old route.
+            return EmbyConnectionHTTPClient(transport: routed, device: deviceProfile, token: connectionToken)
+        }
         // Wrap the transport(s) so the FIRST successful request against this
         // server latches reachability. `connectionLocality` reads that latch to
         // avoid reporting a saved-but-now-unreachable LAN server as `.local`
         // (which would wrongly win best-source selection over a reachable remote
         // twin). Mirrors Plex's resolver-confirmed reachability. (r7-jf-locality)
-        let observedHTTP = ReachabilityObservingHTTPClient(wrapped: routedHTTP, latch: latch)
+        let observedHTTP = ReachabilityObservingHTTPClient(wrapped: routed(http), latch: latch)
         self.savedBaseURL = baseURL
         self.deviceProfile = deviceProfile
         self.providerKind = providerKind
@@ -80,10 +91,7 @@ public struct JellyfinClient: Sendable {
         // opted into explicitly by the provider (see AppState), which passes a
         // real `plozzInteractive` client.
         self.interactiveHTTP = interactiveHTTP.map { transport in
-            let routed: any HTTPClient
-            if let resolver { routed = ServerAddressHTTPClient(wrapped: transport, resolver: resolver) }
-            else { routed = transport }
-            return ReachabilityObservingHTTPClient(wrapped: routed, latch: latch)
+            ReachabilityObservingHTTPClient(wrapped: routed(transport), latch: latch)
         } ?? observedHTTP
         self.capabilityProfile = capabilityProfile
     }
@@ -101,6 +109,7 @@ public struct JellyfinClient: Sendable {
         interactiveHTTP: HTTPClient,
         capabilityProfile: JellyfinCapabilityProfile,
         addressResolver: ServerAddressResolver?,
+        embyConnectionToken: EmbyConnectionToken?,
         playbackRequests: PlaybackInfoRequestCoordinator,
         playbackServerKey: String
     ) {
@@ -108,6 +117,7 @@ public struct JellyfinClient: Sendable {
         self.playbackServerKey = playbackServerKey
         self.savedBaseURL = baseURL
         self.addressResolver = addressResolver
+        self.embyConnectionToken = embyConnectionToken
         self.deviceProfile = deviceProfile
         self.providerKind = providerKind
         self.token = token
@@ -126,6 +136,12 @@ public struct JellyfinClient: Sendable {
     public var hasConfirmedReachableConnection: Bool {
         if let addressResolver { return addressResolver.confirmed != nil }
         return reachability.isConfirmed
+    }
+
+    public static func permitsEmbyConnectCredentials(at url: URL) -> Bool {
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false), parts.host?.isEmpty == false,
+              parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil else { return false }
+        return parts.scheme == "https" || (parts.scheme == "http" && SourceLocalityClassifier.classify(url: url) == .local)
     }
 
     public static func verifyAddress(
@@ -154,6 +170,7 @@ public struct JellyfinClient: Sendable {
             interactiveHTTP: interactiveHTTP,
             capabilityProfile: capabilityProfile,
             addressResolver: addressResolver,
+            embyConnectionToken: embyConnectionToken,
             playbackRequests: playbackRequests,
             playbackServerKey: playbackServerKey
         )
