@@ -23,9 +23,11 @@ struct PlozziOSProfileSetupView: View {
     @State private var serverDestination: ServerDestination?
 
     var body: some View {
+        let generation = appModel.profiles.selectionGeneration
         NavigationStack {
             if appModel.profileOnboardingStep == .source {
                 sourcePicker
+                    .modifier(ProfileSetupControls(appModel: appModel, step: .source, generation: generation))
             } else {
                 PlozziOSMyLibrariesSettingsView(
                     appModel: appModel,
@@ -35,9 +37,10 @@ struct PlozziOSProfileSetupView: View {
                 )
                 .navigationTitle("Set Up \(appModel.profiles.activeProfile.name)")
                 .navigationBarTitleDisplayMode(.inline)
+                .modifier(ProfileSetupControls(appModel: appModel, step: .libraries, generation: generation))
                 .toolbar {
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Done", action: onDone)
+                        Button("Continue", action: onDone)
                     }
                 }
             }
@@ -47,9 +50,6 @@ struct PlozziOSProfileSetupView: View {
             palette: palette
         )
         .offlineStatusOverlay(appModel: appModel, palette: palette)
-        // Setup has to finish deliberately: the model releases the watchlist
-        // import when it does, so a swipe-away is handled as an explicit cancel
-        // rather than being allowed to strand the profile mid-flow.
         .interactiveDismissDisabled()
         .plozzSheet(
             item: $serverDestination, onDismiss: appModel.finishManagedServerPresentation
@@ -63,12 +63,20 @@ struct PlozziOSProfileSetupView: View {
         // These belong to the setup cover, not the app root. Keeping them here
         // prevents Home appearing between account/user selection, Plex PIN and
         // the libraries step.
-        .plozzSheet(item: plexUserSelectionBinding) { selection in
+        .plozzSheet(item: .constant(appModel.plexHomeUsers.pendingPlexUserSelection)) { selection in
             PlozziOSPlexUserSelectionView(
                 appModel: appModel,
                 selection: selection,
-                onImportAll: appModel.importPlexHomeProfilesDuringOnboarding,
-                onSelect: appModel.selectPlexUserDuringOnboarding
+                onImportAll: {
+                    guard appModel.plexHomeUsers.pendingPlexUserSelection?.id == selection.id else { return .failed }
+                    return appModel.importPlexHomeProfilesDuringOnboarding()
+                },
+                onSelect: { user, all in
+                    guard appModel.plexHomeUsers.pendingPlexUserSelection?.id == selection.id else { return false }
+                    return appModel.selectPlexUserDuringOnboarding(user, addAllProfiles: all)
+                },
+                onSetupBack: { appModel.leaveSetupPlexSelection(selection.id, generation: generation, close: false) },
+                onSetupClose: { appModel.leaveSetupPlexSelection(selection.id, generation: generation, close: true) }
             )
         }
         .plozzFullScreenCover(item: plexPINBinding) { request in
@@ -77,9 +85,9 @@ struct PlozziOSProfileSetupView: View {
                 request: request
             )
         }
-        .plozzSheet(item: librarySelectionBinding) { selection in
+        .plozzSheet(item: .constant(appModel.pendingLibrarySelection)) { selection in
             PlozziOSLibrarySelectionView(
-                appModel: appModel, accountIDs: selection.accountIDs
+                appModel: appModel, accountIDs: selection.accountIDs, selectionID: selection.id
             )
         }
     }
@@ -88,7 +96,36 @@ struct PlozziOSProfileSetupView: View {
         let generation = appModel.profiles.selectionGeneration
         let permitted = appModel.permitsSourceSetup(generation: generation)
             && appModel.profileOnboardingID == appModel.profiles.activeProfileID
-        return ServerOnboardingPage(provider: nil, title: Text(SettingsCopy.addSource)) {
+        let connected = appModel.connectedSetupAccounts
+        let staged = appModel.stagedSetupPlexAccounts
+        return ServerOnboardingPage(provider: nil, title: connected.isEmpty ? Text(SettingsCopy.addSource) : Text("Sources")) {
+            if !staged.isEmpty {
+                SettingsSectionGroup("Choose your Plex user") {
+                    Button {
+                        appModel.resumeStagedSetupPlex(generation: generation)
+                    } label: {
+                        HStack {
+                            ProviderBrandMark(provider: .plex, size: 32)
+                            Text(verbatim: staged.map(\.server.name).formatted(.list(type: .and)))
+                        }
+                    }
+                    .settingsActionRow()
+                }
+            }
+            if !connected.isEmpty {
+                SettingsSectionGroup("Connected") {
+                    ForEach(connected) { account in
+                        HStack {
+                            ProviderBrandMark(provider: account.server.provider, size: 32)
+                            Text(verbatim: account.server.name)
+                            Spacer()
+                            Image(systemName: "checkmark").accessibilityHidden(true)
+                        }
+                    }
+                }
+                Button("Continue") { appModel.revisitProfileLibraries(generation: generation) }
+                    .plozzPageActionButton()
+            }
             ServerProviderChoices { provider in
                 guard appModel.permitsSourceSetup(generation: generation),
                       appModel.profileOnboardingID == appModel.profiles.activeProfileID else { return }
@@ -100,12 +137,9 @@ struct PlozziOSProfileSetupView: View {
             }
         }
         .toolbar {
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Back") { appModel.leaveProfileSourcePicker(generation: generation, skip: false) }
-            }
-            if appModel.allowsStandalonePlayback && permitted {
+            if connected.isEmpty && appModel.allowsStandalonePlayback && permitted {
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Not Now") { appModel.leaveProfileSourcePicker(generation: generation, skip: true) }
+                    Button("Not Now") { appModel.skipProfileSource(generation: generation) }
                 }
             }
         }
@@ -121,29 +155,34 @@ struct PlozziOSProfileSetupView: View {
         serverDestination = ServerDestination(provider: provider, address: "")
     }
 
-    private var plexUserSelectionBinding:
-        Binding<PlexHomeUsersModel.PendingPlexUserSelection?>
-    {
-        Binding(
-            get: { appModel.plexHomeUsers.pendingPlexUserSelection },
-            set: { if $0 == nil { appModel.cancelPlexUserSelectionDuringOnboarding() } }
-        )
-    }
-
     private var plexPINBinding: Binding<PlexHomeUsersModel.PlexPINRequest?> {
         Binding(
             get: { appModel.plexPINRequestForAppPresentation },
             set: { if $0 == nil { appModel.plexHomeUsers.dismissPlexPINIfPresented() } }
         )
     }
+}
 
-    private var librarySelectionBinding:
-        Binding<PlozziOSAppModel.PendingLibrarySelection?>
-    {
-        Binding(
-            get: { appModel.pendingLibrarySelection },
-            set: { if $0 == nil { appModel.completeLibrarySelection() } }
-        )
+struct ProfileSetupControls: ViewModifier {
+    let appModel: PlozziOSAppModel
+    let step: ProfileSetupCheckpoint
+    let generation: Int
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            if step != .libraries || appModel.canRevisitSource || appModel.permitsSourceSetup(generation: generation) {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Back", systemImage: "chevron.backward") {
+                        appModel.goBackInProfileSetup(from: step, generation: generation)
+                    }
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Close", systemImage: "xmark") {
+                    appModel.pauseProfileSetup(from: step, generation: generation)
+                }
+            }
+        }
     }
 }
 
@@ -194,54 +233,78 @@ struct PlozziOSProfileOnboardingCover: View {
     @Environment(\.themePalette) private var palette
 
     var body: some View {
+        let generation = appModel.profiles.selectionGeneration
+        let step = appModel.profileOnboardingStep
+        let visit = appModel.profileSetupVisit
+        let next = {
+            guard let step, appModel.profileSetupVisit == visit, appModel.ownsProfileSetupStep(step, generation: generation) else { return }
+            appModel.advanceProfileOnboarding()
+        }
         ZStack {
             // Never expose the profile picker / tab shell between setup pages.
             AppBackground(palette: palette).ignoresSafeArea()
-            switch appModel.profileOnboardingStep {
+            switch step {
+            case .details:
+                if let profile = appModel.profileBeingOnboarded {
+                    NavigationStack {
+                        ProfileEditorView(
+                            editingProfile: profile,
+                            photoSourceAccounts: appModel.accountsProviders.navigationAccounts,
+                            plexHomeUsersFetcher: { await appModel.plexHomeUsers.plexHomeUsers(forAccountID: $0) },
+                            isSetupStep: true,
+                            onSave: { appModel.saveSetupDetails($0, generation: generation, continuing: true) },
+                            onLiveChange: { appModel.saveSetupDetails($0, generation: generation, continuing: false) },
+                            onCancel: { appModel.pauseProfileSetup(from: .details, generation: generation) }
+                        )
+                    }
+                }
             case .source, .libraries:
                 PlozziOSProfileSetupView(
                     appModel: appModel,
-                    onDone: { appModel.advanceProfileOnboarding() }
+                    onDone: next
                 )
             case .seerr:
                 if let profile = appModel.profileBeingOnboarded {
-                    ProfileSeerrSetupView(
-                        seer: appModel.seerService,
-                        profile: profile,
-                        onSelect: { user in
-                            appModel.setSeerrUser(user, for: profile.id)
-                        },
-                        onContinue: { appModel.advanceProfileOnboarding() }
-                    )
+                    NavigationStack {
+                        ProfileSeerrSetupView(
+                            seer: appModel.seerService,
+                            profile: profile,
+                            onSelect: { appModel.setSeerrUser($0, for: profile.id) },
+                            onContinue: next
+                        )
+                        .modifier(ProfileSetupControls(appModel: appModel, step: .seerr, generation: generation))
+                    }
                 } else {
                     Color.clear.onAppear {
                         appModel.advanceProfileOnboarding()
                     }
                 }
-            case .theme:
+            case .theme, .navigation:
                 NavigationStack {
                     PlozziOSThemeWelcomeView(
                         appModel: appModel,
-                        onContinue: { appModel.advanceProfileOnboarding() }
+                        onContinue: next
                     )
+                    .modifier(ProfileSetupControls(appModel: appModel, step: .theme, generation: generation))
                 }
             case .lockOffer:
                 if let profile = appModel.profileBeingOnboarded {
-                    ProfileLockOfferView(
-                        profile: profile,
-                        syncEnabled: SyncSetupFeatureFlag().isEnabled,
-                        validatePlexPIN: {
-                            await appModel.plexHomeUsers.validatePlexPIN(
-                                $0,
-                                forProfile: profile.id
-                            )
-                        },
-                        onComplete: { lock in
-                            appModel.setLock(lock, forProfile: profile.id)
-                            appModel.advanceProfileOnboarding()
-                        },
-                        onSkip: { appModel.advanceProfileOnboarding() }
-                    )
+                    NavigationStack {
+                        ProfileLockOfferView(
+                            profile: profile,
+                            syncEnabled: SyncSetupFeatureFlag().isEnabled,
+                            validatePlexPIN: { await appModel.plexHomeUsers.validatePlexPIN($0, forProfile: profile.id) },
+                            onComplete: { lock in
+                                guard appModel.profileSetupVisit == visit,
+                                      appModel.ownsProfileSetupStep(.lockOffer, generation: generation) else { return }
+                                appModel.setLock(lock, forProfile: profile.id)
+                                next()
+                            },
+                            onSkip: next,
+                            onBack: { appModel.goBackInProfileSetup(from: .lockOffer, generation: generation) },
+                            onClose: { appModel.pauseProfileSetup(from: .lockOffer, generation: generation) }
+                        )
+                    }
                 } else {
                     // The profile was deleted underneath the flow.
                     Color.clear.onAppear {
@@ -254,6 +317,7 @@ struct PlozziOSProfileOnboardingCover: View {
         }
         .prepareSeerrSetup(appModel.seerService)
         .id(appModel.profileOnboardingID)
+        .interactiveDismissDisabled()
         .transaction { $0.animation = nil }
     }
 }

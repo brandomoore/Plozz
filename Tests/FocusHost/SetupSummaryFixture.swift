@@ -1,9 +1,47 @@
 import CoreModels
+import CoreSecureStore
 import CoreUI
+import FeatureAuth
 import FeatureProfiles
 import FeatureSyncSetup
 import SwiftUI
 @testable import AppShell
+
+struct AddedProfileSetupFixture: View {
+    private static let state: AppState = {
+
+        SyncSetupFeatureFlag().isEnabled = false
+        let defaults = UserDefaults(suiteName: "AddedProfileSetupFixture")!
+        defaults.removePersistentDomain(forName: "AddedProfileSetupFixture")
+        let profiles = ProfilesModel(store: ProfileStore(defaults: defaults))
+        profiles.markFirstRunProfileSetupComplete()
+        let admission = AppAdmissionStore(defaults: defaults)
+        admission.recordStandaloneChoice()
+        let app = AppState(
+            accountStore: AccountStore(secureStore: InMemorySecureStore()), registry: ProviderRegistry(),
+            profilesModel: profiles, appAdmissionStore: admission, setupCheckpoints: .init(defaults: defaults)
+        )
+        app.bootstrap()
+        let viewer = app.createProfileForSetup(.init(id: nil, name: "Remote viewer", avatarSymbol: "star", colorIndex: 2), isKids: false)
+        app.skipFirstProfileSource(generation: profiles.selectionGeneration)
+        for _ in 0..<3 { app.advanceProfileSetup(for: viewer.id, visit: app.profileFlow.setupVisit) }
+        return app
+    }()
+
+    private let app = Self.state
+
+    var body: some View {
+        Group {
+            if let profile = app.profileFlow.pendingSetupProfile {
+                ProfileSetupFlowView(appState: app, profile: profile, deviceColorScheme: .dark, onAppearanceSelected: {})
+            } else {
+                ProfileSelectionView(appState: app, canCancel: false)
+            }
+        }
+        .environment(app.profilesModel)
+        .environment(\.themePalette, .dark)
+    }
+}
 
 struct SetupPickerFixture: View {
     @State private var closed = false

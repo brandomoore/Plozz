@@ -71,14 +71,26 @@ public final class AppState {
         }
     }
     private let appAdmission: AppAdmissionModel
+    private let setupCheckpoints: ProfileSetupCheckpointStore
+    @ObservationIgnored private(set) var onboardingVisit = UUID()
     @ObservationIgnored private var accountSetupOriginProfileID: String?
     @ObservationIgnored private var firstProfileSource: (id: String, generation: Int)?
+    @ObservationIgnored private var reviewingStagedPlexVisit: UUID?
 
     var isConnectingFirstProfileSource: Bool {
         guard let firstProfileSource else { return false }
         return firstProfileSource.id == profilesModel.activeProfileID
             && firstProfileSource.generation == profilesModel.selectionGeneration
             && profileFlow.pendingSetupProfile?.id == firstProfileSource.id
+    }
+
+    var isChoosingSetupPlexIdentity: Bool {
+        guard isConnectingFirstProfileSource else { return false }
+        switch state {
+        case .onboarding(.selectPlexUser, _): return true
+        case let .onboarding(.authenticating(server, _), _): return server.provider == .plex
+        default: return false
+        }
     }
 
     var presentsAccountSetupOverApp: Bool {
@@ -1176,6 +1188,7 @@ public final class AppState {
         plexHomeUsers: plexHomeUsers,
         profileSettings: profileSettings,
         audioController: audioController,
+        setupCheckpoints: setupCheckpoints,
         updateTrackersForActiveProfile: { [weak self] in await self?.updateTraktForActiveProfile() },
         discardWatchReconciler: { [weak self] id in self?.watchReconcilers[id] = nil },
         removeMediaAliases: { [weak self] id in self?.removeMediaAliases(forProfileID: id) },
@@ -1246,8 +1259,10 @@ public final class AppState {
         malService: MALService? = nil,
         lastfmService: LastFmService? = nil,
         runtimeFeatureFlags: RuntimeFeatureFlags = .buildDefault,
-        appAdmissionStore: any AppAdmissionStoring = AppAdmissionStore()
+        appAdmissionStore: any AppAdmissionStoring = AppAdmissionStore(),
+        setupCheckpoints: ProfileSetupCheckpointStore = .init()
     ) {
+        self.setupCheckpoints = setupCheckpoints
         self.appAdmission = AppAdmissionModel(store: appAdmissionStore)
         let resolvedAccountStore = accountStore ?? Self.makeDefaultAccountStore()
         let resolvedDurableLocalStateStore: DurableLocalStateStore?
@@ -2028,39 +2043,10 @@ public final class AppState {
             return
         }
         if session.server.provider == .plex {
-            let request = plexHomeUsers.beginOnboarding(
+            preparePlexSource(
                 accountIDs: isConnectingFirstProfileSource ? pendingPlexUserApplyToAccountIDs : newPlexAccountIDs,
-                forNewProfile: isConnectingFirstProfileSource
+                isFirstRun: isFirstRun, seedName: session.userName, seedAvatar: session.avatarURL?.absoluteString
             )
-            Task { [weak self] in
-                guard let self else { return }
-                do {
-                    let route = try await plexHomeUsers.prepareOnboarding(request, isFirstRun: isFirstRun)
-                    guard plexHomeUsers.ownsOnboardingRequest(request) else { return }
-                    switch route {
-                    case .restored:
-                        pendingLibrarySelectionAccountIDs = []
-                        pendingPlexUserApplyToAccountIDs = []
-                        plexHomeUsers.ensurePlexIdentityForActiveProfile()
-                        apply(.accountsChanged(accountsProviders.accounts))
-                    case .choose(let selection):
-                        guard plexHomeUsers.presentPreparedUserSelection(selection) else { return }
-                        pendingLibrarySelectionAccountIDs = selection.applyToAccountIDs
-                        apply(.plexUserSelectionRequired)
-                    case .libraries(let ids):
-                        pendingLibrarySelectionAccountIDs = ids
-                        beginLibrarySelection(
-                            isFirstRun: isFirstRun, seedName: session.userName,
-                            seedAvatar: session.avatarURL?.absoluteString, applyPlexIdentity: false
-                        )
-                    }
-                } catch is CancellationError {
-                    return
-                } catch {
-                    guard plexHomeUsers.ownsOnboardingRequest(request) else { return }
-                    apply(.authenticationFailed(error as? AppError ?? .serverUnreachable))
-                }
-            }
         } else {
             beginLibrarySelection(
                 isFirstRun: isFirstRun,
@@ -2068,6 +2054,65 @@ public final class AppState {
                 seedAvatar: session.avatarURL?.absoluteString,
                 applyPlexIdentity: false
             )
+        }
+    }
+
+    private func preparePlexSource(
+        accountIDs: [String], isFirstRun: Bool, seedName: String, seedAvatar: String?, restoring: Bool = false
+    ) {
+        let owner = isConnectingFirstProfileSource ? firstProfileSource : nil
+        let visit = profileFlow.setupVisit
+        let pageVisit = onboardingVisit
+        let request = plexHomeUsers.beginOnboarding(accountIDs: accountIDs, forNewProfile: owner != nil)
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                let route = try await plexHomeUsers.prepareOnboarding(
+                    request, isFirstRun: isFirstRun, requiresHomeSelection: restoring
+                )
+                guard plexHomeUsers.ownsOnboardingRequest(request) else { throw CancellationError() }
+                if let owner {
+                    guard profileFlow.ownsSetup(for: owner.id, visit: visit),
+                          permitsSourceSetup(generation: owner.generation) else { return }
+                }
+                switch route {
+                case .restored:
+                    if let owner { setupCheckpoints.clearStagedPlexAccounts(for: owner.id) }
+                    pendingLibrarySelectionAccountIDs = []
+                    pendingPlexUserApplyToAccountIDs = []
+                    plexHomeUsers.ensurePlexIdentityForActiveProfile()
+                    apply(.accountsChanged(accountsProviders.accounts))
+                case .choose(let selection):
+                    if let owner {
+                        let refs: [String: String] = Dictionary(uniqueKeysWithValues: accountsProviders.accounts.compactMap { account in
+                            selection.applyToAccountIDs.contains(account.id)
+                                ? (account.id, account.credentialRevision.rawValue.uuidString) : nil
+                        })
+                        guard refs.count == selection.applyToAccountIDs.count,
+                              (!restoring || refs == setupCheckpoints.stagedPlexAccounts(for: owner.id)),
+                              !validatedPlexAccounts(refs, for: owner.id, visit: visit).isEmpty
+                        else { throw AppError.unauthorized }
+                        setupCheckpoints.stagePlexAccounts(refs, for: owner.id)
+                    }
+                    guard plexHomeUsers.presentPreparedUserSelection(selection) else { return }
+                    pendingLibrarySelectionAccountIDs = selection.applyToAccountIDs
+                    apply(.plexUserSelectionRequired)
+                case .libraries(let ids):
+                    pendingLibrarySelectionAccountIDs = ids
+                    beginLibrarySelection(
+                        isFirstRun: isFirstRun, seedName: seedName, seedAvatar: seedAvatar, applyPlexIdentity: false
+                    )
+                }
+            } catch is CancellationError {
+                if restoring, let owner, pageVisit == onboardingVisit, isChoosingSetupPlexIdentity,
+                   profileFlow.ownsSetup(for: owner.id, visit: visit) {
+                    apply(.authenticationFailed(.unauthorized))
+                }
+                return
+            } catch {
+                guard plexHomeUsers.ownsOnboardingRequest(request) else { return }
+                apply(.authenticationFailed(error as? AppError ?? .serverUnreachable))
+            }
         }
     }
 
@@ -2087,6 +2132,10 @@ public final class AppState {
             isFirstRun: isFirstRun,
             applyPlexIdentity: applyPlexIdentity
         )
+        if isConnectingFirstProfileSource, let firstProfileSource {
+            setupCheckpoints.clearStagedPlexAccounts(for: firstProfileSource.id)
+            profileFlow.showSetupStep(.libraries, for: firstProfileSource.id)
+        }
         // Providers with a single implicit library (media shares) skip the
         // "choose your libraries" screen and go straight to the continuation.
         if skipSelectionStep {
@@ -2128,12 +2177,19 @@ public final class AppState {
 
     @discardableResult
     public func selectPlexUserDuringOnboarding(_ user: PlexHomeUser, addAllProfiles: Bool = false) -> Bool {
-        guard let pending = plexHomeUsers.pendingPlexUserSelection,
-              plexHomeUsers.selectOnboardingUser(user, addAllProfiles: addAllProfiles),
+        let stageOwner = isConnectingFirstProfileSource ? firstProfileSource?.id : nil
+        guard let pending = plexHomeUsers.pendingPlexUserSelection else { return false }
+        if let stageOwner {
+            let refs = setupCheckpoints.stagedPlexAccounts(for: stageOwner)
+            guard Set(validatedPlexAccounts(refs, for: stageOwner, visit: profileFlow.setupVisit).map(\.id))
+                    == Set(pending.applyToAccountIDs) else { return false }
+        }
+        guard plexHomeUsers.selectOnboardingUser(user, addAllProfiles: addAllProfiles),
               let profileID = plexHomeUsers.importedOnboardingProfileID(for: user) else { return false }
         profileFlow.switchProfileForPlexOnboarding(to: profileID) { [weak self] in
             guard let self, plexHomeUsers.pendingPlexUserSelection?.id == pending.id,
                   plexHomeUsers.importedOnboardingProfileID(for: user) == profilesModel.activeProfileID else { return }
+            if let stageOwner { setupCheckpoints.clearStagedPlexAccounts(for: stageOwner) }
             finishPlexUserOnboarding(user, pending: pending)
         }
         return true
@@ -2225,11 +2281,65 @@ public final class AppState {
     }
 
     func beginFirstProfileSourceIfNeeded(for id: String) {
-        guard state == .ready, profileFlow.pendingSetupProfile?.id == id,
-              profilesModel.activeProfileID == id, profilesModel.activeProfile.needsSetup,
+        guard state == .ready, profileFlow.setupStep == .source,
+              profileFlow.ownsSetup(for: id, visit: profileFlow.setupVisit),
               profilesModel.sourceMembershipsPrepared,
-              !profilesModel.unconfirmedAccountSelectionProfileIDs.contains(id),
-              accountsProviders.navigationAccounts.isEmpty,
+              !profilesModel.unconfirmedAccountSelectionProfileIDs.contains(id) else { return }
+        if !profileFlow.canEditSetupSource {
+            profileFlow.showSetupStep(.libraries, for: id)
+            return
+        }
+        let visit = profileFlow.setupVisit
+        let refs = setupCheckpoints.stagedPlexAccounts(for: id)
+        if !refs.isEmpty {
+            let accounts = validatedPlexAccounts(refs, for: id, visit: visit)
+            if !accounts.isEmpty {
+                if reviewingStagedPlexVisit != visit { resumeStagedPlex(accounts, for: id) }
+                return
+            }
+            setupCheckpoints.clearStagedPlexAccounts(for: id)
+        }
+        guard accountsProviders.navigationAccounts.isEmpty,
+              permitsSourceSetup(generation: profilesModel.selectionGeneration) else { return }
+        firstProfileSource = (id, profilesModel.selectionGeneration)
+        addAccount()
+    }
+
+    func stagedPlexSourceAccounts(for id: String, visit: UUID) -> [Account] {
+        // The source receipt needs only published display metadata. Opening its
+        // chooser and committing a viewer both revalidate the actual credentials.
+        guard reviewingStagedPlexVisit == visit, profileFlow.ownsSetup(for: id, visit: visit),
+              profileFlow.canEditSetupSource else { return [] }
+        let refs = setupCheckpoints.stagedPlexAccounts(for: id)
+        let accounts = accountsProviders.accounts.filter {
+            $0.server.provider == .plex && refs[$0.id] == $0.credentialRevision.rawValue.uuidString
+        }
+        return accounts.count == refs.count ? accounts : []
+    }
+
+    func isReviewingStagedPlexSource(visit: UUID) -> Bool { reviewingStagedPlexVisit == visit }
+
+    private func validatedPlexAccounts(_ refs: [String: String], for id: String, visit: UUID) -> [Account] {
+        guard !refs.isEmpty, profileFlow.ownsSetup(for: id, visit: visit), profileFlow.setupStep == .source,
+              profileFlow.canEditSetupSource else { return [] }
+        return plexHomeUsers.stagedSetupAccounts(matching: refs, for: id)
+    }
+
+    private func resumeStagedPlex(_ accounts: [Account], for id: String) {
+        guard let first = accounts.first else { return }
+        firstProfileSource = (id, profilesModel.selectionGeneration)
+        addAccount()
+        apply(.serverSelected(first.server))
+        let ids = accounts.map(\.id)
+        pendingLibrarySelectionAccountIDs = ids
+        pendingPlexUserApplyToAccountIDs = ids
+        preparePlexSource(accountIDs: ids, isFirstRun: false, seedName: first.userName,
+                          seedAvatar: first.avatarURL?.absoluteString, restoring: true)
+    }
+
+    func addAnotherSetupSource(for id: String, visit: UUID) {
+        guard state == .ready, profileFlow.ownsSetup(for: id, visit: visit), profileFlow.setupStep == .source,
+              !accountsProviders.navigationAccounts.isEmpty || !setupCheckpoints.stagedPlexAccounts(for: id).isEmpty,
               permitsSourceSetup(generation: profilesModel.selectionGeneration) else { return }
         firstProfileSource = (id, profilesModel.selectionGeneration)
         addAccount()
@@ -2237,14 +2347,133 @@ public final class AppState {
 
     func canSkipFirstProfileSource(generation: Int) -> Bool {
         allowsStandalonePlayback && isConnectingFirstProfileSource
+            && accountsProviders.navigationAccounts.isEmpty
             && state == .onboarding(.selectingServer, canReturnToApp: true)
             && permitsSourceSetup(generation: generation)
     }
 
     func skipFirstProfileSource(generation: Int) {
         guard canSkipFirstProfileSource(generation: generation), let firstProfileSource else { return }
-        cancelAuthentication(pausingProfileSetup: false)
+        leaveSetupAuthentication()
+        setupCheckpoints.clearStagedPlexAccounts(for: firstProfileSource.id)
         completeProfileLibrariesInsideSetup(for: firstProfileSource.id)
+    }
+
+    func saveSetupDetails(_ draft: ProfileDraft, for id: String, visit: UUID) {
+        guard draft.id == id, profileFlow.ownsSetup(for: id, visit: visit),
+              profileFlow.setupStep == .details, state == .ready else { return }
+        profileFlow.updateProfileCosmetics(draft)
+        profileFlow.showSetupStep(profileFlow.canEditSetupSource ? .source : .libraries, for: id)
+        if !setupCheckpoints.stagedPlexAccounts(for: id).isEmpty { reviewingStagedPlexVisit = profileFlow.setupVisit }
+        beginFirstProfileSourceIfNeeded(for: id)
+    }
+
+    func advanceProfileSetup(for id: String, visit: UUID) {
+        guard profileFlow.ownsSetup(for: id, visit: visit) else { return }
+        if isConnectingFirstProfileSource, state == .onboarding(.selectLibraries, canReturnToApp: true) {
+            confirmLibrarySelection()
+            return
+        }
+        guard state == .ready else { return }
+        switch profileFlow.setupStep {
+        case .source:
+            if !setupCheckpoints.stagedPlexAccounts(for: id).isEmpty {
+                reviewingStagedPlexVisit = nil
+                beginFirstProfileSourceIfNeeded(for: id)
+                return
+            }
+            guard profileFlow.canEditSetupSource, !accountsProviders.navigationAccounts.isEmpty else { return }
+            profileFlow.showSetupStep(.libraries, for: id)
+        case .libraries:
+            guard profilesModel.sourceMembershipsPrepared,
+                  !profilesModel.unconfirmedAccountSelectionProfileIDs.contains(id) else { return }
+            if profilesModel.activeProfile.needsSetup, profileFlow.canEditSetupSource,
+               !allowsStandalonePlayback, profilesModel.storedActiveAccountIDs(for: id) == [] {
+                profileFlow.showSetupStep(.source, for: id)
+                beginFirstProfileSourceIfNeeded(for: id)
+                return
+            }
+            completeProfileLibrariesInsideSetup(for: id)
+        case .seerr: profileFlow.showSetupStep(.theme, for: id)
+        case .theme: profileFlow.showSetupStep(.navigation, for: id)
+        case .navigation: profileFlow.showSetupStep(.lockOffer, for: id)
+        case .details, .lockOffer: break
+        }
+    }
+
+    func backInProfileSetup(for id: String, visit: UUID) {
+        guard profileFlow.ownsSetup(for: id, visit: visit) else { return }
+        if case .failed = state, !isConnectingFirstProfileSource {
+            leaveSetupAuthentication()
+            return
+        }
+        if isConnectingFirstProfileSource {
+            if isChoosingSetupPlexIdentity {
+                returnToSetupSource(for: id)
+                return
+            }
+            switch state {
+            case .failed:
+                returnToSetupSource(for: id)
+                return
+            case .onboarding(.selectingServer, _):
+                if !setupCheckpoints.stagedPlexAccounts(for: id).isEmpty {
+                    returnToSetupSource(for: id)
+                    return
+                }
+                let returnsToConnectedSource = !accountsProviders.navigationAccounts.isEmpty
+                leaveSetupAuthentication()
+                if returnsToConnectedSource { return }
+            case .onboarding(.selectLibraries, _):
+                leaveSetupAuthentication()
+            default: return
+            }
+        }
+        guard state == .ready else { return }
+        let previous: ProfileSetupCheckpoint
+        switch profileFlow.setupStep {
+        case .details: closeProfileSetup(for: id, visit: visit); return
+        case .source: previous = .details
+        case .libraries: previous = profileFlow.canEditSetupSource ? .source : .details
+        case .seerr:
+            previous = profileFlow.canEditSetupSource && accountsProviders.navigationAccounts.isEmpty ? .source : .libraries
+        case .theme: previous = .seerr
+        case .navigation: previous = .theme
+        case .lockOffer: previous = .navigation
+        }
+        profileFlow.showSetupStep(previous, for: id)
+        beginFirstProfileSourceIfNeeded(for: id)
+    }
+
+    private func returnToSetupSource(for id: String) {
+        leaveSetupAuthentication()
+        if !setupCheckpoints.stagedPlexAccounts(for: id).isEmpty {
+            profileFlow.showSetupStep(.source, for: id)
+            reviewingStagedPlexVisit = profileFlow.setupVisit
+        }
+        beginFirstProfileSourceIfNeeded(for: id)
+    }
+
+    func closeProfileSetup(for id: String, visit: UUID) {
+        guard profileFlow.ownsSetup(for: id, visit: visit) else { return }
+        leaveSetupAuthentication()
+        profileFlow.pauseSetupAtProfilePicker(for: id, visit: visit)
+    }
+
+    private func leaveSetupAuthentication() {
+        plexHomeUsers.clearUserSelection()
+        pendingAdditionalUser = nil
+        pendingOnboardingProvider = nil
+        pendingIPTVPlaylist = nil
+        pendingIPTVAccount = nil
+        pendingLibrarySelectionAccountIDs = []
+        pendingOnboardingContinuation = nil
+        pendingPlexUserApplyToAccountIDs = []
+        switch state {
+        case .onboarding(_, canReturnToApp: true): apply(.cancelOnboardingToApp)
+        case .failed(_, canReturnToApp: true): apply(.cancelOnboarding)
+        default: break
+        }
     }
 
     /// Marks a profile's setup finished, releasing its watchlist import.
@@ -2258,14 +2487,14 @@ public final class AppState {
         if profilesModel.activeProfileID == id { identityIndex.warmIdentityIndex() }
     }
 
-    public func finishProfileSetupFlow() {
-        let completedID = profileFlow.pendingSetupProfile?.id
-        profileFlow.finishSetupFlow()
-        if let completedID, completedID == profilesModel.activeProfileID,
-           profilesModel.profiles.contains(where: { $0.id == completedID }) {
-            initialSetupRestoration.completeManualSetup(for: completedID)
-            continueManualICloudSetupIfReady()
-        }
+    func finishProfileSetupFlow(for id: String, visit: UUID, lock: ProfileLock? = nil) {
+        guard state == .ready, profileFlow.ownsSetup(for: id, visit: visit),
+              profileFlow.setupStep == .lockOffer, !profilesModel.activeProfile.needsSetup else { return }
+        if let lock, !profilesModel.activeProfile.isLocked { setLock(lock, forProfile: id) }
+        profileFlow.finishSetupFlow(for: id, visit: visit)
+        plexHomeUsers.ensurePlexIdentityForActiveProfile()
+        initialSetupRestoration.completeManualSetup(for: id)
+        continueManualICloudSetupIfReady()
     }
 
     public func completeProfileAppearanceSetup(for id: String) {
@@ -2709,12 +2938,11 @@ public final class AppState {
     }
 
     public func cancelAuthentication() {
-        cancelAuthentication(pausingProfileSetup: true)
-    }
-
-    private func cancelAuthentication(pausingProfileSetup: Bool) {
-        let leavingFirstSource = pausingProfileSetup && isConnectingFirstProfileSource
-            && state == .onboarding(.selectingServer, canReturnToApp: true)
+        if isConnectingFirstProfileSource, let firstProfileSource,
+           state == .onboarding(.selectingServer, canReturnToApp: true) {
+            backInProfileSetup(for: firstProfileSource.id, visit: profileFlow.setupVisit)
+            return
+        }
         plexHomeUsers.clearUserSelection()
         pendingIPTVPlaylist = nil
         pendingIPTVAccount = nil
@@ -2739,7 +2967,6 @@ public final class AppState {
             wasAuthenticating = false
         }
         apply(.cancelOnboarding)
-        if leavingFirstSource { profileFlow.pauseSetupAtProfilePicker() }
         if case .ready = state {
             pendingAdditionalUser = nil
         }
@@ -2875,8 +3102,9 @@ public final class AppState {
             apply(.accountsChanged(accountsProviders.accounts))
             return false
         }
+        let resetProfileIDs = profilesModel.profiles.map(\.id)
         do {
-            try eraseLiveTVLastSeen(profilesModel.profiles.map(\.id))
+            try eraseLiveTVLastSeen(resetProfileIDs)
         } catch {
             PlozzLog.app.error("First-run reset could not erase Live TV last-seen rows")
             return false
@@ -2889,6 +3117,7 @@ public final class AppState {
             PlozzLog.sync.error("First-run reset could not remove every profile")
             return false
         }
+        profileFlow.clearSetupAfterReset(for: resetProfileIDs)
         resetLiveTVPortableSync()
         appAdmission.resetForDebugging()
         var recents = lastServerStore
@@ -3054,6 +3283,7 @@ public final class AppState {
 
     private func apply(_ event: SessionEvent) {
         machine.apply(event, allowsStandalonePlayback: allowsStandalonePlayback)
+        if state != machine.state { onboardingVisit = UUID() }
         state = machine.state
         switch state {
         case .onboarding(_, canReturnToApp: true), .failed(_, canReturnToApp: true): break

@@ -27,6 +27,7 @@ struct ProfileDetailView: View {
                 existingColorIndices: context.profiles.map(\.colorIndex),
                 existingEmojiAvatars: context.profiles.compactMap(\.avatarEmoji),
                 plexHomeUsersFetcher: context.plexHomeUsersFetcher,
+                isSetupStep: true,
                 onSave: { draft in
                     // Same path as the picker: create, switch in, then the
                     // app-level setup step. Routing both through one call is what

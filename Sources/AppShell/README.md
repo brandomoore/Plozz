@@ -451,19 +451,24 @@ registry.
 
 ## Appearance onboarding
 
-On Apple TV, iPhone, and iPad, a new profile with no sources starts at the same
-provider picker as first run. Selecting a provider opens its connection screen directly,
-including after resuming an unfinished profile. Connecting a source and choosing its
-libraries completes the profile's Libraries step. Back from the picker leaves setup
-unfinished and returns to profile selection. Standalone users can choose Not Now to continue
+On Apple TV, iPhone, and iPad, Continue saves the profile details and opens the
+first-run provider picker if the profile has no sources. Back revisits the previous
+step: the same profile can be renamed, a connected source does not require another
+sign-in, and library and appearance choices are retained. Close pauses setup at the
+profile picker. Reopening the profile resumes the first unfinished step on that
+device, even after revisiting an earlier page or restarting the app. A resume marker
+never grants source access or skips a PIN. Standalone users can choose Not Now to continue
 without a source. When connecting all Plex Home users, the viewer chooses
 their identity before import so an unmatched viewer keeps their local profile.
+Pausing at the Plex Home chooser retains only that profile's local account and
+credential-revision references. Resuming verifies them and fetches the roster
+again; the paused choice itself never connects a source.
 Profiles that already have sources keep their Libraries step; another
 profile's memberships are never inherited.
 
-Apple TV first-run and new-profile setup share Theme then Navigation. Continue
-or Menu on Navigation completes appearance setup, including the durable profile
-resume marker and Plex identity reconciliation. There is no Home layout setup
+Apple TV first-run and new-profile setup share Theme then Navigation. In added-profile
+setup, Menu goes back from Navigation to Theme; Continue advances to the PIN offer.
+First-run Navigation still accepts Continue or Menu to finish. There is no Home layout setup
 step or upgrade introduction. Existing navigation introductions remain available.
 
 Fresh profiles use the hero above Showcase rows. Settings > Home exposes

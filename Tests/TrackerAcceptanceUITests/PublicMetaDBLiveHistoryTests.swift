@@ -105,7 +105,7 @@ final class PublicMetaDBLiveHistoryTests: XCTestCase {
         try tapVisible(field)
         field.typeText(name + "\n")
         XCTAssertEqual(field.value as? String, name)
-        XCTAssertTrue(app.buttons["Create"].isEnabled)
+        XCTAssertTrue(app.buttons["Continue"].isEnabled)
     }
 
     func testCreateIsolatedShareProfile() throws {
@@ -114,10 +114,8 @@ final class PublicMetaDBLiveHistoryTests: XCTestCase {
                     "Create only from the prepared native editor")
         try require(app.textFields["profile-name-input"].value as? String == name,
                     "Create only the dedicated local test profile")
-        try tapVisible(app.buttons["Create"])
-        try require(app.staticTexts[
-            "Pick the servers \(name) watches with, and who they are on each."
-        ].waitForExistence(timeout: 30),
+        try tapVisible(app.buttons["Continue"])
+        try require(app.buttons["add-server-provider-jellyfin"].waitForExistence(timeout: 30),
                     "Expected the new profile's normal source setup")
     }
 
@@ -178,12 +176,12 @@ final class PublicMetaDBLiveHistoryTests: XCTestCase {
                     "Continue only as the isolated test profile")
         try require(app.staticTexts[
             "Pick the servers \(name) watches with, and who they are on each."
-        ].exists && app.buttons["Done"].exists, "Expected the prepared test profile")
+        ].exists && app.navigationBars.buttons["Continue"].exists, "Expected the prepared test profile")
         try setSourceServer(selected, selected: true)
         for label in excluded { try setSourceServer(label, selected: false) }
         XCTAssertEqual(app.switches[selected].value as? String, "1")
         for label in excluded { XCTAssertEqual(app.switches[label].value as? String, "0") }
-        try tapVisible(app.buttons["Done"])
+        try tapVisible(app.navigationBars.buttons["Continue"])
         let next = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             self.app.buttons["Not Now"].exists || self.app.staticTexts["Choose Your Look"].exists
         }, object: app)

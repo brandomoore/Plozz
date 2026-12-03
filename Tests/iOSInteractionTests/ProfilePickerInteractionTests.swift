@@ -91,13 +91,21 @@ final class ProfilePickerInteractionTests: XCTestCase {
         XCTAssertTrue(name.waitForExistence(timeout: 5))
         name.tap()
         name.typeText("Taylor")
-        app.buttons["Create"].tap()
+        app.buttons["Continue"].tap()
 
         let jellyfin = app.buttons["add-server-provider-jellyfin"]
         XCTAssertTrue(jellyfin.waitForExistence(timeout: 8), app.debugDescription)
         app.navigationBars.buttons["Back"].tap()
-        let profile = app.buttons["Taylor"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertEqual(name.value as? String, "Taylor")
+        name.tap()
+        name.typeText(" Smith")
+        app.buttons["Continue"].tap()
+        XCTAssertTrue(jellyfin.waitForExistence(timeout: 5))
+        app.navigationBars.buttons["Close"].tap()
+        let profile = app.buttons["Taylor Smith"]
         XCTAssertTrue(profile.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.buttons["Taylor"].exists)
         profile.tap()
         XCTAssertTrue(jellyfin.wait(for: \.isHittable, toEqual: true, timeout: 8))
         jellyfin.tap()
@@ -111,6 +119,34 @@ final class ProfilePickerInteractionTests: XCTestCase {
         emby.tap()
         XCTAssertTrue(address.waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Emby"].exists)
+    }
+
+    func testRevisitingConnectedProfileKeepsItsSourceAndResumesAtAppearance() {
+        app.launchArguments = ["--profile-selection-fixture", "--root-profile-selection", "--connected-profile-setup"]
+        app.launch()
+        let profile = app.buttons["Connected viewer"]
+        XCTAssertTrue(profile.waitForExistence(timeout: 10))
+        profile.tap()
+        let back = app.navigationBars.buttons["Back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 8))
+        back.tap()
+        XCTAssertTrue(app.staticTexts["Family Jellyfin"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertFalse(app.textFields["add-server-address"].exists)
+        app.buttons["Continue"].tap()
+        let next = app.navigationBars.buttons["Continue"]
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        next.tap()
+        let skip = app.buttons["Not now"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 5), app.debugDescription)
+        skip.tap()
+        let appearance = app.staticTexts["Choose Your Look"]
+        XCTAssertTrue(appearance.waitForExistence(timeout: 5))
+        back.tap()
+        XCTAssertTrue(skip.waitForExistence(timeout: 5))
+        app.navigationBars.buttons["Close"].tap()
+        XCTAssertTrue(profile.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        profile.tap()
+        XCTAssertTrue(appearance.waitForExistence(timeout: 8), app.debugDescription)
     }
 
     func testPlexPINStaysInsidePickerAndCancelReturnsToProfiles() throws {

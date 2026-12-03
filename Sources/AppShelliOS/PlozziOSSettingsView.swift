@@ -154,7 +154,9 @@ struct PlozziOSSettingsView: View {
         .plozzFullScreenCover(isPresented: Binding(
             get: { appModel.isPresentingProfileOnboarding(from: .settings) },
             set: { if !$0 { appModel.cancelProfileOnboarding() } }
-        )) {
+        ), onDismiss: {
+            if appModel.mustChooseProfile { onClose() }
+        }) {
             PlozziOSProfileOnboardingCover(appModel: appModel)
         }
     }

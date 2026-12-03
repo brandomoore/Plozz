@@ -17,11 +17,12 @@ final class PlexHomeOnboardingFlowTests: XCTestCase {
         let profileStore = ProfileStore(defaults: defaults)
         profileStore.setFirstRunProfileSetupComplete(true)
         let app = PlozziOSAppModel(appAdmissionStore: admission,
-                                   accountStore: AccountStore(secureStore: InMemorySecureStore()), profileStore: profileStore)
+                                   accountStore: AccountStore(secureStore: InMemorySecureStore()), profileStore: profileStore,
+                                   profileSetupCheckpoints: .init(defaults: defaults))
         app.saveProfile(.init(id: nil, name: "Viewer", avatarSymbol: "person", colorIndex: 0))
         for _ in 0..<200 where app.profileOnboardingStep == nil { await Task.yield() }
         let id = app.profiles.activeProfileID
-        app.leaveProfileSourcePicker(generation: app.profiles.selectionGeneration, skip: false)
+        app.pauseProfileSetup(from: .source, generation: app.profiles.selectionGeneration)
         XCTAssertTrue(app.mustChooseProfile)
         app.resumeProfileOnboardingIfNeeded()
         XCTAssertNil(app.profileOnboardingStep)
@@ -29,10 +30,26 @@ final class PlexHomeOnboardingFlowTests: XCTestCase {
         app.selectProfile(id)
         app.resumeProfileOnboardingIfNeeded()
         XCTAssertEqual(app.profileOnboardingStep, .source)
-        app.leaveProfileSourcePicker(generation: app.profiles.selectionGeneration, skip: true)
+        app.skipProfileSource(generation: app.profiles.selectionGeneration)
         XCTAssertEqual(app.profileOnboardingStep, .seerr)
         XCTAssertFalse(app.profiles.activeProfile.needsSetup)
         XCTAssertEqual(app.profiles.storedActiveAccountIDs(for: id), [])
+        app.advanceProfileOnboarding()
+        app.advanceProfileOnboarding()
+        XCTAssertEqual(app.profileOnboardingStep, .lockOffer)
+        app.goBackInProfileSetup(from: .lockOffer, generation: app.profiles.selectionGeneration)
+        XCTAssertEqual(app.profileOnboardingStep, .theme)
+        app.pauseProfileSetup(from: .theme, generation: app.profiles.selectionGeneration)
+
+        let relaunched = PlozziOSAppModel(appAdmissionStore: admission,
+                                         accountStore: AccountStore(secureStore: InMemorySecureStore()), profileStore: profileStore,
+                                         profileSetupCheckpoints: .init(defaults: defaults))
+        relaunched.selectProfile(id)
+        relaunched.resumeProfileOnboardingIfNeeded()
+        XCTAssertEqual(relaunched.profileOnboardingStep, .lockOffer, "Close resumes the first unfinished step, not the revisited one.")
+        relaunched.advanceProfileOnboarding()
+        relaunched.resumeProfileOnboardingIfNeeded()
+        XCTAssertNil(relaunched.profileOnboardingStep)
     }
 
     func testUnfinishedSourceSetupWaitsForTheLaunchProfilePicker() throws {
@@ -63,16 +80,18 @@ final class PlexHomeOnboardingFlowTests: XCTestCase {
         try store.add(account, token: "fixture")
         let profileStore = ProfileStore(defaults: defaults)
         profileStore.setFirstRunProfileSetupComplete(true)
-        let app = PlozziOSAppModel(appAdmissionStore: AppAdmissionStore(defaults: defaults),
-                                   accountStore: store, profileStore: profileStore)
+        func makeApp() -> PlozziOSAppModel {
+            PlozziOSAppModel(appAdmissionStore: AppAdmissionStore(defaults: defaults),
+                             accountStore: store, profileStore: profileStore,
+                             profileSetupCheckpoints: .init(defaults: defaults))
+        }
+        var app = makeApp()
         let original = app.profiles.activeProfileID
         app.profiles.setActiveAccountIDs([account.id], for: original)
         let viewer = PlexHomeUser(id: "viewer", name: "Plex Viewer", requiresPIN: false)
-        app.plexHomeUsers.plexHomeUsersFetch = { _, _ in
+        let roster: [PlexHomeUser] =
             [PlexHomeUser(id: "admin", name: "Admin", requiresPIN: true, isAdmin: true), viewer]
-        }
-        app.plexHomeUsers.plexHomeUserSwitch = { _, _, _, _ in "viewer-cloud" }
-        app.plexHomeUsers.plexServerTokenResolve = { _, _, _ in "viewer-server" }
+        app.plexHomeUsers.plexHomeUsersFetch = { _, _ in roster }
         app.saveProfile(.init(id: nil, name: "My profile", avatarSymbol: "person", colorIndex: 0))
         for _ in 0..<200 where app.profileOnboardingStep == nil { await Task.yield() }
         let profileID = app.profiles.activeProfileID
@@ -80,6 +99,26 @@ final class PlexHomeOnboardingFlowTests: XCTestCase {
         XCTAssertTrue(app.persist([account.session(token: "fixture")]))
         app.finishManagedServerPresentation()
         for _ in 0..<200 where app.plexHomeUsers.pendingPlexUserSelection == nil { await Task.yield() }
+        let oldRequest = try XCTUnwrap(app.plexHomeUsers.pendingPlexUserSelection).id
+        app.leaveSetupPlexSelection(oldRequest, generation: app.profiles.selectionGeneration, close: false)
+        XCTAssertNil(app.plexHomeUsers.pendingPlexUserSelection)
+        XCTAssertTrue(app.accountsProviders.navigationAccounts.isEmpty)
+        XCTAssertTrue(app.resumeStagedSetupPlex(generation: app.profiles.selectionGeneration))
+        for _ in 0..<200 where app.plexHomeUsers.pendingPlexUserSelection == nil { await Task.yield() }
+        let current = try XCTUnwrap(app.plexHomeUsers.pendingPlexUserSelection)
+        app.leaveSetupPlexSelection(oldRequest, generation: app.profiles.selectionGeneration, close: true)
+        XCTAssertEqual(app.plexHomeUsers.pendingPlexUserSelection?.id, current.id)
+        app.leaveSetupPlexSelection(current.id, generation: app.profiles.selectionGeneration, close: true)
+        XCTAssertTrue(app.mustChooseProfile)
+        app = makeApp()
+        app.plexHomeUsers.plexHomeUsersFetch = { _, _ in roster }
+        app.plexHomeUsers.plexHomeUserSwitch = { _, _, _, _ in "viewer-cloud" }
+        app.plexHomeUsers.plexServerTokenResolve = { _, _, _ in "viewer-server" }
+        app.selectProfile(profileID)
+        app.resumeProfileOnboardingIfNeeded()
+        for _ in 0..<200 where app.plexHomeUsers.pendingPlexUserSelection == nil { await Task.yield() }
+        XCTAssertEqual(app.plexHomeUsers.pendingPlexUserSelection?.users, roster)
+        XCTAssertTrue(app.accountsProviders.navigationAccounts.isEmpty)
         XCTAssertEqual(app.importPlexHomeProfilesDuringOnboarding(), .chooseViewer)
         XCTAssertTrue(app.selectPlexUserDuringOnboarding(viewer, addAllProfiles: true))
         for _ in 0..<200 where app.pendingLibrarySelection == nil { await Task.yield() }
@@ -174,7 +213,8 @@ final class PlexHomeOnboardingFlowTests: XCTestCase {
         let store = ProfileStore(defaults: defaults)
         store.setFirstRunProfileSetupComplete(true)
         let app = PlozziOSAppModel(
-            accountStore: AccountStore(secureStore: InMemorySecureStore()), profileStore: store
+            accountStore: AccountStore(secureStore: InMemorySecureStore()), profileStore: store,
+            profileSetupCheckpoints: .init(defaults: defaults)
         )
         let original = app.profiles.activeProfile
         XCTAssertFalse(original.needsSetup)
@@ -193,14 +233,18 @@ final class PlexHomeOnboardingFlowTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = ProfileStore(defaults: defaults)
         store.setFirstRunProfileSetupComplete(true)
+        let accounts = AccountStore(secureStore: InMemorySecureStore())
+        let plex = Account(server: .init(id: "plex", name: "Plex", baseURL: URL(string: "https://plex.invalid")!,
+                                         provider: .plex), userID: "owner", userName: "Owner", deviceID: "fixture")
+        try accounts.add(plex, token: "fixture")
         let app = PlozziOSAppModel(
-            accountStore: AccountStore(secureStore: InMemorySecureStore()), profileStore: store
+            accountStore: accounts, profileStore: store, profileSetupCheckpoints: .init(defaults: defaults)
         )
         let previous = app.profiles.add(name: "Previous", isAwaitingSetup: true)
         app.selectProfile(previous.id)
         app.resumeProfileOnboardingIfNeeded()
         XCTAssertEqual(app.profileOnboardingID, previous.id)
-        let selected = app.profiles.add(name: "Imported", isAwaitingSetup: true)
+        let selected = app.profiles.add(name: "Imported", activeAccountIDs: [plex.id], isAwaitingSetup: true)
         app.selectProfileForPlexOnboarding(selected.id) {}
         XCTAssertEqual(app.profileOnboardingID, selected.id)
         XCTAssertEqual(app.profileOnboardingStep, .libraries)

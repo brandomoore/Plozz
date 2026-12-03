@@ -118,6 +118,13 @@ struct ProfileSelectionInteractionFixture: View {
                     baseURL: URL(string: "https://plex.example")!, provider: .plex
                 ), userID: "owner", userName: "Owner", deviceID: "fixture"
             ), token: "FIXTURE-OWNER")
+            if arguments.contains("--connected-profile-setup") {
+                let source = Account(id: "jellyfin", server: MediaServer(
+                    id: "media", name: "Family Jellyfin", baseURL: URL(string: "https://media.invalid")!, provider: .jellyfin
+                ), userID: "viewer", userName: "Viewer", deviceID: "fixture")
+                try accounts.add(source, token: "fixture")
+                _ = profiles.add(name: "Connected viewer", activeAccountIDs: [source.id], isAwaitingSetup: true)
+            }
         } catch {
             preconditionFailure("Could not create synthetic account: \(error)")
         }

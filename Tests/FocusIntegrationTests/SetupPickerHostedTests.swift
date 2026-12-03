@@ -23,7 +23,7 @@ final class SetupPickerHostedTests: XCTestCase {
         admission.recordStandaloneChoice()
         let app = AppState(
             accountStore: AccountStore(secureStore: InMemorySecureStore()), registry: ProviderRegistry(),
-            profilesModel: profiles, appAdmissionStore: admission
+            profilesModel: profiles, appAdmissionStore: admission, setupCheckpoints: .init(defaults: defaults)
         )
         app.bootstrap()
         let viewer = app.createProfileForSetup(.init(id: nil, name: "Viewer", avatarSymbol: "person", colorIndex: 0), isKids: false)
@@ -54,7 +54,13 @@ final class SetupPickerHostedTests: XCTestCase {
             let session = UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "tv", accessToken: "fixture")
             XCTAssertTrue(app.didAuthenticate(session))
             XCTAssertEqual(app.state, .onboarding(.selectLibraries, canReturnToApp: true))
-            app.confirmLibrarySelection()
+            app.backInProfileSetup(for: viewer.id, visit: app.profileFlow.setupVisit)
+            try await waitForText("Viewer")
+            XCTAssertEqual(app.accountsProviders.navigationAccounts.map(\.id), [Account.stableID(for: session)])
+            XCTAssertTrue(profiles.activeProfile.needsSetup)
+            app.advanceProfileSetup(for: viewer.id, visit: app.profileFlow.setupVisit)
+            try await waitForText("Choose your libraries")
+            app.advanceProfileSetup(for: viewer.id, visit: app.profileFlow.setupVisit)
             try await waitForText("Seerr")
             XCTAssertFalse(profiles.activeProfile.needsSetup)
             XCTAssertEqual(profiles.storedActiveAccountIDs(for: viewer.id), [Account.stableID(for: session)])

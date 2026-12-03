@@ -2,6 +2,34 @@ import XCTest
 
 @MainActor
 final class SetupSummaryRemoteTests: XCTestCase {
+    func testMenuRevisitsAddedProfileStepsAndCloseReturnsToPicker() {
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--added-profile-setup-fixture"]
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.buttons["No PIN"].waitForExistence(timeout: 10), app.debugDescription)
+        for title in ["Choose navigation for this profile", "Choose theme for this profile", "Seerr", "Add Source"] {
+            XCUIRemote.shared.press(.menu)
+            XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5), "\(title): \(app.debugDescription)")
+        }
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(app.buttons["Continue"].waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(app.buttons["Close"].exists)
+        XCUIRemote.shared.press(.menu)
+        let viewer = app.buttons.matching(NSPredicate(format: "label == %@", "Remote viewer")).firstMatch
+        let viewerFocused = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            viewer.exists && self.focused(viewer)
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [viewerFocused], timeout: 5), .completed, app.debugDescription)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.buttons["No PIN"].waitForExistence(timeout: 5), "Resume at the unfinished PIN offer.")
+        let close = app.buttons["Close"]
+        for _ in 0..<3 where !focused(close) { XCUIRemote.shared.press(.left) }
+        XCTAssertTrue(focused(close), app.debugDescription)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(viewer.waitForExistence(timeout: 5), app.debugDescription)
+    }
+
     func testPickerKeepsAllMethodsVisibleAndCancelReachable() {
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         app.launchArguments = ["--setup-picker-fixture"]

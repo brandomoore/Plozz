@@ -22,6 +22,8 @@ struct AddAccountView: View {
     let onCancel: () -> Void
     var onSetUpFromAnotherDevice: (() -> Void)?
     let onSkipSource: (() -> Void)?
+    let onCloseSetup: (() -> Void)?
+    let onLeaveProvider: (() -> Void)?
     let initialIPTVPlaylist: LiveTVPlaylistSource?
     let reconnectingIPTV: UserSession?
 
@@ -49,7 +51,9 @@ struct AddAccountView: View {
         onMediaShareConfigured: @escaping (MediaShareOnboardingResult) -> Void = { _ in },
         onCancel: @escaping () -> Void,
         onSetUpFromAnotherDevice: (() -> Void)? = nil,
-        onSkipSource: (() -> Void)? = nil
+        onSkipSource: (() -> Void)? = nil,
+        onCloseSetup: (() -> Void)? = nil,
+        onLeaveProvider: (() -> Void)? = nil
     ) {
         self.deviceID = deviceID
         self.initialIPTVPlaylist = initialIPTVPlaylist
@@ -66,6 +70,8 @@ struct AddAccountView: View {
         self.onCancel = onCancel
         self.onSetUpFromAnotherDevice = onSetUpFromAnotherDevice
         self.onSkipSource = onSkipSource
+        self.onCloseSetup = onCloseSetup
+        self.onLeaveProvider = onLeaveProvider
         // Seed the flow's starting screen. This also lets "Add Another Plex
         // Account" enter Plex linking directly instead of returning to the
         // provider chooser.
@@ -93,6 +99,9 @@ struct AddAccountView: View {
         .ignoresSafeArea(.container, edges: .vertical)
         .onChange(of: plexAuthViewModel.phase) { _, phase in
             continueToPreparedPlexPage(for: phase)
+        }
+        .onDisappear {
+            if isPreparingPlex { plexAuthViewModel.cancel() }
         }
     }
 
@@ -156,7 +165,8 @@ struct AddAccountView: View {
             isPreparingPlex: isPreparingPlex,
             onBack: cancelPreparationOrReturn,
             onSelect: navigate(to:),
-            onSetUpFromAnotherDevice: onSetUpFromAnotherDevice, onSkipSource: onSkipSource
+            onSetUpFromAnotherDevice: onSetUpFromAnotherDevice, onSkipSource: onSkipSource,
+            onCloseSetup: onCloseSetup
         )
     }
 
@@ -211,6 +221,7 @@ struct AddAccountView: View {
     }
 
     private func navigateBackToChooser() {
+        onLeaveProvider?()
         transition(to: nil, direction: .backward)
     }
 
@@ -233,7 +244,7 @@ struct AddAccountView: View {
 }
 
 private enum ProviderChooserFocus: Hashable {
-    case back
+    case back, close
     case jellyfin
     case emby
     case plex
@@ -264,6 +275,7 @@ private struct ProviderChooserView: View {
     let onSelect: (ProviderKind) -> Void
     var onSetUpFromAnotherDevice: (() -> Void)?
     let onSkipSource: (() -> Void)?
+    let onCloseSetup: (() -> Void)?
     @FocusState private var focusedControl: ProviderChooserFocus?
 
     var body: some View {
@@ -295,6 +307,13 @@ private struct ProviderChooserView: View {
                 }
                 .buttonStyle(.bordered)
                 .focused($focusedControl, equals: .back)
+            }
+
+            if let onCloseSetup {
+                Button("Close", action: onCloseSetup)
+                    .buttonStyle(.bordered)
+                    .focused($focusedControl, equals: .close)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
 
             if let onSetUpFromAnotherDevice {
@@ -335,6 +354,10 @@ private struct ProviderChooserView: View {
              (.some(.mediaShare), .left):
             focusedControl = .back
         case (.some(.back), .right):
+            focusedControl = .jellyfin
+        case (.some(.jellyfin), .right) where onCloseSetup != nil:
+            focusedControl = .close
+        case (.some(.close), .left):
             focusedControl = .jellyfin
         default:
             break

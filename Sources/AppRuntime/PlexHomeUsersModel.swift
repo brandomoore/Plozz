@@ -648,6 +648,27 @@ public final class PlexHomeUsersModel {
         case choose(PendingPlexUserSelection)
     }
 
+    /// Validate a paused identity choice against both the current viewer and the
+    /// saved login. A receipt is not a source membership or an unlocked Plex user.
+    public func stagedSetupAccounts(matching refs: [String: String], for id: String) -> [Account] {
+        guard !refs.isEmpty, id == profilesModel.activeProfileID,
+              (try? profilesModel.confirmPersistedProfile(profilesModel.activeProfile)) != nil,
+              let members = try? profilesModel.confirmedSourceMembership(for: id),
+              Set(refs.keys).isDisjoint(with: members),
+              Set(refs.keys).isDisjoint(with: RemovedAccountsStore().removedIDs) else { return [] }
+        let persisted = accountsProviders.accountStore.loadAccounts()
+        let accounts = accountsProviders.accounts.filter { account in
+            guard refs[account.id] == account.credentialRevision.rawValue.uuidString,
+                  account.server.provider == .plex, !account.userID.isEmpty, account.userID != "plex-user",
+                  persisted.contains(where: {
+                      $0.id == account.id && $0.server.provider == .plex && $0.userID == account.userID
+                          && $0.server.identityKey == account.server.identityKey && $0.credentialRevision == account.credentialRevision
+                  }) else { return false }
+            return accountsProviders.accountStore.token(for: account.id)?.isEmpty == false
+        }
+        return accounts.count == refs.count && Set(accounts.map(\.userID)).count == 1 ? accounts : []
+    }
+
     /// Capture the initiating viewer and every credential before scheduling the roster request.
     @discardableResult
     public func beginOnboarding(accountIDs: [String], forNewProfile: Bool = false, id: UUID = UUID()) -> UUID {
@@ -686,7 +707,9 @@ public final class PlexHomeUsersModel {
     }
 
     /// A failed roster lookup is never evidence that there is no Plex Home.
-    public func prepareOnboarding(_ id: UUID, isFirstRun: Bool) async throws -> OnboardingRoute {
+    public func prepareOnboarding(
+        _ id: UUID, isFirstRun: Bool, requiresHomeSelection: Bool = false
+    ) async throws -> OnboardingRoute {
         let request = try currentOnboardingRequest(id)
         let targets = try request.accountIDs.filter { try needsConnectionDecision(for: $0, request: request) }
         guard let first = targets.first else { return .restored }
@@ -711,7 +734,9 @@ public final class PlexHomeUsersModel {
             throw AppError.invalidResponse
         }
         if users.isEmpty {
-            guard !requiresUnresolvedHomeBinding(for: owner) else { throw AppError.unauthorized }
+            // A saved Home decision must not turn into owner access when the
+            // roster changes while the chooser is closed.
+            guard !requiresHomeSelection, !requiresUnresolvedHomeBinding(for: owner) else { throw AppError.unauthorized }
             try profilesModel.addSourceMemberships(targets, for: request.profile.id)
             accountsProviders.refreshActiveAccountSelection()
             return .libraries(targets)

@@ -19,6 +19,8 @@ public struct ProfileLockOfferView: View {
     private let validatePlexPIN: (String) async -> PlexPINValidationResult
     private let onComplete: (ProfileLock) -> Void
     private let onSkip: () -> Void
+    private let onBack: (() -> Void)?
+    private let onClose: (() -> Void)?
 
     @Environment(\.themePalette) private var palette
     @State private var isChoosingPIN = false
@@ -30,13 +32,17 @@ public struct ProfileLockOfferView: View {
             _ in .unavailable
         },
         onComplete: @escaping (ProfileLock) -> Void,
-        onSkip: @escaping () -> Void
+        onSkip: @escaping () -> Void,
+        onBack: (() -> Void)? = nil,
+        onClose: (() -> Void)? = nil
     ) {
         self.profile = profile
         self.syncEnabled = syncEnabled
         self.validatePlexPIN = validatePlexPIN
         self.onComplete = onComplete
         self.onSkip = onSkip
+        self.onBack = onBack
+        self.onClose = onClose
     }
 
     public var body: some View {
@@ -54,7 +60,26 @@ public struct ProfileLockOfferView: View {
                     onCancel: { isChoosingPIN = false }
                 )
             } else {
-                offer
+                #if os(tvOS)
+                if let onBack {
+                    offer.onExitCommand(perform: onBack)
+                } else {
+                    offer
+                }
+                #else
+                offer.toolbar {
+                    if let onBack {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Back", systemImage: "chevron.backward", action: onBack)
+                        }
+                    }
+                    if let onClose {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Close", systemImage: "xmark", action: onClose)
+                        }
+                    }
+                }
+                #endif
             }
         }
         .environment(\.colorScheme, palette.isLight ? .light : .dark)
@@ -88,6 +113,11 @@ public struct ProfileLockOfferView: View {
             Spacer()
 
             HStack(spacing: 24) {
+                #if os(tvOS)
+                if let onClose {
+                    Button("Close", action: onClose).plozzActionButton(role: .secondary)
+                }
+                #endif
                 Button("No PIN", action: onSkip)
                     .plozzActionButton(role: .secondary)
 

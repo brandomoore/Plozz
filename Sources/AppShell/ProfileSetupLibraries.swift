@@ -54,7 +54,14 @@ extension AppState {
     func profileLibrariesScope(
         librariesStore: ProfileSetupLibrariesLoader
     ) -> ProfileLibrariesScope {
-        ProfileLibrariesScope(
+        let profileID = profilesModel.activeProfileID
+        let visit = profileFlow.setupVisit
+        let generation = profilesModel.selectionGeneration
+        let ownsPage = { [weak self] in
+            self?.state == .ready && self?.profileFlow.ownsSetup(for: profileID, visit: visit) == true
+        }
+        let permitsChange = { [weak self] in ownsPage() && self?.permitsSourceSetup(generation: generation) == true }
+        return ProfileLibrariesScope(
             presentation: .profileSetup,
             accounts: accountsProviders.navigationAccounts,
             activeProfile: profilesModel.activeProfile,
@@ -63,22 +70,26 @@ extension AppState {
             unreachableLibraryAccountIDs: librariesStore.unreachableAccountIDs,
             libraryFailures: librariesStore.libraryFailures,
             reloadLibraries: { [weak self] in
-                guard let self else { return }
+                guard let self, ownsPage() else { return }
                 await librariesStore.reload(appState: self)
             },
             homeVisibility: profileSettings.homeLibraryVisibilityModel,
             isAccountIncludedInActiveProfile: { [weak self] in
-                self?.profileFlow.isAccountIncludedInActiveProfile($0) ?? false
+                ownsPage() && self?.profileFlow.isAccountIncludedInActiveProfile($0) == true
             },
             onSetAccountIncluded: { [weak self] id, included in
+                guard permitsChange() else { return }
                 self?.profileFlow.setAccount(id, includedInActiveProfile: included)
             },
-            onAddAccount: { [weak self] in self?.addAccount() },
-            onAddUser: { [weak self] server in self?.beginAddingUser(on: server) },
+            onAddAccount: { [weak self] in if permitsChange() { self?.addAccount() } },
+            onAddUser: { [weak self] server in if permitsChange() { self?.beginAddingUser(on: server) } },
             plexHomeUsersFetcher: { [weak self] accountID in
-                await self?.plexHomeUsers.plexHomeUsers(forAccountID: accountID) ?? []
+                guard permitsChange() else { return [] }
+                let users = await self?.plexHomeUsers.plexHomeUsers(forAccountID: accountID) ?? []
+                return permitsChange() ? users : []
             },
             onSelectPlexHomeUser: { [weak self] accountID, user in
+                guard permitsChange() else { return }
                 self?.plexHomeUsers.setPlexHomeUserForActiveProfile(accountID: accountID, user: user)
             }
         )

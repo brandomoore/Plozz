@@ -19,12 +19,22 @@ import FeatureSettings
 /// never gets clipped at the width restriction.
 struct SelectLibrariesView: View {
     let appState: AppState
+    var setup: Setup?
+
+    struct Setup {
+        let accountIDs: [String]
+        let isCurrent: () -> Bool
+        let onContinue: () -> Void
+        let onBack: () -> Void
+    }
+
+    private var accountIDs: [String] { setup?.accountIDs ?? appState.pendingLibrarySelectionAccountIDs }
 
     @State private var discovery = LibraryDiscoveryModel()
     @FocusState private var focused: Field?
 
     private var guides: [LiveTVGuidePreparationModel.Status] {
-        appState.pendingLibrarySelectionAccountIDs.compactMap { appState.guidePreparation.statuses[$0] }
+        accountIDs.compactMap { appState.guidePreparation.statuses[$0] }
     }
 
     private enum Field: Hashable {
@@ -83,7 +93,7 @@ struct SelectLibrariesView: View {
 
     private var loadID: [String] {
         [appState.profilesModel.activeProfileID, String(appState.plexHomeUsers.plexIdentityGeneration)]
-            + appState.pendingLibrarySelectionAccountIDs
+            + accountIDs
             + appState.accountsProviders.accounts.map { "\($0.id):\($0.credentialRevision.rawValue)" }
     }
 
@@ -111,7 +121,7 @@ struct SelectLibrariesView: View {
             }
 
             Button {
-                appState.confirmLibrarySelection()
+                if let setup { setup.onContinue() } else { appState.confirmLibrarySelection() }
             } label: {
                 if discovery.state.isLoading {
                     Text("Choose later").frame(minWidth: 260)
@@ -128,15 +138,19 @@ struct SelectLibrariesView: View {
         .padding(.vertical, 48)
         .frame(maxWidth: 900)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onExitCommand { appState.confirmLibrarySelection() }
+        .onExitCommand {
+            if let setup { setup.onBack() } else { appState.confirmLibrarySelection() }
+        }
     }
 
     private func loadLibraries() async {
         let scope = loadID
-        let ids = appState.pendingLibrarySelectionAccountIDs
+        let ids = accountIDs
         let accounts = appState.accountsProviders.resolvedAccounts(withIDs: ids)
-        await discovery.load(from: accounts, expectedAccountIDs: Set(ids), isCurrent: { scope == loadID })
-        guard !Task.isCancelled, scope == loadID, ids == appState.pendingLibrarySelectionAccountIDs,
+        await discovery.load(from: accounts, expectedAccountIDs: Set(ids), isCurrent: {
+            scope == loadID && setup?.isCurrent() != false
+        })
+        guard setup == nil, !Task.isCancelled, scope == loadID, ids == accountIDs,
               accounts.count == ids.count, discovery.canSkipSelection, guides.isEmpty else { return }
         appState.confirmLibrarySelection()
     }
@@ -189,7 +203,10 @@ struct SelectLibrariesView: View {
                                 group: smb, libraries: Dictionary(grouping: all, by: \.accountID),
                                 visibility: appState.profileSettings.homeLibraryVisibilityModel,
                                 included: { appState.profileFlow.isAccountIncludedInActiveProfile($0) },
-                                setIncluded: { appState.profileFlow.setAccount($0, includedInActiveProfile: $1) },
+                                setIncluded: { id, included in
+                                    guard setup?.isCurrent() != false else { return }
+                                    appState.profileFlow.setAccount(id, includedInActiveProfile: included)
+                                },
                                 failures: discovery.failures, retry: { await loadLibraries() }, first: false
                             )
                         }
@@ -205,7 +222,10 @@ struct SelectLibrariesView: View {
                                 ForEach(group.libraries) { library in
                                     Toggle(isOn: Binding(
                                         get: { appState.profileSettings.homeLibraryVisibilityModel.isEnabled(library.key) },
-                                        set: { appState.profileSettings.homeLibraryVisibilityModel.setEnabled($0, for: library.key) }
+                                        set: {
+                                            guard setup?.isCurrent() != false else { return }
+                                            appState.profileSettings.homeLibraryVisibilityModel.setEnabled($0, for: library.key)
+                                        }
                                     )) {
                                         library.library.displayName
                                     }
@@ -223,7 +243,7 @@ struct SelectLibrariesView: View {
     }
     private var smbGroups: [ServerAccountGroup] {
         libraryPickerGroups(from: appState.accountsProviders.accounts.filter {
-            appState.pendingLibrarySelectionAccountIDs.contains($0.id)
+            accountIDs.contains($0.id)
         }).filter { $0.transportKind == .smb }
     }
 }
