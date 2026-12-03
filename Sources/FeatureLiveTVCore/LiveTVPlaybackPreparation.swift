@@ -154,6 +154,10 @@ public enum LiveTVPlaybackPreparationError: Error, Equatable, Sendable {
 @Observable
 public final class LiveTVPlaybackPreparation {
     public private(set) var current: LiveTVPreparedStream?
+    /// Previous stream retained briefly only while an IPTV replacement drains its old proxy
+    /// (when `current` is nil so the replacement cannot reach the player before cleanup, yet
+    /// keeping the player view mounted avoids destroying and recreating the engine & audio session).
+    public private(set) var retainedForReplacement: LiveTVPreparedStream?
     public private(set) var preparingChannelID: String?
     public private(set) var failure: LiveTVPlaybackPreparationError?
     public private(set) var playbackFailure: LiveChannelFailureReport?
@@ -169,6 +173,7 @@ public final class LiveTVPlaybackPreparation {
     @ObservationIgnored private var preparingBinding: Binding?
     @ObservationIgnored private var currentLease: PreparedLiveTVLeaseOwner?
     @ObservationIgnored private var pendingLeases: [UUID: PreparedLiveTVLeaseOwner] = [:]
+    @ObservationIgnored private var leaseCloseTasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var cleanups: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var iptvCleanupIDs = Set<UUID>()
     @ObservationIgnored private var operations: [UUID: LiveTVPreparationCompletion] = [:]
@@ -256,6 +261,7 @@ public final class LiveTVPlaybackPreparation {
         playbackFailure = nil
         discardUnauthorizedCurrent()
         var candidate: PreparedLiveTVLeaseOwner?
+        var preconnectTask: Task<Void, Never>?
         var resolving = false
 
         do {
@@ -334,14 +340,29 @@ public final class LiveTVPlaybackPreparation {
             }
             try requireCurrent(requestID, binding: binding)
             if channel.source == .iptv {
-                if currentBinding?.context?.kind == .iptv, currentLease != nil { retireCurrent() }
+                if currentBinding?.context?.kind == .iptv, currentLease != nil {
+                    let previousStream = current
+                    retireCurrent()
+                    retainedForReplacement = previousStream
+                }
                 // A replacement URL must not reach the player while a previous
                 // IPTV proxy is still draining its provider connection.
+                let pendingCloseTasks = iptvCleanupIDs.compactMap { leaseCloseTasks[$0] }
+                if !pendingCloseTasks.isEmpty, let candidate {
+                    // Launch upstream preconnect on a background thread the instant old proxy
+                    // sockets finish closing, without waiting behind SwiftUI on @MainActor.
+                    preconnectTask = Task.detached(priority: .userInitiated) {
+                        for closeTask in pendingCloseTasks { await closeTask.value }
+                        guard !Task.isCancelled else { return }
+                        await candidate.preconnectIfSupported()
+                    }
+                }
                 let pending = cleanups.filter { iptvCleanupIDs.contains($0.key) }.map(\.value)
                 for cleanup in pending { await cleanup.value }
                 try requireCurrent(requestID, binding: binding)
             }
             guard commit() else {
+                preconnectTask?.cancel()
                 finishPreparation(requestID)
                 pendingLeases.removeValue(forKey: requestID)
                 if let candidate { await release(candidate).value }
@@ -359,7 +380,7 @@ public final class LiveTVPlaybackPreparation {
             )
             finishPreparation(requestID)
             if let previous { release(previous) }
-            if let candidate {
+            if preconnectTask == nil, let candidate {
                 // Detached at userInitiated priority so the upstream connect begins immediately
                 // without waiting behind SwiftUI's fullscreen mount on @MainActor.
                 Task.detached(priority: .userInitiated) {
@@ -368,6 +389,7 @@ public final class LiveTVPlaybackPreparation {
             }
             return true
         } catch {
+            preconnectTask?.cancel()
             pendingLeases.removeValue(forKey: requestID)
             if generation == requestID {
                 finishPreparation(requestID)
@@ -603,12 +625,14 @@ public final class LiveTVPlaybackPreparation {
 
     private func finishPreparation(_ requestID: UUID) {
         guard generation == requestID else { return }
+        retainedForReplacement = nil
         preparingChannelID = nil
         preparingBinding = nil
     }
 
     private func cancelPreparation() {
         generation = UUID()
+        retainedForReplacement = nil
         preparingChannelID = nil
         preparingBinding = nil
         let abandoned = Array(pendingLeases.values)
@@ -625,6 +649,7 @@ public final class LiveTVPlaybackPreparation {
 
     private func retireCurrent() {
         let previous = currentLease
+        retainedForReplacement = nil
         current = nil
         currentBinding = nil
         currentLease = nil
@@ -644,8 +669,12 @@ public final class LiveTVPlaybackPreparation {
     private func release(_ lease: PreparedLiveTVLeaseOwner) -> Task<Void, Never> {
         if let pending = cleanups[lease.id] { return pending }
         let id = lease.id
-        let task = Task<Void, Never>.detached { [weak self] in
+        let closeTask = Task<Void, Never>.detached(priority: .userInitiated) {
             await lease.close()
+        }
+        leaseCloseTasks[id] = closeTask
+        let task = Task<Void, Never>.detached(priority: .userInitiated) { [weak self] in
+            await closeTask.value
             await self?.finishedCleanup(id)
         }
         cleanups[id] = task
@@ -656,6 +685,7 @@ public final class LiveTVPlaybackPreparation {
     }
 
     private func finishedCleanup(_ id: UUID) {
+        leaseCloseTasks.removeValue(forKey: id)
         cleanups.removeValue(forKey: id)
         iptvCleanupIDs.remove(id)
     }
