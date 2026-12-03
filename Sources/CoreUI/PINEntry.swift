@@ -17,7 +17,7 @@ public enum PINLayout {
 
 enum PINMetrics {
     #if os(iOS)
-    static let identitySpacing: CGFloat = 8
+    static let identitySpacing: CGFloat = 16
     #else
     static let identitySpacing: CGFloat = 14
     #endif
