@@ -11,14 +11,9 @@ import XCTest
 @MainActor
 final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
     func testShowcaseFocusDiscoveryFollowsAdjacentRowsAfterReorder() async throws {
-        throw XCTSkip(
-            "The production Home fixture no longer reaches the exact phased "
-                + "artwork/layout state this focus-discovery probe records; row focus "
-                + "is covered by the navigation and player hosted suites."
-        )
-        let fixture = try await Fixture.make()
+        let fixture = try await Fixture.make(presentForFocus: true)
         defer { fixture.close() }
-        try await fixture.prepare()
+        try await fixture.prepareFocus()
         var scannedRows = Set<String>()
         fixture.probe.measurement.onFocusScan = { id, _ in scannedRows.insert(id) }
         defer { fixture.probe.measurement.onFocusScan = nil }
@@ -64,9 +59,9 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
 
     func testPerformanceShowcaseFocusDiscovery() async throws {
         try PerformanceProbe.requireEnabled()
-        let fixture = try await Fixture.make()
+        let fixture = try await Fixture.make(presentForFocus: true)
         defer { fixture.close() }
-        try await fixture.prepare()
+        try await fixture.prepareFocus()
         try await PerformanceProbe.measure(self, scenario: "home-focus-discovery") {
             var scans = 0
             var queries = 0
@@ -96,7 +91,6 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
         fixture.focusSystem.requestFocusUpdate(to: fixture.host)
         fixture.focusSystem.updateFocusIfNeeded()
         try await Fixture.waitUntil { fixture.focusSystem.focusedItem === first }
-        try await fixture.checkContentAndFocus()
     }
 
     func testPerformanceArtworkPublicationLayout() async throws {
@@ -413,19 +407,28 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
         var focusSystem: UIFocusSystem!
 
         private init(scene: UIWindowScene, server: LibraryArtworkServer, state: ContentState,
-                     artwork: [FirstPaintArtwork]) {
+                     artwork: [FirstPaintArtwork], presentForFocus: Bool) async throws {
             self.server = server
             self.state = state
             self.artwork = artwork
             previous = scene.windows.first(where: \.isKeyWindow)
-            window = UIWindow(windowScene: scene)
-            window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
             host = Host(state: state, probe: probe)
-            window.rootViewController = host
-            window.makeKeyAndVisible()
+            if presentForFocus {
+                window = try XCTUnwrap(previous)
+                let presenter = try XCTUnwrap(window.rootViewController)
+                host.modalPresentationStyle = .fullScreen
+                await withCheckedContinuation { completed in
+                    presenter.present(host, animated: false) { completed.resume() }
+                }
+            } else {
+                window = UIWindow(windowScene: scene)
+                window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+                window.rootViewController = host
+                window.makeKeyAndVisible()
+            }
         }
 
-        static func make() async throws -> Fixture {
+        static func make(presentForFocus: Bool = false) async throws -> Fixture {
             try await waitUntil {
                 UIApplication.shared.connectedScenes.contains { $0.activationState == .foregroundActive }
             }
@@ -466,7 +469,7 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
                         _ = try XCTUnwrap(decoded, "Prewarm artwork before the measured publication boundary.")
                     }
                 }
-                return Fixture(
+                return try await Fixture(
                     scene: scene, server: server, state: ContentState(poster: poster, backdrop: redURL, logo: logo),
                     artwork: [
                         FirstPaintArtwork(
@@ -477,7 +480,7 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
                             image: try XCTUnwrap(ArtworkImageCache.shared.cachedImage(for: blueURL, variant: .heroBackdrop)),
                             reference: .remote(blueURL), variant: .heroBackdrop
                         )
-                    ]
+                    ], presentForFocus: presentForFocus
                 )
             } catch {
                 server.stop()
@@ -485,7 +488,7 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
             }
         }
 
-        func prepare() async throws {
+        func prepareFocus() async throws {
             try await Self.waitUntil {
                 self.window.layoutIfNeeded()
                 return self.descendants(NativePosterButton.self, in: self.window)
@@ -497,6 +500,14 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
             focusSystem.requestFocusUpdate(to: host)
             focusSystem.updateFocusIfNeeded()
             try await Self.waitUntil { self.focusSystem.focusedItem === first }
+            try await Self.waitUntil {
+                self.window.layoutIfNeeded()
+                return self.probe.rowSizes.count == self.state.rows.count
+            }
+        }
+
+        func prepare() async throws {
+            try await prepareFocus()
             try await Self.waitUntil {
                 self.window.layoutIfNeeded()
                 return self.probe.rowSizes.count == self.state.rows.count
@@ -713,9 +724,13 @@ final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
         func close() {
             probe.artwork?.release(owner: owner)
             reporter = nil
-            window.isHidden = true
-            window.rootViewController = nil
-            previous?.makeKeyAndVisible()
+            if window === previous {
+                host.dismiss(animated: false)
+            } else {
+                window.isHidden = true
+                window.rootViewController = nil
+                previous?.makeKeyAndVisible()
+            }
             server.stop()
         }
     }

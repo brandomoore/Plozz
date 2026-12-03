@@ -1440,6 +1440,24 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertEqual(ratings.value as? String, value)
     }
 
+    func testAppNavigationCanHideAndRestoreMusicAlongsideVideoLibraries() {
+        openSettingsPage("App navigation", verifyTitleLayout: false, arguments: ["--music-navigation-fixture"])
+        let music = app.staticTexts["Music"].firstMatch
+        for action in ["Hide", "Show"] {
+            reveal(music, fullyVisible: true)
+            XCTAssertTrue(music.isHittable)
+            music.press(forDuration: 1)
+            let choice = app.buttons[action].firstMatch
+            XCTAssertTrue(choice.waitForExistence(timeout: 3))
+            choice.tap()
+            app.navigationBars["App navigation"].buttons["BackButton"].tap()
+            button("App navigation").tap()
+        }
+        reveal(music, fullyVisible: true)
+        music.press(forDuration: 1)
+        XCTAssertTrue(app.buttons["Hide"].firstMatch.waitForExistence(timeout: 3))
+    }
+
     func testAppNavigationEntryAndTitleStayConsistent() {
         openSettingsPage("Screens & Navigation", arguments: ["--libraries-in-more", "--all-libraries-fixture"])
         let navigation = button("App navigation")

@@ -2198,7 +2198,8 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
             case .row(let id):
                 entryGate?.update(host.view, waitsForEntry: waitsForEntry)
                 motion.bindRow(id, view: host.view)
-                rowEntryGuides = [RowEntryGuide(in: host.view), RowEntryGuide(in: host.view)]
+                // Attach to UIKit's row container; the SwiftUI host can omit its own guides from focus search.
+                rowEntryGuides = [RowEntryGuide(in: view), RowEntryGuide(in: view)]
                 return
             case .mask:
                 fade.colors = [UIColor.clear.cgColor, UIColor.black.cgColor]
@@ -2249,7 +2250,7 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
             var owner = NativeFocusRegion.owningController(of: focused)
             while let current = owner, !(current is Controller) { owner = current.parent }
             guard let source = owner as? Controller, source !== self, source.motion === motion,
-                  case .row = source.kind else {
+                  case .row(let sourceID) = source.kind, entrySourceRowIDs.contains(sourceID) else {
                 rowEntryGuides.forEach { $0.update(target: nil, frame: .zero) }
                 return
             }
@@ -2263,6 +2264,11 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
             var seen = Set<ObjectIdentifier>()
             var first: (item: any UIFocusItem, frame: CGRect)?
             var last: (item: any UIFocusItem, frame: CGRect)?
+            #if DEBUG
+            defer {
+                if case .row(let id) = kind { measurement?.onFocusScan?(id, seen.count) }
+            }
+            #endif
             while let container = containers.popLast() {
                 guard seen.insert(ObjectIdentifier(container)).inserted else { continue }
                 let area = container.coordinateSpace.convert(query, from: content)
@@ -2277,12 +2283,12 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
                 }
             }
             rowEntryGuides[0].update(target: first?.item, frame: first.map {
-                CGRect(x: query.minX, y: $0.frame.minY,
-                       width: max(0, $0.frame.minX - query.minX), height: $0.frame.height)
+                content.convert(CGRect(x: query.minX, y: $0.frame.minY,
+                       width: max(0, $0.frame.minX - query.minX), height: $0.frame.height), to: view)
             } ?? .zero)
             rowEntryGuides[1].update(target: last?.item, frame: last.map {
-                CGRect(x: $0.frame.maxX, y: $0.frame.minY,
-                       width: max(0, query.maxX - $0.frame.maxX), height: $0.frame.height)
+                content.convert(CGRect(x: $0.frame.maxX, y: $0.frame.minY,
+                       width: max(0, query.maxX - $0.frame.maxX), height: $0.frame.height), to: view)
             } ?? .zero)
         }
 
@@ -2304,8 +2310,11 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
             }
 
             func update(target: (any UIFocusItem)?, frame: CGRect) {
-                guide.preferredFocusEnvironments = target.map { [$0] } ?? []
-                guide.isEnabled = target != nil && frame.width > 1 && frame.height > 1
+                if guide.preferredFocusEnvironments.first !== target {
+                    guide.preferredFocusEnvironments = target.map { [$0] } ?? []
+                }
+                let enabled = target != nil && frame.width > 1 && frame.height > 1
+                if guide.isEnabled != enabled { guide.isEnabled = enabled }
                 if x.constant != frame.minX { x.constant = frame.minX }
                 if y.constant != frame.minY { y.constant = frame.minY }
                 if width.constant != frame.width { width.constant = frame.width }

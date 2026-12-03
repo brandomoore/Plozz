@@ -1360,7 +1360,7 @@ final class ShowcaseNavigationTests: XCTestCase {
         var previousFrame = CGRect.zero
         var unchangedSince = Date()
         let settled = NSPredicate { [self] _, _ in
-            let card = focusedCard(in: app)
+            guard let card = try? focusedCard(in: app).snapshot() else { return false }
             let frame = card.frame
             guard card.elementType == .button, card.label == previousLabel,
                   abs(frame.minX - previousFrame.minX) < 0.5,

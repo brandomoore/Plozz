@@ -170,6 +170,25 @@ region. In five retained pairs, client reads were **3 → 1**, decoded response
 bytes **18,505 → 2,038**, and median elapsed time **152 → 51 ms**. This measures
 preparing that series, not the time to launch the app.
 
+**Plex Recently Added (LAN):** For an explicitly added movie shelf, five samples
+per path returned the same 21 IDs in the same order. Looking up the paging key
+with `count=1` cut median response bytes across both requests from 481,404 to
+171,682, and median request-plus-JSON time from 408 to 309 ms. This is not a
+Home first-paint measurement. The test server omitted its mixed TV shelf from
+the small index, so TV libraries continue to use the original query.
+
+**Plex Play to first frame (tvOS simulator):** `testPlexSelectToFirstFrame`
+uses a loopback `PLOZZ_PLEX_STARTUP_BROKER` to receive an authorized test
+viewer and a native-compatible, single-version movie. With the fixture host
+installed, the test selects a focused Play button, times from its action to
+`AVPlayerLayer` readiness, and requires advancing video and remote dismissal.
+Three fresh launches per run avoid reusing a player. In nine control starts
+over LAN the median was 1,017 ms (857–3,127 ms). In the slowest start the
+player model existed by 48 ms, but the engine was not ready until 2,506 ms.
+An experiment preparing the paused player before audio-session activation did
+not show a consistent win and was not retained. These measurements exclude
+app launch, choosing episodes, multiple-version prompts and transcoding.
+
 **First pixels and scrolling (tvOS simulator, real servers):**
 
 | From → visible result | Baseline | Candidate |
@@ -2927,8 +2946,9 @@ evidence does not establish physical-device responsiveness or network improvemen
 
 For Showcase gutter discovery, `home-focus-discovery` performs 24 actual native
 focus changes across eight production rows of 75 cards, including horizontal
-movement and row changes. It counts queried rows and native focus containers,
-then checks title updates, focus retention and visible overscan artwork.
+movement and row changes. It presents the host full-screen in the active window
+so UIKit delivers focus updates, counts queried rows and native focus
+containers, and verifies the intended card owns focus at each step.
 It does not measure network loading, screen frame rate or device hang duration.
 
 A later symbolicated physical hang reached `UIFocusSystem.didUpdateNotification`
@@ -2951,6 +2971,13 @@ Baseline `a4f4c31b81914c9e94a8c6bc4dfd831c`, candidate
 The roughly 52% CPU reduction is specific to this workload, not a claim that
 whole-app navigation or the physical hang duration improved by that amount.
 Separate regression coverage verifies that discovery follows row reordering.
+
+On tvOS 27.0 with Xcode 27.1, a new matched comparison
+(`ad74042b748d428e83be26aab877f448`) measured **168 → 42 row scans**,
+**16,944 → 5,118 container queries** and **164 → 92 ms** median wall time over
+the 24 moves. The UIKit row container owns the guides; the card targets still
+come from the hosted content. Remote tests cover nearest-edge and aligned
+entry for one-, two- and three-card shelves and an intervening loading shelf.
 
 The same device diagnostics also captured synchronous `SecItemCopyMatching`
 from automatic sign-in publication. Channel capture and account-verification
