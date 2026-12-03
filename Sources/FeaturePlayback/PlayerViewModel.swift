@@ -1672,8 +1672,12 @@ public final class PlayerViewModel {
                     for: itemID, mediaSourceID: source, forceTranscode: forceTranscode, streaming: options
                 )
             } catch {
+                let supportsHEVC = capabilities.supportsHEVC && streamingQualitySupport.codecs.contains(.preferHEVC)
                 let declinedHEVCAttempt: Bool
                 switch error as? StreamingQualityError {
+                case .serverHTTP(400) where provider.kind == .plex && options.codec == .automatic:
+                    // Some Plex servers reject the combined offer but accept H.264 alone.
+                    declinedHEVCAttempt = supportsHEVC
                 case .plexDecision, .serverHTTP(400), .serverHTTP(415), .serverHTTP(422):
                     declinedHEVCAttempt = options.codec == .preferHEVC
                 default:
@@ -1684,7 +1688,7 @@ public final class PlayerViewModel {
                 guard canRetry, !Task.isCancelled,
                       let retry = StreamingCodecRetryPolicy.next(
                         preference: options.codec, selectedCodec: nil,
-                        supportsHEVC: capabilities.supportsHEVC && streamingQualitySupport.codecs.contains(.preferHEVC),
+                        supportsHEVC: supportsHEVC,
                         alreadyRetried: itemID == self.itemID && streamingQuality.fallbackCodec != nil
                       ) else { throw error }
                 options.codec = retry

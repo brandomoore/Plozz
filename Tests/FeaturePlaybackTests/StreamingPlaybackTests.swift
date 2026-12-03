@@ -920,6 +920,22 @@ final class StreamingPlaybackTests: XCTestCase {
         }
     }
 
+    func testAutomaticPlexDecisionRetriesBadRequestOnlyWhenTheCodecOfferCanChange() async {
+        for (hevc, status, shouldRetry) in [(true, 400, true), (false, 400, false), (true, 403, false), (true, 500, false)] {
+            let provider = QualityPlaybackProvider()
+            await provider.setPreparationFailure(.serverHTTP(status), for: .automatic)
+            let (model, _, _) = make(provider: provider, capabilities: .init(supportsHEVC: hevc))
+            await model.load()
+            let calls = await provider.calls
+            XCTAssertEqual(calls.map(\.options.codec), shouldRetry ? [.automatic, .preferH264] : [.automatic])
+            XCTAssertTrue(calls.allSatisfy { $0.source == "version" && $0.options.quality == .hd720 })
+            XCTAssertEqual(model.streamingOptions?.codec, .automatic)
+            XCTAssertEqual(model.phase, shouldRetry ? .ready : .failed(.invalidResponse))
+            XCTAssertEqual(model.streamingQualityError, shouldRetry ? nil : .serverHTTP(status))
+            await model.stop()
+        }
+    }
+
     func testHEVCPreferenceDoesNotTreatAuthenticationNetworkOrServerErrorsAsCodecRefusals() async {
         let errors: [any Error & Sendable] = [
             AppError.unauthorized, AppError.serverUnreachable,
@@ -1959,6 +1975,7 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
     private var stopReportGate: QualityDecisionGate?
     private var refusesQuality = false
     private var preparationFailure: StreamingQualityError?
+    private var failingPreference: StreamingCodecPreference?
     private var deliversOriginal = false
     private var hevcFailure: (any Error & Sendable)?
     private var negotiatedCodec: DirectPlayVideoCodec?
@@ -1984,7 +2001,10 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
         }
     }
     func setRefusesQuality() { refusesQuality = true }
-    func setPreparationFailure(_ error: StreamingQualityError) { preparationFailure = error }
+    func setPreparationFailure(_ error: StreamingQualityError, for preference: StreamingCodecPreference? = nil) {
+        preparationFailure = error
+        failingPreference = preference
+    }
     func setDeliversOriginal() { deliversOriginal = true }
     func setHEVCFailure(_ error: any Error & Sendable) { hevcFailure = error }
     func setNegotiatedCodec(_ codec: DirectPlayVideoCodec) { negotiatedCodec = codec }
@@ -2008,7 +2028,7 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
         calls.append(.init(item: itemID, source: mediaSourceID, options: streaming, forceTranscode: forceTranscode))
         let sequence = calls.count
         if let gate { self.gate = nil; await gate.suspend() }
-        if let preparationFailure { throw preparationFailure }
+        if let preparationFailure, failingPreference == nil || failingPreference == streaming.codec { throw preparationFailure }
         if refusesQuality { throw StreamingQualityError.unavailable }
         if streaming.codec == .preferHEVC, let hevcFailure { throw hevcFailure }
         var request = baseRequest()

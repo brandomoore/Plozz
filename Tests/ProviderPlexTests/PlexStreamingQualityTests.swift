@@ -7,15 +7,15 @@ import XCTest
 final class PlexStreamingQualityTests: XCTestCase {
     func testCustom1080pAt2000KbpsKeepsDecisionAndPlaybackLimitsIdentical() async throws {
         let quality = try StreamingQuality.custom(maximumHeight: 1080, bitrateKbps: 2_000)
-        let supportsHEVC = MediaCapabilities.detected().allowedDirectPlayVideoCodecs.contains(.hevc)
+        let capabilities = MediaCapabilities(supportsHEVC: true)
         for codec in StreamingCodecPreference.allCases {
             let http = StubHTTPClient()
             let decision = """
             {"MediaContainer":{"transcodeDecisionCode":1001,"Metadata":[{"Media":[{
-              "container":"mp4","videoCodec":"\(codec == .preferHEVC && supportsHEVC ? "hevc" : "h264")"
+              "container":"mp4","videoCodec":"\(codec == .preferHEVC ? "hevc" : "h264")"
             }]}]}}
             """
-            let provider = fixture(decision: decision, http: http)
+            let provider = fixture(decision: decision, http: http, capabilities: capabilities)
             let request = try await provider.playbackInfo(
                 for: "movie", mediaSourceID: "7", forceTranscode: false,
                 streaming: .init(quality: quality, codec: codec)
@@ -36,7 +36,7 @@ final class PlexStreamingQualityTests: XCTestCase {
                 XCTAssertTrue(profile.contains("type=upperBound&name=video.height&value=1080&"))
                 XCTAssertTrue(profile.contains("type=upperBound&name=video.bitrate&value=1872&"))
                 XCTAssertTrue(profile.contains("scope=videoAudioCodec&scopeName=*&type=upperBound&name=audio.bitrate&value=128&"))
-                let codecs = codec.codecs(supportsHEVC: supportsHEVC).joined(separator: "%2C")
+                let codecs = codec.codecs(supportsHEVC: capabilities.supportsHEVC).joined(separator: "%2C")
                 XCTAssertTrue(profile.contains("videoCodec=\(codecs)&"))
             }
             XCTAssertEqual(request.streamingOptions?.quality, quality)
@@ -138,7 +138,7 @@ final class PlexStreamingQualityTests: XCTestCase {
         container: String = "mp4", videoCodec: String = "h264", audioCodec: String = "aac",
         streams: String = #"{"id":2,"streamType":2,"codec":"aac","languageCode":"eng","default":true}"#,
         partID: Int? = 8,
-        transport: (any HTTPClient)? = nil
+        transport: (any HTTPClient)? = nil, capabilities: MediaCapabilities = .detected()
     ) -> PlexProvider {
         http.stub(pathSuffix: "/video/:/transcode/universal/decision", json: decision ?? """
         {"MediaContainer":{"generalDecisionCode":1001,"transcodeDecisionCode":1001,
@@ -155,7 +155,7 @@ final class PlexStreamingQualityTests: XCTestCase {
         return PlexProvider(session: .init(
             server: .init(id: "plex", name: "Plex", baseURL: URL(string: "https://plex.example.test")!, provider: .plex),
             userID: "user", userName: "User", deviceID: "device", accessToken: "fixture"
-        ), http: transport ?? http)
+        ), http: transport ?? http, capabilities: capabilities)
     }
 
     private func locator(_ request: PlaybackRequest) throws -> AuthenticatedHTTPPlaybackLocator {

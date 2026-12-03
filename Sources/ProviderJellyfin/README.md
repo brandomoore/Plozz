@@ -434,9 +434,10 @@ IDs and unsupported/failed inventory requests block playback through its error
 presentation while leaving browsing available. Cancellation still propagates.
 An explicitly remote source whose ID is the item ID and whose description starts
 with the bridge's `No streams · ` marker is a negative lookup, not a file. It is
-excluded from inventories and rejected before creating a playback locator, even
-when the bridge supplies invented tracks and direct-play support. Ordinary file
-names and local files are not classified by loose keyword matching.
+excluded from both inventory and playback negotiation, even when the bridge
+supplies invented tracks and direct-play support. Default Play uses the first
+remaining source in server order; an explicit version never switches files.
+Ordinary file names and local files are not classified by loose keyword matching.
 An all-placeholder inventory throws `StreamingQualityError.noStreams`, distinct
 from a missing item, malformed response or connection failure. Detail pages can
 therefore offer a truthful, retryable `No streams found` action without treating

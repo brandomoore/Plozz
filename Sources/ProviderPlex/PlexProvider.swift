@@ -62,6 +62,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProv
         durableStore: DurableLocalStateStore? = nil,
         http: HTTPClient = URLSessionHTTPClient(),
         interactiveHTTP: HTTPClient? = nil,
+        capabilities: MediaCapabilities = .detected(),
         hybridEngineEnabled: Bool = false,
         connectionRefresh: PlexConnectionResolver.Refresh? = nil,
         probe: HTTPClient = URLSessionHTTPClient(session: .plozzDiscovery),
@@ -128,6 +129,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProv
             cloudTokenResolver: cloudTokenResolver,
             http: http,
             interactiveHTTP: interactiveHTTP,
+            capabilities: capabilities,
             hybridEngineEnabled: hybridEngineEnabled
         )
     }

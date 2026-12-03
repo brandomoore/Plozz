@@ -1480,14 +1480,10 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
         var info = initialInfo
         var streaming = streaming
         try validateStreamingDecision(info)
-        // Prefer the explicitly chosen source; fall back to the server default.
-        guard var source = Self.selectSource(mediaSourceID, in: info.MediaSources) else {
-            if streaming != nil { throw StreamingQualityError.sourceUnavailable }
+        guard var source = Self.selectSource(mediaSourceID, for: itemID, in: info.MediaSources) else {
+            PlozzLog.playback.error("The server did not return a playable matching source.")
+            if streaming != nil || !info.MediaSources.isEmpty { throw StreamingQualityError.sourceUnavailable }
             throw AppError.notFound
-        }
-        if let mediaSourceID, source.Id != mediaSourceID {
-            PlozzLog.playback.error("Streaming quality negotiation returned a different media source.")
-            throw StreamingQualityError.sourceUnavailable
         }
         if let options = streaming {
             let tracks = (source.MediaStreams ?? detail.MediaStreams ?? []).filter { $0.Type == "Audio" }.map(map(stream:))
@@ -1518,7 +1514,7 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
             pendingSessionID = info.PlaySessionId
             try Task.checkCancellation()
             try validateStreamingDecision(info)
-            guard let converted = Self.selectSource(source.Id ?? mediaSourceID, in: info.MediaSources),
+            guard let converted = Self.selectSource(source.Id ?? mediaSourceID, for: itemID, in: info.MediaSources),
                   converted.Id == source.Id, converted.TranscodingUrl != nil else {
                 PlozzLog.playback.error("Server did not provide the requested bounded transcode.")
                 throw StreamingQualityError.unavailable
@@ -1581,7 +1577,7 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
                 mode: .remux
             ) {
                 if remuxInfo.streamingError == nil,
-                   let remuxSource = Self.selectSource(selectedSourceID, in: remuxInfo.MediaSources),
+                   let remuxSource = Self.selectSource(selectedSourceID, for: itemID, in: remuxInfo.MediaSources),
                    remuxSource.Id == source.Id, remuxSource.TranscodingUrl != nil {
                     if let previousSession = pendingSessionID, previousSession != remuxInfo.PlaySessionId {
                         await releaseStreamingEncoding(previousSession)
@@ -1802,14 +1798,13 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
         return .plexBIF(resource: .authenticatedHTTP(locator))
     }
 
-    /// Picks the requested source by id, falling back to the server's first
-    /// (default) source when no id was supplied or it isn't present in the
-    /// response. Keeps version selection robust if a server reorders sources.
-    static func selectSource(_ mediaSourceID: String?, in sources: [MediaSourceInfo]) -> MediaSourceInfo? {
-        if let mediaSourceID, let match = sources.first(where: { $0.Id == mediaSourceID }) {
-            return match
+    private static func selectSource(
+        _ mediaSourceID: String?, for itemID: String, in sources: [MediaSourceInfo]
+    ) -> MediaSourceInfo? {
+        sources.first { source in
+            (mediaSourceID == nil || source.Id == mediaSourceID)
+                && !isUnavailablePlaceholder(source, itemID: itemID)
         }
-        return sources.first
     }
 
     /// Builds a provider-agnostic `TrickplayManifest` from Jellyfin's per-source,

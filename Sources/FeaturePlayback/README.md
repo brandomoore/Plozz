@@ -2439,7 +2439,7 @@ before requesting a forced replacement; it never fetches an original file to
 bypass the server's conversion decision. Conversion can change HDR and audio.
 An unknown delivered codec gets the existing H.264 recovery, not an assumption
 that the original file's HEVC badge describes the failed rendition.
-The Plex H.264 fallback requests MPEG-TS at the unchanged budget.
+The Plex H.264 fallback requests fragmented MP4 HLS at the unchanged budget.
 Confirmed missing or ended resources require a fresh user retry, not a codec change; retry
 never falls back to the uncapped original. Decision status and numeric codes are retained without
 copying raw server descriptions into the player.
@@ -2461,6 +2461,8 @@ Automatic offers both HEVC and H.264 to the server. Prefer HEVC makes an HEVC-on
 conversion request first on capable devices; a refused codec/decision or failed
 rendition can retry H.264 once at the same quality. An HEVC-only request rejected
 as an invalid/unsupported request (HTTP 400/415/422) gets that same bounded retry.
+Plex also gets one H.264-only retry if its decision endpoint returns HTTP 400
+for Automatic's combined codec offer, but not if Automatic already offered only H.264.
 Authentication, permission, rate-limit, network and HTTP 5xx failures do not.
 The selected preference is retained during fallback; the player's quality sheet
 shows the observed stream codec when available, never the original file's codec
