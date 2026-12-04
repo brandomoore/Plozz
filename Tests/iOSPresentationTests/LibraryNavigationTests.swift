@@ -18,6 +18,16 @@ final class LibraryNavigationTests: XCTestCase {
         let accounts = app.accountsProviders.resolvedActiveAccounts.map(\.account)
         let owner = try XCTUnwrap(accounts.first { $0.id == "plex" })
         let url = try XCTUnwrap(MediaDeepLink.itemURL(accountID: owner.mediaLinkSourceID, itemID: "4242"))
+        try await assertLinkShowsDetail(url, app: app, expectedTitle: "Lighthouse")
+    }
+
+    func testTMDBEpisodeLinkOpensEpisodeAsTheSubjectWithoutLeavingSearch() async throws {
+        let app = try makeApp(fixture: .init(hasLinkedShow: true))
+        let url = try XCTUnwrap(URL(string: "plozz://tmdb/tv/42-2-3"))
+        try await assertLinkShowsDetail(url, app: app, expectedTitle: "Moonrise")
+    }
+
+    private func assertLinkShowsDetail(_ url: URL, app: PlozziOSAppModel, expectedTitle: String) async throws {
         let link = try XCTUnwrap(MediaDeepLink.parse(url))
         var inbox = PlozziOSMediaLinkInbox()
         let cold = PlozziOSMediaLinkInbox.Context(viewer: "viewer", scope: nil, ready: false)
@@ -50,26 +60,35 @@ final class LibraryNavigationTests: XCTestCase {
         )
         window.rootViewController = host
         window.makeKeyAndVisible()
-        try await waitUntil(window: window) { self.tabController(in: host) != nil }
+        try await waitUntil(window: window, timeout: .seconds(25)) { self.tabController(in: host)?.delegate != nil }
         let tabs = try XCTUnwrap(tabController(in: host))
         if let search = tabs.tabs.first(where: { $0.title == "Search" }) {
+            let previous = tabs.selectedTab
+            XCTAssertNotEqual(tabs.delegate?.tabBarController?(tabs, shouldSelectTab: search), false)
             tabs.selectedTab = search
+            tabs.delegate?.tabBarController?(tabs, didSelectTab: search, previousTab: previous)
         } else {
-            tabs.selectedViewController = try XCTUnwrap(tabs.viewControllers?.first { $0.tabBarItem.title == "Search" })
+            let search = try XCTUnwrap(tabs.viewControllers?.first { $0.tabBarItem.title == "Search" })
+            XCTAssertNotEqual(tabs.delegate?.tabBarController?(tabs, shouldSelect: search), false)
+            tabs.selectedViewController = search
+            tabs.delegate?.tabBarController?(tabs, didSelect: search)
         }
+        XCTAssertEqual(tabs.selectedTab?.title ?? tabs.selectedViewController?.tabBarItem.title, "Search")
         route.request = request
-        let deadline = ContinuousClock.now + .seconds(8)
+        try await waitUntil(window: window, timeout: .seconds(25)) { host.presentedViewController?.viewIfLoaded?.window != nil }
+        let cover = try XCTUnwrap(host.presentedViewController?.view)
+        let deadline = ContinuousClock.now + .seconds(12)
+        var visibleText: [String] = []
         repeat {
             try await Task.sleep(for: .milliseconds(50))
-            window.layoutIfNeeded()
-            let capture = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
-                window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            cover.layoutIfNeeded()
+            let capture = UIGraphicsImageRenderer(bounds: cover.bounds).image { _ in
+                cover.drawHierarchy(in: cover.bounds, afterScreenUpdates: true)
             }
             let text = VNRecognizeTextRequest()
             try VNImageRequestHandler(cgImage: XCTUnwrap(capture.cgImage)).perform([text])
-            if text.results?.contains(where: {
-                $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains("Lighthouse") == true
-            }) == true {
+            visibleText = text.results?.compactMap { $0.topCandidates(1).first?.string } ?? []
+            if visibleText.contains(where: { $0.localizedCaseInsensitiveContains(expectedTitle) }) {
                 let evidence = XCTAttachment(image: capture)
                 evidence.name = "media-link-selected-source-detail"
                 evidence.lifetime = .keepAlways
@@ -78,7 +97,7 @@ final class LibraryNavigationTests: XCTestCase {
                 return
             }
         } while ContinuousClock.now < deadline
-        XCTFail("The selected Plex copy's detail did not appear.")
+        XCTFail("The linked detail did not show \(expectedTitle). Visible text: \(visibleText)")
     }
 
     func testPendingFileLinkRejectsChangedViewer() throws {
@@ -754,8 +773,8 @@ final class LibraryNavigationTests: XCTestCase {
         }
     }
 
-    private func waitUntil(window: UIWindow, condition: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(5)
+    private func waitUntil(window: UIWindow, timeout: Duration = .seconds(5), condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + timeout
         repeat {
             window.layoutIfNeeded()
             if condition() { return }
@@ -789,12 +808,32 @@ private struct LibraryNavigationProvider: MediaProvider {
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] { [] }
     func item(id: String) async throws -> MediaItem {
+        if session.server.id == "jellyfin", fixture.hasLinkedShow, let item = linkedItems.first(where: { $0.id == id }) {
+            return item
+        }
         guard session.server.id == "plex", id == "4242" else { throw AppError.notFound }
         return MediaItem(id: id, title: "Lighthouse", kind: .movie, allowsTitleBasedMetadataMatching: false, libraryID: library.id)
     }
-    func children(of itemID: String) async throws -> [MediaItem] { [] }
+    private var linkedItems: [MediaItem] {
+        [
+            MediaItem(id: "show", title: "Night Sky", kind: .series, providerIDs: ["Tmdb": "42"],
+                      allowsTitleBasedMetadataMatching: false, libraryID: library.id),
+            MediaItem(id: "season", title: "Season 2", kind: .season, seasonNumber: 2, seriesID: "show"),
+            MediaItem(id: "episode", title: "Moonrise", kind: .episode, parentTitle: "Night Sky",
+                      seasonNumber: 2, episodeNumber: 3, seriesID: "show", seasonID: "season",
+                      allowsTitleBasedMetadataMatching: false, libraryID: library.id)
+        ]
+    }
+    func children(of itemID: String) async throws -> [MediaItem] {
+        guard session.server.id == "jellyfin", fixture.hasLinkedShow else { return [] }
+        return linkedItems.filter { $0.kind == .season ? $0.seriesID == itemID : $0.seasonID == itemID }
+    }
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
         await fixture.recordBrowse(accountID: session.server.id, containerID: containerID)
+        if fixture.hasLinkedShow, session.server.id == "jellyfin", containerID == library.id {
+            return .init(items: page.startIndex == 0 ? linkedItems.filter { $0.kind == .series } : [],
+                         startIndex: page.startIndex, totalCount: 1)
+        }
         return .init(items: [], startIndex: 0, totalCount: 0)
     }
     func search(query: String, limit: Int) async throws -> [MediaItem] { [] }
@@ -805,6 +844,7 @@ private struct LibraryNavigationProvider: MediaProvider {
 
 private actor LibraryNavigationFixture {
     let libraryCount: Int
+    let hasLinkedShow: Bool
     private var failure: AppError?
     private var started: XCTestExpectation?
     private var continuation: CheckedContinuation<Void, Never>?
@@ -812,7 +852,10 @@ private actor LibraryNavigationFixture {
     private var allContinuations: [CheckedContinuation<Void, Never>] = []
     private(set) var browseRequests: [String] = []
 
-    init(libraryCount: Int = 1) { self.libraryCount = libraryCount }
+    init(libraryCount: Int = 1, hasLinkedShow: Bool = false) {
+        self.libraryCount = libraryCount
+        self.hasLinkedShow = hasLinkedShow
+    }
     func setFailure(_ failure: AppError?) { self.failure = failure }
     func pause(started: XCTestExpectation) { self.started = started }
     func resume() { continuation?.resume(); continuation = nil }

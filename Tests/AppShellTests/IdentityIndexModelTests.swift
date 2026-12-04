@@ -71,6 +71,49 @@ final class IdentityIndexModelTests: XCTestCase {
         } catch AppError.serverUnreachable {}
     }
 
+    func testEpisodeLinkDescendsBeforeMergingAndNeverSubstitutesAnotherEpisode() async throws {
+        let show = MediaItem(id: "show", title: "Series", kind: .series, providerIDs: ["Tmdb": "42"])
+        let specials = MediaItem(id: "specials", title: "Specials", kind: .season, seasonNumber: 0, seriesID: "show")
+        let double = MediaItem(id: "double", title: "Double", kind: .episode,
+                               episodeNumber: 2, episodeNumberEnd: 3, seasonID: "specials")
+        let loose = MediaItem(id: "loose", title: "Loose", kind: .episode, seasonNumber: 0, episodeNumber: 4, seriesID: "show")
+        var hidden = double
+        hidden.libraryID = "hidden"
+        var wrongSeason = double
+        wrongSeason.seasonID = "wrong"
+        var wrongSeries = double
+        wrongSeries.seriesID = "wrong"
+        var wrongAccount = double
+        wrongAccount.sourceAccountID = "b"
+        var placeholder = double
+        placeholder.locallyValidatedPlayableSource = false
+        let a = resolved("a", libraryKind: .series, movies: [show], children: [
+            "show": [specials], "specials": [hidden, wrongSeason, wrongSeries, wrongAccount, placeholder]
+        ])
+        let b = resolved("b", libraryKind: .series, movies: [show], children: ["show": [specials, loose], "specials": [double]])
+        let model = makeWarmModel(namespace: uniqueNamespace(), accounts: { [a, b] })
+        func lookup(_ suffix: String, _ sources: [ResolvedAccount]) async throws -> [MediaItem] {
+            let link = try XCTUnwrap(MediaDeepLink.parse(XCTUnwrap(URL(string: "plozz://series/42-" + suffix))))
+            return try await model.resolveMediaLink(link, accounts: sources,
+                scope: .init(accountIDs: ["a", "b"], disabledKeys: ["a:hidden", "b:hidden"]))
+        }
+        let season = try await lookup("0", [b])
+        XCTAssertEqual(season.map(\.id), ["specials"])
+        let matches = try await lookup("0-3?play", [a, b])
+        XCTAssertEqual(matches.map(\.id), ["double"])
+        XCTAssertEqual(matches.first?.sourceAccountID, "b")
+        XCTAssertEqual(matches.first?.seriesID, "show")
+        XCTAssertEqual(matches.first?.libraryID, "lib")
+        let direct = try await lookup("0-4", [b])
+        XCTAssertEqual(direct.map(\.id), ["loose"])
+        for (suffix, sources) in [("0-3", [a]), ("0-5?play", [a, b]), ("1-2", [a, b])] {
+            do {
+                _ = try await lookup(suffix, sources)
+                XCTFail("An unavailable episode must not fall back to the show or another episode")
+            } catch AppError.notFound {}
+        }
+    }
+
     func testExactLinkNeverSubstitutesServerOrVersion() async throws {
         var item = movie("123", account: "a", tmdb: "1")
         item.versions = [MediaVersion(id: "first"), MediaVersion(id: "second")]
@@ -308,7 +351,8 @@ final class IdentityIndexModelTests: XCTestCase {
         movies: [MediaItem],
         gate: IdentityWarmGate? = nil,
         librariesUnavailable: Bool = false,
-        itemError: AppError? = nil
+        itemError: AppError? = nil,
+        children: [String: [MediaItem]] = [:]
     ) -> ResolvedAccount {
         let userSession = session(accountID, kind: kind)
         let account = Account(
@@ -322,7 +366,7 @@ final class IdentityIndexModelTests: XCTestCase {
             account: account,
             provider: FakeIndexProvider(
                 kind: kind, session: userSession, libraryKind: libraryKind, movies: movies, gate: gate,
-                librariesUnavailable: librariesUnavailable, itemError: itemError
+                librariesUnavailable: librariesUnavailable, itemError: itemError, children: children
             )
         )
     }
@@ -736,11 +780,12 @@ private final class FakeIndexProvider: MediaProvider, @unchecked Sendable {
     private let gate: IdentityWarmGate?
     private let librariesUnavailable: Bool
     private let itemError: AppError?
+    private let children: [String: [MediaItem]]
     var catalogIdentityRequiresEnrichment: Bool { kind == .silo }
 
     init(
         kind: ProviderKind, session: UserSession, libraryKind: MediaItemKind, movies: [MediaItem],
-        gate: IdentityWarmGate?, librariesUnavailable: Bool, itemError: AppError?
+        gate: IdentityWarmGate?, librariesUnavailable: Bool, itemError: AppError?, children: [String: [MediaItem]]
     ) {
         self.kind = kind
         self.session = session
@@ -749,6 +794,7 @@ private final class FakeIndexProvider: MediaProvider, @unchecked Sendable {
         self.gate = gate
         self.librariesUnavailable = librariesUnavailable
         self.itemError = itemError
+        self.children = children
     }
 
     func libraries() async throws -> [MediaLibrary] {
@@ -775,7 +821,7 @@ private final class FakeIndexProvider: MediaProvider, @unchecked Sendable {
 
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] { [] }
-    func children(of itemID: String) async throws -> [MediaItem] { [] }
+    func children(of itemID: String) async throws -> [MediaItem] { children[itemID] ?? [] }
     func search(query: String, limit: Int) async throws -> [MediaItem] { [] }
     func playbackInfo(for itemID: String) async throws -> PlaybackRequest { throw AppError.notFound }
     func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {}

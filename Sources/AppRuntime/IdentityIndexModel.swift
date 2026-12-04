@@ -499,7 +499,7 @@ public final class IdentityIndexModel {
                 item.selectedVersionID = file.playbackMediaSourceID
             }
             return [item.taggingSource(source.account.id)]
-        case let .catalog(namespace, id, kind):
+        case let .catalog(namespace, id, kind, part):
             // Reuse the normal movie/series membership scan on cold launch.
             // A bare TMDB ID cannot be decided on the first account's partial
             // results: a different account may still contribute the other kind.
@@ -514,9 +514,20 @@ public final class IdentityIndexModel {
                 guard scope.allows(accountID: ref.accountID, libraryID: ref.libraryID),
                       let source = accounts.first(where: { $0.account.id == ref.accountID }) else { continue }
                 try checkScope()
-                let item: MediaItem
                 do {
-                    item = try await source.provider.item(id: ref.itemID)
+                    let item = try await source.provider.item(id: ref.itemID)
+                    try checkScope()
+                    guard item.id == ref.itemID, item.kind == ref.kind, item.locallyValidatedPlayableSource,
+                          item.sourceAccountID.map({ $0 == source.account.id }) != false,
+                          MediaItemIdentity.identities(for: item).contains(identity) else { continue }
+                    var match = item.taggingSource(source.account.id)
+                    if match.libraryID == nil { match.libraryID = ref.libraryID }
+                    guard scope.allows(accountID: ref.accountID, libraryID: match.libraryID) else { continue }
+                    if let part {
+                        items += try await linkedSeriesPart(part, of: match, source: source, scope: scope, checkScope: checkScope)
+                    } else {
+                        items.append(match)
+                    }
                 } catch AppError.notFound { continue }
                 catch AppError.accessRestricted { continue }
                 catch let error as AppError {
@@ -527,18 +538,37 @@ public final class IdentityIndexModel {
                     default: throw error
                     }
                 }
-                guard item.id == ref.itemID, item.kind == ref.kind, item.locallyValidatedPlayableSource,
-                      MediaItemIdentity.identities(for: item).contains(identity) else { continue }
-                var match = item.taggingSource(source.account.id)
-                if match.libraryID == nil { match.libraryID = ref.libraryID }
-                guard scope.allows(accountID: ref.accountID, libraryID: match.libraryID) else { continue }
-                items.append(match)
             }
             try checkScope()
             guard !items.isEmpty else { throw availabilityError ?? .notFound }
             let serverInfo = accounts.sourceServerInfo()
             return MediaItemMerger.merge(items, serverInfo: { serverInfo[$0] })
         }
+    }
+
+    private func linkedSeriesPart(
+        _ part: MediaDeepLink.SeriesPart, of series: MediaItem, source: ResolvedAccount,
+        scope: LibraryMatchScope, checkScope: () throws -> Void
+    ) async throws -> [MediaItem] {
+        let children = try await source.provider.children(of: series.id)
+        try checkScope()
+        let seasons = children.filter { $0.kind == .season && $0.seasonNumber == part.season }
+            .compactMap { scope.linkedChild($0, of: series) }
+        guard let number = part.episode else { return seasons }
+        func matchesEpisode(_ item: MediaItem) -> Bool {
+            guard item.kind == .episode, item.seasonNumber == part.season,
+                  let first = item.episodeNumber, first > 0 else { return false }
+            return first <= number && number <= (item.episodeNumberEnd ?? first)
+        }
+        // Some libraries return loose episodes directly under the series.
+        var matches = children.filter(matchesEpisode).compactMap { scope.linkedChild($0, of: series) }
+        for season in seasons {
+            let episodes = try await source.provider.episodes(inSeason: season.id, ofSeries: series.id)
+            try checkScope()
+            matches += episodes.compactMap { scope.linkedChild($0, of: season) }.filter(matchesEpisode)
+        }
+        var seen = Set<String>()
+        return matches.filter { seen.insert($0.id).inserted }
     }
 
     /// Scans one account's movie + series libraries in bounded pages and ingests

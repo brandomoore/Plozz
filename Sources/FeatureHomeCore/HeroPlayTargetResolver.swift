@@ -2,6 +2,22 @@ import CoreModels
 import Foundation
 
 public enum HeroPlayTargetResolver {
+    public static func linkedPlaybackTarget(
+        for item: MediaItem, provider: any MediaProvider, scope: LibraryMatchScope
+    ) async throws -> MediaItem {
+        if item.kind == .season, let seriesID = item.seriesID {
+            let children = try await provider.episodes(inSeason: item.id, ofSeries: seriesID)
+            try Task.checkCancellation()
+            guard let next = SeriesResume.nextUp(in: children.compactMap { scope.linkedChild($0, of: item) })
+            else { throw AppError.notFound }
+            return next
+        }
+        guard let target = await playbackTarget(for: item, provider: provider),
+              target.locallyValidatedPlayableSource, scope.allowsPlaybackTarget(target, for: item)
+        else { throw AppError.notFound }
+        return target
+    }
+
     /// What a "Play" tap should actually start for `item`.
     ///
     /// A whole series or season can never be played: the container holds no media, so

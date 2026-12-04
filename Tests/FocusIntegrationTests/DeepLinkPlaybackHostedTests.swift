@@ -53,6 +53,20 @@ final class DeepLinkPlaybackHostedTests: XCTestCase {
         XCTAssertNil(probe.playRequest)
     }
 
+    func testLinkedSeasonOpensSeasonDetailsAndOffersResumeForItsEpisode() async throws {
+        let host = try await makeHost()
+        let probe = host.probe
+        let link = try XCTUnwrap(MediaDeepLink.parse(XCTUnwrap(URL(string: "plozz://series/42-2?play"))))
+        probe.linkMatches = [MediaItem(id: "season-two", title: "Season 2", kind: .season,
+                                       seasonNumber: 2, seriesID: "show", sourceAccountID: "fixture")]
+        probe.pendingPlay.enqueue(link)
+        try await waitUntil { probe.resumePrompt != nil }
+        XCTAssertEqual(probe.path, ["season-two"])
+        XCTAssertEqual(probe.resumePrompt?.item.id, "episode-two")
+        XCTAssertEqual(probe.resumePrompt?.item.explicitSourceSelection, true)
+        XCTAssertNil(probe.playRequest)
+    }
+
     func testProfileChangeDismissesLinkedResumeAndRejectsLateChoice() async throws {
         let host = try await makeHost()
         let probe = host.probe
@@ -509,7 +523,13 @@ private struct DeepLinkPlaybackProvider: MediaProvider {
     func libraries() async throws -> [MediaLibrary] { [] }
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] { [] }
-    func children(of itemID: String) async throws -> [MediaItem] { [] }
+    func children(of itemID: String) async throws -> [MediaItem] {
+        guard itemID == "season-two" else { return [] }
+        var episode = MediaItem(id: "episode-two", title: "Episode 2", kind: .episode,
+                                seasonNumber: 2, episodeNumber: 2, seriesID: "show", seasonID: itemID)
+        episode.resumePosition = 3
+        return [episode]
+    }
     func search(query: String, limit: Int) async throws -> [MediaItem] { [] }
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
         MediaPage(items: [], startIndex: page.startIndex, totalCount: 0)

@@ -72,6 +72,31 @@ final class HeroSeasonPlayTargetTests: XCTestCase {
         XCTAssertFalse(MediaItemKind.unknown.needsPlaybackTargetResolution)
     }
 
+    func testLinkedSeasonSelectsNextUpOnlyFromItsVisiblePlayableChildren() async throws {
+        var parent = season("s1", number: 1)
+        parent.sourceAccountID = "a"
+        parent.seriesID = "show"
+        parent.libraryID = "lib"
+        var owned = episode("owned", season: 1, number: 3, played: false)
+        owned.seasonID = parent.id
+        var metadata = episode("missing", season: 1, number: 1, played: false)
+        metadata.locallyValidatedPlayableSource = false
+        var hidden = episode("hidden", season: 1, number: 2, played: false)
+        hidden.libraryID = "hidden"
+        let provider = FakeMediaProvider(allItems: [])
+        provider.childrenByParent = [parent.id: [metadata, hidden, owned]]
+        let scope = LibraryMatchScope(accountIDs: ["a"], disabledKeys: ["a:hidden"])
+        let next = try await HeroPlayTargetResolver.linkedPlaybackTarget(for: parent, provider: provider, scope: scope)
+        XCTAssertEqual(next.id, "owned")
+        XCTAssertEqual(next.libraryID, "lib")
+        XCTAssertEqual(next.sourceAccountID, "a")
+        provider.childrenByParent = [parent.id: [metadata, hidden]]
+        do {
+            _ = try await HeroPlayTargetResolver.linkedPlaybackTarget(for: parent, provider: provider, scope: scope)
+            XCTFail("A season with no accessible video must not start playback")
+        } catch AppError.notFound {}
+    }
+
     private func season(_ id: String, number: Int) -> MediaItem {
         var item = MediaItem(id: id, title: "Season \(number)", kind: .season)
         item.seasonNumber = number
