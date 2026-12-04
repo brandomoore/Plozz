@@ -38,7 +38,8 @@
             "Some Plex, Jellyfin and Emby movies could fail to start. Some remote HEVC videos could time out before the first frame.",
             "Plozz Channels could play the wrong soundtrack when Original audio was selected.",
             {"text": "Normal video framing could leave uneven borders in fullscreen.", "platforms": ["iOS"]},
-            {"text": "Opening Playback Info could close the app. Long labels could keep scrolling after focus moved away.", "platforms": ["tvOS"]}
+            {"text": "Opening Playback Info could close the app. Long labels could keep scrolling after focus moved away.", "platforms": ["tvOS"]},
+            {"text": "Live TV controls could stay hidden or leave focus stuck between Subtitles and More.", "platforms": ["tvOS"]}
           ]
         }
       ]
