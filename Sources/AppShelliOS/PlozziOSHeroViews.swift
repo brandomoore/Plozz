@@ -830,8 +830,9 @@ struct PlozziOSHeroStage<Foreground: View>: View {
                     foreground()
                 }
                 .fixedSize(horizontal: false, vertical: true)
-                .plozziOSHeroForegroundPlacement(style: style)
-                .frame(minHeight: height, alignment: .bottom)
+                .padding(.horizontal, PlozziOSPageLayout.horizontalInset(for: style))
+                .padding(.bottom, 24)
+                .frame(maxWidth: .infinity, minHeight: containerHeight ?? height, alignment: .bottom)
                 .background(alignment: .top) {
                     background.frame(height: height)
                         .ignoresSafeArea(.container, edges: .horizontal)
