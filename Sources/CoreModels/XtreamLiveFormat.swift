@@ -16,13 +16,10 @@ public enum XtreamLiveFormat: String, CaseIterable, Sendable {
 /// preference neither rotates the credential nor interrupts current playback.
 public struct XtreamLiveFormatPreference: Sendable {
     private let key: String
-    private let migrationKey: String
 
     public init(accountID: String, profileID: String) {
         let account = Data(accountID.utf8).base64EncodedString()
-        let baseKey = "com.plozz.iptv.liveFormat.\(account)"
-        key = SettingsKey.scoped(baseKey, namespace: profileID)
-        migrationKey = SettingsKey.scoped("\(baseKey).defaultTSMigrated", namespace: profileID)
+        key = SettingsKey.scoped("com.plozz.iptv.liveFormat.\(account)", namespace: profileID)
     }
 
     public func load(from defaults: UserDefaults = .standard) throws -> XtreamLiveFormat {
@@ -30,21 +27,11 @@ public struct XtreamLiveFormatPreference: Sendable {
         guard let raw = stored as? String, let format = XtreamLiveFormat(rawValue: raw) else {
             throw LiveTVPreferencesStoreError.invalidStoredValue
         }
-        // Reset legacy `.hls` defaults once so upgrading profiles start on `.transportStream`,
-        // while keeping any explicit `.hls` selection saved after migration.
-        if !defaults.bool(forKey: migrationKey) {
-            defaults.set(true, forKey: migrationKey)
-            if format != .transportStream {
-                defaults.removeObject(forKey: key)
-                return .transportStream
-            }
-        }
         return format
     }
 
     public func save(_ format: XtreamLiveFormat, to defaults: UserDefaults = .standard) throws {
         defaults.set(format.rawValue, forKey: key)
         guard defaults.string(forKey: key) == format.rawValue else { throw LiveTVPreferencesStoreError.encodingFailed }
-        defaults.set(true, forKey: migrationKey)
     }
 }
