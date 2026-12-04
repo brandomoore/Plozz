@@ -45,6 +45,11 @@ public struct HomeLibrarySectionGroup: Identifiable, Equatable, Sendable {
             usesPersonalVideoLayout ? section.style.forMediaGroup(section.items) : section.style
         }
 
+        public var showcaseCardStyle: LibrarySection.Style {
+            guard let collectionCardStyle else { return cardStyle }
+            return collectionCardStyle.showcaseStyle == .landscape ? .landscape : .poster
+        }
+
         init(
             section: LibrarySection, isLoading: Bool, failure: AppError?,
             browseItem: MediaItem? = nil, issue: HomeSectionIssue? = nil,

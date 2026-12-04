@@ -8,15 +8,20 @@ final class TopShelfPublisherTests: XCTestCase {
     fileprivate final class Inputs {
         var viewer: TopShelfPublication.Viewer? = .init(homeScope: "alice", accountIDs: ["plex"])
         var displayOwner: Data? = Data("alice".utf8)
+        var retainedOwners: Set<Data>?
         var settings = TopShelfSettings.default
-        var saved: TopShelfSnapshot?
-        var onDiscard: (() -> Void)?
+        let files = TopShelfStore.SnapshotFiles(directory: FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString))
+        var saved: TopShelfSnapshot? { files.load() }
+        var onChange: (() -> Void)?
+
+        deinit { try? FileManager.default.removeItem(at: files.directory) }
 
         func publication() -> TopShelfPublication {
             let result = TopShelfPublication(
-                displayOwner: { self.displayOwner }, viewer: { self.viewer }, settings: { self.settings },
-                load: { self.saved }, save: { self.saved = $0 }, suspendDisplay: { self.saved = nil },
-                discard: { self.saved = nil; self.onDiscard?() }
+                displayOwner: { self.displayOwner }, retainedOwners: { self.retainedOwners },
+                viewer: { self.viewer }, settings: { self.settings },
+                files: files, notifyChange: { self.onChange?() }
             )
             result.start()
             return result
@@ -57,13 +62,13 @@ final class TopShelfPublisherTests: XCTestCase {
             XCTAssertEqual(input.saved?.authorizationID, previous, "A PIN gate suspends writes, not display")
             XCTAssertNil(publication.authorizationID)
             let discarded = expectation(description: "Old selection discarded")
-            input.onDiscard = { discarded.fulfill() }
+            input.onChange = { discarded.fulfill() }
             if disable { input.settings.isEnabled = false } else { input.displayOwner = Data("bob".utf8) }
             XCTAssertNil(input.saved, "Revocation must not wait for a view update or Home load")
             XCTAssertNil(publication.authorizationID)
             await publication.publish(for: "alice") { _, _ in XCTFail("Gate must precede artwork"); return nil }
             await fulfillment(of: [discarded], timeout: 5)
-            input.onDiscard = nil
+            input.onChange = nil
             let nextViewer = disable ? "alice" : "bob"
             if disable { input.settings.isEnabled = true }
             input.viewer = .init(homeScope: nextViewer, accountIDs: ["plex"])
@@ -95,15 +100,108 @@ final class TopShelfPublisherTests: XCTestCase {
         let snapshot = try XCTUnwrap(input.saved)
         let launch = Inputs()
         launch.viewer = nil
-        launch.saved = snapshot
+        try launch.files.save(snapshot)
         XCTAssertNil(launch.publication().authorizationID)
         XCTAssertEqual(launch.saved, snapshot)
         let switched = Inputs()
         switched.displayOwner = Data("bob".utf8)
-        switched.saved = snapshot
+        try switched.files.save(snapshot)
         switched.viewer = nil
         XCTAssertNil(switched.publication().authorizationID)
         XCTAssertNil(switched.saved)
+    }
+
+    @MainActor
+    func testReturningProfileRestoresOnlyItsPublishedShelfWithoutHomeOrWriter() async throws {
+        let input = Inputs()
+        let alice = try XCTUnwrap(input.displayOwner)
+        let bob = Data("bob".utf8)
+        let publication = input.publication()
+        func select(_ owner: Data) async {
+            let selected = expectation(description: "Selection committed")
+            input.onChange = { selected.fulfill() }
+            input.displayOwner = owner
+            XCTAssertNil(input.saved, "The retired viewer must not remain on screen")
+            await fulfillment(of: [selected], timeout: 5)
+            input.onChange = nil
+        }
+        func publish(_ title: String, for viewer: String) async {
+            await publication.publish(for: viewer) { _, _ in
+                guard let directory = TopShelfStore.publicationArtworkDirectory else {
+                    XCTFail("Missing scoped artwork directory"); return nil
+                }
+                let art = directory.appendingPathComponent("poster.png")
+                do {
+                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                    try Data(title.utf8).write(to: art)
+                } catch { XCTFail("Failed to create fixture artwork: \(error)"); return nil }
+                return .init(sections: [.init(id: "continue", title: "Continue", items: [
+                    .init(id: "shared-id", accountID: "plex", title: title, imageURL: art)
+                ])])
+            }
+        }
+        await publish("Alice's movie", for: "alice")
+        let old = try XCTUnwrap(input.saved)
+        input.viewer = .init(homeScope: "bob", accountIDs: ["plex"])
+        await select(bob)
+        XCTAssertNil(input.saved, "A first-time viewer gets no borrowed shelf")
+        await publish("Bob's movie", for: "bob")
+        let bobsShelf = try XCTUnwrap(input.saved)
+
+        input.viewer = nil
+        input.displayOwner = alice
+        XCTAssertNil(input.saved)
+        publication.prepareForHomeScreen() // No yield to Observation and no Home load.
+        XCTAssertNil(publication.authorizationID)
+        let restored = try XCTUnwrap(input.saved)
+        XCTAssertEqual(restored.sections, old.sections)
+        let art = try XCTUnwrap(restored.sections.first?.items.first?.imageURL)
+        XCTAssertEqual(try Data(contentsOf: art), Data("Alice's movie".utf8))
+        XCTAssertNotEqual(restored.authorizationID, old.authorizationID)
+        XCTAssertFalse(input.files.isAuthorized(bobsShelf))
+        await select(bob)
+        XCTAssertEqual(input.saved?.sections, bobsShelf.sections)
+
+        input.retainedOwners = [bob]
+        publication.prepareForHomeScreen()
+        XCTAssertNil(input.files.cached(for: alice))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: art.path))
+        XCTAssertEqual(input.saved?.sections, bobsShelf.sections)
+
+        let disabled = expectation(description: "Disabled")
+        input.onChange = { disabled.fulfill() }
+        input.settings.isEnabled = false
+        await fulfillment(of: [disabled], timeout: 5)
+        input.onChange = nil
+        XCTAssertNil(input.saved)
+        XCTAssertNil(input.files.cached(for: alice))
+        XCTAssertNil(input.files.cached(for: bob))
+    }
+
+    @MainActor
+    func testPreviouslyAuthorizedSingleShelfSurvivesUpgradeAndAVisitToAnotherProfile() throws {
+        let input = Inputs()
+        input.viewer = nil
+        let owner = try XCTUnwrap(input.displayOwner)
+        var old = TopShelfSnapshot(sections: [.init(id: "continue", title: "Continue", items: [
+            .init(id: "a", title: "Old shelf")
+        ])])
+        let grant = UUID()
+        old.authorizationID = grant
+        old.displayOwner = owner
+        try FileManager.default.createDirectory(at: input.files.directory, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try encoder.encode(old).write(to: input.files.directory.appendingPathComponent(TopShelf.snapshotFileName))
+        try Data(grant.uuidString.utf8).write(to: input.files.directory.appendingPathComponent("topshelf-authorization"))
+        let publication = input.publication()
+        input.displayOwner = Data("other".utf8)
+        publication.prepareForHomeScreen()
+        XCTAssertNil(input.saved)
+        input.displayOwner = owner
+        publication.prepareForHomeScreen()
+        XCTAssertEqual(input.saved?.sections, old.sections)
+        XCTAssertNotEqual(input.saved?.authorizationID, grant)
     }
 
     @MainActor

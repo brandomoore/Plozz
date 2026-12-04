@@ -10,6 +10,22 @@ import XCTest
 /// SMB-style entry (modification time, no ETag) falls back to
 /// `.modificationTime`, and an entry with neither is rejected.
 final class ShareProviderLocatorTests: XCTestCase {
+    func testLinkFindsUnindexedFileWithoutMetadataAndNeverSubstitutesAnotherFile() async throws {
+        let dir = try RemoteFileEntry(relativePath: "Personal", kind: .directory)
+        let file = try RemoteFileEntry(relativePath: "Personal/Clip #1.mp4", kind: .file, size: 40)
+        let fs = LocatorFakeFileSystem(statEntry: file, directoryTree: ["": [dir], "Personal": [file]])
+        let provider = makeProvider(stat: file, fileSystem: fs)
+        addTeardownBlock { await provider.teardown() }
+        let owner = MediaDeepLink.fingerprint("share:test")
+        let folderKey = MediaDeepLink.fileComponent(dir.name, owner: owner)
+        let item = try await provider.linkedFile(components: [folderKey, MediaDeepLink.fileComponent(file.name, owner: owner)], owner: owner)
+        XCTAssertEqual(item.id, "f:" + file.relativePath)
+        XCTAssertEqual(item.selectedVersionID, file.relativePath)
+        do {
+            _ = try await provider.linkedFile(components: [folderKey, MediaDeepLink.fileComponent("Gone.mp4", owner: owner)], owner: owner)
+            XCTFail("A different file must not replace the missing one")
+        } catch AppError.notFound {}
+    }
     func testBluRayFolderPlaybackUsesOneManifestAcrossShareTransports() async throws {
         let root = "Test Pattern (2026)/BDMV"
         let index = try RemoteFileEntry(

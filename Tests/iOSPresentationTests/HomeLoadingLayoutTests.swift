@@ -428,7 +428,7 @@ final class HomeLoadingLayoutTests: XCTestCase {
                     switch row.source {
                     case let .home(value): XCTAssertEqual(value.items.count, count)
                     case let .library(value): XCTAssertEqual(value.section.items.count, count)
-                    case .liveTV: XCTFail("Unexpected source")
+                    case .liveTV, .releases: XCTFail("Unexpected source")
                     }
                 }
                 for (loading, failure): (Bool, AppError?) in [(true, nil), (false, .serverUnreachable)] {

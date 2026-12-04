@@ -67,11 +67,67 @@ final class UpcomingEpisodeTests: XCTestCase {
         }
         let releases = UpcomingReleaseBuilder.episodes(episodes, for: series, calendar: calendar)
         XCTAssertEqual(releases.count, 3)
-        let home = UpcomingReleaseBuilder.home(releases, now: now, calendar: calendar)
-        XCTAssertEqual(home.map(\.date), [episodes[1].airDate])
-        XCTAssertTrue(UpcomingReleaseBuilder.home(
+        let home = UpcomingHomeReleases(releases, now: now, calendar: calendar)
+        XCTAssertEqual(home.upcoming.map(\.date), [episodes[1].airDate])
+        XCTAssertTrue(home.comingSoon.isEmpty)
+        XCTAssertTrue(UpcomingHomeReleases(
             releases, hiddenTitles: [UpcomingRelease.titleKey(for: series)], now: now, calendar: calendar
-        ).isEmpty)
+        ).upcoming.isEmpty)
+    }
+
+    func testWeeklyShowsCannotCrowdOutMovieAndSeriesPremieres() {
+        let now = sample().airDate
+        func series(_ id: String) -> MediaItem { MediaItem(id: id, title: id, kind: .series) }
+        func episode(_ number: Int, after days: Int) -> UpcomingEpisode {
+            var episode = sample()
+            episode.absoluteEpisodeNumber = number
+            episode.airDate = now.addingTimeInterval(Double(days) * 86_400)
+            return episode
+        }
+        let weekly = (0..<25).flatMap {
+            UpcomingReleaseBuilder.episodes([episode(4, after: 0)], for: series("ongoing-\($0)"), interests: [.requested])
+        }
+        let premiere = UpcomingReleaseBuilder.episodes(
+            [episode(1, after: 1), episode(2, after: 1), episode(3, after: 8)], for: series("new")
+        )
+        let nextSeason = UpcomingReleaseBuilder.episodes([episode(1, after: 3)], for: series("ongoing-0"))
+        let movie = UpcomingReleaseBuilder.movies(
+            [.init(kind: .digital, date: now.addingTimeInterval(2 * 86_400), regionCode: "US")],
+            for: MediaItem(id: "film", title: "Film", kind: .movie), interests: [.requested], regionCode: "US"
+        )
+        let rows = UpcomingHomeReleases(movie + weekly + premiere + nextSeason, now: now.addingTimeInterval(-1))
+        XCTAssertEqual(rows.upcoming.count, 20)
+        XCTAssertTrue(rows.upcoming.allSatisfy { $0.item.id.hasPrefix("ongoing-") && $0.interests == [.requested] })
+        XCTAssertEqual(rows.comingSoon.map(\.item.id), ["new", "film", "ongoing-0"])
+        XCTAssertEqual(rows.comingSoon.first?.episodes.map(\.absoluteEpisodeNumber), [1, 2])
+    }
+
+    func testHomeFiltersIndividualBatchMembersAtTheirAirTimeAndKeepsTheNextCardIdentity() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+        let day = calendar.startOfDay(for: sample().airDate)
+        let series = MediaItem(id: "show", title: "Show", kind: .series)
+        let episodes = (1...3).map { number in
+            var episode = sample()
+            episode.absoluteEpisodeNumber = number
+            episode.airDate = day.addingTimeInterval(Double(number) * 3600)
+            return episode
+        }
+        var batch = try XCTUnwrap(UpcomingReleaseBuilder.episodes(episodes, for: series, calendar: calendar).first)
+        let continuing = MediaItem(id: "resume", title: "Resume", kind: .episode, seasonNumber: 1, episodeNumber: 2)
+        batch.excludeFromHome(.init(ownedEpisodes: [continuing]))
+
+        let before = UpcomingHomeReleases([batch], now: day, calendar: calendar)
+        XCTAssertEqual(before.comingSoon.first?.episodes.map(\.absoluteEpisodeNumber), [1, 3])
+        let atPremiere = UpcomingHomeReleases([batch], now: episodes[0].airDate, calendar: calendar)
+        XCTAssertTrue(atPremiere.comingSoon.isEmpty)
+        let remaining = try XCTUnwrap(atPremiere.upcoming.first)
+        XCTAssertEqual(remaining.episodes, [episodes[2]])
+        XCTAssertEqual(remaining.id, batch.id)
+        XCTAssertEqual(remaining.date, episodes[2].airDate)
+        XCTAssertEqual(remaining.datePrecision, .dateAndTime)
+        XCTAssertTrue(UpcomingHomeReleases([batch], now: episodes[2].airDate, calendar: calendar).upcoming.isEmpty)
+        XCTAssertEqual(batch.episodes, episodes)
     }
 
     func testProgressReplacesAnOldMovieDateWithoutDuplicatingTheTitle() {

@@ -18,7 +18,7 @@ import os
 /// watch-state stamping/writes through `ShareWatchStateService`, and playback
 /// file access (locator, sidecar subtitles, stream probe) through
 /// `SharePlaybackSourceService`. It keeps only browse/playback orchestration.
-public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, ExternalPlaybackProviding {
+public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, ExternalPlaybackProviding, MediaLinkFileProviding {
     public let kind: ProviderKind = .mediaShare
     public let session: UserSession
     public let localMediaContext: LocalMediaContext
@@ -54,9 +54,10 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
         kind: MediaItemKind
     ) -> [SortField] {
         if libraryConfiguration?.contentType == .personalVideos { return [.name, .dateAdded, .random] }
-        if ShareCatalogID.catalogLibrary(forID: containerID) != nil {
+        if let library = ShareCatalogID.catalogLibrary(forID: containerID) {
             return [.name, .year, .releaseDate, .communityRating,
-                    .runtime, .progress, .lastPlayed, .dateAdded, .random]
+                    .runtime, .progress, .lastPlayed, .dateAdded]
+                + (library != .movies && kind == .series ? [.lastEpisodeDateAdded] : []) + [.random]
         }
         if ShareCatalogID.isSeries(containerID) || ShareCatalogID.isSeason(containerID) {
             return [.name, .releaseDate, .communityRating, .runtime, .random]
@@ -366,6 +367,39 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
         try await item(id: id, inspectDiscMenu: true)
     }
 
+    public func linkedFile(components: [String], owner: String) async throws -> MediaItem {
+        var directory = ""
+        for (index, component) in components.enumerated() {
+            try Task.checkCancellation()
+            let entries = try await store.rawEntries(inDirectory: directory)
+            let matches = entries.filter {
+                $0.relativePath == (directory.isEmpty ? $0.name : directory + "/" + $0.name)
+                    && MediaDeepLink.fileComponent($0.name, owner: owner) == component
+            }
+            guard matches.count == 1, let entry = matches.first else { throw AppError.notFound }
+            if index != components.count - 1 {
+                guard entry.kind == .directory else { throw AppError.notFound }
+                directory = entry.relativePath
+                continue
+            }
+            guard entry.kind == .file, ShareMediaParser.isLibraryMediaFile(entry.name)
+                    || ShareBluRayFolder.isIndex(entry.relativePath) else { throw AppError.notFound }
+            let id = ShareCatalogID.file(entry.relativePath)
+            var file = try await item(id: id)
+            if file.id != id {
+                guard var raw = await store.item(id: id) else { throw AppError.notFound }
+                raw.libraryID = file.libraryID
+                file = raw
+            }
+            file.versions = [file.versions.first { $0.playbackMediaSourceID == entry.relativePath }
+                ?? MediaVersion(id: entry.relativePath, fileName: entry.name, isDefault: true)]
+            file.selectedVersionID = file.versions[0].id
+            if file.libraryID == nil { file.libraryID = ShareLibraryStore.rootLibraryID }
+            return file
+        }
+        throw AppError.notFound
+    }
+
     public func trackerHistoryItem(id: String) async throws -> MediaItem {
         guard libraryConfiguration?.contentType != .personalVideos, let indexed = await catalog.item(id: id)
         else {
@@ -523,9 +557,14 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
     }
 
     public func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
-        guard page.filters.isEmpty,
-              ShareCatalogID.catalogLibrary(forID: containerID) == nil
-                || SortField.legacyFields.contains(page.sort.field) else { throw AppError.invalidResponse }
+        guard page.filters.isEmpty else { throw AppError.invalidResponse }
+        if page.sort.field == .lastEpisodeDateAdded {
+            guard supportedSortFields(in: containerID, kind: kind).contains(.lastEpisodeDateAdded) else {
+                throw AppError.invalidResponse
+            }
+        } else if ShareCatalogID.catalogLibrary(forID: containerID) != nil && !SortField.legacyFields.contains(page.sort.field) {
+            throw AppError.invalidResponse
+        }
         if libraryConfiguration?.contentType == .personalVideos,
            ShareCatalogID.catalogLibrary(forID: containerID) != nil
                || ShareCatalogID.isSeries(containerID)
@@ -653,7 +692,7 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
             case .dateAdded:
                 // The store applies filesystem timestamps before projection.
                 ordered = nil
-            case .year, .criticRating, .userRating, .contentRating, .progress, .plays, .lastPlayed:
+            case .year, .criticRating, .userRating, .contentRating, .progress, .plays, .lastPlayed, .lastEpisodeDateAdded:
                 ordered = MediaItemSortOrder.isOrderedBefore(lhs, rhs, sort: sort)
             }
 

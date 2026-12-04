@@ -124,6 +124,7 @@ public final class AppState {
 
     @ObservationIgnored lazy var topShelfPublication = TopShelfPublication(
         displayOwner: { [weak self] in self?.topShelfDisplayOwner },
+        retainedOwners: { [weak self] in self?.topShelfRetainedOwners },
         viewer: { [weak self] in self?.topShelfViewer }
     )
 
@@ -133,7 +134,24 @@ public final class AppState {
         let accounts = accountsProviders.navigationAccounts.sorted { $0.id < $1.id }
         guard accountsProviders.hasResolvedAccounts, !accountsProviders.activeProfileAwaitsIdentity,
               !selected.isEmpty, Set(accounts.map(\.id)) == selected else { return nil }
-        let scope = WatchMutationServerScope(profile: profilesModel.activeProfile, accounts: accounts)
+        return Self.shelfOwner(profile: profilesModel.activeProfile, accounts: accounts)
+    }
+
+    /// Retire caches for deleted profiles, changed server identities and removed
+    /// credentials. An unresolved roster isn't evidence that a viewer was deleted.
+    private var topShelfRetainedOwners: Set<Data>? {
+        guard accountsProviders.hasResolvedAccounts, profilesModel.sourceMembershipsPrepared,
+              profilesModel.unconfirmedAccountSelectionProfileIDs.isEmpty else { return nil }
+        let accounts = accountsProviders.accounts.sorted { $0.id < $1.id }
+        return Set(profilesModel.profiles.compactMap { profile in
+            let selected = Set(accountsProviders.activeAccountIDs(forProfile: profile.id))
+            guard !selected.isEmpty else { return nil }
+            return Self.shelfOwner(profile: profile, accounts: accounts.filter { selected.contains($0.id) })
+        })
+    }
+
+    private static func shelfOwner(profile: Profile, accounts: [Account]) -> Data {
+        let scope = WatchMutationServerScope(profile: profile, accounts: accounts)
         let identity = scope.persistenceKey + accounts.map { $0.credentialRevision.rawValue.uuidString }.joined()
         return Data(SHA256.hash(data: Data(identity.utf8)))
     }
@@ -219,8 +237,28 @@ public final class AppState {
     /// reference is stable, so only the one leaf view that actually reads
     /// ``PendingPlayRequest/itemID`` takes the invalidation.
     @ObservationIgnored public private(set) lazy var pendingPlay = PendingPlayRequest(
+        currentScope: { [weak self] home in
+            guard let scope = self?.mediaLinkScope, scope.home == home else { return nil }
+            return scope
+        },
         isAuthorized: { [weak self] in self?.isActiveProfileAuthorized == true }
     )
+
+    private var mediaLinkScope: PendingPlayRequest.Scope? {
+        guard isActiveProfileAuthorized, accountsProviders.hasResolvedAccounts,
+              plexHomeUsers.plexReauthentication == nil, plexHomeUsers.pendingPlexUserSelection == nil,
+              !accountsProviders.homeAccounts.isEmpty,
+              Set(accountsProviders.homeAccounts.map(\.account.id)).isSubset(of:
+                accountsProviders.activeAccountIDs(forProfile: profilesModel.activeProfileID)
+              ) else { return nil }
+        let home = HomeRuntimeScope.homeScopeKey(
+            profileID: profilesModel.activeProfileID, accounts: accountsProviders.homeAccounts.map(\.account),
+            plexIdentityGeneration: plexHomeUsers.plexIdentityGeneration,
+            signInGeneration: accountsProviders.activeSignInGeneration
+        )
+        return .init(home: home, authorization: accountsProviders.liveTVAuthorizationID,
+                     hiddenLibraries: profileSettings.homeLibraryVisibilityModel.visibility.disabledKeys)
+    }
 
     /// Drives the app to a named screen for an automated capture run. Held by
     /// reference for the same reason as ``pendingPlay``: only the leaf that
@@ -1800,14 +1838,16 @@ public final class AppState {
         return true
     }
 
-    /// Handles an incoming deep link. Recognised `plozz://item/<id>` links queue
-    /// playback or details once the user is signed in.
+    /// Media and legacy Top Shelf links wait for an authorized viewer.
     public func handle(url: URL) {
         if ExternalPlaybackRuntime.shared.receive(url) { return }
-        // `plozz://shots/…` is the capture rig asking for a screen. Checked
-        // first because it shares the scheme; outside DEBUG this always
-        // declines, so a shipped build falls straight through to Top Shelf.
+        // The DEBUG capture rig shares the URL scheme with public links.
         if screenshotDirector.handle(url: url) { return }
+        if let link = MediaDeepLink.parse(url) {
+            pendingPlay.enqueue(link, scope: mediaLinkScope)
+            return
+        }
+        guard !MediaDeepLink.hasReservedRoute(url) else { return }
         if let reference = TopShelf.itemReference(from: url) {
             pendingPlay.enqueue(reference)
         }

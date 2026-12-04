@@ -39,6 +39,7 @@ public struct HomeRowPreviewView: View {
     private let style: CollectionSection.CardStyle
     private let spoilers: SpoilerSettings
     private let hasMore: Bool
+    private let isShowcase: Bool
     @Environment(\.plozzCardStyle) private var cardStyle
     #if os(tvOS)
     @Environment(\.homeRowPreviewViewport) private var viewport
@@ -50,13 +51,14 @@ public struct HomeRowPreviewView: View {
 
     public init(
         title: Text, items: [MediaItem], style: CollectionSection.CardStyle,
-        spoilers: SpoilerSettings = .default, hasMore: Bool = false
+        spoilers: SpoilerSettings = .default, hasMore: Bool = false, isShowcase: Bool = false
     ) {
         self.title = title
         self.items = items
         self.style = style
         self.spoilers = spoilers
         self.hasMore = hasMore
+        self.isShowcase = isShowcase
     }
 
     public var body: some View {
@@ -64,6 +66,7 @@ public struct HomeRowPreviewView: View {
             .environment(\.mediaItemActionHandler, nil)
             .environment(\.mediaItemNavigator, nil)
             .environment(\.homeRowEditAction, nil)
+            .environment(\.plozzCardCaptionIsShowcase, isShowcase)
             .environment(\.plozzCardCaptionView, .home)
             #if os(tvOS)
             .environment(\.mediaRowSizingViewportWidth, sizingViewportWidth)

@@ -572,6 +572,16 @@ final class AppAdmissionIntegrationTests: XCTestCase {
         XCTAssertEqual(harness.state.pendingPlay.request, request)
     }
 
+    func testMalformedReservedItemCannotReplaceQueuedTitleWithLegacyPlayback() throws {
+        let harness = try makeHarness(profileSetupComplete: true, withAccount: true)
+        harness.state.bootstrap()
+        harness.state.handle(url: try XCTUnwrap(URL(string: "plozz://tmdb/42")))
+        let request = try XCTUnwrap(harness.state.pendingPlay.request)
+        XCTAssertTrue(request.isMediaLink)
+        harness.state.handle(url: try XCTUnwrap(URL(string: "plozz://item/p1.invalid?play")))
+        XCTAssertEqual(harness.state.pendingPlay.request, request)
+    }
+
     func testTopShelfViewerRequiresAdmittedProfileAndResolvedSelectedSources() throws {
         let harness = try makeHarness(profileSetupComplete: true, withAccount: true)
         let id = harness.profiles.activeProfileID
@@ -740,9 +750,7 @@ final class AppAdmissionIntegrationTests: XCTestCase {
         let files = TopShelfStore.SnapshotFiles(directory: directory)
         let publication = TopShelfPublication(
             displayOwner: { harness.state.topShelfDisplayOwner }, viewer: { harness.state.topShelfViewer },
-            settings: { .default }, load: files.load, save: { snapshot in
-                do { try files.save(snapshot) } catch { XCTFail("Could not save test shelf: \(error)") }
-            }, suspendDisplay: files.revoke, discard: files.revoke
+            settings: { .default }, files: files, notifyChange: {}
         )
         publication.start()
         let viewer = try XCTUnwrap(harness.state.topShelfViewer)

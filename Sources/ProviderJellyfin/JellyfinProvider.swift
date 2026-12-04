@@ -1055,6 +1055,7 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
     }
 
     public func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
+        if page.sort.field == .lastEpisodeDateAdded && kind != .series { throw AppError.invalidResponse }
         if containerID == collectionDirectoryID {
             guard kind == .collection, page.filters.isEmpty else { throw AppError.invalidResponse }
             return try await collections(in: containerID, page: page)

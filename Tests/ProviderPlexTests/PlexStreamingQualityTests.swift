@@ -502,6 +502,10 @@ final class PlexStreamingQualityTests: XCTestCase {
 
     func testMissingSelectedVersionFailsInsteadOfPlayingAnotherFile() async {
         do {
+            _ = try await fixture().playbackInfo(for: "movie", mediaSourceID: "missing", forceTranscode: false)
+            XCTFail("Direct playback must not substitute the first file")
+        } catch StreamingQualityError.sourceUnavailable {} catch { XCTFail("Unexpected error: \(error)") }
+        do {
             _ = try await fixture().playbackInfo(
                 for: "movie", mediaSourceID: "missing", forceTranscode: false, streaming: .init(quality: .hd720)
             )

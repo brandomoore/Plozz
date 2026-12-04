@@ -26,6 +26,7 @@ struct LibraryDetailRoute: Hashable {
     /// The owning `Account.id` of the library this item was opened from, or `nil`
     /// when the origin can't be resolved (then the detail falls back to best).
     let originAccountID: String?
+    var mediaLinkScope: PendingPlayRequest.Scope?
 }
 
 /// A navigation value for opening a person page.

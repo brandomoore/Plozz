@@ -220,6 +220,12 @@ public struct IdentityIndexSnapshot: Sendable, Equatable {
         return unambiguousSources(result)
     }
 
+    /// Direct candidates only. Link resolution checks the receiving viewer's
+    /// libraries and refetches each item before merging or offering a choice.
+    public func candidates(forCatalogIdentity identity: MediaIdentity) -> [IndexedSource] {
+        byIdentity[identity] ?? []
+    }
+
     /// The transitive, **kind-scoped** connected-component union for a set of seed
     /// identities. External ids form a graph: two items are the same title if a
     /// chain of shared ids links them, even when no single id is shared by all

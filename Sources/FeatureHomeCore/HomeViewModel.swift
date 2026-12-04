@@ -1053,11 +1053,13 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         // pre-play order while the server catches up (r8-cw-outbox-patch).
         var content: Content
         let recommendationContext = recommendationContext
+        let releaseRows = visibility.collectionSections.isEmpty ? UpcomingHomeReleases([]) : upcoming.homeReleases
         if !visibility.usesIndividualHomeRows {
             let aggregationTask = Task.detached(priority: .userInitiated) {
                 await HomeRecommendationScope.$current.withValue(recommendationContext) {
                     await aggregator.content(
                         from: accounts, policy: policy, visibility: visibility, homeLoad: homeLoad,
+                        releaseRows: releaseRows,
                         identitySources: identitySources, onContinueWatching: receiveResume,
                         onProgress: receiveProgress
                     )
@@ -1120,6 +1122,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 await HomeRecommendationScope.$current.withValue(recommendationContext) {
                     await aggregator.unmergedContent(
                         from: accounts, policy: policy, visibility: visibility, homeLoad: homeLoad,
+                        releaseRows: releaseRows,
                         identitySources: identitySources, onContinueWatching: receiveResume,
                         onProgress: receiveProgress
                     )
@@ -1223,6 +1226,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         continueWatchingDiagnostic = loadContinueWatchingDiagnostic
         if content.isEmpty, accounts.isEmpty {
             await scheduleSnapshotClear().value
+            guard canLoadContent, generation == loadGeneration, currentVisibility() == visibility else { return }
         } else if hasNoMediaContent, !showLoadingState, !loadFailures.isEmpty, var previousContent {
             PlozzLog.boot("HomeVM.load KEEP-CACHED silent-empty vm=\(UInt(bitPattern: ObjectIdentifier(self).hashValue))")
             lastLoadedVisibility = visibility
@@ -1262,13 +1266,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         // unreachable) must not overwrite a good snapshot with nothing.
         if !content.isEmpty { saveSnapshot(content) }
         PlozzLog.boot("HomeVM.load DONE vm=\(UInt(bitPattern: ObjectIdentifier(self).hashValue)) empty=\(content.isEmpty) merged=\(content.mergeLibraries) cw=\(content.continueWatching.count) latest=\(content.latest.count) wl=\(content.watchlist.count) libs=\(content.libraries.count) sections=\(content.librarySections.count)")
-        guard !Task.isCancelled else { return }
-
-        // Publish the playable rows to the App Group so the Top Shelf extension
-        // can render them while the app is closed. Tracked so teardown cancels it.
-        // Apply the same Home-visibility filter so a hidden library's items don't
-        // leak into Top Shelf. `content.latest` is the global Recently Added feed
-        // in both merged and unmerged mode, so Top Shelf is identical either way.
+        // The model accepted this load. Re-hosting Home can cancel the calling
+        // view task, but must not leave the shelf on the previous accepted row.
         publishCurrentContent()
     }
 
@@ -2294,7 +2293,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
               let content = state.value else { throw AppError.notFound }
         switch kind {
         case .continueWatching: return content.continueWatching
-        case .comingSoon: return upcoming.homeReleases.map(\.item)
+        case .comingSoon: return upcoming.homeReleases.comingSoon.map(\.item)
+        case .upcoming: return upcoming.homeReleases.upcoming.map(\.item)
         case .watchlist: return content.watchlist
         case .recentlyAdded:
             return HomeRecentlyAddedPolicy.items(

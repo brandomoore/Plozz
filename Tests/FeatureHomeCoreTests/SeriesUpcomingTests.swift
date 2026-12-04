@@ -402,6 +402,21 @@ final class SeriesUpcomingTests: XCTestCase {
         )
     }
 
+    func testHomeCaptionDescribesOnlyTheSelectedRelease() throws {
+        let show = MediaItem(id: "show", title: "Show", kind: .series)
+        func line(_ episodes: [UpcomingEpisode]) throws -> String {
+            let release = try XCTUnwrap(UpcomingReleaseBuilder.episodes(episodes, for: show, calendar: calendar).first)
+            return String(localized: SeriesUpcoming.releaseLine(for: release, now: now, calendar: calendar))
+        }
+        let batch = (1...3).map { upcoming(season: 2, episode: $0, daysFromNow: 9) }
+        XCTAssertTrue(try line(batch).hasPrefix("First 3 episodes"))
+        XCTAssertTrue(try line(Array(batch.dropFirst())).hasPrefix("2 episodes"))
+        XCTAssertEqual(try line([upcoming(season: 2, episode: 8, daysFromNow: 1)]), "New episode tomorrow")
+        let timed = upcoming(season: 2, episode: 8, daysFromNow: 1, precision: .dateAndTime)
+        XCTAssertTrue(try line([timed]).contains(timed.airDate.formatted(.dateTime.hour().minute())))
+        XCTAssertTrue(try line([upcoming(season: 1, episode: 1, daysFromNow: 9)]).hasPrefix("Series premiere"))
+    }
+
     func testNamesHowManyEpisodesAStaggeredPremiereOpensWith() {
         // Reacher opens with three episodes on one day, then goes weekly. "New
         // season Aug 12" hides the part the viewer actually wants to know, and it

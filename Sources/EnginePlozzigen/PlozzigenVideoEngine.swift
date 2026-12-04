@@ -515,6 +515,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     private let liveBufferPreference: @MainActor () -> LivePlaybackBuffer
     private let losslessAudioPreference: @MainActor () -> Bool
     private let videoUpscalingPreference: @MainActor () -> VideoUpscaling
+    private let playbackPreferences: PlaybackPreferencesStore?
     private var liveOutputPolicy = LiveChannelOutputPolicy()
     private var outputPolicyReload: Task<Void, Never>?
     private var outputLoadGeneration = UUID()
@@ -566,7 +567,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         readAheadPreference: @escaping @MainActor () -> PlaybackReadAhead = { .default },
         liveBufferPreference: @escaping @MainActor () -> LivePlaybackBuffer = { .default },
         losslessAudioPreference: @escaping @MainActor () -> Bool = { LosslessAudioSettingsStore().load() },
-        videoUpscalingPreference: @escaping @MainActor () -> VideoUpscaling = { .off }
+        videoUpscalingPreference: @escaping @MainActor () -> VideoUpscaling = { .off },
+        playbackPreferences: PlaybackPreferencesStore? = nil
     ) throws {
         self.engine = try AEEngine()
         // Plozz owns its audio session, and on an E-AC-3/Atmos bitstream-passthrough route the HDMI sink
@@ -580,6 +582,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         self.liveBufferPreference = liveBufferPreference
         self.losslessAudioPreference = losslessAudioPreference
         self.videoUpscalingPreference = videoUpscalingPreference
+        self.playbackPreferences = playbackPreferences
         #if canImport(UIKit)
         let surface = AetherPlayerView()
         engine.bind(view: surface)
@@ -832,6 +835,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                             guard self.outputLoadGeneration == outputGeneration, !Task.isCancelled else {
                                 throw CancellationError()
                             }
+                            self.needsVolumeBoostRestore = self.playbackPreferences != nil
                             let reachedEnd: Bool
                             if case .ended = self.engine.playbackPhase { reachedEnd = true } else { reachedEnd = false }
                             if reachedEnd || self.intendsPause || self.discMenuPresentation.isStill {
@@ -1141,10 +1145,12 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         engine.volume = policy.isAudible ? 1 : 0
         engine.deactivatesAudioSessionOnStop = !policy.sharesAudioSession
         reconcileLiveDisplayPolicy()
+        restoreVolumeBoostIfReady()
     }
 
     private func beginOutputLoad() async -> UUID? {
         resetVolumeBoost()
+        needsVolumeBoostRestore = playbackPreferences != nil
         allowsVideoUpscalingOverride = false
         outputLoadGeneration = UUID()
         let generation = outputLoadGeneration
@@ -1167,6 +1173,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         outputLoadInProgress = false
         loadedDisplaySuppression = policy.suppressesDisplayMatching
         reconcileLiveDisplayPolicy()
+        restoreVolumeBoostIfReady()
     }
 
     private func reconcileLiveDisplayPolicy() {
@@ -1758,12 +1765,15 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     public var maximumPlaybackSpeed: Double { Double(engine.maxSupportedRate) }
 
     public private(set) var volumeBoost: PlayerVolumeBoost = .off
+    var audioShapingState: AudioShapingState { engine.audioShapingState }
     private var volumeBoostCommit: Task<Void, Never>?
+    private var needsVolumeBoostRestore = false
 
     private func resetVolumeBoost() {
         volumeBoostCommit?.cancel()
         volumeBoostCommit = nil
         volumeBoost = .off
+        needsVolumeBoostRestore = false
     }
 
     private var canEditVolumeBoost: Bool {
@@ -1801,7 +1811,25 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     public func setVolumeBoost(_ boost: PlayerVolumeBoost) {
-        guard canEditVolumeBoost, volumeBoost != boost else { return }
+        guard canEditVolumeBoost else { return }
+        needsVolumeBoostRestore = false
+        playbackPreferences?.saveVolumeBoost(boost)
+        applyVolumeBoost(boost)
+    }
+
+    private func restoreVolumeBoostIfReady() {
+        guard needsVolumeBoostRestore, let playbackPreferences, engine.isSessionReady,
+              engine.state == .playing || engine.state == .paused, canEditVolumeBoost else { return }
+        // Consume once: a dropped audio pipeline must be able to roll back without a retry loop.
+        needsVolumeBoostRestore = false
+        let boost = playbackPreferences.loadVolumeBoost()
+        guard boost != volumeBoost else { return }
+        applyVolumeBoost(boost)
+        onTracksChanged?()
+    }
+
+    private func applyVolumeBoost(_ boost: PlayerVolumeBoost) {
+        guard volumeBoost != boost else { return }
         volumeBoostCommit?.cancel()
         volumeBoost = boost
         // One playhead-preserving rebuild after a burst of remote presses.
@@ -2474,7 +2502,10 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     private func observeEngine() {
         engine.$audioDelivery.combineLatest(engine.$isSessionReady, engine.$state)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.recoverDroppedBoostAudio() }
+            .sink { [weak self] _ in
+                self?.recoverDroppedBoostAudio()
+                self?.restoreVolumeBoostIfReady()
+            }
             .store(in: &cancellables)
         engine.$hasFirstFrameReadyForDisplay
             .combineLatest(engine.$isSessionReady, engine.$playbackBackend)
@@ -2657,6 +2688,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 #if canImport(DiscNavigation) && canImport(UIKit)
                 self.discSession?.updateTime(time, sourceSeconds: self.engine.sourceTime,
                                             hasPresentedFrame: self.engine.hasFirstFrameReadyForDisplay)
+                if self.discSession != nil { self.restoreVolumeBoostIfReady() }
                 #endif
                 guard self.liveAttemptGate.activeGeneration == nil else { return }
                 if time > self.furthestObservedPosition {
@@ -2943,6 +2975,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         #if canImport(DiscNavigation) && canImport(UIKit)
         discSession?.tracksReady()
         #endif
+        restoreVolumeBoostIfReady()
         onTracksChanged?()
     }
 }
@@ -2953,13 +2986,15 @@ public enum PlozzigenVideoEngineFactory {
     @MainActor
     public static func makeEngine(
         networkFileResolver: any MediaTransportNetworkFileResolving,
-        authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving
+        authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving,
+        playbackPreferences: PlaybackPreferencesStore
     ) -> (any VideoEngine)? {
         try? PlozzigenVideoEngine(
             networkFileResolver: networkFileResolver,
             authenticatedHTTPResolver: authenticatedHTTPResolver,
             readAheadPreference: { PlaybackReadAheadStore().load() },
-            liveBufferPreference: { LivePlaybackBufferStore().load() }
+            liveBufferPreference: { LivePlaybackBufferStore().load() },
+            playbackPreferences: playbackPreferences
         )
     }
 }

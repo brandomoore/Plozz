@@ -8,7 +8,8 @@ enum PlozziOSPlaybackEngineComposition {
     @MainActor
     static func engineFactory(
         networkFileResolver: any MediaTransportNetworkFileResolving,
-        authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving
+        authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving,
+        playbackPreferences: PlaybackPreferencesStore
     ) -> EngineFactory {
         EngineFactory(
             makeNative: {
@@ -21,7 +22,8 @@ enum PlozziOSPlaybackEngineComposition {
             makePlozzigen: {
                 PlozzigenVideoEngineFactory.makeEngine(
                     networkFileResolver: networkFileResolver,
-                    authenticatedHTTPResolver: authenticatedHTTPResolver
+                    authenticatedHTTPResolver: authenticatedHTTPResolver,
+                    playbackPreferences: playbackPreferences
                 )
             },
             probeSourceDynamicRange: { request in

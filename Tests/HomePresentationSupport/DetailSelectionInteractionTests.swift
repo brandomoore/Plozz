@@ -26,6 +26,15 @@ final class DetailSelectionInteractionTests: XCTestCase {
         handoff(app, expected: "plex|plex-movie|file-large|0")
     }
 
+    func testLinkedVersionKeepsItsFileAndUsesRefreshedAndClearedProgress() {
+        for savedPosition in [900, 0] {
+            let flags = ["--selection-single", "--selection-linked"]
+            let app = launch(savedPosition == 0 ? flags : flags + ["--selection-saved-progress"])
+            defer { app.terminate() }
+            handoff(app, expected: "plex|plex-movie|file-small|\(savedPosition)")
+        }
+    }
+
     private func exerciseSelection(series: Bool) {
         let app = launch(series ? ["--selection-series"] : [])
         defer { app.terminate() }
@@ -33,7 +42,10 @@ final class DetailSelectionInteractionTests: XCTestCase {
         XCTAssertTrue(play.waitForExistence(timeout: 20), app.debugDescription)
         if series { waitUntil { play.label.contains("E1") } }
         openMore(app)
-        select(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Server'")).firstMatch, in: app)
+        let server = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Server'")).firstMatch
+        XCTAssertTrue(server.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Plozz Link'")).firstMatch.exists)
+        select(server, in: app)
         select(app.buttons.matching(NSPredicate(format: "label CONTAINS 'Fixture Jellyfin'")).firstMatch, in: app)
         openMore(app)
         select(app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'Version'")).firstMatch, in: app)
@@ -59,7 +71,10 @@ final class DetailSelectionInteractionTests: XCTestCase {
         #if os(tvOS)
         select(app.buttons["detail-hero-more"], in: app)
         #else
-        select(app.buttons["More actions"], in: app)
+        let more = app.buttons["More actions"]
+        XCTAssertTrue(more.waitForExistence(timeout: 10), app.debugDescription)
+        if more.frame.maxY > app.frame.maxY { app.swipeUp() }
+        select(more, in: app)
         #endif
     }
 

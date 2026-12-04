@@ -30,7 +30,7 @@ public enum UpcomingFeedLoader {
             ].map { "\($0.utf8.count):\($0)" }.joined()
         }.sorted().joined(separator: "|")
         return [
-            "interested-titles-v2", profileID, sources, String(describing: requestIdentity),
+            "interested-titles-v3", profileID, sources, String(describing: requestIdentity),
             connectionRevision?.uuidString ?? "", language, regionCode ?? "", requestServerURL ?? "",
         ].map { "\($0.utf8.count):\($0)" }.joined()
     }
@@ -45,7 +45,7 @@ public enum UpcomingFeedLoader {
 
     public static func load(
         accounts: [ResolvedAccount], watchlist: [MediaItem], regionCode: String?,
-        interval: DateInterval,
+        interval: DateInterval, now: Date = Date(),
         requestedTitles: @escaping @Sendable () async throws -> [MediaItem],
         isCurrent: @escaping @MainActor @Sendable () -> Bool,
         onProgress: @escaping @MainActor @Sendable ([UpcomingRelease]) -> Void = { _ in },
@@ -60,7 +60,8 @@ public enum UpcomingFeedLoader {
         let savedTitles = watchlist.filter { $0.kind == .movie || $0.kind == .series }
         let limiter = ConcurrencyLimiter(limit: 4)
         @Sendable func resolve(
-            _ titles: [MediaItem], watching: Bool = false, requested: [MediaItem] = []
+            _ titles: [MediaItem], watching: Bool = false, requested: [MediaItem] = [],
+            continuing: [MediaItemSourceIdentity: [MediaItem]] = [:]
         ) async throws -> UpcomingFeedSnapshot
         {
             @Sendable func interests(for item: MediaItem) -> Set<UpcomingInterest> {
@@ -72,24 +73,32 @@ public enum UpcomingFeedLoader {
             }
             let batches = await map(titles) { item -> (releases: [UpcomingRelease], failed: Bool) in
                 do {
-                    let releases = try await limiter.runUnlessCancelled {
+                    let batch: (releases: [UpcomingRelease], failed: Bool) = try await limiter.runUnlessCancelled {
                         try await checkScope(isCurrent)
                         let interests = interests(for: item)
                         if item.kind == .series {
                             let episodes = try await schedule(item, interval)
-                            return UpcomingReleaseBuilder.episodes(episodes, for: item, interests: interests)
+                            var releases = UpcomingReleaseBuilder.episodes(episodes, for: item, interests: interests)
+                            guard watching, !releases.isEmpty else { return (releases, false) }
+                            let evidence = try await homeEpisodeEvidence(
+                                for: item, episodes: episodes, now: now,
+                                accounts: accounts, continuing: continuing, isCurrent: isCurrent
+                            )
+                            for index in releases.indices { releases[index].excludeFromHome(evidence.presence) }
+                            return (releases, evidence.failed)
                         }
-                        guard let regionCode else { return [UpcomingRelease]() }
+                        guard let regionCode else { return ([], false) }
                         let availability = await movieAvailability(item, regionCode)
                         guard availability.releaseDatesAvailable != false else { throw AppError.notFound }
-                        return UpcomingReleaseBuilder.movies(
+                        let releases = UpcomingReleaseBuilder.movies(
                             availability.releaseEvents,
                             for: item, interests: interests, regionCode: regionCode
                         ).filter { $0.date >= interval.start && $0.date < interval.end }
+                        return (releases, false)
                     }
                     try await checkScope(isCurrent)
-                    if !releases.isEmpty { await onProgress(releases) }
-                    return (releases, false)
+                    if !batch.releases.isEmpty { await onProgress(batch.releases) }
+                    return batch
                 } catch is CancellationError {
                     return ([], false)
                 } catch {
@@ -101,24 +110,25 @@ public enum UpcomingFeedLoader {
             return UpcomingFeedSnapshot(
                 releases: batches.flatMap(\.releases), failedSourceCount: batches.filter(\.failed).count,
                 failedTitleInterests: zip(titles, batches).reduce(into: [:]) { result, pair in
-                    if pair.1.failed {
+                    if pair.1.failed && pair.1.releases.isEmpty {
                         result[UpcomingRelease.titleKey(for: pair.0), default: []]
                             .formUnion(interests(for: pair.0))
                     }
-                }
+                },
+                failedEpisodeStateTitles: Set(batches.filter(\.failed).compactMap { $0.releases.first?.titleKey })
             )
         }
 
         return try await withThrowingTaskGroup(of: UpcomingFeedSnapshot.self) { group in
             group.addTask {
-                let watched = await map(accounts) { account -> (items: [MediaItem], failed: Bool) in
+                let watched = await map(accounts) { account -> WatchingHistory in
                     do {
                         return try await watchingTitles(account: account, isCurrent: isCurrent)
                     } catch is CancellationError {
-                        return ([], false)
+                        return WatchingHistory()
                     } catch {
                         PlozzLog.networking.error("Upcoming viewing history could not be refreshed")
-                        return ([], true)
+                        return WatchingHistory(failed: true)
                     }
                 }
                 try await checkScope(isCurrent)
@@ -131,7 +141,14 @@ public enum UpcomingFeedLoader {
                     }
                     return $0.stablePresentationID < $1.stablePresentationID
                 }
-                var snapshot = try await resolve(titles, watching: true)
+                var continuing: [MediaItemSourceIdentity: [MediaItem]] = [:]
+                for (account, history) in zip(accounts, watched) {
+                    for episode in history.continuingEpisodes {
+                        guard let seriesID = episode.seriesID else { continue }
+                        continuing[.init(accountID: account.account.id, itemID: seriesID), default: []].append(episode)
+                    }
+                }
+                var snapshot = try await resolve(titles, watching: true, continuing: continuing)
                 snapshot.failedAccountIDs = Set(
                     zip(accounts, watched).compactMap { account, result in
                         result.failed ? account.account.id : nil
@@ -161,6 +178,7 @@ public enum UpcomingFeedLoader {
                 combined.releases += snapshot.releases
                 combined.failedSourceCount += snapshot.failedSourceCount
                 combined.failedAccountIDs.formUnion(snapshot.failedAccountIDs)
+                combined.failedEpisodeStateTitles.formUnion(snapshot.failedEpisodeStateTitles)
                 for (key, interests) in snapshot.failedTitleInterests {
                     combined.failedTitleInterests[key, default: []].formUnion(interests)
                 }
@@ -188,14 +206,68 @@ public enum UpcomingFeedLoader {
         }
     }
 
+    private struct WatchingHistory: Sendable {
+        var items: [MediaItem] = []
+        var continuingEpisodes: [MediaItem] = []
+        var failed = false
+    }
+
+    private static func homeEpisodeEvidence(
+        for series: MediaItem, episodes: [UpcomingEpisode], now: Date,
+        accounts: [ResolvedAccount], continuing: [MediaItemSourceIdentity: [MediaItem]],
+        isCurrent: @escaping @MainActor @Sendable () -> Bool
+    ) async throws -> (presence: EpisodePresenceIndex, failed: Bool) {
+        let today = Calendar.current.startOfDay(for: now)
+        let candidates = episodes.filter {
+            $0.datePrecision == .dateOnly ? $0.airDate >= today : $0.airDate > now
+        }
+        var evidence: [MediaItem] = []
+        var failed = false
+        for account in accounts {
+            let accountID = account.account.id
+            guard let seriesID = accountID == series.sourceAccountID ? series.id : series.source(forAccountID: accountID)?.itemID
+            else { continue }
+            let onDeck = continuing[.init(accountID: accountID, itemID: seriesID)] ?? []
+            evidence += onDeck
+            let known = EpisodePresenceIndex(ownedEpisodes: onDeck)
+            let unchecked = candidates.filter { known.presentItem(for: $0) == nil }
+            let seasons = Set(unchecked.compactMap(\.seasonNumber))
+            let flat = unchecked.contains { $0.absoluteEpisodeNumber != nil }
+            guard !seasons.isEmpty || flat else { continue }
+            func watched(_ item: MediaItem) -> Bool {
+                item.kind == .episode && (item.isPlayed || item.hasBeenPlayed)
+                    && (item.seriesID == nil || item.seriesID == seriesID)
+            }
+            do {
+                try await checkScope(isCurrent)
+                let children = try await account.provider.children(of: seriesID)
+                evidence += children.filter(watched)
+                for season in children where season.kind == .season {
+                    guard season.seasonNumber.map(seasons.contains) == true
+                        || (flat && (season.seasonNumber == nil || season.seasonNumber == 1)) else { continue }
+                    try await checkScope(isCurrent)
+                    let items = try await account.provider.episodes(inSeason: season.id, ofSeries: seriesID)
+                    evidence += items.filter(watched)
+                }
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                failed = true
+                PlozzLog.networking.error("Upcoming episode watch state could not be refreshed")
+            }
+        }
+        return (EpisodePresenceIndex(ownedEpisodes: evidence), failed)
+    }
+
     private static func watchingTitles(
         account: ResolvedAccount,
         isCurrent: @escaping @MainActor @Sendable () -> Bool
-    ) async throws -> (items: [MediaItem], failed: Bool) {
+    ) async throws -> WatchingHistory {
         try await checkScope(isCurrent)
         let libraries = try await account.provider.libraries().filter(\.supportsUpcomingReleases)
-        guard !libraries.isEmpty else { return ([], false) }
+        guard !libraries.isEmpty else { return WatchingHistory() }
         var series: [MediaItem] = []
+        var continuingEpisodes: [MediaItem] = []
         var failed = false
         for library in libraries where [.series, .mixedLibrary, .folder, .unknown].contains(library.kind) {
             do {
@@ -243,7 +315,8 @@ public enum UpcomingFeedLoader {
                 series.append(movie)
             }
             var known = Set(series.map(\.id))
-            for episode in continuing where episode.kind == .episode {
+            continuingEpisodes = continuing.filter { $0.kind == .episode }
+            for episode in continuingEpisodes {
                 guard let id = episode.seriesID, known.insert(id).inserted else { continue }
                 try await checkScope(isCurrent)
                 var item = try await account.provider.item(id: id)
@@ -258,7 +331,7 @@ public enum UpcomingFeedLoader {
             PlozzLog.networking.error("Upcoming in-progress history could not be refreshed")
         }
         try await checkScope(isCurrent)
-        return (series, failed)
+        return WatchingHistory(items: series, continuingEpisodes: continuingEpisodes, failed: failed)
     }
 
     private static func checkScope(_ isCurrent: @MainActor @Sendable () -> Bool) async throws {

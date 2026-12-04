@@ -7,6 +7,106 @@ across on typical phones (375–440 pt wide). A short row starts at the same
 leading edge without enlarging its posters. Accessibility text sizes keep a
 single column.
 
+## Open a title with a link
+
+Have your shortcut or automation open a `plozz://` URL on the iPhone, iPad,
+or Apple TV running Plozz. Use the title ID your automation already knows:
+
+| URL | Result |
+| --- | --- |
+| `plozz://tmdb/movie/24428` | Open the details for *The Avengers* (2012). |
+| `plozz://tmdb/movie/24428?play` | Play *The Avengers* using the profile's usual resume preference. |
+| `plozz://tmdb/1585239` | Open the matching movie or series. If both match, choose one. |
+| `plozz://tmdb/tv/42` | Open the series, even if a movie has the same number. |
+| `plozz://imdb/tt2543164` | Open the matching IMDb title in your libraries. |
+
+By default, links open details. Append `?play` to request playback instead.
+Plozz matches TMDB and IMDb IDs against movies and series indexed from the
+current profile's accessible libraries. It doesn't search an online catalog.
+Online metadata can stay off if the library already supplies the ID.
+
+### Play a movie from your NAS on Apple TV
+
+The Apple TV opens the link; the NAS serves the video over SMB. If Plozz has
+indexed your NAS copy of [*The Avengers* (2012)](https://www.themoviedb.org/movie/24428-the-avengers)
+with TMDB ID `24428`, use `plozz://tmdb/movie/24428?play`. You don't need an
+SMB path, a Base64 key, or a filename change. If the file hasn't been matched,
+you can name it `The Avengers (2012) [tmdb-24428].mkv` and let Plozz scan the
+share. It can read that ID from the filename without an online lookup.
+
+If you run Home Assistant on your NAS, pair it with the Apple TV using the
+[Apple TV integration](https://www.home-assistant.io/integrations/apple_tv/#launching-apps).
+Use this action in your automation, replacing `media_player.living_room_apple_tv`
+with your TV's entity ID:
+
+```yaml
+action: media_player.play_media
+target:
+  entity_id: media_player.living_room_apple_tv
+data:
+  media_content_type: url
+  media_content_id: "plozz://tmdb/movie/24428?play"
+```
+
+### Link to a specific copy or file
+
+TMDB and IMDb links identify a title, not a particular file. Use
+`plozz://item/<key>` when you want one specific copy or edition, or a personal
+video with no catalog ID. The receiving profile needs access to the same
+source. For SMB, the configured share root and login must match. A raw `smb://`
+URL isn't an item key, and moving or renaming a file breaks its path-based link.
+
+An integration can generate the key outside Plozz. This Python example prints a link to
+`Family/Birthday.mp4` on the `Videos` share of `nas.local`, configured at the
+share root with guest access and the default SMB port:
+
+```python
+from base64 import urlsafe_b64encode
+from hashlib import sha256
+from unicodedata import normalize
+
+def b64(data):
+    return urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+def fingerprint(text):
+    return b64(sha256(normalize("NFC", text).encode("utf-8")).digest()[:12])
+
+owner = fingerprint("share:nas.local/videos#guest")
+path = "Family/Birthday.mp4"  # Relative to the configured root; preserve case.
+parts = [fingerprint(owner + "\0" + name) for name in path.split("/")]
+print(f"plozz://item/p1.{owner}.f.{'~'.join(parts)}")
+```
+
+For these inputs the URL is
+`plozz://item/p1.N3pXzXuZ3SHpTc2A.f.J2WkqqrkYXcZ-z_g~ud6glBFXPjhZfEZh`.
+
+For a server item, use `owner = fingerprint("provider|serverID|userID")`
+with the actual provider name (such as `jellyfin` or `plex`), server ID and user
+ID, not their display names. The key is `p1.<owner>.i.<item>`, where `item`
+is `b64(item_id.encode("utf-8"))`. For Plex, use the numeric server rating key.
+To pin one version, append `.` and the fingerprint of its provider file ID.
+
+For SMB, use the stored share server ID when available; older configurations
+can retain a legacy ID. New share-root IDs are `share:host/share#user`; roots
+below a share use `share:smb://host/share/Subfolder#user`. Host, share and login
+are lowercase; an empty login becomes `guest`. Keep subfolder case and include
+`:port` after the host only for non-default ports. Never include a password or
+access token. See the [reference encoder](../../Sources/CoreModels/MediaDeepLink.swift)
+and [share ID construction](../../Sources/AppRuntime/MediaShareAccountConfigurationService.swift).
+
+## Sort TV shows by their newest episode addition
+
+In a TV library’s Browse grid, **Last Episode Date Added** puts a show first
+when an episode is added, even if it aired years ago. Each show keeps one poster.
+Reverse the sort to see which shows have gone longest without an addition.
+**Date Added** still uses the show's own library date; **Release Date** uses its premiere.
+
+Plex, Jellyfin, Emby and Silo use library arrival dates. Indexed TV and anime
+shares use the date Plozz first saw the episode, not its file modification date.
+Adding another copy of the same numbered episode doesn't move the show up.
+A combined TV library uses the latest addition across copies of the same show.
+Mixed libraries, IPTV and raw file browsers do not offer this sort.
+
 ## Emby Mixed Content
 
 Mixed Content libraries appear in Settings → Libraries. By default, Browse

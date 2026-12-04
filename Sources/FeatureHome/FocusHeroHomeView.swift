@@ -23,6 +23,7 @@ struct FocusHeroRow: Identifiable {
     /// wide art. The hero steers its backdrop off it. `nil` for poster rows.
     var cardArtwork: ((MediaItem) -> [ArtworkReference])? = nil
     var liveChannels: [HomeLiveTVChannel] = []
+    var releases: [UpcomingRelease] = []
 
     func acceptsEntry(at index: Int) -> Bool {
         (index == 0 && isPlaceholder) || hasUsableContent
@@ -1644,6 +1645,16 @@ struct FocusHeroColumn: View {
         settings.showcaseLogoSize != .default || settings.showcaseTextSize != .default || appTextScale != 1
     }
 
+    private var focusedRelease: UpcomingRelease? {
+        guard let id = model.details?.item?.stablePresentationID,
+              let rowID = model.resolvedActiveRowID(in: rows) else { return nil }
+        return rows.first { $0.id == rowID }?.releases.first { $0.item.stablePresentationID == id }
+    }
+
+    private func reservesBadge(for item: MediaItem) -> Bool {
+        focusedRelease != nil || HeroScheduleLines.canShowLine(for: item)
+    }
+
     var body: some View {
         FocusHeroColumnMotion(
             content: column.environment(\.metadataTextScale, metadataScale), model: model,
@@ -1659,8 +1670,8 @@ struct FocusHeroColumn: View {
                 guard let enrich, let item = model.subject?.item else { return }
                 await metadata.load(item, using: enrich)
             }
-            .task(id: schedules.fetchKey(for: model.subject?.item)) {
-                guard let item = model.subject?.item else { return }
+            .task(id: focusedRelease == nil ? schedules.fetchKey(for: model.subject?.item) : nil) {
+                guard focusedRelease == nil, let item = model.subject?.item else { return }
                 await schedules.loadCached([item])
                 // Fetch only the title the viewer settles on.
                 try? await Task.sleep(for: .milliseconds(400))
@@ -1684,7 +1695,7 @@ struct FocusHeroColumn: View {
     private var standardColumn: some View {
         let top = FocusHeroLayout.columnTop(for: navigationStyle)
         let reference = FocusHeroLayout.lowestSlotTop
-        let badgeHeadroom: CGFloat = model.details?.item.map(HeroScheduleLines.canShowLine(for:)) == true
+        let badgeHeadroom: CGFloat = model.details?.item.map(reservesBadge(for:)) == true
             ? 36 * metadataScale + 16 : 0
         // A block of fixed height just above the pinned row, its content pinned
         // to the block's top: the logo holds one place from title to title, and a
@@ -1735,7 +1746,7 @@ struct FocusHeroColumn: View {
                             .modifier(FocusHeroContentFit(motion: model.motion))
                     } else if hasCustomSizing {
                         VStack(alignment: .leading, spacing: 0) {
-                            if HeroScheduleLines.canShowLine(for: item) {
+                            if reservesBadge(for: item) {
                                 HeroScheduleBadge(text: "Upcoming")
                                     .lineLimit(1)
                                     .hidden()
@@ -1767,7 +1778,7 @@ struct FocusHeroColumn: View {
 
     private func defaultConstrainedColumn(item: MediaItem, box: CGSize) -> some View {
         FocusHeroConstrainedDetailsLayout(logoHeight: box.height) {
-            if HeroScheduleLines.canShowLine(for: item) {
+            if reservesBadge(for: item) {
                 // Reserve the native badge height before its data arrives.
                 HeroScheduleBadge(text: "Upcoming")
                     .lineLimit(1)
@@ -1853,7 +1864,7 @@ struct FocusHeroColumn: View {
         }
         .accessibilityIdentifier("showcase-title-logo")
         .overlay(alignment: .topLeading) {
-            if let line = schedules.line(for: item) {
+            if let line = focusedRelease.map({ SeriesUpcoming.releaseLine(for: $0) }) ?? schedules.line(for: item) {
                 HeroScheduleBadge(text: line)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)

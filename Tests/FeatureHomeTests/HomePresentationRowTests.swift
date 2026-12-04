@@ -78,6 +78,11 @@ final class HomePresentationRowTests: XCTestCase {
             id: "release", titleKey: "movie", item: item, date: Date(timeIntervalSince1970: 0),
             datePrecision: .dateOnly, kind: .digital, interests: [.watchlist]
         )
+        let weekly = UpcomingRelease(
+            id: "weekly", titleKey: "series", item: MediaItem(id: "series", title: "Show", kind: .series),
+            date: upcoming.date, datePrecision: .dateOnly, kind: .episode, interests: [.watching]
+        )
+        let releases = UpcomingHomeReleases([weekly, upcoming], now: upcoming.date)
         for preset: HomeRowCustomization.Defaults in [.matchServer, .combined] {
             var customization = HomeRowCustomization(defaults: preset)
             if preset == .matchServer {
@@ -91,13 +96,16 @@ final class HomePresentationRowTests: XCTestCase {
                 isGlobalRowEnabled: visibility.isGlobalRowEnabled
             )
             let presented = HomePresentationRow.resolve(
-                rows: home, content: content, visibility: visibility, liveTV: snapshot, upcoming: [upcoming]
+                rows: home, content: content, visibility: visibility, liveTV: snapshot, upcoming: releases
             )
             let arranged = visibility.rowSections(
                 choices: HomeRowChoice.shared + HomeRowChoice.baseRows(for: source)
             ).enabled
-            // This fixture supplies an Upcoming item, so Coming Soon is both
-            // offered to the arranger and presented as a row.
+            guard case let .releases(episodes) = presented.first(where: { $0.id == .global(.upcoming) })?.source,
+                  case let .releases(movies) = presented.first(where: { $0.id == .global(.comingSoon) })?.source
+            else { return XCTFail("Both release rows must be presented") }
+            XCTAssertEqual(episodes, [weekly])
+            XCTAssertEqual(movies, [upcoming])
             XCTAssertEqual(presented.map(\.id), arranged)
             XCTAssertEqual(presented.last?.id, .libraries)
             XCTAssertTrue(presented.contains { $0.id == .liveTV })

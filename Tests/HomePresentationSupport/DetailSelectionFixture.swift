@@ -16,6 +16,7 @@ import FeatureAuth
 struct DetailSelectionFixture: View {
     @State private var probe: DetailSelectionProbe
     private let providers: [DetailSelectionProvider]
+    private let linkedItem: MediaItem?
     @State private var trailer = HeroTrailerController()
     @State private var background = HeroBackgroundSettingsModel(store: InMemoryHeroBackgroundSettingsStore(
         HeroBackgroundSettings(homeTrailerEnabled: false, detailMode: .off)
@@ -44,8 +45,21 @@ struct DetailSelectionFixture: View {
         }
         self.providers = providers
         let primary = providers[0]
+        if ProcessInfo.processInfo.arguments.contains("--selection-saved-progress") {
+            primary.advanceProgress()
+        }
         var seed = primary.seed
         seed.sources = providers.map { $0.source(for: $0.seed) }
+        if ProcessInfo.processInfo.arguments.contains("--selection-linked") {
+            var pinned = seed.selectingVersion("file-small")
+            pinned.explicitSourceSelection = true
+            pinned.explicitVersionSelection = true
+            pinned.resumePosition = 120
+            pinned.playedPercentage = 120.0 / 1800
+            linkedItem = pinned
+        } else {
+            linkedItem = nil
+        }
         #if os(tvOS)
         _detail = State(initialValue: ItemDetailViewModel(
             provider: primary, itemID: seed.id, initialItem: seed,
@@ -56,7 +70,10 @@ struct DetailSelectionFixture: View {
         #else
         SyncSetupFeatureFlag().isEnabled = false
         let store = AccountStore(secureStore: InMemorySecureStore())
-        let model = PlozziOSAppModel(accountStore: store, profileStore: ProfileStore(defaults: .standard))
+        let suite = "DetailSelectionFixture.profiles"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.removePersistentDomain(forName: suite)
+        let model = PlozziOSAppModel(accountStore: store, profileStore: ProfileStore(defaults: defaults))
         let profile = model.profiles.add(name: "Selection fixture", isAwaitingSetup: false)
         model.profiles.select(profile.id)
         model.refreshActiveProfileSettings()
@@ -89,9 +106,9 @@ struct DetailSelectionFixture: View {
             ItemDetailView(viewModel: detail, onPlay: { item in
                 probe.record(account: item.sourceAccountID, item: item.id,
                              version: item.selectedVersionID, position: item.resumePosition)
-            }, onSelectChild: { _ in }, versionPreferences: preferences)
+            }, onSelectChild: { _ in }, linkedPlaybackItem: linkedItem, versionPreferences: preferences)
             #else
-            PlozziOSItemDetailView(appModel: app, provider: providers[0], item: seed)
+            PlozziOSItemDetailView(appModel: app, provider: providers[0], item: seed, linkedItem: linkedItem)
                 .environment(app)
                 .environment(sidebar)
             #endif

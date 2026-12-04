@@ -736,8 +736,10 @@ for Continue Watching and Recently Added counts (4 by default, 1–20 each).
 `TopShelfSettingsModel` stores preferences in the current Apple TV user's
 standard defaults, shared by that user's Plozz profiles and excluded from profile transfer and sync. Household settings require an
 adult profile; changing these counts never broadens the shelf's content access.
-The page explains how top-row apps appear on the Apple TV Home Screen. The
-default-on **Show Top Shelf** switch clears published media when disabled and
+The **Show Top Shelf** label explains that the Home Screen typically shows
+the shelf for the most recently used Plozz profile after an Apple TV profile switch.
+See the [on-device findings](../TopShelfKit/README.md#apple-tv-profile-switching).
+The default-on switch clears published media when disabled and
 hides the count controls while retaining both counts for re-enabling.
 The category uses a monochrome Home Screen icon with the shelf highlighted.
 Posters / Full Screen reuse the shared `PreviewCard` focus and selection style
@@ -1127,7 +1129,9 @@ watch history and planning-list behavior are documented in
   Mobile Sort, Filter, Layout and Logo menus match the other editor rows' 44-point minimum
   content height before group insets, without changing unrelated Settings menus.
   Choose Posters, Landscape or Featured presentation, with **Logo** below Layout
-  for landscape rows. Once content is selected, a live real-title preview appears
+  for landscape rows. Apple TV Showcase offers Posters and Landscape. It previews
+  a synced Featured row as Posters without rewriting its Classic or mobile layout.
+  Once content is selected, a live real-title preview appears
   below the controls without another enclosing card, with eight additional points
   separating it from the controls. Empty drafts omit the preview.
   The preview uses Home's actual heading, rail spacing, viewport-fitted card

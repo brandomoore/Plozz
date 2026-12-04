@@ -152,7 +152,7 @@ struct HomeTab: View {
     /// is why "play from a media-share folder" only fired once you backed out to
     /// Home). These bindings drive that root-level host.
     @Binding var playRequest: PlayRequest?
-    @Binding var resumePrompt: MediaItem?
+    @Binding var resumePrompt: PlaybackResumeIntent?
     @Binding var pendingPlaylistOrigin: VideoPlaylistPlaybackOrigin?
     /// A person page raised by the in-player Cast card, to push once the player
     /// has closed. Non-nil only while THIS tab is the one on screen, so the two
@@ -733,7 +733,15 @@ struct HomeTab: View {
             .navigationDestination(for: LibraryDetailRoute.self) { route in
                 // Opened from a library tile: default detail + playback to THAT
                 // library's server (the picker still lets the user switch).
-                itemDetail(for: route.item, libraryOrigin: route.originAccountID)
+                if let scope = route.mediaLinkScope {
+                    if runtime.pendingPlay.scope(for: runtime.scopeKey) == scope {
+                        titleDetail(for: route.item, libraryOrigin: route.originAccountID, mediaLinkScope: scope)
+                    } else {
+                        MediaSourceUnavailableView()
+                    }
+                } else {
+                    itemDetail(for: route.item, libraryOrigin: route.originAccountID)
+                }
             }
             .navigationDestination(for: PlaylistDetailRoute.self) { route in
                 titleDetail(
@@ -847,6 +855,26 @@ struct HomeTab: View {
                 accounts: accounts,
                 scopeKey: runtime.scopeKey,
                 isActive: isActiveTab,
+                mediaPresentationReady: runtime.mediaLinkPresentationReady,
+                resolveMediaLink: runtime.resolveMediaLink,
+                onMediaBegin: {
+                    playRequest = nil
+                    resumePrompt = nil
+                },
+                onMediaResolved: { item, playback, request in
+                    let queue = runtime.pendingPlay
+                    let key = runtime.scopeKey
+                    guard let scope = queue.scope(for: key) else { return }
+                    withCinematicDetailNavigation(for: item) {
+                        path.append(LibraryDetailRoute(item: item, originAccountID: item.sourceAccountID, mediaLinkScope: scope))
+                    }
+                    guard let playback else { return }
+                    Task { @MainActor in
+                        await Task.yield()
+                        guard queue.allowsPresentation(request, scope: key) else { return }
+                        presentPlay(playback, linkAuthorization: { queue.allowsPresentation(request, scope: key) })
+                    }
+                },
                 // Open the title's page, then start it. Playing straight from the
                 // shelf left the viewer on Home the moment they backed out — the
                 // title they had just been watching nowhere in sight, and no way
@@ -1164,8 +1192,27 @@ struct HomeTab: View {
         let accounts: [ResolvedAccount]
         let scopeKey: String
         let isActive: Bool
+        var mediaPresentationReady = true
+        var resolveMediaLink: @MainActor (MediaDeepLink, [ResolvedAccount], LibraryMatchScope) async throws -> [MediaItem] = { _, _, _ in
+            throw AppError.notFound
+        }
+        var onMediaBegin: () -> Void = {}
+        var onMediaResolved: (MediaItem, MediaItem?, PendingPlayRequest.Request) -> Void = { _, _, _ in }
         let onResolved: (MediaItem, TopShelf.ItemReference.Action) -> Void
         @State private var failure: AppError?
+        @State private var choice: Choice?
+
+        private struct Choice {
+            let request: PendingPlayRequest.Request
+            let items: [MediaItem]
+            let scope: String
+        }
+
+        private var currentChoice: Choice? {
+            guard isActive, mediaPresentationReady, let choice, choice.scope == scopeKey,
+                  pendingPlay.allowsPresentation(choice.request, scope: scopeKey) else { return nil }
+            return choice
+        }
 
         var body: some View {
             Color.clear
@@ -1180,8 +1227,23 @@ struct HomeTab: View {
                     request: pendingPlay.request,
                     accountIDs: accounts.map(\.account.id),
                     scopeKey: scopeKey,
+                    mediaScope: mediaPresentationReady && pendingPlay.request?.isMediaLink == true
+                        ? pendingPlay.scope(for: scopeKey) : nil,
                     isActive: isActive
                 )) { await route() }
+                .confirmationDialog("Choose a title", isPresented: Binding(
+                    get: { currentChoice != nil }, set: { if !$0 { choice = nil } }
+                ), titleVisibility: .visible, presenting: currentChoice) { selection in
+                    ForEach(selection.items.indices, id: \.self) { index in
+                        let item = selection.items[index]
+                        Button {
+                            guard isActive, pendingPlay.allowsPresentation(selection.request, scope: selection.scope)
+                            else { return }
+                            pendingPlay.select(item, for: selection.request, scope: selection.scope)
+                        } label: { choiceLabel(item) }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                }
                 .alert(
                     "Unable to Open Title",
                     isPresented: Binding(
@@ -1201,6 +1263,7 @@ struct HomeTab: View {
             let request: PendingPlayRequest.Request?
             let accountIDs: [String]
             let scopeKey: String
+            let mediaScope: PendingPlayRequest.Scope?
             let isActive: Bool
         }
 
@@ -1211,18 +1274,71 @@ struct HomeTab: View {
             // something to resolve against.
             guard !accounts.isEmpty else { return }
 
+            choice = nil
+            failure = nil
             do {
-                let item = try await TopShelfItemResolver.resolve(request.reference, accounts: accounts)
-                try Task.checkCancellation()
-                guard pendingPlay.consume(request) else { return }
-                failure = nil
-                onResolved(item, request.reference.action)
+                switch request.destination {
+                case .shelf(let reference):
+                    let item = try await TopShelfItemResolver.resolve(reference, accounts: accounts)
+                    try Task.checkCancellation()
+                    guard pendingPlay.consume(request) else { return }
+                    onResolved(item, reference.action)
+                case .media(let link, let selection):
+                    guard mediaPresentationReady, let scope = pendingPlay.beginMedia(request, scope: scopeKey) else { return }
+                    onMediaBegin()
+                    let libraries = LibraryMatchScope(accountIDs: Set(accounts.map(\.account.id)),
+                                                      disabledKeys: scope.hiddenLibraries)
+                    let items = try await resolveMediaLink(link, accounts, libraries)
+                        .filter { libraries.allows(accountID: $0.sourceAccountID, libraryID: $0.libraryID) }
+                    try Task.checkCancellation()
+                    guard pendingPlay.allowsPresentation(request, scope: scopeKey) else { return }
+                    if selection == nil, items.count > 1 {
+                        guard pendingPlay.consume(request) else { return }
+                        choice = Choice(request: request, items: items, scope: scopeKey)
+                        return
+                    }
+                    guard let match = items.first(where: { selection?.matches($0) ?? true }),
+                          let account = accounts.first(where: { $0.account.id == match.sourceAccountID })
+                    else { throw AppError.notFound }
+                    let item = pinned(match, accountID: account.account.id)
+                    var playback: MediaItem?
+                    if link.play {
+                        guard let target = await HeroPlayTargetResolver.playbackTarget(for: item, provider: account.provider),
+                              libraries.allowsPlaybackTarget(target, for: item)
+                        else { throw AppError.notFound }
+                        playback = pinned(target, accountID: account.account.id)
+                    }
+                    try Task.checkCancellation()
+                    guard pendingPlay.allowsPresentation(request, scope: scopeKey), pendingPlay.consume(request) else { return }
+                    onMediaResolved(item, playback, request)
+                }
             } catch {
+                if case .media = request.destination,
+                   !pendingPlay.allowsPresentation(request, scope: scopeKey) { return }
                 guard !Task.isCancelled, !(error is CancellationError),
                       (error as? AppError) != .cancelled, pendingPlay.consume(request) else { return }
-                PlozzLog.app.error("Unable to resolve the Top Shelf action in the active account scope.")
-                failure = error as? AppError ?? .unknown("Top Shelf item unavailable")
+                PlozzLog.app.error("Unable to resolve a title link in the active account scope.")
+                failure = error as? AppError ?? (request.isMediaLink ? .notFound : .unknown("Top Shelf item unavailable"))
             }
+        }
+
+        private func pinned(_ item: MediaItem, accountID: String) -> MediaItem {
+            var item = item
+            item.editionOpeningSource = .init(accountID: accountID, itemID: item.id)
+            item.selectedSourceAccountID = accountID
+            item.explicitSourceSelection = true
+            item.explicitVersionSelection = item.selectedVersionID != nil
+            return item
+        }
+
+        private func choiceLabel(_ item: MediaItem) -> Text {
+            let server = accounts.first { $0.account.id == item.sourceAccountID }?.account.server.name
+            let kind = item.kind == .series ? Text("Series") : Text("Movie")
+            let separator = Text(verbatim: " · ")
+            let title = Text(verbatim: item.title) + separator + kind
+            let details = [item.productionYear.map { String($0) }, item.edition, server]
+                .compactMap { $0 }.joined(separator: " · ")
+            return details.isEmpty ? title : title + separator + Text(verbatim: details)
         }
     }
 
@@ -1379,7 +1495,7 @@ struct HomeTab: View {
     @ViewBuilder
     private func titleDetail(
         for item: MediaItem, libraryOrigin: String?,
-        playlistOrigin: VideoPlaylistPlaybackOrigin? = nil
+        playlistOrigin: VideoPlaylistPlaybackOrigin? = nil, mediaLinkScope: PendingPlayRequest.Scope? = nil
     ) -> some View {
         // A discovery (Seerr) title that isn't in the library — e.g. a "More Info"
         // tap on a *not-owned* featured hero slide — routes to the request-focused
@@ -1391,7 +1507,16 @@ struct HomeTab: View {
             ItemDetailView(
                 viewModel: model,
                 spoilerSettings: spoilerSettings,
-                onPlay: { requestPlay($0, playlistOrigin: playlistOrigin) },
+                onPlay: { target in
+                    if let scope = mediaLinkScope, target.explicitSourceSelection, !target.kind.needsPlaybackTargetResolution {
+                        let queue = runtime.pendingPlay
+                        let key = runtime.scopeKey
+                        guard queue.scope(for: key) == scope else { return }
+                        presentPlay(target, linkAuthorization: { queue.scope(for: key) == scope })
+                    } else {
+                        requestPlay(target, playlistOrigin: playlistOrigin)
+                    }
+                },
                 onSelectChild: { navigate($0, libraryOrigin: libraryOrigin) },
                 onNavigate: { navigate($0, asOwnSubject: $0.kind == .episode) },
                 onSelectPerson: { person, accountID in
@@ -1401,6 +1526,7 @@ struct HomeTab: View {
                 heroTrailerResolver: makeHeroTrailerResolver(),
                 preservesHeroTrailerOnDisappear: preservesHeroTrailerOnReturn,
                 initialSeasonID: item.seasonID,
+                linkedPlaybackItem: mediaLinkScope != nil ? item : nil,
                 seerConnected: seer.isConfigured,
                 onRequest: { item in
                     let outcome = await seer.request(item, identity: activeSeerrIdentity)
@@ -1466,7 +1592,8 @@ struct HomeTab: View {
     /// Presents the player for an already-resolved, directly-playable `target`
     /// (movie or episode), honoring the profile's resume confirmation preference.
     private func presentPlay(
-        _ target: MediaItem, playlistOrigin: VideoPlaylistPlaybackOrigin? = nil
+        _ target: MediaItem, playlistOrigin: VideoPlaylistPlaybackOrigin? = nil,
+        linkAuthorization: (@MainActor () -> Bool)? = nil
     ) {
         if target.opensExternalSource {
             do {
@@ -1475,6 +1602,7 @@ struct HomeTab: View {
                 Task {
                     await externalOpening.open(target, provider: provider) {
                         profilesModel?.activeProfileID == profileID && isProfileAuthorized()
+                            && linkAuthorization?() != false
                     }
                 }
             } catch {
@@ -1482,27 +1610,25 @@ struct HomeTab: View {
             }
             return
         }
+        let intent = PlaybackResumeIntent(target, linkAuthorization: linkAuthorization)
+        guard intent.isAuthorized else { return }
         pendingPlaylistOrigin = playlistOrigin
-        if target.effectiveDiscPlayback(default: playbackSettings.discPlayback) != .openMenu,
-           playbackSettings.shouldAskBeforeResuming(at: target.resumePosition) {
-            HandoffDiagnostics.emit(
-                "tap RESUME_PROMPT item=\(target.id) provider=\(target.sourceAccountID ?? "nil")"
-            )
-            playRequest = nil
-            resumePrompt = target
-        } else {
-            let playlist: VideoPlaylistPlaybackContext? = playlistOrigin.flatMap { origin in
+        intent.present(settings: playbackSettings, playRequest: $playRequest, resumePrompt: $resumePrompt) {
+            playlistOrigin.flatMap { origin in
                 guard let provider = try? resolveProvider(origin.accountID, in: accounts) else { return nil }
                 return VideoPlaylistPlaybackContext(origin: origin, provider: provider)
             }
-            let request = PlayRequest(item: target, startPosition: target.resumePosition ?? 0, playlist: playlist)
+        }
+        if resumePrompt != nil {
+            HandoffDiagnostics.emit(
+                "tap RESUME_PROMPT item=\(target.id) provider=\(target.sourceAccountID ?? "nil")"
+            )
+        } else if let request = playRequest {
             pendingPlaylistOrigin = nil
             HandoffDiagnostics.emit(
                 "tap PLAY trace=\(request.traceID.uuidString.prefix(8)) item=\(target.id) "
                     + "provider=\(target.sourceAccountID ?? "nil")"
             )
-            resumePrompt = nil
-            playRequest = request
         }
     }
 

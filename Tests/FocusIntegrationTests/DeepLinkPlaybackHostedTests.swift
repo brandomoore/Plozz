@@ -12,6 +12,103 @@ import XCTest
 
 @MainActor
 final class DeepLinkPlaybackHostedTests: XCTestCase {
+    func testAmbiguousPlayLinkWaitsForChoiceThenRechecksAndPinsChosenFile() async throws {
+        let host = try await makeHost()
+        let probe = host.probe
+        let link = try XCTUnwrap(MediaDeepLink.parse(XCTUnwrap(URL(string: "plozz://tmdb/42?play"))))
+        var chosen = probe.provider.movie("second").taggingSource("fixture")
+        chosen.selectedVersionID = "file-two"
+        probe.linkMatches = [probe.provider.movie("first").taggingSource("fixture"), chosen]
+        probe.pendingPlay.enqueue(link)
+        let request = try XCTUnwrap(probe.pendingPlay.request)
+        try await waitUntil {
+            probe.linkLookups == 1 && probe.pendingPlay.request == nil
+                && host.window.rootViewController?.presentedViewController != nil
+        }
+        XCTAssertTrue(probe.path.isEmpty)
+        XCTAssertNil(probe.playRequest)
+
+        probe.pendingPlay.select(chosen, for: request, scope: "fixture")
+        try await waitUntil { probe.playRequest?.item.id == "second" }
+        XCTAssertEqual(probe.linkLookups, 2)
+        XCTAssertEqual(probe.path, ["second"])
+        XCTAssertEqual(probe.playRequest?.item.selectedVersionID, "file-two")
+        XCTAssertEqual(probe.playRequest?.item.explicitSourceSelection, true)
+        XCTAssertEqual(probe.playRequest?.item.explicitVersionSelection, true)
+        try await waitForPlayback(probe, title: "second", count: 1)
+        XCTAssertTrue(probe.preparedIDs.isEmpty, "A resolved file must not run normal source/version discovery.")
+    }
+
+    func testColdMediaLinkOpensDetailsWithoutPlaybackAfterAdmission() async throws {
+        let host = try await makeHost(accountsReady: false, authorized: false)
+        let probe = host.probe
+        let link = try XCTUnwrap(MediaDeepLink.parse(XCTUnwrap(URL(string: "plozz://imdb/tt2543164"))))
+        probe.linkMatches = [probe.provider.movie("movie").taggingSource("fixture")]
+        probe.pendingPlay.enqueue(link)
+        probe.accountsReady = true
+        XCTAssertNil(probe.pendingPlay.request)
+        probe.authorized = true
+        try await waitUntil { probe.path == ["movie"] }
+        XCTAssertEqual(probe.linkLookups, 1)
+        XCTAssertNil(probe.playRequest)
+    }
+
+    func testProfileChangeDismissesLinkedResumeAndRejectsLateChoice() async throws {
+        let host = try await makeHost()
+        let probe = host.probe
+        let link = try XCTUnwrap(MediaDeepLink.parse(XCTUnwrap(URL(string: "plozz://tmdb/42?play"))))
+        var item = probe.provider.movie("resume").taggingSource("fixture")
+        item.selectedVersionID = "file-two"
+        probe.linkMatches = [item]
+        probe.pendingPlay.enqueue(link)
+        try await waitUntil {
+            (host.window.rootViewController?.presentedViewController as? UIAlertController)?.title == "resume"
+        }
+        let intent = try XCTUnwrap(probe.resumePrompt)
+        XCTAssertNil(probe.playRequest)
+        XCTAssertEqual(intent.item.selectedVersionID, "file-two")
+        probe.homeScope = "new-profile"
+        XCTAssertNil(intent.request(at: 0))
+        try await waitUntil { probe.resumePrompt == nil && host.window.rootViewController?.presentedViewController == nil }
+        XCTAssertTrue(probe.opened.isEmpty)
+    }
+
+    func testScopedChoiceCannotReplayAfterProfileChanges() async throws {
+        let host = try await makeHost()
+        let probe = host.probe
+        let link = try XCTUnwrap(MediaDeepLink.parse(XCTUnwrap(URL(string: "plozz://tmdb/42?play"))))
+        let chosen = probe.provider.movie("first").taggingSource("fixture")
+        probe.linkMatches = [chosen, probe.provider.movie("second").taggingSource("fixture")]
+        probe.pendingPlay.enqueue(link)
+        let request = try XCTUnwrap(probe.pendingPlay.request)
+        try await waitUntil { probe.linkLookups == 1 && probe.pendingPlay.request == nil }
+        probe.homeScope = "new-profile"
+        probe.pendingPlay.select(chosen, for: request, scope: "fixture")
+        XCTAssertNil(probe.pendingPlay.request)
+        XCTAssertTrue(probe.path.isEmpty)
+        XCTAssertNil(probe.playRequest)
+    }
+
+    func testProfileChangeDuringChoiceRevalidationDiscardsLateAnswer() async throws {
+        let host = try await makeHost()
+        let probe = host.probe
+        let link = try XCTUnwrap(MediaDeepLink.parse(XCTUnwrap(URL(string: "plozz://tmdb/42?play"))))
+        let chosen = probe.provider.movie("first").taggingSource("fixture")
+        probe.linkMatches = [chosen, probe.provider.movie("second").taggingSource("fixture")]
+        probe.pendingPlay.enqueue(link)
+        let request = try XCTUnwrap(probe.pendingPlay.request)
+        try await waitUntil { probe.linkLookups == 1 && probe.pendingPlay.request == nil }
+        probe.holdLookup = true
+        defer { probe.releaseLookup() }
+        probe.pendingPlay.select(chosen, for: request, scope: "fixture")
+        try await waitUntil { probe.heldLookup != nil }
+        probe.homeScope = "new-profile"
+        probe.releaseLookup()
+        try await waitUntil { probe.pendingPlay.request == nil }
+        XCTAssertTrue(probe.path.isEmpty)
+        XCTAssertNil(probe.playRequest)
+    }
+
     func testWarmLinkReplacesPlayingTitleAndSameTitleCanBeRequestedAgain() async throws {
         let host = try await makeHost()
         host.probe.play("first")
@@ -33,7 +130,7 @@ final class DeepLinkPlaybackHostedTests: XCTestCase {
         try await waitUntil { host.probe.engines[0].status == .idle }
         XCTAssertEqual(host.probe.models.count, 1, "The resume choice must precede playback.")
         XCTAssertNil(host.probe.playRequest, "The old request must not reopen when the prompt is cancelled.")
-        XCTAssertEqual(host.probe.resumePrompt?.id, "resume")
+        XCTAssertEqual(host.probe.resumePrompt?.item.id, "resume")
         try await waitUntil {
             (host.window.rootViewController?.presentedViewController as? UIAlertController)?.title == "resume"
         }
@@ -92,7 +189,7 @@ final class DeepLinkPlaybackHostedTests: XCTestCase {
             (host.window.rootViewController?.presentedViewController as? UIAlertController)?.title == "resume"
         }
         XCTAssertNil(host.probe.playRequest)
-        XCTAssertEqual(host.probe.resumePrompt?.id, "resume")
+        XCTAssertEqual(host.probe.resumePrompt?.item.id, "resume")
         XCTAssertEqual(host.probe.opened, ["first"])
         try await waitUntil { host.probe.engines[0].status == .idle }
         XCTAssertEqual(host.probe.engines[0].status, .idle)
@@ -236,7 +333,25 @@ private struct DeepLinkPlaybackFixture: View {
                 HomeTab.DeepLinkPlayRouter(
                     pendingPlay: probe.pendingPlay,
                     accounts: probe.accountsReady ? [probe.account] : [],
-                    scopeKey: "fixture", isActive: true,
+                    scopeKey: probe.homeScope, isActive: true,
+                    resolveMediaLink: { _, _, _ in
+                        probe.linkLookups += 1
+                        if probe.holdLookup {
+                            await withCheckedContinuation { probe.heldLookup = $0 }
+                        }
+                        return probe.linkMatches
+                    },
+                    onMediaResolved: { detail, playback, request in
+                        probe.path.append(detail.id)
+                        if let playback {
+                            let home = probe.homeScope
+                            let intent = PlaybackResumeIntent(playback, linkAuthorization: { [weak probe] in
+                                probe?.pendingPlay.allowsPresentation(request, scope: home) == true
+                            })
+                            intent.present(settings: PlaybackSettings(askBeforeResuming: true),
+                                           playRequest: $probe.playRequest, resumePrompt: $probe.resumePrompt)
+                        }
+                    },
                     onResolved: { item, action in
                         probe.path.append(item.id)
                         guard action == .play else { return }
@@ -246,9 +361,9 @@ private struct DeepLinkPlaybackFixture: View {
             }
             .playbackPresentation(
                 playRequest: $probe.playRequest, resumePrompt: $probe.resumePrompt,
-                onResume: { item, position in
+                onResume: { intent, position in
                     probe.resumePrompt = nil
-                    probe.playRequest = PlayRequest(item: item, startPosition: position)
+                    probe.playRequest = intent.request(at: position)
                 }
             ) { request in
                 PlayerPresentation(
@@ -258,6 +373,7 @@ private struct DeepLinkPlaybackFixture: View {
                     showDiagnostics: false, themePalette: .dark,
                     versionPreferences: probe.preferences,
                     prepareVersion: { _, item in
+                        probe.preparedIDs.append(item.id)
                         if item.id == "slow-version" {
                             probe.preparingSlowVersion = true
                             do {
@@ -287,17 +403,26 @@ private final class DeepLinkPlaybackProbe {
     let defaults: UserDefaults
     let preferences: VersionPreferenceStore
     var playRequest: PlayRequest?
-    var resumePrompt: MediaItem?
+    var resumePrompt: PlaybackResumeIntent?
     var models: [PlayerViewModel] = []
     var engines: [any VideoEngine] = []
     var opened: [String] = []
     var path: [String] = []
     var accountsReady = true
     var authorized = true
+    var homeScope = "fixture"
+    var linkMatches: [MediaItem] = []
+    var linkLookups = 0
+    var preparedIDs: [String] = []
+    var holdLookup = false
+    var heldLookup: CheckedContinuation<Void, Never>?
     var renderTick = 0
     var preparingSlowVersion = false
     var cancelledSlowVersion = false
-    @ObservationIgnored lazy var pendingPlay = PendingPlayRequest(isAuthorized: { [weak self] in
+    @ObservationIgnored lazy var pendingPlay = PendingPlayRequest(currentScope: { [weak self] home in
+        guard self?.homeScope == home else { return nil }
+        return .init(home: home, authorization: home, hiddenLibraries: [])
+    }, isAuthorized: { [weak self] in
         self?.authorized == true
     })
 
@@ -322,10 +447,16 @@ private final class DeepLinkPlaybackProbe {
         pendingPlay.enqueue(TopShelf.itemReference(from: TopShelf.itemDeepLink(id: id))!)
     }
 
+    func releaseLookup() {
+        holdLookup = false
+        heldLookup?.resume()
+        heldLookup = nil
+    }
+
     func present(_ item: MediaItem) {
         if item.resumePosition != nil {
             playRequest = nil
-            resumePrompt = item
+            resumePrompt = PlaybackResumeIntent(item)
         } else {
             resumePrompt = nil
             playRequest = PlayRequest(item: item, startPosition: 0, versionPreferences: preferences)

@@ -6,6 +6,73 @@ import UIKit
 import XCTest
 
 final class TopShelfContentBuilderTests: XCTestCase {
+    func testSystemUserSwitchServesThatUsersSelectedShelfWithoutTheApp() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let partitions = ["first": UUID(), "second": UUID(), "unvisited": UUID()]
+        func files(_ user: String) -> TopShelfStore.SnapshotFiles {
+            .init(groupDirectory: root, systemUser: partitions[user]!)
+        }
+        for user in ["first", "second"] {
+            var item = entry(account: "plex")
+            item.title = "\(user) movie"
+            var shelf = snapshot(item: item)
+            shelf.authorizationID = UUID()
+            // Even the same Plozz profile may have different settings on each OS user.
+            shelf.displayOwner = Data("shared profile".utf8)
+            try files(user).save(shelf)
+        }
+        for user in ["first", "second", "first"] {
+            let response = TopShelfContentBuilder.read { files(user) }
+            let content = try XCTUnwrap(response.content as? TVTopShelfSectionedContent)
+            XCTAssertEqual(content.sections.first?.items.first?.title, "\(user) movie")
+            XCTAssertEqual(response.status, .served)
+            XCTAssertEqual(response.authorizationID, files(user).load()?.authorizationID)
+        }
+        let unvisited = TopShelfContentBuilder.read { files("unvisited") }
+        XCTAssertEqual(unvisited.status, .noAuthorizedSnapshot)
+        XCTAssertNil(unvisited.content)
+        var users = ["first", "second"].makeIterator()
+        let changed = TopShelfContentBuilder.read { users.next().map(files) }
+        XCTAssertEqual(changed.status, .selectionChanged)
+        XCTAssertNil(changed.authorizationID)
+        XCTAssertNil(changed.content, "Switching system users during a request must not return the previous viewer's titles")
+        files("first").revoke()
+        XCTAssertNil(TopShelfContentBuilder.read { files("first") }.content)
+        XCTAssertEqual(TopShelfContentBuilder.read { files("second") }.status, .served)
+    }
+
+    func testUpgradeBindsOnlyTheAppsSelectedViewerAndKeepsItsArtwork() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let legacy = TopShelfStore.SnapshotFiles(directory: root)
+        let current = TopShelfStore.SnapshotFiles(groupDirectory: root, systemUser: UUID())
+        let returning = Data("returning".utf8)
+        let art = legacy.artworkDirectory(for: returning).appendingPathComponent("poster.png")
+        try FileManager.default.createDirectory(at: art.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data([1, 2, 3]).write(to: art)
+        var old = snapshot(item: .init(id: "1", title: "Returning", imageURL: art))
+        old.sections = [old.sections[0]]
+        old.displayOwner = returning
+        old.authorizationID = UUID()
+        try legacy.save(old)
+        var other = old
+        other.displayOwner = Data("other".utf8)
+        other.authorizationID = UUID()
+        try legacy.save(other)
+        XCTAssertNil(current.load(), "A shared root grant is not a system-user selection")
+        try current.importLegacyViewer(Data("unvisited".utf8), from: legacy)
+        XCTAssertNil(current.load())
+        try current.importLegacyViewer(returning, from: legacy)
+        legacy.revoke()
+        let saved = try XCTUnwrap(current.load())
+        XCTAssertEqual(saved.displayOwner, returning)
+        XCTAssertNotEqual(saved.authorizationID, old.authorizationID)
+        let newArt = try XCTUnwrap(saved.sections.first?.items.first?.imageURL)
+        XCTAssertNotEqual(art, newArt)
+        XCTAssertEqual(try Data(contentsOf: newArt), Data([1, 2, 3]))
+    }
+
     func testDifferentViewerGrantsNeverReuseNativeCardIdentity() throws {
         let item = entry(account: "plex")
         for fullScreen in [false, true] {

@@ -31,6 +31,104 @@ final class IdentityIndexModelTests: XCTestCase {
         XCTAssertTrue(model.identitySnapshotStore.current.isEmpty)
     }
 
+    func testMediaLinkMatchesBothCatalogKindsButTypedPlayOnlyReturnsTheRequestedKind() async throws {
+        var show = movie("series", account: "b", tmdb: "42")
+        show.kind = .series
+        show.providerIDs["Imdb"] = "tt2543164"
+        let a = resolved("a", movies: [movie("film", account: "a", tmdb: "42")])
+        let b = resolved("b", libraryKind: .mixedLibrary, movies: [show])
+        let model = makeWarmModel(namespace: uniqueNamespace(), accounts: { [a, b] })
+        func lookup(_ path: String, _ sources: [ResolvedAccount]) async throws -> [MediaItem] {
+            let link = try XCTUnwrap(MediaDeepLink.parse(XCTUnwrap(URL(string: "plozz://" + path))))
+            return try await model.resolveMediaLink(link, accounts: sources)
+        }
+        let both = try await lookup("tmdb/42?play", [a, b])
+        XCTAssertEqual(Set(both.map(\.kind)), [.movie, .series])
+        let typed = try await lookup("tmdb/movie/42?play", [a, b])
+        XCTAssertEqual(typed.map(\.id), ["film"])
+        let imdb = try await lookup("imdb/tt2543164", [b])
+        XCTAssertEqual(imdb.map(\.sourceAccountID), ["b"])
+        let bare = try XCTUnwrap(MediaDeepLink.parse(XCTUnwrap(URL(string: "plozz://tmdb/42"))))
+        let visible = try await model.resolveMediaLink(bare, accounts: [a, b],
+            scope: .init(accountIDs: ["a", "b"], disabledKeys: ["a:lib"]))
+        XCTAssertEqual(visible.map(\.id), ["series"])
+        do {
+            _ = try await lookup("imdb/tt2543164", [a])
+            XCTFail("The index cannot grant access to an excluded source")
+        } catch AppError.notFound {}
+    }
+
+    func testCatalogLinkUsesReachableCopyButPreservesFailureWhenNoCopyIsAvailable() async throws {
+        let offline = resolved("a", movies: [movie("1", account: "a", tmdb: "42")], itemError: .serverUnreachable)
+        let online = resolved("b", movies: [movie("2", account: "b", tmdb: "42")])
+        let model = makeWarmModel(namespace: uniqueNamespace(), accounts: { [offline, online] })
+        let link = try XCTUnwrap(MediaDeepLink.parse(XCTUnwrap(URL(string: "plozz://tmdb/movie/42"))))
+        let matches = try await model.resolveMediaLink(link, accounts: [offline, online])
+        XCTAssertEqual(matches.map(\.sourceAccountID), ["b"])
+        do {
+            _ = try await model.resolveMediaLink(link, accounts: [offline])
+            XCTFail("An unreachable copy is not a missing title")
+        } catch AppError.serverUnreachable {}
+    }
+
+    func testExactLinkNeverSubstitutesServerOrVersion() async throws {
+        var item = movie("123", account: "a", tmdb: "1")
+        item.versions = [MediaVersion(id: "first"), MediaVersion(id: "second")]
+        let a = resolved("a", movies: [item])
+        let b = resolved("b", movies: [movie("123", account: "b", tmdb: "1")])
+        let model = makeWarmModel(namespace: uniqueNamespace(), accounts: { [a, b] })
+        func link(_ version: String) throws -> MediaDeepLink {
+            // The sending install signed in independently and has a different local UUID.
+            let sender = Account(id: UUID().uuidString, from: a.provider.session)
+            return try XCTUnwrap(MediaDeepLink.parse(XCTUnwrap(MediaDeepLink.itemURL(
+                accountID: sender.mediaLinkSourceID, itemID: "123", versionID: version
+            ))))
+        }
+
+        let exact = try await model.resolveMediaLink(link("second"), accounts: [b, a])
+        XCTAssertEqual(exact.map(\.sourceAccountID), ["a"])
+        XCTAssertEqual(exact.first?.selectedVersionID, "second")
+        XCTAssertEqual(exact.first?.versions.map(\.id), ["second"])
+        for (version, sources) in [("gone", [a, b]), ("second", [b])] {
+            do {
+                _ = try await model.resolveMediaLink(link(version), accounts: sources)
+                XCTFail("An unavailable exact target can't fall back")
+            } catch AppError.notFound {}
+        }
+    }
+
+    func testHiddenConflictingSupplierTagDoesNotMaskVisibleFilm() async throws {
+        var first = movie("1", account: "a", tmdb: "42")
+        var second = movie("2", account: "b", tmdb: "42")
+        first.providerIDs["Imdb"] = "tt0000001"
+        second.providerIDs["Imdb"] = "tt0000002"
+        let a = resolved("a", movies: [first]), b = resolved("b", movies: [second])
+        let model = makeWarmModel(namespace: uniqueNamespace(), accounts: { [a, b] })
+        let link = try XCTUnwrap(MediaDeepLink.parse(XCTUnwrap(URL(string: "plozz://tmdb/movie/42"))))
+        let visible = try await model.resolveMediaLink(link, accounts: [a, b],
+            scope: .init(accountIDs: ["a", "b"], disabledKeys: ["a:lib"]))
+        XCTAssertEqual(visible.map(\.id), ["2"])
+    }
+
+    func testMediaLinkDiscardsColdLookupIfProfileSwitches() async throws {
+        var profile = "first"
+        let gate = IdentityWarmGate()
+        let a = resolved("a", movies: [movie("1", account: "a", tmdb: "42")], gate: gate)
+        let model = IdentityIndexModel(activeAccounts: { [a] }, namespace: { profile }, onPublish: {},
+                                       persistenceStore: InMemoryIdentityIndexStore())
+        let link = try XCTUnwrap(MediaDeepLink.parse(XCTUnwrap(URL(string: "plozz://tmdb/42?play"))))
+        let task = Task { try await model.resolveMediaLink(link, accounts: [a]) }
+        let started = await waitUntil { await gate.entered() }
+        XCTAssertTrue(started)
+        profile = "second"
+        model.reset()
+        await gate.release()
+        do {
+            _ = try await task.value
+            XCTFail("No result from the previous viewer should reach navigation")
+        } catch AppError.cancelled {}
+    }
+
     func testBackgroundScanContextCoversHydrationButDoesNotLeakIntoInteractiveWork() async throws {
         let gate = IdentityWarmGate()
         await gate.release()
@@ -206,9 +304,11 @@ final class IdentityIndexModelTests: XCTestCase {
     private func resolved(
         _ accountID: String,
         kind: ProviderKind = .jellyfin,
+        libraryKind: MediaItemKind = .movie,
         movies: [MediaItem],
         gate: IdentityWarmGate? = nil,
-        librariesUnavailable: Bool = false
+        librariesUnavailable: Bool = false,
+        itemError: AppError? = nil
     ) -> ResolvedAccount {
         let userSession = session(accountID, kind: kind)
         let account = Account(
@@ -221,8 +321,8 @@ final class IdentityIndexModelTests: XCTestCase {
         return ResolvedAccount(
             account: account,
             provider: FakeIndexProvider(
-                kind: kind, session: userSession, movies: movies, gate: gate,
-                librariesUnavailable: librariesUnavailable
+                kind: kind, session: userSession, libraryKind: libraryKind, movies: movies, gate: gate,
+                librariesUnavailable: librariesUnavailable, itemError: itemError
             )
         )
     }
@@ -631,27 +731,31 @@ private actor IdentityWarmGate {
 private final class FakeIndexProvider: MediaProvider, @unchecked Sendable {
     let kind: ProviderKind
     let session: UserSession
+    private let libraryKind: MediaItemKind
     private let movies: [MediaItem]
     private let gate: IdentityWarmGate?
     private let librariesUnavailable: Bool
+    private let itemError: AppError?
     var catalogIdentityRequiresEnrichment: Bool { kind == .silo }
 
     init(
-        kind: ProviderKind, session: UserSession, movies: [MediaItem],
-        gate: IdentityWarmGate?, librariesUnavailable: Bool
+        kind: ProviderKind, session: UserSession, libraryKind: MediaItemKind, movies: [MediaItem],
+        gate: IdentityWarmGate?, librariesUnavailable: Bool, itemError: AppError?
     ) {
         self.kind = kind
         self.session = session
+        self.libraryKind = libraryKind
         self.movies = movies
         self.gate = gate
         self.librariesUnavailable = librariesUnavailable
+        self.itemError = itemError
     }
 
     func libraries() async throws -> [MediaLibrary] {
         await gate?.recordScope()
         if let gate { await gate.wait() }
         if librariesUnavailable { throw AppError.invalidResponse }
-        return movies.isEmpty ? [] : [MediaLibrary(id: "lib", title: "Movies", kind: .movie)]
+        return movies.isEmpty ? [] : [MediaLibrary(id: "lib", title: "Library", kind: libraryKind)]
     }
 
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
@@ -664,6 +768,7 @@ private final class FakeIndexProvider: MediaProvider, @unchecked Sendable {
 
     func item(id: String) async throws -> MediaItem {
         await gate?.recordScope()
+        if let itemError { throw itemError }
         guard let match = movies.first(where: { $0.id == id }) else { throw AppError.notFound }
         return match
     }

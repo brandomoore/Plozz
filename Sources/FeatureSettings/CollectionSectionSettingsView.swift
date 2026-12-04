@@ -42,12 +42,25 @@ struct CollectionSectionSettingsView: View {
     @State private var preferencesSaveFailed = false
     #if os(tvOS)
     @State private var exitConfirmation = SettingsPageBackConfirmation()
+    @Environment(HeroSettingsModel.self) private var hero: HeroSettingsModel?
     #endif
     @FocusState private var isNameFocused: Bool
     @Environment(CardStyleSettingsModel.self) private var cards
     @Environment(\.homeContentSnapshot) private var homeSnapshot
     @Environment(\.locale) private var locale
     @SettingsPageDismiss private var dismiss
+
+    private var usesShowcase: Bool {
+        #if os(tvOS)
+        hero?.settings.followsFocus == true
+        #else
+        false
+        #endif
+    }
+
+    private var presentedCardStyle: CollectionSection.CardStyle {
+        usesShowcase ? draft.cardStyle.showcaseStyle : draft.cardStyle
+    }
 
     init(
         section: CollectionSection, isNew: Bool = false,
@@ -132,9 +145,12 @@ struct CollectionSectionSettingsView: View {
                     HomeContentFilterOptions(query: $draft.query)
                 }
                 .accessibilityIdentifier("collection-section-filter")
-                SettingsMenuRow(title: "Layout", value: Text(draft.cardStyle.title), minimumContentHeight: 44) {
-                    Picker("Layout", selection: $draft.cardStyle) {
-                        ForEach(CollectionSection.CardStyle.allCases, id: \.self) { style in
+                SettingsMenuRow(title: "Layout", value: Text(presentedCardStyle.title), minimumContentHeight: 44) {
+                    Picker("Layout", selection: Binding(
+                        get: { presentedCardStyle },
+                        set: { if $0 != presentedCardStyle { draft.cardStyle = $0 } }
+                    )) {
+                        ForEach(CollectionSection.CardStyle.allCases.filter { !usesShowcase || $0 != .featured }, id: \.self) { style in
                             Text(style.title).tag(style)
                         }
                     }
@@ -320,7 +336,8 @@ struct CollectionSectionSettingsView: View {
         case let .loaded(items):
             HomeRowPreviewView(
                 title: draft.localizedTitle.map(Text.init) ?? Text(verbatim: draft.title),
-                items: items, style: draft.cardStyle, spoilers: spoilerSettings, hasMore: previewHasMore
+                items: items, style: presentedCardStyle, spoilers: spoilerSettings,
+                hasMore: previewHasMore, isShowcase: usesShowcase
             )
             #if !os(tvOS)
             .padding(.horizontal, -24)

@@ -596,7 +596,6 @@
                         }
                     }
                     .environment(\.plozzNavigationContentInset, 0)
-                    .environment(\.plozzCardCaptionView, .home)
                     #else
                     VStack(alignment: .leading, spacing: 12) {
                         dayTitle(day)
@@ -607,6 +606,7 @@
                     }
                     #endif
                 }
+                .environment(\.plozzCardCaptionView, .home)
                 .frame(minHeight: day == days.last ? minimumLastDayHeight : 0, alignment: .top)
                 #if os(tvOS)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -655,7 +655,12 @@
         private let onFocusChange: ((MediaItem?) -> Void)?
         private let onCardFocused: ((MediaItem) -> Void)?
         @Environment(\.mediaItemNavigator) private var navigate
-        @Environment(\.locale) private var locale
+        private let style: PosterCardView.Style
+        private let isShowcase: Bool
+
+        public static func cardStyle(for id: HomeRowID) -> PosterCardView.Style {
+            id == .global(.upcoming) ? .landscape : .poster
+        }
         #if os(iOS)
             @Environment(\.plozzCardStyle) private var cardStyle
             @Environment(\.mediaItemArtworkNavigator) private var navigateArtwork
@@ -664,6 +669,8 @@
         public init(
             title: Text = Text("Coming Soon"),
             releases: [UpcomingRelease],
+            rowID: HomeRowID = .global(.comingSoon),
+            isShowcase: Bool = false,
             onFocusEntered: (() -> Void)? = nil,
             onFocusChange: ((MediaItem?) -> Void)? = nil,
             onCardFocused: ((MediaItem) -> Void)? = nil,
@@ -671,6 +678,8 @@
         ) {
             self.title = title
             self.releases = releases
+            self.style = Self.cardStyle(for: rowID)
+            self.isShowcase = isShowcase
             self.onSeeAll = onSeeAll
             self.onFocusEntered = onFocusEntered
             self.onFocusChange = onFocusChange
@@ -678,22 +687,26 @@
         }
 
         public var body: some View {
+            rail
+                .environment(\.plozzShowsProgressBars, false)
+                .environment(\.plozzShowsUnwatchedEpisodeCount, false)
+                .environment(\.plozzWatchStatusIndicator, .hidden)
+        }
+
+        @ViewBuilder private var rail: some View {
             #if os(tvOS)
                 MediaRowView(
-                    title: title, items: releases.map(\.item), style: .landscape,
+                    title: title, items: releases.map(\.item), style: style,
                     leadingInset: 0, onFocusEntered: onFocusEntered,
                     onFocusChange: onFocusChange, onCardFocused: onCardFocused,
-                    statusCue: { item in
-                        guard
-                            let release = releases.first(where: {
-                                $0.item.stablePresentationID == item.stablePresentationID
-                            })
-                        else { return nil }
-                        return statusCue(for: release)
-                    },
                     onSelect: { navigate?($0) }
                 )
+                .cardSubtitles { item in
+                    releases.first { $0.item.stablePresentationID == item.stablePresentationID }
+                        .map { SeriesUpcoming.releaseLine(for: $0) }
+                }
                 .browsingRow(onSeeAll)
+                .transformEnvironment(\.plozzCardCaptionsHidden) { if isShowcase { $0 = true } }
             #elseif os(iOS)
                 PlozziOSHomeRailLayout { metrics in
                     PlozziOSMediaSection(
@@ -707,12 +720,15 @@
                                     else { navigate?(release.item) }
                                 } label: {
                                     PosterCardView(
-                                        item: release.item, style: .landscape,
-                                        reservesSubtitleSpace: false, statusCue: statusCue(for: release)
+                                        item: release.item, style: style,
+                                        captionSubtitle: SeriesUpcoming.releaseLine(for: release),
+                                        compactCaptionSubtitle: release.compactCaption
                                     ) {}
                                 }
                                 .buttonStyle(.plain)
-                                .frame(width: metrics.cardSlotWidth(for: .landscape, cardStyle: cardStyle))
+                                .accessibilityLabel(Text(verbatim: release.item.title))
+                                .accessibilityValue(Text(SeriesUpcoming.releaseLine(for: release)))
+                                .frame(width: metrics.cardSlotWidth(for: style, cardStyle: cardStyle))
                             }
                         }
                     }
@@ -720,17 +736,27 @@
                 .environment(\.plozzCardCaptionView, .home)
             #endif
         }
+    }
 
-        private func statusCue(for release: UpcomingRelease) -> Text {
-            let date = release.date.formatted(.dateTime.month(.abbreviated).day().locale(locale))
-            if let subtitle = release.subtitle {
-                return Text(LocalizedStringResource(
-                    "upcoming.release.status",
-                    defaultValue: "\(date) · \(subtitle)",
-                    comment: "Coming Soon card cue. First placeholder is a locale-formatted release date; second is an already localized season/episode subtitle. Preserve both; their order and separator may be adapted."
-                ))
+    private extension UpcomingRelease {
+        var compactCaption: CompactCardSubtitle {
+            let day = Date.FormatStyle.dateTime.month(.abbreviated).day()
+            let format = Calendar.current.isDate(date, equalTo: Date(), toGranularity: .year) ? day : day.year()
+            let dateFormat = datePrecision == .dateAndTime ? format.hour().minute() : format
+            let context: LocalizedStringResource
+            if kind == .digital {
+                context = "Digital"
+            } else if episodes.count > 1 {
+                context = "\(episodes.count) episodes"
+            } else if episodes.first?.episodeNumber == 1, let season = episodes.first?.seasonNumber, season > 1 {
+                context = "Season \(season)"
+            } else {
+                context = posterSubtitle ?? "New episode"
             }
-            return Text(verbatim: date)
+            return CompactCardSubtitle(
+                short: Text(SeriesUpcoming.releaseDetail(context, date: date, format: dateFormat)),
+                minimum: Text(date, format: dateFormat)
+            )
         }
     }
 
@@ -743,6 +769,16 @@
             @Environment(\.mediaItemArtworkNavigator) private var navigateArtwork
         #endif
 
+        private var spokenSubtitle: LocalizedStringResource {
+            let date = release.date
+            let format = Date.FormatStyle.dateTime.month(.abbreviated).day().year()
+            let dateFormat = release.datePrecision == .dateAndTime ? format.hour().minute() : format
+            if let subtitle = release.subtitle {
+                return SeriesUpcoming.releaseDetail(subtitle, date: date, format: dateFormat)
+            }
+            return "Digital release \(date, format: dateFormat)"
+        }
+
         var body: some View {
             #if os(iOS)
             MediaArtworkZoomButton(id: release.item.stablePresentationID) { source in
@@ -750,6 +786,8 @@
                 else { navigate?(release.item) }
             } label: { card }
             .buttonStyle(.plain)
+            .accessibilityLabel(Text(verbatim: release.item.title))
+            .accessibilityValue(Text(spokenSubtitle))
             #else
             card
             #endif
@@ -758,11 +796,15 @@
         private var card: some View {
             PosterCardView(
                 item: release.item, style: .poster, captionSubtitle: release.posterSubtitle,
+                accessibilitySubtitle: spokenSubtitle,
                 focusRequest: focusRequest,
                 onFocusRequestHandled: {
                     if let focusRequest { onFocusRequestHandled?(focusRequest) }
                 }
             ) { navigate?(release.item) }
+            .environment(\.plozzShowsProgressBars, false)
+            .environment(\.plozzShowsUnwatchedEpisodeCount, false)
+            .environment(\.plozzWatchStatusIndicator, .hidden)
         }
     }
 

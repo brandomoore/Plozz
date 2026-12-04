@@ -51,7 +51,7 @@ def info_documents(*languages: str) -> dict[Path, dict]:
 
 class LanguageReleaseParityTests(unittest.TestCase):
     def test_episode_indices_are_identifiers_but_release_counts_require_plurals(self) -> None:
-        for key in ("Season %lld · Episode %lld", "S%lld · E%lld"):
+        for key in ("Season %lld · Episode %lld", "S%lld · E%lld", "Season %lld premiere"):
             with self.subTest(key=key):
                 self.assertEqual(l10n_sync.plural_problems({key: {}}), [])
         for key in ("%lld episodes", "Season %lld · %lld episodes", "S%lld · %lld episodes"):

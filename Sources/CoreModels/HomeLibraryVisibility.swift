@@ -32,6 +32,19 @@ public struct LibraryMatchScope: Equatable, Sendable {
         return !disabledKeys.contains { $0.hasPrefix("\(accountID):") }
     }
 
+    /// A sparse episode may inherit a verified parent's library, but not a
+    /// different show's library or a grant belonging to another server user.
+    public func allowsPlaybackTarget(_ target: MediaItem, for item: MediaItem) -> Bool {
+        guard let owner = item.sourceAccountID, target.sourceAccountID == owner else { return false }
+        let parentID: String?
+        if target.id == item.id && target.kind == item.kind { parentID = item.id }
+        else if target.kind == .episode && item.kind == .series { parentID = target.seriesID }
+        else if target.kind == .episode && item.kind == .season { parentID = target.seasonID }
+        else { return false }
+        if let parentID, parentID != item.id { return false }
+        return allows(accountID: owner, libraryID: target.libraryID ?? (parentID == item.id ? item.libraryID : nil))
+    }
+
     public func scopedIndex(
         _ lookup: @escaping @Sendable (MediaItem) -> [MediaSourceRef]
     ) -> @Sendable (MediaItem) -> [MediaSourceRef] {
@@ -421,6 +434,7 @@ public struct HomeLibraryVisibility: Codable, Equatable, Sendable {
     // MARK: - Codable (backward compatible)
 
     private enum CodingKeys: String, CodingKey {
+        case hasSeparateReleaseRows
         case mergeLibrariesOnHome
         case disabledKeys
         case explicitlyEnabledKeys
@@ -478,6 +492,18 @@ public struct HomeLibraryVisibility: Codable, Equatable, Sendable {
             ContinueWatchingAction.self, forKey: .continueWatchingAction
         ) ?? .default
         self.rowCustomization = try container.decodeIfPresent(HomeRowCustomization.self, forKey: .rowCustomization)
+        if !container.contains(.hasSeparateReleaseRows) {
+            // The former Coming Soon switch controlled both types of release.
+            if disabledGlobalHomeRows.contains(HomeGlobalRow.comingSoon.rawValue) {
+                disabledGlobalHomeRows.insert(HomeGlobalRow.upcoming.rawValue)
+            }
+            if rowCustomization?.hidden.contains(.global(.comingSoon)) == true {
+                rowCustomization?.hidden.insert(.global(.upcoming))
+            }
+            if let index = rowCustomization?.order.firstIndex(of: .global(.comingSoon)) {
+                rowCustomization?.order.insert(.global(.upcoming), at: index + 1)
+            }
+        }
         self.collectionSections = try container.decodeIfPresent([CollectionSection].self, forKey: .collectionSections) ?? []
         self.mergeNextUpIntoContinueWatching = try container.decodeIfPresent(
             Bool.self, forKey: .mergeNextUpIntoContinueWatching
@@ -498,6 +524,7 @@ public struct HomeLibraryVisibility: Codable, Equatable, Sendable {
 
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(true, forKey: .hasSeparateReleaseRows)
         try container.encode(mergeLibrariesOnHome, forKey: .mergeLibrariesOnHome)
         try container.encode(disabledKeys.sorted(), forKey: .disabledKeys)
         try container.encode(explicitlyEnabledKeys.sorted(), forKey: .explicitlyEnabledKeys)
@@ -543,6 +570,7 @@ public enum ContinueWatchingAction: String, CaseIterable, Codable, Sendable {
 public enum HomeGlobalRow: String, CaseIterable, Codable, Sendable {
     case continueWatching
     case comingSoon
+    case upcoming
     case watchlist
     case recentlyAdded
 
@@ -551,6 +579,8 @@ public enum HomeGlobalRow: String, CaseIterable, Codable, Sendable {
         switch self {
         case .comingSoon:
             return "Coming Soon"
+        case .upcoming:
+            return "Upcoming"
         case .continueWatching:
             return LocalizedStringResource(
                 "homeRow.continueWatching",

@@ -1,6 +1,17 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
+/// Alternatives in order of preference for narrow, single-line card subtitles.
+public struct CompactCardSubtitle {
+    let short: Text
+    let minimum: Text
+
+    public init(short: Text, minimum: Text) {
+        self.short = short
+        self.minimum = minimum
+    }
+}
+
 /// Only the focused copy owns an animation. Removing it also removes its
 /// presentation transform, even during the return trip when the model is already at zero.
 public struct FocusedMarqueeMotion<Content: View>: View {
@@ -110,6 +121,7 @@ public struct FocusedMarqueeMotion<Content: View>: View {
 /// masked, because there is nothing to fade.
 public struct PlozzMarqueeText: View {
     private let text: Text
+    private let compactText: CompactCardSubtitle?
     private let font: Font
     private let color: Color
     private let inset: CGFloat
@@ -128,9 +140,11 @@ public struct PlozzMarqueeText: View {
         color: Color,
         inset: CGFloat,
         fadeWidth: CGFloat? = nil,
-        isFocused: Bool
+        isFocused: Bool,
+        compactText: CompactCardSubtitle? = nil
     ) {
         self.text = text
+        self.compactText = compactText
         self.font = font
         self.color = color
         self.inset = inset
@@ -181,7 +195,17 @@ public struct PlozzMarqueeText: View {
     @ViewBuilder
     public var body: some View {
         #if os(iOS)
-        text
+        Group {
+            if let compactText {
+                ViewThatFits(in: .horizontal) {
+                    text.fixedSize(horizontal: true, vertical: false)
+                    compactText.short.fixedSize(horizontal: true, vertical: false)
+                    compactText.minimum
+                }
+            } else {
+                text
+            }
+        }
             .font(font)
             .foregroundStyle(color)
             .lineLimit(1)

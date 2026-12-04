@@ -244,7 +244,8 @@ actor LibraryQuerySession {
     ) async throws {
         let key = Key(
             files: page.filters.filter.needsFileMetadata,
-            sort: source.libraryQueryInventorySortKey(page.sort.field),
+            sort: page.sort.field == .lastEpisodeDateAdded
+                ? .lastEpisodeDateAdded : source.libraryQueryInventorySortKey(page.sort.field),
             episodes: (kind == .series || kind == .mixedLibrary || kind == .unknown)
                 && (page.filters.filter.needsFileMetadata
                     || [.inProgress, .unwatched].contains(page.filters.filter)
@@ -399,7 +400,10 @@ actor LibraryQuerySession {
             await progress(offset, batch.totalCount)
             await Task.yield()
         } while offset < (expectedTotal ?? 0)
-        if episodes && records.contains(where: { $0.kind == .series }) {
+        let needsEpisodeDates = page.sort.field == .lastEpisodeDateAdded
+        if records.contains(where: { record in
+            record.kind == .series && (episodes || (needsEpisodeDates && record.values?.lastEpisodeDateAdded == nil))
+        }) {
             struct EpisodeState {
                 var played: Bool
                 var inProgress: Bool
@@ -443,6 +447,8 @@ actor LibraryQuerySession {
                         let index = bySeries[
                             Self.seriesKey(accountID: episode.reference.accountID, id: seriesID)]
                     {
+                        if needsEpisodeDates { records[index].includeEpisodeAddedDate(episode.values?.dateAdded) }
+                        guard episodes else { continue }
                         records[index].includeEpisodeFacts(episode)
                         let parent = Self.seriesKey(
                             accountID: episode.reference.accountID, id: seriesID)
