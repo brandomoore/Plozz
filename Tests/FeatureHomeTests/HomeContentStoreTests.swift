@@ -469,6 +469,33 @@ final class HomeContentStoreTests: XCTestCase {
         }
     }
 
+    func testPreparedReadersSurviveSharedEvictionButNotAnotherWritersClear() async throws {
+        let saved = tempDir.appendingPathComponent("saved")
+        let cold = tempDir.appendingPathComponent("cold")
+        let key = HeroConfigurationKey(settings: .default)
+        let profiles = ["one", "two", "three", "four"]
+        for id in profiles {
+            let writer = HomeContentStore(namespace: id, directory: saved)
+            let item = MediaItem(id: id, title: id, kind: .movie)
+            writer.save(.init(latest: [item]))
+            writer.saveHero([item], for: key)
+        }
+        try FileManager.default.copyItem(at: saved, to: cold)
+        let readers = profiles.map { HomeContentStore(namespace: $0, directory: cold) }
+        for reader in readers {
+            await HomeContentPrewarmer.shared.prepare { reader }
+        }
+        for (id, reader) in zip(profiles, readers) {
+            XCTAssertEqual(reader.cachedRows?.latest.map(\.id), [id])
+            XCTAssertEqual(reader.heroItems(for: key, cacheOnly: true)?.map(\.id), [id])
+        }
+        for id in profiles { HomeContentStore(namespace: id, directory: cold).clear() }
+        for reader in readers {
+            XCTAssertNil(reader.cachedRows)
+            XCTAssertNil(reader.heroItems(for: key, cacheOnly: true))
+        }
+    }
+
     func testFailedOverwriteDoesNotPublishAttemptedRowsOrHero() throws {
         let key = HeroConfigurationKey(settings: HeroSettings.default)
         let store = HomeContentStore(directory: tempDir)

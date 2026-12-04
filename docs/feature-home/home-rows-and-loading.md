@@ -11,8 +11,11 @@ playback do not start another fade. Reduce Motion skips the animation.
 Both shells construct Home from prepared memory only. If the profile's files
 are cold, the existing Home load prepares the rows, hero and exposure history
 off the main actor before fetching providers. It checks authorization and load
-ownership again before publishing. Profile files and their wire format are
-unchanged. Continue Watching still waits for live data.
+ownership again before publishing. The active reader retains its prepared values
+if another profile evicts them from the shared cache, but respects later writes
+and clears for its own profile. Both shells seed the hero from the prepared
+lineup before live curation. If the first refresh fails, restored discovery rows
+remain visible; Continue Watching still waits for live data.
 
 ## Upcoming and Coming Soon
 

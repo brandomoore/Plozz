@@ -67,6 +67,20 @@ public final class HomeHeroRuntimeState {
 
     public init() {}
 
+    func hydrateLaunchHero(
+        from model: HomeViewModel, settings: HeroSettings?, disabledKeys: Set<String>, language: String
+    ) {
+        guard !hasHydratedCache, completedKey == nil, items.isEmpty else { return }
+        if let settings, let cached = model.cachedHeroItems(for: settings, language: language) {
+            cachedKey = HeroConfigurationKey(settings: settings, language: language)
+            cachedDisabledLibraryKeys = disabledKeys
+            cachedItems = cached
+            hasHydratedCache = true
+        } else {
+            hasHydratedCache = !model.needsLaunchPreparation
+        }
+    }
+
     func synchronizeRequestContext(_ context: String) {
         guard requestStatusContext != context else { return }
         items = HeroDiscoveryStatus.clearingRequestStatus(in: items)
@@ -81,7 +95,7 @@ public final class HomeHeroRuntimeState {
         let previous = items
         let sameRequestContext = requestStatusContext == requestContext
         resetForSourceScopeChange()
-        hasHydratedCache = true
+        hasHydratedCache = !cached.isEmpty
         cachedDisabledLibraryKeys = disabledKeys
         cachedItems = HeroDiscoveryStatus.retainingRequestStatus(
             in: cached, from: previous, sameRequestContext: sameRequestContext
@@ -406,15 +420,10 @@ public struct HomeView: View {
         self.onBrowse = onBrowse
         self.configuredServerCount = configuredServerCount
         self.enabledServerCount = enabledServerCount
-        if !heroRuntime.hasHydratedCache {
-            heroRuntime.hasHydratedCache = true
-            if let settings = Self.curationSettings(for: heroSettings?.effectiveSettings),
-               let cached = viewModel.cachedHeroItems(for: settings, language: metadataLanguage) {
-                heroRuntime.cachedKey = HeroConfigurationKey(settings: settings, language: metadataLanguage)
-                heroRuntime.cachedDisabledLibraryKeys = visibility.visibility.disabledKeys
-                heroRuntime.cachedItems = cached
-            }
-        }
+        heroRuntime.hydrateLaunchHero(
+            from: viewModel, settings: Self.curationSettings(for: heroSettings?.effectiveSettings),
+            disabledKeys: visibility.visibility.disabledKeys, language: metadataLanguage
+        )
     }
 
     public var body: some View {
@@ -812,7 +821,12 @@ public struct HomeView: View {
             }
             // Recompute the curated hero set whenever Home content or the hero
             // config changes. Off the main actor via the curator's async sources.
-            .task(id: heroRecomputeKey) {
+            .task(id: viewModel.needsLaunchPreparation ? nil : heroRecomputeKey) {
+                guard !Task.isCancelled, !viewModel.needsLaunchPreparation else { return }
+                heroRuntime.hydrateLaunchHero(
+                    from: viewModel, settings: curationSettings,
+                    disabledKeys: visibility.visibility.disabledKeys, language: locale.identifier
+                )
                 await recomputeHero(
                     content: heroContent,
                     randomLibraries: randomLibraries,

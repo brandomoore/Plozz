@@ -145,7 +145,7 @@ actor HomeSnapshotPersistence {
 private final class HeroExposureState {
     private static var states: [String: HeroExposureState] = [:]
     private static var scopeOrder: [String] = []
-    private let scopeOwner: any HomeContentStoring
+    private let scopeOwner: (any HomeContentStoring)?
     var history: HeroExposureHistory
 
     private(set) var hasLoaded: Bool
@@ -160,7 +160,9 @@ private final class HeroExposureState {
     private init(history: HeroExposureHistory?, store: any HomeContentStoring) {
         self.history = history ?? HeroExposureHistory()
         self.hasLoaded = history != nil
-        self.scopeOwner = store
+        // A file path survives reader disposal. Only instance-based identities
+        // need an owner to prevent reuse of their object address.
+        self.scopeOwner = (store as? HomeContentStore)?.isFileBacked == true ? nil : store
     }
 
     static func state(for store: any HomeContentStoring) -> HeroExposureState {
@@ -445,7 +447,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     private let contentStore: HomeContentStoring
     private let accountsAreResolved: Bool
     private var durableStore: HomeContentStore? { contentStore as? HomeContentStore }
-    private var needsLaunchPreparation = false
+    public private(set) var needsLaunchPreparation = false
     private var cachedRows: Content? {
         guard !isInvalidated, isSnapshotAccessAllowed() else { return nil }
         if let durableStore { return durableStore.cachedRows }
@@ -938,7 +940,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     /// refresh (e.g. surfacing a brand-new resume after playback) — the currently
     /// loaded rows stay on screen until the fresh content swaps in, so there's no
     /// skeleton flash or focus reset for a background update.
-    public func load(showLoadingState: Bool) async {
+    public func load(showLoadingState requestedLoadingState: Bool) async {
         guard canLoadContent else { return }
         deferNavigationRefreshGeneration &+= 1
         // Coalesce concurrent loads. A load is a fan-out across every signed-in
@@ -996,7 +998,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 armCollectionRefresh()
             }
         }
-        PlozzLog.boot("HomeVM.load START vm=\(UInt(bitPattern: ObjectIdentifier(self).hashValue)) accounts=\(accounts.count) state=\(state.diagnosticName) silent=\(!showLoadingState)")
+        var showLoadingState = requestedLoadingState
         loadingVisibility = currentVisibility()
         if needsLaunchPreparation, let durableStore {
             guard isSnapshotAccessAllowed() else { return }
@@ -1008,12 +1010,14 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 if retryCancelledPreparation { wantsReloadAfterCurrent = true }
                 return
             }
-            needsLaunchPreparation = false
             heroExposureState.restoreIfNeeded(durableStore.cachedExposure)
             if !isShowingCachedSnapshot, !hasReceivedLiveContent {
                 hydrateCachedRows()
+                if isShowingCachedSnapshot { showLoadingState = false }
             }
+            needsLaunchPreparation = false
         }
+        PlozzLog.boot("HomeVM.load START vm=\(UInt(bitPattern: ObjectIdentifier(self).hashValue)) accounts=\(accounts.count) state=\(state.diagnosticName) silent=\(!showLoadingState)")
         let homeLoad = HomeLoadLibraryInventory()
         await prepareVisibility(homeLoad)
         guard canLoadContent, generation == loadGeneration else { return }

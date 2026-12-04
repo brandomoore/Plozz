@@ -228,6 +228,8 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
     private let maxAge: TimeInterval
     private let heroMaxAge: TimeInterval
 
+    var isFileBacked: Bool { fileURL != nil }
+
     public var persistenceScope: String {
         fileURL?.standardizedFileURL.path
             ?? "disabled:\(ObjectIdentifier(self))"
@@ -281,7 +283,7 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
     private static let legacySeedSourceSchemaDirName = "plozz-home-content-v5"
     private static let legacyWatchlistSeedSuffix = "-legacy-watchlist-seed"
 
-    // Keep at most two decoded row/hero files, not a full Home for every profile.
+    // Share at most two decoded row/hero files between store instances.
     private static let maximumMemoScopes = 2
     private static let lock = NSLock()
     // Order file mutations and their memo publication. Presentation reads
@@ -294,6 +296,33 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
     private static var heroMemoRevision: [String: UInt64] = [:]
     private static var heroClearRevision: [String: UInt64] = [:]
     private static var heroExposureMemo: [String: HeroExposureHistory] = [:]
+
+    // Keep the worker's result alive for this reader's handoff to Home, even
+    // when other profiles evict its shared entry before the main actor resumes.
+    // Access under `lock`; a mutation through any store retires the old value.
+    private struct Prepared<Value> {
+        let revision: UInt64
+        let value: Value?
+
+        static func current(
+            _ shared: Value??, revision: UInt64, retaining local: inout Self?
+        ) -> Self? {
+            if let shared { local = Self(revision: revision, value: shared) }
+            else if local?.revision != revision { local = nil }
+            return local
+        }
+    }
+
+    private var preparedRows: Prepared<Stored>?
+    private var preparedHero: Prepared<StoredHero>?
+
+    private func rowEntryLocked(_ path: String) -> Prepared<Stored>? {
+        .current(Self.memo[path], revision: Self.memoRevision[path, default: 0], retaining: &preparedRows)
+    }
+
+    private func heroEntryLocked(_ path: String) -> Prepared<StoredHero>? {
+        .current(Self.heroMemo[path], revision: Self.heroMemoRevision[path, default: 0], retaining: &preparedHero)
+    }
 
     public init(
         namespace: String? = nil,
@@ -356,14 +385,15 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
 
     var cachedRows: HomeViewModel.Content? {
         guard let fileURL else { return nil }
-        return visible(Self.lock.withLock { Self.memo[fileURL.path] ?? nil })
+        return visible(Self.lock.withLock { rowEntryLocked(fileURL.path)?.value })
     }
 
     var needsLaunchPreparation: Bool {
         guard let fileURL, let heroFileURL, let heroExposureFileURL else { return false }
         return Self.lock.withLock {
-            Self.memo[fileURL.path] == nil || Self.heroMemo[heroFileURL.path] == nil
-                || Self.heroExposureMemo[heroExposureFileURL.path] == nil
+            let rows = rowEntryLocked(fileURL.path)
+            let hero = heroEntryLocked(heroFileURL.path)
+            return rows == nil || hero == nil || Self.heroExposureMemo[heroExposureFileURL.path] == nil
         }
     }
 
@@ -381,17 +411,18 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
             guard let fileURL else { return nil }
             let key = fileURL.path
             Self.lock.lock()
-            if let cached = Self.memo[key] {
+            if let cached = rowEntryLocked(key) {
                 Self.lock.unlock()
-                return visible(cached)
+                return visible(cached.value)
             }
             let revision = Self.memoRevision[key, default: 0]
             Self.lock.unlock()
             let result = readSnapshot(fileURL)
             let current = Self.lock.withLock {
-                guard Self.memoRevision[key, default: 0] == revision else { return Self.memo[key] ?? nil }
-                Self.remember(result, for: key, in: &Self.memo)
-                return result
+                if Self.memoRevision[key, default: 0] == revision {
+                    Self.remember(result, for: key, in: &Self.memo)
+                }
+                return rowEntryLocked(key)?.value
             }
             return visible(current)
         }
@@ -543,7 +574,7 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
     func retention(for key: HeroConfigurationKey) -> HeroRetention? {
         guard let path = heroFileURL?.path else { return nil }
         return Self.lock.withLock {
-            guard let stored = Self.heroMemo[path] ?? nil, stored.key == key else { return nil }
+            guard let stored = heroEntryLocked(path)?.value, stored.key == key else { return nil }
             return HeroRetention(clearRevision: Self.heroClearRevision[path, default: 0],
                                  expiresAt: stored.savedAt.addingTimeInterval(heroMaxAge))
         }
@@ -618,13 +649,13 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
         guard let heroFileURL else { return nil }
         let path = heroFileURL.path
         Self.lock.lock()
-        let memoized = Self.heroMemo[path]
+        let memoized = heroEntryLocked(path)
         let revision = Self.heroMemoRevision[path, default: 0]
         Self.lock.unlock()
 
         let stored: StoredHero?
         if let memoized {
-            stored = memoized
+            stored = memoized.value
         } else {
             guard !cacheOnly else { return nil }
             stored = readHero(at: heroFileURL)
@@ -633,6 +664,7 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
             // the older read over its invalidation and cache it indefinitely.
             if Self.heroMemoRevision[path, default: 0] == revision {
                 Self.remember(stored, for: path, in: &Self.heroMemo)
+                preparedHero = Prepared(revision: revision, value: stored)
             }
             Self.lock.unlock()
         }

@@ -1582,6 +1582,30 @@ final class HomeViewModelSnapshotHydrationTests: XCTestCase {
         XCTAssertFalse(vm.hasLiveContinueWatching)
         XCTAssertEqual(vm.rowFailures[.continueWatching], .serverUnreachable)
     }
+
+    func testColdFirstAppearanceRetainsDiscoveryButNotResumeDuringOutage() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let original = directory.appendingPathComponent("saved")
+        let cold = directory.appendingPathComponent("cold")
+        var cached = snapshot(cwIDs: ["last-session-resume"])
+        cached.latest = [MediaItem(id: "discovery", title: "Discovery", kind: .movie)]
+        HomeContentStore(directory: original).save(cached)
+        try FileManager.default.copyItem(at: original, to: cold)
+        let provider = FakeMediaProvider(allItems: [])
+        provider.continueWatchingError = .serverUnreachable
+        provider.latestError = .serverUnreachable
+        let home = makeViewModel(provider: provider, contentStore: HomeContentStore(directory: cold))
+        defer { home.invalidate() }
+        XCTAssertNil(home.state.value)
+
+        await home.loadIfNeeded(for: .default)
+
+        XCTAssertEqual(home.state.value?.latest.map(\.id), ["discovery"])
+        XCTAssertEqual(home.state.value?.continueWatching, [])
+        XCTAssertFalse(home.hasLiveContinueWatching)
+        XCTAssertEqual(home.rowFailures[.continueWatching], .serverUnreachable)
+    }
 }
 
 private actor HomeProgressCounter {

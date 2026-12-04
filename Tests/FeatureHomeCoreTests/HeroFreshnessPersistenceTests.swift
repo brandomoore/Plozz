@@ -104,6 +104,24 @@ final class HeroFreshnessPersistenceTests: XCTestCase {
         XCTAssertTrue(otherStore.loadHeroExposureHistory().entries.isEmpty)
     }
 
+    func testExposureRegistryReleasesAFileBackedReaderWhenHomeIsRetired() async throws {
+        let directory = try ownedDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        weak var reader: HomeContentStore?
+        do {
+            let store = HomeContentStore(directory: directory)
+            reader = store
+            let config = settings()
+            store.saveHero([item("cached")], for: .init(settings: config))
+            let home = model(store)
+            XCTAssertEqual(home.cachedHeroItems(for: config)?.first?.id, "cached")
+            home.recordHeroExposure(item("cached"))
+            await home.waitForHeroExposurePersistence()
+            home.invalidate()
+        }
+        XCTAssertNil(reader)
+    }
+
     func testEvictionKeepsSelectedLineupsButExplicitClearRetiresOnlyItsProfile() throws {
         let directory = try ownedDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

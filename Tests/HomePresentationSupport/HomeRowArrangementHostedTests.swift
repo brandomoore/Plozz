@@ -1332,6 +1332,88 @@ final class HomeRowArrangementHostedTests: XCTestCase {
     }
     #endif
 
+    func testColdFeaturedHeroPaintsBeforeProviderRefresh() async throws {
+        let suite = "ColdFeaturedHero.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let provider = ContinueWatchingChannelsProvider()
+        #if os(tvOS)
+        let hero = HeroSettingsModel(store: InMemoryHeroSettingsStore())
+        let visibility = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(defaults: defaults))
+        let language = Self.windowLocale.identifier
+        #else
+        let app = PlozziOSAppModel(
+            appAdmissionStore: AppAdmissionStore(defaults: defaults),
+            accountStore: AccountStore(secureStore: InMemorySecureStore()),
+            profileStore: ProfileStore(defaults: defaults)
+        )
+        app.accountsProviders.registry.register(.jellyfin) { _ in provider }
+        try app.accountStore.add(provider.account, token: "fixture")
+        app.accountsProviders.reloadAccounts()
+        let profile = app.profiles.add(name: "Fixture", activeAccountIDs: [provider.account.id], isAwaitingSetup: false)
+        app.profiles.markFirstRunProfileSetupComplete()
+        app.selectProfile(profile.id)
+        defer { app.profiles.remove(profile.id) }
+        app.offlineMode.isEnabled = true
+        XCTAssertTrue(app.allowsHomeContentLoading)
+        let hero = app.settings.hero
+        let visibility = app.settings.homeVisibility
+        let language = "en"
+        #endif
+        hero.settings = HeroSettings(
+            isEnabled: true, sources: [.featured], maxItems: 1, trailersEnabled: false,
+            hideWatched: false, randomLibraryKeys: [], autoAdvance: false, autoAdvanceSeconds: 10
+        )
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let saved = directory.appendingPathComponent("saved")
+        let cold = directory.appendingPathComponent("cold")
+        let writer = HomeContentStore(directory: saved)
+        writer.save(.init(latest: [.init(id: "row", title: "Row item", kind: .movie)]))
+        writer.saveHero(
+            [.init(id: "featured", title: "Moon Harbor", kind: .movie, allowsTitleBasedMetadataMatching: false)],
+            for: HeroConfigurationKey(settings: hero.effectiveSettings, language: language)
+        )
+        try FileManager.default.copyItem(at: saved, to: cold)
+        let refresh = AsyncStream<Void>.makeStream()
+        let coldStore = HomeContentStore(directory: cold)
+        let model = HomeViewModel(
+            accounts: [.init(account: provider.account, provider: provider)],
+            profileNamespace: suite, layoutStore: InMemoryHomeLayoutStore(),
+            contentStore: coldStore, currentVisibility: { visibility.visibility },
+            prepareVisibility: { for await _ in refresh.stream {} }
+        )
+        defer { model.invalidate(); refresh.continuation.finish() }
+        XCTAssertNil(model.cachedHeroItems(for: hero.effectiveSettings, language: language))
+        try await withWindow {
+            #if os(tvOS)
+            HomeView(
+                viewModel: model, visibility: visibility, metadataLanguage: language, heroSettings: hero,
+                heroBackground: HeroBackgroundSettingsModel(store: InMemoryHeroBackgroundSettingsStore()),
+                heroTrailerController: HeroTrailerController(), heroIsFrontmost: true,
+                heroRuntime: HomeHeroRuntimeState(), seerConnected: true,
+                onSelectItem: { _ in }, onPlayItem: { _ in }, onSelectLibrary: { _ in }, onBrowse: { _ in }
+            )
+            #else
+            NavigationStack {
+                PlozziOSHomeView(appModel: app, viewModel: model, onAddServer: {}, onShowSettings: {})
+            }
+            .environment(app)
+            .environment(HeroTrailerController())
+            .environment(PlozziOSSidebarGeometryModel())
+            #endif
+        } inspect: { window in
+            let deadline = ContinuousClock.now + .seconds(8)
+            var text = ""
+            repeat {
+                text = try await self.capture(window, name: "Cold Featured hero").map(\.0).joined(separator: " ")
+            } while !text.localizedCaseInsensitiveContains("Moon Harbor") && .now < deadline
+            XCTAssertTrue(text.localizedCaseInsensitiveContains("Moon Harbor"), text)
+            XCTAssertEqual(model.state.value?.latest.map(\.id), ["row"])
+            XCTAssertFalse(model.hasCompletedLiveLoad)
+        }
+    }
+
     func testHomeContinueWatchingDoesNotRenderRecentLiveChannels() async throws {
         let suite = "HomeContinueWatchingChannels.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
