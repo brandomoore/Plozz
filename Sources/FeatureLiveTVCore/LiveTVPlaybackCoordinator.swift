@@ -341,7 +341,7 @@ public final class LiveTVPlaybackCoordinator {
     }
 
     public func synchronizePlayerState() {
-        guard preparation.current == nil else {
+        guard preparation.current == nil && preparation.retainedForReplacement == nil else {
             hasPlayerPresentation = true
             return
         }

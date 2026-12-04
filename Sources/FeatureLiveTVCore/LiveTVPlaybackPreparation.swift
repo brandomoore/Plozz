@@ -261,7 +261,6 @@ public final class LiveTVPlaybackPreparation {
         playbackFailure = nil
         discardUnauthorizedCurrent()
         var candidate: PreparedLiveTVLeaseOwner?
-        var preconnectTask: Task<Void, Never>?
         var resolving = false
 
         do {
@@ -347,22 +346,13 @@ public final class LiveTVPlaybackPreparation {
                 }
                 // A replacement URL must not reach the player while a previous
                 // IPTV proxy is still draining its provider connection.
-                let pendingCloseTasks = iptvCleanupIDs.compactMap { leaseCloseTasks[$0] }
-                if !pendingCloseTasks.isEmpty, let candidate {
-                    // Launch upstream preconnect on a background thread the instant old proxy
-                    // sockets finish closing, without waiting behind SwiftUI on @MainActor.
-                    preconnectTask = Task.detached(priority: .userInitiated) {
-                        for closeTask in pendingCloseTasks { await closeTask.value }
-                        guard !Task.isCancelled else { return }
-                        await candidate.preconnectIfSupported()
-                    }
-                }
-                let pending = cleanups.filter { iptvCleanupIDs.contains($0.key) }.map(\.value)
-                for cleanup in pending { await cleanup.value }
+                let pendingCloseIDs = Array(iptvCleanupIDs)
+                let pendingCloseTasks = pendingCloseIDs.compactMap { leaseCloseTasks[$0] }
+                for closeTask in pendingCloseTasks { await closeTask.value }
+                for id in pendingCloseIDs { finishedCleanup(id) }
                 try requireCurrent(requestID, binding: binding)
             }
             guard commit() else {
-                preconnectTask?.cancel()
                 finishPreparation(requestID)
                 pendingLeases.removeValue(forKey: requestID)
                 if let candidate { await release(candidate).value }
@@ -380,7 +370,7 @@ public final class LiveTVPlaybackPreparation {
             )
             finishPreparation(requestID)
             if let previous { release(previous) }
-            if preconnectTask == nil, let candidate {
+            if let candidate {
                 // Detached at userInitiated priority so the upstream connect begins immediately
                 // without waiting behind SwiftUI's fullscreen mount on @MainActor.
                 Task.detached(priority: .userInitiated) {
@@ -389,7 +379,6 @@ public final class LiveTVPlaybackPreparation {
             }
             return true
         } catch {
-            preconnectTask?.cancel()
             pendingLeases.removeValue(forKey: requestID)
             if generation == requestID {
                 finishPreparation(requestID)

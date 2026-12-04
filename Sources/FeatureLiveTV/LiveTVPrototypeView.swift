@@ -541,7 +541,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                     }
                 }
                 #if os(tvOS)
-                .onPreferenceChange(LiveTVPreviewActivityKey.self) { previewActivity = $0 }
                 .animation(playerTransition, value: multiview.panes.map(\.id))
                 .animation(playerTransition, value: multiview.panes.map { ($0.preparation.current ?? $0.preparation.retainedForReplacement) != nil })
                 #endif
