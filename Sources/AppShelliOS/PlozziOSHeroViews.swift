@@ -403,6 +403,8 @@ struct PlozziOSHeroRequest {
     var isRequesting: Bool
     var actingName: String?
     var onRequest: (MediaItem) -> Void
+    var requestTitle: LocalizedStringResource = "Request"
+    var unavailableStatus: LocalizedStringResource?
     /// The current season summary. The shared Seasons sheet owns per-season actions.
     var seasonAvailability: MediaRequestAvailability? = nil
     /// Home and detail heroes open the same season manager.
@@ -451,7 +453,7 @@ struct PlozziOSHeroRequestButton: View {
                     .disabled(request.isRequesting)
                     .accessibilityLabel(
                         request.actingName.map { Text("Request as \($0)") }
-                            ?? Text("Request")
+                            ?? Text(request.requestTitle)
                     )
                 }
             case .requested, .awaitingRelease:
@@ -465,7 +467,11 @@ struct PlozziOSHeroRequestButton: View {
                         onLight: palette.isLight
                     )
                 }
-            case .play, .unavailable:
+            case .unavailable:
+                if let status = request.unavailableStatus {
+                    statusPill { Text(status) }
+                }
+            case .play:
                 EmptyView()
             }
         }
@@ -484,7 +490,7 @@ struct PlozziOSHeroRequestButton: View {
         if request.isRequesting {
             ProgressView()
         } else {
-            Label("Request", systemImage: "plus.circle")
+            Label(request.requestTitle, systemImage: "plus.circle")
         }
     }
 

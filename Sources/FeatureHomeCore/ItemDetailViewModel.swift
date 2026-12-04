@@ -1496,14 +1496,14 @@ public final class ItemDetailViewModel {
 
     /// A virtual season is a folder, not a missing episode. Only promote it for
     /// library actions when this source's episode listing proves it has media.
-    public func seriesLibraryChildren(for detail: Detail) -> [MediaItem] {
+    public func seriesLibraryChildren(for detail: Detail, requiringPlayableEpisodes: Bool = false) -> [MediaItem] {
         guard !isDiscoveryItem, detail.item.kind == .series else { return [] }
         return detail.children.compactMap { child in
             if child.kind == .episode {
                 return SeasonEpisodeList.isLibraryEpisode(child, of: detail.item) ? child : nil
             }
             guard child.kind == .season else { return nil }
-            if child.locallyValidatedPlayableSource { return child }
+            if child.locallyValidatedPlayableSource && !requiringPlayableEpisodes { return child }
             guard seasonLoadState(for: child.id).authoritativeEpisodes?.contains(where: {
                 SeasonEpisodeList.isLibraryEpisode($0, of: detail.item)
                     && ($0.seasonID == nil || $0.seasonID == child.id)

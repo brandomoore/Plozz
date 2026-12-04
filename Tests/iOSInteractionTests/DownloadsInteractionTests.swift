@@ -111,15 +111,17 @@ final class DownloadsInteractionTests: XCTestCase {
         app.terminate()
         app.launchArguments += ["--season-actions"]
         app.launch()
-        let requests = app.buttons["Season Requests"]
-        let downloads = app.buttons["Downloads"]
+        let requests = app.navigationBars.buttons["detail-season-requests"]
+        let downloads = app.navigationBars.buttons["Downloads"]
         XCTAssertTrue(downloads.waitForExistence(timeout: 10), app.debugDescription)
-        wait(for: [XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", "Server download: 60%"), object: requests
-        )], timeout: 5)
+        XCTAssertTrue(requests.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(requests.value as? String, "Server download: 60%")
+        XCTAssertTrue(app.buttons["detail-hero-play"].exists)
+        XCTAssertFalse(app.buttons["Request Seasons"].exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "detail-season-requests").count, 1)
         XCTAssertFalse(downloads.frame.intersects(requests.frame))
         let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = "show-request-and-download-toolbar"
+        attachment.name = "show-toolbar-requests-and-offline-downloads"
         attachment.lifetime = .keepAlways
         add(attachment)
 
@@ -163,7 +165,7 @@ final class DownloadsInteractionTests: XCTestCase {
         app.terminate()
         app.launchArguments += ["--season-actions", "--roster-denied"]
         app.launch()
-        let requests = app.buttons["Season Requests"]
+        let requests = app.buttons["detail-season-requests"]
         XCTAssertTrue(requests.waitForExistence(timeout: 10))
         requests.tap()
         let season = app.collectionViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Season 2")).firstMatch
@@ -184,49 +186,111 @@ final class DownloadsInteractionTests: XCTestCase {
         XCTAssertTrue(report.label.contains("http_status=403"))
     }
 
-    func testAvailableSeasonsStillOpenStatusWithoutAnOfflineCopy() {
+    private func assertNoSeasonRequestControl(file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertFalse(app.buttons["detail-season-requests"].exists, file: file, line: line)
+        XCTAssertFalse(app.buttons["Request Seasons"].exists, file: file, line: line)
+        for label in ["All seasons available", "All released episodes in library"] {
+            XCTAssertFalse(app.descendants(matching: .any)[label].firstMatch.exists, file: file, line: line)
+        }
+    }
+
+    func testAvailableSeasonsKeepPlayAndOfflineDownloadsWithoutRequestStatus() {
         app.terminate()
         app.launchArguments += ["--season-actions", "--seasons-available"]
         app.launch()
-        let requests = app.buttons["Season Requests"]
-        XCTAssertTrue(requests.waitForExistence(timeout: 10), app.debugDescription)
-        wait(for: [XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", "All seasons available"), object: requests
-        )], timeout: 5)
-        requests.tap()
-        XCTAssertTrue(app.buttons["Close"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Download All Available Episodes"].exists)
-        XCTAssertFalse(app.buttons["Request Season 1"].exists)
+        XCTAssertTrue(app.buttons["detail-hero-play"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars.buttons["Downloads"].exists)
+        assertNoSeasonRequestControl()
     }
 
-    func testCaughtUpAiringSeasonShowsCheckAndNoRequestForUnairedEpisode() {
+    func testCaughtUpAiringSeasonHasNoRequestButtonOrCompletionRow() {
         app.terminate()
-        app.launchArguments += ["--season-actions", "--season-airing"]
+        app.launchArguments += ["--season-actions", "--season-airing", "--fail-first-season-lookup"]
         app.launch()
-        let requests = app.buttons["Season Requests"]
-        XCTAssertTrue(requests.waitForExistence(timeout: 10))
-        wait(for: [XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", "All released episodes in library"), object: requests
-        )], timeout: 10)
+        XCTAssertTrue(app.buttons["detail-hero-play"].waitForExistence(timeout: 10))
+        let retry = app.navigationBars.buttons["detail-season-requests"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 10))
+        XCTAssertEqual(retry.label, "Retry Seasons")
+        retry.tap()
+        XCTAssertTrue(app.navigationBars["Requests"].waitForExistence(timeout: 5))
+        let partialSeason = app.collectionViews.buttons.matching(NSPredicate(
+            format: "label CONTAINS %@ AND label CONTAINS %@", "Season 2", "Partially in Library"
+        )).firstMatch
+        XCTAssertTrue(partialSeason.waitForExistence(timeout: 10), app.debugDescription)
+        app.buttons["Close"].tap()
+        XCTAssertTrue(app.buttons["More actions for One Year Later"].firstMatch.waitForExistence(timeout: 10))
+        assertNoSeasonRequestControl()
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "caught-up-airing-series"
         shot.lifetime = .keepAlways
         add(shot)
+    }
+
+    func testActiveServerTransferWithoutPercentageStillAppearsInToolbar() {
+        app.terminate()
+        app.launchArguments += ["--season-actions", "--seasons-available", "--server-transfer"]
+        app.launch()
+        let requests = app.navigationBars.buttons["detail-season-requests"]
+        XCTAssertTrue(requests.waitForExistence(timeout: 10))
+        XCTAssertEqual(requests.value as? String, "Requested")
+        XCTAssertFalse(app.buttons["Request Seasons"].exists)
+    }
+
+    func testCompletedEpisodeTransferLeavesOtherSeasonsRequestable() {
+        app.terminate()
+        app.launchArguments += ["--season-actions", "--completed-season-transfer"]
+        app.launch()
+        let requests = app.navigationBars.buttons["detail-season-requests"]
+        XCTAssertTrue(requests.waitForExistence(timeout: 10))
+        XCTAssertEqual(requests.value as? String, "Request Seasons")
+        XCTAssertTrue(app.buttons["detail-hero-play"].exists)
         requests.tap()
-        let season = app.collectionViews.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Season 2'")).firstMatch
-        XCTAssertTrue(season.waitForExistence(timeout: 5))
-        season.tap()
-        XCTAssertTrue(app.staticTexts["Sagrona Teema"].firstMatch.waitForExistence(timeout: 8))
-        XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Request Season'")).firstMatch.exists)
+        let missingSeason = app.collectionViews.buttons.matching(NSPredicate(
+            format: "label BEGINSWITH %@", "Request Season 1"
+        )).firstMatch
+        XCTAssertTrue(missingSeason.waitForExistence(timeout: 5), app.debugDescription)
+    }
+
+    func testApprovedFutureSeasonShowsReleaseWaitAndPremiereInRequests() {
+        app.terminate()
+        app.launchArguments += ["--season-actions", "--requested-future-season"]
+        app.launch()
+        let requests = app.navigationBars.buttons["detail-season-requests"]
+        XCTAssertTrue(requests.waitForExistence(timeout: 10))
+        XCTAssertEqual(requests.value as? String, "S3 Requested · Unreleased")
+        requests.tap()
+        XCTAssertTrue(app.navigationBars["Requests"].waitForExistence(timeout: 5))
+        let rows = app.collectionViews
+        XCTAssertTrue(rows.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS %@", "Season 3 · Requested"
+        )).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(rows.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS %@", "Premieres Oct 20, 2099"
+        )).firstMatch.exists)
+    }
+
+    func testFutureSeasonPendingApprovalStaysRequestedWithoutPremiereStatus() {
+        app.terminate()
+        app.launchArguments += ["--season-actions", "--requested-future-season", "--pending-approval"]
+        app.launch()
+        let requests = app.navigationBars.buttons["detail-season-requests"]
+        XCTAssertTrue(requests.waitForExistence(timeout: 10))
+        XCTAssertEqual(requests.value as? String, "Requested")
+        requests.tap()
+        XCTAssertTrue(app.navigationBars["Requests"].waitForExistence(timeout: 5))
+        let rows = app.collectionViews.descendants(matching: .any)
+        XCTAssertTrue(rows.matching(NSPredicate(format: "label CONTAINS %@", "Season 3"))
+            .firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(rows.matching(NSPredicate(format: "label CONTAINS %@", "Premieres")).firstMatch.exists)
     }
 
     func testVirtualSeasonFoldersExposeTheirLibraryEpisodesButNotEmptyFolders() {
         app.terminate()
         app.launchArguments += ["--season-actions", "--virtual-seasons"]
         app.launch()
-        let requests = app.navigationBars.buttons["Season Requests"]
+        let requests = app.navigationBars.buttons["detail-season-requests"]
         wait(for: [XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", "Status"), object: requests
+            predicate: NSPredicate(format: "label == %@", "Season Requests"), object: requests
         )], timeout: 12)
         requests.tap()
         XCTAssertTrue(app.navigationBars["Requests"].waitForExistence(timeout: 5))
@@ -246,30 +310,27 @@ final class DownloadsInteractionTests: XCTestCase {
         XCTAssertTrue(rows.matching(NSPredicate(format: "label BEGINSWITH 'Download Opening Day'")).firstMatch.waitForExistence(timeout: 5))
     }
 
-    func testPartialServerSeasonWithAllAiredEpisodesInVirtualFolderShowsCheck() {
+    func testPartialServerSeasonHidesRequestsAfterVerifyingEpisodeCoverage() {
         app.terminate()
         app.launchArguments += ["--season-actions", "--virtual-seasons", "--caught-up", "--step-season-lookups"]
         app.launch()
-        let requests = app.navigationBars.buttons["Season Requests"]
         let downloads = app.navigationBars.buttons["Downloads"]
         let showSeasons = app.buttons["Show seasons"]
         XCTAssertTrue(showSeasons.waitForExistence(timeout: 10))
-        let downloadsFrame = downloads.frame
-        XCTAssertEqual(requests.value as? String, "Loading…")
+        XCTAssertFalse(app.buttons["All released episodes in library"].exists)
         showSeasons.tap()
         let showEpisodes = app.buttons["Show episodes"]
         XCTAssertTrue(showEpisodes.waitForExistence(timeout: 10))
-        XCTAssertEqual(requests.value as? String, "Loading…")
-        XCTAssertTrue(requests.isHittable)
+        XCTAssertFalse(app.buttons["All released episodes in library"].exists)
+        XCTAssertFalse(app.navigationBars.buttons["Season Requests"].exists)
         let pending = XCTAttachment(screenshot: app.screenshot())
         pending.name = "requests-awaiting-episode-coverage"
         pending.lifetime = .keepAlways
         add(pending)
         showEpisodes.tap()
-        wait(for: [XCTNSPredicateExpectation(
-            predicate: NSPredicate(format: "value == %@", "All released episodes in library"), object: requests
-        )], timeout: 12)
-        XCTAssertEqual(downloads.frame, downloadsFrame)
+        XCTAssertTrue(app.buttons["detail-hero-play"].waitForExistence(timeout: 12))
+        assertNoSeasonRequestControl()
+        XCTAssertTrue(downloads.isHittable)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "requests-caught-up-virtual-season"
         shot.lifetime = .keepAlways
@@ -288,7 +349,7 @@ final class DownloadsInteractionTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["No Downloads Available"].exists)
     }
 
-    func testMovieToolbarRequestsDirectlyAndKeepsDownloadsSeparate() {
+    func testMovieHeroRequestsDirectlyAndKeepsDownloadsSeparate() {
         app.terminate()
         app.launchArguments += ["--season-actions", "--unowned-movie"]
         app.launch()
@@ -302,26 +363,31 @@ final class DownloadsInteractionTests: XCTestCase {
         before.name = "movie-ready-to-request"
         before.lifetime = .keepAlways
         add(before)
-        toolbar.buttons["Request Movie"].tap()
-        let requested = toolbar.buttons["Requested — awaiting approval"]
+        XCTAssertFalse(toolbar.buttons["Request Movie"].exists)
+        let request = app.buttons["Request Movie"]
+        XCTAssertEqual(app.buttons.matching(identifier: "Request Movie").count, 1)
+        let requestFrame = request.frame
+        request.tap()
+        let requested = app.buttons["Requested"]
         XCTAssertTrue(requested.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["Close"].exists)
-        XCTAssertFalse(toolbar.buttons["Request Movie"].exists)
-        requested.tap()
+        XCTAssertFalse(request.exists)
+        XCTAssertFalse(toolbar.buttons["Requested"].exists)
+        XCTAssertEqual(requestFrame.midY, requested.frame.midY, accuracy: 3)
         let shot = XCTAttachment(screenshot: app.screenshot())
         shot.name = "movie-requested-on-detail"
         shot.lifetime = .keepAlways
         add(shot)
-        XCTAssertTrue(requested.isHittable)
+        XCTAssertFalse(requested.isEnabled)
         XCTAssertFalse(app.alerts.firstMatch.exists)
         XCTAssertFalse(app.buttons["Close"].exists)
     }
 
-    func testMovieToolbarRequiresAdministratorConfirmationForMultipleProfiles() {
+    func testMovieHeroRequiresAdministratorConfirmationForMultipleProfiles() {
         app.terminate()
         app.launchArguments += ["--season-actions", "--unowned-movie", "--confirm-admin-request"]
         app.launch()
-        let request = app.navigationBars.buttons["Request Movie"]
+        let request = app.buttons["Request Movie"]
         XCTAssertTrue(request.waitForExistence(timeout: 10))
         request.tap()
         let alert = app.alerts["Request as Administrator?"]
@@ -330,18 +396,53 @@ final class DownloadsInteractionTests: XCTestCase {
         XCTAssertTrue(request.isHittable)
         request.tap()
         alert.buttons["Request as Administrator"].tap()
-        XCTAssertTrue(app.navigationBars.buttons["Requested — awaiting approval"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["Requested"].waitForExistence(timeout: 10))
     }
 
-    func testLibraryShowKeepsBothButtonsWithoutSeerr() {
+    func testPlayableMovieKeepsDownloadWithoutARequestCheckmark() {
+        app.terminate()
+        app.launchArguments += ["--season-actions", "--owned-movie"]
+        app.launch()
+        XCTAssertTrue(app.navigationBars.buttons["Download"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["Request Movie"].exists)
+        XCTAssertFalse(app.navigationBars.buttons["Available in your library"].exists)
+        XCTAssertFalse(app.navigationBars.buttons["Available on Server"].exists)
+    }
+
+    func testRequestOnlyShowOpensSeasonsFromHeroWithoutToolbarDuplicate() {
+        app.terminate()
+        app.launchArguments += ["--season-actions", "--unowned-series"]
+        app.launch()
+        let request = app.buttons["Request Seasons"]
+        XCTAssertTrue(request.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["detail-season-requests"].exists)
+        XCTAssertFalse(app.navigationBars.buttons["Season Requests"].exists)
+        request.tap()
+        XCTAssertTrue(app.navigationBars["Requests"].waitForExistence(timeout: 5))
+    }
+
+    func testUpcomingEpisodeAloneDoesNotReplaceHeroRequestWithPlay() {
+        app.terminate()
+        app.launchArguments += ["--season-actions", "--upcoming-only"]
+        app.launch()
+        let request = app.buttons["Request Seasons"]
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS %@", "Future Episode"
+        )).firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(request.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["detail-hero-play"].exists)
+        XCTAssertFalse(app.buttons["detail-season-requests"].exists)
+        request.tap()
+        XCTAssertTrue(app.navigationBars["Requests"].waitForExistence(timeout: 5))
+    }
+
+    func testLibraryShowKeepsOnlyOfflineDownloadsWithoutSeerr() {
         app.terminate()
         app.launchArguments += ["--season-actions", "--without-seerr"]
         app.launch()
-        let requests = app.buttons["Season Requests"]
-        XCTAssertTrue(requests.waitForExistence(timeout: 10))
-        requests.tap()
-        XCTAssertTrue(app.staticTexts["Connect Seerr in Settings to request titles."].waitForExistence(timeout: 5))
-        app.buttons["Close"].tap()
+        XCTAssertTrue(app.buttons["Downloads"].waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["detail-season-requests"].exists)
+        XCTAssertFalse(app.buttons["Season Requests"].exists)
         app.buttons["Downloads"].tap()
         XCTAssertTrue(app.collectionViews.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Season 2'"))
             .firstMatch.waitForExistence(timeout: 5))
