@@ -42,6 +42,94 @@ final class IPTVContinuityHostedTests: XCTestCase {
         try await exercise(fragmented: false, fault: .disconnect)
     }
 
+    func testExplicitDVRWindowPopulatesSeekableRangeAndRewindsRawTransportStream() async throws {
+        let session = try await openRollingSession(
+            fragmented: false,
+            fault: .none,
+            rawStream: true,
+            rawChunkDelay: .milliseconds(250),
+            rawChunkSize: 16_384,
+            dvrWindowSeconds: 60
+        )
+        defer {
+            session.window.isHidden = true
+            session.window.rootViewController = nil
+            session.previousWindow?.makeKeyAndVisible()
+            session.model.stop()
+        }
+
+        await session.model.start()
+
+        let windowDeadline = ContinuousClock.now + .seconds(25)
+        var populatedRange: ClosedRange<TimeInterval>?
+        while ContinuousClock.now < windowDeadline {
+            if session.model.failureReport != nil || session.engine.liveSnapshot.phase == .failed {
+                break
+            }
+            if session.model.hasPresentedFrame,
+               let range = session.engine.liveSnapshot.seekableRange,
+               range.upperBound - range.lowerBound >= 6.0,
+               session.engine.liveSnapshot.position >= 3.0 {
+                populatedRange = range
+                break
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+
+        XCTAssertNil(session.model.failureReport)
+        XCTAssertTrue(session.model.hasPresentedFrame)
+        XCTAssertNotEqual(session.engine.liveSnapshot.phase, .failed)
+        XCTAssertNotNil(session.engine.liveSnapshot.seekableRange)
+        let range = try XCTUnwrap(populatedRange ?? session.engine.liveSnapshot.seekableRange)
+        XCTAssertGreaterThanOrEqual(range.upperBound - range.lowerBound, 6.0)
+
+        let positionBeforeSeek = session.engine.liveSnapshot.position
+        XCTAssertGreaterThanOrEqual(positionBeforeSeek, 3.0)
+        await session.engine.seek(to: range.lowerBound + 1)
+        let positionAfterSeek = session.engine.liveSnapshot.position
+        XCTAssertNil(session.model.failureReport)
+        XCTAssertNotEqual(session.engine.liveSnapshot.phase, .failed)
+        XCTAssertLessThan(positionAfterSeek, positionBeforeSeek - 1.0)
+
+        let rewindAdvanceDeadline = ContinuousClock.now + .seconds(10)
+        var advancedAfterSeek = false
+        while ContinuousClock.now < rewindAdvanceDeadline {
+            if session.model.failureReport != nil || session.engine.liveSnapshot.phase == .failed {
+                break
+            }
+            if session.engine.liveSnapshot.position >= positionAfterSeek + 0.5,
+               session.model.hasPresentedFrame {
+                advancedAfterSeek = true
+                break
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertTrue(advancedAfterSeek, "Playback must continue advancing after backward seek.")
+        XCTAssertNil(session.model.failureReport)
+        XCTAssertNotEqual(session.engine.liveSnapshot.phase, .failed)
+
+        await session.engine.seekToLiveEdge()
+        let positionAfterLiveEdge = session.engine.liveSnapshot.position
+        let liveEdgeDeadline = ContinuousClock.now + .seconds(10)
+        var advancedAtLiveEdge = false
+        while ContinuousClock.now < liveEdgeDeadline {
+            if session.model.failureReport != nil || session.engine.liveSnapshot.phase == .failed {
+                break
+            }
+            if session.engine.liveSnapshot.position > positionAfterLiveEdge + 0.5,
+               session.model.hasPresentedFrame {
+                advancedAtLiveEdge = true
+                break
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertTrue(advancedAtLiveEdge, "Playback must continue advancing after returning to live edge.")
+        XCTAssertNil(session.model.failureReport)
+        XCTAssertNotEqual(session.engine.liveSnapshot.phase, .failed)
+
+        try await finishRollingSession(session)
+    }
+
     func testConnectionLimitReachesThePlayerWithoutExtraUpstreamRequests() async throws {
         try await assertProviderFailure(
             body: #"{"error":"All active M3U profiles have reached maximum connection limits"}"#,
@@ -92,15 +180,33 @@ final class IPTVContinuityHostedTests: XCTestCase {
         await server.stop()
     }
 
-    private func exercise(
-        fragmented: Bool, fault: RollingIPTVSource.Fault = .none, observationSeconds: Int = 25,
-        buffer: LivePlaybackBuffer = .automatic
-    ) async throws {
+    private struct HostedRollingSession {
+        let source: RollingIPTVSource
+        let server: IPTVTestHTTPServer
+        let provider: IPTVProvider
+        let channel: ServerLiveTVChannel
+        let lease: any LiveTVStreamLease
+        let streamURL: URL
+        let engine: PlozzigenVideoEngine
+        let model: LiveChannelPlayerModel
+        let window: UIWindow
+        let previousWindow: UIWindow?
+    }
+
+    private func openRollingSession(
+        fragmented: Bool,
+        fault: RollingIPTVSource.Fault = .none,
+        buffer: LivePlaybackBuffer = .automatic,
+        rawStream: Bool = false,
+        rawChunkDelay: Duration = .seconds(2),
+        rawChunkSize: Int = 65_536,
+        dvrWindowSeconds: TimeInterval? = nil
+    ) async throws -> HostedRollingSession {
         let source = try RollingIPTVSource(
             bundle: Bundle(for: Self.self), fragmented: fragmented, fault: fault,
-            windowSegments: buffer.seconds.map { Int($0 / 2) + 8 }
+            windowSegments: buffer.seconds.map { Int($0 / 2) + 8 },
+            rawStream: rawStream, rawChunkDelay: rawChunkDelay, rawChunkSize: rawChunkSize
         )
-        XCTAssertGreaterThan(source.durationSeconds, observationSeconds + 30, "The source must not run out during observation.")
         let server = try IPTVTestHTTPServer(
             beforeBodyChunk: { try source.interruptConnectionIfNeeded() },
             respond: { source.response(to: $0) }
@@ -132,14 +238,17 @@ final class IPTVContinuityHostedTests: XCTestCase {
         let lease = try await provider.openLiveTVChannel(id: channel.id)
         addTeardownBlock { await lease.close() }
         guard case .authenticatedHTTP(let locator) = lease.playbackSource else {
-            return XCTFail("The real IPTV lease must own an authenticated relay.")
+            XCTFail("The real IPTV lease must own an authenticated relay.")
+            throw AppError.invalidResponse
         }
         let url = try await provider.resolveHTTPResource(locator)
-        let engine = try PlozzigenVideoEngine(liveBufferPreference: { buffer })
+        let engine = try PlozzigenVideoEngine(
+            liveBufferPreference: { buffer },
+            liveDVRWindowPreference: { dvrWindowSeconds }
+        )
         let model = LiveChannelPlayerModel(
             engine: engine, channelID: channel.id, streamURL: url, isAudible: false, allowsDisplayMatching: false
         )
-        defer { model.stop() }
         let sceneDeadline = ContinuousClock.now + .seconds(5)
         while UIApplication.shared.connectedScenes.isEmpty, ContinuousClock.now < sceneDeadline {
             try await Task.sleep(for: .milliseconds(25))
@@ -155,10 +264,40 @@ final class IPTVContinuityHostedTests: XCTestCase {
         video.frame = controller.view.bounds
         video.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         controller.view.addSubview(video)
+        return HostedRollingSession(
+            source: source, server: server, provider: provider, channel: channel, lease: lease,
+            streamURL: url, engine: engine, model: model, window: window, previousWindow: previous
+        )
+    }
+
+    private func finishRollingSession(_ session: HostedRollingSession) async throws {
+        session.model.stop()
+        await session.lease.close()
+        let cleanupDeadline = ContinuousClock.now + .seconds(5)
+        while await session.server.activeRequestCount != 0, ContinuousClock.now < cleanupDeadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let remaining = await session.server.activeRequestCount
+        XCTAssertEqual(remaining, 0)
+        XCTAssertNil(PlaybackDeliveryFailure.state(for: session.streamURL))
+    }
+
+    private func exercise(
+        fragmented: Bool, fault: RollingIPTVSource.Fault = .none, observationSeconds: Int = 25,
+        buffer: LivePlaybackBuffer = .automatic
+    ) async throws {
+        let session = try await openRollingSession(fragmented: fragmented, fault: fault, buffer: buffer)
+        let source = session.source
+        let provider = session.provider
+        let channel = session.channel
+        let engine = session.engine
+        let model = session.model
+        XCTAssertGreaterThan(source.durationSeconds, observationSeconds + 30, "The source must not run out during observation.")
         defer {
-            window.isHidden = true
-            window.rootViewController = nil
-            previous?.makeKeyAndVisible()
+            session.window.isHidden = true
+            session.window.rootViewController = nil
+            session.previousWindow?.makeKeyAndVisible()
+            model.stop()
         }
 
         let started = ContinuousClock.now
@@ -301,15 +440,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
             + " observed_seconds=\(observationSeconds)"
             + " changed_frames=\(changedFrames) advanced=\(advancement) longest_gap=\(longestGap)"
             + " opens=\(counts.opens) sequences=\(counts.sequences)")
-        model.stop()
-        await lease.close()
-        let cleanupDeadline = ContinuousClock.now + .seconds(5)
-        while await server.activeRequestCount != 0, ContinuousClock.now < cleanupDeadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        let remaining = await server.activeRequestCount
-        XCTAssertEqual(remaining, 0)
-        XCTAssertNil(PlaybackDeliveryFailure.state(for: url))
+        try await finishRollingSession(session)
     }
 
     private static func fingerprint(_ buffer: CVPixelBuffer) -> UInt64 {
@@ -332,6 +463,9 @@ private final class RollingIPTVSource: @unchecked Sendable {
     enum Fault: String { case none, delayedSegment, expiredSession, guide, disconnect, longSession }
     private let lock = NSLock()
     private let fault: Fault
+    private let rawStream: Bool
+    private let rawChunkDelay: Duration
+    private let rawChunkSize: Int
     private let media: URL
     private let mediaBytes: Int
     private let map: String?
@@ -353,8 +487,14 @@ private final class RollingIPTVSource: @unchecked Sendable {
     var publishedEdgeSeconds: Double { lock.withLock { Double(publishedEnd * 2) } }
     var rawJoinSegment: Int { lock.withLock { lastRawSegment } }
 
-    init(bundle: Bundle, fragmented: Bool, fault: Fault, windowSegments: Int? = nil) throws {
+    init(
+        bundle: Bundle, fragmented: Bool, fault: Fault, windowSegments: Int? = nil,
+        rawStream: Bool = false, rawChunkDelay: Duration = .seconds(2), rawChunkSize: Int = 65_536
+    ) throws {
         self.fault = fault
+        self.rawStream = rawStream || fault == .disconnect
+        self.rawChunkDelay = rawChunkDelay
+        self.rawChunkSize = rawChunkSize
         self.windowSegments = windowSegments ?? (fault == .longSession ? 8 : 4)
         media = try XCTUnwrap(bundle.url(
             forResource: "live-continuity", withExtension: fragmented ? "mp4" : "ts", subdirectory: "Fixtures"
@@ -367,7 +507,7 @@ private final class RollingIPTVSource: @unchecked Sendable {
         let lines = try String(contentsOf: playlist, encoding: .utf8).components(separatedBy: .newlines)
         map = lines.first { $0.hasPrefix("#EXT-X-MAP:") }
         segments = lines.indices.filter { lines[$0].hasPrefix("#EXTINF:") }.map { Array(lines[$0...($0 + 2)]) }
-        rawSegmentOffsets = try fault == .disconnect ? segments.map { segment in
+        rawSegmentOffsets = try self.rawStream ? segments.map { segment in
             let line = try XCTUnwrap(segment.first { $0.hasPrefix("#EXT-X-BYTERANGE:") })
             let offset = try XCTUnwrap(line.split(separator: "@").dropFirst().first)
             return try XCTUnwrap(Int(offset))
@@ -401,7 +541,7 @@ private final class RollingIPTVSource: @unchecked Sendable {
                 return .init(data: Data("""
                 #EXTM3U
                 #EXTINF:-1 tvg-id="fixture",Fixture
-                \(base.appendingPathComponent(fault == .disconnect ? "raw.ts" : "entry.m3u8").absoluteString)
+                \(base.appendingPathComponent(rawStream ? "raw.ts" : "entry.m3u8").absoluteString)
 
                 """.utf8))
             }
@@ -425,8 +565,8 @@ private final class RollingIPTVSource: @unchecked Sendable {
                 guard rawSegmentOffsets.indices.contains(index) else { return .init(status: 410) }
                 lastRawSegment = index
                 return .init(
-                    file: media, headers: ["Content-Type": "video/mp2t"], delay: .seconds(2),
-                    range: rawSegmentOffsets[index]..<mediaBytes
+                    file: media, headers: ["Content-Type": "video/mp2t"], delay: rawChunkDelay,
+                    range: rawSegmentOffsets[index]..<mediaBytes, chunkSize: rawChunkSize
                 )
             }
             if request.contains("/entry.m3u8 ") {

@@ -19,7 +19,7 @@ public final class LiveChannelOutputGroup {
         if let previous = engines[id], previous !== engine {
             previous.configureLiveOutput(.init(
                 isAudible: false, sharesAudioSession: true, suppressesDisplayMatching: true,
-                allowsFastJoin: !fastJoinDisallowed.contains(id)
+                allowsFastJoin: false
             ))
         }
         if allowsFastJoin { fastJoinDisallowed.remove(id) }
