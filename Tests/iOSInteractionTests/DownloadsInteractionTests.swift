@@ -251,6 +251,39 @@ final class DownloadsInteractionTests: XCTestCase {
         XCTAssertTrue(missingSeason.waitForExistence(timeout: 5), app.debugDescription)
     }
 
+    func testApprovedFutureSeasonShowsReleaseWaitAndPremiereInRequests() {
+        app.terminate()
+        app.launchArguments += ["--season-actions", "--requested-future-season"]
+        app.launch()
+        let requests = app.navigationBars.buttons["detail-season-requests"]
+        XCTAssertTrue(requests.waitForExistence(timeout: 10))
+        XCTAssertEqual(requests.value as? String, "S3 Requested · Unreleased")
+        requests.tap()
+        XCTAssertTrue(app.navigationBars["Requests"].waitForExistence(timeout: 5))
+        let rows = app.collectionViews
+        XCTAssertTrue(rows.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS %@", "Season 3 · Requested"
+        )).firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(rows.descendants(matching: .any).matching(NSPredicate(
+            format: "label CONTAINS %@", "Premieres Oct 20, 2099"
+        )).firstMatch.exists)
+    }
+
+    func testFutureSeasonPendingApprovalStaysRequestedWithoutPremiereStatus() {
+        app.terminate()
+        app.launchArguments += ["--season-actions", "--requested-future-season", "--pending-approval"]
+        app.launch()
+        let requests = app.navigationBars.buttons["detail-season-requests"]
+        XCTAssertTrue(requests.waitForExistence(timeout: 10))
+        XCTAssertEqual(requests.value as? String, "Requested")
+        requests.tap()
+        XCTAssertTrue(app.navigationBars["Requests"].waitForExistence(timeout: 5))
+        let rows = app.collectionViews.descendants(matching: .any)
+        XCTAssertTrue(rows.matching(NSPredicate(format: "label CONTAINS %@", "Season 3"))
+            .firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(rows.matching(NSPredicate(format: "label CONTAINS %@", "Premieres")).firstMatch.exists)
+    }
+
     func testVirtualSeasonFoldersExposeTheirLibraryEpisodesButNotEmptyFolders() {
         app.terminate()
         app.launchArguments += ["--season-actions", "--virtual-seasons"]

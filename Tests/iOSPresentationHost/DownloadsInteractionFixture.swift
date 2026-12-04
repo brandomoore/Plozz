@@ -329,6 +329,13 @@ private actor SeasonActionsHTTP: HTTPClient {
                  "lastEpisodeToAir":{"seasonNumber":2,"episodeNumber":1},
                  "mediaInfo":{"status":4,"seasons":[{"seasonNumber":1,"status":5}]}}
                 """
+            } else if ProcessInfo.processInfo.arguments.contains("--requested-future-season") {
+                let pending = ProcessInfo.processInfo.arguments.contains("--pending-approval")
+                json = """
+                {"id":83867,"seasons":[{"seasonNumber":2},{"seasonNumber":3,"airDate":"2099-10-20"}],
+                 "mediaInfo":{"status":4,"seasons":[{"seasonNumber":2,"status":5}],
+                  "requests":[{"status":\(pending ? 1 : 2),"seasons":[{"seasonNumber":3}]}]}}
+                """
             } else if ProcessInfo.processInfo.arguments.contains("--completed-season-transfer") {
                 json = """
                 {"id":83867,"seasons":[{"seasonNumber":1},{"seasonNumber":2}],

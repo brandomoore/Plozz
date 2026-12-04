@@ -948,7 +948,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
             }
             let status: (symbol: String, value: Text) = if canRequest {
                 ("plus.circle", Text("Request Seasons"))
-            } else if presentation.hasFailures {
+            } else if presentation.hasFailures || presentation.allActiveRequestsAwaitRelease {
                 (presentation.systemImage, Text(presentation.title))
             } else if availability.hasDownloadActivity || presentation.hasActiveRequests {
                 ("clock", Text("Requested"))

@@ -191,7 +191,10 @@ for a covered page, another item's theme, or a settings preview.
   progress and still opens Requests. Completed transfers do not count toward
   the ring or prove library availability. Without a live percentage, a plus
   takes priority when another season can be requested; a clock tracks an
-  outstanding request. The season picker is only for browsing.
+  outstanding request. If every outstanding request is approved and only waiting
+  for a known future premiere, the calendar replaces the clock. The Requests
+  sheet shows the premiere date under the requested season. An unrequested future
+  season alone never shows the calendar. The season picker is only for browsing.
   A virtual folder counts as library content once its provider returns a playable
   episode for this series. When every season is available or all released episodes
   are accounted for and there is no request to track, no request control or
