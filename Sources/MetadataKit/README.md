@@ -38,7 +38,9 @@ load-bearing.
 - `MetadataDiskCache` — caches both resolved artwork URLs and provider misses.
   Lookups publish their answers in memory without waiting for disk. One writer
   saves the latest snapshot; a burst during a write does not queue intermediate
-  copies. Ordinary `store`, clear and budget changes still wait for persistence.
+  copies. Ordinary `store`, clear and budget changes wait for a write attempt.
+  A failed disk write does not undo in-memory budget eviction. The next flush
+  or mutation retries the latest snapshot; there is no background retry loop.
   If the app exits before a lookup is saved, the next launch can refetch it.
 - `MetadataHTTP` — internal lightweight `URLSession` transport for enrichment.
 - `DetailMetadataResolver` — fills missing descriptions, cast, directors, writers, producers, composers, studios,

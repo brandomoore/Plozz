@@ -53,11 +53,11 @@ private final class InstrumentedFileIO: MetadataDiskCache.FileIO, @unchecked Sen
         return try? Data(contentsOf: url)
     }
 
-    func write(_ data: Data, to url: URL) {
+    func write(_ data: Data, to url: URL) throws {
         record("write")
         lock.withLock { writeCountStorage += 1 }
         if writeCount == 1 { onFirstWrite?() }
-        try? data.write(to: url, options: .atomic)
+        try data.write(to: url, options: .atomic)
     }
 }
 
@@ -247,6 +247,35 @@ final class MetadataDiskCacheConcurrencyTests: XCTestCase {
             let hit = await reopened.cached(key)
             XCTAssertTrue(hit == nil)
         }
+    }
+
+    func testFailedWriteHonorsBudgetInMemoryAndFlushRetriesAfterRecovery() async throws {
+        let root = tempDir()
+        let files = FileManager.default
+        defer { try? files.removeItem(at: root) }
+        let directory = root.appendingPathComponent("cache")
+        let offline = root.appendingPathComponent("offline")
+        try files.createDirectory(at: directory, withIntermediateDirectories: false)
+        let io = InstrumentedFileIO()
+        let cache = MetadataDiskCache(directory: directory, fileIO: io, coding: CountingCoding())
+        await cache.store(nil, for: "miss")
+        let writesBeforeFailure = io.writeCount
+
+        try files.moveItem(at: directory, to: offline)
+        await cache.setMaxBytes(2) // Only the empty JSON object fits.
+        let miss = await cache.cached("miss")
+        XCTAssertTrue(miss == nil, "Even a remembered negative must be evicted in memory")
+        XCTAssertEqual(io.writeCount, writesBeforeFailure + 1)
+        await cache.flush()
+        XCTAssertEqual(io.writeCount, writesBeforeFailure + 2, "One attempt per flush while unavailable")
+
+        try files.moveItem(at: offline, to: directory)
+        await cache.flush()
+        let data = try Data(contentsOf: directory.appendingPathComponent(MetadataDiskCache.cacheFileName))
+        let entries = try JSONDecoder().decode([String: MetadataDiskCache.Entry].self, from: data)
+        XCTAssertTrue(entries.isEmpty, "Recovery must replace the old snapshot without another mutation")
+        await cache.flush()
+        XCTAssertEqual(io.writeCount, writesBeforeFailure + 3, "A saved revision needs no further writes")
     }
 
     func testConcurrentStoresPersistNewestStateWithoutStaleOverwrite() async {

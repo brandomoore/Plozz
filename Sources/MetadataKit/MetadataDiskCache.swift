@@ -88,8 +88,9 @@ public actor MetadataDiskCache {
     /// I/O executor uses it to keep writes ordered and to let the actor reconcile
     /// budget evictions only when its state has not moved on.
     private var revision = 0
-    private var writer: Task<Void, Never>?
-    private var completedRevision = 0
+    /// Returns the revision attempted, even if persistence failed.
+    private var writer: Task<Int, Never>?
+    private var persistedRevision = 0
 
     /// The on-disk cache filename carries a schema version. **Bump this whenever
     /// the provider set or chain order changes**: resolved URLs (including
@@ -187,7 +188,6 @@ public actor MetadataDiskCache {
         await loadIfNeeded()
         maxBytes = max(0, bytes)
         revision += 1
-        startWriterIfNeeded()
         await flush()
     }
 
@@ -197,7 +197,6 @@ public actor MetadataDiskCache {
         await loadIfNeeded()
         entries = [:]
         revision += 1
-        startWriterIfNeeded()
         await flush()
     }
 
@@ -235,7 +234,6 @@ public actor MetadataDiskCache {
         // An oversized legacy file is pruned once, immediately after load.
         if result.wasOversized {
             revision += 1
-            startWriterIfNeeded()
             await flush()
         }
     }
@@ -244,18 +242,21 @@ public actor MetadataDiskCache {
     /// budget eviction back into actor state — but only if no newer mutation has
     /// happened since (otherwise the newer snapshot's own write owns pruning).
     private func startWriterIfNeeded() {
-        guard let fileURL, writer == nil, completedRevision < revision else { return }
+        guard let fileURL, writer == nil, persistedRevision < revision else { return }
         writer = Task(priority: .utility) { await writeLatest(to: fileURL) }
     }
 
-    /// Wait only for the mutations present on entry, not an unbounded stream of
-    /// later lookups. Memory-only caches have no persistence barrier.
+    /// Wait for one attempt covering the mutations present on entry. A later
+    /// flush can retry a failed snapshot without requiring another mutation.
     func flush() async {
         let target = revision
-        while completedRevision < target, let writer { await writer.value }
+        startWriterIfNeeded()
+        while persistedRevision < target, let writer {
+            if await writer.value >= target { return }
+        }
     }
 
-    private func writeLatest(to fileURL: URL) async {
+    private func writeLatest(to fileURL: URL) async -> Int {
         let rev = revision
         let result = await io.write(
             snapshot: entries,
@@ -263,12 +264,13 @@ public actor MetadataDiskCache {
             fileURL: fileURL,
             maxBytes: maxBytes
         )
-        if result.didWrite, revision == rev {
+        if revision == rev {
             for key in result.evicted { entries[key] = nil }
         }
-        completedRevision = rev
+        if result.didWrite { persistedRevision = rev }
         writer = nil
-        startWriterIfNeeded()
+        if revision > rev { startWriterIfNeeded() }
+        return rev
     }
 
     public static func defaultDirectory() -> URL? {

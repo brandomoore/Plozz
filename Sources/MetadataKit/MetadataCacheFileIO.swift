@@ -42,8 +42,7 @@ final class MetadataCacheFileIO: @unchecked Sendable {
         /// Keys removed by budget pruning during THIS write, so the actor can
         /// reconcile its in-memory map when the snapshot is still current.
         var evicted: [String]
-        /// Whether this write actually landed. `false` means it was superseded by
-        /// a newer revision and skipped.
+        /// Whether the atomic write succeeded, independent of in-memory pruning.
         var didWrite: Bool
         /// Number of whole-map encodes this write performed (bounded to <= 3).
         var wholeMapEncodeCount: Int
@@ -126,7 +125,7 @@ final class MetadataCacheFileIO: @unchecked Sendable {
                     try self.fileIO.write(data, to: fileURL)
                 } catch {
                     PlozzLog.app.error("Artwork cache write failed (code \((error as NSError).code))")
-                    continuation.resume(returning: WriteResult(evicted: [], didWrite: false, wholeMapEncodeCount: encodeCount))
+                    continuation.resume(returning: WriteResult(evicted: evicted, didWrite: false, wholeMapEncodeCount: encodeCount))
                     return
                 }
                 self.lastWrittenRevision = revision
