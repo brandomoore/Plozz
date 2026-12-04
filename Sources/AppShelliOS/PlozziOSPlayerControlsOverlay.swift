@@ -244,6 +244,9 @@ struct PlozziOSPlayerControlsOverlay: View {
             }
 
         }
+        // Opening a panel must never enlarge the viewport shared with the video.
+        .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+        .ignoresSafeArea()
         .coordinateSpace(name: playerTouchSurfaceSpace)
         .onPreferenceChange(SkipButtonFramePreference.self) { skipButtonFrame = $0 }
         .onGeometryChange(for: CGSize.self) {
