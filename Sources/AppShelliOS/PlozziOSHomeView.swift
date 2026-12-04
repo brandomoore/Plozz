@@ -429,6 +429,7 @@ struct PlozziOSHomeView: View {
                 } description: {
                     Text(error.userMessage)
                 } actions: {
+                    ProfileUnlockButton(error)
                     Button("Try Again") {
                         Task { await viewModel.load() }
                     }
@@ -3298,6 +3299,7 @@ private struct PlozziOSHomeRowFailure: View {
             MediaRowStatusContent(message: error.userMessage, symbol: "exclamationmark.triangle") {
                 EmptyView()
             } actions: {
+                ProfileUnlockButton(error)
                 ContentFailureActions(report: report) {
                     Task { await viewModel.load(showLoadingState: false) }
                 }

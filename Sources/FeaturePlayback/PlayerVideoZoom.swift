@@ -7,7 +7,7 @@ import Observation
 public typealias PlayerVideoZoom = VideoZoomPreference
 
 extension VideoZoomPreference {
-    /// `fitBounds` constrains Normal, cutout-safe Auto-crop, and Custom's base.
+    /// `fitBounds` constrains cutout-safe Auto-crop and Custom's base, not Normal.
     /// Both rectangles use the presentation view's coordinate space.
     func scaleFactors(in bounds: CGRect, aspectRatio: Double?, fitBounds: CGRect? = nil,
                       activePicture: CGRect? = nil) -> CGVector {
@@ -16,7 +16,9 @@ extension VideoZoomPreference {
             return CGVector(dx: transform.scale, dy: transform.scale)
         }
         switch mode {
-        case .fit, .custom, .picture:
+        case .fit:
+            return CGVector(dx: 1, dy: 1)
+        case .custom, .picture:
             let viewport = fittingBounds(in: bounds, fitBounds: fitBounds)
             let custom = mode == .custom ? CGFloat(customPercent) / 100 : 1
             guard viewport != bounds else { return CGVector(dx: custom, dy: custom) }
@@ -64,7 +66,7 @@ extension VideoZoomPreference {
                                             aspectRatio: aspectRatio, activePicture: activePicture) {
             return transform.center
         }
-        let viewport = mode == .fit || mode == .custom || mode == .picture
+        let viewport = mode == .custom || mode == .picture
             ? fittingBounds(in: bounds, fitBounds: fitBounds) : bounds
         return CGPoint(x: viewport.midX, y: viewport.midY)
     }

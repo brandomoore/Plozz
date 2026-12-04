@@ -19,7 +19,7 @@ public typealias ContentCategory = SubtitleContentCategory
 ///   when the original language is unknown, playback defers to the container's
 ///   default track (the best available proxy for "original").
 /// - `device`: the viewer's device language (the dub-friendly choice).
-/// - `language(code)`: an explicit ISO-639 language, regardless of original/device.
+/// - `language(code)`: an explicit language tag, optionally including a dub region.
 ///
 /// Persisted as a single string token (`"original"`, `"device"`, `"lang:<code>"`)
 /// so it nests cleanly inside `PlaybackSettings` and the override map.
@@ -27,6 +27,18 @@ public enum AudioLanguagePreference: Codable, Equatable, Hashable, Sendable {
     case original
     case device
     case language(String)
+
+    public static let pickerOptions: [Self] = [.original, .device] +
+        SubtitleLanguageCatalog.languages.flatMap { language -> [Self] in
+            let codes: [String] = switch language.code {
+            case "fr": ["fr", "fr-FR", "fr-CA"]
+            case "es": ["es", "es-ES", "es-419"]
+            case "pt": ["pt", "pt-BR", "pt-PT"]
+            case "zh": ["zh", "cmn", "yue"]
+            default: [language.code]
+            }
+            return codes.map(Self.language)
+        }
 
     private static let originalToken = "original"
     private static let deviceToken = "device"

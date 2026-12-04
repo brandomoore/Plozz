@@ -46,11 +46,65 @@ final class AetherReleaseIntegrationTests: XCTestCase {
     }
 
     @MainActor
+    func testVolumeBoostSurvivesNewPlayersAndUnsupportedVideosUntilTurnedOff() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let url = try XCTUnwrap(Bundle.module.url(
+            forResource: "quiet-aac", withExtension: "mp4", subdirectory: "Fixtures"
+        ))
+        func play(_ id: String, sharedAudio: Bool = false,
+                  _ check: (PlozzigenVideoEngine) async throws -> Void) async throws {
+            let engine = try PlozzigenVideoEngine(playbackPreferences: .init(defaults: defaults, namespace: "one"))
+            defer { engine.stop() }
+            engine.configureLiveOutput(.init(isAudible: false, sharesAudioSession: sharedAudio))
+            await engine.load(request: .init(item: .init(id: id, title: id, kind: .movie), streamURL: url),
+                              startPosition: 0)
+            try await waitForAudio { engine.status == .ready && engine.liveTelemetry?.audioDelivery != nil }
+            engine.pause()
+            try await check(engine)
+        }
+
+        try await play("first") { engine in
+            engine.setVolumeBoost(.half)
+            try await waitForAudio { engine.audioShapingState == .applied }
+            XCTAssertEqual(PlaybackPreferencesStore(defaults: defaults, namespace: "two").loadVolumeBoost(), .off)
+        }
+        try await play("shared", sharedAudio: true) { engine in
+            XCTAssertFalse(engine.capabilities.contains(.volumeBoost))
+            engine.setVolumeBoost(.off)
+            XCTAssertEqual(engine.volumeBoost, .off)
+            XCTAssertEqual(engine.audioShapingState, .off)
+            let preferences = PlaybackPreferencesStore(defaults: defaults, namespace: "one")
+            XCTAssertEqual(preferences.loadVolumeBoost(), .half)
+            // Another player changes the level while this preview is still ineligible.
+            preferences.saveVolumeBoost(.quarter)
+            engine.configureLiveOutput(.init(isAudible: false))
+            try await waitForAudio { engine.volumeBoost == .quarter && engine.audioShapingState == .applied }
+        }
+        try await play("next") { engine in
+            try await waitForAudio { engine.volumeBoost == .quarter && engine.audioShapingState == .applied }
+            engine.setVolumeBoost(.off)
+        }
+        try await play("last") { engine in
+            XCTAssertTrue(engine.capabilities.contains(.volumeBoost))
+            XCTAssertEqual(engine.volumeBoost, .off)
+            XCTAssertEqual(engine.audioShapingState, .off)
+            XCTAssertEqual(PlaybackPreferencesStore(defaults: defaults, namespace: "one").loadVolumeBoost(), .off)
+        }
+    }
+
+    @MainActor
     func testBoostedPipelineFailureRestoresOriginalAudioWhilePaused() async throws {
         let url = try XCTUnwrap(Bundle.module.url(
             forResource: "quiet-aac", withExtension: "mp4", subdirectory: "Fixtures"
         ))
-        let engine = try PlozzigenVideoEngine()
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = PlaybackPreferencesStore(defaults: defaults)
+        let engine = try PlozzigenVideoEngine(playbackPreferences: preferences)
+        engine.configureLiveOutput(.init(isAudible: false))
         defer {
             engine.onTracksChanged = nil
             AetherEngine.setForceAudioPipelineFailureForTesting(false)
@@ -58,12 +112,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         }
         await engine.load(request: .init(item: .init(id: "quiet", title: "Quiet", kind: .movie), streamURL: url),
                           startPosition: 0)
-        func wait(for condition: () -> Bool) async throws {
-            let deadline = ContinuousClock.now + .seconds(20)
-            while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(25)) }
-            _ = try XCTUnwrap(condition() ? true : nil, "Timed out waiting for audio delivery.")
-        }
-        try await wait { engine.capabilities.contains(.volumeBoost) }
+        try await waitForAudio { engine.capabilities.contains(.volumeBoost) }
         let original = try XCTUnwrap(engine.liveTelemetry?.audioDelivery)
         engine.pause()
         var sawDroppedAudio = false
@@ -76,10 +125,20 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         AetherEngine.setForceAudioPipelineFailureForTesting(true)
         engine.setVolumeBoost(.double)
         XCTAssertEqual(engine.volumeBoost, .double)
-        try await wait {
+        try await waitForAudio {
             sawDroppedAudio && engine.volumeBoost == .off && engine.liveTelemetry?.audioDelivery == original
         }
+        XCTAssertEqual(preferences.loadVolumeBoost(), .double)
+        engine.setVolumeBoost(.off)
+        XCTAssertEqual(preferences.loadVolumeBoost(), .off, "Explicit Off must stick even after a rollback to Off.")
         XCTAssertTrue(engine.isPaused)
+    }
+
+    @MainActor
+    private func waitForAudio(file: StaticString = #filePath, line: UInt = #line, _ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(20)
+        while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(25)) }
+        _ = try XCTUnwrap(condition() ? true : nil, "Timed out waiting for audio delivery.", file: file, line: line)
     }
 
     func testMP4SubtitleNamesDoNotCollideWithGeneratedNativeRenditionSuffixes() throws {

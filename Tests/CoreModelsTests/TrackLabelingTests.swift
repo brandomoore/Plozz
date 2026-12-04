@@ -363,7 +363,7 @@ final class TrackLabelingTests: XCTestCase {
             ("fr-FR", "French (France)"), ("pt-BR", "Portuguese (Brazil)"),
             ("pt-PT", "Portuguese (Portugal)"), ("es-419", "Spanish (Latin America)"),
             ("es-ES", "Spanish (Spain)"), ("zh-yue", "Cantonese"), ("yue", "Cantonese"),
-            ("cmn", "Chinese (cmn)"), ("zh-Hant", "Chinese, Traditional"),
+            ("cmn", "Mandarin"), ("zh-Hant", "Chinese, Traditional"),
             ("sr-Cyrl", "Serbian (Cyrillic)"), ("en-US-u-ca-buddhist", "English (United States)")
         ]
         for (code, expected) in cases {
@@ -520,7 +520,7 @@ final class TrackLabelingTests: XCTestCase {
             ("fr-FR", "French (France)"), ("pt-BR", "Portuguese (Brazil)"),
             ("pt-PT", "Portuguese (Portugal)"), ("es-419", "Spanish (Latin America)"),
             ("es-ES", "Spanish (Spain)"), ("zh-yue", "Cantonese"), ("yue", "Cantonese"),
-            ("cmn", "Chinese (cmn)"), ("zh-Hant", "Chinese, Traditional"),
+            ("cmn", "Mandarin"), ("zh-Hant", "Chinese, Traditional"),
             ("sr-Cyrl", "Serbian (Cyrillic)"), ("en-US-u-ca-buddhist", "English (United States)")
         ]
         for (code, expected) in cases {
@@ -565,13 +565,14 @@ final class TrackLabelingTests: XCTestCase {
         XCTAssertEqual(subtitle.enriched(withProvider: provider).displayTitle, "French")
     }
 
-    func testRegionalDisplayDoesNotChangeLanguageOrdering() {
+    func testSpecificAudioPreferenceOrdersRegionalMatchBeforeAnotherDub() {
         let tracks = [
             MediaTrack(id: 1, kind: .audio, displayTitle: "VFQ", language: "fr-CA"),
             MediaTrack(id: 2, kind: .audio, displayTitle: "VFF", language: "fr-FR"),
             MediaTrack(id: 3, kind: .audio, displayTitle: "Portuguese", language: "pt-BR")
         ]
-        XCTAssertEqual(tracks.sortedByPreferredLanguage(["fr-FR"]).map(\.id), [1, 2, 3])
+        XCTAssertEqual(tracks.sortedByPreferredLanguage(["fr-FR"]).map(\.id), [2, 1, 3])
+        XCTAssertEqual(tracks.sortedByPreferredLanguage(["fr"]).map(\.id), [1, 2, 3])
         XCTAssertEqual(LanguageMatch.normalized("zh-yue"), "zh")
         XCTAssertEqual(LanguageMatch.normalized("pt-BR"), "pt")
     }

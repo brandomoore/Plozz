@@ -613,6 +613,11 @@ final class PlexProviderMappingTests: XCTestCase {
                                     locale: Locale(identifier: "fr")),
             TrackLabel(base: .content("Français"), qualifiers: [.version("VFQ"), .format("DTS 5.1")])
         )
+        let legacy = try JSONDecoder.plozz.decode(PlexStream.self, from: Data(
+            #"{"index":3,"streamType":2,"languageCode":"fra","language":"French","title":"VFQ"}"#.utf8
+        ))
+        let mapped = try provider.map(stream: legacy, itemID: "movie", mediaSourceID: "file")
+        XCTAssertEqual(AudioLanguagePolicy.trackLanguage(mapped), "fr-CA")
     }
 
     func testContainerNamesSurvivePlexGeneratedTitlesAndEngineEnrichment() throws {

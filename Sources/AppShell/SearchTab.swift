@@ -79,7 +79,7 @@ struct SearchTab: View {
     /// Hosted on the root `TabView` (see `MainTabView`) for reliable presentation,
     /// exactly like `HomeTab` — see the note there.
     @Binding var playRequest: PlayRequest?
-    @Binding var resumePrompt: MediaItem?
+    @Binding var resumePrompt: PlaybackResumeIntent?
     /// A person page raised by the in-player Cast card, to push once the player
     /// has closed. Non-nil only while THIS tab is the one on screen, so the two
     /// tabs that observe it can never both push the same page.
@@ -449,7 +449,7 @@ struct SearchTab: View {
         if target.effectiveDiscPlayback(default: playbackSettings.discPlayback) != .openMenu,
            playbackSettings.shouldAskBeforeResuming(at: target.resumePosition) {
             playRequest = nil
-            resumePrompt = target
+            resumePrompt = PlaybackResumeIntent(target)
         } else {
             resumePrompt = nil
             playRequest = PlayRequest(item: target, startPosition: target.resumePosition ?? 0)

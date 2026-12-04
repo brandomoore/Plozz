@@ -5,9 +5,13 @@ extension ShareProvider {
     public func libraryQueryCapabilities(in containerID: String, kind: MediaItemKind) -> LibraryQueryCapabilities {
         guard ShareCatalogID.catalogLibrary(forID: containerID) != nil,
               libraryConfiguration?.contentType != .personalVideos else { return LibraryQueryCapabilities() }
+        var native: Set<SortField> = [.name, .dateAdded, .releaseDate, .runtime, .random]
+        if supportedSortFields(in: containerID, kind: kind).contains(.lastEpisodeDateAdded) {
+            native.insert(.lastEpisodeDateAdded)
+        }
         return LibraryQueryCapabilities(
             filters: LibraryFilter.allCases, nativeFilters: [.all],
-            nativeSortFields: [.name, .dateAdded, .releaseDate, .runtime, .random],
+            nativeSortFields: native,
             supportsGenres: true, supportsYears: true, nativeFacets: false
         )
     }
@@ -18,8 +22,9 @@ extension ShareProvider {
     }
 
     public func libraryQueryInventory(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
+        let sort = page.sort.field == .lastEpisodeDateAdded && kind == .series ? page.sort : .default
         var result = try await items(in: containerID, kind: kind,
-                                    page: .init(startIndex: page.startIndex, limit: page.limit))
+                                    page: .init(startIndex: page.startIndex, limit: page.limit, sort: sort))
         if kind == .series {
             result = MediaPage(items: result.items.map { item in
                 var copy = item

@@ -233,15 +233,15 @@ final class SiloAuthViewModelTests: XCTestCase {
         try await wait { if case .profiles = model.phase { return true }; return false }
         guard case let .profiles(profiles) = model.phase else { return XCTFail("Missing profiles") }
         model.select(profiles[0])
-        model.pin = "wrong"
-        model.submitPIN(profiles[0])
-        XCTAssertEqual(model.pin, "")
+        model.submitPIN("0000", for: profiles[0])
+        XCTAssertEqual(model.phase, .pin(profiles[0]), "Keep the keypad visible while checking")
+        XCTAssertTrue(model.checkingPIN)
         try await wait { model.pinError != nil }
         XCTAssertEqual(model.phase, .pin(profiles[0]))
         model.chooseAnotherProfile()
         XCTAssertEqual(model.phase, .profiles(profiles))
         XCTAssertNil(model.pinError)
-        XCTAssertEqual(model.pin, "")
+        XCTAssertFalse(model.checkingPIN)
         model.select(profiles[1])
         try await wait { received.count == 1 }
         XCTAssertEqual(received.first?.userID, "owner:open")
@@ -258,18 +258,19 @@ final class SiloAuthViewModelTests: XCTestCase {
         try await wait { if case .profiles = model.phase { return true }; return false }
         guard case let .profiles(profiles) = model.phase else { return XCTFail("Missing profiles") }
         model.select(profiles[0])
-        model.submitPIN(profiles[0])
-        XCTAssertEqual(model.phase, .pin(profiles[0]), "Empty input must stay on the PIN field")
-        model.pin = "1234"
-        model.submitPIN(profiles[0])
-        model.submitPIN(profiles[0])
+        model.submitPIN("", for: profiles[0])
+        XCTAssertFalse(model.checkingPIN)
+        model.submitPIN("0000", for: profiles[0])
+        try await wait { model.pinError != nil }
+        XCTAssertEqual(model.phase, .pin(profiles[0]))
+        model.submitPIN("1234", for: profiles[0])
+        model.submitPIN("1234", for: profiles[0])
         try await wait { received.count == 1 }
         let credential = try SiloCredential.decode(XCTUnwrap(received.first).accessToken)
         XCTAssertEqual(credential.profileID, "locked")
         XCTAssertEqual(credential.profileToken, "profile-proof")
-        XCTAssertEqual(model.pin, "")
         let verificationCount = await http.count("/api/v2/profiles/locked/verify-pin")
-        XCTAssertEqual(verificationCount, 1)
+        XCTAssertEqual(verificationCount, 2, "Send the rejected attempt and its retry exactly once each")
         let headers = await http.lastHeaders("/api/v2/playback/capabilities")
         XCTAssertEqual(headers?["X-Profile-Id"], "locked")
         XCTAssertEqual(headers?["X-Profile-Token"], "profile-proof")

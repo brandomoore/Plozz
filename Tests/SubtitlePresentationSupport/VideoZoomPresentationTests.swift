@@ -1171,7 +1171,7 @@ final class VideoZoomPresentationTests: XCTestCase {
 
     #if os(iOS)
     func testNativeSafeAreaFittingKeepsPlaybackAndOrdinarySubtitleLayoutStable() async throws {
-        try await verify(engine: NativeVideoEngine(), fitsInsideSafeArea: true)
+        try await verify(engine: NativeVideoEngine(), fixture: "four-three.mp4", expectedAspect: 4 / 3, fitsInsideSafeArea: true)
     }
 
     func testPlozzigenSafeAreaFittingKeepsPlaybackAndOrdinarySubtitleLayoutStable() async throws {
@@ -1311,16 +1311,14 @@ final class VideoZoomPresentationTests: XCTestCase {
             } else {
                 XCTAssertNil(subtitles.sourceVideoAspectRatio)
             }
-            if fitsInsideSafeArea, zoom.mode == .fit {
-                let safe = try XCTUnwrap(viewport.fitBounds)
-                XCTAssertTrue(safe.insetBy(dx: -0.001, dy: -0.001).contains(mappedPicture))
-                let safePicture = try XCTUnwrap(SubtitleOverlayGeometry.aspectFitRect(
-                    in: safe, aspectRatio: engine.videoAspectRatio.map { CGFloat($0) }
+            if zoom.mode == .fit {
+                let fullPicture = try XCTUnwrap(SubtitleOverlayGeometry.aspectFitRect(
+                    in: viewport.bounds, aspectRatio: engine.videoAspectRatio.map { CGFloat($0) }
                 ))
-                XCTAssertEqual(mappedPicture.minX, safePicture.minX, accuracy: 0.001)
-                XCTAssertEqual(mappedPicture.minY, safePicture.minY, accuracy: 0.001)
-                XCTAssertEqual(mappedPicture.width, safePicture.width, accuracy: 0.001)
-                XCTAssertEqual(mappedPicture.height, safePicture.height, accuracy: 0.001)
+                XCTAssertEqual(mappedPicture.minX, fullPicture.minX, accuracy: 0.001)
+                XCTAssertEqual(mappedPicture.minY, fullPicture.minY, accuracy: 0.001)
+                XCTAssertEqual(mappedPicture.width, fullPicture.width, accuracy: 0.001)
+                XCTAssertEqual(mappedPicture.height, fullPicture.height, accuracy: 0.001)
             }
             for layer in [surface.layer] + layers {
                 if let native = layer as? AVPlayerLayer { XCTAssertEqual(native.videoGravity, .resizeAspect) }

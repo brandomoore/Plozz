@@ -211,7 +211,10 @@ final class PlozziOSAppModel {
 
         mutating func finishDiscovery(scope: String, failures: [String: AppError]) {
             if self.scope == scope {
-                dismissedAccountIDs.formIntersection(failures.compactMap { $1.requiresSignIn ? $0 : nil })
+                dismissedAccountIDs.formIntersection(failures.compactMap { id, error in
+                    if case .profilePINRequired = error { return id }
+                    return error.requiresSignIn ? id : nil
+                })
             } else {
                 dismissedAccountIDs.removeAll()
                 self.scope = scope
@@ -224,8 +227,12 @@ final class PlozziOSAppModel {
         let accountID: String
         let sourceName: String
         let provider: ProviderKind
+        let profilePINOnly: Bool
 
-        var title: LocalizedStringResource { "Sign in to \(sourceName) again" }
+        var title: LocalizedStringResource {
+            if profilePINOnly { return "Unlock your Silo profile" }
+            return "Sign in to \(sourceName) again"
+        }
     }
 
     var homeSignInNotice: HomeSignInNotice? {
@@ -235,14 +242,16 @@ final class PlozziOSAppModel {
               allowsHomeContentLoading, !profiles.activeProfile.isKids, !managementRequiresParentalPIN,
               plexHomeUsers.pendingPlexUserSelection == nil, let scope = homeSignInRecovery.scope,
               scope == navigationLibrariesScopeKey,
-              let account = accountsProviders.navigationAccounts.first(where: {
-                  failures[$0.id]?.requiresSignIn == true && $0.server.provider.supportsAccountReauthentication
-                      && !homeSignInRecovery.dismissedAccountIDs.contains($0.id)
-              })
+              let account = accountsProviders.navigationAccounts.first(where: { account in
+                  guard let failure = failures[account.id], !homeSignInRecovery.dismissedAccountIDs.contains(account.id)
+                  else { return false }
+                  return (failure.requiresSignIn && account.server.provider.supportsAccountReauthentication)
+                      || accountsProviders.profileUnlockAccount(for: failure)?.id == account.id
+              }), let failure = failures[account.id]
         else { return nil }
         return HomeSignInNotice(scope: scope, accountID: account.id,
                                 sourceName: profiles.activeProfile.sourceDisplayName(for: account),
-                                provider: account.server.provider)
+                                provider: account.server.provider, profilePINOnly: !failure.requiresSignIn)
     }
 
     func dismissHomeSignIn(_ notice: HomeSignInNotice) {
@@ -254,7 +263,8 @@ final class PlozziOSAppModel {
         guard homeSignInNotice == notice, router.reauthenticationAccount == nil,
               let account = accountsProviders.navigationAccounts.first(where: { $0.id == notice.accountID })
         else { return }
-        router.reauthenticationAccount = account
+        if notice.profilePINOnly { router.unlockProfile(account) }
+        else { router.reauthenticationAccount = account }
     }
 
     var navigationLibrariesScopeKey: String {

@@ -19,6 +19,7 @@ struct MobileServerOnboardingFixture: View {
     @State private var showingSetup = true
     @State private var showingSourceChooser = false
     @State private var showingTransfer = false
+    @State private var plexRecovery: PlexAuthViewModel?
 
     init(page: String, presentsAsSheet: Bool = false) {
         self.page = page
@@ -55,7 +56,8 @@ struct MobileServerOnboardingFixture: View {
             plexLinked: page == "plex-servers",
             singlePlexServer: ProcessInfo.processInfo.arguments.contains("--one-plex-server"),
             rejectsFirstPassword: page == "password-error",
-            rejectsFirstQuickConnect: page == "quick-error"
+            rejectsFirstQuickConnect: page == "quick-error",
+            approvesEmby: page != "emby-waiting"
         ))
     }
 
@@ -75,7 +77,7 @@ struct MobileServerOnboardingFixture: View {
             }
         }
         .onChange(of: appModel.accounts.map(\.id)) { _, _ in
-            if page == "flow" { completedIDs = appModel.accounts.map(\.server.id) }
+            if page == "flow" || page == "emby-connect" { completedIDs = appModel.accounts.map(\.server.id) }
             if page == "live" {
                 completedIDs = appModel.accounts.map { "\($0.server.provider.rawValue):\($0.userName)" }
             }
@@ -91,6 +93,20 @@ struct MobileServerOnboardingFixture: View {
             addServer()
         case "live":
             AddServerView(appModel: appModel)
+        case "emby-connect", "emby-waiting":
+            addServer(provider: .emby)
+        case "plex-recovery":
+            PlexAccountRecoveryView(
+                name: "Viewer", message: AppError.unauthorized.userMessage, signIn: plexRecovery,
+                onSignIn: {
+                    plexRecovery = PlexAuthViewModel(
+                        service: PlexAuthService(deviceID: "fixture", http: http, probeHTTP: http),
+                        reconnectingAccount: Account(server: Self.server(.plex), userID: "alex",
+                                                     userName: "Viewer", deviceID: "fixture"),
+                        onAuthenticated: { completedIDs = [$0.server.id] }
+                    )
+                }, onRetry: {}, onCancel: { showingSetup = false }, onCancelSignIn: { plexRecovery = nil }
+            )
         case "discovery", "flow":
             addServer(provider: .jellyfin)
         case "silo-flow":
@@ -152,13 +168,13 @@ struct MobileServerOnboardingFixture: View {
                 onAuthenticated: { completedIDs = [$0.server.id] },
                 onAuthenticatedMany: { completedIDs = $0.map(\.server.id) }
             ))
-        } else if page == "silo" {
+        } else if page == "silo" || page == "silo-pin" {
             SiloSignInView(
                 viewModel: SiloAuthViewModel(
                     server: Self.server(.silo), deviceID: "fixture",
                     service: SiloAuthentication(baseURL: Self.server(.silo).baseURL,
-                                                http: OnboardingPreviewHTTP()),
-                    onAuthenticated: { _ in }
+                                                http: OnboardingPreviewHTTP(approved: page == "silo-pin")),
+                    onAuthenticated: { completedIDs = [$0.userID] }
                 ),
                 server: Self.server(.silo), showsCancelButton: false, onCancel: {}
             )
@@ -214,14 +230,16 @@ private struct MobileOnboardingRecents: LastServerStoring {
 actor MobileOnboardingHTTP: HTTPClient {
     let plexLinked: Bool
     let singlePlexServer: Bool
+    let approvesEmby: Bool
     private var rejectsFirstPassword: Bool
     private var rejectsFirstQuickConnect: Bool
     private let silo = OnboardingPreviewHTTP()
 
     init(plexLinked: Bool = false, singlePlexServer: Bool = false, rejectsFirstPassword: Bool = false,
-         rejectsFirstQuickConnect: Bool = false) {
+         rejectsFirstQuickConnect: Bool = false, approvesEmby: Bool = true) {
         self.plexLinked = plexLinked
         self.singlePlexServer = singlePlexServer
+        self.approvesEmby = approvesEmby
         self.rejectsFirstPassword = rejectsFirstPassword
         self.rejectsFirstQuickConnect = rejectsFirstQuickConnect
     }
@@ -233,6 +251,30 @@ actor MobileOnboardingHTTP: HTTPClient {
         }
         let body: String
         switch endpoint.path {
+        case "/pin":
+            let fields: [URLQueryItem]
+            if let data = endpoint.body {
+                var form = URLComponents()
+                form.percentEncodedQuery = String(decoding: data, as: UTF8.self)
+                fields = form.queryItems ?? []
+            } else {
+                fields = endpoint.queryItems
+            }
+            guard let id = fields.first(where: { $0.name == "deviceId" })?.value else { throw AppError.invalidResponse }
+            body = """
+            {"Pin":"EXAMPLE","DeviceId":"\(id)","IsConfirmed":\(approvesEmby && endpoint.method == .get),"IsExpired":false}
+            """
+        case "/pin/authenticate":
+            body = #"{"UserId":"cloud","AccessToken":"fixture-cloud"}"#
+        case "/servers":
+            body = """
+            [{"SystemId":"other","Name":"Other","Url":"https://other.example.test","AccessKey":"other"},
+             {"SystemId":"living-room","Name":"Living Room","Url":"https://emby.example.test","AccessKey":"fixture-key"}]
+            """
+        case "/Connect/Exchange":
+            body = #"{"LocalUserId":"alex","AccessToken":"fixture"}"#
+        case "/Users/alex":
+            body = #"{"Id":"alex","Name":"Alex"}"#
         case "/QuickConnect/Enabled":
             if rejectsFirstQuickConnect {
                 rejectsFirstQuickConnect = false

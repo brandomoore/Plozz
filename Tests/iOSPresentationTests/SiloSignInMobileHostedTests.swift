@@ -59,6 +59,11 @@ final class SiloSignInMobileHostedTests: XCTestCase {
                   let locked = choices.first(where: \.has_pin) else { return XCTFail("Missing protected profile.") }
             model.select(locked)
             XCTAssertEqual(model.phase, .pin(locked))
+            let keypad = try await capture(window, name: "silo-mobile-profile-pin-\(light)")
+            for label in ["Enter your Silo PIN", locked.name, "Cancel"] {
+                XCTAssertTrue(keypad.contains(label), keypad)
+            }
+            XCTAssertFalse(keypad.contains("Continue"), keypad)
         }
     }
 

@@ -9,6 +9,79 @@ import UIKit
 
 @MainActor
 final class LibraryChannelPlaybackSessionTests: XCTestCase {
+    func testOriginalAudioUsesEachProgrammesLanguageInsteadOfItsDefaultDub() async throws {
+        let preferences = try originalTrackPreferences()
+        let fixture = try fixture(offset: 98, trackPreferences: preferences)
+        defer { fixture.player.stop() }
+        fixture.state.audioTracks = [
+            MediaTrack(id: 1, kind: .audio, displayTitle: "French dub", language: "fr", isDefault: true),
+            MediaTrack(id: 2, kind: .audio, displayTitle: "English", language: "en")
+        ]
+        var lookups: [String] = []
+        fixture.state.originalAudioLanguage = { item in
+            lookups.append(item.id)
+            return item.id == "first" ? "en" : nil
+        }
+        fixture.player.tune()
+        try await fixture.player.waitUntilSettled()
+        let first = try XCTUnwrap(fixture.engine.loads.first)
+        XCTAssertEqual(first.audioTracks.first(where: \.isDefault)?.language, "fr")
+        XCTAssertEqual(first.preferredAudioLanguages, ["en"])
+        XCTAssertNil(first.preferredAudioTrackID)
+        fixture.state.advance(3)
+        fixture.player.tick()
+        try await fixture.player.waitUntilSettled()
+        XCTAssertEqual(lookups, ["first", "second"])
+        XCTAssertEqual(fixture.engine.loads.last?.preferredAudioLanguages, [], "Unknown original: use the file default.")
+        XCTAssertNil(preferences.audioLanguage, "A programme's original language is not a shared live-TV override.")
+    }
+
+    func testManualAudioSelectionWinsOverPendingLookupAndSkipsTheNextLookup() async throws {
+        let preferences = try originalTrackPreferences()
+        let fixture = try fixture(offset: 98, trackPreferences: preferences)
+        defer { fixture.player.stop() }
+        let gate = LibraryPlaybackGate()
+        var lookups = 0
+        fixture.state.originalAudioLanguage = { _ in
+            lookups += 1
+            if lookups == 1 { await gate.wait() }
+            return "en"
+        }
+        fixture.player.tune()
+        await settle { gate.isWaiting }
+        preferences.audioLanguage = "de"
+        gate.open()
+        try await fixture.player.waitUntilSettled()
+        fixture.state.advance(3)
+        fixture.player.tick()
+        try await fixture.player.waitUntilSettled()
+        XCTAssertEqual(lookups, 1)
+        XCTAssertEqual(fixture.engine.loads.map(\.preferredAudioLanguages), [["de"], ["de"]])
+    }
+
+    func testRevocationDuringOriginalLanguageLookupNeverLoadsTheResolvedProgramme() async throws {
+        let fixture = try fixture(durableValidation: true, trackPreferences: originalTrackPreferences())
+        fixture.state.usesSession = true
+        fixture.state.originalAudioLanguage = { [weak fixture] _ in
+            fixture?.state.durableAuthorization = nil
+            return "en"
+        }
+        fixture.player.tune()
+        await settle { fixture.player.state == .unavailable(.authorizationChanged) }
+        await fixture.player.stopAndDrain()
+        XCTAssertTrue(fixture.engine.loads.isEmpty)
+        XCTAssertEqual(fixture.state.released, ["first"])
+    }
+
+    private func originalTrackPreferences() throws -> LiveChannelTrackPreferences {
+        let suite = "LibraryChannelPlaybackSessionTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        PlaybackSettingsStore(defaults: defaults, namespace: "viewer")
+            .save(PlaybackSettings(audioLanguagePreference: .original))
+        return LiveChannelTrackPreferences(namespace: "viewer", defaults: defaults)
+    }
+
     func testOwnedChannelSessionReportsOnlyTransportAndReleasesExactlyOnce() async throws {
         let fixture = try fixture(offset: 20)
         fixture.state.usesSession = true
@@ -210,10 +283,12 @@ final class LibraryChannelPlaybackSessionTests: XCTestCase {
     }
 
     private func fixture(
-        offset: Double = 0, history: Bool = false, externalHistory: Bool = false, durableValidation: Bool = false
+        offset: Double = 0, history: Bool = false, externalHistory: Bool = false, durableValidation: Bool = false,
+        trackPreferences: LiveChannelTrackPreferences? = nil
     ) throws -> LibraryPlaybackFixture {
         try LibraryPlaybackFixture(
-            offset: offset, history: history, externalHistory: externalHistory, durableValidation: durableValidation
+            offset: offset, history: history, externalHistory: externalHistory, durableValidation: durableValidation,
+            trackPreferences: trackPreferences
         )
     }
 
@@ -912,7 +987,8 @@ private final class LibraryPlaybackFixture {
     let schedule: LibraryChannelSchedule
     let player: LibraryChannelPlaybackSession
 
-    init(offset: Double, history: Bool, externalHistory: Bool, durableValidation: Bool) throws {
+    init(offset: Double, history: Bool, externalHistory: Bool, durableValidation: Bool,
+         trackPreferences: LiveChannelTrackPreferences?) throws {
         let library = LibraryChannelLibrary(accountID: "account", libraryID: "library")
         let items = try ["first", "second"].enumerated().map { index, id in
             var item = MediaItem(id: id, title: id, kind: .episode, runtime: 100)
@@ -957,6 +1033,8 @@ private final class LibraryPlaybackFixture {
             validateAuthorization: validator,
             historyAuthorization: { fixtureState.historyToken },
             historyReporting: reporting,
+            trackPreferences: trackPreferences,
+            originalAudioLanguage: { await fixtureState.originalAudioLanguage($0) },
             clock: { fixtureState.now }, uptime: { fixtureState.uptime }
         )
         player.setWatching(true)
@@ -984,6 +1062,8 @@ private final class LibraryPlaybackStateFixture {
     var checkpoints = 0
     var ordinaryReports = 0
     var usesSession = false
+    var audioTracks: [MediaTrack] = []
+    var originalAudioLanguage: @MainActor (MediaItem) async -> String? = { _ in nil }
     var released: [String] = []
     var lifecycle: [String] = []
     var transportReports: [PlaybackProgress] = []
@@ -1011,7 +1091,7 @@ private final class LibraryPlaybackStateFixture {
         media.resumePosition = 97
         return PlaybackRequest(
             item: media, streamURL: URL(string: "https://server.invalid/file.mp4")!,
-            playSessionID: usesSession ? item.itemID : nil, startPosition: 97)
+            playSessionID: usesSession ? item.itemID : nil, audioTracks: audioTracks, startPosition: 97)
     }
 
     func complete(_ id: String) async {

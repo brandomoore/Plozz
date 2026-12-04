@@ -830,6 +830,8 @@ public enum SortField: String, CaseIterable, Codable, Sendable {
     case name
     /// When the item was added to the library.
     case dateAdded
+    /// When the newest addition among a series' episodes entered the library.
+    case lastEpisodeDateAdded
     /// The item's original release/premiere date.
     case releaseDate
     /// Audience/community score.
@@ -862,6 +864,11 @@ public enum SortField: String, CaseIterable, Codable, Sendable {
                 "sortField.dateAdded",
                 defaultValue: "Date Added",
                 comment: "Library sort menu option."
+            )
+        case .lastEpisodeDateAdded:
+            return LocalizedStringResource(
+                "sortField.lastEpisodeDateAdded", defaultValue: "Last Episode Date Added",
+                comment: "Sort shows by when an episode was last added to the library, not by air date."
             )
         case .releaseDate:
             return LocalizedStringResource(

@@ -172,7 +172,8 @@ public final class AppState {
         // unavailable. Do not export cached titles or fall back to a household account.
         guard Set(resolved.map(\.id)) == selected else { return nil }
         return .init(homeScope: HomeRuntimeScope.homeScopeKey(
-            profileID: profileID, accounts: resolved, plexIdentityGeneration: generation
+            profileID: profileID, accounts: resolved, plexIdentityGeneration: generation,
+            signInGeneration: accountsProviders.activeSignInGeneration
         ), accountIDs: selected)
     }
 
@@ -236,8 +237,28 @@ public final class AppState {
     /// reference is stable, so only the one leaf view that actually reads
     /// ``PendingPlayRequest/itemID`` takes the invalidation.
     @ObservationIgnored public private(set) lazy var pendingPlay = PendingPlayRequest(
+        currentScope: { [weak self] home in
+            guard let scope = self?.mediaLinkScope, scope.home == home else { return nil }
+            return scope
+        },
         isAuthorized: { [weak self] in self?.isActiveProfileAuthorized == true }
     )
+
+    private var mediaLinkScope: PendingPlayRequest.Scope? {
+        guard isActiveProfileAuthorized, accountsProviders.hasResolvedAccounts,
+              plexHomeUsers.plexReauthentication == nil, plexHomeUsers.pendingPlexUserSelection == nil,
+              !accountsProviders.homeAccounts.isEmpty,
+              Set(accountsProviders.homeAccounts.map(\.account.id)).isSubset(of:
+                accountsProviders.activeAccountIDs(forProfile: profilesModel.activeProfileID)
+              ) else { return nil }
+        let home = HomeRuntimeScope.homeScopeKey(
+            profileID: profilesModel.activeProfileID, accounts: accountsProviders.homeAccounts.map(\.account),
+            plexIdentityGeneration: plexHomeUsers.plexIdentityGeneration,
+            signInGeneration: accountsProviders.activeSignInGeneration
+        )
+        return .init(home: home, authorization: accountsProviders.liveTVAuthorizationID,
+                     hiddenLibraries: profileSettings.homeLibraryVisibilityModel.visibility.disabledKeys)
+    }
 
     /// Drives the app to a named screen for an automated capture run. Held by
     /// reference for the same reason as ``pendingPlay``: only the leaf that
@@ -1658,18 +1679,10 @@ public final class AppState {
                 hybridEngineEnabled: HybridPlayback.enabled
             )
         }
-        registry.register(.emby) { context in
-            JellyfinProvider(
-                session: context.session,
-                accountID: context.accountID,
-                credentialRevision: context.credentialRevision,
-                interactiveHTTP: URLSessionHTTPClient(session: .plozzInteractive),
-                hybridEngineEnabled: HybridPlayback.enabled,
-                authenticatedStreamProber: PlozzigenAuthenticatedHTTPStreamProber(
-                    resolver: authenticatedHTTPResolver
-                )
-            )
-        }
+        ManagedProviderRegistry.registerEmby(
+            into: registry, hybridEngineEnabled: HybridPlayback.enabled,
+            authenticatedStreamProber: PlozzigenAuthenticatedHTTPStreamProber(resolver: authenticatedHTTPResolver)
+        )
         registry.register(.plex) { context in
             PlexProvider(
                 session: context.session,
@@ -1825,14 +1838,16 @@ public final class AppState {
         return true
     }
 
-    /// Handles an incoming deep link. Recognised `plozz://item/<id>` links queue
-    /// playback or details once the user is signed in.
+    /// Media and legacy Top Shelf links wait for an authorized viewer.
     public func handle(url: URL) {
         if ExternalPlaybackRuntime.shared.receive(url) { return }
-        // `plozz://shots/…` is the capture rig asking for a screen. Checked
-        // first because it shares the scheme; outside DEBUG this always
-        // declines, so a shipped build falls straight through to Top Shelf.
+        // The DEBUG capture rig shares the URL scheme with public links.
         if screenshotDirector.handle(url: url) { return }
+        if let link = MediaDeepLink.parse(url) {
+            pendingPlay.enqueue(link, scope: mediaLinkScope)
+            return
+        }
+        guard !MediaDeepLink.hasReservedRoute(url) else { return }
         if let reference = TopShelf.itemReference(from: url) {
             pendingPlay.enqueue(reference)
         }

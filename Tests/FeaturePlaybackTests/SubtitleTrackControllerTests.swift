@@ -961,8 +961,8 @@ private final class SpyTrackHost: SubtitleTrackControllerHost, SubtitleOverlayLo
     }
     func trackRememberedSubtitle(for item: MediaItem) -> RememberedSubtitleSelection? { remembered }
     func trackEffectiveSubtitleRule(for item: MediaItem) -> SubtitlePolicy.Rule { rule }
-    func trackRecordAudioSelection(language: String?, request: PlaybackRequest?) {
-        recordedAudioLanguage.append(language)
+    func trackRecordAudioSelection(_ track: MediaTrack, request: PlaybackRequest?) {
+        recordedAudioLanguage.append(track.language)
         recordedAudioItems.append(request?.item)
     }
     func trackSelectAudioTrack(_ track: MediaTrack) -> Bool {

@@ -29,11 +29,19 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
     private var connectionAddresses: [URL] { client.addressResolver?.addresses ?? [session.server.baseURL] }
 
     public func updateServerAddresses(_ alternatives: [URL]) {
-        client.addressResolver?.updateAlternatives(alternatives)
+        client.addressResolver?.updateAlternatives(Self.addresses(for: session.server, manual: alternatives))
+    }
+
+    private static func addresses(for server: MediaServer, manual: [URL]) -> [URL] {
+        manual + (server.provider == .emby ? server.connectionURLs ?? [server.baseURL] : [])
     }
 
     public func resolveAuthenticatedHTTPOrigin() async throws -> URL {
         try await client.addressResolver?.resolved() ?? client.baseURL
+    }
+
+    public func resolveAuthenticatedHTTPToken(stored: String) async throws -> String {
+        try await client.embyConnectionToken?.resolve() ?? stored
     }
 
     public init(
@@ -42,6 +50,7 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
         credentialRevision: CredentialRevision = CredentialRevision(),
         http: HTTPClient = URLSessionHTTPClient(),
         interactiveHTTP: HTTPClient? = nil,
+        embyConnectionToken: (@Sendable () async throws -> String)? = nil,
         hybridEngineEnabled: Bool = false,
         authenticatedStreamProber: (any AuthenticatedHTTPStreamProbing)? = nil,
         addressProbe: any HTTPClient = URLSessionHTTPClient(session: .plozzDiscovery),
@@ -60,16 +69,18 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
         self.authenticatedStreamProber = authenticatedStreamProber
         self.hybridEngineEnabled = hybridEngineEnabled
         self.probeDescriptors = MediaBrowserProbeDescriptorStore()
+        let device = JellyfinDeviceProfile(deviceID: session.deviceID)
         self.client = JellyfinClient(
             baseURL: session.server.baseURL,
-            deviceProfile: JellyfinDeviceProfile(deviceID: session.deviceID),
+            deviceProfile: device,
             providerKind: session.server.provider,
-            token: session.accessToken,
+            token: embyConnectionToken == nil ? session.accessToken : nil,
             http: http,
             interactiveHTTP: interactiveHTTP,
+            embyConnectionToken: embyConnectionToken,
             capabilityProfile: .detected(hybridEngineEnabled: hybridEngineEnabled),
             serverID: session.server.id,
-            alternateURLs: session.server.alternateConnectionURLs ?? [],
+            alternateURLs: Self.addresses(for: session.server, manual: session.server.alternateConnectionURLs ?? []),
             addressProbe: addressProbe,
             playbackRequests: playbackRequests
         )
@@ -1044,6 +1055,7 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
     }
 
     public func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
+        if page.sort.field == .lastEpisodeDateAdded && kind != .series { throw AppError.invalidResponse }
         if containerID == collectionDirectoryID {
             guard kind == .collection, page.filters.isEmpty else { throw AppError.invalidResponse }
             return try await collections(in: containerID, page: page)
@@ -1480,18 +1492,14 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
         var info = initialInfo
         var streaming = streaming
         try validateStreamingDecision(info)
-        // Prefer the explicitly chosen source; fall back to the server default.
-        guard var source = Self.selectSource(mediaSourceID, in: info.MediaSources) else {
-            if streaming != nil { throw StreamingQualityError.sourceUnavailable }
+        guard var source = Self.selectSource(mediaSourceID, for: itemID, in: info.MediaSources) else {
+            PlozzLog.playback.error("The server did not return a playable matching source.")
+            if streaming != nil || !info.MediaSources.isEmpty { throw StreamingQualityError.sourceUnavailable }
             throw AppError.notFound
-        }
-        if let mediaSourceID, source.Id != mediaSourceID {
-            PlozzLog.playback.error("Streaming quality negotiation returned a different media source.")
-            throw StreamingQualityError.sourceUnavailable
         }
         if let options = streaming {
             let tracks = (source.MediaStreams ?? detail.MediaStreams ?? []).filter { $0.Type == "Audio" }.map(map(stream:))
-            streaming?.audioTrack = options.selectedAudio(in: tracks)
+            streaming?.audioTrack = options.selectedAudio(in: tracks, sourceID: source.Id)
             let subtitles = (source.MediaStreams ?? detail.MediaStreams ?? []).filter { $0.Type == "Subtitle" }.map(map(stream:))
             let selected = options.selectedSubtitle(in: subtitles)
             streaming?.subtitleTrack = selected
@@ -1518,7 +1526,7 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
             pendingSessionID = info.PlaySessionId
             try Task.checkCancellation()
             try validateStreamingDecision(info)
-            guard let converted = Self.selectSource(source.Id ?? mediaSourceID, in: info.MediaSources),
+            guard let converted = Self.selectSource(source.Id ?? mediaSourceID, for: itemID, in: info.MediaSources),
                   converted.Id == source.Id, converted.TranscodingUrl != nil else {
                 PlozzLog.playback.error("Server did not provide the requested bounded transcode.")
                 throw StreamingQualityError.unavailable
@@ -1581,7 +1589,7 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
                 mode: .remux
             ) {
                 if remuxInfo.streamingError == nil,
-                   let remuxSource = Self.selectSource(selectedSourceID, in: remuxInfo.MediaSources),
+                   let remuxSource = Self.selectSource(selectedSourceID, for: itemID, in: remuxInfo.MediaSources),
                    remuxSource.Id == source.Id, remuxSource.TranscodingUrl != nil {
                     if let previousSession = pendingSessionID, previousSession != remuxInfo.PlaySessionId {
                         await releaseStreamingEncoding(previousSession)
@@ -1728,6 +1736,7 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
             sourceFileName: PlaybackRequest.sourceFileName(from: originalSource.Path)
                 ?? PlaybackRequest.sourceFileName(from: originalSource.Name)
         )
+        request.audioSourceID = originalSource.Id
         request.burnedInSubtitleTrackID = source.burnedInSubtitleTrackID
         request.serverDecision = source.playbackServerDecision(clientMaxBitrate: streaming?.quality.maximumBitrate)
         request.chapters = MediaChapter.normalized((detail.Chapters ?? []).enumerated().compactMap { index, chapter -> MediaChapter? in
@@ -1802,14 +1811,13 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
         return .plexBIF(resource: .authenticatedHTTP(locator))
     }
 
-    /// Picks the requested source by id, falling back to the server's first
-    /// (default) source when no id was supplied or it isn't present in the
-    /// response. Keeps version selection robust if a server reorders sources.
-    static func selectSource(_ mediaSourceID: String?, in sources: [MediaSourceInfo]) -> MediaSourceInfo? {
-        if let mediaSourceID, let match = sources.first(where: { $0.Id == mediaSourceID }) {
-            return match
+    private static func selectSource(
+        _ mediaSourceID: String?, for itemID: String, in sources: [MediaSourceInfo]
+    ) -> MediaSourceInfo? {
+        sources.first { source in
+            (mediaSourceID == nil || source.Id == mediaSourceID)
+                && !isUnavailablePlaceholder(source, itemID: itemID)
         }
-        return sources.first
     }
 
     /// Builds a provider-agnostic `TrickplayManifest` from Jellyfin's per-source,
@@ -2186,8 +2194,18 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
         guard let path = artworkPath(persistedURL) else { return nil }
         guard MediaProviderURLIdentity.isJellyfinArtworkResourcePath(path)
         else { return nil }
+        let baseURL: URL
+        let token: String
+        if let connectionToken = client.embyConnectionToken {
+            guard let resolved = connectionToken.current, let confirmed = client.addressResolver?.confirmed else { return nil }
+            baseURL = confirmed
+            token = resolved
+        } else {
+            baseURL = client.baseURL
+            token = session.accessToken
+        }
         guard var components = URLComponents(
-            url: client.baseURL,
+            url: baseURL,
             resolvingAgainstBaseURL: false
         ) else { return nil }
         var basePath = components.path
@@ -2213,7 +2231,7 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
         }
         query.append(URLQueryItem(
             name: "api_key",
-            value: session.accessToken
+            value: token
         ))
         components.queryItems = query
         return components.url

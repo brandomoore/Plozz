@@ -44,7 +44,7 @@ public final class ServerAddressesModel {
         do {
             try requireCurrent(current)
             let url = try Self.normalizedAddress(address, provider: account.server.provider)
-            guard url != account.server.baseURL, !alternatives.contains(url) else {
+            guard url != account.server.originalConnectionURL, !alternatives.contains(url) else {
                 errorMessage = "This address is already saved."
                 return
             }

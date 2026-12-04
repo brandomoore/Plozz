@@ -760,6 +760,9 @@ values cannot enable conversion.
 
 **Remember audio language per series** stores only the selected language, not a
 specific audio track or format. Its label needs no explanatory footer.
+**Preferred audio language** keeps generic French, Spanish, Portuguese and
+Chinese, alongside common regional dubs and explicitly identified Mandarin and
+Cantonese. It does not change the app language or subtitle preference.
 
 On TV, related control groups can share one section heading through
 `SettingsConnectedControlGroups`: an 8pt gap and tighter 8pt facing corners keep

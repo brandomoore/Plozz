@@ -1,4 +1,38 @@
 import Foundation
+import CryptoKit
+
+/// File-local stream indices are never shared through a movie's external IDs.
+/// Check the track's metadata too: a remux can reuse an index for another dub.
+public struct RememberedMovieAudio: Codable, Hashable, Sendable {
+    private let copy: Data
+    private let id: Int
+    private let signature: Data
+    private let decoderLocal: Bool?
+
+    public init?(track: MediaTrack, copyID: String?, decoderLocal: Bool = false) {
+        guard let copyID, !copyID.isEmpty, track.kind == .audio else { return nil }
+        copy = Self.digest(copyID)
+        id = track.id
+        self.decoderLocal = decoderLocal ? true : nil
+        signature = Self.signature(track)
+    }
+
+    public func match(in tracks: [MediaTrack], copyID: String?, decoderLocal: Bool = false) -> MediaTrack? {
+        guard let copyID, Self.digest(copyID) == copy else { return nil }
+        let matches = tracks.filter { $0.kind == .audio && Self.signature($0) == signature }
+        if (self.decoderLocal == true) == decoderLocal, let exact = matches.first(where: { $0.id == id }) { return exact }
+        return matches.count == 1 ? matches.first : nil
+    }
+
+    private static func signature(_ track: MediaTrack) -> Data {
+        let fields = [AudioLanguagePolicy.trackLanguage(track) ?? "", track.sourceTitle ?? track.displayTitle,
+                      track.codec ?? "", track.channels.map(String.init) ?? "",
+                      String(track.isCommentary), String(track.isVisualImpaired)]
+        return digest(fields.map { "\($0.utf8.count):\($0)" }.joined())
+    }
+
+    private static func digest(_ value: String) -> Data { Data(SHA256.hash(data: Data(value.utf8))) }
+}
 
 /// A remembered subtitle decision for a series: either a concrete language to
 /// re-match on each episode, or an explicit **Off** (the viewer turned subtitles
@@ -29,6 +63,7 @@ public enum RememberedSubtitleSelection: Codable, Equatable, Sendable {
 public struct SeriesTrackPreference: Codable, Equatable, Sendable {
     /// Remembered audio language (ISO-639), or `nil` if the viewer never set one.
     public var audioLanguage: String?
+    public var movieAudio: RememberedMovieAudio?
     /// Remembered subtitle decision, or `nil` if never set.
     public var subtitle: RememberedSubtitleSelection?
     public var videoZoom: VideoZoomPreference?
@@ -42,7 +77,7 @@ public struct SeriesTrackPreference: Codable, Equatable, Sendable {
 
     /// `true` when nothing is remembered, so the store can drop the entry instead
     /// of persisting empties.
-    public var isEmpty: Bool { audioLanguage == nil && subtitle == nil && videoZoom == nil }
+    public var isEmpty: Bool { audioLanguage == nil && movieAudio == nil && subtitle == nil && videoZoom == nil }
 }
 
 /// Builds the per-series store keys. A profile can hold several servers (Plex +

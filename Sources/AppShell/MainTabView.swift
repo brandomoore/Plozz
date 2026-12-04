@@ -251,6 +251,7 @@ struct MainTabView: View {
     private struct HomeRequestDestinationRouter: View {
         let pendingPlay: PendingPlayRequest
         let screenshotDirector: ScreenshotDirector
+        let onMediaLink: () -> Void
         let onRequireHome: () -> Void
 
         var body: some View {
@@ -258,7 +259,8 @@ struct MainTabView: View {
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
                 .task(id: pendingPlay.request) {
-                    guard pendingPlay.request != nil else { return }
+                    guard let request = pendingPlay.request else { return }
+                    if request.isMediaLink { onMediaLink() }
                     onRequireHome()
                 }
                 .task(id: screenshotDirector.request) {
@@ -520,7 +522,7 @@ struct MainTabView: View {
     /// is why playing from deep in a media-share folder tree only fired once the
     /// user backed all the way out to Home. HomeTab/SearchTab write these bindings.
     @State private var playRequest: PlayRequest?
-    @State private var resumePrompt: MediaItem?
+    @State private var resumePrompt: PlaybackResumeIntent?
     @State private var pendingPlaylistOrigin: VideoPlaylistPlaybackOrigin?
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
@@ -1061,7 +1063,7 @@ struct MainTabView: View {
     private var railLibrariesKey: String {
         let ids = accounts.map(\.account.connectionScopeKey).sorted()
         let disabled = homeVisibility.visibility.disabledKeys.sorted()
-        return (ids + ["|\(plexIdentityGeneration)|"] + disabled).joined(separator: ",")
+        return (ids + ["|\(plexIdentityGeneration)|\(accountsProviders.activeSignInGeneration)|"] + disabled).joined(separator: ",")
     }
 
     private var resolvedPalette: ThemePalette {
@@ -1091,7 +1093,8 @@ struct MainTabView: View {
         HomeRuntimeScope.homeScopeKey(
             profileID: activeProfile.id,
             accounts: accounts.map(\.account),
-            plexIdentityGeneration: plexIdentityGeneration
+            plexIdentityGeneration: plexIdentityGeneration,
+            signInGeneration: accountsProviders.activeSignInGeneration
         )
     }
 
@@ -1912,6 +1915,7 @@ struct MainTabView: View {
             HomeRequestDestinationRouter(
                 pendingPlay: homeRuntime.pendingPlay,
                 screenshotDirector: homeRuntime.screenshotDirector,
+                onMediaLink: { showNowPlaying = false },
                 onRequireHome: requireHomeDestination
             )
         }
@@ -2010,6 +2014,7 @@ struct MainTabView: View {
             behavior: subtitleBehaviorModel.settings,
             style: subtitleStyleModel.style,
             playbackSettingsModel: playbackModel,
+            playbackPreferences: PlaybackPreferencesStore(namespace: liveTVPreferencesNamespace),
             spoilerSettings: spoilerModel.settings,
             subtitlePolicy: subtitlePolicyModel.resolvedPolicy(behavior: subtitleBehaviorModel.settings),
             audioPolicy: audioPolicyModel.resolvedPolicy(settings: playbackModel.settings),

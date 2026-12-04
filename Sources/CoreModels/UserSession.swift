@@ -15,6 +15,12 @@ public struct UserSession: Codable, Hashable, Sendable {
     public var deviceID: String
     /// Secret bearer token. Treat as sensitive; do not log.
     public var accessToken: String
+    /// Only the account Keychain persists this device's Connect exchange grant.
+    public var embyConnectGrant: EmbyConnectGrant?
+
+    private enum CodingKeys: String, CodingKey {
+        case server, userID, userName, avatarURL, deviceID, accessToken
+    }
 
     public init(
         server: MediaServer,
@@ -30,6 +36,20 @@ public struct UserSession: Codable, Hashable, Sendable {
         self.avatarURL = avatarURL
         self.deviceID = deviceID
         self.accessToken = accessToken
+    }
+}
+
+public struct EmbyConnectGrant: Codable, Hashable, Sendable {
+    public let serverID, localUserID: String
+    public let addresses: [URL]
+    public let connectUserID, accessKey: String
+
+    public init(serverID: String, localUserID: String, addresses: [URL], connectUserID: String, accessKey: String) {
+        self.serverID = serverID
+        self.localUserID = localUserID
+        self.addresses = addresses
+        self.connectUserID = connectUserID
+        self.accessKey = accessKey
     }
 }
 

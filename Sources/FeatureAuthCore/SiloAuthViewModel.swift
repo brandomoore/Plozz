@@ -31,7 +31,7 @@ public final class SiloAuthViewModel {
     public private(set) var operation: Operation = .preparing
     public private(set) var verificationURL: URL?
     public private(set) var codeLifetime: TimeInterval = 600
-    public var pin = ""
+    public private(set) var checkingPIN = false
     public private(set) var pinError: LocalizedStringResource?
     private let server: MediaServer
     private let deviceID: String
@@ -156,19 +156,15 @@ public final class SiloAuthViewModel {
 
     public func select(_ profile: SiloProfile) {
         guard case let .profiles(profiles) = phase, profiles.contains(profile) else { return }
-        pin = ""
         pinError = nil
         if profile.has_pin { phase = .pin(profile) }
         else { finish(profile, pin: nil) }
     }
 
-    public func submitPIN(_ profile: SiloProfile) {
-        guard case let .pin(selected) = phase, selected == profile,
-              !pin.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        let value = pin.trimmingCharacters(in: .whitespacesAndNewlines)
-        pin = ""
+    public func submitPIN(_ pin: String, for profile: SiloProfile) {
+        guard case let .pin(selected) = phase, selected == profile, !checkingPIN, !pin.isEmpty else { return }
         pinError = nil
-        finish(profile, pin: value)
+        finish(profile, pin: pin)
     }
 
     public func chooseAnotherProfile() {
@@ -176,7 +172,7 @@ public final class SiloAuthViewModel {
         generation = UUID()
         flow?.cancel()
         flow = nil
-        pin = ""
+        checkingPIN = false
         pinError = nil
         phase = .profiles(availableProfiles)
     }
@@ -192,7 +188,6 @@ public final class SiloAuthViewModel {
         }
         reportFailure = diagnostics.begin()
         if !availableProfiles.isEmpty {
-            pin = ""
             pinError = nil
             phase = .profiles(availableProfiles)
             return
@@ -233,9 +228,10 @@ public final class SiloAuthViewModel {
         flow?.cancel()
         let current = generation
         operation = .signingIn(profile.name)
-        phase = .loading
+        if pin == nil { phase = .loading } else { checkingPIN = true }
         flow = Task { [weak self] in
             guard let self else { return }
+            defer { if generation == current { checkingPIN = false } }
             do {
                 let proof: String?
                 stage = pin == nil ? .session : .pin
@@ -250,6 +246,7 @@ public final class SiloAuthViewModel {
                 )
                 try Task.checkCancellation()
                 guard generation == current else { return }
+                phase = .loading
                 try onAuthenticated(session)
                 self.tokens = nil
                 availableProfiles = []
@@ -359,7 +356,7 @@ public final class SiloAuthViewModel {
         tokens = nil
         availableProfiles = []
         verificationURL = nil
-        pin = ""
+        checkingPIN = false
         pinError = nil
         reportFailure = nil
         phase = .idle

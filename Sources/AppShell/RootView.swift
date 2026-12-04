@@ -19,6 +19,17 @@ import FeatureSettings
 import FeatureSyncCloud
 import MetadataKit
 
+private struct DismissSettingsForMediaLink: ViewModifier {
+    let pending: PendingPlayRequest
+    @Environment(\.dismiss) private var dismiss
+
+    func body(content: Content) -> some View {
+        content.onChange(of: pending.request, initial: true) { _, request in
+            if request?.isMediaLink == true { dismiss() }
+        }
+    }
+}
+
 @MainActor
 private struct RuntimeHomeContentSnapshot: HomeContentSnapshotProviding {
     let appState: AppState
@@ -28,7 +39,8 @@ private struct RuntimeHomeContentSnapshot: HomeContentSnapshotProviding {
         let key = HomeRuntimeScope.homeScopeKey(
             profileID: appState.profilesModel.activeProfileID,
             accounts: appState.accountsProviders.homeAccounts.map(\.account),
-            plexIdentityGeneration: appState.plexHomeUsers.plexIdentityGeneration
+            plexIdentityGeneration: appState.plexHomeUsers.plexIdentityGeneration,
+            signInGeneration: appState.accountsProviders.activeSignInGeneration
         )
         return models.existingValue(forKey: key)?.recommendationScope
     }
@@ -37,7 +49,8 @@ private struct RuntimeHomeContentSnapshot: HomeContentSnapshotProviding {
         let key = HomeRuntimeScope.homeScopeKey(
             profileID: appState.profilesModel.activeProfileID,
             accounts: appState.accountsProviders.homeAccounts.map(\.account),
-            plexIdentityGeneration: appState.plexHomeUsers.plexIdentityGeneration
+            plexIdentityGeneration: appState.plexHomeUsers.plexIdentityGeneration,
+            signInGeneration: appState.accountsProviders.activeSignInGeneration
         )
         guard let model = models.existingValue(forKey: key) else { throw AppError.notFound }
         return try model.contentSnapshot(for: kind, visibility: visibility)
@@ -79,9 +92,10 @@ enum HomeRuntimeScope {
     static func homeScopeKey(
         profileID: String,
         accounts: [Account],
-        plexIdentityGeneration: Int = 0
+        plexIdentityGeneration: Int = 0, signInGeneration: UInt64 = 0
     ) -> String {
         "\(profileID)|\(plexIdentityGeneration)|" + accountScopeKey(accounts)
+            + (signInGeneration == 0 ? "" : "#auth:\(signInGeneration)")
     }
 }
 
@@ -163,7 +177,8 @@ public struct RootView: View {
         let key = HomeRuntimeScope.homeScopeKey(
             profileID: appState.profilesModel.activeProfileID,
             accounts: appState.accountsProviders.homeAccounts.map(\.account),
-            plexIdentityGeneration: appState.plexHomeUsers.plexIdentityGeneration
+            plexIdentityGeneration: appState.plexHomeUsers.plexIdentityGeneration,
+            signInGeneration: appState.accountsProviders.activeSignInGeneration
         )
         return episodeDiagnosticBox.value(forKey: key, onDiscard: { $0.invalidate() }) { EpisodeRailDiagnosticStore() }
     }
@@ -477,7 +492,7 @@ public struct RootView: View {
             if let account = providerSetupRouter.reauthenticationAccount {
                 AccountReauthenticationView(
                     model: appState.accountsProviders.makeAccountReauthentication(
-                        account: account,
+                        account: account, profilePINOnly: providerSetupRouter.profilePINOnly,
                         isAuthorized: {
                             appState.isLiveTVProfileAuthorized
                                 && !appState.profileFlow.managementRequiresParentalPIN
@@ -829,11 +844,14 @@ public struct RootView: View {
                                 profileID: appState.profilesModel.activeProfileID,
                                 accounts: accounts.map(\.account),
                                 plexIdentityGeneration:
-                                    appState.plexHomeUsers.plexIdentityGeneration
+                                    appState.plexHomeUsers.plexIdentityGeneration,
+                                signInGeneration: appState.accountsProviders.activeSignInGeneration
                             ),
                             topShelf: appState.topShelfPublication,
                             pendingPlay: appState.pendingPlay,
-                            screenshotDirector: appState.screenshotDirector
+                            screenshotDirector: appState.screenshotDirector,
+                            mediaLinkPresentationReady: allowsStartupContentFocus && !settingsCoverPresented,
+                            resolveMediaLink: { try await appState.identityIndex.resolveMediaLink($0, accounts: $1, scope: $2) }
                         ),
                         upcomingAccounts: { appState.upcomingAccounts },
                         upcomingWatchlist: { appState.resolvedUniversalWatchlistItems(candidates: []) },
@@ -938,6 +956,7 @@ public struct RootView: View {
             // Sidebar settings live above the root in a native cover, so that
             // cover must own account setup while retaining its navigation path.
             AnyView(content
+                .modifier(DismissSettingsForMediaLink(pending: appState.pendingPlay))
                 .modifier(AccountSetupOverlay(
                     appState: appState, deviceColorScheme: systemColorScheme,
                     onAppearanceSelected: completeAppearanceIntroductions
@@ -949,6 +968,10 @@ public struct RootView: View {
         .environment(\.themePalette, resolvedPalette)
         .environment(contentRefreshCoordinator)
         .environment(\.managedProviderSetupRouter, providerSetupRouter)
+        .environment(\.profileUnlockAccount, { error in
+            guard appState.isActiveProfileAuthorized, !appState.profileFlow.managementRequiresParentalPIN else { return nil }
+            return appState.accountsProviders.profileUnlockAccount(for: error)
+        })
         .onChange(of: appState.profilesModel.activeProfileID) { _, _ in
             providerSetupRouter.addressAccount = nil
             providerSetupRouter.reauthenticationAccount = nil

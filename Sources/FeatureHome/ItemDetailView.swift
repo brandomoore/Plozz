@@ -99,6 +99,7 @@ public struct ItemDetailView: View {
     /// The user's explicit version override for this visit. `nil` means "use the
     /// remembered preference, else the smart recommended default".
     @State private var versionOverride: String?
+    @State private var linkedPlaybackItem: MediaItem?
     /// The user's explicit server override for this visit (an `Account.id`). `nil`
     /// means "use the cross-server best-source default". Cleared sources reset it.
     @State private var sourceOverride: String?
@@ -155,6 +156,7 @@ public struct ItemDetailView: View {
         preservesHeroTrailerOnDisappear: @escaping @MainActor (String) -> Bool = { _ in false },
         initialSeasonID: String? = nil,
         initialEpisode: MediaItem? = nil,
+        linkedPlaybackItem: MediaItem? = nil,
         seerConnected: Bool = false,
         onRequest: ((MediaItem) async -> MediaRequestActionResult)? = nil,
         requestAvailabilityRefresh: (@Sendable (MediaItem) async -> MediaRequestAvailability?)? = nil,
@@ -175,6 +177,8 @@ public struct ItemDetailView: View {
         self.preservesHeroTrailerOnDisappear = preservesHeroTrailerOnDisappear
         self.initialSeasonID = initialSeasonID
         self.initialEpisode = initialEpisode
+        _linkedPlaybackItem = State(initialValue: linkedPlaybackItem)
+        _versionOverride = State(initialValue: linkedPlaybackItem?.selectedVersionID)
         self.seerConnected = seerConnected
         self.onRequest = onRequest
         self.requestAvailabilityRefresh = requestAvailabilityRefresh
@@ -677,7 +681,9 @@ public struct ItemDetailView: View {
         let effectiveSource = selection.source
         let effectiveVersions = selection.versions
         let effectiveVersionID = selection.selectedVersionID
-        let selectedPlayItem = selection.playItem
+        let selectedPlayItem = linkedPlaybackItem.map {
+            DetailPlaybackSelection.applyingResumeItem(detail.item, to: $0)
+        } ?? selection.playItem
         // A not-in-library Plex Discover title (a Watchlist movie the user doesn't
         // own on any server) resolves to a global Discover stub with nothing to
         // play — so it must NOT offer a dead Play button. The body (overview/cast/
@@ -1015,7 +1021,10 @@ public struct ItemDetailView: View {
     }
 
     private func currentPlayItem(for item: MediaItem) -> MediaItem {
-        playbackSelection(for: item).playItem
+        if let linkedPlaybackItem {
+            return DetailPlaybackSelection.applyingResumeItem(viewModel.state.value?.item ?? item, to: linkedPlaybackItem)
+        }
+        return playbackSelection(for: item).playItem
     }
 
     /// Records the user's server choice for this visit and clears the version
@@ -1023,6 +1032,7 @@ public struct ItemDetailView: View {
     private func selectSource(_ accountID: String) {
         playbackPreparation.invalidate()
         sourceOverride = accountID
+        linkedPlaybackItem = nil
         versionOverride = nil
         switchPreparationSource(accountID)
     }
@@ -1042,6 +1052,7 @@ public struct ItemDetailView: View {
     /// time, keyed per title (per series for an episode).
     private func selectVersion(_ id: String, for item: MediaItem) {
         playbackPreparation.invalidate()
+        linkedPlaybackItem = nil
         versionOverride = id
         guard versionPreferences.shouldRememberVersion(for: item) else { return }
         let key = versionPreferenceKey(for: item)

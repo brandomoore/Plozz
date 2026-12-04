@@ -14,7 +14,8 @@ into name sorting. This applies to library, collection, playlist, and Home feeds
 - `JellyfinProvider` (the `MediaProvider` conformer) — libraries, items,
   continue-watching, latest, seasons/episodes, search, watched state,
   playback URL/streaming info, progress reporting, and Jellyfin Quick Connect.
-- Emby compatibility — password authentication, Emby UDP discovery, chapter
+- Emby compatibility — password authentication, Emby UDP discovery, identity-checked
+  local and remote addresses from Emby Connect, chapter
   intro/credit markers, BIF trickplay, combined theme media, and Emby playback
   negotiation while preserving the shared feature surface.
 - Delayed E-AC-3 JOC enrichment — when Emby omits Atmos from its API, Plozz
@@ -434,9 +435,10 @@ IDs and unsupported/failed inventory requests block playback through its error
 presentation while leaving browsing available. Cancellation still propagates.
 An explicitly remote source whose ID is the item ID and whose description starts
 with the bridge's `No streams · ` marker is a negative lookup, not a file. It is
-excluded from inventories and rejected before creating a playback locator, even
-when the bridge supplies invented tracks and direct-play support. Ordinary file
-names and local files are not classified by loose keyword matching.
+excluded from both inventory and playback negotiation, even when the bridge
+supplies invented tracks and direct-play support. Default Play uses the first
+remaining source in server order; an explicit version never switches files.
+Ordinary file names and local files are not classified by loose keyword matching.
 An all-placeholder inventory throws `StreamingQualityError.noStreams`, distinct
 from a missing item, malformed response or connection failure. Detail pages can
 therefore offer a truthful, retryable `No streams found` action without treating

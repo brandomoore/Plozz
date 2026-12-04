@@ -39,5 +39,9 @@ struct HomeTabRuntime {
     /// The capture rig's screen requests, carried by reference for the same
     /// reason as ``pendingPlay``. Never populated outside DEBUG.
     let screenshotDirector: ScreenshotDirector
+    var mediaLinkPresentationReady = true
+    var resolveMediaLink: @MainActor (MediaDeepLink, [ResolvedAccount], LibraryMatchScope) async throws -> [MediaItem] = { _, _, _ in
+        throw AppError.notFound
+    }
 }
 #endif

@@ -348,8 +348,8 @@ On iPhone and iPad, the Live TV guide's inline preview uses the shared
 previous/play-pause/next controls and an in-place fullscreen action.
 Fullscreen also exposes a bottom-trailing inward-arrow action to return to the
 preview, matching the expand control's placement; the top-left Close remains.
-Mobile fullscreen video uses the full player bounds, with Normal and the cutout-safe
-Auto-crop level respecting horizontal cutout insets independently of controls and subtitles.
+Mobile fullscreen video in Normal uses the full player bounds. The cutout-safe
+Auto-crop level still respects horizontal cutout insets. Controls keep their own safe area.
 Showing or hiding controls does not resize
 the picture. The status bar and persistent system overlays hide with the
 fullscreen controls and return when controls are revealed or fullscreen ends.
@@ -555,8 +555,9 @@ Dialogue** when Apple TV reports support for the current output. These are
 Apple TV-wide settings, not profile preferences or engine capabilities; VOD and
 Live TV share one system-backed state, even with only one audio track.
 Adjustments appear above the track list, separated by the shared panel divider
-only when both groups are present. Long audio labels reuse the focus-driven player
-menu marquee, preserving localized `Text` and the Reduce Motion fallback.
+only when both groups are present. Long audio labels and subtitle search results
+scroll only while their row has focus. Moving focus restores the previous title
+to its beginning immediately; Reduce Motion keeps all titles still.
 `SystemPlaybackAudio` uses the undocumented sound-preferences/distributed-
 notification bridge, fails closed when it is unavailable, and requires bounded
 state readback before showing a changed selection. Controls refresh while visible,
@@ -583,16 +584,18 @@ the output/content; availability and preference acknowledgement are not proof of
 processing for every engine route. Undocumented integration carries OS
 compatibility and App Review risk. This system-preference bridge is tvOS-only.
 
-**Volume Boost** is a separate player adjustment, off for each new playback
-session. On Apple TV, focus its Audio row and press left or right; on iPhone
+**Volume Boost** defaults to Off. The Audio menu remembers the last selection,
+including Off, for this profile on this device. On Apple TV, focus its Audio
+row and press left or right; on iPhone
 and iPad, choose a percentage in Audio. Percentages are added signal amplitude
 (100% doubles it), not device volume. Plozzigen applies gain before its peak
 limiter, and turns shaping off at Off. Rapid presses settle into one adjustment.
 Boost is offered only where the engine can rebuild at the playhead. It is
 hidden for player-managed audio and on remuxed titles with any E-AC-3 track:
 the track can carry spatial audio even when its metadata doesn't say so.
-If the boosted pipeline drops audio, the player restores unboosted playback.
-Opening a new disc playlist or clip resets Boost to Off.
+Unsupported videos play unboosted without clearing the selection. If boosting
+drops audio, that video falls back to unboosted playback; the next eligible
+video, live channel, or disc clip uses the saved level.
 
 On iPhone and iPad, VOD and Live TV share adaptive native `PlayerMoreMenuButton`
 controls. Portrait uses one ellipsis. Landscape shows Audio, Subtitles, the
@@ -698,11 +701,11 @@ such as `VOSTFR`, and encoder-name substrings do not identify an audio version.
 Audio and subtitle display preserve explicit BCP 47 details, including Brazilian/European
 Portuguese (`pt-BR`/`pt-PT`), Latin American/Spain Spanish (`es-419`/`es-ES`),
 Canadian/France French (`fr-CA`/`fr-FR`), and Cantonese (`yue`/`zh-yue`).
-If the OS collapses an explicit tag such as Mandarin `cmn` to a macrolanguage
-name, the supplied tag remains visible. Script subtags describe writing, not
-proof of an audio dialect; generic `zh`, `fr`, `es`, or `pt` never acquires an
-inferred regional version. Language matching, preferred ordering, selection IDs,
-and automatic track selection are unchanged. Locale extensions such as calendar
+An explicit Mandarin `cmn` is labeled Mandarin even if the OS calls it Chinese.
+Script subtags describe writing, not proof of an audio dialect; a generic
+language tag alone never establishes a regional dub. Audio menus rank the
+requested variant ahead of other tracks in the same language; subtitle
+preferences and selection IDs are independent. Locale extensions such as calendar
 preferences are not track-language details. This preserves metadata actually
 supplied by the provider/engine, not distinctions missing from that metadata.
 Primary and secondary subtitle menus retain these distinctions together with
@@ -1264,7 +1267,7 @@ rewind window, not speed boosting.
 In Auto-crop, pinch inward for cutout-safe active-picture fitting and outward for
 screen-edge active-picture fitting. Neither deliberately trims detected picture
 content, though the screen-edge level can extend behind the notch. Outside Auto-crop,
-pinch outward for explicit Crop and inward for Normal's whole-frame safe-area fit.
+pinch outward for explicit Crop and inward for Normal's whole-frame fit.
 Landscape safe fitting uses the full height behind the home indicator; portrait
 keeps the full safe-area inset. Controls and ordinary captions retain their safe-area
 placement. These choices use the existing zoom preference path without reloading video
@@ -1660,13 +1663,12 @@ which can retain duplicate highlights. Mobile adds Zoom Mode to its existing
 native playback menu. Live TV offers the same zoom controls without playback-speed
 changes.
 
-Normal fits the entire encoded frame inside the cutout-safe viewport without
-cropping picture content. It uses the largest proportional fit, so height-limited
-videos can leave space before the cutout. Safe bounds come from current view/window
-insets rather than device-model or notch-size constants. TV, inline and external
-surfaces retain their whole-frame fitting; Normal is not every player's default.
+Normal centers the entire encoded frame in the full video surface without cropping
+or stretching. Any letterboxing or pillarboxing from the fit is symmetric, even
+when the camera cutout is on one side. Normal is not every player's default.
 Crop enlarges proportionally, Stretch fills both axes without
-preserving proportions, and Custom scales relative to Normal. For these manual
+preserving proportions, and Custom scales from the cutout-safe fit in mobile
+fullscreen or the full surface elsewhere. For these manual
 modes, `VideoPresentationView` transforms and clips only the stable video surface,
 without restarting playback, changing the engine layer's gravity, or processing frames.
 The subtitle overlay uses the same displayed-video rectangle for source-positioned
@@ -1750,10 +1752,16 @@ buffer can remain full resolution. Its original display canvas is retained
 separately and size changes invalidate pending results. Disabling analysis
 releases only its owned tap.
 
-Manual movie audio selections now remember the normalized language per profile
-and movie, independently of the per-series audio-memory toggle. Returning playback
-re-matches that language against the current file's tracks, falling back to the
-provider default when unavailable. Audio memory captures the outgoing title before
+Manual movie audio selections remember the track for the same profile, account,
+movie and file, independently of the per-series audio-memory toggle. Playback checks
+current track metadata before reusing a stream index. Only the language preference
+travels across servers and versions. Silo's server audio ordinals are not
+container stream IDs: unless a managed rendition exposes provider rows, advanced
+playback matches the decoder inventory. Rendition changes map back to a provider
+row only when the metadata identifies it.
+Regional preferences match the supplied tag
+first; an unambiguous VFF/VFQ label can distinguish otherwise generically tagged
+French audio. Bare VF does not identify a region. Audio memory captures the outgoing title before
 a server-rendition replacement clears its request. Series audio/subtitle toggles
 and series-only subtitle memory are unchanged. Storage is read during playback
 setup and written for manual choices, not during frame analysis or seeking.
@@ -2439,7 +2447,7 @@ before requesting a forced replacement; it never fetches an original file to
 bypass the server's conversion decision. Conversion can change HDR and audio.
 An unknown delivered codec gets the existing H.264 recovery, not an assumption
 that the original file's HEVC badge describes the failed rendition.
-The Plex H.264 fallback requests MPEG-TS at the unchanged budget.
+The Plex H.264 fallback requests fragmented MP4 HLS at the unchanged budget.
 Confirmed missing or ended resources require a fresh user retry, not a codec change; retry
 never falls back to the uncapped original. Decision status and numeric codes are retained without
 copying raw server descriptions into the player.
@@ -2461,6 +2469,8 @@ Automatic offers both HEVC and H.264 to the server. Prefer HEVC makes an HEVC-on
 conversion request first on capable devices; a refused codec/decision or failed
 rendition can retry H.264 once at the same quality. An HEVC-only request rejected
 as an invalid/unsupported request (HTTP 400/415/422) gets that same bounded retry.
+Plex also gets one H.264-only retry if its decision endpoint returns HTTP 400
+for Automatic's combined codec offer, but not if Automatic already offered only H.264.
 Authentication, permission, rate-limit, network and HTTP 5xx failures do not.
 The selected preference is retained during fallback; the player's quality sheet
 shows the observed stream codec when available, never the original file's codec

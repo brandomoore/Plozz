@@ -6,6 +6,60 @@ final class MobileServerOnboardingInteractionTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testEmbyConnectAddsOnlyTheChosenLinkedServer() {
+        let app = launch("emby-connect")
+        defer { app.terminate() }
+        app.buttons["emby-connect-sign-in"].tap()
+        XCTAssertTrue(app.staticTexts["connection-code"].waitForExistence(timeout: 6))
+        let server = app.buttons["emby-connect-server-living-room"]
+        XCTAssertTrue(server.waitForExistence(timeout: 12))
+        XCTAssertTrue(app.buttons["emby-connect-server-other"].exists)
+        server.tap()
+        let result = app.staticTexts["onboarding-completed"]
+        XCTAssertTrue(result.waitForExistence(timeout: 8))
+        XCTAssertEqual(result.label, "Added: living-room")
+    }
+
+    func testPlexSetupRecoveryAndEmbyUseTheSameMobileLinkLayout() {
+        let app = launch("plex")
+        defer { app.terminate() }
+        let plexButton = app.buttons["Open Plex to link"]
+        XCTAssertTrue(plexButton.waitForExistence(timeout: 8))
+        let buttonBounds = plexButton.frame
+        let code = app.staticTexts["connection-code"]
+        XCTAssertTrue(code.exists)
+        let codeY = code.frame.midY
+        attach(app, name: "Plex-setup-link")
+        app.terminate()
+
+        app.launchArguments = ["--onboarding-page=plex-recovery"]
+        app.launch()
+        let signInAgain = app.buttons["plex-recovery-sign-in"]
+        signInAgain.tap()
+        XCTAssertTrue(plexButton.waitForExistence(timeout: 8))
+        XCTAssertEqual(plexButton.frame, buttonBounds)
+        XCTAssertEqual(code.frame.midY, codeY, accuracy: 1)
+        XCTAssertTrue(app.descendants(matching: .any)["connection-code-countdown"].exists)
+        attach(app, name: "Plex-reconnect-link")
+        app.navigationBars.buttons["Back"].tap()
+        XCTAssertTrue(signInAgain.waitForExistence(timeout: 5))
+        app.terminate()
+
+        app.launchArguments = ["--onboarding-page=emby-waiting"]
+        app.launch()
+        app.buttons["emby-connect-sign-in"].tap()
+        let embyButton = app.buttons["Open Emby Connect"]
+        XCTAssertTrue(embyButton.waitForExistence(timeout: 8))
+        XCTAssertEqual(embyButton.frame.width, buttonBounds.width, accuracy: 1)
+        XCTAssertEqual(embyButton.frame.height, buttonBounds.height, accuracy: 1)
+        XCTAssertTrue(code.exists)
+        XCTAssertTrue(app.staticTexts["Waiting for approval…"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["connection-code-countdown"].exists)
+        attach(app, name: "Emby-setup-link")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["emby-connect-sign-in"].waitForExistence(timeout: 5))
+    }
+
     func testFirstLaunchKeepsPrimaryProvidersAndMusicSignInReachable() throws {
         let app = launch("welcome")
         defer { app.terminate() }
@@ -206,6 +260,32 @@ final class MobileServerOnboardingInteractionTests: XCTestCase {
             }
             attach(app, name: "Onboarding-\(page)")
         }
+    }
+
+    func testSiloKeypadReturnsToProfilesAndRetriesOnTheFourthDigit() {
+        let app = launch("silo-pin")
+        defer { app.terminate() }
+        let sam = app.buttons["silo-profile-sam"]
+        XCTAssertTrue(sam.waitForExistence(timeout: 10))
+        sam.tap()
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "Cancel").count, 1)
+        cancel.tap()
+        XCTAssertTrue(sam.waitForExistence(timeout: 5))
+        sam.tap()
+        for digit in 0...9 { XCTAssertTrue(app.buttons[String(digit)].isHittable) }
+        XCTAssertFalse(app.buttons["Continue"].exists)
+        XCTAssertFalse(app.secureTextFields.firstMatch.exists)
+        let wrong = app.staticTexts["That profile PIN did not match. Try again."]
+        for _ in 0..<3 { app.buttons["0"].tap() }
+        XCTAssertFalse(wrong.exists)
+        app.buttons["0"].tap()
+        XCTAssertTrue(wrong.waitForExistence(timeout: 5))
+        for digit in ["0", "2", "4", "6"] { app.buttons[digit].tap() }
+        let completion = app.staticTexts["onboarding-completed"]
+        XCTAssertTrue(completion.waitForExistence(timeout: 5))
+        XCTAssertEqual(completion.label, "Added: fixture:sam")
     }
 
     func testProviderChoiceBackAndSeededAddress() throws {

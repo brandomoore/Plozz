@@ -32,6 +32,19 @@ public struct LibraryMatchScope: Equatable, Sendable {
         return !disabledKeys.contains { $0.hasPrefix("\(accountID):") }
     }
 
+    /// A sparse episode may inherit a verified parent's library, but not a
+    /// different show's library or a grant belonging to another server user.
+    public func allowsPlaybackTarget(_ target: MediaItem, for item: MediaItem) -> Bool {
+        guard let owner = item.sourceAccountID, target.sourceAccountID == owner else { return false }
+        let parentID: String?
+        if target.id == item.id && target.kind == item.kind { parentID = item.id }
+        else if target.kind == .episode && item.kind == .series { parentID = target.seriesID }
+        else if target.kind == .episode && item.kind == .season { parentID = target.seasonID }
+        else { return false }
+        if let parentID, parentID != item.id { return false }
+        return allows(accountID: owner, libraryID: target.libraryID ?? (parentID == item.id ? item.libraryID : nil))
+    }
+
     public func scopedIndex(
         _ lookup: @escaping @Sendable (MediaItem) -> [MediaSourceRef]
     ) -> @Sendable (MediaItem) -> [MediaSourceRef] {

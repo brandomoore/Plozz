@@ -96,7 +96,7 @@ struct SubtitleDownloadScreen: View {
                     actions.downloadRemoteSubtitle(sub)
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        MarqueeText(text: Self.remoteSubtitleTitle(sub), font: .body)
+                        MarqueeText(text: Self.remoteSubtitleTitle(sub), isFocused: focus == .row(index))
                         HStack(spacing: 8) {
                             Text(Self.remoteSubtitleDetail(sub))
                                 .font(.caption2)

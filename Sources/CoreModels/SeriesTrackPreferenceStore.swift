@@ -7,6 +7,7 @@ import os
 public protocol SeriesTrackPreferenceStoring: Sendable {
     func preference(forKey key: String) -> SeriesTrackPreference?
     func setAudioLanguage(_ language: String?, forKey key: String)
+    func setMovieAudio(_ choice: RememberedMovieAudio?, forKey key: String)
     func setSubtitle(_ selection: RememberedSubtitleSelection?, forKey key: String)
     func setVideoZoom(_ zoom: VideoZoomPreference?, forKey key: String)
 }
@@ -33,6 +34,10 @@ public final class SeriesTrackPreferenceStore: SeriesTrackPreferenceStoring, @un
 
     public func setAudioLanguage(_ language: String?, forKey key: String) {
         mutate(key) { $0.audioLanguage = language }
+    }
+
+    public func setMovieAudio(_ choice: RememberedMovieAudio?, forKey key: String) {
+        mutate(key) { $0.movieAudio = choice }
     }
 
     public func setSubtitle(_ selection: RememberedSubtitleSelection?, forKey key: String) {

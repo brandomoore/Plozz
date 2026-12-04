@@ -270,6 +270,7 @@ public struct LibraryLoadDiagnostic: Equatable, Sendable {
         case .serverUnreachable: "serverUnreachable"
         case .invalidResponse: "invalidResponse"
         case .unauthorized: "unauthorized"
+        case .profilePINRequired: "profilePINRequired"
         case .accessRestricted: "accessRestricted"
         case .invalidCredentials: "invalidCredentials"
         case .notFound: "notFound"

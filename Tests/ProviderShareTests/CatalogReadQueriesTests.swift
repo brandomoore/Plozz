@@ -350,6 +350,26 @@ final class CatalogReadQueriesTests: XCTestCase {
         XCTAssertEqual(Set(first).count, 4)
     }
 
+    func testLastEpisodeDateAddedPagesSeriesByLatestFirstSeenNotShowAge() {
+        let (conn, _) = openConnection()
+        seedSeries(conn, key: "old", title: "Old", firstSeen: 10, year: 1990)
+        seedSeries(conn, key: "new", title: "New", firstSeen: 20, year: 2020)
+        seedEpisode(conn, relPath: "TV/old/S01E02.mkv", seriesKey: "old", seriesTitle: "Old",
+                    season: 1, episode: 2, firstSeen: 30)
+        seedEpisode(conn, relPath: "TV/new/S01E01-4K.mkv", seriesKey: "new", seriesTitle: "New",
+                    season: 1, episode: 1, firstSeen: 40)
+        let queries = makeQueries(conn)
+        XCTAssertEqual(seriesTitles(queries, field: .dateAdded, direction: .descending), ["New", "Old"])
+        for direction in SortDirection.allCases {
+            let sort = CoreModels.SortDescriptor(field: .lastEpisodeDateAdded, direction: direction)
+            let items = (0..<2).flatMap { queries.series(in: .tv, offset: $0, limit: 1, sort: sort) }
+            XCTAssertEqual(items.map(\.title), direction == .ascending ? ["New", "Old"] : ["Old", "New"])
+            let old = items.first { $0.title == "Old" }
+            XCTAssertEqual(old?.librarySortValues?.dateAdded?.timeIntervalSince1970, 10)
+            XCTAssertEqual(old?.librarySortValues?.lastEpisodeDateAdded?.timeIntervalSince1970, 30)
+        }
+    }
+
     func testSeriesGridHonorsStoredSortFields() {
         let (conn, _) = openConnection()
         seedSeries(conn, key: "alpha", title: "Alpha", firstSeen: 30, year: 2001)

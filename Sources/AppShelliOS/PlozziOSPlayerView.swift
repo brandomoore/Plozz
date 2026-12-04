@@ -12,6 +12,16 @@ struct PlozziOSPlaybackRequest: Identifiable {
     let item: MediaItem
     var startPosition: TimeInterval
     let playlist: VideoPlaylistPlaybackContext?
+    let hasResolvedLinkSource: Bool
+
+    // The link resolver already validated this physical item and, when
+    // specified, its provider-native file ID. Do not rediscover alternatives.
+    init(resolvedLinkItem item: MediaItem) {
+        self.item = item
+        self.startPosition = item.resumePosition ?? 0
+        self.playlist = nil
+        self.hasResolvedLinkSource = true
+    }
 
     /// Resolves the show's remembered version HERE, so no play path can skip it.
     /// See `PlayRequest` on tvOS — same reasoning, and the same four paths had
@@ -30,10 +40,12 @@ struct PlozziOSPlaybackRequest: Identifiable {
         )
         self.startPosition = startPosition
         self.playlist = playlist
+        self.hasResolvedLinkSource = false
     }
 }
 
 struct PlozziOSPlayerView: View {
+    @Environment(\.plozziOSMediaLinkIsCurrent) private var isMediaLinkCurrent
     @Environment(HeroTrailerController.self) private var trailerController
     @Environment(PlozziOSAppModel.self) private var appModel
     @Environment(\.scenePhase) private var scenePhase
@@ -169,6 +181,8 @@ struct PlozziOSPlayerView: View {
             do {
                 if let activeItem {
                     item = activeItem
+                } else if request.hasResolvedLinkSource {
+                    item = request.item
                 } else {
                     item = try await prepareVersion(request.item, session: session)
                 }
@@ -533,7 +547,7 @@ struct PlozziOSPlayerView: View {
     }
 
     private var isCurrentPlaybackSession: Bool {
-        playbackSession.map { appModel.isCurrentPlaybackSession($0) } ?? false
+        isMediaLinkCurrent() && (playbackSession.map { appModel.isCurrentPlaybackSession($0) } ?? false)
     }
 
     private func makeViewModel(
@@ -575,7 +589,8 @@ struct PlozziOSPlayerView: View {
             scrobbler: session.scrobbler,
             engineFactory: PlozziOSPlaybackEngineComposition.engineFactory(
                 networkFileResolver: appModel.mediaShareRuntime.networkFileResolver,
-                authenticatedHTTPResolver: resolver
+                authenticatedHTTPResolver: resolver,
+                playbackPreferences: PlaybackPreferencesStore(namespace: appModel.profiles.activeNamespace)
             ),
             authenticatedHTTPResolver: resolver,
             neighborResolver: neighborResolver,

@@ -1,7 +1,114 @@
+import Vision
 import XCTest
 
 @MainActor
 final class PlaybackOptionsRemoteTests: XCTestCase {
+    func testAudioMarqueeOnRepeatedRemoteHandoffs() throws {
+        try checkMarquee(downloads: false)
+    }
+
+    func testSubtitleDownloadMarqueeOnRepeatedRemoteHandoffs() throws {
+        try checkMarquee(downloads: true)
+    }
+
+    private func checkMarquee(downloads: Bool) throws {
+        try XCTSkipIf(UIAccessibility.isReduceMotionEnabled, "This scenario exercises two moving titles.")
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--subtitle-style-input-fixture", "--production-player-input", "--marquee-tracks"]
+        app.launch()
+        defer { app.terminate() }
+        let toolbar = app.buttons[downloads ? "player-control-captions.bubble" : "player-control-waveform"]
+        XCTAssertTrue(toolbar.waitForExistence(timeout: 10))
+        XCUIRemote.shared.press(.up)
+        for _ in 0..<8 where !toolbar.hasFocus {
+            let current = app.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch
+            XCUIRemote.shared.press(current.exists && current.frame.midX > toolbar.frame.midX ? .left : .right)
+        }
+        XCTAssertTrue(toolbar.hasFocus, app.debugDescription)
+        XCUIRemote.shared.press(.select)
+        if downloads {
+            let entry = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Download subtitles'")).firstMatch
+            XCTAssertTrue(entry.waitForExistence(timeout: 5), app.debugDescription)
+            for _ in 0..<4 where !entry.hasFocus { XCUIRemote.shared.press(.down) }
+            XCTAssertTrue(entry.hasFocus)
+            XCUIRemote.shared.press(.select)
+        }
+        let first = downloads ? app.buttons.matching(NSPredicate(format: "label CONTAINS 'First archive'")).firstMatch
+            : app.buttons["player-option-row-0"]
+        let second = downloads ? app.buttons.matching(NSPredicate(format: "label CONTAINS 'Second archive'")).firstMatch
+            : app.buttons["player-option-row-1"]
+        XCTAssertTrue(first.waitForExistence(timeout: 5), app.debugDescription)
+        for _ in 0..<6 where !first.hasFocus { XCUIRemote.shared.press(.down) }
+        XCTAssertTrue(first.hasFocus, app.debugDescription)
+        let screenWidth = app.frame.width
+        var restingInset: CGFloat?
+        func waitForEnd(_ tail: String, resting: String, in row: XCUIElement) throws {
+            let deadline = Date().addingTimeInterval(16)
+            var screen = ""
+            let rowX = row.frame.minX
+            repeat {
+                let screenshot = XCUIScreen.main.screenshot()
+                let image = try XCTUnwrap(screenshot.image.cgImage)
+                let request = VNRecognizeTextRequest()
+                try VNImageRequestHandler(cgImage: image).perform([request])
+                let lines = request.results ?? []
+                screen = lines.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " | ")
+                guard let line = lines.first(where: { $0.topCandidates(1).first?.string.hasPrefix(resting) == true }) else {
+                    return XCTFail("Unfocused title lost its beginning: \(screen)")
+                }
+                // Vision locates the line vertically; its estimated horizontal
+                // bounds jitter. Measure the actual first bright glyph instead.
+                let scale = CGFloat(image.width) / screenWidth
+                let box = line.boundingBox
+                let band = CGRect(x: (rowX + 5) * scale, y: (1 - box.maxY) * CGFloat(image.height),
+                                  width: 180 * scale, height: box.height * CGFloat(image.height)).integral
+                let glyphX = try self.firstBrightColumn(in: XCTUnwrap(image.cropping(to: band)))
+                let inset = (band.minX + CGFloat(glyphX)) / scale - rowX
+                if let restingInset {
+                    XCTAssertEqual(inset, restingInset, accuracy: 2,
+                                   "Unfocused \(resting) moved away from its leading inset: \(screen)")
+                } else { restingInset = inset }
+                if screen.contains(tail) { return }
+                Thread.sleep(forTimeInterval: 0.18)
+            } while Date() < deadline
+            XCTFail("Focused title never revealed \(tail): \(screen)")
+        }
+        try waitForEnd("FINAL MIX", resting: "Russian", in: second)
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(second.hasFocus)
+        try waitForEnd("SECOND MIX", resting: "English", in: first)
+        for dwell in [0.1, 0.8, 1.5, 0.1] {
+            XCUIRemote.shared.press(.up)
+            XCTAssertTrue(first.hasFocus)
+            Thread.sleep(forTimeInterval: dwell)
+            XCUIRemote.shared.press(.down)
+            XCTAssertTrue(second.hasFocus)
+        }
+        try waitForEnd("SECOND MIX", resting: "English", in: first)
+        if downloads {
+            for _ in 0..<8 { XCUIRemote.shared.press(.down) }
+            for _ in 0..<9 { XCUIRemote.shared.press(.up) }
+            XCTAssertTrue(first.hasFocus)
+            try waitForEnd("FINAL MIX", resting: "Russian", in: second)
+            XCUIRemote.shared.press(.down)
+            XCTAssertTrue(second.hasFocus)
+            try waitForEnd("SECOND MIX", resting: "English", in: first)
+        }
+    }
+
+    private func firstBrightColumn(in image: CGImage) throws -> Int {
+        let width = image.width, height = image.height
+        var ink = [UInt8](repeating: 0, count: width * height)
+        try ink.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: width, height: height,
+                bitsPerComponent: 8, bytesPerRow: width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        }
+        return try XCTUnwrap((0..<width).first { x in (0..<height).contains { ink[$0 * width + x] > 160 } },
+                             "No visible glyphs at the beginning of the unfocused title.")
+    }
+
     func testInitiallyFocusedMoreRecoversFirstRejectedLeft() {
         checkInitiallyFocusedMoreEscape(.left, destination: "live-channel-subtitles")
     }

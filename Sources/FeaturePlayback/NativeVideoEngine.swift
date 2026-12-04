@@ -1444,7 +1444,9 @@ public final class NativeVideoEngine: VideoEngine {
                 }
                 switch self.audioIntent {
                 case .preferred:
-                    if !request.preferredAudioLanguages.isEmpty {
+                    if let choice = selection?.preferredChoice(for: request) {
+                        item.select(choice.option, in: group)
+                    } else if !request.preferredAudioLanguages.isEmpty {
                         let ranked = AVMediaSelectionGroup.mediaSelectionOptions(
                             from: group.options.filter(\.isPlayable),
                             filteredAndSortedAccordingToPreferredLanguages: request.preferredAudioLanguages

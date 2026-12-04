@@ -464,10 +464,11 @@ final class TrackMenuBuilderTests: XCTestCase {
             let options = TrackMenuBuilder.audioOptions(
                 tracks: tracks, selectedID: 11, preferred: ["fr-CA"], locale: locale
             )
-            XCTAssertEqual(options.map(\.id), [10, 11, 12])
+            XCTAssertEqual(options.map(\.id), [10, 12, 11])
             XCTAssertEqual(options.filter(\.isSelected).map(\.id), [11])
-            XCTAssertEqual(options.map(\.nativeTitle), versions.map { "\(language) (\($0), DTS 5.1)" })
-            for (option, version) in zip(options, versions) {
+            let orderedVersions = ["VFQ", "VFI", "VFF"]
+            XCTAssertEqual(options.map(\.nativeTitle), orderedVersions.map { "\(language) (\($0), DTS 5.1)" })
+            for (option, version) in zip(options, orderedVersions) {
                 XCTAssertEqual(
                     option.title,
                     Text(verbatim: language) + Text(verbatim: " (")

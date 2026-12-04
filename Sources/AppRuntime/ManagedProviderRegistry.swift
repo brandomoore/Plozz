@@ -57,15 +57,7 @@ public enum ManagedProviderRegistry {
                 hybridEngineEnabled: hybridEngineEnabled
             )
         }
-        registry.register(.emby) { context in
-            JellyfinProvider(
-                session: context.session,
-                accountID: context.accountID,
-                credentialRevision: context.credentialRevision,
-                interactiveHTTP: URLSessionHTTPClient(session: .plozzInteractive),
-                hybridEngineEnabled: hybridEngineEnabled
-            )
-        }
+        registerEmby(into: registry, hybridEngineEnabled: hybridEngineEnabled)
         registry.register(.plex) { context in
             PlexProvider(
                 session: context.session,
@@ -80,6 +72,20 @@ public enum ManagedProviderRegistry {
             )
         }
         return registry
+    }
+
+    public static func registerEmby(
+        into registry: ProviderRegistry, hybridEngineEnabled: Bool,
+        authenticatedStreamProber: (any AuthenticatedHTTPStreamProbing)? = nil
+    ) {
+        registry.register(.emby) { context in
+            JellyfinProvider(
+                session: context.session, accountID: context.accountID, credentialRevision: context.credentialRevision,
+                interactiveHTTP: URLSessionHTTPClient(session: .plozzInteractive),
+                embyConnectionToken: context.embyConnectionToken, hybridEngineEnabled: hybridEngineEnabled,
+                authenticatedStreamProber: authenticatedStreamProber
+            )
+        }
     }
 
     public static func registerIPTV(into registry: ProviderRegistry, durableStore: DurableLocalStateStore?) {

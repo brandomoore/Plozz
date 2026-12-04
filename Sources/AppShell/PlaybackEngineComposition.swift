@@ -46,7 +46,8 @@ enum HybridPlayback {
     @MainActor
     static func engineFactory(
         networkFileResolver: any MediaTransportNetworkFileResolving,
-        authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving
+        authenticatedHTTPResolver: any AuthenticatedHTTPResourceResolving,
+        playbackPreferences: PlaybackPreferencesStore
     ) -> EngineFactory {
         #if canImport(UIKit)
         return EngineFactory(
@@ -60,7 +61,8 @@ enum HybridPlayback {
             makePlozzigen: {
                 PlozzigenVideoEngineFactory.makeEngine(
                     networkFileResolver: networkFileResolver,
-                    authenticatedHTTPResolver: authenticatedHTTPResolver
+                    authenticatedHTTPResolver: authenticatedHTTPResolver,
+                    playbackPreferences: playbackPreferences
                 )
             },
             probeSourceDynamicRange: { request in

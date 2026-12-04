@@ -197,8 +197,10 @@ final class StreamingPlaybackTests: XCTestCase {
         let failure = try XCTUnwrap(entries.first { $0.event == .failed })
         let captured = try XCTUnwrap(entries.first { $0.event == .failureEvidence })
         XCTAssertEqual(failure.evidence?.nativeCapture, .pending)
+        XCTAssertNil(failure.evidence?.nativeHasBufferedMedia)
         XCTAssertEqual(captured.evidence?.nativeCapture, .captured)
         XCTAssertEqual(captured.evidence?.nativeStatus, .failed)
+        XCTAssertEqual(captured.evidence?.nativeHasBufferedMedia, true)
         XCTAssertEqual(captured.evidence?.nativeErrors.map(\.code), [-12889, -1001])
         XCTAssertEqual(captured.failure?.kind, .unknown, "Evidence is not a speculative new classification.")
         XCTAssertEqual(captured.stage, .opening)
@@ -256,7 +258,7 @@ final class StreamingPlaybackTests: XCTestCase {
         let engine = QualityEngine()
         let model = PlayerViewModel(
             provider: provider, itemID: "movie", streamingOptions: .init(quality: .sd480, codec: .preferHEVC),
-            engineFactory: .init(makeNative: { _ in engine }), diagnosticJournal: journal
+            startPosition: 125, engineFactory: .init(makeNative: { _ in engine }), diagnosticJournal: journal
         )
         await model.load()
         let oldPhase = engine.onDiagnosticPhaseChanged
@@ -264,11 +266,16 @@ final class StreamingPlaybackTests: XCTestCase {
         engine.onFailure?(.unknown("https://private.test?token=secret"))
         await wait { engine.positions.count == 2 && model.phase == .ready }
         oldPhase?(.stalled)
+        engine.liveTelemetry = .init(droppedFrameCount: 7)
+        engine.onDiagnosticPhaseChanged?(.rebuffering)
         engine.onDiagnosticPhaseChanged?(.playing)
         engine.onDiagnosticPhaseChanged?(.playing)
         engine.streamingOutputVideoCodec = .h264
+        engine.currentTime = 126.75
         model.upNextDidPresentFirstFrame()
         model.upNextDidPresentFirstFrame()
+        engine.currentTime = 130.25
+        engine.liveTelemetry = .init(droppedFrameCount: 11)
         await model.stop()
         oldPhase?(.stalled)
         await journal.flush()
@@ -286,9 +293,14 @@ final class StreamingPlaybackTests: XCTestCase {
         XCTAssertEqual(failure.attempt, loaded.first?.attempt)
         XCTAssertNotEqual(failure.attempt, loaded.last?.attempt)
         XCTAssertTrue(entries.contains { $0.event == .codecRetry })
-        XCTAssertEqual(entries.filter { $0.event == .phaseChanged }.map(\.phase), [.playing])
+        XCTAssertEqual(entries.filter { $0.event == .phaseChanged }.map(\.phase), [.rebuffering, .playing])
+        XCTAssertEqual(entries.first { $0.phase == .rebuffering }?.pipeline?.droppedFrames, 7)
+        XCTAssertEqual(entries.filter { $0.event == .loading }.compactMap(\.positionSeconds), engine.positions.map(Int.init))
         XCTAssertEqual(entries.filter { $0.event == .firstFrame }.count, 1)
         XCTAssertEqual(entries.first { $0.event == .firstFrame }?.facts.outputCodec, .h264)
+        XCTAssertEqual(entries.first { $0.event == .firstFrame }?.positionSeconds, 126)
+        XCTAssertEqual(entries.first { $0.event == .stopped }?.positionSeconds, 130)
+        XCTAssertEqual(entries.first { $0.event == .stopped }?.pipeline?.droppedFrames, 11)
         XCTAssertEqual(entries.filter { $0.event == .releaseStarted }.map(\.stopReason), [.replacement, .requested])
         XCTAssertFalse(report.contains("private"))
         XCTAssertFalse(report.contains("secret"))
@@ -916,6 +928,22 @@ final class StreamingPlaybackTests: XCTestCase {
             await wait { if case .failed = model.phase { return true }; return false }
             let finalCalls = await provider.calls
             XCTAssertEqual(finalCalls.count, 2)
+            await model.stop()
+        }
+    }
+
+    func testAutomaticPlexDecisionRetriesBadRequestOnlyWhenTheCodecOfferCanChange() async {
+        for (hevc, status, shouldRetry) in [(true, 400, true), (false, 400, false), (true, 403, false), (true, 500, false)] {
+            let provider = QualityPlaybackProvider()
+            await provider.setPreparationFailure(.serverHTTP(status), for: .automatic)
+            let (model, _, _) = make(provider: provider, capabilities: .init(supportsHEVC: hevc))
+            await model.load()
+            let calls = await provider.calls
+            XCTAssertEqual(calls.map(\.options.codec), shouldRetry ? [.automatic, .preferH264] : [.automatic])
+            XCTAssertTrue(calls.allSatisfy { $0.source == "version" && $0.options.quality == .hd720 })
+            XCTAssertEqual(model.streamingOptions?.codec, .automatic)
+            XCTAssertEqual(model.phase, shouldRetry ? .ready : .failed(.invalidResponse))
+            XCTAssertEqual(model.streamingQualityError, shouldRetry ? nil : .serverHTTP(status))
             await model.stop()
         }
     }
@@ -1672,6 +1700,142 @@ final class StreamingPlaybackTests: XCTestCase {
         }
     }
 
+    func testFreshPlayerRestoresManualSameLanguageMovieDubBeforeRenditionNegotiation() async throws {
+        let suite = "MovieDub-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let provider = QualityPlaybackProvider()
+        let tracks: [MediaTrack] = [
+            .init(id: 3, kind: .audio, displayTitle: "Mix A", language: "fra", isDefault: true),
+            .init(id: 4, kind: .audio, displayTitle: "Mix B", language: "fra")
+        ]
+        await provider.setMovieTracks(tracks)
+        func player(_ engine: QualityEngine, quality: StreamingQuality) -> PlayerViewModel {
+            PlayerViewModel(provider: provider, itemID: "movie",
+                            playbackSettings: .init(audioLanguagePreference: .language("fr")),
+                            streamingOptions: .init(quality: quality),
+                            seriesTrackStore: SeriesTrackPreferenceStore(defaults: defaults),
+                            seriesAccountFallbackID: "test", engineFactory: .init(makeNative: { _ in engine }))
+        }
+        let first = player(QualityEngine(), quality: .original)
+        await first.load()
+        first.selectAudioOption(id: 4)
+        await first.stop()
+        let secondEngine = QualityEngine()
+        let second = player(secondEngine, quality: .hd720)
+        await second.load()
+        let calls = await provider.calls
+        let options = try XCTUnwrap(calls.last?.options)
+        XCTAssertEqual(options.selectedAudio(in: tracks, sourceID: "cut-A")?.id, 4)
+        XCTAssertEqual(options.selectedAudio(in: tracks, sourceID: "cut-B")?.id, 3)
+        XCTAssertEqual(secondEngine.loadedRequests.last?.preferredAudioTrackID, 4)
+        var replaced = tracks
+        replaced[1].displayTitle = "Another mix"
+        XCTAssertEqual(options.selectedAudio(in: replaced, sourceID: "cut-A")?.id, 3)
+        await second.stop()
+    }
+
+    func testFreshPlayerRestoresDecoderOnlyDubWithoutOverridingANewManualPick() async throws {
+        let suite = "DiscoveredMovieDub-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let provider = QualityPlaybackProvider()
+        let provisional = MediaTrack(id: 3, kind: .audio, displayTitle: "Track 3", isDefault: true)
+        let alternate = MediaTrack(id: 4, kind: .audio, displayTitle: "Mix B", language: "fra")
+        await provider.setMovieTracks([provisional])
+        func player(_ engine: QualityEngine) -> PlayerViewModel {
+            PlayerViewModel(provider: provider, itemID: "movie",
+                            playbackSettings: .init(audioLanguagePreference: .language("fr")),
+                            streamingOptions: .init(quality: .original),
+                            seriesTrackStore: SeriesTrackPreferenceStore(defaults: defaults),
+                            seriesAccountFallbackID: "test",
+                            engineFactory: .init(makeNative: { _ in QualityEngine() }, makePlozzigen: { engine }))
+        }
+        let firstEngine = QualityEngine(), first = player(firstEngine)
+        await first.load()
+        firstEngine.audioTracks = [provisional, alternate]
+        firstEngine.onTracksChanged?()
+        first.selectAudioOption(id: alternate.id)
+        await first.stop()
+
+        for manualBeforeDiscovery in [false, true] {
+            let engine = QualityEngine(), model = player(engine)
+            await model.load()
+            XCTAssertEqual(engine.loadedRequests.last?.preferredAudioTrackID, provisional.id)
+            if manualBeforeDiscovery { model.selectAudioOption(id: provisional.id) }
+            engine.audioTracks = [provisional, alternate]
+            engine.onTracksChanged?()
+            XCTAssertEqual(engine.currentAudioTrackID, manualBeforeDiscovery ? provisional.id : alternate.id)
+            await model.stop()
+        }
+    }
+
+    func testSiloAudioOrdinalsNeverSelectOrRememberAnUnrelatedDecoderStream() async throws {
+        let suite = "SiloAudio-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let provider = QualityPlaybackProvider()
+        let france = MediaTrack(id: 0, kind: .audio, displayTitle: "VFF", language: "fr", isDefault: true)
+        let canada = MediaTrack(id: 1, kind: .audio, displayTitle: "VFQ", language: "fr")
+        await provider.setMovieTracks([france, canada], source: .silo)
+        var firstStream = france, secondStream = canada
+        firstStream.id = 1
+        secondStream.id = 2
+        let engine = QualityEngine()
+        engine.didLoad = { [weak engine] in
+            guard let engine, engine.loadedRequests.last?.serverRenditionAudioOptions == nil else { return }
+            engine.audioTracks = [firstStream, secondStream]
+            engine.currentAudioTrackID = firstStream.id
+        }
+        let model = PlayerViewModel(provider: provider, itemID: "movie",
+            playbackSettings: .init(audioLanguagePreference: .language("fr-CA")),
+            streamingOptions: .init(quality: .original),
+            seriesTrackStore: SeriesTrackPreferenceStore(defaults: defaults), seriesAccountFallbackID: "test",
+            engineFactory: .init(makeNative: { _ in QualityEngine() }, makePlozzigen: { engine }))
+        await model.load()
+        XCTAssertNil(try XCTUnwrap(engine.loadedRequests.last).preferredAudioTrackID)
+        XCTAssertEqual(engine.currentAudioTrackID, 2)
+
+        model.selectAudioOption(id: 1)
+        XCTAssertEqual(model.continuationForVersionChange().tracks.audio?.id, france.id)
+        model.changeStreamingOptions(.init(quality: .hd720))
+        await wait { model.streamingOptions?.quality == .hd720 && model.phase == .ready }
+        let calls = await provider.calls
+        XCTAssertEqual(calls.map(\.options.quality), [.original, .hd720])
+        let options = try XCTUnwrap(calls.last?.options)
+        XCTAssertEqual(options.quality, .hd720)
+        XCTAssertEqual(options.audioTrack?.id, france.id)
+        XCTAssertEqual(options.rememberedMovieAudio?.match(in: [france, canada], copyID: "cut-A")?.id, france.id)
+        await model.stop()
+    }
+
+    func testUnmanagedSiloTranscodeRestoresTheRegionalBypassOption() async throws {
+        let provider = QualityPlaybackProvider()
+        let tracks = [
+            MediaTrack(id: 0, kind: .audio, displayTitle: "VFF", language: "fr"),
+            MediaTrack(id: 1, kind: .audio, displayTitle: "VFQ", language: "fr")
+        ]
+        await provider.setMovieTracks(tracks, source: .silo)
+        let engine = QualityEngine()
+        engine.didLoad = { [weak engine] in
+            engine?.audioTracks = tracks.map { row in
+                var row = row
+                row.id += 900_000
+                return row
+            }
+            engine?.currentAudioTrackID = 900_000
+        }
+        let model = PlayerViewModel(provider: provider, itemID: "movie",
+            playbackSettings: .init(audioLanguagePreference: .language("fr-CA")), streamingOptions: nil,
+            engineFactory: .init(makeNative: { _ in QualityEngine() }, makePlozzigen: { engine }))
+        await model.load()
+        let request = try XCTUnwrap(engine.loadedRequests.last)
+        XCTAssertTrue(request.isTranscoding)
+        XCTAssertNil(request.streamingOptions)
+        XCTAssertEqual(engine.currentAudioTrackID, 900_001)
+        await model.stop()
+    }
+
     func testRememberedForcedSubtitleReachesServerBeforeRenditionSelection() async throws {
         let suite = "StreamingForcedSubtitle-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -1959,6 +2123,7 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
     private var stopReportGate: QualityDecisionGate?
     private var refusesQuality = false
     private var preparationFailure: StreamingQualityError?
+    private var failingPreference: StreamingCodecPreference?
     private var deliversOriginal = false
     private var hevcFailure: (any Error & Sendable)?
     private var negotiatedCodec: DirectPlayVideoCodec?
@@ -1969,6 +2134,12 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
     private var ordinaryPlaybackSource: PlaybackSource?
     private var scrubStillSource: PlaybackSource?
     private var chapters: [MediaChapter] = []
+    private var movieTracks: [MediaTrack]?
+    private var movieSource: ProviderKind?
+    func setMovieTracks(_ tracks: [MediaTrack], source: ProviderKind? = nil) {
+        movieTracks = tracks
+        movieSource = source
+    }
     private var gate: QualityDecisionGate?
     init(gate: QualityDecisionGate? = nil) { self.gate = gate }
     func installGate(_ gate: QualityDecisionGate) { self.gate = gate }
@@ -1984,7 +2155,10 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
         }
     }
     func setRefusesQuality() { refusesQuality = true }
-    func setPreparationFailure(_ error: StreamingQualityError) { preparationFailure = error }
+    func setPreparationFailure(_ error: StreamingQualityError, for preference: StreamingCodecPreference? = nil) {
+        preparationFailure = error
+        failingPreference = preference
+    }
     func setDeliversOriginal() { deliversOriginal = true }
     func setHEVCFailure(_ error: any Error & Sendable) { hevcFailure = error }
     func setNegotiatedCodec(_ codec: DirectPlayVideoCodec) { negotiatedCodec = codec }
@@ -2008,7 +2182,7 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
         calls.append(.init(item: itemID, source: mediaSourceID, options: streaming, forceTranscode: forceTranscode))
         let sequence = calls.count
         if let gate { self.gate = nil; await gate.suspend() }
-        if let preparationFailure { throw preparationFailure }
+        if let preparationFailure, failingPreference == nil || failingPreference == streaming.codec { throw preparationFailure }
         if refusesQuality { throw StreamingQualityError.unavailable }
         if streaming.codec == .preferHEVC, let hevcFailure { throw hevcFailure }
         var request = baseRequest()
@@ -2044,6 +2218,11 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
         if burnedSubtitle { request.burnedInSubtitleTrackID = 6 }
         request.scrubStillSource = scrubStillSource
         request.chapters = chapters
+        if let movieTracks {
+            request.audioSourceID = "cut-A"
+            request.audioTracks = movieTracks
+            request.sourceProvider = movieSource
+        }
         return request
     }
     func libraries() async throws -> [MediaLibrary] { [] }
@@ -2159,6 +2338,9 @@ private final class QualityEngine: VideoEngine {
 
 private final class DiagnosticFailureItem: AVPlayerItem, @unchecked Sendable {
     override var status: AVPlayerItem.Status { .failed }
+    override var loadedTimeRanges: [NSValue] {
+        [NSValue(timeRange: .init(start: .zero, duration: CMTime(value: 2, timescale: 1)))]
+    }
     override var error: (any Error)? {
         NSError(domain: "CoreMediaErrorDomain", code: -12889, userInfo: [
             NSLocalizedDescriptionKey: "private https://fixture.test?token=secret",
