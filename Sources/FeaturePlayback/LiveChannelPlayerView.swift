@@ -484,11 +484,9 @@ public struct LiveChannelPlayerView: View {
                 } else if hasInteractiveControls {
                     #if os(tvOS)
                     if !controlsVisible {
-                        LiveChannelRevealSurface(
-                            focus: $focusedControl,
-                            onReveal: revealControls
-                        )
-                        .transition(.identity)
+                        LiveChannelRevealSurface(onReveal: revealControls)
+                            .focused($focusedControl, equals: .surface)
+                            .transition(.identity)
                     }
                     #endif
 
@@ -1577,23 +1575,46 @@ enum LiveChannelPlaybackFocusPolicy {
     }
 }
 
-private struct LiveChannelRevealSurface: View {
-    @FocusState.Binding var focus: LiveChannelControl?
+#if os(tvOS)
+private struct LiveChannelRevealSurface: UIViewRepresentable {
     let onReveal: () -> Void
 
-    var body: some View {
-        Color.clear
-            .contentShape(Rectangle())
-            .onTapGesture(perform: onReveal)
-            #if os(tvOS)
-            .focusable(true)
-            .focused($focus, equals: .surface)
-            .focusEffectDisabled()
-            .onMoveCommand { _ in onReveal() }
-            #endif
-            .accessibilityIdentifier("live-channel-reveal-surface")
+    func makeUIView(context: Context) -> UIButton {
+        let view = UIButton(type: .custom)
+        view.accessibilityIdentifier = "live-channel-reveal-surface"
+        view.addTarget(context.coordinator, action: #selector(Coordinator.activate), for: .primaryActionTriggered)
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.reveal))
+        tap.allowedPressTypes = [UIPress.PressType.upArrow, .downArrow, .leftArrow, .rightArrow]
+            .map { NSNumber(value: $0.rawValue) }
+        tap.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirect.rawValue)]
+        view.addGestureRecognizer(tap)
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.reveal))
+        pan.allowedPressTypes = []
+        pan.allowedTouchTypes = tap.allowedTouchTypes
+        view.addGestureRecognizer(pan)
+        return view
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(onReveal) }
+    func updateUIView(_ uiView: UIButton, context: Context) { context.coordinator.onReveal = onReveal }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIButton, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    @MainActor final class Coordinator: NSObject {
+        var onReveal: () -> Void
+        init(_ onReveal: @escaping () -> Void) { self.onReveal = onReveal }
+
+        @objc func activate() { onReveal() }
+
+        @objc func reveal(_ recognizer: UIGestureRecognizer) {
+            // Finish the input on video; don't deliver the same click or swipe to the new timeline.
+            if recognizer.state == .ended { onReveal() }
+        }
     }
 }
+#endif
 
 private struct LiveChannelActivityView: View {
     let phase: LiveChannelPlaybackPhase

@@ -110,7 +110,10 @@ final class PlaybackOptionsRemoteTests: XCTestCase {
     }
 
     func testInitiallyFocusedMoreRecoversFirstRejectedLeft() {
-        checkInitiallyFocusedMoreEscape(.left, destination: "live-channel-subtitles")
+        let app = checkInitiallyFocusedMoreEscape(.left, destination: "live-channel-subtitles")
+        XCUIRemote.shared.press(.down)
+        assertNativeFocus("live-channel-timeline", in: app, step: "down-out-of-subtitles")
+        XCTAssertTrue(nativeTransportReport(app).contains("failed=2"))
     }
 
     func testInitiallyFocusedMoreRecoversFirstRejectedDown() {
@@ -145,7 +148,8 @@ final class PlaybackOptionsRemoteTests: XCTestCase {
         assertNativeFocus("live-channel-go-live", in: app, step: "normal-first-up")
     }
 
-    private func checkInitiallyFocusedMoreEscape(_ direction: XCUIRemote.Button, destination: String) {
+    @discardableResult
+    private func checkInitiallyFocusedMoreEscape(_ direction: XCUIRemote.Button, destination: String) -> XCUIApplication {
         continueAfterFailure = false
         let app = launchInitiallyFocusedMore()
         XCUIRemote.shared.press(direction)
@@ -153,6 +157,7 @@ final class PlaybackOptionsRemoteTests: XCTestCase {
         let report = nativeTransportReport(app)
         XCTAssertNotNil(report.range(of: #"rejected=[1-9]\d*"#, options: .regularExpression), report)
         XCTAssertTrue(report.contains("failed=1"), report)
+        return app
     }
 
     private func launchInitiallyFocusedMore() -> XCUIApplication {
