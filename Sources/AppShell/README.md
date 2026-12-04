@@ -453,6 +453,10 @@ registry.
 
 ## Appearance onboarding
 
+On Apple TV, iPhone, and iPad, the app verifies the saved household before
+starting sign-in. If the profiles cannot be read, Retry reloads them without
+replacing a viewer or changing which servers they can use.
+
 On Apple TV, iPhone, and iPad, Continue saves the profile details and opens the
 first-run provider picker if the profile has no sources. Back revisits the previous
 step: the same profile can be renamed, a connected source does not require another
