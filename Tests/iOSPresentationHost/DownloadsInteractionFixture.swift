@@ -329,10 +329,19 @@ private actor SeasonActionsHTTP: HTTPClient {
                  "lastEpisodeToAir":{"seasonNumber":2,"episodeNumber":1},
                  "mediaInfo":{"status":4,"seasons":[{"seasonNumber":1,"status":5}]}}
                 """
+            } else if ProcessInfo.processInfo.arguments.contains("--completed-season-transfer") {
+                json = """
+                {"id":83867,"seasons":[{"seasonNumber":1},{"seasonNumber":2}],
+                 "mediaInfo":{"status":4,"seasons":[{"seasonNumber":2,"status":4}],
+                  "requests":[{"status":2,"seasons":[{"seasonNumber":2,"status":2}]}],
+                  "downloadStatus":[{"status":"completed","size":100,"sizeLeft":0,
+                                     "episode":{"seasonNumber":2,"episodeNumber":1}}]}}
+                """
             } else {
                 json = """
                 {"id":83867,"seasons":[{"seasonNumber":1},{"seasonNumber":2}],
-                 "mediaInfo":{"status":4,"downloadStatus":[{"size":100,"sizeLeft":40}]}}
+                 "mediaInfo":{"status":4,"downloadStatus":[{"status":"completed","size":500,"sizeLeft":0},
+                                                          {"status":"downloading","size":100,"sizeLeft":40}]}}
                 """
             }
         case "/api/v1/tv/83867/season/2":

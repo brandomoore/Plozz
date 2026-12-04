@@ -943,23 +943,33 @@ private struct PlozziOSCanonicalItemDetailView: View {
         } else if let availability = currentSeasonRequestAvailability(for: detail),
                   !availability.hasNothingLeftToRequest(verifiedSeasons: caughtUpSeasonNumbers) {
             let presentation = SeasonRequestPresentation(availability: availability)
-            let progress = presentation.hasFailures ? nil : availability.downloadProgress
-            let serverTransfer = availability.hasDownloadActivity && !presentation.hasFailures
+            let canRequest = availability.canonicalNumberedSeasons.contains {
+                $0.isRequestable && !caughtUpSeasonNumbers.contains($0.number)
+            }
+            let status: (symbol: String, value: Text) = if canRequest {
+                ("plus.circle", Text("Request Seasons"))
+            } else if presentation.hasFailures {
+                (presentation.systemImage, Text(presentation.title))
+            } else if availability.hasDownloadActivity || presentation.hasActiveRequests {
+                ("clock", Text("Requested"))
+            } else {
+                (presentation.systemImage, Text(presentation.title))
+            }
             Button {
                 seasonSheet = .requests
             } label: {
-                if let progress {
+                if let progress = availability.downloadProgress {
                     Image(systemName: "plus.circle").hidden().overlay {
                         PlozziOSTransferProgressRing(fraction: progress, lineWidth: 2).padding(2)
                     }
                 } else {
-                    Image(systemName: serverTransfer ? "arrow.triangle.2.circlepath" : presentation.systemImage)
+                    Image(systemName: status.symbol)
                 }
             }
             .accessibilityLabel("Season Requests")
             .accessibilityValue(
-                progress.map { Text("Server download: \($0, format: .percent.precision(.fractionLength(0)))") }
-                    ?? (serverTransfer ? Text("Server download active") : Text(presentation.title))
+                availability.downloadProgress.map { Text("Server download: \($0, format: .percent.precision(.fractionLength(0)))") }
+                    ?? status.value
             )
             .accessibilityIdentifier("detail-season-requests")
         }

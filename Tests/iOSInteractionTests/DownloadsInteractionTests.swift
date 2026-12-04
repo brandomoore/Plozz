@@ -232,8 +232,23 @@ final class DownloadsInteractionTests: XCTestCase {
         app.launch()
         let requests = app.navigationBars.buttons["detail-season-requests"]
         XCTAssertTrue(requests.waitForExistence(timeout: 10))
-        XCTAssertEqual(requests.value as? String, "Server download active")
+        XCTAssertEqual(requests.value as? String, "Requested")
         XCTAssertFalse(app.buttons["Request Seasons"].exists)
+    }
+
+    func testCompletedEpisodeTransferLeavesOtherSeasonsRequestable() {
+        app.terminate()
+        app.launchArguments += ["--season-actions", "--completed-season-transfer"]
+        app.launch()
+        let requests = app.navigationBars.buttons["detail-season-requests"]
+        XCTAssertTrue(requests.waitForExistence(timeout: 10))
+        XCTAssertEqual(requests.value as? String, "Request Seasons")
+        XCTAssertTrue(app.buttons["detail-hero-play"].exists)
+        requests.tap()
+        let missingSeason = app.collectionViews.buttons.matching(NSPredicate(
+            format: "label BEGINSWITH %@", "Request Season 1"
+        )).firstMatch
+        XCTAssertTrue(missingSeason.waitForExistence(timeout: 5), app.debugDescription)
     }
 
     func testVirtualSeasonFoldersExposeTheirLibraryEpisodesButNotEmptyFolders() {

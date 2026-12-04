@@ -187,7 +187,11 @@ for a covered page, another item's theme, or a settings preview.
   when required.
   When a series has an episode to play, Play or Resume stays in the hero. A
   separate **Season Requests** toolbar button opens missing seasons, partial
-  season details, and request status. The season picker is only for browsing.
+  season details, and request status. Its ring shows measured server download
+  progress and still opens Requests. Completed transfers do not count toward
+  the ring or prove library availability. Without a live percentage, a plus
+  takes priority when another season can be requested; a clock tracks an
+  outstanding request. The season picker is only for browsing.
   A virtual folder counts as library content once its provider returns a playable
   episode for this series. When every season is available or all released episodes
   are accounted for and there is no request to track, no request control or
