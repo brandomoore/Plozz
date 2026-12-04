@@ -1504,7 +1504,7 @@ struct HomeTab: View {
                 spoilerSettings: spoilerSettings,
                 onPlay: { target in
                     if let scope = mediaLinkScope, target.explicitSourceSelection {
-                        playLinkedDetail(target, scope: scope)
+                        playLinkedDetail(target.retainingLinkedLibrary(from: item), scope: scope)
                     } else {
                         requestPlay(target, playlistOrigin: playlistOrigin)
                     }

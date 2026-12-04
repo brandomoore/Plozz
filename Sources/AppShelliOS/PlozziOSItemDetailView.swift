@@ -1240,10 +1240,13 @@ private struct PlozziOSCanonicalItemDetailView: View {
         // A series can't be played directly (see `playbackTarget`), so resolve
         // its next-up episode first. Every other kind plays as-is.
         if !item.kind.needsPlaybackTargetResolution {
-            if usesLinkedSelection(for: item), let linkedItem {
-                guard item.locallyValidatedPlayableSource, linkedLibraryScope.allowsPlaybackTarget(item, for: linkedItem)
+            if let linkedItem, usesLinkedSelection(for: item) || item.explicitSourceSelection {
+                let selection = item.retainingLinkedLibrary(from: linkedItem)
+                let libraryOwner = usesLinkedSelection(for: item) ? linkedItem : selection
+                guard selection.locallyValidatedPlayableSource,
+                      linkedLibraryScope.allowsPlaybackTarget(selection, for: libraryOwner)
                 else { linkedPlaybackError = .notFound; return }
-                var request = PlozziOSPlaybackRequest(resolvedLinkItem: item)
+                var request = PlozziOSPlaybackRequest(resolvedLinkItem: selection)
                 if fromBeginning { request.startPosition = 0 }
                 presentPlay(request)
                 return

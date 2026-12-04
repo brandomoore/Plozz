@@ -174,6 +174,13 @@ public extension MediaItemKind {
 }
 
 public extension MediaItem {
+    /// A sparse detail refresh may reuse library membership only for the exact copy the link opened.
+    func retainingLinkedLibrary(from opened: Self) -> Self {
+        guard libraryID == nil, let owner = sourceAccountID, owner == opened.sourceAccountID,
+              id == opened.id, kind == opened.kind else { return self }
+        return taggingLibrary(opened.libraryID)
+    }
+
     func pinningMediaLinkSource(_ accountID: String) -> Self {
         var item = self
         item.editionOpeningSource = .init(accountID: accountID, itemID: id)

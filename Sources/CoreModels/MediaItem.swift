@@ -1285,6 +1285,8 @@ public struct MediaItem: Codable, Hashable, Identifiable, Sendable {
             return self
         }
         var copy = self
+        let sameItem = source.accountID == sourceAccountID && source.itemID == id
+        copy.libraryID = sameItem ? (libraryID ?? source.libraryID) : source.libraryID
         copy.id = source.itemID
         copy.sourceAccountID = source.accountID
         copy.selectedSourceAccountID = source.accountID
