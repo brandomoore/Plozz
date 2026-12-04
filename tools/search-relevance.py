@@ -53,6 +53,16 @@ CHALLENGE = [
     ("beatlejuice", [("Beetlejuice", "movie", 1988)]),
     ("mononoke hime", [("Princess Mononoke", "movie", 1997)]),
 ]
+SPELLING = {
+    "hallwoeen": "halloween", "Hallowen II": "halloween ii", "beatlejuice": "beetlejuice",
+    "severacne": "severance", "intrestellar": "interstellar", "ratatouile": "ratatouille",
+}
+TYPO_CONTROLS = [
+    ("severacne", [("Severance", "tv", 2022)]),
+    ("intrestellar", [("Interstellar", "movie", 2014)]),
+    ("ratatouile", [("Ratatouille", "movie", 2007)]),
+]
+NEGATIVES = [("qzxvplmrt", []), ("zzqqxxzzqq", []), ("qzxv 2097", [])]
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -87,12 +97,16 @@ def capture(out):
         return rows
 
     cases = []
-    for split, batch in [("report-and-common", REPORT), ("controls", CONTROL), ("challenge", CHALLENGE)]:
+    for split, batch in [("report-and-common", REPORT), ("controls", CONTROL), ("challenge", CHALLENGE),
+                         ("typo-controls", TYPO_CONTROLS), ("no-intended-match", NEGATIVES)]:
         for q, targets in batch:
             rows = candidates(q)
             m = re.fullmatch(r"(.+?)\s+(?:\([0-9]{4}\)|[0-9]{4})", q)
-            cases.append(dict(split=split, query=q, targets=[dict(title=t,kind=k,year=y) for t,k,y in targets],
-                              rows=rows, stemRows=candidates(m[1]) if m else []))
+            case = dict(split=split, query=q, targets=[dict(title=t,kind=k,year=y) for t,k,y in targets],
+                        rows=rows, stemRows=candidates(m[1]) if m else [])
+            if q in SPELLING:
+                case.update(spelling=SPELLING[q], correctedRows=candidates(SPELLING[q]))
+            cases.append(case)
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("x") as f:
         json.dump(dict(date=datetime.datetime.now(datetime.timezone.utc).isoformat(),
@@ -109,6 +123,9 @@ def report(log, corpus):
         raise SystemExit("Expected one judgment per case; provide the matching frozen corpus and complete Swift run.")
     for split in dict.fromkeys(r["split"] for r in rows):
         subset = [r for r in rows if r["split"] == split]
+        if split == "no-intended-match":
+            print(f"{split} ({len(subset)} cases): {sum(r['returned'] for r in subset)} results returned")
+            continue
         print(f"{split} ({len(subset)} cases): top 1 / top 3 / in candidate pool")
         for arm in ("raw", "textOnly", "popularityOnly", "tieOnly", "yearOnly", "current"):
             print(f"  {arm}: " + " / ".join(str(sum(0 < r[arm] <= n for r in subset)) for n in (1, 3, float("inf"))))

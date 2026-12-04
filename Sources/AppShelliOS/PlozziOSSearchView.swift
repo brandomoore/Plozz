@@ -73,13 +73,14 @@ private struct PlozziOSSearchPage: View {
         self.audience = audience
         self.onShowSettings = onShowSettings
         self.keepsNavigationBar = keepsNavigationBar
-        let search: (@Sendable (String) async -> [MediaItem])?
+        let search: (@Sendable (String) async throws -> [MediaItem])?
         let availability: (@Sendable (MediaItem) async -> MediaRequestAvailability?)?
         if audience.allowsDiscovery, appModel.seerService.isConfigured {
             search = { @MainActor [weak appModel] query in
-                guard let appModel, !Task.isCancelled, audience.permitsDiscovery(in: appModel) else { return [] }
-                let hits = (try? await appModel.seerService.search(query)) ?? []
-                return !Task.isCancelled && audience.permitsDiscovery(in: appModel) ? hits : []
+                guard let appModel, !Task.isCancelled, audience.permitsDiscovery(in: appModel) else { throw CancellationError() }
+                let hits = try await appModel.seerService.search(query)
+                guard !Task.isCancelled, audience.permitsDiscovery(in: appModel) else { throw CancellationError() }
+                return hits
             }
             availability = { @MainActor [weak appModel] item in
                 guard let appModel, !Task.isCancelled, audience.permitsDiscovery(in: appModel) else { return nil }
@@ -93,6 +94,7 @@ private struct PlozziOSSearchPage: View {
         _viewModel = State(initialValue: SearchViewModel(
             accounts: appModel.accountsProviders.homeAccounts,
             identitySources: appModel.identityIndex.identitySourcesProvider,
+            titleIndex: appModel.identityIndex.identitySnapshotStore,
             disabledLibraryKeys: { [weak appModel] in appModel?.settings.homeVisibility.visibility.disabledKeys ?? [] },
             seerSearch: search, seerRequestAvailability: availability
         ))

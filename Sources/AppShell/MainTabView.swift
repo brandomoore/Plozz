@@ -462,6 +462,7 @@ struct MainTabView: View {
     /// set from the eager identity index. Threaded into Home/Search/Browse merging,
     /// the detail picker and the watch fan-out so all read one consistent set.
     let identitySources: @Sendable (MediaItem) -> [MediaSourceRef]
+    var searchTitleIndex: IdentityIndexSnapshotStore?
     /// The identity index's publish counter, threaded to the cross-server browse so
     /// a long merge re-folds when the index grows. Defaulted for previews/tests.
     var identityRevision: @Sendable () -> Int = { 0 }
@@ -1378,6 +1379,7 @@ struct MainTabView: View {
                 enqueueWatchMutation: enqueueWatchMutation,
                 watchBridge: watchBridge,
                 identitySources: identitySources,
+                searchTitleIndex: searchTitleIndex,
                 continueWatchingSnapshot: { runtime.continueWatchingForDetail },
                 onSubtitleStyleChanged: { subtitleStyleModel.style = $0 },
                 playRequest: $playRequest,

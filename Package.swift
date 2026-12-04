@@ -1143,7 +1143,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SeerServiceTests",
-            dependencies: ["SeerService", "CoreModels", "CoreNetworking"]
+            dependencies: ["SeerService", "CoreModels", "CoreNetworking", "FeatureSearchCore"]
         ),
         .testTarget(
             name: "FeatureAuthTests",

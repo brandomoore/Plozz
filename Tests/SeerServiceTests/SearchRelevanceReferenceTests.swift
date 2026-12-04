@@ -1,4 +1,5 @@
 import CoreModels
+import FeatureSearchCore
 import Foundation
 import XCTest
 @testable import SeerService
@@ -32,6 +33,8 @@ final class SearchRelevanceReferenceTests: XCTestCase {
         let targetIDs: [String]?
         let rows: [Row]
         let stemRows: [Row]
+        let spelling: String?
+        let correctedRows: [Row]?
     }
 
     func testJudgedPublicCatalog() async throws {
@@ -66,15 +69,27 @@ final class SearchRelevanceReferenceTests: XCTestCase {
             http.enqueueStub(pathSuffix: "/api/v1/search", json: String(decoding: literal, as: UTF8.self))
             if query.titleWithoutYear != nil {
                 http.enqueueStub(pathSuffix: "/api/v1/search", json: String(decoding: try page(probe.stemRows), as: UTF8.self))
+            } else if let rows = probe.correctedRows {
+                http.enqueueStub(pathSuffix: "/api/v1/search", json: String(decoding: try page(rows), as: UTF8.self))
             }
             func mapped(_ data: Data) throws -> [MediaItem] {
                 SeerMapper.mediaItems(from: try JSONDecoder().decode(SeerDiscoverPage.self, from: data))
             }
             let raw = try mapped(literal)
-            let ranked = query.ranked(try await service.search(probe.query))
+            // Exercise the same literal-first coordinator and device dictionary as
+            // the app. A frozen page is evidence only for its actual request term.
+            let model = SearchViewModel(accounts: [], debounceMilliseconds: 0, seerSearch: { term in
+                guard term == probe.query || term == probe.spelling else {
+                    XCTFail("No frozen response for \(term)"); throw AppError.notFound
+                }
+                return try await service.search(term)
+            })
+            model.query = probe.query
+            await model.search()
+            let ranked = model.state.value?.first?.items ?? []
             let terms = http.sent.map { $0.queryItems.first { $0.name == "query" }?.value }
             XCTAssertEqual(terms.first, probe.query)
-            XCTAssertTrue(terms.count == 1 || (terms.count == 2 && terms.last == query.titleWithoutYear))
+            XCTAssertTrue(terms.count == 1 || (terms.count == 2 && (terms.last == query.titleWithoutYear || terms.last == probe.spelling)))
             func positions(_ items: [MediaItem]) -> [Int] {
                 if let targetIDs = probe.targetIDs {
                     return targetIDs.map { id in
@@ -97,7 +112,7 @@ final class SearchRelevanceReferenceTests: XCTestCase {
                 }
             }
             var yearPool = raw
-            if terms.count == 2 {
+            if terms.count == 2, query.titleWithoutYear != nil {
                 var seen = Set(raw.map(\.id))
                 yearPool += try mapped(page(probe.stemRows)).filter { query.matchesExplicitYear($0) && seen.insert($0.id).inserted }
             }
@@ -106,7 +121,8 @@ final class SearchRelevanceReferenceTests: XCTestCase {
                 "textOnly": rank(query.ranked(raw)), "current": rank(ranked),
                 "tieOnly": rank(query.ranked(raw, popularityByID: scores)), "yearOnly": rank(query.ranked(yearPool)),
                 "popularityOnly": rank(try mapped(page(probe.rows.sorted { ($0.popularity ?? 0) > ($1.popularity ?? 0) }))),
-                "beforePositions": positions(query.ranked(raw)), "afterPositions": positions(ranked), "requests": terms.count
+                "beforePositions": positions(query.ranked(raw)), "afterPositions": positions(ranked),
+                "returned": ranked.count, "requests": terms.count
             ]
             let data = try JSONSerialization.data(withJSONObject: entry, options: [.sortedKeys])
             print("SEARCH_JUDGED \(String(decoding: data, as: UTF8.self))")

@@ -88,13 +88,20 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
     }
 
     static func rankedSections(library: [MediaItem], discovery: [MediaItem],
-                               query: LibrarySearchQuery, limit: Int) -> [SearchSection] {
+                               query: LibrarySearchQuery, limit: Int, totalLimit: Int? = nil) -> [SearchSection] {
         let outside = notInLibrarySection(discoveryResults: query.ranked(discovery), libraryResults: library, limit: limit)
-        let all = query.ranked(library + (outside?.items ?? []))
+        var all = query.ranked(library + (outside?.items ?? []))
+        if let totalLimit { all = Array(all.prefix(totalLimit)) }
         guard !all.isEmpty else { return [] }
         var result = [SearchSection(kind: .topResults, items: all)]
         result += sections(from: all)
-        if let outside { result.append(outside) }
+        if let outside {
+            if totalLimit == nil { result.append(outside) } else {
+                let visible = Set(all.map(\.id))
+                let items = outside.items.filter { visible.contains($0.id) }
+                if !items.isEmpty { result.append(SearchSection(kind: outside.kind, items: items)) }
+            }
+        }
         return result
     }
 

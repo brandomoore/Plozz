@@ -78,6 +78,7 @@ struct SearchTab: View {
     let enqueueWatchMutation: (WatchMutation) -> Void
     let watchBridge: WatchOutboxBridge
     let identitySources: @Sendable (MediaItem) -> [MediaSourceRef]
+    var searchTitleIndex: IdentityIndexSnapshotStore?
     let continueWatchingSnapshot: @MainActor () -> [MediaItem]
     /// Persist an in-player subtitle-appearance edit to the profile store.
     let onSubtitleStyleChanged: (SubtitleStyle) -> Void
@@ -160,8 +161,9 @@ struct SearchTab: View {
             SearchView(viewModel: SearchViewModel(
                 accounts: accounts,
                 identitySources: identitySources,
+                titleIndex: searchTitleIndex,
                 disabledLibraryKeys: { homeVisibility.visibility.disabledKeys },
-                seerSearch: allowed ? { @Sendable query in await access.search(query) } : nil,
+                seerSearch: allowed ? { @Sendable query in try await access.search(query) } : nil,
                 seerRequestAvailability: allowed ? { @Sendable item in await access.searchAvailability(item) } : nil
             ), spoilerSettings: spoilerSettings, isActive: isActiveTab && path.isEmpty, hasBrowse: allowed) { browsing in
                 DiscoverBrowseView(model: DiscoverRuntime.makeModel(
@@ -504,10 +506,11 @@ private struct SearchDiscoveryAccess {
     let isCurrent: @MainActor @Sendable () -> Bool
     let rootIsVisible: @MainActor @Sendable () -> Bool
 
-    func search(_ query: String) async -> [MediaItem] {
-        guard !Task.isCancelled, isCurrent(), rootIsVisible() else { return [] }
-        let items = (try? await seer.search(query)) ?? []
-        return !Task.isCancelled && isCurrent() && rootIsVisible() ? items : []
+    func search(_ query: String) async throws -> [MediaItem] {
+        guard !Task.isCancelled, isCurrent(), rootIsVisible() else { throw CancellationError() }
+        let items = try await seer.search(query)
+        guard !Task.isCancelled, isCurrent(), rootIsVisible() else { throw CancellationError() }
+        return items
     }
 
     func searchAvailability(_ item: MediaItem) async -> MediaRequestAvailability? {

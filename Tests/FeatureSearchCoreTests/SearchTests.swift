@@ -3,6 +3,20 @@ import CoreModels
 @testable import FeatureSearchCore
 
 final class SearchPolicyTests: XCTestCase {
+    func testTyposRequireOneEditInOneLongWordAndPreserveTheWholeTitle() throws {
+        for (query, title) in [("Hallwoeen", "halloween"), ("Hallowen II", "halloween ii"),
+                               ("beatlejuice", "beetlejuice"), ("Ratatouillle", "ratatouille")] {
+            XCTAssertTrue(try XCTUnwrap(SearchTitleTypo(LibrarySearchQuery(query))).accepts(title), query)
+        }
+        for query in ["War", "Fargo", "1899", "Ghosts (2019)", "!!!", "Halloween +++"] {
+            XCTAssertNil(SearchTitleTypo(LibrarySearchQuery(query)), query)
+        }
+        let query = try XCTUnwrap(SearchTitleTypo(LibrarySearchQuery("Hallowen II")))
+        for other in ["halloween", "halloween iii", "halloween ii returns", "holloween ii", "hallowed 2"] {
+            XCTAssertFalse(query.accepts(other), other)
+        }
+    }
+
     func testExactTitlesAcrossKindsBeatPrefixAndMetadataBeforeFiltering() {
         let show = MediaItem(id: "show", title: "War", kind: .series)
         let film = MediaItem(id: "film", title: "War", kind: .movie, productionYear: 2007)
@@ -233,6 +247,100 @@ final class SearchSectionTests: XCTestCase {
 
 @MainActor
 final class SearchViewModelTests: XCTestCase {
+    func testLibrarySpellingStaysWithinItsAccountAndRequiresAFreshWholeTitle() async {
+        let owner = SearchStubProvider(results: [], accountID: "owner")
+        let peer = SearchStubProvider(results: [], accountID: "peer")
+        let denied = SearchStubProvider(results: [], error: .unauthorized, accountID: "denied")
+        let accounts = [owner, peer, denied].map { ResolvedAccount(account: .init(id: $0.accountID, from: $0.session), provider: $0) }
+        let source = IndexedSource(accountID: "owner", itemID: "known", libraryID: "on", kind: .movie, normalizedTitle: "beetlejuice")
+        var hidden = source
+        hidden.accountID = "peer"
+        hidden.libraryID = "off"
+        let store = IdentityIndexSnapshotStore(.init(byIdentity: [.external(source: "tmdb", value: "388"): [source, hidden]]))
+        var alias = MediaItem(id: "translated", title: "Fantasma", kind: .movie, libraryID: "on")
+        alias.originalTitle = "Beetlejuice"
+        let confirmed = alias
+        owner.onSearch = {
+            guard owner.lastQuery == "beetlejuice" else { return [] }
+            return [.init(id: "unrelated", title: "Bubble Boy", kind: .movie, libraryID: "on"),
+                    .init(id: "sequel", title: "Beetlejuice Beetlejuice", kind: .movie, libraryID: "on"), confirmed]
+        }
+        defer { owner.onSearch = nil }
+        let model = SearchViewModel(accounts: accounts, debounceMilliseconds: 0, titleIndex: store,
+                                    spellingCorrection: { _ in nil }, disabledLibraryKeys: { ["peer:off"] },
+                                    seerSearch: { term in XCTAssertEqual(term, "beatlejuice"); return [] })
+        model.query = "beatlejuice"
+        await model.search()
+        XCTAssertEqual(model.state.value?.first?.items.map(\.id), ["translated"])
+        XCTAssertEqual(owner.callCount, 2)
+        XCTAssertEqual(peer.callCount, 1)
+        XCTAssertEqual(denied.callCount, 1)
+    }
+
+    func testAnyNativeResultSuppressesAllTypoLookupsEvenAcrossSources() async {
+        let provider = SearchStubProvider(results: [])
+        let account = ResolvedAccount(account: .init(id: provider.accountID, from: provider.session), provider: provider)
+        let model = SearchViewModel(accounts: [account], debounceMilliseconds: 0,
+                                    spellingCorrection: { _ in XCTFail("Literal results must win"); return "halloween" },
+                                    seerSearch: { _ in [discoveryItem(1, "Local Alias", .movie)] })
+        model.query = "hallwoeen"
+        await model.search()
+        XCTAssertEqual(model.state.value?.first?.items.map(\.title), ["Local Alias"])
+        XCTAssertEqual(provider.callCount, 1)
+    }
+
+    func testLateCorrectionCannotReplaceANewerExactQuery() async {
+        let waiting = expectation(description: "corrected search reached the provider")
+        let release = AsyncStream<Void>.makeStream()
+        let model = SearchViewModel(accounts: [], debounceMilliseconds: 0, spellingCorrection: { _ in "halloween" },
+                                    seerSearch: { term in
+            if term == "halloween" {
+                waiting.fulfill()
+                for await _ in release.stream {}
+                return [discoveryItem(1, "Halloween", .movie)]
+            }
+            return term == "Time" ? [discoveryItem(2, "Time", .series)] : []
+        })
+        model.query = "hallwoeen"
+        let first = Task { await model.search() }
+        await fulfillment(of: [waiting], timeout: 5)
+        model.query = "Time"
+        await model.search()
+        release.continuation.finish()
+        await first.value
+        XCTAssertEqual(model.state.value?.first?.items.map(\.title), ["Time"])
+    }
+
+    func testTypoRecoveryCapsMixedResultsAndDoesNotShowCorrectedFranchiseOrMetadataMatches() async {
+        let provider = SearchStubProvider(results: [])
+        provider.onSearch = {
+            provider.lastQuery == "halloween" ? [.init(id: "owned", title: "Halloween", kind: .movie, productionYear: 1978)] : []
+        }
+        defer { provider.onSearch = nil }
+        let account = ResolvedAccount(account: .init(id: provider.accountID, from: provider.session), provider: provider)
+        let model = SearchViewModel(accounts: [account], debounceMilliseconds: 0, spellingCorrection: { _ in "halloween" },
+                                    seerSearch: { term in
+            guard term == "halloween" else { return [] }
+            return [discoveryItem(1, "Halloween Ends", .movie), discoveryItem(2, "Unrelated", .series)]
+                + (3...8).map { discoveryItem($0, "Halloween", .movie) }
+        })
+        model.query = "hallwoeen"
+        await model.search()
+        XCTAssertEqual(model.state.value?.first?.items.map(\.id), ["owned", "seer:3", "seer:4"])
+        XCTAssertEqual(model.state.value?.last?.items.map(\.id), ["seer:3", "seer:4"])
+    }
+
+    func testRateLimitedDiscoveryIsNotRetriedAfterAnEmptyLibraryResponse() async {
+        let model = SearchViewModel(accounts: [], debounceMilliseconds: 0, spellingCorrection: { _ in "halloween" },
+                                    seerSearch: { term in
+            XCTAssertEqual(term, "hallwoeen")
+            throw AppError.rateLimited(retryAfter: 20)
+        })
+        model.query = "hallwoeen"
+        await model.search()
+        if case .empty = model.state {} else { XCTFail("No authorized fallback was available") }
+    }
+
     func testSearchJournalRetainsPartialProviderFailureWithoutChangingResults() async throws {
         let journal = SearchDiagnosticJournal()
         journal.start()

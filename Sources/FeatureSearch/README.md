@@ -65,6 +65,47 @@ and requested edition are both missing. Only exact title or original-title
 matches with the requested year are added. Finding `Blade Runner 2049` on the
 first request therefore does not trigger a second search for `Blade Runner`.
 
+### Misspellings
+
+Only when **all literal results are empty** does the shared Apple TV/iPhone/iPad
+search try a spelling correction. Even a provider's alias or metadata hit keeps
+its place; typo results are never mixed into a successful search. The fallback
+accepts one inserted, missing, substituted or transposed letter in one word of
+at least six letters. Its first two letters and all other words must match.
+Years, numbers, short titles and sequel markers are not spelling guesses.
+
+On a miss, Search can consult the current profile's on-device movie/series
+membership index. The spelling lookup is built lazily off the main actor per
+snapshot; it checks at most 256 records across three length buckets, restricted
+to one account and its enabled libraries. Ambiguous indexed spellings are not
+retried. If no indexed title is known, the device spelling dictionary may
+suggest a word in the current language. Seerr uses only the device dictionary:
+private library names are never sent to discovery or to another account.
+
+A suggestion is not a result. Each eligible source gets at most one corrected
+search through its usual scoped provider, and only an exact corrected display
+or original title is admitted. Show at most three movie/series results total;
+never add franchise neighbors just because they appeared on that second page.
+No spell service, catalog crawl, or persistent search history is involved. A
+cold index, an unknown proper name or a more distant typo can still return no
+results. The spelling of the user's query is never changed in the field.
+
+On December 4, 2026, [Apple TV's US Top Results for `beatlejuice`](https://tv.apple.com/us/collection/top-results/uts.col.search.TR?searchTerm=beatlejuice)
+listed the sequel, original film and animated series first, then broadened to
+other titles. [`Hallowen II`](https://tv.apple.com/us/collection/top-results/uts.col.search.TR?searchTerm=Hallowen+II)
+returned two *Halloween II* films first. These are storefront observations, not
+Apple's ranking rules. Plozz adopts the recovery, not the related-title expansion.
+In [TVmaze's show-only search](https://api.tvmaze.com/search/shows?q=severacne),
+`severacne` returned only *Severance* (2022), while `hallwoeen` returned ten
+shows led by *Halloween Wars*. That is a useful TV comparison, not a way to
+judge whether a movie should rank first in a mixed catalog.
+In the frozen US-English discovery replay, the 12-query challenge improved from
+8 to 11 top-three hits; the separate three typo controls landed first, and the
+three no-match controls returned nothing. The 24 title/year queries retained
+22 first-place and 24 top-three hits. This measures relevance, not network latency.
+
+### Local catalog retrieval
+
 Share searches use partial SQLite indexes over the existing catalog: exact
 and leading-title candidates get the budget before a literal substring scan.
 Typing doesn't schedule a share scan. IPTV VOD similarly uses its existing
@@ -83,16 +124,19 @@ keystroke-to-visible latency.
 Use the [public reference collector](../../tools/search-relevance.py) to freeze
 the first TMDB multi-search page for 24 fixed title/year queries, including an
 ordinary bare-title page for year-qualified queries. A separate 12-query
-challenge set covers incomplete, misspelled and original-language titles. This
-is TMDB data, not an authenticated Seerr library or an Apple TV storefront. Use only a developer
+challenge set covers incomplete, misspelled and original-language titles.
+Additional typo and no-match controls check recovery and unrelated suggestions.
+This is TMDB data, not an authenticated Seerr library or an Apple TV storefront. Use only a developer
 credential intended for the official TMDB API; the collector takes no library
 or search-history input. Keep the generated JSON outside Git.
 
 1. With `TMDB_BEARER_TOKEN` set, run `python3 tools/search-relevance.py capture .build/search-corpus.json`.
 2. Set `TEST_RUNNER_PLOZZ_SEARCH_REFERENCE="$PWD/.build/search-corpus.json"` for
    an Xcode run of `SeerServiceTests/SearchRelevanceReferenceTests`. The test
-   replays those pages through Seerr DTO decoding, title lookup and Swift ranking
-   without a network connection. Without the opt-in variable it skips.
+   replays those pages through Seerr decoding and the production Search coordinator
+   without a network connection. Use a US-English simulator for the English spelling
+   controls; the device dictionary may vary by OS. Recapture older snapshots that
+   lack the pages for a proposed spelling. Without the opt-in variable it skips.
 3. Run `python3 tools/search-relevance.py report <xcodebuild.out> .build/search-corpus.json`.
    Compare the same snapshot with native order, popularity alone, text alone,
    year lookup alone, popularity ties alone, and the combination. Top-one and

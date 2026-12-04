@@ -168,6 +168,62 @@ public struct IdentityIndexSnapshot: Sendable, Equatable {
 
     public var isEmpty: Bool { byIdentity.isEmpty }
 
+    /// Built off the main actor only after a search miss. Ordinary identity
+    /// snapshots, including temporary merge snapshots, pay no indexing cost.
+    public actor SearchTitles {
+        private struct Entry: Hashable {
+            let title: String
+            let libraryID: String?
+        }
+        private struct Bucket: Hashable {
+            let account: String
+            let prefix: String
+            let length: Int
+        }
+        private let snapshot: IdentityIndexSnapshot
+        private var indexed: [Bucket: Set<Entry>]?
+
+        fileprivate init(_ snapshot: IdentityIndexSnapshot) { self.snapshot = snapshot }
+
+        private func prepare() throws {
+            guard indexed == nil else { return }
+            var titles: [Bucket: Set<Entry>] = [:]
+            for sources in snapshot.byIdentity.values {
+                try Task.checkCancellation()
+                for source in sources {
+                    if let title = source.normalizedTitle, title.utf8.count <= 100,
+                       source.kind == .movie || source.kind == .series {
+                        let bucket = Bucket(account: source.accountID, prefix: String(title.prefix(2)), length: title.count)
+                        titles[bucket, default: []].insert(Entry(title: title, libraryID: source.libraryID))
+                    }
+                }
+            }
+            indexed = titles
+        }
+
+        public func correction(_ typo: SearchTitleTypo, accountID: String, scope: LibraryMatchScope,
+                               otherwise spelling: String?) throws -> String? {
+            guard scope.includesAccount(accountID) else { return nil }
+            try prepare()
+            let query = typo.words.joined(separator: " ")
+            let prefix = String(query.prefix(2))
+            let length = query.count
+            let buckets = ((length - 1)...(length + 1)).compactMap {
+                indexed?[Bucket(account: accountID, prefix: prefix, length: $0)]
+            }
+            guard buckets.reduce(0, { $0 + $1.count }) <= 256 else { return nil }
+            var correction: String?
+            for bucket in buckets {
+                try Task.checkCancellation()
+                for row in bucket where scope.allows(accountID: accountID, libraryID: row.libraryID) && typo.accepts(row.title) {
+                    if let correction, correction != row.title { return nil }
+                    correction = row.title
+                }
+            }
+            return correction ?? spelling
+        }
+    }
+
     /// The number of distinct identities indexed — diagnostics only.
     public var identityCount: Int { byIdentity.count }
 
@@ -867,6 +923,7 @@ public enum IdentityEnrichment {
 public final class IdentityIndexSnapshotStore: @unchecked Sendable {
     private let lock = NSLock()
     private var snapshot: IdentityIndexSnapshot
+    private var searchTitles: IdentityIndexSnapshot.SearchTitles?
     private var revisionCounter = 0
 
     public init(_ snapshot: IdentityIndexSnapshot = .empty) {
@@ -896,7 +953,18 @@ public final class IdentityIndexSnapshotStore: @unchecked Sendable {
     public func update(_ snapshot: IdentityIndexSnapshot) {
         lock.lock(); defer { lock.unlock() }
         self.snapshot = snapshot
+        searchTitles = nil
         revisionCounter &+= 1
+    }
+
+    /// Pin spelling evidence to precisely this snapshot even if a different
+    /// profile is installed while the literal search is in flight.
+    public func titleLookup() -> IdentityIndexSnapshot.SearchTitles {
+        lock.lock(); defer { lock.unlock() }
+        if let searchTitles { return searchTitles }
+        let lookup = IdentityIndexSnapshot.SearchTitles(snapshot)
+        searchTitles = lookup
+        return lookup
     }
 
     /// A `@Sendable` reader for ``revision``, to hand to an incremental merge
