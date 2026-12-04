@@ -2208,6 +2208,16 @@ private struct PlozziOSNavigationSettingsView: View {
             }
             .settingsSearchAnchor("navigation-order")
             .settingsSearchGroup(["navigation-order"])
+            if appModel.settings.navigation.allowsDiscover {
+                SettingsSectionGroup("Search") {
+                    Toggle("Show Discover in Search", isOn: Binding(
+                        get: { appModel.settings.navigation.showsDiscoverInSearch },
+                        set: { appModel.settings.navigation.showsDiscoverInSearch = $0 }
+                    ))
+                    .settingsSearchAnchor("discover-in-search")
+                }
+                .settingsSearchGroup(["discover-in-search"])
+            }
         }
         .settingsPageSurface()
         .navigationTitle("App navigation")

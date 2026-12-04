@@ -59,6 +59,11 @@ struct ContinueWatchingDetailsFixture: View {
         model.profiles.setActiveAccountIDs([account.id], for: profile.id)
         model.accountsProviders.tokenResolver = { _ in "fixture" }
         model.accountsProviders.reloadAccounts()
+        if ProcessInfo.processInfo.arguments.contains("--details-search") {
+            model.profiles.markFirstRunProfileSetupComplete()
+            model.selectProfile(profile.id)
+            model.settings.navigation.showsDiscoverInSearch = false
+        }
         let serverFilms = ProcessInfo.processInfo.arguments.contains("--browse-server-films")
         model.settings.hero.settings.isEnabled = serverFilms
         if serverFilms {

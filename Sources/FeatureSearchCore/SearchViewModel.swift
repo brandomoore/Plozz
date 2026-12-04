@@ -15,6 +15,7 @@ public final class SearchViewModel {
     public var query: String = ""
     public private(set) var state: LoadState<[SearchSection]> = .idle
     private var loadedQuery: String?
+    private var generation = 0
 
     private let accounts: [ResolvedAccount]
     private let limit: Int
@@ -77,21 +78,20 @@ public final class SearchViewModel {
     public func search() async {
         availabilityCueEnrichmentTask?.cancel()
         availabilityCueEnrichmentTask = nil
-        let requested = SearchPolicy.normalized(query)
+        generation += 1
+        let currentGeneration = generation
+        let searchQuery = LibrarySearchQuery(query)
+        let requested = searchQuery.text
+        let keys = disabledLibraryKeys()
+        func isCurrent() -> Bool {
+            !Task.isCancelled && generation == currentGeneration && keys == disabledLibraryKeys()
+                && SearchPolicy.isCurrent(requestedQuery: requested, liveQuery: query)
+        }
 
         guard SearchPolicy.shouldSearch(requested) else {
             state = .idle
             return
         }
-
-        // Trailing-edge debounce: wait out the typing burst. If the query
-        // changes, `.task(id:)` cancels this task and `Task.sleep` throws.
-        do {
-            try await Task.sleep(for: debounce)
-        } catch {
-            return
-        }
-        guard !Task.isCancelled else { return }
 
         let span = diagnostics.begin(.search, metrics: .init(accounts: accounts.count))
         var outcome = PerformanceDiagnostics.Outcome.cancelled
@@ -110,8 +110,11 @@ public final class SearchViewModel {
         // task (the user kept typing) cancels the discovery child too. Never throws
         // — a Seerr outage yields `[]` and leaves the library results intact.
         let discoverySearch = seerSearch
+        let delay = debounce
         async let discoveryItemsTask: [MediaItem] = {
             guard let discoverySearch else { return [] }
+            do { try await Task.sleep(for: delay) } catch { return [] }
+            guard !Task.isCancelled else { return [] }
             return await discoverySearch(requested)
         }()
 
@@ -119,8 +122,26 @@ public final class SearchViewModel {
         // rather than throwing, so a library outage still lets Seerr hits show.
         var libraryItems: [MediaItem] = []
         var libraryError: AppError?
+        let serverInfo = accounts.sourceServerInfo()
+        let scope = LibraryMatchScope(accountIDs: Set(accounts.map(\.account.id)), disabledKeys: keys)
+        let visibleSources = scope.scopedIndex(identitySources)
+        func deduplicated(_ items: [MediaItem]) -> [MediaItem] {
+            SearchDeduplicator.deduplicate(
+                items,
+                identitySources: visibleSources,
+                serverInfo: { serverInfo[$0] }
+            )
+        }
+        let keepExisting = loadedQuery == requested && state.value != nil
         do {
-            libraryItems = try await aggregatedSearch(query: requested)
+            libraryItems = try await aggregatedSearch(query: searchQuery, disabledKeys: keys) { hits in
+                guard !keepExisting, !hits.isEmpty, isCurrent() else { return }
+                let partial = SearchSection.rankedSections(
+                    library: deduplicated(hits), discovery: [], query: searchQuery, limit: limit
+                )
+                loadedQuery = requested
+                state = .loaded(partial)
+            }
         } catch let error as AppError {
             libraryError = error
         } catch {
@@ -128,24 +149,14 @@ public final class SearchViewModel {
         }
 
         let discoveryItems = await discoveryItemsTask
-        guard SearchPolicy.isCurrent(requestedQuery: requested, liveQuery: query) else { return }
+        guard isCurrent() else { return }
 
-        let serverInfo = accounts.sourceServerInfo()
-        let dedupedLibrary = SearchDeduplicator.deduplicate(
-            libraryItems,
-            identitySources: identitySources,
-            serverInfo: { serverInfo[$0] }
+        let dedupedLibrary = deduplicated(libraryItems)
+        let sections = SearchSection.rankedSections(
+            library: dedupedLibrary, discovery: discoveryItems, query: searchQuery, limit: limit
         )
-        var sections = SearchSection.sections(from: dedupedLibrary)
-        if let notInLibrary = SearchSection.notInLibrarySection(
-            discoveryResults: discoveryItems,
-            libraryResults: dedupedLibrary,
-            limit: limit
-        ) {
-            sections.append(notInLibrary)
-        }
         outcome = libraryError == nil ? .succeeded : .failed
-        metrics = .init(items: sections.reduce(0) { $0 + $1.items.count }, rows: sections.count)
+        metrics = .init(items: sections.first?.items.count ?? 0, rows: sections.count)
 
         if !sections.isEmpty {
             loadedQuery = requested
@@ -313,16 +324,19 @@ public final class SearchViewModel {
     /// routes to the right provider. Resilient: if some accounts fail their hits
     /// are simply omitted; only when **every** account fails is the error
     /// surfaced, so a single server being down still shows results from the rest.
-    private func aggregatedSearch(query: String) async throws -> [MediaItem] {
+    private func aggregatedSearch(
+        query: LibrarySearchQuery, disabledKeys: Set<String>, onPartial: ([MediaItem]) -> Void
+    ) async throws -> [MediaItem] {
         let perAccountLimit = limit
-        // Snapshot the disabled-library keys once for this search so results from a
-        // library the user turned off app-wide are excluded. Only accounts that
-        // actually have a disabled library take the scoped path (see providers).
-        let disabledKeys = disabledLibraryKeys()
+        let delay = debounce
         let diagnosticSearch = searchDiagnostics.beginSearch()
         let results = await withTaskGroup(of: (Int, Result<[MediaItem], AppError>).self) { group in
             for (index, resolved) in accounts.enumerated() {
                 group.addTask {
+                    if !resolved.provider.searchesOnDevice {
+                        do { try await Task.sleep(for: delay) } catch { return (index, .failure(.cancelled)) }
+                    }
+                    guard !Task.isCancelled else { return (index, .failure(.cancelled)) }
                     let accountID = resolved.account.id
                     let disabledForAccount: [String] = disabledKeys.compactMap { key in
                         let prefix = "\(accountID):"
@@ -338,8 +352,21 @@ public final class SearchViewModel {
                         }
                         let hits = try await SearchDiagnosticJournal.$currentSource.withValue(diagnostic) {
                             try await PerformanceDiagnostics.$provider.withValue(resolved.provider.kind) {
-                                try await resolved.provider.search(query: query, limit: perAccountLimit,
-                                                                   excludingLibraries: disabledForAccount)
+                                let literalHits = try await resolved.provider.search(query: query.text, limit: perAccountLimit,
+                                                                                    excludingLibraries: disabledForAccount)
+                                guard let stem = query.titleWithoutYear, !Task.isCancelled else { return literalHits }
+                                let yearHits: [MediaItem]
+                                do {
+                                    yearHits = try await resolved.provider.search(query: stem, limit: perAccountLimit,
+                                                                                 excludingLibraries: disabledForAccount)
+                                } catch {
+                                    if Task.isCancelled || (error as? AppError)?.deniesLibraryAccess == true || literalHits.isEmpty { throw error }
+                                    diagnostic?.noteYearRefinementFailure(error as? AppError ?? .unknown(""))
+                                    return literalHits
+                                }
+                                var seen = Set(literalHits.map(\.id))
+                                let combined = literalHits + yearHits.filter { query.matchesExplicitYear($0) && seen.insert($0.id).inserted }
+                                return Array(query.ranked(combined).prefix(perAccountLimit))
                             }
                         }
                         diagnostic?.finish(resultCount: hits.count)
@@ -354,7 +381,20 @@ public final class SearchViewModel {
                 }
             }
             var byIndex: [Int: Result<[MediaItem], AppError>] = [:]
-            for await (index, result) in group { byIndex[index] = result }
+            var publishedFirst = false
+            for await (index, result) in group {
+                byIndex[index] = result
+                let completed = byIndex.count == accounts.count
+                if completed && seerSearch != nil {
+                    onPartial(Self.interleave(accounts.indices.compactMap { index in
+                        guard case let .success(items)? = byIndex[index] else { return nil }
+                        return items
+                    }))
+                } else if !completed, !publishedFirst, case let .success(hits) = result, !hits.isEmpty {
+                    publishedFirst = true
+                    onPartial(hits)
+                }
+            }
             return accounts.indices.map { byIndex[$0] ?? .success([]) }
         }
 

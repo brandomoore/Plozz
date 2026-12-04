@@ -144,12 +144,11 @@ struct MainTabView: View {
             case .home:
                 switch activeLibraryNavigationDestination {
                 case .home, .library, .allLibraries: return true
-                case .watchlist, .upcoming, .discover, .search, .music, .settings: return false
+                case .watchlist, .upcoming, .search, .music, .settings: return false
                 case .liveTV: return false
                 }
             case .watchlist: return activeLibraryNavigationDestination == .watchlist
             case .upcoming: return activeLibraryNavigationDestination == .upcoming
-            case .discover: return activeLibraryNavigationDestination == .discover
             case .search: return activeLibraryNavigationDestination == .search
             case .liveTV: return activeLibraryNavigationDestination == .liveTV
             case .music: return activeLibraryNavigationDestination == .music
@@ -160,7 +159,7 @@ struct MainTabView: View {
     }
 
     private enum MainTab: String {
-        case home, watchlist, upcoming, discover, search
+        case home, watchlist, upcoming, search
         case liveTV
         case music, settings
     }
@@ -782,7 +781,6 @@ struct MainTabView: View {
         case .home, .library, .allLibraries: return .home
         case .watchlist: return .watchlist
         case .upcoming: return .upcoming
-        case .discover: return .discover
         case .search: return .search
         case .liveTV: return .liveTV
         case .music: return .music
@@ -828,7 +826,6 @@ struct MainTabView: View {
         case .home: return .home
         case .watchlist: return .watchlist
         case .upcoming: return .upcoming
-        case .discover: return .discover
         case .search: return .search
         case .liveTV: return .liveTV
         case .music: return .music
@@ -1354,6 +1351,11 @@ struct MainTabView: View {
             return SearchTab(
                 accounts: accounts,
                 isProfileAuthorized: isLiveTVProfileAuthorized,
+                profileID: activeProfile.id,
+                navigationStyleModel: navigationStyleModel,
+                libraryPreferencesNamespace: liveTVPreferencesNamespace,
+                upcomingAccounts: upcomingAccounts,
+                pendingWatchMutations: pendingWatchMutations,
                 detailSnapshotCache: detailSnapshotCache,
                 authenticatedHTTPResolver: authenticatedHTTPResolver,
                 seer: seer,
@@ -1468,10 +1470,6 @@ struct MainTabView: View {
             return AnyView(watchlistTabContent(
                 isActive: isActive
             ))
-        case .discover:
-            return AnyView(homeTabContent(
-                root: .discover, id: "\(homeScopeKey)|discover", isActive: isActive
-            ))
         case .upcoming:
             return AnyView(homeTabContent(
                 root: .upcoming, id: "\(homeScopeKey)|upcoming", isActive: isActive
@@ -1524,11 +1522,6 @@ struct MainTabView: View {
             return AnyView(RootNavigationTabLabel(
                 title: navigationTitles(NavigationLibraryLayout.upcomingKey, default: Text("Upcoming")),
                 systemImage: "calendar", usesCompactSidebarText: navigationStyle == .sidebar
-            ))
-        case .discover:
-            return AnyView(RootNavigationTabLabel(
-                title: navigationTitles(NavigationLibraryLayout.discoverKey, default: Text("Discover")), systemImage: "sparkles",
-                usesCompactSidebarText: navigationStyle == .sidebar
             ))
         case .liveTV:
             return AnyView(liveTVTabLabel)
@@ -1725,10 +1718,6 @@ struct MainTabView: View {
         switch activeLibraryNavigationDestination {
         case .home, .watchlist:
             return AnyView(homeBackedRailDestination)
-        case .discover:
-            return AnyView(homeTabContent(
-                root: .discover, id: "\(homeScopeKey)|discover", isActive: true
-            ))
         case .upcoming:
             return AnyView(homeTabContent(
                 root: .upcoming, id: "\(homeScopeKey)|upcoming", isActive: true

@@ -9,18 +9,27 @@ ranks them with a shared policy.
 - `SearchView` + `SearchViewModel` — focusable tvOS search UI with
   debounced input, per-section results, and `LoadState`-driven
   loading/empty/failure rendering.
-- `SearchSection` — section model (movies / shows / episodes / people /
-  music / collections) so results are grouped consistently across
-  backends.
+- `SearchSection` — mixed Top Results plus type filters for movies, shows,
+  episodes and other supported video items. Requestable discovery titles retain
+  their own availability and detail route.
 - `SearchDeduplicator` — collapses items that appear on multiple servers
   / accounts (same title + year + content type → one card with merged
   ids) so the federated view never shows obvious duplicates.
-- `SearchPolicy` — the shared sorting/ranking rules (exact-match first,
-  watched bias, recency, etc.). Pulled out so it's unit-testable
-  independent of the view-model.
+- `LibrarySearchQuery` — ranks literal titles before normalized and original
+  titles, leading and weaker word matches. A trailing year also searches the
+  title stem without discarding the literal query (such as *Blade Runner 2049*).
+  Equally strong results retain federated provider order, with playable items
+  ahead of discovery-only items in the same tier. No LLM is involved.
 
 ## Invariants
 
+- **Browsing belongs to empty Search.** Eligible profiles retain Discover's
+  feeds and filters; Search doesn't open a second top-level page. Clearing the
+  query returns to browsing. A nonempty query with no matches never shows
+  unrelated recommendations.
+- **Local results need not wait for the slowest server.** Device-only searches
+  skip the network debounce. The first nonempty account result can publish
+  while the other sources finish. Late requests cannot overwrite a new query.
 - **Provider-agnostic.** Search calls go through `MediaProvider`; nothing
   here imports a specific provider.
 - **Federated across active accounts.** Fans out over the active
@@ -31,7 +40,29 @@ ranks them with a shared policy.
   (`CoreUI.PlozzEmptyStateView`). Idle, loading and failure stay distinct.
 - **Compiles without UI.** `SearchPolicy` and `SearchDeduplicator` are
   plain Swift, Linux-portable, and unit-tested in
-  `Tests/FeatureSearchTests`.
+  `Tests/FeatureSearchCoreTests`.
+
+## Candidate retrieval
+
+Plex uses typed search hubs when supported, with bounded flat-feed and exact
+movie/show fallbacks for crowded responses. A restricted search excludes
+unattributed Plex hits. Jellyfin and Emby retain their ordinary single search
+for short pages; on a saturated page, type-scoped requests can recover films
+and series without dropping the selected library's `ParentId`. Silo keeps its
+library-fair merge order among equally strong candidates.
+
+Share searches use partial SQLite indexes over the existing catalog: exact
+and leading-title candidates get the budget before a literal substring scan.
+Typing doesn't schedule a share scan. IPTV VOD similarly uses its existing
+per-library title index. These native indexes use SQLite's NOCASE, not full
+multilingual tokenization; the shared Swift ranker orders candidates it
+actually receives. This is not a full-text index of every remote server.
+
+In a synthetic 100k-file Share catalog, warm host SQLite query p95 for `Time`
+dropped from 10.85 ms to 0.38 ms while retaining both exact titles. The two
+indexes cost 5.25 MiB and increased median initial insert time from 0.73 s to
+0.95 s. This isolates candidate SQL, not device, artwork, hydration or
+keystroke-to-visible latency.
 
 ## Diagnostic submissions
 
@@ -69,10 +100,10 @@ behind its individual glass controls, without a full-width background. The
 header stays above the results for drawing and hit testing.
 The resting input reuses `settingsGroupSurface` with a capsule shape, including
 its gradient-aware wash, theme borders/shadows, and Reduce Transparency fallback.
-Section headings, visible poster edges, and captions share the input's 16-point
-leading margin. Grid padding accounts for each card style's internal artwork
-inset rather than aligning the invisible card slot.
-Section-heading taps dismiss the keyboard without activating a nearby result.
+Compact widths use a single list of artwork-and-text rows; regular widths fit
+multiple columns. Title, kind/year or episode identity distinguish same-name
+matches. Selecting a result type dismisses the keyboard without clearing the
+query. Discover-only matches carry an availability cue even in mixed results.
 Search results use a standard navigation push rather than an artwork zoom, so
 interactive Back does not scale the Search page into an inset background.
 The title/profile row collapses as search activates, moving that same field up

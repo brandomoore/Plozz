@@ -1315,6 +1315,25 @@ final class JellyfinProviderMappingTests: XCTestCase {
         XCTAssertTrue(stub.sentPaths.isEmpty)
     }
 
+    func testCrowdedEpisodePageCannotHideExactFilmOrSeriesOnJellyfinAndEmby() async throws {
+        for kind in [ProviderKind.jellyfin, .emby] {
+            var session = makeSession()
+            session.server.provider = kind
+            let stub = StubHTTPClient()
+            let path = "/Users/u1/Items"
+            for (types, rows) in [
+                ("Movie,Series,Episode", #"{"Id":"e1","Name":"War Games","Type":"Episode"},{"Id":"e2","Name":"War Stories","Type":"Episode"}"#),
+                ("Movie", #"{"Id":"film","Name":"War","Type":"Movie"}"#),
+                ("Series", #"{"Id":"series","Name":"War","Type":"Series"}"#)
+            ] {
+                stub.stub(pathSuffix: path, requiring: [.init(name: "IncludeItemTypes", value: types)],
+                          json: "{\"Items\":[\(rows)]}")
+            }
+            let hits = try await JellyfinProvider(session: session, http: stub).search(query: "War", limit: 2)
+            XCTAssertEqual(Set(hits.map(\.id)), ["film", "series"])
+        }
+    }
+
     func testItemMapsNativeRatingsAndProviderIDs() async throws {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/Users/u1/Items/i1", json: """

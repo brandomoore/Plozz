@@ -230,6 +230,21 @@ extension SiloProviderTests {
         XCTAssertEqual(requests.map(\.path), ["/api/v2/user/libraries"])
     }
 
+    func testExactSeriesAlreadyReturnedByServerSurvivesFinalLibraryMerge() async throws {
+        let raw = try credential().encoded()
+        let http = SiloSearchHTTP(catalogs: [
+            "1": searchCards(count: 4),
+            "2": [
+                #"{"content_id":"series-tvdb-6","type":"series","title":"Movie Stars"}"#,
+                #"{"content_id":"series-tvdb-7","type":"series","title":"Movie"}"#
+            ]
+        ])
+        let provider = try SiloProvider(context: context(raw), credentials: SiloCredentialStub(raw), http: http)
+        let items = try await provider.search(query: "Movie", limit: 2)
+        XCTAssertEqual(items.first?.id, "series-tvdb-7")
+        XCTAssertEqual(items.count, 2)
+    }
+
     func testSearchEmptyResultsAndNonpositiveLimits() async throws {
         let raw = try credential().encoded()
         let http = SiloSearchHTTP(catalogs: ["1": []])

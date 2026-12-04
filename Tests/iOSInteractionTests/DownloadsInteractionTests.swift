@@ -48,7 +48,6 @@ final class DownloadsInteractionTests: XCTestCase {
         add(homeImage)
         for (name, arguments, identifier) in [
             ("Music", ["--music-landing-fixture"], "music-settings-avatar"),
-            ("Discover", ["--discover-fixture"], "discover-settings-avatar"),
             ("Search", ["--search-keyboard-fixture"], "search-settings-avatar"),
             ("Downloads", ["--downloads-interaction-fixture"], "downloads-settings-avatar"),
             ("Downloads-empty", ["--downloads-interaction-fixture", "--download-empty"], "downloads-settings-avatar")
@@ -448,27 +447,37 @@ final class DownloadsInteractionTests: XCTestCase {
             .firstMatch.waitForExistence(timeout: 5))
     }
 
-    func testDiscoverHeadingScrollsWithItsRows() {
+    func testBrowseScrollsUnderTheSingleSearchHeader() throws {
         app.terminate()
-        app.launchArguments = ["--discover-fixture"]
+        app.launchArguments = ["--search-keyboard-fixture", "--search-with-discover"]
         app.launch()
-        let heading = app.staticTexts["Discover"].firstMatch
+        let heading = app.staticTexts["Search"].firstMatch
         XCTAssertTrue(heading.waitForExistence(timeout: 10))
         XCTAssertGreaterThan(heading.frame.height, 30)
         XCTAssertEqual(heading.frame.minX, 20, accuracy: 2)
-        let settings = app.buttons["discover-settings-avatar"]
+        let settings = app.buttons["search-settings-avatar"]
+        let field = app.textFields["Search your libraries"]
+        let filter = app.buttons["discover-filter-menu"]
+        XCTAssertTrue(filter.waitForExistence(timeout: 8))
         XCTAssertEqual(heading.frame.midY, settings.frame.midY, accuracy: 3)
-        XCTAssertEqual(heading.frame.midY, app.buttons["discover-filter-menu"].frame.midY, accuracy: 3)
-        XCTAssertEqual(app.buttons["discover-filter-menu"].frame.height, 44, accuracy: 1)
-        XCTAssertEqual(settings.frame.minX - app.buttons["discover-filter-menu"].frame.maxX, 12, accuracy: 1)
-        let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = "discover-page-heading"
-        attachment.lifetime = .keepAlways
-        add(attachment)
+        XCTAssertGreaterThan(filter.frame.minY, field.frame.maxY)
+        XCTAssertEqual(filter.frame.midX, settings.frame.midX, accuracy: 2)
+        XCTAssertFalse(app.buttons["discover-settings-avatar"].exists)
+        XCTAssertFalse(app.staticTexts["Discover"].exists)
         let initialY = heading.frame.minY
         app.swipeUp()
-        XCTAssertTrue(!heading.isHittable || heading.frame.minY < initialY - 30)
-        XCTAssertFalse(settings.isHittable)
+        XCTAssertEqual(heading.frame.minY, initialY, accuracy: 2)
+        XCTAssertTrue(settings.isHittable)
+        XCTAssertFalse(filter.isHittable)
+        let retained = try XCTUnwrap(["Popular Movies", "Upcoming Movies", "Popular Series", "Upcoming Series"]
+            .map { app.staticTexts[$0].firstMatch }.first { $0.isHittable })
+        let retainedY = retained.frame.minY
+        field.tap()
+        field.typeText("war")
+        XCTAssertTrue(app.buttons["search-scope-topResults"].waitForExistence(timeout: 8))
+        app.buttons["Cancel search"].tap()
+        XCTAssertTrue(retained.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(retained.frame.minY, retainedY, accuracy: 4)
     }
 
     func testAvailableNowCanContinuePastEmptyPagesWithoutScrolling() {

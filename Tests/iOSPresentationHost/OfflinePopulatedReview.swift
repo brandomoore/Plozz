@@ -114,7 +114,7 @@ enum OfflinePopulatedReview {
         let enabled = [
             NavigationLibraryLayout.homeKey, "\(accountID):movies", "\(accountID):shows",
             NavigationLibraryLayout.watchlistKey, NavigationLibraryLayout.downloadsKey,
-            NavigationLibraryLayout.searchKey, NavigationLibraryLayout.discoverKey, NavigationLibraryLayout.liveTVKey
+            NavigationLibraryLayout.searchKey, NavigationLibraryLayout.liveTVKey
         ]
         app.settings.navigation.applyLibrarySections(
             .init(enabled: enabled, disabled: available.filter { !enabled.contains($0) }),
@@ -275,7 +275,7 @@ enum OfflinePopulatedReview {
         let search = SearchViewModel(accounts: app.accountsProviders.homeAccounts, debounceMilliseconds: 0)
         search.query = "Trail"
         await search.search()
-        let searched = search.state.value?.flatMap(\.items) ?? []
+        let searched = SearchSection.results(in: search.state.value ?? [], scope: .topResults)
         check("search uses local catalog", Set(searched.map(\.id)) == ["trail", "episode-1", "episode-3", "episode-4"],
               searched.map(\.id).joined(separator: ","))
         let movie = try await provider.item(id: "movie-0")

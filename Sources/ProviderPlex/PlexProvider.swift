@@ -1123,24 +1123,103 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProv
     // MARK: Search
 
     public func search(query: String, limit: Int) async throws -> [MediaItem] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return [] }
-        return try await client.search(query: trimmed, limit: limit)
-            .map(map(metadata:))
-            .filter { $0.kind == .movie || $0.kind == .series || $0.kind == .episode }
+        try await search(query: query, limit: limit, excludingLibraries: [])
     }
 
-    /// Plex search is global, but each result carries its owning `librarySectionID`
-    /// (mapped to `libraryID`), so app-wide disabled libraries are enforced by a
-    /// cheap post-filter. Results with no resolvable library stay visible
-    /// (fail-open) — no extra requests.
     public func search(query: String, limit: Int, excludingLibraries disabledLibraryIDs: [String]) async throws -> [MediaItem] {
-        let hits = try await search(query: query, limit: limit)
-        guard !disabledLibraryIDs.isEmpty else { return hits }
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let budget = min(limit, 100)
+        guard !trimmed.isEmpty, budget > 0 else { return [] }
         let disabled = Set(disabledLibraryIDs)
-        return hits.filter { item in
-            guard let libraryID = item.libraryID else { return true } // fail-open
-            return !disabled.contains(libraryID)
+        func eligible(_ dto: PlexMetadata) -> Bool {
+            guard dto.type == "movie" || dto.type == "show" || dto.type == "episode",
+                  dto.ratingKey?.isEmpty == false else { return false }
+            guard !disabled.isEmpty else { return true }
+            guard let section = dto.librarySectionID, section > 0 else { return false }
+            return !disabled.contains(String(section))
+        }
+
+        func exact(_ row: PlexMetadata) -> Bool {
+            [row.title, row.originalTitle].contains { $0?.caseInsensitiveCompare(trimmed) == .orderedSame }
+        }
+
+        let perHub = min(24, (budget + 1) / 2)
+        var lanes: [[PlexMetadata]] = []
+        var present = Set<String>()
+        var crowded = Set<String>()
+        var truncated = false
+        if let hubs = try await client.searchHubs(query: trimmed, limitPerHub: perHub) {
+            for hub in hubs {
+                guard let type = hub.type, ["movie", "show", "episode"].contains(type) else { continue }
+                present.insert(type)
+                var rows = hub.Metadata ?? []
+                var reported = rows.count
+                if type == "show", let directories = hub.Directory {
+                    rows += directories.compactMap(\.show)
+                    reported += directories.count
+                }
+                let accepted = rows.filter { $0.type == type && eligible($0) }
+                let full = hub.more == true || reported >= perHub || (hub.size ?? 0) > reported
+                if full || accepted.count < reported { crowded.insert(type) }
+                truncated = truncated || full
+                lanes.append(accepted)
+            }
+        }
+
+        var seen = Set<String>()
+        var candidates: [PlexMetadata] = []
+        func admit(_ rows: [PlexMetadata]) {
+            for row in rows {
+                if let id = row.ratingKey, seen.insert(id).inserted { candidates.append(row) }
+            }
+        }
+        // Per-type admission order breaks ties; do not cut away a later exact
+        // result before the shared search ranker has seen the whole native pool.
+        admit(HomeContentPager.interleave(lanes))
+        let usesLegacy = candidates.isEmpty
+        var flatMayOmitTitles = false
+        if usesLegacy {
+            // This is the primary response on an older server. Its errors must
+            // reach the caller, not turn into a successful empty search.
+            let flat = try await client.search(query: trimmed, limit: budget * 2)
+            admit(flat.filter(eligible))
+            flatMayOmitTitles = !flat.isEmpty && (flat.count >= budget || flat.count > candidates.count
+                || !candidates.contains(where: exact))
+            for row in candidates where ![row.title, row.originalTitle].contains(where: {
+                $0?.range(of: trimmed, options: [.anchored, .caseInsensitive]) != nil
+            }) {
+                if let type = row.type { crowded.insert(type) }
+            }
+        }
+
+        for (type, code) in [("movie", 1), ("show", 2)] {
+            let atRisk = crowded.contains(type) || (!present.contains(type) && !crowded.isEmpty) || flatMayOmitTitles
+            guard atRisk, !candidates.contains(where: { $0.type == type && exact($0) }) else { continue }
+            guard let reserve = try await optionalSearchPage({
+                try await client.libraryCandidates(titles: [trimmed], type: code)
+            }) else { break }
+            // Some servers broaden/ignore filters (including comma-separated
+            // titles). Never accept the request parameters as proof of a hit.
+            admit(reserve.filter { $0.type == type && eligible($0) && exact($0) })
+        }
+        if !usesLegacy, truncated, candidates.count < budget {
+            if let flat = try await optionalSearchPage({ try await client.search(query: trimmed, limit: budget * 2) }) {
+                admit(flat.filter(eligible))
+            }
+        }
+        try Task.checkCancellation()
+        return Array(LibrarySearchQuery(trimmed).ranked(candidates.map(map(metadata:))).prefix(budget))
+    }
+
+    /// Once the native read succeeds, an unavailable optional capability may
+    /// reduce recall, not erase native results. Access, rate limits and
+    /// cancellation still stop the entire request.
+    private func optionalSearchPage(_ load: () async throws -> [PlexMetadata]) async throws -> [PlexMetadata]? {
+        do {
+            return try await load()
+        } catch AppError.notFound, AppError.invalidResponse, AppError.decoding, AppError.serverUnreachable {
+            try Task.checkCancellation()
+            return nil
         }
     }
 

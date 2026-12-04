@@ -94,7 +94,7 @@ struct OfflineModeReviewFixture: View {
         model.selectProfile(profile.id)
         let available = NavigationDestinationDefaults.iOS
         let enabled = [
-            NavigationLibraryLayout.homeKey, NavigationLibraryLayout.discoverKey,
+            NavigationLibraryLayout.homeKey,
             NavigationLibraryLayout.liveTVKey, NavigationLibraryLayout.downloadsKey,
             NavigationLibraryLayout.searchKey
         ]
@@ -107,6 +107,7 @@ struct OfflineModeReviewFixture: View {
             .init(enabled: enabled, disabled: available.filter { !enabled.contains($0) }),
             available: available, automaticallyHiddenKeys: NavigationDestinationDefaults.iOSAutomaticallyHiddenKeys
         )
+        model.settings.navigation.showsDiscoverInSearch = true
         if populated { OfflinePopulatedReview.configure(model) }
         Self.preparedModel = model
         _app = State(initialValue: model)

@@ -259,48 +259,64 @@ struct CatalogReadQueries {
         )
     }
 
-    /// Free-text search across movie/episode titles and series titles. `LIKE` is
-    /// fine at share scale (a few thousand rows) and stays index-light; FTS is a
-    /// later refinement. Returns movie + series items.
-    func search(query q: String, limit: Int) -> [MediaItem] {
-        guard db != nil, limit > 0 else { return [] }
-        let needle = "%\(q.lowercased())%"
+    /// Select logical titles before either kind can exhaust the candidate budget.
+    func search(query q: String, limit: Int, libraries: [CatalogLibrary] = CatalogLibrary.allCases) -> [MediaItem] {
+        let needle = q.trimmingCharacters(in: .whitespacesAndNewlines)
+        let budget = min(limit, 2_000)
+        guard budget > 0, !libraries.isEmpty, !needle.isEmpty, !Task.isCancelled else { return [] }
+        let literal = Self.likeLiteral(needle)
+        var seen = Set<String>()
         var out: [MediaItem] = []
-
-        query("""
-        SELECT
-          CASE WHEN MIN(COALESCE(movie_group_key, movie_key)) IS NOT NULL
-               THEN 'movie:' || MIN(COALESCE(movie_group_key, movie_key))
-               ELSE 'f:' || MIN(rel_path) END AS logical_id,
-          MIN(title), MAX(year)
-        FROM assets
-        WHERE library='movies' AND kind='movie' AND LOWER(title) LIKE ?
-        GROUP BY COALESCE(movie_group_key, movie_key, rel_path) LIMIT ?;
-        """, bind: {
-            self.bindText($0, 1, needle); sqlite3_bind_int64($0, 2, Int64(limit))
-        }) { stmt in
-            out.append(MediaItem(
-                id: self.columnText(stmt, 0) ?? "",
-                title: self.columnText(stmt, 1) ?? "",
-                kind: .movie,
-                productionYear: self.columnOptInt(stmt, 2),
-                libraryID: ShareCatalogID.moviesLibrary
-            ))
+        // The first pass is an index range. Only a short page needs a contains
+        // scan. Within a range, an exact spelling sorts before its extensions.
+        for pattern in [literal + "%", "%" + literal + "%"] {
+            let remaining = budget - out.count
+            var lanes: [[(item: MediaItem, exact: Bool)]] = []
+            for library in libraries {
+                guard let lane = searchCandidates(in: library, needle: needle, pattern: pattern,
+                                                  limit: remaining, excluding: seen) else { return [] }
+                lanes.append(lane)
+            }
+            let rows = HomeContentPager.interleave(lanes)
+            for exact in [true, false] {
+                for row in rows where row.exact == exact && out.count < budget {
+                    if seen.insert(row.item.id).inserted { out.append(row.item) }
+                }
+            }
+            if out.count == budget { break }
         }
+        guard !Task.isCancelled else { return [] }
+        let enriched = withEnrichment(out)
+        return Task.isCancelled ? [] : enriched
+    }
 
-        query("""
-        SELECT series_key, series_title, library, MAX(year) FROM assets
-        WHERE kind='episode' AND series_key IS NOT NULL AND LOWER(series_title) LIKE ?
-        GROUP BY series_key, library LIMIT ?;
-        """, bind: {
-            self.bindText($0, 1, needle); sqlite3_bind_int64($0, 2, Int64(limit))
-        }) { stmt in
-            guard let key = self.columnText(stmt, 0) else { return }
-            let lib = CatalogLibrary(rawValue: self.columnText(stmt, 2) ?? "tv") ?? .tv
-            out.append(ShareCatalogReadProjection.seriesItem(key: key, title: self.columnText(stmt, 1) ?? key, library: lib, year: self.columnOptInt(stmt, 3)))
-        }
-
-        return withEnrichment(Array(out.prefix(limit)))
+    private func searchCandidates(
+        in library: CatalogLibrary, needle: String, pattern: String, limit: Int, excluding: Set<String>
+    ) -> [(item: MediaItem, exact: Bool)]? {
+        let movies = library == .movies
+        let title = movies ? "title" : "series_title"
+        let key = movies ? CatalogConnection.searchMovieID : "series_key"
+        let scope = movies ? "library='movies' AND kind='movie'" : "kind='episode' AND series_key IS NOT NULL"
+        let grouping = "\(title) COLLATE NOCASE, \(key)"
+        var lane: [(item: MediaItem, exact: Bool)] = []
+        var seen = excluding
+        let complete = connection.cancellableRead("""
+            SELECT \(key), MIN(\(title)), MAX(year), \(title) = ?2 COLLATE NOCASE
+            FROM assets WHERE \(scope) AND library=?3 AND \(title) LIKE ?1 ESCAPE '\\'
+            GROUP BY \(grouping) ORDER BY \(grouping);
+            """, bind: {
+                bindText($0, 1, pattern); bindText($0, 2, needle); bindText($0, 3, library.rawValue)
+            }) { stmt in
+                guard let key = columnText(stmt, 0), let name = columnText(stmt, 1),
+                      seen.insert(movies ? key : ShareCatalogID.series(key)).inserted else { return true }
+                let year = columnOptInt(stmt, 2)
+                let item = movies
+                    ? MediaItem(id: key, title: name, kind: .movie, productionYear: year, libraryID: ShareCatalogID.moviesLibrary)
+                    : ShareCatalogReadProjection.seriesItem(key: key, title: name, library: library, year: year)
+                lane.append((item, sqlite3_column_int(stmt, 3) != 0))
+                return lane.count < limit
+            }
+        return complete ? lane : nil
     }
 
     /// Movie items for the Movies library grid (paged). Movies are **grouped** by
@@ -878,11 +894,14 @@ struct CatalogReadQueries {
     /// decide how much work the verification is handed.
     private static func containsPattern(_ value: String?) -> String {
         guard let value, !value.isEmpty else { return Self.neverMatchesPattern }
-        let escaped = value
+        return "%\(likeLiteral(value))%"
+    }
+
+    private static func likeLiteral(_ value: String) -> String {
+        value
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "%", with: "\\%")
             .replacingOccurrences(of: "_", with: "\\_")
-        return "%\(escaped)%"
     }
 
     /// A `LIKE` pattern on the longest stretch of `name` that survives diacritic

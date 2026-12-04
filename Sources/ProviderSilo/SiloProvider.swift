@@ -285,10 +285,10 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
             for group in groups where group.indices.contains(offset) {
                 let item = group[offset]
                 if seen.insert(item.id).inserted { result.append(item) }
-                if result.count == limit { return result }
             }
         }
-        return result
+        guard result.count > limit else { return result }
+        return Array(LibrarySearchQuery(query).ranked(result).prefix(limit))
     }
 
     public func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? {

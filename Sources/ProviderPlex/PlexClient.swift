@@ -1212,8 +1212,26 @@ public struct PlexClient: Sendable {
             .MediaContainer.Directory ?? []
     }
 
-    /// `GET /search?query=…` — global server search across libraries. Returns a
-    /// flat `Metadata` list of matching movies/shows/episodes.
+    /// PMS `/hubs/search` uses `limit` (not the Home hubs' `count`) per result type.
+    /// `sectionId` is a relevance hint, not an authorization boundary.
+    func searchHubs(query: String, limitPerHub: Int) async throws -> [PlexHub]? {
+        do {
+            return try await decodeStreamEnriched(
+                PlexMediaContainerResponse.self,
+                path: "/hubs/search",
+                query: [
+                    URLQueryItem(name: "query", value: query),
+                    URLQueryItem(name: "limit", value: String(limitPerHub)),
+                    URLQueryItem(name: "includeGuids", value: "1")
+                ]
+            ).MediaContainer.Hub
+        } catch AppError.notFound, AppError.invalidResponse, AppError.decoding {
+            try Task.checkCancellation()
+            return nil
+        }
+    }
+
+    /// Older PMS versions provide only the flat, mixed-kind search page.
     func search(query: String, limit: Int) async throws -> [PlexMetadata] {
         var items = containerQuery(start: 0, size: limit)
         items.append(URLQueryItem(name: "query", value: query))

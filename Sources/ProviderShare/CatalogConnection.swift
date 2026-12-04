@@ -31,6 +31,7 @@ final class CatalogConnection {
     /// SQLite wants a destructor sentinel for transient (copied) bound text; not
     /// exported into Swift, so reconstruct it.
     static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+    static let searchMovieID = "COALESCE('movie:' || COALESCE(movie_group_key, movie_key), 'f:' || rel_path)"
 
     init(url: URL) {
         self.url = url
@@ -249,6 +250,19 @@ final class CatalogConnection {
           COALESCE(movie_group_key, movie_key, rel_path),
           sort_title
         );
+        """)
+        // Disjoint partial indexes: one entry per searchable file, no second
+        // catalog. Keep library first so SQLite chooses the title range over
+        // the existing grid index even on a freshly imported, unanalyzed DB.
+        apply("""
+        CREATE INDEX IF NOT EXISTS idx_assets_search_movies
+        ON assets(library, title COLLATE NOCASE, \(Self.searchMovieID), year)
+        WHERE library='movies' AND kind='movie';
+        """)
+        apply("""
+        CREATE INDEX IF NOT EXISTS idx_assets_search_series
+        ON assets(library, series_title COLLATE NOCASE, series_key, year)
+        WHERE kind='episode' AND series_key IS NOT NULL;
         """)
         if migrationSucceeded, !legacyMetadataMigration(self) {
             migrationSucceeded = false
@@ -634,6 +648,39 @@ final class CatalogConnection {
         defer { sqlite3_finalize(stmt) }
         bind(stmt)
         while sqlite3_step(stmt) == SQLITE_ROW { row(stmt) }
+    }
+
+    /// False on interruption or SQL failure; a caller that has enough rows can
+    /// end the read successfully before SQLite scans the rest of the range.
+    func cancellableRead(
+        _ sql: String, bind: (OpaquePointer) -> Void, continueAfterRow: (OpaquePointer) -> Bool
+    ) -> Bool {
+        guard !Task.isCancelled, let db else { return false }
+        let ownsHandler = !isInTransaction // Transactions already own their cancellation handler.
+        if ownsHandler {
+            sqlite3_progress_handler(db, 1_000, { _ in
+                withUnsafeCurrentTask { $0?.isCancelled == true } ? 1 : 0
+            }, nil)
+        }
+        defer { if ownsHandler { sqlite3_progress_handler(db, 0, nil, nil) } }
+        var stmt: OpaquePointer?
+        let prepared = sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
+        guard prepared == SQLITE_OK, let stmt else {
+            PlozzLog.networking.error("Share title search prepare failed (SQLite \(prepared)).")
+            return false
+        }
+        defer { sqlite3_finalize(stmt) }
+        bind(stmt)
+        while !Task.isCancelled {
+            let status = sqlite3_step(stmt)
+            if status == SQLITE_DONE { return true }
+            guard status == SQLITE_ROW else {
+                if !Task.isCancelled { PlozzLog.networking.error("Share title search read failed (SQLite \(status)).") }
+                return false
+            }
+            if !continueAfterRow(stmt) { return !Task.isCancelled }
+        }
+        return false
     }
 
     /// Run a parameterized write statement with a binder; finalizes cleanly.

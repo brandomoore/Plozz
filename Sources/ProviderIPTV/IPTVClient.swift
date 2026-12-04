@@ -804,15 +804,12 @@ actor IPTVClient: ApplicationStorageParticipant {
     }
 
     func search(_ query: String, libraries: [String], limit: Int) async throws -> [MediaItem] {
-        var result: [MediaItem] = []
-        guard limit > 0 else { return result }
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty, limit > 0 else { return [] }
         for library in libraries {
             try await ensureCatalog(library)
-            result += try catalog.records(where: "library = ? AND instr(lower(title), lower(?)) > 0 AND kind IN ('movie','series')",
-                                          values: [library, query], limit: limit - result.count).map(\.item)
-            if result.count >= limit { break }
         }
-        return result
+        return try catalog.searchVOD(query, libraries: libraries, limit: limit)
     }
 
     func liveChannelCount() async throws -> Int {

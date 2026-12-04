@@ -3,6 +3,42 @@ import CoreModels
 @testable import FeatureSearchCore
 
 final class SearchPolicyTests: XCTestCase {
+    func testExactTitlesAcrossKindsBeatPrefixAndMetadataBeforeFiltering() {
+        let show = MediaItem(id: "show", title: "War", kind: .series)
+        let film = MediaItem(id: "film", title: "War", kind: .movie, productionYear: 2007)
+        let partial = MediaItem(id: "partial", title: "War Dogs", kind: .movie)
+        let collection = MediaItem(id: "box", title: "Action Box Set", kind: .collection)
+        let outside = discoveryItem(9, "Warfare", .movie)
+        let sections = SearchSection.rankedSections(
+            library: [partial, collection, show, film], discovery: [outside],
+            query: LibrarySearchQuery("war"), limit: 40
+        )
+        XCTAssertEqual(SearchSection.results(in: sections, scope: nil).map(\.id),
+                       ["show", "film", "partial", outside.id, "box"])
+        XCTAssertEqual(SearchSection.results(in: sections, scope: .movies).map(\.id),
+                       ["film", "partial", outside.id])
+    }
+
+    func testYearInterpretationPreservesNumericTitlesAndMatchesKnownOriginalTitles() {
+        let literal = MediaItem(id: "literal", title: "Blade Runner 2049", kind: .movie)
+        let other = MediaItem(id: "other", title: "Blade Runner", kind: .movie, productionYear: 2049)
+        XCTAssertEqual(LibrarySearchQuery("Blade Runner 2049").ranked([other, literal]).first?.id, literal.id)
+        XCTAssertNil(LibrarySearchQuery("1917").titleWithoutYear)
+        let timed = LibrarySearchQuery("Time (2021)")
+        var title = MediaItem(id: "time", title: "Tiempo", kind: .series, productionYear: 2021)
+        title.originalTitle = "Time"
+        XCTAssertEqual(timed.titleWithoutYear, "Time")
+        XCTAssertTrue(timed.matchesExplicitYear(title))
+        XCTAssertEqual(LibrarySearchQuery("Time").ranked([other, title]).first?.id, title.id)
+    }
+
+    func testSearchFoldingPreservesSymbolOnlyTitlesAndHandlesApostrophesAndAccents() {
+        let ids = ["C#", "C++", "!!!", "Schindler’s List", "Amélie"]
+        let items = ids.map { MediaItem(id: $0, title: $0, kind: .movie) }
+        for (query, expected) in [("!!!", "!!!"), ("C++", "C++"), ("amelie", "Amélie"), ("schindlers list", "Schindler’s List")] {
+            XCTAssertEqual(LibrarySearchQuery(query).ranked(items).first?.id, expected)
+        }
+    }
     func testNormalizedTrimsWhitespace() {
         XCTAssertEqual(SearchPolicy.normalized("  dune \n"), "dune")
         XCTAssertEqual(SearchPolicy.normalized("dune"), "dune")
@@ -95,7 +131,7 @@ final class SearchSectionTests: XCTestCase {
     func testSectionTitlesCarryExpectedEnglishDefaults() {
         let titles = SearchSection.Kind.allCases.map { resolved($0.title, in: "en") }
 
-        XCTAssertEqual(titles, ["Movies", "TV Shows", "Episodes", "Other", "Not in Your Library"])
+        XCTAssertEqual(titles, ["Top Results", "Movies", "TV Shows", "Episodes", "Other", "Not in Your Library"])
     }
 
     func testAvailabilityCueCarriesExpectedEnglishDefault() {
@@ -393,7 +429,7 @@ final class SearchViewModelTests: XCTestCase {
         guard case let .loaded(sections) = vm.state else {
             return XCTFail("Expected loaded, got \(vm.state)")
         }
-        XCTAssertEqual(sections.map(\.kind), [.movies, .tvShows])
+        XCTAssertEqual(sections.map(\.kind), [.topResults, .movies, .tvShows])
         XCTAssertEqual(provider.lastQuery, "dune")
     }
 
@@ -475,7 +511,7 @@ final class SearchViewModelTests: XCTestCase {
         guard case let .loaded(sections) = vm.state else {
             return XCTFail("Expected loaded, got \(vm.state)")
         }
-        XCTAssertEqual(sections.map(\.kind), [.movies, .notInLibrary],
+        XCTAssertEqual(sections.map(\.kind), [.topResults, .movies, .tvShows, .notInLibrary],
                        "Discovery hits form a trailing section after the library sections")
         XCTAssertEqual(sections.last?.items.map(\.id), ["seer:1"])
     }
@@ -534,7 +570,7 @@ final class SearchViewModelTests: XCTestCase {
         guard case let .loaded(sections) = vm.state else {
             return XCTFail("Expected loaded, got \(vm.state)")
         }
-        XCTAssertEqual(sections.map(\.kind), [.tvShows])
+        XCTAssertEqual(sections.map(\.kind), [.topResults, .tvShows])
         XCTAssertEqual(sections[0].items[0].id, "library-show")
         XCTAssertEqual(sections[0].items[0].availability, .partiallyAvailable)
     }
@@ -601,6 +637,34 @@ final class SearchViewModelTests: XCTestCase {
 
         vm.query = ""
         await vm.search()
+    }
+
+    func testLibraryHitPublishesWhileDiscoveryIsBlockedAndLateResponseCannotReplaceEmptySearch() async {
+        let release = AsyncStream<Void>.makeStream()
+        let provider = SearchStubProvider(results: [.init(id: "owned", title: "Time", kind: .series)])
+        let model = makeVM(providers: [provider], seerSearch: { _ in
+            for await _ in release.stream { break }
+            return [discoveryItem(8, "Time Bandits", .movie)]
+        })
+        model.query = "time"
+        let published = expectation(description: "Owned result visible before discovery finishes")
+        @MainActor func observe() {
+            if model.state.value?.first?.items.first?.id == "owned" {
+                published.fulfill()
+            } else {
+                withObservationTracking { _ = model.state } onChange: {
+                    Task { @MainActor in observe() }
+                }
+            }
+        }
+        observe()
+        let search = Task { await model.search() }
+        await fulfillment(of: [published], timeout: 3)
+        model.query = ""
+        await model.search()
+        release.continuation.finish()
+        await search.value
+        XCTAssertEqual(model.state, .idle)
     }
 
     func testPartialCueReconcilesOwnedSeasonsAcrossMergedServers() async {
@@ -671,7 +735,7 @@ final class SearchViewModelTests: XCTestCase {
         guard case let .loaded(sections) = vm.state else {
             return XCTFail("Expected loaded (discovery survives a library outage), got \(vm.state)")
         }
-        XCTAssertEqual(sections.map(\.kind), [.notInLibrary])
+        XCTAssertEqual(sections.map(\.kind), [.topResults, .tvShows, .notInLibrary])
     }
 
     func testDiscoveryOnlyResultsLoadWithNoLibraryAccounts() async {
@@ -685,7 +749,7 @@ final class SearchViewModelTests: XCTestCase {
         guard case let .loaded(sections) = vm.state else {
             return XCTFail("Expected loaded, got \(vm.state)")
         }
-        XCTAssertEqual(sections.map(\.kind), [.notInLibrary])
+        XCTAssertEqual(sections.map(\.kind), [.topResults, .tvShows, .notInLibrary])
     }
 }
 

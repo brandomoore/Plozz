@@ -89,6 +89,15 @@ public final class NavigationStyleSettingsModel {
 
     public var allowsDiscover: Bool { discoveryAllowed() }
 
+    /// Keep the original profile-scoped Show/Hide choice as a Search preference.
+    public var showsDiscoverInSearch: Bool {
+        get { resolvedLibraryLayout.isVisible(NavigationLibraryLayout.discoverKey) }
+        set {
+            guard allowsDiscover else { return }
+            setDestination(newValue, key: NavigationLibraryLayout.discoverKey)
+        }
+    }
+
     public func setDiscoveryPolicy(
         allowed: @escaping @MainActor () -> Bool,
         isSeerrConfigured: @escaping @MainActor () -> Bool
@@ -98,7 +107,7 @@ public final class NavigationStyleSettingsModel {
     }
 
     public func availableNavigationKeys(_ keys: [String]) -> [String] {
-        keys.filter { $0 != NavigationLibraryLayout.discoverKey || allowsDiscover }
+        keys.filter { $0 != NavigationLibraryLayout.discoverKey }
     }
 
     private func resolvedHiddenKeys(_ additional: Set<String>) -> Set<String> {
@@ -233,6 +242,10 @@ public final class NavigationStyleSettingsModel {
     /// Restores every destination's default visibility and order.
     public func resetLibraryLayout() {
         var next = NavigationLibraryLayout.default
+        let discover = NavigationLibraryLayout.discoverKey
+        if libraryLayout.hiddenKeys.contains(discover) || libraryLayout.shownKeys.contains(discover) {
+            next.setVisible(libraryLayout.isVisible(discover), for: discover)
+        }
         for (key, name) in libraryLayout.customNames { next.setCustomName(name, for: key) }
         guard libraryLayout != next else { return }
         libraryLayout = next

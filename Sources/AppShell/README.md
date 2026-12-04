@@ -1,6 +1,6 @@
 # AppShell
 
-Mobile Downloads, Discover, and Music use a large leading title beside their
+Mobile Downloads and Music use a large leading title beside their
 circular page actions. This single header row scrolls with the content. More
 navigation and the regular-width sidebar toggle retain their native bar.
 Profiles, the Downloads gear and Discover filter share
@@ -124,17 +124,18 @@ registry.
   Live-only IPTV profiles default to Live TV, including when discovery is
   configured; actual movie/show libraries retain the normal Home default.
 
-- **Discover is optional and adult-profile-only.** Every navigation style uses
-  the shared navigation policy: Seerr configuration enables Discover by default,
-  while explicit Show/Hide choices survive connection changes. Child profiles
-  cannot expose it through navigation customization or a restored selection;
+- **Discover is part of Search, not a separate tab.** A restored Discover
+  selection resolves to Search. The navigation settings' **Show Discover in Search**
+  toggle retains the profile's earlier Show/Hide choice; without an override,
+  Seerr configuration enables the feeds by default. Child profiles
+  cannot expose them through navigation customization or a restored selection;
   a parental Settings unlock does not override this restriction.
   TV and mobile reuse their existing media rails and detail/request flows.
   The shared page offers Trending, Popular Movies, Upcoming Movies, Popular
   Series, and Upcoming Series, with profile-scoped Available now and Hide watched
   filters in the standard filter menu. Upcoming Series means first premieres,
-  not returning seasons. On iPhone and iPad, the profile action occupies the
-  trailing primary toolbar position, with filters to its left.
+  not returning seasons. Browse filters apply before a query; they do not
+  narrow typed library results.
   Available now requires verified access through the
   active profile's enabled libraries, never Seerr's global availability alone.
   Available now hides both upcoming feeds and suspends their page requests;

@@ -1362,13 +1362,39 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
 
     public func search(query: String, limit: Int) async throws -> [MediaItem] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return [] }
-        return try await client.searchItems(
+        guard !trimmed.isEmpty, limit > 0 else { return [] }
+        return try await searchCandidates(trimmed, parentID: nil, limit: limit)
+    }
+
+    private func searchCandidates(_ query: String, parentID: String?, limit: Int) async throws -> [MediaItem] {
+        let broad = try await client.searchItems(
             userID: session.userID,
-            searchTerm: trimmed,
+            searchTerm: query,
             includeItemTypes: ["Movie", "Series", "Episode"],
-            limit: limit
-        ).map(map(item:))
+            limit: limit, parentID: parentID
+        ).map { map(item: $0).taggingLibrary(parentID) }
+        guard broad.count >= limit else { return broad }
+        var candidates = broad
+        var seen = Set(broad.map(\.id))
+        // A whole page of episodes (or one prolific kind) is not evidence that
+        // no film/series matches. Never widen a scoped request beyond its parent.
+        for (kind, type) in [(MediaItemKind.movie, "Movie"), (.series, "Series")]
+            where !broad.contains(where: {
+                $0.kind == kind && $0.title.localizedCaseInsensitiveCompare(query) == .orderedSame
+            }) {
+            try Task.checkCancellation()
+            do {
+                let extra = try await client.searchItems(userID: session.userID, searchTerm: query,
+                                                        includeItemTypes: [type], limit: limit, parentID: parentID)
+                candidates += extra.filter { seen.insert($0.Id).inserted }.map { map(item: $0).taggingLibrary(parentID) }
+            } catch {
+                guard !Task.isCancelled, !(error is CancellationError),
+                      (error as? AppError)?.interruptsAccountReads != true,
+                      (error as? AppError)?.deniesLibraryAccess != true else { throw error }
+                PlozzLog.networking.debug("MediaBrowser typed search unavailable; retaining scoped search results.")
+            }
+        }
+        return Array(LibrarySearchQuery(query).ranked(candidates).prefix(limit))
     }
 
     /// Jellyfin search can't exclude a library and its results carry no library
@@ -1380,33 +1406,37 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
     public func search(query: String, limit: Int, excludingLibraries disabledLibraryIDs: [String]) async throws -> [MediaItem] {
         guard !disabledLibraryIDs.isEmpty else { return try await search(query: query, limit: limit) }
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return [] }
+        guard !trimmed.isEmpty, limit > 0 else { return [] }
 
         let disabled = Set(disabledLibraryIDs)
         let enabled = try await libraries().filter { !$0.isServerCollectionDirectory }
             .map(\.id).filter { !disabled.contains($0) }
         guard !enabled.isEmpty else { return [] }
 
-        let userID = session.userID
-        let client = self.client
         let limiter = ConcurrencyLimiter(limit: 4)
-        let perLibrary: [[BaseItemDto]] = await withTaskGroup(of: (Int, [BaseItemDto]).self) { group in
+        let perLibrary: [[MediaItem]] = try await withThrowingTaskGroup(of: (Int, Result<[MediaItem], AppError>).self) { group in
             for (index, libraryID) in enabled.enumerated() {
                 group.addTask {
-                    await limiter.run {
-                        let hits = (try? await client.searchItems(
-                            userID: userID,
-                            searchTerm: trimmed,
-                            includeItemTypes: ["Movie", "Series", "Episode"],
-                            limit: limit,
-                            parentID: libraryID
-                        )) ?? []
-                        return (index, hits)
+                    try await limiter.run {
+                        do {
+                            return (index, .success(try await searchCandidates(trimmed, parentID: libraryID, limit: limit)))
+                        } catch let error as AppError where !error.deniesLibraryAccess && !error.interruptsAccountReads {
+                            return (index, .failure(error))
+                        }
                     }
                 }
             }
-            var byIndex: [Int: [BaseItemDto]] = [:]
-            for await (index, items) in group { byIndex[index] = items }
+            var byIndex: [Int: [MediaItem]] = [:]
+            var failure: AppError?
+            for try await (index, outcome) in group {
+                switch outcome {
+                case let .success(items): byIndex[index] = items
+                case let .failure(error):
+                    PlozzLog.networking.debug("One enabled MediaBrowser library could not be searched.")
+                    failure = error
+                }
+            }
+            if byIndex.isEmpty, let failure { throw failure }
             return enabled.indices.compactMap { byIndex[$0] }
         }
 
@@ -1416,13 +1446,12 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
         var result: [MediaItem] = []
         let maxCount = perLibrary.map(\.count).max() ?? 0
         for offset in 0..<maxCount {
-            for (libIndex, dtos) in perLibrary.enumerated() where offset < dtos.count {
-                let dto = dtos[offset]
-                guard seen.insert(dto.Id).inserted else { continue }
-                result.append(map(item: dto).taggingLibrary(enabled[libIndex]))
+            for items in perLibrary where offset < items.count {
+                let item = items[offset]
+                if seen.insert(item.id).inserted { result.append(item) }
             }
         }
-        return Array(result.prefix(limit))
+        return Array(LibrarySearchQuery(trimmed).ranked(result).prefix(limit))
     }
 
     // MARK: Playback

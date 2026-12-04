@@ -59,6 +59,36 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         XCTAssertEqual(search.convert(search.bounds, to: fixture.window).minY, 60, accuracy: 0.5)
     }
 
+    func testIdleSearchBrowsesWithoutKeyboardAndRestoresSameBrowseViewAfterClearing() async throws {
+        let fixture = try await makeFixture(hasBrowse: true)
+        defer { fixture.close() }
+        let browse = try XCTUnwrap(fixture.model.browseView)
+        XCTAssertTrue(browse.isUserInteractionEnabled)
+        XCTAssertNil(searchBar(in: fixture.window))
+
+        fixture.model.search.query = "Movie"
+        try await waitFor {
+            !browse.isUserInteractionEnabled && self.searchBar(in: fixture.window) != nil
+                && fixture.model.search.state.value != nil
+        }
+        let sections = try XCTUnwrap(fixture.model.search.state.value)
+        XCTAssertEqual(SearchSection.results(in: sections, scope: .topResults).map(\.id), ["movie"])
+        XCTAssertTrue(SearchSection.scopes(in: sections).contains(.movies))
+
+        fixture.model.search.query = ""
+        try await waitFor { browse.isUserInteractionEnabled && self.searchBar(in: fixture.window) == nil }
+        XCTAssertIdentical(fixture.model.browseView, browse)
+        XCTAssertIdentical(browse.window, fixture.window)
+    }
+
+    private func waitFor(_ condition: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !condition(), ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertTrue(condition())
+    }
+
     private func sampleContainer(_ view: UIView, in window: UIWindow, expected: CGRect) async throws {
         let deadline = ContinuousClock.now + .milliseconds(700)
         var frames: [CGRect] = []
@@ -85,7 +115,7 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         return view.subviews.lazy.compactMap { self.searchBar(in: $0) }.first
     }
 
-    private func makeFixture(isPinned: Bool = true) async throws -> Fixture {
+    private func makeFixture(isPinned: Bool = true, hasBrowse: Bool = false) async throws -> Fixture {
         let deadline = ContinuousClock.now + .seconds(5)
         while !UIApplication.shared.connectedScenes.contains(where: { $0.activationState == .foregroundActive }),
               ContinuousClock.now < deadline {
@@ -93,8 +123,12 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
-        let fixture = Fixture(scene: scene, isPinned: isPinned)
+        let fixture = Fixture(scene: scene, isPinned: isPinned, hasBrowse: hasBrowse)
         do {
+            if hasBrowse {
+                try await waitFor { fixture.model.browseView?.window === fixture.window }
+                return fixture
+            }
             let layoutDeadline = ContinuousClock.now + .seconds(5)
             while (searchBar(in: fixture.window)?.bounds.isEmpty != false
                    || fixture.model.search.state.value == nil),
@@ -102,7 +136,7 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(20))
             }
             let sections = try XCTUnwrap(fixture.model.search.state.value)
-            XCTAssertEqual(sections.flatMap(\.items).map(\.id), ["movie"])
+            XCTAssertEqual(SearchSection.results(in: sections, scope: .topResults).map(\.id), ["movie"])
             try await Task.sleep(for: .milliseconds(250))
             return fixture
         } catch {
@@ -111,17 +145,18 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         }
     }
 
-    private final class Fixture {
+    @MainActor private final class Fixture {
         let model = Model()
         let window: UIWindow
         let previous: UIWindow?
         let host: UIHostingController<SearchRoot>
 
-        init(scene: UIWindowScene, isPinned: Bool) {
+        init(scene: UIWindowScene, isPinned: Bool, hasBrowse: Bool) {
+            if hasBrowse { model.search.query = "" }
             previous = scene.windows.first(where: \.isKeyWindow)
             window = UIWindow(windowScene: scene)
             window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
-            host = UIHostingController(rootView: SearchRoot(model: model, isPinned: isPinned))
+            host = UIHostingController(rootView: SearchRoot(model: model, isPinned: isPinned, hasBrowse: hasBrowse))
             window.rootViewController = host
             window.makeKeyAndVisible()
             window.layoutIfNeeded()
@@ -145,6 +180,7 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
             seerSearch: { _ in [MediaItem(id: "movie", title: "Movie", kind: .movie)] }
         )
         @ObservationIgnored weak var detailView: UIView?
+        @ObservationIgnored weak var browseView: UIView?
 
         init() { search.query = "Movie" }
     }
@@ -152,6 +188,7 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
     private struct SearchRoot: View {
         @Bindable var model: Model
         let isPinned: Bool
+        let hasBrowse: Bool
 
         var body: some View {
             if isPinned {
@@ -168,7 +205,9 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
 
         private var stack: some View {
             NavigationStack(path: $model.path) {
-                SearchView(viewModel: model.search) { _ in model.path.append(1) }
+                SearchView(viewModel: model.search, isActive: model.path.isEmpty, hasBrowse: hasBrowse) { active in
+                    BrowseProbe(model: model, active: active)
+                } onSelect: { _ in model.path.append(1) }
                     .modifier(NavigationRailSearchRootInset())
                     .navigationDestination(for: Int.self) { _ in
                         DetailProbe(model: model)
@@ -178,6 +217,19 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
             }
             .reportsNavigationDepth(model.path.count, to: isPinned ? model.chrome : nil)
         }
+    }
+
+    private struct BrowseProbe: UIViewRepresentable {
+        let model: Model
+        let active: Bool
+
+        func makeUIView(context: Context) -> UIView {
+            let view = UIView()
+            model.browseView = view
+            return view
+        }
+
+        func updateUIView(_ uiView: UIView, context: Context) { uiView.isUserInteractionEnabled = active }
     }
 
     private struct DetailProbe: UIViewRepresentable {

@@ -1,7 +1,9 @@
 import CoreModels
+import CoreNetworking
 import CoreUI
 import FeatureAuth
 import FeatureHomeCore
+import SeerService
 import SwiftUI
 @testable import AppShelliOS
 
@@ -24,12 +26,24 @@ struct SearchKeyboardInteractionFixture: View {
 
     init() {
         SyncSetupFeatureFlag().isEnabled = false
+        UserDefaults.standard.set(false, forKey: OfflineMode.preferenceKey)
+        let arguments = ProcessInfo.processInfo.arguments
         let accounts = AccountStore(secureStore: InMemorySecureStore())
         let defaults = UserDefaults(suiteName: "SearchKeyboardFixture.\(UUID().uuidString)")!
-        let model = PlozziOSAppModel(accountStore: accounts, profileStore: ProfileStore(defaults: defaults))
-        let profile = model.profiles.add(name: "Search", isAwaitingSetup: false)
-        model.profiles.select(profile.id)
-        model.refreshActiveProfileSettings()
+        let profileStore = ProfileStore(defaults: defaults)
+        let profiles = ProfilesModel(store: profileStore)
+        let profile = profiles.add(name: "Search viewer", isAwaitingSetup: false, isKidsProfile: arguments.contains("--search-kids"))
+        profiles.markFirstRunProfileSetupComplete()
+        profiles.select(profile.id)
+        let seer = SeerService(
+            connectionStore: InMemorySeerConnectionStore(connection: .init(
+                baseURL: URL(string: "https://search-fixture.invalid")!, apiKey: "fixture"
+            )), http: SearchFixtureHTTP()
+        )
+        let model = PlozziOSAppModel(
+            appAdmissionStore: AppAdmissionStore(defaults: defaults),
+            accountStore: accounts, profileStore: profileStore, seerService: seer
+        )
         let provider = SearchKeyboardProvider()
         let account = Account(id: "search-keyboard", from: provider.session)
         model.accountsProviders.registry.register(.jellyfin) { _ in provider }
@@ -41,6 +55,8 @@ struct SearchKeyboardInteractionFixture: View {
         model.profiles.setActiveAccountIDs([account.id], for: profile.id)
         model.accountsProviders.tokenResolver = { _ in "fixture" }
         model.accountsProviders.reloadAccounts()
+        model.selectProfile(profile.id)
+        model.settings.navigation.showsDiscoverInSearch = arguments.contains("--search-with-discover")
         model.settings.cardStyle.captions = .default
         model.settings.heroBackground.settings.detailMode = .off
         model.metadataProviderSettingsModel.settings = MetadataProviderSettings(
@@ -80,6 +96,28 @@ struct SearchKeyboardInteractionFixture: View {
     }
 }
 
+private struct SearchFixtureHTTP: HTTPClient {
+    func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
+        let json: String
+        switch endpoint.path {
+        case "/api/v1/search":
+            json = """
+            {"page":1,"totalPages":1,"totalResults":1,"results":[{"id":91,"mediaType":"movie","title":"Outside movie","releaseDate":"2001-01-01"}]}
+            """
+        case let path where path.hasPrefix("/api/v1/discover/"):
+            let type = path.contains("/tv") ? "tv" : "movie"
+            json = """
+            {"page":1,"totalPages":1,"totalResults":1,"results":[{"id":92,"mediaType":"\(type)","title":"Browse fixture"}]}
+            """
+        case "/api/v1/status":
+            json = #"{"version":"1.0"}"#
+        default:
+            throw AppError.notFound
+        }
+        return (Data(json.utf8), HTTPURLResponse(url: baseURL, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+}
+
 private actor SearchKeyboardProvider: MediaProvider {
     nonisolated let kind: ProviderKind = .jellyfin
     nonisolated let session = UserSession(
@@ -100,10 +138,13 @@ private actor SearchKeyboardProvider: MediaProvider {
     func item(id: String) async throws -> MediaItem { Self.result(id: id) }
     func children(of itemID: String) async throws -> [MediaItem] { [] }
     func search(query: String, limit: Int) async throws -> [MediaItem] {
-        if query == "alignment" {
-            return ["Alpha", "Bravo", "Charlie"].map {
-                MediaItem(id: $0, title: $0, kind: .movie, sourceAccountID: "search-keyboard")
-            }
+        if query == "war" {
+            return [
+                MediaItem(id: "series", title: "War", kind: .series, productionYear: 2020),
+                MediaItem(id: "movie", title: "War", kind: .movie, productionYear: 2019),
+                MediaItem(id: "episode", title: "War Room", kind: .episode,
+                          parentTitle: "The Show", seasonNumber: 3, episodeNumber: 2)
+            ]
         }
         if query == "empty" { return [] }
         if query == "slow" { try await Task.sleep(for: .seconds(30)) }

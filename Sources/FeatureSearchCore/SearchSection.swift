@@ -13,6 +13,7 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
     /// view model rebuild a section (watched-state flips, availability
     /// enrichment) without round-tripping through display text.
     public enum Kind: String, Hashable, Sendable, CaseIterable {
+        case topResults
         case movies
         case tvShows
         case episodes
@@ -29,6 +30,8 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
         /// still extracts key, default value and comment automatically.
         public var title: LocalizedStringResource {
             switch self {
+            case .topResults:
+                return LocalizedStringResource("Top Results", comment: "The strongest search matches across media types.")
             case .movies:
                 return LocalizedStringResource(
                     "search.section.movies",
@@ -74,6 +77,25 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
     public init(kind: Kind, items: [MediaItem]) {
         self.kind = kind
         self.items = items
+    }
+
+    public static func scopes(in sections: [SearchSection]) -> [Kind] {
+        sections.map(\.kind)
+    }
+
+    public static func results(in sections: [SearchSection], scope: Kind?) -> [MediaItem] {
+        sections.first { $0.kind == (scope ?? .topResults) }?.items ?? []
+    }
+
+    static func rankedSections(library: [MediaItem], discovery: [MediaItem],
+                               query: LibrarySearchQuery, limit: Int) -> [SearchSection] {
+        let outside = notInLibrarySection(discoveryResults: query.ranked(discovery), libraryResults: library, limit: limit)
+        let all = query.ranked(library + (outside?.items ?? []))
+        guard !all.isEmpty else { return [] }
+        var result = [SearchSection(kind: .topResults, items: all)]
+        result += sections(from: all)
+        if let outside { result.append(outside) }
+        return result
     }
 
     /// Groups a flat result list into stably-ordered sections by kind, dropping

@@ -26,6 +26,13 @@ It participates alongside the other
 
 ## Invariants
 
+- Search uses local PMS movie, show and episode hubs, including show directories.
+  When those hubs are unavailable it uses the native mixed search page. A
+  crowded source can also request bounded, type-specific exact titles. All
+  lanes enforce explicit section exclusions before the shared ranker cuts the
+  candidate page; a mixed result without section provenance is not eligible
+  under exclusions.
+
 - Discover checks missing index entries against the active Plex viewer's
   library in batches of titles. A title hit only identifies a candidate rating
   key: the live local record must still match the catalog ID, media kind and

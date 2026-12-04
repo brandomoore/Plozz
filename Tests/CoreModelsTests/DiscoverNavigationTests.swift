@@ -49,22 +49,22 @@ final class DiscoverNavigationTests: XCTestCase {
         XCTAssertTrue(store.load().shownKeys.contains(key), "Access policy must not rewrite saved adult intent.")
         state.isKids = false
         XCTAssertTrue(model.resolvedLibraryLayout.isVisible(key))
-        let available = [NavigationLibraryLayout.homeKey, key, NavigationLibraryLayout.settingsKey]
-        model.applyLibrarySections(.init(
-            enabled: [NavigationLibraryLayout.homeKey, NavigationLibraryLayout.settingsKey], disabled: [key]
-        ), available: available)
-        XCTAssertFalse(model.resolvedLibraryLayout.isVisible(key))
+        model.showsDiscoverInSearch = false
+        model.resetLibraryLayout()
+        XCTAssertFalse(model.showsDiscoverInSearch)
         state.connected = false
         state.connected = true
         XCTAssertFalse(model.resolvedLibraryLayout.isVisible(key))
     }
 
-    func testDestinationRoundTripAndRemovalFromRestoredChildSelection() {
-        XCTAssertEqual(NavigationRailDestination(storageValue: "discover"), .discover)
-        XCTAssertEqual(NavigationRailDestination.discover.storageValue, "discover")
-        XCTAssertEqual(NavigationRailPlan.destination(for: NavigationLibraryLayout.discoverKey), .discover)
-        XCTAssertEqual(NavigationRailPlan.key(for: .discover), NavigationLibraryLayout.discoverKey)
-        XCTAssertEqual(NavigationRailPlan.resolvedSelection(.discover, destinations: [.home, .settings]), .home)
+    func testRetiredDiscoverRestoresSearchWithoutAddingAnotherDestination() {
+        XCTAssertEqual(NavigationRailDestination(storageValue: "discover"), .search)
+        XCTAssertNil(NavigationRailPlan.destination(for: NavigationLibraryLayout.discoverKey))
+        for keys in [NavigationDestinationDefaults.compact(hasMusic: true),
+                     NavigationDestinationDefaults.iOS, NavigationDestinationDefaults.rail(visibleLibraries: [], hasMusic: true)] {
+            XCTAssertFalse(keys.contains(NavigationLibraryLayout.discoverKey))
+            XCTAssertEqual(keys.filter { $0 == NavigationLibraryLayout.searchKey }.count, 1)
+        }
     }
 
     func testAvailableNowRequiresLibraryProofNotSeerrAvailability() {

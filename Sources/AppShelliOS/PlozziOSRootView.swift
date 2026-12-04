@@ -1077,7 +1077,6 @@ enum PlozziOSDestination: Identifiable, Hashable {
     case home
     case watchlist
     case upcoming
-    case discover
     case liveTV
     case downloads
     case music
@@ -1093,7 +1092,6 @@ enum PlozziOSDestination: Identifiable, Hashable {
         case .home: "home"
         case .watchlist: "watchlist"
         case .upcoming: "upcoming"
-        case .discover: "discover"
         case .liveTV: "liveTV"
         case .downloads: "downloads"
         case .music: "music"
@@ -1109,11 +1107,10 @@ enum PlozziOSDestination: Identifiable, Hashable {
         case "home": self = .home
         case "watchlist": self = .watchlist
         case "upcoming": self = .upcoming
-        case "discover": self = .discover
         case "liveTV": self = .liveTV
         case "downloads": self = .downloads
         case "music": self = .music
-        case "search": self = .search
+        case "search", "discover": self = .search
         case "settings": self = .settings
         case "allLibraries": self = .allLibraries
         default:
@@ -1133,7 +1130,6 @@ enum PlozziOSDestination: Identifiable, Hashable {
         case .home: "Home"
         case .watchlist: "Watchlist"
         case .upcoming: "Upcoming"
-        case .discover: "Discover"
         case .liveTV: "Live TV"
         case .downloads: "Downloads"
         case .music: "Music"
@@ -1154,7 +1150,6 @@ enum PlozziOSDestination: Identifiable, Hashable {
         case .home: "house"
         case .watchlist: "bookmark"
         case .upcoming: "calendar"
-        case .discover: "sparkles"
         case .liveTV: "antenna.radiowaves.left.and.right"
         case .downloads: "arrow.down.circle"
         case .music: "music.note"
@@ -1465,7 +1460,6 @@ struct PlozziOSTabShell: View {
                 case NavigationLibraryLayout.homeKey: return .home
                 case NavigationLibraryLayout.watchlistKey: return .watchlist
                 case NavigationLibraryLayout.upcomingKey: return .upcoming
-                case NavigationLibraryLayout.discoverKey: return .discover
                 case NavigationLibraryLayout.liveTVKey: return .liveTV
                 case NavigationLibraryLayout.searchKey: return .search
                 case NavigationLibraryLayout.downloadsKey: return .downloads
@@ -1613,7 +1607,7 @@ struct PlozziOSTabShell: View {
     private func destinationContent(
         for destination: PlozziOSDestination, keepsNavigationBar: Bool = false
     ) -> some View {
-        if appModel.isOfflineMode && (destination == .discover || destination == .liveTV) {
+        if appModel.isOfflineMode && destination == .liveTV {
             PlozziOSOfflineUnavailableView()
         } else {
         switch destination {
@@ -1666,11 +1660,6 @@ struct PlozziOSTabShell: View {
             }
                 .plozziOSItemNavigation(appModel: appModel)
                 .toolbarBackground(.automatic, for: .navigationBar)
-                .background { AppBackground(palette: palette) }
-        case .discover:
-            PlozziOSDiscoverView(appModel: appModel, onShowSettings: showSettings)
-                .plozziOSItemNavigation(appModel: appModel)
-                .toolbarBackground(.hidden, for: .navigationBar)
                 .background { AppBackground(palette: palette) }
         case .liveTV:
             PlozziOSLiveTVDestination(
@@ -1729,6 +1718,9 @@ struct PlozziOSTabShell: View {
                 onShowSettings: showSettings,
                 keepsNavigationBar: keepsNavigationBar
             )
+            .environment(\.plozziOSSearchIsFrontmost,
+                         effectiveSelectedDestination == .search && !isShowingMorePage
+                            && !showingSettings && !showingProfileSwitcher)
             .plozziOSItemNavigation(appModel: appModel)
             .toolbarBackground(.hidden, for: .navigationBar)
             .background { AppBackground(palette: palette) }
@@ -2910,7 +2902,7 @@ private struct PlozziOSDestinationView: View {
                 viewModel: sharedHomeViewModel,
                 onShowSettings: onShowSettings
             )
-        case .discover, .upcoming, .liveTV, .library, .allLibraries, .music:
+        case .upcoming, .liveTV, .library, .allLibraries, .music:
             EmptyView()
         case .search:
             PlozziOSSearchView(

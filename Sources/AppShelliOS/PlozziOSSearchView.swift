@@ -1,51 +1,106 @@
 #if os(iOS)
 import CoreModels
+import CoreUI
 import FeatureSearchCore
 import SwiftUI
-import CoreUI
+
+extension EnvironmentValues {
+    @Entry var plozziOSSearchIsFrontmost = true
+}
 
 struct PlozziOSSearchView: View {
+    let appModel: PlozziOSAppModel
+    let onShowSettings: () -> Void
+    var keepsNavigationBar = false
+
+    var body: some View {
+        if appModel.isActiveProfileAuthorized {
+            let audience = PlozziOSSearchAudience(appModel)
+            PlozziOSSearchPage(
+                appModel: appModel, audience: audience,
+                onShowSettings: onShowSettings, keepsNavigationBar: keepsNavigationBar
+            )
+            .id(audience)
+        }
+    }
+}
+
+/// Search models capture providers and library permissions; never reuse one across viewers or grants.
+struct PlozziOSSearchAudience: Hashable {
+    let libraryScope: String
+    let disabledLibraryKeys: Set<String>
+    let allowsDiscovery: Bool
+    let seerRevision: UUID?
+
+    @MainActor init(_ app: PlozziOSAppModel) {
+        libraryScope = app.navigationLibrariesScopeKey
+        disabledLibraryKeys = app.settings.homeVisibility.visibility.disabledKeys
+        allowsDiscovery = app.isActiveProfileAuthorized && !app.isOfflineMode && !app.isChangingOfflineMode
+            && !OfflineMode.shared.isEnabled && app.offlineMode.hasNetworkConnection != false
+            && !app.profiles.activeProfile.isKids
+            && app.settings.navigation.showsDiscoverInSearch
+        seerRevision = allowsDiscovery ? app.seerService.connectionRevision : nil
+    }
+
+    @MainActor func permitsDiscovery(in app: PlozziOSAppModel) -> Bool {
+        allowsDiscovery && self == Self(app)
+    }
+}
+
+private struct PlozziOSSearchPage: View {
     private var navigationTitles = NavigationTitles()
-    @Environment(\.plozzMetrics) private var metrics
-    @Environment(\.plozzCardStyle) private var cardStyle
+    @Environment(\.locale) private var locale
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.plozziOSUsesVerticalToolbar) private var usesVerticalToolbar
     @Environment(\.plozziOSIsOverflowDestination) private var isOverflowDestination
+    @Environment(\.plozziOSSearchIsFrontmost) private var isFrontmost
+    @Environment(\.scenePhase) private var scenePhase
     @FocusState private var isSearchFocused: Bool
     @State private var viewModel: SearchViewModel
+    @State private var selection = SearchSection.Kind.topResults
+    @State private var isVisible = false
+    @State private var revision = 0
     private let appModel: PlozziOSAppModel
+    private let audience: PlozziOSSearchAudience
     private let onShowSettings: () -> Void
     private let keepsNavigationBar: Bool
 
     init(
-        appModel: PlozziOSAppModel,
-        onShowSettings: @escaping () -> Void,
-        keepsNavigationBar: Bool = false
+        appModel: PlozziOSAppModel, audience: PlozziOSSearchAudience,
+        onShowSettings: @escaping () -> Void, keepsNavigationBar: Bool
     ) {
         self.appModel = appModel
+        self.audience = audience
         self.onShowSettings = onShowSettings
         self.keepsNavigationBar = keepsNavigationBar
-        _viewModel = State(
-            initialValue: SearchViewModel(
-                accounts: appModel.accountsProviders.homeAccounts,
-                identitySources: appModel.identityIndex.identitySourcesProvider,
-                disabledLibraryKeys: { [weak appModel] in
-                    appModel?.settings.homeVisibility.visibility.disabledKeys
-                        ?? []
-                },
-                seerSearch: { [seer = appModel.seerService] query in
-                    guard !OfflineMode.shared.isEnabled else { return [] }
-                    return (try? await seer.search(query)) ?? []
-                },
-                seerRequestAvailability: { [seer = appModel.seerService] item in
-                    guard !OfflineMode.shared.isEnabled else { return nil }
-                    return await seer.requestAvailability(for: item)
-                }
-            )
-        )
+        let search: (@Sendable (String) async -> [MediaItem])?
+        let availability: (@Sendable (MediaItem) async -> MediaRequestAvailability?)?
+        if audience.allowsDiscovery, appModel.seerService.isConfigured {
+            search = { @MainActor [weak appModel] query in
+                guard let appModel, !Task.isCancelled, audience.permitsDiscovery(in: appModel) else { return [] }
+                let hits = (try? await appModel.seerService.search(query)) ?? []
+                return !Task.isCancelled && audience.permitsDiscovery(in: appModel) ? hits : []
+            }
+            availability = { @MainActor [weak appModel] item in
+                guard let appModel, !Task.isCancelled, audience.permitsDiscovery(in: appModel) else { return nil }
+                let result = await appModel.seerService.requestAvailability(for: item)
+                return !Task.isCancelled && audience.permitsDiscovery(in: appModel) ? result : nil
+            }
+        } else {
+            search = nil
+            availability = nil
+        }
+        _viewModel = State(initialValue: SearchViewModel(
+            accounts: appModel.accountsProviders.homeAccounts,
+            identitySources: appModel.identityIndex.identitySourcesProvider,
+            disabledLibraryKeys: { [weak appModel] in appModel?.settings.homeVisibility.visibility.disabledKeys ?? [] },
+            seerSearch: search, seerRequestAvailability: availability
+        ))
     }
 
     var body: some View {
+        let hasQuery = !SearchPolicy.normalized(viewModel.query).isEmpty
+        let isActive = isFrontmost && isVisible && scenePhase == .active && !appModel.isSettingsPresented
         VStack(spacing: 0) {
             PlozziOSSearchHeader(
                 query: $viewModel.query,
@@ -53,10 +108,28 @@ struct PlozziOSSearchView: View {
                 onShowSettings: onShowSettings
             )
             .zIndex(1)
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .simultaneousGesture(TapGesture().onEnded { isSearchFocused = false })
+            ZStack {
+                if audience.allowsDiscovery {
+                    PlozziOSDiscoverView(appModel: appModel, audience: audience, isActive: isActive && !hasQuery)
+                        .id(locale.identifier)
+                        .opacity(hasQuery ? 0 : 1)
+                        .scrollDisabled(hasQuery)
+                        .allowsHitTesting(!hasQuery)
+                        .accessibilityHidden(hasQuery)
+                }
+                if hasQuery {
+                    searchOutcome
+                } else if !audience.allowsDiscovery {
+                    ContentUnavailableView(
+                        "Search your libraries",
+                        systemImage: "magnifyingglass",
+                        description: Text("Find movies, TV shows, and episodes across your servers.")
+                    )
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .simultaneousGesture(TapGesture().onEnded { isSearchFocused = false })
         }
         // Compact tabs do not need a second bar above the explicit Search header.
         // Regular-width iPad keeps the bar so the system sidebar toggle remains
@@ -74,34 +147,35 @@ struct PlozziOSSearchView: View {
             ? navigationTitles(NavigationLibraryLayout.searchKey, default: Text("Search")) : Text(verbatim: ""))
         .toolbarTitleDisplayMode(.inline)
         .environment(\.plozzCardCaptionView, .search)
-        .task(id: viewModel.query) {
+        .onAppear { isVisible = true }
+        .onDisappear { isVisible = false }
+        .onChange(of: SearchPolicy.normalized(viewModel.query)) { _, _ in selection = .topResults }
+        .task(id: SearchRequest(query: viewModel.query, revision: revision, isActive: isActive)) {
+            guard isActive else { return }
             await viewModel.search()
         }
         .onReceive(NotificationCenter.default.publisher(for: .mediaItemDidMutate)) { note in
             if let mutation = MediaItemMutation.from(note) {
                 viewModel.applyWatchedState(mutation)
-            } else {
-                Task { await viewModel.search() }
+            } else if hasQuery && isActive {
+                revision &+= 1
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .identityIndexDidUpdate)) { _ in
-            guard !viewModel.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                return
-            }
-            Task { await viewModel.search() }
+            if hasQuery && isActive { revision &+= 1 }
         }
     }
 
+    private struct SearchRequest: Equatable {
+        let query: String
+        let revision: Int
+        let isActive: Bool
+    }
+
     @ViewBuilder
-    private var content: some View {
+    private var searchOutcome: some View {
         switch viewModel.state {
-        case .idle:
-            ContentUnavailableView(
-                "Search your libraries",
-                systemImage: "magnifyingglass",
-                description: Text("Find movies, TV shows, and episodes across your servers.")
-            )
-        case .loading:
+        case .idle, .loading:
             ProgressView("Searching…")
         case .empty:
             PlozzEmptyStateView("No results. Try a different search.", imageSize: 96)
@@ -112,53 +186,57 @@ struct PlozziOSSearchView: View {
             } description: {
                 Text(error.userMessage)
             } actions: {
-                Button("Try Again") {
-                    Task { await viewModel.search() }
-                }
+                Button("Try Again") { revision &+= 1 }
             }
         case let .loaded(sections):
-            results(sections)
+            PlozziOSSearchResults(sections: sections, selection: selection) { scope in
+                selection = scope
+                isSearchFocused = false
+            }
         }
     }
+}
 
-    private func results(_ sections: [SearchSection]) -> some View {
+private struct PlozziOSSearchResults: View {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.plozzMetrics) private var metrics
+    let sections: [SearchSection]
+    let selection: SearchSection.Kind
+    let onSelect: (SearchSection.Kind) -> Void
+
+    var body: some View {
+        let scopes = SearchSection.scopes(in: sections)
+        let scope = scopes.contains(selection) ? selection : .topResults
+        let items = SearchSection.results(in: sections, scope: scope)
+        let outside = Set(sections.first { $0.kind == .notInLibrary }?.items.map(\.stablePresentationID) ?? [])
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: PlozziOSMediaRailLayout.sectionGap(metrics: metrics)) {
-                ForEach(sections) { section in
-                    PlozziOSMediaSection(
-                        title: Text(section.title), horizontalInset: PlozziOSPageHeaderLayout.horizontalInset,
-                        onHeadingTap: { isSearchFocused = false }
-                    ) {
-                        LazyVGrid(
-                            columns: appModel.settings.density.density.iOSPosterGridColumns(
-                                horizontalSizeClass: horizontalSizeClass, isRunningOnMac: metrics.usesDesktopSizing
-                            ),
-                            spacing: 18
-                        ) {
-                            ForEach(section.items) { item in
-                                PlozziOSSearchResultCard(
-                                    item: item,
-                                    provider: provider(for: item)
-                                )
-                            }
-                        }
-                        .padding(.horizontal, PlozziOSMediaRailLayout.artworkAlignedInset(
-                            PlozziOSPageHeaderLayout.horizontalInset, metrics: metrics, cardStyle: cardStyle
-                        ))
+            LazyVStack(alignment: .leading, spacing: metrics.sectionTitleSpacing) {
+                PlozzContentTabs(
+                    options: scopes, id: \.self, selection: scope,
+                    horizontalInset: PlozziOSPageHeaderLayout.horizontalInset,
+                    title: { Text($0.title) }, tabIdentifier: { "search-scope-\($0.rawValue)" },
+                    onSelect: onSelect
+                )
+                LazyVGrid(columns: columns, alignment: .leading, spacing: metrics.gridSpacing) {
+                    ForEach(items, id: \.stablePresentationID) { item in
+                        PlozziOSSearchResultRow(item: item, outsideLibrary: outside.contains(item.stablePresentationID))
                     }
                 }
+                .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
             }
             .padding(.vertical)
         }
         .scrollDismissesKeyboard(.interactively)
         .scrollClipDisabled()
+        .accessibilityIdentifier("search-matches")
     }
 
-    private func provider(for item: MediaItem) -> (any MediaProvider)? {
-        if let accountID = item.sourceAccountID {
-            return appModel.accountsProviders.provider(forAccountID: accountID)
-        }
-        return appModel.accountsProviders.primaryProvider
+    private var columns: [GridItem] {
+        let size: GridItem.Size = sizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
+            ? .adaptive(minimum: max(metrics.landscapeWidth, metrics.cardTitleFontSize * 16))
+            : .flexible()
+        return [GridItem(size, spacing: metrics.gridSpacing, alignment: .leading)]
     }
 }
 
@@ -270,41 +348,86 @@ private struct PlozziOSSearchHeader: View {
     }
 }
 
-private struct PlozziOSSearchResultCard: View {
+private struct PlozziOSSearchResultRow: View {
     @Environment(PlozziOSAppModel.self) private var appModel
+    @Environment(\.plozzMetrics) private var metrics
     let item: MediaItem
-    let provider: (any MediaProvider)?
+    let outsideLibrary: Bool
 
     var body: some View {
-        Group {
-            if let provider {
-                NavigationLink {
-                    PlozziOSItemDetailView(
-                        appModel: appModel,
-                        provider: provider,
-                        item: item,
-                        seerService: appModel.seerService
-                    )
-                } label: {
-                    card
+        let spoilers = appModel.settings.spoilers.settings
+        let width = PlozziOSPageHeaderLayout.actionDiameter * metrics.scale
+        NavigationLink {
+            PlozziOSItemDetailView(appModel: appModel, provider: appModel.provider(for: item), item: item)
+        } label: {
+            HStack(spacing: PlozziOSPageHeaderLayout.actionSpacing) {
+                PosterCardView(
+                    item: item, spoilerSettings: spoilers,
+                    enablesAsyncArtworkFallback: !appModel.isOfflineMode, action: {}
+                )
+                .artworkOnly(
+                    cornerRadius: metrics.posterArtworkCornerRadius, playbackTextSize: metrics.cardSubtitleFontSize,
+                    playbackInset: metrics.cardInset
+                )
+                .frame(width: width, height: width * 1.5)
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: metrics.posterCaptionTopSpacing) {
+                    if spoilers.shouldHideText(for: item) {
+                        Text(spoilers.maskedTitle(for: item)).font(.headline)
+                    } else {
+                        Text(verbatim: item.title).font(.headline)
+                    }
+                    metadata
+                        .font(.subheadline)
+                        .plozzForeground(.secondary)
+                    if outsideLibrary {
+                        Label(SearchSection.Kind.notInLibrary.title, systemImage: "rectangle.stack.badge.plus")
+                            .font(.caption)
+                    } else if let cue = SearchSection.availabilityCue(for: item) {
+                        Label(cue, systemImage: "rectangle.stack.badge.plus").font(.caption)
+                    }
                 }
-                .buttonStyle(.plain)
-            } else {
-                card
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(minHeight: PlozziOSPageHeaderLayout.actionDiameter)
+            .contentShape(Rectangle())
+            .plozzForeground(.primary)
+        }
+        .buttonStyle(.plain)
+        .mediaItemContextMenu(for: item)
+        .accessibilityIdentifier("search-result-\(item.stablePresentationID)")
+    }
+
+    @ViewBuilder private var metadata: some View {
+        if item.kind == .episode, let series = item.parentTitle, !series.isEmpty {
+            if let code = item.seasonEpisodeLabel {
+                Text(verbatim: "\(series) · \(code)")
+            } else if let episode = item.episodeNumber {
+                Text("\(series) · Episode \(episode)")
+            } else {
+                Text("\(series) · \(Text(kindTitle))")
+            }
+        } else if item.kind == .episode, let code = item.seasonEpisodeLabel {
+            Text("\(Text(kindTitle)) · \(code)")
+        } else if let year = item.productionYear {
+            Text("\(Text(kindTitle)) · \(year, format: .number.grouping(.never))")
+        } else {
+            Text(kindTitle)
         }
     }
 
-    private var card: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            PlozziOSPosterCard(
-                item: item, spoilerSettings: appModel.settings.spoilers.settings, captionHorizontalInset: 0
-            )
-            if let cue = SearchSection.availabilityCue(for: item) {
-                Label(cue, systemImage: "rectangle.stack.badge.plus")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.tint)
-            }
+    private var kindTitle: LocalizedStringResource {
+        switch item.kind {
+        case .movie: "Movie"
+        case .series: "TV Show"
+        case .episode: "Episode"
+        case .season: "Season"
+        case .video: "Video"
+        case .folder: "Folder"
+        case .mixedLibrary: "Library"
+        case .collection: "Collection"
+        case .playlist: "Playlist"
+        case .unknown: "Other"
         }
     }
 }
