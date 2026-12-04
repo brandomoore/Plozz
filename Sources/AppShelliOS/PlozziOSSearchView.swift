@@ -234,7 +234,7 @@ private struct PlozziOSSearchResults: View {
 
     private var columns: [GridItem] {
         let size: GridItem.Size = sizeClass == .regular && !dynamicTypeSize.isAccessibilitySize
-            ? .adaptive(minimum: max(metrics.landscapeWidth, metrics.cardTitleFontSize * 16))
+            ? .adaptive(minimum: max(metrics.posterWidth * 2.5, metrics.cardTitleFontSize * 19))
             : .flexible()
         return [GridItem(size, spacing: metrics.gridSpacing, alignment: .leading)]
     }
@@ -351,12 +351,14 @@ private struct PlozziOSSearchHeader: View {
 private struct PlozziOSSearchResultRow: View {
     @Environment(PlozziOSAppModel.self) private var appModel
     @Environment(\.plozzMetrics) private var metrics
+    @Environment(\.horizontalSizeClass) private var sizeClass
     let item: MediaItem
     let outsideLibrary: Bool
 
     var body: some View {
         let spoilers = appModel.settings.spoilers.settings
-        let width = PlozziOSPageHeaderLayout.actionDiameter * metrics.scale
+        let regular = sizeClass == .regular
+        let width = regular ? (metrics.posterWidth * 0.8).rounded() : PlozziOSPageHeaderLayout.actionDiameter * metrics.scale
         NavigationLink {
             PlozziOSItemDetailView(appModel: appModel, provider: appModel.provider(for: item), item: item)
         } label: {
@@ -369,16 +371,17 @@ private struct PlozziOSSearchResultRow: View {
                     cornerRadius: metrics.posterArtworkCornerRadius, playbackTextSize: metrics.cardSubtitleFontSize,
                     playbackInset: metrics.cardInset
                 )
+                .environment(\.plozzMetrics, metrics.fittingPosterIndicators(toWidth: width))
                 .frame(width: width, height: width * 1.5)
                 .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: metrics.posterCaptionTopSpacing) {
                     if spoilers.shouldHideText(for: item) {
-                        Text(spoilers.maskedTitle(for: item)).font(.headline)
+                        Text(spoilers.maskedTitle(for: item))
                     } else {
-                        Text(verbatim: item.title).font(.headline)
+                        Text(verbatim: item.title)
                     }
                     metadata
-                        .font(.subheadline)
+                        .font(regular ? .body : .subheadline)
                         .plozzForeground(.secondary)
                     if outsideLibrary {
                         Label(SearchSection.Kind.notInLibrary.title, systemImage: "rectangle.stack.badge.plus")
@@ -387,6 +390,7 @@ private struct PlozziOSSearchResultRow: View {
                         Label(cue, systemImage: "rectangle.stack.badge.plus").font(.caption)
                     }
                 }
+                .font(regular ? .title3.weight(.semibold) : .headline)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(minHeight: PlozziOSPageHeaderLayout.actionDiameter)

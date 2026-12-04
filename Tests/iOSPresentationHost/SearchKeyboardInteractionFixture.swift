@@ -139,12 +139,7 @@ private actor SearchKeyboardProvider: MediaProvider {
     func children(of itemID: String) async throws -> [MediaItem] { [] }
     func search(query: String, limit: Int) async throws -> [MediaItem] {
         if query == "war" {
-            return [
-                MediaItem(id: "series", title: "War", kind: .series, productionYear: 2020),
-                MediaItem(id: "movie", title: "War", kind: .movie, productionYear: 2019),
-                MediaItem(id: "episode", title: "War Room", kind: .episode,
-                          parentTitle: "The Show", seasonNumber: 3, episodeNumber: 2)
-            ]
+            return await SearchFixtureCatalog.items
         }
         if query == "empty" { return [] }
         if query == "slow" { try await Task.sleep(for: .seconds(30)) }

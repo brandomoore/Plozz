@@ -100,8 +100,10 @@ behind its individual glass controls, without a full-width background. The
 header stays above the results for drawing and hit testing.
 The resting input reuses `settingsGroupSurface` with a capsule shape, including
 its gradient-aware wash, theme borders/shadows, and Reduce Transparency fallback.
-Compact widths use a single list of artwork-and-text rows; regular widths fit
-multiple columns. Title, kind/year or episode identity distinguish same-name
+Compact widths use a single list of artwork-and-text rows. Regular iPad widths
+use larger thumbnails and text, with columns adapting to the space left by the
+sidebar. Search thumbnails size watch markers in proportion to the artwork, not
+the minimum for full poster cards. Title, kind/year or episode identity distinguish same-name
 matches. Selecting a result type dismisses the keyboard without clearing the
 query. Discover-only matches carry an availability cue even in mixed results.
 Search results use a standard navigation push rather than an artwork zoom, so

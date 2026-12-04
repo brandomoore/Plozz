@@ -195,10 +195,20 @@ public struct PlozzMetrics: Equatable, Sendable {
     /// Leg length of the "unwatched" corner flag, density-scaled and floored at
     /// `PlozzTheme.Metrics.unwatchedFlagMinSize` so it grows with the display-size
     /// setting yet never shrinks below a clearly-visible minimum on tiny cards.
-    public let unwatchedFlagSize: CGFloat
+    public private(set) var unwatchedFlagSize: CGFloat
 
     /// Density-scaled watched check: a 20pt minimum on touch, 36pt on TV.
-    public let watchedBadgeSize: CGFloat
+    public private(set) var watchedBadgeSize: CGFloat
+
+    /// Full-card visibility floors don't fit list thumbnails. Keep the same
+    /// relative flag, count and checkmark geometry without changing other cards.
+    public func fittingPosterIndicators(toWidth width: CGFloat) -> Self {
+        var result = self
+        let fraction = width / PlozzTheme.Metrics.posterWidth
+        result.unwatchedFlagSize = min(unwatchedFlagSize, PlozzTheme.Metrics.unwatchedFlagSize * fraction)
+        result.watchedBadgeSize = min(watchedBadgeSize, PlozzTheme.Metrics.watchedBadgeSize * fraction)
+        return result
+    }
     public var folderNavigationBadgeSize: CGFloat {
         max((PlozzTheme.Metrics.watchedBadgeSize * scale * geometryScale).rounded(),
             PlozzTheme.Metrics.watchedBadgeMinSize)

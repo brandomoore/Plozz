@@ -15,7 +15,12 @@ final class NativeSidebarHandoffTests: XCTestCase {
 
     func testSearchOpensDirectlyFromPushedTitleDetail() throws {
         try selectFromPushedDetail("Search") { app in
-            XCTAssertTrue(app.searchFields.firstMatch.waitForExistence(timeout: 3), app.debugDescription)
+            let field = app.searchFields.firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 3), app.debugDescription)
+            field.typeText("war")
+            let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "War")).firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 10), app.debugDescription)
+            XCTAssertTrue(app.segmentedControls.firstMatch.exists || app.buttons["TV Shows"].exists, app.debugDescription)
         }
     }
 

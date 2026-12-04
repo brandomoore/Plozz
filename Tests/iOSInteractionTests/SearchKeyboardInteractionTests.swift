@@ -43,7 +43,7 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         XCTAssertEqual(field.value as? String, "empty")
     }
 
-    func testMixedResultsShowTypeYearAndEpisodeAndKeepQueryWhenFiltered() {
+    func testMixedResultsShowTypeYearAndEpisodeAndKeepQueryWhenFiltered() throws {
         let field = launch(arguments: ["--search-with-discover"])
         focus(field)
         field.typeText("war")
@@ -56,14 +56,29 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         XCTAssertTrue(movie.label.contains("Movie · 2019"), movie.label)
         XCTAssertTrue(episode.label.contains("The Show · S3 E2"), episode.label)
         XCTAssertEqual(series.frame.minX, 20, accuracy: 2)
+        let screenshot = app.screenshot()
         if app.frame.width >= 768 {
+            XCTAssertGreaterThanOrEqual(series.frame.height, 144, "Regular iPad results should not use phone-sized thumbnails.")
             XCTAssertEqual(movie.frame.minY, series.frame.minY, accuracy: 2)
             XCTAssertGreaterThan(movie.frame.minX, series.frame.minX)
+            if app.frame.width < 1024 {
+                XCTAssertGreaterThan(episode.frame.minY, series.frame.minY, "Fit two readable results across an 11-inch iPad.")
+            }
+            // The fixture poster is dark teal under its white unwatched flag.
+            let posterWidth = series.frame.height * 2 / 3
+            let corner = CGPoint(x: series.frame.minX + posterWidth, y: series.frame.minY)
+            func pixel(atInset fraction: CGFloat) throws -> [UInt8] {
+                try sampleColor(screenshot, in: CGRect(
+                    x: corner.x - fraction * posterWidth, y: corner.y + 0.06 * posterWidth, width: 1, height: 1
+                ))
+            }
+            XCTAssertTrue(try pixel(atInset: 0.08).allSatisfy { $0 > 190 }, "The watch preference must remain visible.")
+            XCTAssertTrue(try pixel(atInset: 0.25).allSatisfy { $0 < 150 }, "The flag must not cover the poster.")
         } else if app.frame.width < 500 {
             XCTAssertEqual(movie.frame.minX, series.frame.minX, accuracy: 2)
             XCTAssertGreaterThan(movie.frame.minY, series.frame.minY)
         }
-        let capture = XCTAttachment(screenshot: app.screenshot())
+        let capture = XCTAttachment(screenshot: screenshot)
         capture.name = "Unified Search - Top Results"
         capture.lifetime = .keepAlways
         add(capture)
