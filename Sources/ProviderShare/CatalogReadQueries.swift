@@ -196,9 +196,10 @@ struct CatalogReadQueries {
     ///
     /// The id is the final tiebreaker, so the sequence can never depend on the
     /// order SQLite happens to return rows in.
-    func latest(limit: Int) -> [MediaItem] {
-        guard db != nil, limit > 0 else { return [] }
+    func latest(limit: Int, libraries: Set<CatalogLibrary> = Set(CatalogLibrary.allCases)) -> [MediaItem] {
+        guard db != nil, limit > 0, !libraries.isEmpty else { return [] }
         var out: [(bucket: Int64, mtime: Double, item: MediaItem)] = []
+        var movieRepresentatives: [String: String] = [:]
 
         // Movies — grouped by movie_key so a multi-file film is one Recently Added
         // card, dated by the FIRST version discovered (when the movie appeared).
@@ -209,18 +210,20 @@ struct CatalogReadQueries {
                ELSE 'f:' || MIN(rel_path) END AS logical_id,
           MIN(title), MAX(year),
           CAST(MIN(first_seen_at) / \(Self.discoveryBucketSeconds) AS INTEGER) AS bucket,
-          MAX(modified_at) AS mtime
+          MAX(modified_at) AS mtime, MIN(first_seen_at), 'f:' || MIN(rel_path)
         FROM assets WHERE library='movies' AND kind='movie'
         GROUP BY COALESCE(movie_group_key, movie_key, rel_path)
         ORDER BY bucket DESC, mtime DESC, logical_id ASC LIMIT ?;
-        """, bind: { sqlite3_bind_int64($0, 1, Int64(limit)) }) { stmt in
+        """, bind: { sqlite3_bind_int64($0, 1, libraries.contains(.movies) ? Int64(limit) : 0) }) { stmt in
             let item = MediaItem(
                 id: self.columnText(stmt, 0) ?? "",
                 title: self.columnText(stmt, 1) ?? "",
                 kind: .movie,
                 productionYear: self.columnOptInt(stmt, 2),
-                libraryID: ShareCatalogID.moviesLibrary
+                libraryID: ShareCatalogID.moviesLibrary,
+                librarySortValues: .init(dateAdded: Date(timeIntervalSince1970: self.columnDouble(stmt, 5)))
             )
+            movieRepresentatives[item.id] = self.columnText(stmt, 6)
             out.append((sqlite3_column_int64(stmt, 3), self.columnDouble(stmt, 4), item))
         }
 
@@ -228,23 +231,23 @@ struct CatalogReadQueries {
         query("""
         SELECT series_key, series_title, library,
           CAST(MAX(first_seen_at) / \(Self.discoveryBucketSeconds) AS INTEGER) AS bucket,
-          MAX(year), MAX(modified_at) AS mtime
-        FROM assets WHERE kind='episode' AND series_key IS NOT NULL
+          MAX(year), MAX(modified_at) AS mtime, MIN(first_seen_at)
+        FROM assets WHERE kind='episode' AND series_key IS NOT NULL AND library IN (?, ?)
         GROUP BY series_key, library
         ORDER BY bucket DESC, mtime DESC, series_key ASC LIMIT ?;
-        """, bind: { sqlite3_bind_int64($0, 1, Int64(limit)) }) { stmt in
+        """, bind: { stmt in
+            if libraries.contains(.tv) { self.bindText(stmt, 1, CatalogLibrary.tv.rawValue) }
+            if libraries.contains(.anime) { self.bindText(stmt, 2, CatalogLibrary.anime.rawValue) }
+            sqlite3_bind_int64(stmt, 3, Int64(limit))
+        }) { stmt in
             guard let key = self.columnText(stmt, 0) else { return }
             let lib = CatalogLibrary(rawValue: self.columnText(stmt, 2) ?? "tv") ?? .tv
-            out.append((
-                sqlite3_column_int64(stmt, 3),
-                self.columnDouble(stmt, 5),
-                ShareCatalogReadProjection.seriesItem(
-                    key: key,
-                    title: self.columnText(stmt, 1) ?? key,
-                    library: lib,
-                    year: self.columnOptInt(stmt, 4)
-                )
-            ))
+            var item = ShareCatalogReadProjection.seriesItem(
+                key: key, title: self.columnText(stmt, 1) ?? key,
+                library: lib, year: self.columnOptInt(stmt, 4)
+            )
+            item.librarySortValues = .init(dateAdded: Date(timeIntervalSince1970: self.columnDouble(stmt, 6)))
+            out.append((sqlite3_column_int64(stmt, 3), self.columnDouble(stmt, 5), item))
         }
 
         // The same ordering as the queries, since this merges two already-sorted
@@ -255,7 +258,8 @@ struct CatalogReadQueries {
                 if lhs.bucket != rhs.bucket { return lhs.bucket > rhs.bucket }
                 if lhs.mtime != rhs.mtime { return lhs.mtime > rhs.mtime }
                 return lhs.item.id < rhs.item.id
-            }.prefix(limit).map(\.item)
+            }.prefix(limit).map(\.item),
+            movieRepresentativeIDs: movieRepresentatives
         )
     }
 

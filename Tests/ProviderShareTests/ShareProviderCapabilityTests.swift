@@ -19,6 +19,7 @@ final class ShareProviderCapabilityTests: XCTestCase {
     /// values; there is no SQLite store behind it.
     private final class FakeCatalogReader: ShareCatalogReading, @unchecked Sendable {
         var latestItems: [MediaItem] = []
+        var latestReadSizes: [Int] = []
         var searchItems: [MediaItem] = []
         var movieItems: [MediaItem] = []
         var seriesItems: [MediaItem] = []
@@ -39,7 +40,17 @@ final class ShareProviderCapabilityTests: XCTestCase {
         func libraryCounts() async -> (movies: Int, tvSeries: Int, animeSeries: Int) {
             (movieItems.count, seriesItems.count, animeSeriesCount)
         }
-        func latest(limit: Int) async -> [MediaItem] { Array(latestItems.prefix(limit)) }
+        func latest(limit: Int) async -> [MediaItem] {
+            let items = Array(latestItems.prefix(limit))
+            latestReadSizes.append(items.count)
+            return items
+        }
+        func latestSnapshot(in libraries: Set<CatalogLibrary>) async throws -> [MediaItem] {
+            let allowed = libraries.map(ShareCatalogID.library)
+            let items = latestItems.filter { $0.libraryID.map(allowed.contains) == true }
+            latestReadSizes.append(items.count)
+            return items
+        }
         func search(query: String, limit: Int) async -> [MediaItem] { Array(searchItems.prefix(limit)) }
         func movies(offset: Int, limit: Int) async -> [MediaItem] {
             Self.page(movieItems, offset: offset, limit: limit)
@@ -1086,6 +1097,32 @@ final class ShareProviderCapabilityTests: XCTestCase {
         XCTAssertEqual(latest.map(\.title), ["Alpha", "Beta"])
         XCTAssertFalse(coordinator.catalogReaderRequests.isEmpty)
         XCTAssertTrue(coordinator.catalogReaderRequests.allSatisfy { $0 == "share:nas.local/Media" })
+    }
+
+    func testDateSortedRecentlyAddedPreviewReadsShareCatalogOnce() async throws {
+        let reader = FakeCatalogReader()
+        reader.latestItems = (0..<430).map { index in
+            MediaItem(
+                id: "movie:\(index)", title: "Movie \(index)", kind: .movie,
+                libraryID: ShareCatalogID.moviesLibrary,
+                librarySortValues: .init(dateAdded: Date(timeIntervalSince1970: Double(index)))
+            )
+        }
+        let session = makeSession(configuration: .init(name: "Movies", contentType: .movies))
+        let provider = ShareProvider(session: session, catalogCoordinator: FakeCatalogCoordinator(reader: reader))
+        let loader = HomeContentPageLoader.Session(
+            accounts: [.init(account: .init(id: "account", from: session), provider: provider)],
+            visibility: .default, expandsRecentlyAdded: true
+        ) { _ in
+            XCTFail("An explicit sort needs the complete feed, not the Home preview")
+            return []
+        }
+        let pager = HomeContentPager(sources: [.init(home: .recentlyAdded)]) {
+            try await loader.load($0, start: $1, limit: $2)
+        }
+        let result = try await pager.load(limit: 20, query: .init(sort: .init(field: .dateAdded, direction: .descending)))
+        XCTAssertEqual(result.items.prefix(20).map(\.id), (410..<430).reversed().map { "movie:\($0)" })
+        XCTAssertEqual(reader.latestReadSizes, [430])
     }
 
     func testProviderSearchRoutesThroughReadCapability() async throws {

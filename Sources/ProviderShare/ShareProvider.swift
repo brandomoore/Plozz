@@ -18,7 +18,7 @@ import os
 /// watch-state stamping/writes through `ShareWatchStateService`, and playback
 /// file access (locator, sidecar subtitles, stream probe) through
 /// `SharePlaybackSourceService`. It keeps only browse/playback orchestration.
-public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, ExternalPlaybackProviding, MediaLinkFileProviding {
+public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, ExternalPlaybackProviding, MediaLinkFileProviding, HomeLatestSnapshotProviding {
     public let kind: ProviderKind = .mediaShare
     public let session: UserSession
     public let localMediaContext: LocalMediaContext
@@ -342,6 +342,22 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
 
     public func recentlyAddedWatchState(_ items: [MediaItem]) async throws -> [MediaItem] {
         try await watchState.stampRecentlyAdded(items)
+    }
+
+    package func latestSnapshot(inLibraries libraryIDs: [String]?) async throws -> [MediaItem] {
+        let libraries = Set(libraryIDs?.compactMap(ShareCatalogID.catalogLibrary(forID:)) ?? CatalogLibrary.allCases)
+        guard libraryConfiguration?.contentType != .personalVideos, !libraries.isEmpty else { return [] }
+        try Task.checkCancellation()
+        let items = try await catalog.latestSnapshot(in: libraries)
+        var stamped: [MediaItem] = []
+        stamped.reserveCapacity(items.count)
+        for start in stride(from: 0, to: items.count, by: PageRequest.defaultLimit) {
+            try Task.checkCancellation()
+            guard HomeRecommendationScope.current?.isActive != false else { throw CancellationError() }
+            stamped += await watchState.stamp(Array(items[start...].prefix(PageRequest.defaultLimit)))
+        }
+        try Task.checkCancellation()
+        return stamped
     }
 
     /// Titles on this share featuring a person, answered entirely from the local

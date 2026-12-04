@@ -216,7 +216,27 @@ final class CatalogReadQueriesTests: XCTestCase {
         XCTAssertEqual(titles.first, "New Show", "the newer discovery leads regardless of kind")
     }
 
-    // MARK: - empty / counts
+    func testLatestCardsExposeTitleDiscoveryDatesWithoutChangingSourceOrder() {
+        let (conn, url) = openConnection()
+        defer { try? FileManager.default.removeItem(at: url) }
+        seedMovieTimed(conn, relPath: "M/A.mkv", title: "Alpha", firstSeen: 600, modified: 600)
+        seedMovieTimed(conn, relPath: "M/B.mkv", title: "Alpha", firstSeen: 1_800, modified: 1_800)
+        seedEpisode(conn, relPath: "S/E1.mkv", seriesKey: "show", seriesTitle: "Zulu", season: 1, episode: 1, firstSeen: 300)
+        seedEpisode(conn, relPath: "S/E2.mkv", seriesKey: "show", seriesTitle: "Zulu", season: 1, episode: 2, firstSeen: 1_200)
+        let queries = makeQueries(conn)
+        let items = queries.latest(limit: 10)
+        XCTAssertEqual(queries.latest(limit: 1, libraries: [.movies]).map(\.title), ["Alpha"])
+        XCTAssertEqual(queries.latest(limit: 1, libraries: [.tv]).map(\.title), ["Zulu"])
+        XCTAssertTrue(queries.latest(limit: 1, libraries: [.anime]).isEmpty)
+        XCTAssertEqual(items.map(\.title), ["Zulu", "Alpha"])
+        XCTAssertEqual(items.map { $0.librarySortValues?.dateAdded?.timeIntervalSince1970 }, [300, 600])
+        for direction in [SortDirection.ascending, .descending] {
+            let sorted = HomeContentQuery(sort: .init(field: .dateAdded, direction: direction)).applying(to: items)
+            XCTAssertEqual(sorted.map(\.title), direction == .ascending ? ["Zulu", "Alpha"] : ["Alpha", "Zulu"])
+        }
+
+        // MARK: - empty / counts
+    }
 
     func testEmptyCatalog() {
         let (conn, _) = openConnection()

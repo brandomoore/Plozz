@@ -715,6 +715,12 @@ server addresses, credentials, media IDs/titles or response bodies.
   cannot complete. Changing queries in one editor reuses its scoped inventory;
   Retry or changing credentials, sources or visibility starts a new traversal.
   Recently Added queries expand the native feed beyond the Home preview.
+  For indexed file shares, an explicit sort or filter reads the visible
+  libraries in one grouped catalog snapshot; later pages don't reread earlier
+  titles. **Date Added** uses the first discovery of the movie or series.
+  **Source order** still lets a newly indexed episode move its series forward.
+  If a provider cancels the current preview, the editor offers Retry. Cancelling
+  a superseded preview does not change the replacement's state.
   Watch mutations reproject retained candidates and collection refreshes retain
   full membership for queried rows. Durable Home snapshots keep only the
   already-projected preview, never a truncated inventory posing as complete.
