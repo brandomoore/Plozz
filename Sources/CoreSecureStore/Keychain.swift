@@ -51,7 +51,7 @@ public enum KeychainError: Error, Equatable {
 /// because they can change externally; errors are never cached; and every
 /// mutation bumps `generation` and invalidates matching keys so concurrent reads
 /// cannot store stale values.
-private final class KeychainReadCache: @unchecked Sendable {
+final class KeychainReadCache: @unchecked Sendable {
     struct Key: Hashable {
         let service: String
         let userIndependent: Bool
@@ -59,11 +59,23 @@ private final class KeychainReadCache: @unchecked Sendable {
         let account: String
     }
 
+    static let defaultMaxEntries = 128
     static let shared = KeychainReadCache()
 
     private let lock = NSLock()
+    private let maxEntries: Int
     private var values: [Key: String?] = [:]
     private var generation: UInt64 = 0
+
+    init(maxEntries: Int = defaultMaxEntries) {
+        self.maxEntries = max(1, maxEntries)
+    }
+
+    var count: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return values.count
+    }
 
     func lookup(_ key: Key) -> (hit: Bool, value: String?, generation: UInt64) {
         lock.lock()
@@ -78,6 +90,9 @@ private final class KeychainReadCache: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         guard generation == expectedGeneration else { return }
+        if values.count >= maxEntries, values[key] == nil {
+            values.removeAll(keepingCapacity: true)
+        }
         values[key] = value
     }
 
@@ -159,6 +174,9 @@ public struct KeychainStore: SecureStore {
 
     public func setString(_ value: String, for key: String) throws {
         guard let data = value.data(using: .utf8) else { throw KeychainError.encodingFailed }
+        if !synchronizable {
+            KeychainReadCache.shared.invalidate(service: service, account: key)
+        }
         defer {
             if !synchronizable {
                 KeychainReadCache.shared.invalidate(service: service, account: key)
@@ -194,6 +212,9 @@ public struct KeychainStore: SecureStore {
 
     public func insertStringIfAbsent(_ value: String, for key: String) throws -> Bool {
         guard let data = value.data(using: .utf8) else { throw KeychainError.encodingFailed }
+        if !synchronizable {
+            KeychainReadCache.shared.invalidate(service: service, account: key)
+        }
         defer {
             if !synchronizable {
                 KeychainReadCache.shared.invalidate(service: service, account: key)
@@ -301,6 +322,9 @@ public struct KeychainStore: SecureStore {
     }
 
     public func removeValue(for key: String) throws {
+        if !synchronizable {
+            KeychainReadCache.shared.invalidate(service: service, account: key)
+        }
         defer {
             if !synchronizable {
                 KeychainReadCache.shared.invalidate(service: service, account: key)
@@ -338,6 +362,9 @@ public struct KeychainStore: SecureStore {
     /// never knew). For a synchronizable store this also removes the items from
     /// iCloud Keychain, propagating the deletion to the household's other devices.
     public func removeAll() throws {
+        if !synchronizable {
+            KeychainReadCache.shared.invalidate(service: service)
+        }
         defer {
             if !synchronizable {
                 KeychainReadCache.shared.invalidate(service: service)
