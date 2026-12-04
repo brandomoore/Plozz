@@ -57,8 +57,12 @@ extension JellyfinProvider: HomeLatestSnapshotProviding, HomeLibraryRecentInvent
     }
 
     private func latestShelf(parent: String?, videoOnly: Bool = false) async throws -> [MediaItem] {
-        var limit = videoOnly ? 512 : PageRequest.defaultLimit + 1
-        let maxLimit = Int(Int32.max) / 2 // MediaBrowser servers may double the raw query limit before grouping.
+        let maxLimit = Int(Int32.max) / 5 // Jellyfin 10.10/10.11 fetch up to five raw records per requested group.
+        try Task.checkCancellation()
+        guard HomeRecommendationScope.current?.isActive != false else { throw CancellationError() }
+        let population = try await client.latestCandidateCount(userID: session.userID, parentID: parent, videoOnly: videoOnly)
+        guard population < maxLimit else { throw AppError.invalidResponse }
+        var limit = max(PageRequest.defaultLimit + 1, population + 1)
         while true {
             try Task.checkCancellation()
             guard HomeRecommendationScope.current?.isActive != false else { throw CancellationError() }

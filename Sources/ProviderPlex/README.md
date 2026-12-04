@@ -193,8 +193,10 @@ retry the original stream-enriched menu and honor its keyed or inline result.
 For a complete sorted or filtered row, pin the validated key to one traversal.
 The shared pager can then overlap native shelf pages when Plex returns a total,
 using the server's raw offsets even if filtering removes items. Without a total,
-it follows continuations serially. A truncated keyless shelf is not a complete
-inventory. Ordinary source-order previews do not fetch the full shelf.
+it follows continuations serially. A keyless shelf must start at zero and cover
+its reported total before it can serve as a complete inventory, even if Plex
+omits `more`. Count raw records, not just locally visible videos. Ordinary
+source-order previews do not fetch the full shelf.
 Home continues to use the canonical Continue Watching feed rather than
 duplicating a resume/on-deck hub inside each library.
 

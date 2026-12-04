@@ -15,23 +15,26 @@ enum HomeRowBrowseFactory {
     ) -> HomeRowBrowseModel {
         if let definition = row.choice.collectionSection {
             let sources = definition.availableSources(accounts: accounts, visibility: visibility)
-            let session = HomeContentPageLoader.Session(
-                accounts: accounts, visibility: visibility, recommendationScope: recommendationScope,
-                expandsRecentlyAdded: !definition.query.isDefault, identitySources: identitySources, homeSnapshot: homeSnapshot
-            )
-            let recent: HomeRowBrowseModel? = definition.query.isDefault && sources.contains(where: { $0.home == .recentlyAdded }) ? make(
+            let recent: HomeRowBrowseModel? = sources.contains(where: { $0.home == .recentlyAdded }) ? make(
                 .init(choice: .init(id: .global(.recentlyAdded), title: "", isProviderDefault: false),
                       source: .home(.init(kind: .recentlyAdded, items: []))),
                 accounts: accounts, visibility: visibility, libraries: libraries,
-                identitySources: identitySources, allowHiddenSource: true, isCurrent: isCurrent
+                identitySources: identitySources, recommendationScope: recommendationScope,
+                allowHiddenSource: true, isCurrent: isCurrent
             ) : nil
-            let pager = HomeContentPager(
-                sources: sources, serverInfo: accounts.sourceServerInfo(), identitySources: identitySources
-            ) { source, start, limit in
-                if source.home == .recentlyAdded, let recent {
-                    return try await recent.page(start: start, limit: limit)
+            func pager(expanded: Bool) -> HomeContentPager {
+                let session = HomeContentPageLoader.Session(
+                    accounts: accounts, visibility: visibility, recommendationScope: recommendationScope,
+                    expandsRecentlyAdded: expanded, identitySources: identitySources, homeSnapshot: homeSnapshot
+                )
+                return HomeContentPager(
+                    sources: sources, serverInfo: accounts.sourceServerInfo(), identitySources: identitySources
+                ) { source, start, limit in
+                    if !expanded, source.home == .recentlyAdded, let recent {
+                        return try await recent.page(start: start, limit: limit)
+                    }
+                    return try await session.load(source, start: start, limit: limit)
                 }
-                return try await session.load(source, start: start, limit: limit)
             }
             let admitted = !sources.isEmpty && visibility.isHomeRowVisible(row.choice)
             let preview: [MediaItem]
@@ -43,7 +46,9 @@ enum HomeRowBrowseFactory {
             }
             return HomeRowBrowseModel(
                 title: definition.title, localizedTitle: definition.localizedTitle, style: .poster,
-                snapshot: preview, contentPager: pager, watchlistDates: definition.usesWatchlistDates,
+                snapshot: preview, contentPager: pager(expanded: false),
+                expandedContentPager: sources.contains { $0.expandsForSavedQuery(in: accounts) } ? pager(expanded: true) : nil,
+                watchlistDates: definition.usesWatchlistDates,
                 query: definition.query, isCurrent: { admitted && isCurrent() }
             )
         }

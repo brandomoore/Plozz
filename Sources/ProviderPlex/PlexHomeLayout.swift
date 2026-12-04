@@ -60,7 +60,8 @@ extension PlexProvider: HomeLayoutInventoryProviding, HomeLibraryRecentInventory
         }
         guard let hub else { return .inline([], more: false) }
         guard Self.hasCompleteHomePayload(hub) else { throw AppError.invalidResponse }
-        return .inline(mappedServerHomeItems(hub, libraryID: libraryID, limit: 100), more: hub.more == true)
+        return .inline(mappedServerHomeItems(hub, libraryID: libraryID, limit: hub.Metadata?.count ?? 0),
+                       more: try Self.inlineHasMore(hub))
     }
 
     public func homeRowPage(_ feed: HomeRowFeed, startIndex: Int, limit: Int) async throws -> HomeRowPage {
@@ -92,7 +93,8 @@ extension PlexProvider: HomeLayoutInventoryProviding, HomeLibraryRecentInventory
                     throw AppError.notFound
                 }
                 let items = mappedServerHomeItems(hub, libraryID: library, limit: count)
-                guard items.count >= count || hub.more != true else { throw AppError.invalidResponse }
+                let more = try Self.inlineHasMore(hub)
+                guard items.count >= count || !more else { throw AppError.invalidResponse }
                 return .prefix(items, startIndex: startIndex, limit: limit)
             }
             key = browseID
@@ -131,9 +133,9 @@ extension PlexProvider: HomeLayoutInventoryProviding, HomeLibraryRecentInventory
             if key == nil {
                 guard let hub else { throw AppError.notFound }
                 guard Self.hasCompleteHomePayload(hub) else { throw AppError.invalidResponse }
-                guard hub.more != true else { throw AppError.invalidResponse }
+                guard try !Self.inlineHasMore(hub) else { throw AppError.invalidResponse }
                 return .prefix(
-                    mappedServerHomeItems(hub, libraryID: libraryID, limit: 100),
+                    mappedServerHomeItems(hub, libraryID: libraryID, limit: hub.Metadata?.count ?? 0),
                     startIndex: startIndex, limit: limit
                 )
             }
@@ -326,6 +328,14 @@ extension PlexProvider: HomeLayoutInventoryProviding, HomeLibraryRecentInventory
 
     private static func homeRequestError(_ error: Error) -> AppError {
         (error as? AppError) ?? (error is CancellationError ? .cancelled : .invalidResponse)
+    }
+
+    private static func inlineHasMore(_ hub: PlexHub) throws -> Bool {
+        let count = (hub.Metadata?.count ?? 0) + (hub.Directory?.count ?? 0)
+        guard (hub.offset ?? 0) == 0, hub.totalSize.map({ $0 >= count }) ?? true else {
+            throw AppError.invalidResponse
+        }
+        return hub.more == true || (hub.totalSize ?? count) > count
     }
 
     private static func hasCompleteHomePayload(_ hub: PlexHub?) -> Bool {

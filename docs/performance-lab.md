@@ -2241,6 +2241,25 @@ Median whole-scenario CPU fell from 5.46 to 2.78 s on Jellyfin, 4.70 to
 2.34 s on Emby and 2.34 to 2.18 s on Plex. Median end-of-sample physical
 footprints were 72.7, 36.2 and 76.0 MiB respectively (previously 72.8, 34.0
 and 76.1 MiB); these are not peak memory or server resource measurements.
+
+**Grouped-shelf completeness.** The short-response shortcut above missed older
+shows in a fixture with 3,000 episodes from one series. Testing successively
+wider ungrouped reads fixed membership but raised the live Jellyfin TV median to
+9.56 s (run `ee365b73fb8f4c029558ea0a5638389a`). The selected implementation
+sizes the native grouped request using a recursive total from a one-record
+query. Run `f7c7d105e8264bc0b8e063880b4e0483` passed the same three scenarios:
+
+| Provider | Movies (seconds / requests) | TV (seconds / requests) | Global Recently Added (seconds) |
+| --- | ---: | ---: | ---: |
+| Jellyfin | 3.45 / 2 | 2.42 / 2 | 2.76 |
+| Plex | 4.54 / 27 | 0.85 / 2 | 0.21 |
+| Emby | 0.45 / 2 | 0.27 / 2 | 0.70 |
+
+These are five-sample medians. TV completeness costs one extra read on
+Jellyfin and Emby relative to the short-response shortcut. Default previews
+used the same request counts, and all 2,349 warm projections per iteration
+matched without further HTTP reads. The truncated Plex inline response and
+shrinking-shelf races were verified with fixtures, not induced on live servers.
 This is a live-server comparison, not a latency guarantee or a fix for the
 earlier intermittent `invalidResponse`.
 

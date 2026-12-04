@@ -284,10 +284,12 @@ checks, not an atomic transaction with either remote service.
   shelf is not replaced with a catalog sorted by series creation date. Other
   providers retain their existing Home page and watch-state contracts.
   A sorted or filtered library Recently Added row can also pin a native inventory
-  to the current loader session. The editor starts a fresh traversal when moving
-  between a bounded preview and that expanded inventory; subsequent explicit
-  sorts and filters reuse it. Home shares that inventory across saved rows for
-  one refresh, never across accounts or profile refreshes.
+  to the current loader session. The editor and opened grid keep bounded and
+  expanded traversals separate, even when the bounded feed has reached its end.
+  Subsequent explicit sorts and filters reuse the expanded inventory. A failed
+  lookahead page past the confirmed end does not invalidate a row. Required-page
+  failures, cancellation, and account-wide denials still stop traversal. Home shares
+  the inventory across saved rows for one refresh, never across accounts or profiles.
 
 ## Public surface, at a glance
 

@@ -104,6 +104,29 @@ final class PlexHomeLayoutTests: XCTestCase {
         XCTAssertEqual(stub.sentPaths, ["/hubs/sections/2", "/hubs/sections/2"])
     }
 
+    func testKeylessInventoryRequiresTheEntireRawShelfBeforeFiltering() async throws {
+        let metadata = #"[{"ratingKey":"ep","type":"episode"},{"ratingKey":"foreign","type":"show","librarySectionID":9}]"#
+        for (total, offset) in [(3, 0), (1, 0), (2, 1), (2, 0)] {
+            let stub = StubHTTPClient()
+            stub.stub(pathSuffix: "/hubs/sections/2", json: """
+            {"MediaContainer":{"Hub":[{"hubIdentifier":"tv.recentlyadded.2","type":"mixed",
+            "size":2,"offset":\(offset),"totalSize":\(total),"Metadata":\(metadata)}]}}
+            """)
+            let provider = PlexProvider(session: session(), http: stub)
+            if total == 2 && offset == 0 {
+                let inventory = try await provider.libraryRecentInventory(in: "2", kind: .series)
+                let page = try await inventory.page(0, 20)
+                XCTAssertEqual(page.items.map(\.id), ["ep"])
+                XCTAssertNil(page.nextOffset)
+            } else {
+                do {
+                    _ = try await provider.libraryRecentInventory(in: "2", kind: .series)
+                    XCTFail("Published a keyless prefix: offset \(offset), total \(total)")
+                } catch { XCTAssertEqual(error as? AppError, .invalidResponse) }
+            }
+        }
+    }
+
     private let promoted = """
     {"MediaContainer":{"Hub":[
       {"hubIdentifier":"movie.recentlyadded.1","context":"hub.movie.recentlyadded",

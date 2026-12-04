@@ -10,15 +10,18 @@ private actor LatestShelfHTTP: HTTPClient {
     private(set) var requests = 0
     private(set) var limitsByParent: [String: [Int]] = [:]
     let regroups: Bool
+    let denseSeason: Bool
     let smallShelves: Range<Int>
     var failNextContinuation: Bool
     let invalidateAfterFirstRead: HomeRecommendationScope?
 
     init(
-        regroups: Bool = false, smallShelves: Range<Int> = 0..<0, failNextContinuation: Bool = false,
+        regroups: Bool = false, denseSeason: Bool = false,
+        smallShelves: Range<Int> = 0..<0, failNextContinuation: Bool = false,
         invalidateAfterFirstRead: HomeRecommendationScope? = nil
     ) {
         self.regroups = regroups
+        self.denseSeason = denseSeason
         self.smallShelves = smallShelves
         self.failNextContinuation = failNextContinuation
         self.invalidateAfterFirstRead = invalidateAfterFirstRead
@@ -41,13 +44,34 @@ private actor LatestShelfHTTP: HTTPClient {
         case "/Users/user/Views":
             let extra = smallShelves.map { #",{"Id":"\#($0)","CollectionType":"movies"}"# }.joined()
             json = #"{"Items":[{"Id":"1","CollectionType":"tvshows"},{"Id":"2","CollectionType":"movies"},{"Id":"3","CollectionType":"movies"},{"Id":"4","CollectionType":"music"}\#(extra)]}"#
+        case "/Users/user/Items":
+            guard query["StartIndex"] == "0", query["Limit"] == "1", query["Recursive"] == "true",
+                  query["EnableTotalRecordCount"] == "true",
+                  query["CollapseBoxSetItems"] == "false" || query["GroupItemsIntoCollections"] == "false",
+                  let parent = query["ParentId"].flatMap(Int.init) else { throw AppError.invalidResponse }
+            let videoOnly = query["IncludeItemTypes"] == "Movie,Series,Season,Episode,Video"
+            let count: Int
+            switch parent {
+            case 1 where denseSeason: count = 3_001
+            case 1 where videoOnly: count = 650
+            case 1: count = regroups ? 60 : 257
+            case 2: count = 174
+            case let n where smallShelves.contains(n): count = 11
+            default: throw AppError.invalidResponse
+            }
+            try record(1)
+            json = #"{"Items":[{"Id":"sample"}],"TotalRecordCount":\#(count)}"#
         case "/Users/user/Items/Latest":
             guard let limit = query["Limit"].flatMap(Int.init),
                   let parent = query["ParentId"], let number = Int(parent) else { throw AppError.invalidResponse }
             limitsByParent[parent, default: []].append(limit)
             // This grouped feed takes a limit, not a cursor. The same show also appears in the second view.
             let ids: [Int]
-            if parent == "1", query["IncludeItemTypes"] == "Movie,Series,Season,Episode,Video" {
+            if parent == "1", denseSeason {
+                // Jellyfin 10.10.7 groups up to 5 * Limit raw records. The oldest
+                // show follows 3,000 episodes from one series.
+                ids = limit * 5 <= 3_000 ? [1000] : [1000, 1001]
+            } else if parent == "1", query["IncludeItemTypes"] == "Movie,Series,Season,Episode,Video" {
                 ids = regroups && limit < 650 ? [900] + Array(1001..<1650) : Array(1000..<1650)
             } else if parent == "1" {
                 ids = regroups && limit < 100 ? [900] + Array(1..<257) : Array(0..<257)
@@ -132,7 +156,7 @@ final class ExpandedRecentlyAddedTests: XCTestCase {
             let records = await http.transferred
             let requests = await http.requests
             print("expanded-recently-added provider=\(kind) results=\(items.count) returnedRecords=\(records) requests=\(requests)")
-            XCTAssertLessThanOrEqual(records, kind == .plex ? 430 : 3 * 431, "\(kind): native rows transferred")
+            XCTAssertLessThanOrEqual(records, kind == .plex ? 430 : 433, "\(kind): native rows transferred")
         }
     }
 
@@ -156,11 +180,25 @@ final class ExpandedRecentlyAddedTests: XCTestCase {
             } catch {
                 XCTAssertEqual(error as? AppError, .unauthorized)
             }
+
             let items = try await pager.loadAll().items
             XCTAssertEqual(items.map(\.id), (1000..<1650).map { "item-\($0)" })
             let widths = await http.limitsByParent["1"] ?? []
-            XCTAssertEqual(widths.count, 4)
+            XCTAssertEqual(widths.count, 2, "One native shelf request per attempt, not per output page")
             XCTAssertTrue(items.allSatisfy { $0.libraryID == "1" })
+        }
+    }
+
+    func testShortGroupedShelfIncludesShowBehindDenseSeasonImport() async throws {
+        for kind in [ProviderKind.jellyfin, .emby] {
+            let http = LatestShelfHTTP(denseSeason: true)
+            let provider = JellyfinProvider(session: viewer(kind), http: http)
+            let inventory = try await provider.libraryRecentInventory(in: "1", kind: .series)
+            let page = try await inventory.page(0, 20)
+            XCTAssertEqual(page.items.map(\.id), ["item-1000", "item-1001"])
+            XCTAssertNil(page.nextOffset)
+            let requests = await http.requests
+            XCTAssertEqual(requests, 2)
         }
     }
 

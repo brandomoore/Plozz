@@ -24,6 +24,8 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
     public private(set) var appliedQuery = HomeRowBrowseQuery()
     @ObservationIgnored private let loaders: [PageLoader]
     @ObservationIgnored private let contentPager: HomeContentPager?
+    @ObservationIgnored private let expandedContentPager: HomeContentPager?
+    @ObservationIgnored private var usesExpandedPager = false
     @ObservationIgnored private let isCurrent: @MainActor () -> Bool
     @ObservationIgnored private let merge: @Sendable ([[MediaItem]]) -> [MediaItem]
     @ObservationIgnored private let snapshotProvider: (@MainActor () -> [MediaItem]?)?
@@ -39,6 +41,7 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
         title: String, localizedTitle: LocalizedStringResource? = nil, titleSuffix: String? = nil, // l10n:content — original Home row heading; app copy uses localizedTitle
         style: LibrarySection.Style = .poster,
         snapshot: [MediaItem] = [], loaders: [PageLoader] = [], contentPager: HomeContentPager? = nil,
+        expandedContentPager: HomeContentPager? = nil,
         snapshotProvider: (@MainActor () -> [MediaItem]?)? = nil, watchlistDates: Bool = false,
         preservesNextUpSuggestions: Bool = false,
         query: HomeRowBrowseQuery = .init(),
@@ -51,6 +54,7 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
         self.style = style
         self.loaders = loaders
         self.contentPager = contentPager
+        self.expandedContentPager = expandedContentPager
         self.isCurrent = isCurrent
         self.merge = merge
         self.snapshotProvider = snapshotProvider
@@ -107,6 +111,11 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
         error = nil
         let token = generation
         let requested = query
+        let expanded = !requested.isDefault && expandedContentPager != nil
+        if expanded != usesExpandedPager {
+            usesExpandedPager = expanded
+            hasMore = true
+        }
         defer { if token == generation { isLoading = false } }
         do {
             repeat {
@@ -177,7 +186,7 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
     }
 
     private func appendPage(generation token: Int, complete: Bool = false) async throws {
-        if let contentPager {
+        if let contentPager = usesExpandedPager ? expandedContentPager : contentPager {
             let result = complete ? try await contentPager.loadAll()
                 : try await contentPager.loadNext(limit: PageRequest.defaultLimit)
             try Task.checkCancellation()
