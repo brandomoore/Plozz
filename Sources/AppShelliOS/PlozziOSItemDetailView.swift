@@ -260,6 +260,7 @@ final class PlozziOSDetailScheduleReplay {
 }
 
 private struct PlozziOSCanonicalItemDetailView: View {
+    @Environment(\.plozziOSUsesVerticalToolbar) private var usesVerticalToolbar
     @Environment(\.plozziOSHeroContainerHeight) private var heroContainerHeight
     @Environment(\.plozziOSMediaLinkIsCurrent) private var isMediaLinkCurrent
     @Environment(\.plozzMetrics) private var metrics
@@ -643,7 +644,8 @@ private struct PlozziOSCanonicalItemDetailView: View {
             style: heroStyle,
             surfaceRole: .detail,
             dynamicTypeSize: dynamicTypeSize,
-            containerHeight: heroContainerHeight
+            containerHeight: heroContainerHeight,
+            usesVerticalToolbar: usesVerticalToolbar
         ) / 2
         return ScrollView {
             // Only the hero and the first sections exist on the push frame. The

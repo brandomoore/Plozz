@@ -108,7 +108,8 @@ enum PlozziOSHeroMetrics {
         surfaceRole: HeroTrailerSurfaceRole,
         dynamicTypeSize: DynamicTypeSize,
         containerHeight: CGFloat? = nil,
-        isRunningOnMac: Bool = false
+        isRunningOnMac: Bool = false,
+        usesVerticalToolbar: Bool = false
     ) -> CGFloat {
         let accessibilityExtra: CGFloat = dynamicTypeSize.isAccessibilitySize
             ? (style == .compactPortrait ? 160 : 140)
@@ -130,7 +131,14 @@ enum PlozziOSHeroMetrics {
         }
         let base: CGFloat = surfaceRole == .detail ? 760 : 680
         let detailExtra = surfaceRole == .detail ? detailContentTopInset : 0
-        return base + accessibilityExtra + detailExtra
+        let preferred = base + accessibilityExtra + detailExtra
+        if usesVerticalToolbar, let containerHeight, containerHeight.isFinite, containerHeight > 0 {
+            if surfaceRole == .home {
+                return min(preferred, max(1, containerHeight - HeroStageMetrics.minimumPeek))
+            }
+            if surfaceRole == .detail { return min(preferred, containerHeight) }
+        }
+        return preferred
     }
 
 }
@@ -766,7 +774,8 @@ struct PlozziOSHeroStage<Foreground: View>: View {
             surfaceRole: surfaceRole,
             dynamicTypeSize: dynamicTypeSize,
             containerHeight: containerHeight,
-            isRunningOnMac: isRunningOnMac
+            isRunningOnMac: isRunningOnMac,
+            usesVerticalToolbar: usesVerticalToolbar
         )
     }
 
@@ -824,9 +833,9 @@ struct PlozziOSHeroStage<Foreground: View>: View {
             }
         }
         return Group {
-            if separatesContent && usesVerticalToolbar && showsBackdrop {
+            if surfaceRole == .detail && usesVerticalToolbar && (showsBackdrop || style == .landscape) {
                 VStack(spacing: 12) {
-                    compactDetailIdentity
+                    if separatesContent { compactDetailIdentity }
                     foreground()
                 }
                 .fixedSize(horizontal: false, vertical: true)
