@@ -6,6 +6,7 @@ public struct SeasonRequestPresentation: Equatable, Sendable {
     public let systemImage: String
     public let detail: LocalizedStringResource?
     public let hasActiveRequests: Bool
+    public let allActiveRequestsAwaitRelease: Bool
     public let hasFailures: Bool
     public let allSeasonsAvailable: Bool
     public let requestAllTitle: LocalizedStringResource
@@ -38,6 +39,7 @@ public struct SeasonRequestPresentation: Equatable, Sendable {
         )
 
         hasActiveRequests = activeCount > 0
+        allActiveRequestsAwaitRelease = activeCount > 0 && awaitingRelease.count == activeCount
         hasFailures = !failures.isEmpty || !declined.isEmpty
         requestAllTitle = "Request All Missing (\(requestableCount))"
 
@@ -67,7 +69,7 @@ public struct SeasonRequestPresentation: Equatable, Sendable {
             detail = activeDetail
         } else if activeCount > 0 {
             // One request identifies its season; multiple requests summarize their count.
-            if awaitingRelease.count == activeCount {
+            if allActiveRequestsAwaitRelease {
                 if activeCount == 1, let season = awaitingRelease.first {
                     title = "S\(season.number) Requested · Unreleased"
                 } else {

@@ -238,6 +238,15 @@ public struct MediaRequestAvailability: Sendable, Equatable {
         !requestPickerSeasons.isEmpty
     }
 
+    public func hasNothingLeftToRequest(verifiedSeasons: Set<Int>) -> Bool {
+        guard !hasDownloadActivity, downloadProgress == nil else { return false }
+        let numbered = canonicalNumberedSeasons
+        guard !numbered.isEmpty else { return status == .available }
+        return numbered.allSatisfy {
+            $0.status == .available || (verifiedSeasons.contains($0.number) && $0.canVerifyReleasedEpisodes)
+        }
+    }
+
     public func markingRequested(_ seasonNumbers: [Int]) -> Self {
         let requested = Set(seasonNumbers.filter { $0 > 0 })
             .intersection(Set(requestableSeasonNumbers))

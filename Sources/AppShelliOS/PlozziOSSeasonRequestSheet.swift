@@ -81,8 +81,17 @@ struct PlozziOSSeasonRequestRow: View {
     }
 
     private var label: some View {
-        SeasonDownloadRowContent(
-            title: Text(row.title), status: row.statusTitle,
+        let title: Text
+        let status: LocalizedStringResource
+        if let state = row.requestState, state.isAwaitingRelease(), let premiere = state.premiereDate {
+            title = Text("\(Text(row.title)) · Requested")
+            status = "Premieres \(premiere, format: Date.FormatStyle(date: .abbreviated, time: .omitted, timeZone: .gmt))"
+        } else {
+            title = Text(row.title)
+            status = row.statusTitle
+        }
+        return SeasonDownloadRowContent(
+            title: title, status: status,
             statusSystemImage: row.statusSystemImage,
             showsRequestAction: row.canRequest, completedDownloadCount: 0
         ) {

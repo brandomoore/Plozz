@@ -170,12 +170,25 @@ private struct DownloadFixtureProvider: MediaProvider {
     var lookupGate: SeasonActionsLookupGate?
     let kind = ProviderKind.jellyfin
     var actionTitle: MediaItem {
+        if ProcessInfo.processInfo.arguments.contains("--owned-movie") {
+            return libraryMovie
+        }
+        if ProcessInfo.processInfo.arguments.contains("--unowned-series") {
+            return MediaItem(id: "seer:series:83867", title: "Catalog Series", kind: .series,
+                             providerIDs: ["Tmdb": "83867"], availability: .unknown,
+                             locallyValidatedPlayableSource: false)
+        }
         if ProcessInfo.processInfo.arguments.contains("--unowned-movie") {
             return MediaItem(id: "seer:movie:100", title: "Catalog Movie", kind: .movie,
                              providerIDs: ["Tmdb": "100"], availability: .unknown,
                              locallyValidatedPlayableSource: false)
         }
         return seasonActionShow
+    }
+    private var libraryMovie: MediaItem {
+        MediaItem(id: "movie", title: "Downloaded Movie", kind: .movie,
+                  overview: "Downloaded movie fixture details.", providerIDs: ["Tmdb": "100"],
+                  allowsTitleBasedMetadataMatching: false, sourceAccountID: "fixture")
     }
     var seasonActionShow: MediaItem {
         MediaItem(id: "season-actions", title: "Andor", kind: .series,
@@ -202,13 +215,7 @@ private struct DownloadFixtureProvider: MediaProvider {
     }
     func item(id: String) async throws -> MediaItem {
         if id == seasonActionShow.id { return seasonActionShow }
-        if id == "movie" {
-            return MediaItem(
-                id: id, title: "Downloaded Movie", kind: .movie,
-                overview: "Downloaded movie fixture details.",
-                allowsTitleBasedMetadataMatching: false, sourceAccountID: "fixture"
-            )
-        }
+        if id == libraryMovie.id { return libraryMovie }
         if id == "andor" || id.hasPrefix("show-") {
             return MediaItem(
                 id: id, title: id == "andor" ? "Andor" : "Downloaded Show \(id.dropFirst(5))",
@@ -254,6 +261,12 @@ private struct DownloadFixtureProvider: MediaProvider {
         }
         if itemID == "season-actions-2" {
             try await lookupGate?.wait(for: "Show episodes")
+            if ProcessInfo.processInfo.arguments.contains("--upcoming-only") {
+                return [.init(id: "future-episode", title: "Future Episode", kind: .episode,
+                              seasonNumber: 2, episodeNumber: 1, seriesID: seasonActionShow.id,
+                              seasonID: itemID, locallyValidatedPlayableSource: false,
+                              sourceAccountID: "fixture", scheduledAirDate: Date.distantFuture)]
+            }
             return [.init(id: "season-actions-2-1", title: "One Year Later", kind: .episode,
                           seasonNumber: 2, episodeNumber: 1, seriesID: seasonActionShow.id,
                           seasonID: itemID, posterURL: SeasonActionsHTTP.stillURL, sourceAccountID: "fixture")]
@@ -268,6 +281,7 @@ private struct DownloadFixtureProvider: MediaProvider {
 
 private actor SeasonActionsHTTP: HTTPClient {
     private var movieRequested = false
+    private var didFailSeasonLookup = false
     static let stillPath = "/plozz-fixture-landscape.png"
     static let stillURL = URL(string: "https://image.tmdb.org/t/p/w500\(stillPath)")!
     static let showPoster = URL(string: "https://downloads.invalid/show-poster.png")!
@@ -292,10 +306,15 @@ private actor SeasonActionsHTTP: HTTPClient {
         let json: String
         switch endpoint.path {
         case "/api/v1/tv/83867":
+            if ProcessInfo.processInfo.arguments.contains("--fail-first-season-lookup"), !didFailSeasonLookup {
+                didFailSeasonLookup = true
+                throw AppError.notFound
+            }
             if ProcessInfo.processInfo.arguments.contains("--seasons-available") {
+                let queue = ProcessInfo.processInfo.arguments.contains("--server-transfer") ? #","downloadStatus":[{}]"# : ""
                 json = """
                 {"id":83867,"seasons":[{"seasonNumber":1},{"seasonNumber":2}],
-                 "mediaInfo":{"status":5,"seasons":[{"seasonNumber":1,"status":5},{"seasonNumber":2,"status":5}]}}
+                 "mediaInfo":{"status":5,"seasons":[{"seasonNumber":1,"status":5},{"seasonNumber":2,"status":5}]\(queue)}}
                 """
             } else if ProcessInfo.processInfo.arguments.contains("--virtual-seasons") {
                 let last = ProcessInfo.processInfo.arguments.contains("--caught-up") ? 1 : 2
@@ -310,10 +329,26 @@ private actor SeasonActionsHTTP: HTTPClient {
                  "lastEpisodeToAir":{"seasonNumber":2,"episodeNumber":1},
                  "mediaInfo":{"status":4,"seasons":[{"seasonNumber":1,"status":5}]}}
                 """
+            } else if ProcessInfo.processInfo.arguments.contains("--requested-future-season") {
+                let pending = ProcessInfo.processInfo.arguments.contains("--pending-approval")
+                json = """
+                {"id":83867,"seasons":[{"seasonNumber":2},{"seasonNumber":3,"airDate":"2099-10-20"}],
+                 "mediaInfo":{"status":4,"seasons":[{"seasonNumber":2,"status":5}],
+                  "requests":[{"status":\(pending ? 1 : 2),"seasons":[{"seasonNumber":3}]}]}}
+                """
+            } else if ProcessInfo.processInfo.arguments.contains("--completed-season-transfer") {
+                json = """
+                {"id":83867,"seasons":[{"seasonNumber":1},{"seasonNumber":2}],
+                 "mediaInfo":{"status":4,"seasons":[{"seasonNumber":2,"status":4}],
+                  "requests":[{"status":2,"seasons":[{"seasonNumber":2,"status":2}]}],
+                  "downloadStatus":[{"status":"completed","size":100,"sizeLeft":0,
+                                     "episode":{"seasonNumber":2,"episodeNumber":1}}]}}
+                """
             } else {
                 json = """
                 {"id":83867,"seasons":[{"seasonNumber":1},{"seasonNumber":2}],
-                 "mediaInfo":{"status":4,"downloadStatus":[{"size":100,"sizeLeft":40}]}}
+                 "mediaInfo":{"status":4,"downloadStatus":[{"status":"completed","size":500,"sizeLeft":0},
+                                                          {"status":"downloading","size":100,"sizeLeft":40}]}}
                 """
             }
         case "/api/v1/tv/83867/season/2":
