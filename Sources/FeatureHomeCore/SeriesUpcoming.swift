@@ -247,7 +247,16 @@ public enum SeriesUpcoming {
                 ?? "New episode \(release.date, format: format)"
         }
         guard release.datePrecision == .dateAndTime else { return line }
-        return "\(line) · \(release.date, format: .dateTime.hour().minute())"
+        return releaseDetail(line, date: release.date, format: .dateTime.hour().minute())
+    }
+
+    static func releaseDetail(
+        _ context: LocalizedStringResource, date: Date, format: Date.FormatStyle
+    ) -> LocalizedStringResource {
+        LocalizedStringResource(
+            "upcoming.release.detail", defaultValue: "\(context) · \(date, format: format)",
+            comment: "Compact release information. First placeholder is an already localized release or episode description; second is the localized date or time. Keep both; their order and separator may be adapted."
+        )
     }
 
     private static func representativeDate(

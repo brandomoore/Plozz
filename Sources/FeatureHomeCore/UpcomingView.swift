@@ -754,7 +754,7 @@
                 context = posterSubtitle ?? "New episode"
             }
             return CompactCardSubtitle(
-                short: Text(LocalizedStringResource("\(context) · \(date, format: dateFormat)")),
+                short: Text(SeriesUpcoming.releaseDetail(context, date: date, format: dateFormat)),
                 minimum: Text(date, format: dateFormat)
             )
         }
@@ -774,9 +774,9 @@
             let format = Date.FormatStyle.dateTime.month(.abbreviated).day().year()
             let dateFormat = release.datePrecision == .dateAndTime ? format.hour().minute() : format
             if let subtitle = release.subtitle {
-                return "\(subtitle) · \(date, format: dateFormat)"
+                return SeriesUpcoming.releaseDetail(subtitle, date: date, format: dateFormat)
             }
-            return "\(date, format: dateFormat)"
+            return "Digital release \(date, format: dateFormat)"
         }
 
         var body: some View {
