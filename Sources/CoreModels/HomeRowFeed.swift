@@ -5,6 +5,29 @@ package protocol HomeLatestSnapshotProviding: MediaProvider {
     func latestSnapshot(inLibraries libraryIDs: [String]?) async throws -> [MediaItem]
 }
 
+/// Some providers must enumerate a whole directory or history before they can
+/// serve even the first page. Pin that enumeration to one authorized traversal.
+package protocol HomeRowInventoryProviding: MediaProvider {
+    func homeRowInventoryLoader(for source: HomeContentSource) -> (@Sendable () async throws -> HomeRowInventory)?
+}
+
+package struct HomeRowInventory: Sendable {
+    private let items: [MediaItem]
+    private let stamp: (@Sendable ([MediaItem]) async -> [MediaItem])?
+
+    package init(_ items: [MediaItem], stamp: (@Sendable ([MediaItem]) async -> [MediaItem])? = nil) {
+        self.items = items
+        self.stamp = stamp
+    }
+
+    func page(start: Int, limit: Int) async -> HomeRowPage {
+        let slice = Array(items.dropFirst(start).prefix(limit))
+        let end = start + slice.count
+        return .init(items: await stamp?(slice) ?? slice, nextOffset: end < items.count ? end : nil,
+                     totalCountHint: items.count)
+    }
+}
+
 public enum HomeRowFeed: Sendable {
     case latest(libraryIDs: [String]?)
     case nextUp(libraryID: String)

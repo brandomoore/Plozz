@@ -2056,6 +2056,17 @@ without pretending a sample count measures frame smoothness.
 
 ### Saved custom-row queries and preview parity
 
+`share-home-row-filters` runs the custom-row pager over a temporary SQLite
+share (221 films, 80 two-episode series), a counting 221-file directory, and
+injected profile snapshots. It checks all nine media/watch filter pairs in
+source order and both directions of all four sorts, including empty results.
+`DefaultUs` is the bounded preview; `ColdUs` is a fresh traversal through the
+first explicitly sorted preview. `ColdMaxUs` is the slowest fresh preview for
+each filter pair across sources. `MaxUs` is the slowest warm projection for
+that filter pair in each sample. Listing counts are transport calls, not
+simulated network latency. The fixture has no Blu-ray folders; detecting a
+disc can require additional subdirectory reads. No personal NAS is contacted.
+
 `home-saved-row-queries` completes two 10,000-title sources through
 `HomeContentPager`, verifies the descending result, reuses that inventory for
 four ascending sort fields, and waits for a watched-state mutation to finish.

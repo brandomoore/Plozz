@@ -719,6 +719,14 @@ server addresses, credentials, media IDs/titles or response bodies.
   libraries in one grouped catalog snapshot; later pages don't reread earlier
   titles. **Date Added** uses the first discovery of the movie or series.
   **Source order** still lets a newly indexed episode move its series forward.
+  Browse Files and Personal Videos enumerate the selected directory once per
+  traversal, not once per page. Their Date Added is the file creation time
+  (modification time when unavailable); a personal file is not a movie or a
+  TV show. Library Next Up pages reuse the same earned successors and their
+  indexed discovery dates. A grouped movie in Continue Watching retains the
+  earliest discovery date across its versions, just like its library card.
+  Starting the first episode qualifies a show for
+  In Progress even when no episode has been completed.
   If a provider cancels the current preview, the editor offers Retry. Cancelling
   a superseded preview does not change the replacement's state.
   Watch mutations reproject retained candidates and collection refreshes retain

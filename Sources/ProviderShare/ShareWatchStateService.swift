@@ -187,6 +187,8 @@ struct ShareWatchStateService: Sendable {
         copy.isPlayed = played == episodes.count
         copy.playedPercentage = played > 0 ? Double(played) / Double(episodes.count) : nil
         copy.hasBeenPlayed = played > 0 || inProgress
+        if copy.librarySortValues == nil { copy.librarySortValues = .init() }
+        copy.librarySortValues?.episodeWatchRollup = true
         copy.lastPlayedAt = episodes.flatMap { $0 }.map(\.updatedAt).max()
         return copy
     }

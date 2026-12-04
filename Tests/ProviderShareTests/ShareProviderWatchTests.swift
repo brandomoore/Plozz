@@ -10,7 +10,7 @@ import MediaTransportCore
 /// Continue Watching feed (`continueWatching`). The `ShareLibraryStore` never
 /// touches the network for id → item reconstruction, so this needs no SMB server.
 final class ShareProviderWatchTests: XCTestCase {
-    private func makeCatalog() throws -> ShareCatalogStore {
+    func makeCatalog() throws -> ShareCatalogStore {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("plozz-share-provider-tests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -23,7 +23,7 @@ final class ShareProviderWatchTests: XCTestCase {
         return catalog
     }
 
-    private func makeDurableStore() throws -> DurableLocalStateStore {
+    func makeDurableStore() throws -> DurableLocalStateStore {
         try DurableLocalStateStore(
             secureStore: ShareProviderWatchMemoryStore()
         )
@@ -92,7 +92,7 @@ final class ShareProviderWatchTests: XCTestCase {
         }
     }
 
-    private func makeSession(
+    func makeSession(
         baseURL: URL = URL(string: "smb://nas.local/Media")!,
         username: String = "guest",
         password: String = ""
@@ -488,6 +488,10 @@ final class ShareProviderWatchTests: XCTestCase {
         )
         XCTAssertEqual(page.items.map(\.id), [logicalID])
         XCTAssertEqual(page.items.first?.resumePosition, 600)
+        let history = try await provider.homeContinueWatching(limit: 20, inLibraries: nil, separateNextUp: false)
+        XCTAssertEqual(history.map(\.id), [logicalID])
+        let discovered = try XCTUnwrap(page.items.first?.librarySortValues?.dateAdded)
+        XCTAssertEqual(history.first?.librarySortValues?.dateAdded, discovered)
     }
 
     private final class ShareProviderWatchMemoryStore:

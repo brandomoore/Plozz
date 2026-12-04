@@ -343,6 +343,20 @@ SCENARIOS = {
         for provider in ("plex", "combined")
         for strategy in ("eager", "deferred")
     },
+    "share-home-row-filters": {
+        "suite": "network", "target": "ProviderShareTests",
+        "test": "ShareProviderWatchTests/testPerformanceShareHomeRowFilters",
+        "file": "Tests/ProviderShareTests/ShareHomeRowFilterTests.swift",
+        "description": "Check saved-row membership, ordering, cold previews and warm filter changes against indexed and file-backed share fixtures.",
+        "counters": ["wrongQueries", "warmReads", "indexedListings"]
+        + [row + suffix for row in ("Movies", "MoviesRecent", "TV", "TVRecent", "TVNext", "Anime", "AnimeRecent",
+                                    "AnimeNext", "Files", "FilesRecent", "Personal", "PersonalRecent", "Mixed",
+                                    "continueWatching", "comingSoon", "upcoming", "watchlist", "recentlyAdded")
+           for suffix in ("DefaultUs", "ColdUs", "Wrong")]
+        + [row + "Listings" for row in ("Files", "FilesRecent", "Personal", "PersonalRecent")]
+        + [f"{media}-{status}{suffix}" for media in ("all", "movies", "shows")
+           for status in ("all", "unwatched", "inProgress") for suffix in ("ColdMaxUs", "MaxUs")],
+    },
     "home-saved-row-queries": {
         "suite": "network", "target": "FeatureHomeCoreTests",
         "test": "HomeContentPagerTests/testPerformanceSavedRowQueries",

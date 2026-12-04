@@ -18,7 +18,7 @@ import os
 /// watch-state stamping/writes through `ShareWatchStateService`, and playback
 /// file access (locator, sidecar subtitles, stream probe) through
 /// `SharePlaybackSourceService`. It keeps only browse/playback orchestration.
-public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, ExternalPlaybackProviding, MediaLinkFileProviding, HomeLatestSnapshotProviding {
+public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, ExternalPlaybackProviding, MediaLinkFileProviding, HomeLatestSnapshotProviding, HomeRowInventoryProviding {
     public let kind: ProviderKind = .mediaShare
     public let session: UserSession
     public let localMediaContext: LocalMediaContext
@@ -258,8 +258,12 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
 
     public func homeNextUp(libraryID: String, limit: Int) async throws -> [MediaItem] {
         guard limit > 0, [ShareCatalogID.tvLibrary, ShareCatalogID.animeLibrary].contains(libraryID) else { return [] }
+        return Array(try await nextUpInventory(in: libraryID).prefix(limit))
+    }
+
+    private func nextUpInventory(in libraryID: String) async throws -> [MediaItem] {
         let items = try await watchState.nextUp(from: watchState.allCanonicalRecords())
-        return Array(items.filter { $0.libraryID == libraryID }.sorted(by: Self.byWatchRecency).prefix(limit))
+        return items.filter { $0.libraryID == libraryID }.sorted(by: Self.byWatchRecency)
     }
 
     private static func byWatchRecency(_ lhs: MediaItem, _ rhs: MediaItem) -> Bool {
@@ -644,11 +648,37 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
                 totalCount: ordered.count
             )
         }
-        // Browsing the raw file tree lists exactly that directory.
+        let ordered = try await directoryInventory(in: containerID, sort: page.sort)
+        let start = min(page.startIndex, ordered.count)
+        let end = min(start + page.limit, ordered.count)
+        let slice = await watchState.stamp(Array(ordered[start..<end]))
+        return MediaPage(items: slice, startIndex: start, totalCount: ordered.count)
+    }
+
+    package func homeRowInventoryLoader(for source: HomeContentSource) -> (@Sendable () async throws -> HomeRowInventory)? {
+        guard let library = source.libraryID else { return nil }
+        let sort: CoreModels.SortDescriptor
+        switch source.feed {
+        case .library where library == ShareLibraryStore.rootLibraryID:
+            sort = .default
+        case let .recommendation(id, _) where library == ShareLibraryStore.rootLibraryID && id == LibraryHomeRowKind.recentlyAdded.rawValue:
+            sort = .init(field: .dateAdded, direction: .descending)
+        case let .recommendation(id, _) where id == LibraryHomeRowKind.nextUp.rawValue
+            && [ShareCatalogID.tvLibrary, ShareCatalogID.animeLibrary].contains(library):
+            return { HomeRowInventory(try await nextUpInventory(in: library)) }
+        default: return nil
+        }
+        return {
+            let items = try await directoryInventory(in: library, sort: sort)
+            return HomeRowInventory(items) { await watchState.stamp($0) }
+        }
+    }
+
+    private func directoryInventory(in containerID: String, sort: CoreModels.SortDescriptor) async throws -> [MediaItem] {
         let rawContainerID = ShareCatalogID.containerID(forFileBrowserID: containerID)
         let entries = try await store.entries(
             forContainerID: rawContainerID ?? containerID,
-            sort: page.sort,
+            sort: sort,
             foldersFirst: rawContainerID != nil || libraryConfiguration?.contentType == .personalVideos,
             rawFiles: rawContainerID != nil
         )
@@ -657,22 +687,16 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
             : libraryConfiguration?.contentType == .personalVideos
             ? entries
             : await catalog.browseItems(entries)
-        // Filesystem creation/modified time is available only while the store maps
-        // RemoteFileEntry values, so it has already ordered Date Added above.
-        // Every other field is applied after catalog projection so promoted
-        // movie/series entries can contribute runtime, year, and ratings.
+        try Task.checkCancellation()
+        // The store already ordered by filesystem date, before catalog promotion.
         let containsCatalogTitles = all.contains {
             ShareCatalogID.isMovie($0.id)
                 || ShareCatalogID.isSeries($0.id)
                 || ShareCatalogID.isSeason($0.id)
         }
-        let ordered = page.sort.field == .dateAdded
+        return sort.field == .dateAdded
             ? all
-            : Self.sortedBrowseItems(all, by: page.sort, foldersFirst: !containsCatalogTitles)
-        let start = min(page.startIndex, ordered.count)
-        let end = min(start + page.limit, ordered.count)
-        let slice = await watchState.stamp(Array(ordered[start..<end]))
-        return MediaPage(items: slice, startIndex: start, totalCount: ordered.count)
+            : Self.sortedBrowseItems(all, by: sort, foldersFirst: !containsCatalogTitles)
     }
 
     private static func sortedBrowseItems(

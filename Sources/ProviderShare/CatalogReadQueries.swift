@@ -1134,6 +1134,7 @@ struct CatalogReadQueries {
         var size: Int64
         var title: String // l10n:content - indexed movie title
         var year: Int?
+        var firstSeen: TimeInterval
     }
 
     private func resolvedMovieGroupKeys(_ keys: [String]) -> [String: String] {
@@ -1217,7 +1218,7 @@ struct CatalogReadQueries {
             let placeholders = Array(repeating: "?", count: batch.count).joined(separator: ",")
             query("""
             SELECT COALESCE(movie_group_key, movie_key) AS resolved_group,
-                   rel_path, basename, size, title, year
+                   rel_path, basename, size, title, year, first_seen_at
             FROM assets
             WHERE library='movies' AND kind='movie'
               AND COALESCE(movie_group_key, movie_key) IN (\(placeholders))
@@ -1234,7 +1235,8 @@ struct CatalogReadQueries {
                     basename: self.columnText(stmt, 2) ?? relPath,
                     size: sqlite3_column_int64(stmt, 3),
                     title: self.columnText(stmt, 4) ?? group,
-                    year: self.columnOptInt(stmt, 5)
+                    year: self.columnOptInt(stmt, 5),
+                    firstSeen: self.columnDouble(stmt, 6)
                 ))
             }
         }
@@ -1253,7 +1255,8 @@ struct CatalogReadQueries {
                 kind: .movie,
                 productionYear: year,
                 libraryID: ShareCatalogID.moviesLibrary,
-                versions: versions
+                versions: versions,
+                librarySortValues: .init(dateAdded: files.lazy.map(\.firstSeen).min().map(Date.init(timeIntervalSince1970:)))
             )
             result[group] = GroupedMovieBase(
                 item: item,
@@ -1360,7 +1363,7 @@ struct CatalogReadQueries {
             let placeholders = Array(repeating: "?", count: batch.count).joined(separator: ",")
             query("""
             SELECT rel_path, title, kind, library, year, series_title, series_key, season, episode,
-                   basename, size
+                   basename, size, first_seen_at
             FROM assets WHERE rel_path IN (\(placeholders));
             """, bind: { stmt in
                 for (offset, relPath) in batch.enumerated() {
@@ -1387,6 +1390,9 @@ struct CatalogReadQueries {
                             size: sqlite3_column_int64(stmt, 10)
                         )]
                     )
+                }
+                if sqlite3_column_type(stmt, 11) != SQLITE_NULL {
+                    result[relPath]?.librarySortValues = .init(dateAdded: Date(timeIntervalSince1970: self.columnDouble(stmt, 11)))
                 }
             }
         }

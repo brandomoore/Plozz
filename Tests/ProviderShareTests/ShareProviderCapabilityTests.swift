@@ -819,6 +819,9 @@ final class ShareProviderCapabilityTests: XCTestCase {
                     )
                 )
                 XCTAssertEqual(page.totalCount, expected.count)
+                if let item = page.items.first, item.id == "movie:newer-2001" {
+                    XCTAssertEqual(item.librarySortValues?.dateAdded, Date(timeIntervalSince1970: 300))
+                }
                 pagedIDs.append(contentsOf: page.items.map(\.id))
             }
             XCTAssertEqual(pagedIDs, expected)
@@ -1097,6 +1100,34 @@ final class ShareProviderCapabilityTests: XCTestCase {
         XCTAssertEqual(latest.map(\.title), ["Alpha", "Beta"])
         XCTAssertFalse(coordinator.catalogReaderRequests.isEmpty)
         XCTAssertTrue(coordinator.catalogReaderRequests.allSatisfy { $0 == "share:nas.local/Media" })
+    }
+
+    func testPersonalRowRetriesCancelledListingAndKeepsInventoryLocalToTraversal() async throws {
+        let session = makeSession(configuration: .init(name: "Family", contentType: .personalVideos))
+        let fs = CapabilityFakeFileSystem(entries: try ["One.mp4", "Two.mp4"].map {
+            try .init(relativePath: $0, kind: .file)
+        })
+        let provider = ShareProvider(session: session, sessionFactory: { try CapabilityFakeSession(fileSystem: fs, role: $0) },
+                                     catalogStore: FakeCatalogReader())
+        let source = HomeContentSource(feed: .library(.folder), accountID: "a", serverUserID: session.userID,
+                                       libraryID: ShareLibraryStore.rootLibraryID, title: "Family")
+        func traversal() -> HomeContentPageLoader.Session {
+            .init(accounts: [.init(account: .init(id: "a", from: session), provider: provider)], visibility: .default) { _ in [] }
+        }
+        let loader = traversal()
+        await fs.cancelNextListing()
+        do {
+            _ = try await loader.load(source, start: 0, limit: 1)
+            XCTFail("Cancelled membership must remain retryable")
+        } catch is CancellationError {}
+        let first = try await loader.load(source, start: 0, limit: 1)
+        let second = try await loader.load(source, start: 1, limit: 1)
+        XCTAssertEqual((first.items + second.items).map(\.id), ["f:One.mp4", "f:Two.mp4"])
+        var listings = await fs.listingCount
+        XCTAssertEqual(listings, 2)
+        _ = try await traversal().load(source, start: 0, limit: 1)
+        listings = await fs.listingCount
+        XCTAssertEqual(listings, 3)
     }
 
     func testDateSortedRecentlyAddedPreviewReadsShareCatalogOnce() async throws {
@@ -1388,7 +1419,7 @@ final class ShareProviderCapabilityTests: XCTestCase {
     }
 }
 
-private final class CapabilityFakeSession: MediaTransportSession, @unchecked Sendable {
+final class CapabilityFakeSession: MediaTransportSession, @unchecked Sendable {
     let key: MediaTransportSessionKey
     let fileSystem: any MediaTransportFileSystem
 
@@ -1414,8 +1445,11 @@ private final class CapabilityFakeSession: MediaTransportSession, @unchecked Sen
     func isHealthy() async -> Bool { true }
 }
 
-private actor CapabilityFakeFileSystem: MediaTransportFileSystem {
+actor CapabilityFakeFileSystem: MediaTransportFileSystem {
     private var statEntry: RemoteFileEntry?
+    private(set) var listingCount = 0
+    private var cancelsListing = false
+    func cancelNextListing() { cancelsListing = true }
     private let entries: [RemoteFileEntry]
     private let directories: [String: [RemoteFileEntry]]
 
@@ -1440,7 +1474,12 @@ private actor CapabilityFakeFileSystem: MediaTransportFileSystem {
     }
 
     func list(relativePath: String) async throws -> [RemoteFileEntry] {
-        relativePath.isEmpty ? entries : directories[relativePath] ?? []
+        listingCount += 1
+        if cancelsListing {
+            cancelsListing = false
+            throw CancellationError()
+        }
+        return relativePath.isEmpty ? entries : directories[relativePath] ?? []
     }
 
     func setStatEntry(_ entry: RemoteFileEntry) { statEntry = entry }

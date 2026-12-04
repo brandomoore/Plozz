@@ -44,13 +44,25 @@ public struct HomeContentQuery: Codable, Hashable, Sendable {
             visited += 1
             if visited.isMultiple(of: 256) { try checkCancellation() }
             return (media == .all || (media == .movies ? $0.kind == .movie : [.series, .season, .episode].contains($0.kind)))
-                && (filters.isEmpty || LibraryQueryRecord($0, includeFormats: false).matches(filters))
+                && matchesFilters($0)
         }
         guard let sort else { return filtered }
         if watchlistDates && sort.field == .dateAdded {
             return WatchlistBrowsePreferences(sort: sort).items(from: filtered)
         }
         return try MediaItemSortOrder.sorted(filtered, by: sort, checkCancellation: checkCancellation)
+    }
+
+    private func matchesFilters(_ item: MediaItem) -> Bool {
+        if filters.genre == nil, filters.year == nil {
+            switch filters.filter {
+            case .all: return true
+            case .unwatched: return !LibraryQueryRecord.isCompleted(item)
+            case .inProgress: return LibraryQueryRecord.isInProgress(item)
+            default: break
+            }
+        }
+        return LibraryQueryRecord(item, includeFormats: false).matches(filters)
     }
 
     public func hash(into hasher: inout Hasher) {

@@ -38,6 +38,8 @@ public enum HomeContentPageLoader {
         private var recommendationCatalogs: [RecommendationKey: RecommendationCatalog] = [:]
         private struct PageKey: Hashable { let source: HomeContentSource.ID; let start: Int; let limit: Int }
         private var pages: [PageKey: HomeRowPage] = [:]
+        private var inventories: [HomeContentSource.ID: HomeRowInventory] = [:]
+        private var inventoryGates: [HomeContentSource.ID: ConcurrencyLimiter] = [:]
         private let cachesPages: Bool
 
         public init(
@@ -76,6 +78,22 @@ public enum HomeContentPageLoader {
             try Task.checkCancellation()
             let key = PageKey(source: source.id, start: start, limit: limit)
             if let page = pages[key] { return page }
+            if let account = accounts.first(where: source.matches),
+               let provider = account.provider as? any HomeRowInventoryProviding,
+               let load = provider.homeRowInventoryLoader(for: source) {
+                let gate = inventoryGates[source.id] ?? ConcurrencyLimiter(limit: 1)
+                inventoryGates[source.id] = gate
+                let inventory = try await gate.runUnlessCancelled {
+                    try await self.inventory(source.id, load: load)
+                }
+                let page = try await HomeContentPageLoader.admit(
+                    inventory.page(start: start, limit: limit), source: source, start: start,
+                    account: account, visibility: visibility
+                )
+                try Task.checkCancellation()
+                if cachesPages { pages[key] = page }
+                return page
+            }
             if case let .recommendation(id, kind) = source.feed,
                id != LibraryHomeRowKind.recentlyAdded.rawValue, id != LibraryHomeRowKind.nextUp.rawValue,
                recommendations[source.id] == nil {
@@ -103,6 +121,16 @@ public enum HomeContentPageLoader {
             try Task.checkCancellation()
             if cachesPages { pages[key] = page }
             return page
+        }
+
+        private func inventory(_ id: HomeContentSource.ID, load: @Sendable () async throws -> HomeRowInventory)
+            async throws -> HomeRowInventory {
+            if let cached = inventories[id] { return cached }
+            let result = try await load()
+            try Task.checkCancellation()
+            guard recommendationScope?.isActive != false else { throw CancellationError() }
+            inventories[id] = result
+            return result
         }
 
         private func recommendationCatalog(
@@ -248,6 +276,11 @@ public enum HomeContentPageLoader {
         case .home:
             throw AppError.invalidResponse
         }
+        return try await admit(page, source: source, start: start, account: account, visibility: visibility)
+    }
+
+    private static func admit(_ page: HomeRowPage, source: HomeContentSource, start: Int,
+                              account: ResolvedAccount, visibility: HomeLibraryVisibility) async throws -> HomeRowPage {
         try Task.checkCancellation()
         guard page.nextOffset.map({ $0 > start }) ?? true,
               page.items.allSatisfy({ !$0.id.isEmpty }) else { throw AppError.invalidResponse }
@@ -263,7 +296,7 @@ public enum HomeContentPageLoader {
         default: isRecentlyAdded = false; isHistory = false
         }
         let candidates = isRecentlyAdded && visibility.hideWatchedRecentlyAdded
-            ? try await provider.recentlyAddedWatchState(page.items) : page.items
+            ? try await account.provider.recentlyAddedWatchState(page.items) : page.items
         let items = candidates.map {
             $0.taggingSource(account.account.id).taggingLibrary($0.libraryID ?? source.libraryID)
         }.filter {
