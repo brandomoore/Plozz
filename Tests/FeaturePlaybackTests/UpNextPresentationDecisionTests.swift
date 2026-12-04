@@ -44,6 +44,34 @@ final class UpNextPresentationDecisionTests: XCTestCase {
     }
 
 
+    @MainActor
+    func testWholeSecondCreditsRecognizeFractionalEOFUnlessContentFollows() {
+        let controls = PlayerControlsModel()
+        controls.upNextCard.info = UpNextInfo(
+            episode: .init(id: "next", title: "Next", kind: .episode),
+            showName: Text(verbatim: "Show"), metaLine: nil, thumbnailURLs: [], blurThumbnail: false
+        )
+        controls.skipModes = SkipMarkerModes(base: .on)
+        let credits = MediaSegment(kind: .credits, start: 850, end: 900)
+        controls.skipSegments.segments = [credits]
+        controls.currentSeconds = 860
+        XCTAssertFalse(controls.upNextActive)
+        controls.duration = 900.792
+        XCTAssertTrue(controls.upNextActive)
+        XCTAssertFalse(controls.skipButtonVisible)
+        controls.duration = 901
+        XCTAssertFalse(controls.upNextActive)
+        controls.duration = 900.792
+        controls.infoCard.chapters = [.init(start: 900.1)]
+        XCTAssertFalse(controls.upNextActive)
+        controls.infoCard.chapters = []
+        controls.skipSegments.segments = [credits].normalizedSkipMarkers(
+            protecting: .init(kind: .unknown, start: 900, end: 900.792)
+        ).normalizedSkipMarkers(duration: controls.duration)
+        XCTAssertFalse(controls.upNextActive)
+        XCTAssertTrue(controls.skipButtonVisible)
+    }
+
     private func decide(
         skipMode: SkipIntrosMode,
         wasSeekEntered: Bool = false,

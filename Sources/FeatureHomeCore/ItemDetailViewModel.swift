@@ -2682,7 +2682,7 @@ public final class ItemDetailViewModel {
             episode = try await scopedProvider.resumeEpisode(inSeries: item.id)
         } else {
             // A preview-sized feed can miss a series farther down Continue Watching.
-            let feed = try await provider.continueWatching(limit: .max)
+            let feed = try await provider.homeContinueWatching(limit: .max, inLibraries: nil, separateNextUp: false)
             episode = feed.first { $0.seriesID == item.id }
         }
         guard let episode else { return nil }

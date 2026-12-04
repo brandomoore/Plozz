@@ -49,9 +49,32 @@ public struct ContinueWatchingPolicy: Sendable, Equatable, Codable {
     /// Eligible titles with no age bound or presentation limit.
     public static let unbounded = ContinueWatchingPolicy(rowLimit: .max, nextUpCutoff: nil)
 
+    public static let resumeThresholdBounds: ClosedRange<TimeInterval> = 5...60
+
     public static func minimumResumePosition(duration: TimeInterval?) -> TimeInterval {
-        guard let duration, duration.isFinite, duration > 0 else { return 60 }
-        return min(60, max(5, duration * 0.05))
+        guard let duration, duration.isFinite, duration > 0 else { return resumeThresholdBounds.upperBound }
+        return min(resumeThresholdBounds.upperBound, max(resumeThresholdBounds.lowerBound, duration * 0.05))
+    }
+
+    public static func isBriefResume(_ position: TimeInterval?, duration: TimeInterval?) -> Bool {
+        guard let position else { return false }
+        return position > 0 && position < minimumResumePosition(duration: duration)
+    }
+
+    /// Only call with independent evidence this episode belongs on Next Up.
+    /// A short offset alone is not evidence that the viewer started a series.
+    public static func presentingNextUp(_ item: MediaItem) -> MediaItem {
+        guard item.kind == .episode, !item.isPlayed,
+              isBriefResume(item.resumePosition, duration: item.runtime) else { return item }
+        var copy = item
+        copy.resumePosition = nil
+        copy.playedPercentage = nil
+        return copy
+    }
+
+    public static func preservesSuggestion(_ item: MediaItem, afterResume position: TimeInterval?) -> Bool {
+        item.kind == .episode && !item.isPlayed && (item.resumePosition ?? 0) == 0
+            && isBriefResume(position, duration: item.runtime)
     }
 
     /// Resume storage is independent of row eligibility. Zero-position episodes

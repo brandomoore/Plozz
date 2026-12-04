@@ -28,6 +28,7 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
     @ObservationIgnored private let merge: @Sendable ([[MediaItem]]) -> [MediaItem]
     @ObservationIgnored private let snapshotProvider: (@MainActor () -> [MediaItem]?)?
     @ObservationIgnored private let watchlistDates: Bool
+    @ObservationIgnored private let preservesNextUpSuggestions: Bool
     @ObservationIgnored private var mutations: [MediaItemMutation] = []
     @ObservationIgnored private var openingPreview: [MediaItem]?
     @ObservationIgnored private var groups: [[MediaItem]]
@@ -39,6 +40,7 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
         style: LibrarySection.Style = .poster,
         snapshot: [MediaItem] = [], loaders: [PageLoader] = [], contentPager: HomeContentPager? = nil,
         snapshotProvider: (@MainActor () -> [MediaItem]?)? = nil, watchlistDates: Bool = false,
+        preservesNextUpSuggestions: Bool = false,
         query: HomeRowBrowseQuery = .init(),
         isCurrent: @escaping @MainActor () -> Bool = { true },
         merge: @escaping @Sendable ([[MediaItem]]) -> [MediaItem] = { $0.flatMap { $0 } }
@@ -53,6 +55,7 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
         self.merge = merge
         self.snapshotProvider = snapshotProvider
         self.watchlistDates = watchlistDates
+        self.preservesNextUpSuggestions = preservesNextUpSuggestions
         self.query = query
         let snapshot = isCurrent() ? snapshot : []
         groups = contentPager != nil ? [[]] : loaders.isEmpty ? [snapshot] : Array(repeating: [], count: loaders.count)
@@ -126,6 +129,7 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
     private func project(query: HomeRowBrowseQuery, generation token: Int, isMutation: Bool = false) async throws {
         let merge = merge
         let watchlistDates = watchlistDates
+        let preservesNextUp = preservesNextUpSuggestions
         while true {
             let preview = isMutation ? openingPreview : nil
             let groups = preview.map { [$0] } ?? self.groups
@@ -135,7 +139,9 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
                 let updated = try mutations.isEmpty ? groups : groups.map { group in
                     try group.enumerated().map { index, item in
                         if index.isMultiple(of: 256) { try Task.checkCancellation() }
-                        return mutations.reduce(item) { $1.applied(to: $0) }
+                        return mutations.reduce(item) { card, mutation in
+                            preservesNextUp && mutation.preservesNextUp(card) ? card : mutation.applied(to: card)
+                        }
                     }
                 }
                 let all = merge(updated)

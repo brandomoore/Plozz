@@ -799,8 +799,8 @@ public struct HomeAggregator: Sendable {
                     switch feed {
                     case .continueWatching:
                         if visibility.mergesNextUpRows {
-                            items = try await provider.continueWatching(
-                                limit: continueWatchingLimit, inLibraries: nil
+                            items = try await provider.homeContinueWatching(
+                                limit: continueWatchingLimit, inLibraries: nil, separateNextUp: false
                             )
                         } else if let row = visibility.rowCustomization?.availableServerRows.first(where: {
                             $0.accountID == resolved.account.id && $0.section.kind == .continueWatching

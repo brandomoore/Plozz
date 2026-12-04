@@ -279,7 +279,7 @@ struct PlozziOSPlayerView: View {
                     handoffTask = nil
                     return
                 }
-                await outgoing.stop()
+                await outgoing.stop(advancingTo: candidate)
                 guard !Task.isCancelled, isPresented, viewModel === outgoing,
                       isCurrentPlaybackSession else {
                     handoffTask = nil

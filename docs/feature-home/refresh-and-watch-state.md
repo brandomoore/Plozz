@@ -110,6 +110,12 @@ the negative controls. Local evidence:
 
 ## Continue Watching watch actions
 
+A brief first play does not add a series to Home. When a provider already
+identifies an unwatched successor, a below-threshold play leaves it available
+from the beginning. The same rule applies to combined and separate Next Up
+rows, including while a progress write is pending. It does not mark episodes
+watched, infer history from episode numbers, or override an explicit dismissal.
+
 In-progress movies, episodes and videos offer both **Mark as Watched** and
 **Mark as Unwatched** in the shared TV/mobile menu. Mark as Unwatched resets
 completion and saved progress, as if the selected item had not been started.

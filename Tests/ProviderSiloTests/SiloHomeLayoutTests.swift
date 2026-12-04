@@ -240,7 +240,7 @@ extension SiloProviderTests {
               {"id":"a","section_type":"next_up","items":[
                 {"content_id":"series:1","type":"series","title":"Show","play_content_id":"episode:1","position_seconds":12}]},
               {"id":"b","section_type":"next_up","items":[
-                {"content_id":"series:1","type":"series","title":"Show","play_content_id":"episode:1","position_seconds":34}]}]}
+                {"content_id":"series:1","type":"series","title":"Show","play_content_id":"episode:1","position_seconds":134}]}]}
             """,
             "/api/v2/catalog/items/episode:1": #"{"content_id":"episode:1","type":"episode","title":"Episode","series_id":"series:1"}"#
         ])
@@ -248,8 +248,8 @@ extension SiloProviderTests {
         let result = await provider.serverHomeItems(
             sections: ["a", "b"].map { .init(id: $0, kind: .nextUp) }, limit: 10, excludingLibraryIDs: []
         )
-        XCTAssertEqual(try result["a"]?.get().first?.resumePosition, 12)
-        XCTAssertEqual(try result["b"]?.get().first?.resumePosition, 34)
+        XCTAssertNil(try XCTUnwrap(result["a"]?.get().first).resumePosition)
+        XCTAssertEqual(try result["b"]?.get().first?.resumePosition, 134)
         let requests = await http.requests
         XCTAssertEqual(requests.filter { $0.path.hasPrefix("/api/v2/catalog/items/") }.count, 1)
         XCTAssertFalse(requests.contains { $0.path == "/api/v2/user/libraries" })

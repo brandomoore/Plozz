@@ -249,11 +249,11 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
     }
 
     public func continueWatching(limit: Int) async throws -> [MediaItem] {
-        try await homeContinueWatching(limit: limit, inLibraries: nil, separateNextUp: false)
+        try await continueWatching(limit: limit, inLibraries: nil)
     }
 
     public func continueWatching(limit: Int, inLibraries libraryIDs: [String]?) async throws -> [MediaItem] {
-        try await homeContinueWatching(limit: limit, inLibraries: libraryIDs, separateNextUp: false)
+        try await historyItems(limit: limit, libraryIDs: libraryIDs, separateNextUp: false, forHome: false)
     }
 
     public func homeNextUp(libraryID: String, limit: Int) async throws -> [MediaItem] {
@@ -269,6 +269,12 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
 
     public func homeContinueWatching(
         limit: Int, inLibraries libraryIDs: [String]?, separateNextUp: Bool
+    ) async throws -> [MediaItem] {
+        try await historyItems(limit: limit, libraryIDs: libraryIDs, separateNextUp: separateNextUp, forHome: true)
+    }
+
+    private func historyItems(
+        limit: Int, libraryIDs: [String]?, separateNextUp: Bool, forHome: Bool
     ) async throws -> [MediaItem] {
         guard limit > 0 else { return [] }
         // Canonicalize ALL stored state before filtering/limiting so several legacy
@@ -310,12 +316,14 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
                 continue
             }
             if libraryIDs?.contains(base.libraryID ?? ShareLibraryStore.rootLibraryID) != false {
-                items.append(ShareWatchStateService.stamped(base, with: record))
+                let item = ShareWatchStateService.stamped(base, with: record)
+                guard !forHome || ContinueWatchingPolicy.admits(item) else { continue }
+                items.append(item)
                 if items.count == limit { break }
             }
         }
         if !separateNextUp, !isPersonalVideos {
-            let suggestions = try await watchState.nextUp(from: byCanonical)
+            let suggestions = try await watchState.nextUp(from: byCanonical, ignoringBriefResumes: forHome)
             items += suggestions.filter { libraryIDs?.contains($0.libraryID ?? ShareLibraryStore.rootLibraryID) != false }
         }
         // Device-observable (in-app log ring) so a missing Continue Watching row

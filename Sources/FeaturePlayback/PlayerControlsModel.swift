@@ -749,9 +749,13 @@ public final class PlayerControlsModel {
     public var creditsOwnedByUpNext: Bool {
         guard upNextCard.info != nil, let credits = activeCreditsSegment,
               duration.isFinite, duration > 0 else { return false }
-        // A finite credits window can end at another scene, even when it is the
-        // last reported marker. Only a window reaching EOF can hand off early.
-        return credits.end >= duration
+        guard credits.followingSceneStart == nil else { return false }
+        if credits.end >= duration { return true }
+        // A marker timed in whole seconds can describe the same EOF as a
+        // fractional media clock. Never round across a known following chapter or marker.
+        return credits.end == duration.rounded(.down)
+            && !infoCard.chapters.contains { $0.start >= credits.end && $0.start < duration }
+            && !skipSegments.segments.contains { $0.start >= credits.end && $0.start < duration }
     }
 
     /// Seconds before the end at which the Up Next card appears when there is NO

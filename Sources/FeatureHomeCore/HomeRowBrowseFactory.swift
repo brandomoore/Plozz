@@ -57,6 +57,7 @@ enum HomeRowBrowseFactory {
         var isRecentlyAdded = false
         var watchlistDates = false
         var isContinueWatching = false
+        var isNextUp = false
 
         func append(
             accountID: String, libraryID: String? = nil, history: Bool = false,
@@ -122,6 +123,7 @@ enum HomeRowBrowseFactory {
             let section = libraryRow.section
             isContinueWatching = section.id == "continueWatching"
                 || row.choice.serverRow?.section.kind == .continueWatching
+            isNextUp = section.id == "nextUp" || row.choice.serverRow?.section.kind == .nextUp
             // Collection-cover shape reflects its artwork and cover preference,
             // not the special presentation of a history or collection-member rail.
             if CollectionCoverLayout.isCollectionGroup(section.items) {
@@ -197,7 +199,8 @@ enum HomeRowBrowseFactory {
             title: title, localizedTitle: localizedTitle, titleSuffix: titleSuffix,
             style: style,
             snapshot: snapshot, loaders: loaders, snapshotProvider: snapshotProvider,
-            watchlistDates: watchlistDates, isCurrent: { isAdmitted && isCurrent() }
+            watchlistDates: watchlistDates, preservesNextUpSuggestions: isContinueWatching || isNextUp,
+            isCurrent: { isAdmitted && isCurrent() }
         ) { groups in
             let items = mergeSources ? MediaItemMerger.merge(
                 HomeAggregator.interleave(groups), serverInfo: { serverInfo[$0] }, identitySources: identitySources

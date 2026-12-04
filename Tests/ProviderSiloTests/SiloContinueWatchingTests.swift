@@ -114,6 +114,28 @@ extension SiloProviderTests {
         XCTAssertTrue(requests.allSatisfy { $0.headers["X-Profile-Id"] == "profile1" })
     }
 
+    func testBriefProgressDoesNotMaskSeparateNextUpEvidence() async throws {
+        let raw = try credential().encoded()
+        let http = SiloContinueWatchingHTTP(
+            pages: ["|": progressPage(["live"]).replacingOccurrences(of: ":120,", with: ":2,")],
+            replies: [
+                "/api/v2/catalog/items/live": liveEpisode,
+                "/api/v2/home/sections": .init(body: """
+                {"sections":[{"id":"next","section_type":"next_up","items":[
+                  {"content_id":"series:2","type":"series","title":"Show","play_content_id":"live"}]}]}
+                """)
+            ]
+        )
+        let provider = try SiloProvider(context: context(raw), credentials: SiloCredentialStub(raw), http: http)
+        let items = try await provider.homeContinueWatching(limit: 1, inLibraries: nil, separateNextUp: false)
+        XCTAssertEqual(items.map(\.id), ["live"])
+        XCTAssertNil(items.first?.resumePosition)
+        let requests = await http.requests
+        XCTAssertEqual(requests.filter { $0.path == "/api/v2/catalog/items/live" }.count, 1)
+        let history = try await provider.continueWatching(limit: 1)
+        XCTAssertEqual(history.first?.resumePosition, 2)
+    }
+
     func testContinueWatchingBackfillsMissingItemsWithStableCursorPageSize() async throws {
         let raw = try credential().encoded()
         let http = SiloContinueWatchingHTTP(

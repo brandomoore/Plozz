@@ -214,7 +214,7 @@ struct ShareWatchStateService: Sendable {
     // MARK: Record lookup
 
     /// Only hydrate the proposed successor, not every watched episode's art and metadata.
-    func nextUp(from records: [String: ShareWatchStore.Record]) async throws -> [MediaItem] {
+    func nextUp(from records: [String: ShareWatchStore.Record], ignoringBriefResumes: Bool = true) async throws -> [MediaItem] {
         guard usesCatalogClassification else { return [] }
         let completed = records.compactMap { $0.value.played ? $0.key : nil }
         guard !completed.isEmpty else { return [] }
@@ -224,10 +224,26 @@ struct ShareWatchStateService: Sendable {
             try Task.checkCancellation()
             let files = await catalog.episodeWatchIdentities(seriesKey: key)
             // Resume the active file instead, including when the viewer has hidden it.
-            guard !files.contains(where: {
-                guard let record = records[$0.fileID] else { return false }
-                return !record.played && record.position > 1
-            }) else { continue }
+            var hasResume = false
+            for file in files {
+                guard let record = records[file.fileID], !record.played, record.position > 1 else { continue }
+                if !ignoringBriefResumes {
+                    hasResume = true
+                    break
+                }
+                // Only an offset between the policy's floor and ceiling depends
+                // on runtime. Use the same catalog-first duration as the resume card.
+                var duration = record.duration
+                let bounds = ContinueWatchingPolicy.resumeThresholdBounds
+                if (bounds.lowerBound..<bounds.upperBound).contains(record.position) {
+                    duration = await catalog.item(id: file.fileID)?.runtime ?? duration
+                }
+                if !ContinueWatchingPolicy.isBriefResume(record.position, duration: duration) {
+                    hasResume = true
+                    break
+                }
+            }
+            guard !hasResume else { continue }
             let numbered = files.compactMap { file -> (season: Int, episode: Int, id: String)? in
                 guard file.season > 0, let episode = Int(file.logicalKey), episode > 0 else { return nil }
                 return (file.season, episode, file.fileID)

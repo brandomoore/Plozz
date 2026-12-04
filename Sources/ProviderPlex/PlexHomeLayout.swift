@@ -171,11 +171,12 @@ extension PlexProvider: HomeLayoutInventoryProviding {
         if section.id == "plex:continueWatching" {
             let requestLimit = limit > 100 || !excludingLibraryIDs.isEmpty ? Int.max : limit
             let (metadata, _) = try await resumeFeed(limit: requestLimit)
-            return Array(metadata.filter {
+            let visible = metadata.filter {
                 guard Self.isServerHomeVideo($0) else { return false }
                 return $0.librarySectionID.map { !excludingLibraryIDs.contains(String($0)) }
                     ?? excludingLibraryIDs.isEmpty
-            }.prefix(limit)).map(map(metadata:))
+            }
+            return try await historyItems(Array(visible.prefix(limit)), forHome: true, enrichAll: false)
         }
         guard section.libraryID != nil else { throw AppError.invalidResponse }
         let results = await serverHomeItems(

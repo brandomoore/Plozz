@@ -488,8 +488,8 @@ public final class AggregatedLibraryProvider: MediaLibraryQueryProviding, Librar
             for (index, source) in sources.enumerated() {
                 group.addTask {
                     do {
-                        let items = try await source.provider.continueWatching(
-                            limit: limit, inLibraries: [source.containerID]
+                        let items = try await source.provider.homeContinueWatching(
+                            limit: limit, inLibraries: [source.containerID], separateNextUp: false
                         )
                         return (index, .success(items.filter { $0.libraryID == source.containerID }.map {
                             $0.taggingSource(source.accountID)

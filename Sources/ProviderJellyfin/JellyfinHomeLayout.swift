@@ -181,27 +181,9 @@ extension JellyfinProvider: HomeLatestSnapshotProviding {
         guard limit > 0, section.kind != .libraries, section.kind != .liveTV,
               section.libraryID.map({ !excludingLibraryIDs.contains($0) }) ?? true else { return [] }
         let boundedLimit = section.kind == .continueWatching || !isPreview ? limit : min(limit, 100)
-        if section.id.hasPrefix("emby:") {
-            guard kind == .emby else { throw AppError.invalidResponse }
-            let nativeID = String(section.id.dropFirst("emby:".count))
-            let parents = try await homeParents(
-                for: section, excluding: excludingLibraryIDs, allowedParents: allowedParents
-            )
-            var result: [MediaItem] = []
-            var seen = Set<String>()
-            for parent in parents {
-                try Task.checkCancellation()
-                let items = try await client.nativeHomeItems(
-                    userID: session.userID, sectionID: nativeID,
-                    limit: boundedLimit, parentID: parent
-                )
-                result += items.filter { Self.isHomeVideo($0) && seen.insert($0.Id).inserted }
-                    .map { map(item: $0).taggingLibrary(parent) }
-            }
-            return Array(result.prefix(boundedLimit))
-        }
-        guard section.id.hasPrefix("web:") else { throw AppError.invalidResponse }
-        if section.kind == .recordings {
+        let isNative = kind == .emby && section.id.hasPrefix("emby:")
+        guard isNative || section.id.hasPrefix("web:") else { throw AppError.invalidResponse }
+        if !isNative, section.kind == .recordings {
             // Recordings has no library filter or reliable root-library attribution.
             // Do not let this unscoped endpoint bypass a hidden library.
             guard excludingLibraryIDs.isEmpty else { return [] }
@@ -218,25 +200,32 @@ extension JellyfinProvider: HomeLatestSnapshotProviding {
         for parent in parents {
             try Task.checkCancellation()
             let items: [BaseItemDto]
-            switch section.kind {
-            case .continueWatching:
+            if isNative {
+                items = try await client.nativeHomeItems(
+                    userID: session.userID, sectionID: String(section.id.dropFirst("emby:".count)),
+                    limit: boundedLimit, parentID: parent
+                )
+            } else if section.kind == .continueWatching {
                 items = try await client.resumeItems(
                     userID: session.userID, limit: boundedLimit, parentID: parent
                 )
-            case .nextUp:
+            } else if section.kind == .nextUp {
                 items = try await client.nextUpItems(
                     userID: session.userID, limit: boundedLimit, parentID: parent
                 )
-            case .recentlyAdded:
+            } else if section.kind == .recentlyAdded {
                 guard let parent else { throw AppError.invalidResponse }
                 items = try await client.latestItems(
                     userID: session.userID, limit: boundedLimit, parentID: parent, videoOnly: true
                 )
-            default:
+            } else {
                 throw AppError.invalidResponse
             }
-            result += items.filter { Self.isHomeVideo($0) && seen.insert($0.Id).inserted }
-                .map { map(item: $0).taggingLibrary(parent) }
+            for dto in items where Self.isHomeVideo(dto) {
+                let item = map(item: dto).taggingLibrary(parent)
+                guard seen.insert(dto.Id).inserted else { continue }
+                result.append(section.kind == .nextUp ? ContinueWatchingPolicy.presentingNextUp(item) : item)
+            }
         }
         return Array(result.prefix(boundedLimit))
     }
