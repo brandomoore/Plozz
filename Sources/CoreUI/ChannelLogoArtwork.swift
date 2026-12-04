@@ -279,4 +279,72 @@ public extension EnvironmentValues {
         set { self[ChannelLogoPreservesSourceCornersKey.self] = newValue }
     }
 }
+
+/// Plate backing colors resolved by the shared ``ChannelLogoArtwork`` tone rules,
+/// exposed for imperative UIKit guide tiles so tvOS and iOS render identical plates.
+public struct ChannelLogoPlateColors: Equatable, Sendable {
+    public let red: Double
+    public let green: Double
+    public let blue: Double
+
+    public var uiColor: UIColor {
+        UIColor(red: red, green: green, blue: blue, alpha: 1)
+    }
+
+    public var isLight: Bool {
+        0.2126 * red + 0.7152 * green + 0.0722 * blue > 0.55
+    }
+
+    fileprivate init(_ plate: ChannelLogoPlate) {
+        self.red = plate.red
+        self.green = plate.green
+        self.blue = plate.blue
+    }
+}
+
+/// A prepared and tone-analysed channel logo ready for UIKit station cells.
+public struct ChannelLogoResolvedArtwork: @unchecked Sendable {
+    public let image: UIImage
+    public let plate: ChannelLogoPlateColors
+    public let rendersInkLight: Bool
+    public let isTile: Bool
+    public let hasSourcePlate: Bool
+}
+
+/// Shared UIKit entrypoint for ``ChannelLogoArtwork``'s caching and tone pipeline
+/// (`HeroLogoMemo` + `HeroLogoPipeline` + `HeroLogoAnalysis`), avoiding a parallel loader.
+@MainActor
+public enum ChannelLogoUIKitLoader {
+    public static func defaultPlate(prefersLight: Bool) -> ChannelLogoPlateColors {
+        ChannelLogoPlateColors(ChannelLogoPlate(tone: nil, prefersLight: prefersLight))
+    }
+
+    public static func cached(for url: URL, prefersLight: Bool) -> ChannelLogoResolvedArtwork? {
+        guard let processed = HeroLogoMemo.value(for: HeroLogoMemo.key(for: [.remote(url)])) else {
+            return nil
+        }
+        return resolved(from: processed, prefersLight: prefersLight)
+    }
+
+    public static func load(for url: URL, prefersLight: Bool) async -> ChannelLogoResolvedArtwork? {
+        if let hit = cached(for: url, prefersLight: prefersLight) { return hit }
+        guard let prepared = await HeroLogoPipeline.shared.preparedLogo(for: .remote(url)) else {
+            return nil
+        }
+        guard !Task.isCancelled else { return nil }
+        let processed = HeroLogoAnalysis.analyze(prepared, backgroundSample: nil)
+        HeroLogoMemo.store(processed, for: HeroLogoMemo.key(for: [.remote(url)]))
+        return resolved(from: processed, prefersLight: prefersLight)
+    }
+
+    private static func resolved(from processed: ProcessedLogo, prefersLight: Bool) -> ChannelLogoResolvedArtwork {
+        ChannelLogoResolvedArtwork(
+            image: processed.image,
+            plate: ChannelLogoPlateColors(ChannelLogoPlate(tone: processed.tone, prefersLight: prefersLight)),
+            rendersInkLight: ChannelLogoPlate.rendersInkLight(processed.tone, prefersLight: prefersLight),
+            isTile: ChannelLogoPlate.showsAsTile(processed.tone),
+            hasSourcePlate: processed.tone.backgroundPlate != nil
+        )
+    }
+}
 #endif

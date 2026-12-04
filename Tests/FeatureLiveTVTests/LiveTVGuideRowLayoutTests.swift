@@ -411,6 +411,11 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
             id: "station", number: 1, name: "Test station", category: "News",
             symbol: "tv", accent: 0, source: .iptv, tagline: ""
         )
+        let size = CGSize(width: 1_000, height: 400)
+        let window = UIWindow(frame: CGRect(origin: .zero, size: size))
+        window.backgroundColor = .clear
+        window.isOpaque = false
+        defer { window.isHidden = true; window.rootViewController = nil }
         for programs in [[], [program("Test program", from: 0, to: 3_600)]] {
             let model = LiveTVPrototypeModel(now: start.addingTimeInterval(1_800), channels: [channel])
             try model.replacePrograms(programs)
@@ -427,15 +432,29 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
             )
             .environment(\.plozzReduceTransparency, false)
             .environment(\.themePalette, ThemePalette.dark)
+            .frame(width: size.width, height: size.height)
+            let host = UIHostingController(rootView: browser)
+            host.safeAreaRegions = []
+            host.view.backgroundColor = .clear
+            host.view.isOpaque = false
+            host.view.frame = CGRect(origin: .zero, size: size)
+            window.rootViewController = host
+            window.isHidden = false
+            window.layoutIfNeeded()
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.opaque = false
+            let image = UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+                host.view.layer.render(in: ctx.cgContext)
+            }
+            let pixels = try rgbaPixels(XCTUnwrap(image.cgImage))
             let innerWidth: CGFloat = 1_000 - PrototypeLayout.guideInset - PrototypeLayout.guideTrailingInset
             let x = Int(PrototypeLayout.guideInset + PrototypeLayout.stationWidth(for: innerWidth)
                 + PrototypeLayout.columnGap + PrototypeLayout.timelineWidth(for: innerWidth) / 4)
             let top = Int(PrototypeLayout.guideInset)
-            let samples = try alphaSamples(
-                browser, size: CGSize(width: 1_000, height: 400),
-                points: [(x, top + 2), (x, top + 40),
-                         (x, top + 44 + Int(PrototypeLayout.gap - PrototypeNowMarker.size.height) + 4)]
-            )
+            let points = [(x, top + 2), (x, top + 40),
+                          (x, top + 44 + Int(PrototypeLayout.gap - PrototypeNowMarker.size.height) + 4)]
+            let samples = points.map { px, py in pixels[(py * Int(size.width) + px) * 4 + 3] }
             XCTAssertTrue(samples.prefix(2).allSatisfy { $0 < 80 }, "\(samples)")
             XCTAssertGreaterThan(try XCTUnwrap(samples.last), 190, "\(samples), listings: \(programs.count)")
         }
