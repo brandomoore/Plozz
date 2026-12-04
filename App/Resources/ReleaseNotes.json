@@ -2,6 +2,48 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/076.6",
+      "version": "2026.12.3",
+      "marketingVersion": "2026.11.29",
+      "build": "76.6",
+      "releasedAt": "2026-12-03",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            "Use plozz:// links to open or play movies, shows, seasons and episodes in your library.",
+            "Sign in with Emby Connect without entering a server address.",
+            "Sort TV shows by the most recent episode added to your library.",
+            "Add backup server addresses for Live TV playlists and Xtream accounts.",
+            {"text": "Hide or restore Music in app navigation.", "platforms": ["iOS"]}
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            "Home separates premieres in Coming Soon from the next episodes of ongoing shows in Upcoming.",
+            "Home keeps cached rows visible while refreshing and loads less data for Recently Added.",
+            "Pause and resume new profile setup, or unlock a saved Silo profile with its PIN without pairing again.",
+            "Playback remembers your volume boost and movie soundtrack choices. Audio preferences now distinguish regional dubs.",
+            "Diagnostic reports confirm delivery and give you a reference to include in a bug report.",
+            {"text": "Season Requests shows download progress or a future premiere date separately from offline Downloads.", "platforms": ["iOS"]},
+            {"text": "Top Shelf restores saved cards when you return to a Plozz profile. Switching Apple TV profiles alone may still show the last Plozz profile’s cards.", "platforms": ["tvOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            "Watched episodes could still appear as upcoming on Home.",
+            "Emby library filters could omit genres and years.",
+            "Some Plex, Jellyfin and Emby movies could fail to start. Some remote HEVC videos could time out before the first frame.",
+            "Plozz Channels could play the wrong soundtrack when Original audio was selected.",
+            {"text": "Normal video framing could leave uneven borders in fullscreen.", "platforms": ["iOS"]},
+            {"text": "Opening Playback Info could close the app. Long labels could keep scrolling after focus moved away.", "platforms": ["tvOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/076.5",
       "version": "2026.12.2",
       "marketingVersion": "2026.11.29",
