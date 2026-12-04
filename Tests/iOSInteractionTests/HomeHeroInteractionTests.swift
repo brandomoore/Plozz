@@ -161,6 +161,29 @@ final class HomeHeroInteractionTests: XCTestCase {
         XCTAssertEqual(artwork.value as? String, "Hero Movie", "Vertical scrolling must not page the carousel.")
     }
 
+    func testVerticalRailDetailPlayAlignsWithHomeWithoutScrolling() throws {
+        app.terminate()
+        app.launchArguments += ["--hero-native-chrome"]
+        app.launch()
+        let home = app.buttons["Home"].firstMatch
+        let search = app.buttons["Search"].firstMatch
+        XCTAssertTrue(home.waitForExistence(timeout: 10))
+        XCTAssertTrue(search.exists)
+        try XCTSkipUnless(abs(home.frame.midX - search.frame.midX) < 4
+                          && abs(home.frame.midY - search.frame.midY) > 30,
+                          "Requires a native vertical tab rail.")
+        let play = app.buttons["home-hero-play"]
+        XCTAssertTrue(play.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let homeBottom = play.frame.maxY
+        let artwork = app.buttons["home-hero-artwork-detail"]
+        artwork.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        let detail = app.buttons["detail-hero-play"]
+        XCTAssertTrue(detail.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        XCTAssertEqual(detail.frame.maxY, homeBottom, accuracy: 6)
+        XCTAssertTrue(app.staticTexts["Details for movie from jellyfin"].firstMatch.exists)
+        capture("vertical-rail-detail-hero")
+    }
+
     func testNativeHeroChromePreservesActionsAndTabNavigation() {
         app.terminate()
         app.launchArguments += ["--hero-native-chrome"]

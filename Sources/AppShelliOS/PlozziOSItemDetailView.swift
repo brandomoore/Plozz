@@ -24,6 +24,7 @@ struct PlozziOSItemDetailView: View {
         KeyedViewStateCache<PlozziOSDetailViewModelKey, ItemDetailViewModel>()
 
     @Environment(HomeViewModel.self) private var homeViewModel: HomeViewModel?
+    @Environment(\.plozziOSUsesVerticalToolbar) private var usesVerticalToolbar
     @Environment(\.locale) private var locale
     let appModel: PlozziOSAppModel
     let provider: (any MediaProvider)?
@@ -64,6 +65,7 @@ struct PlozziOSItemDetailView: View {
 
     var body: some View {
         detailBody
+            .plozziOSTracksHeroContainerHeight(enabled: usesVerticalToolbar)
             .environment(\.plozziOSDetailArtworkReplay, appModel.detailArtworkReplay)
             .modifier(PlozziOSDetailScrollEdge())
             // Detail-path telemetry anchor (PLZXFAN-gated; kind only). Deliberately
@@ -258,6 +260,7 @@ final class PlozziOSDetailScheduleReplay {
 }
 
 private struct PlozziOSCanonicalItemDetailView: View {
+    @Environment(\.plozziOSHeroContainerHeight) private var heroContainerHeight
     @Environment(\.plozziOSMediaLinkIsCurrent) private var isMediaLinkCurrent
     @Environment(\.plozzMetrics) private var metrics
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
@@ -639,7 +642,8 @@ private struct PlozziOSCanonicalItemDetailView: View {
         let trailerPauseThreshold = PlozziOSHeroMetrics.height(
             style: heroStyle,
             surfaceRole: .detail,
-            dynamicTypeSize: dynamicTypeSize
+            dynamicTypeSize: dynamicTypeSize,
+            containerHeight: heroContainerHeight
         ) / 2
         return ScrollView {
             // Only the hero and the first sections exist on the push frame. The

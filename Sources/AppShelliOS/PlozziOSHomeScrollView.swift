@@ -47,6 +47,7 @@ struct PlozziOSObserveHomeContent: ViewModifier {
 }
 
 struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
+    @Environment(\.plozziOSUsesVerticalToolbar) private var usesVerticalToolbar
     @Environment(\.plozzMetrics) private var metrics
     @State private var viewportWidth: CGFloat = 0
     @State private var windowTop: CGFloat?
@@ -98,7 +99,10 @@ struct PlozziOSHomeScrollView<Hero: View, Rows: View, PageActions: View>: View {
 
     @ViewBuilder
     private func styledScroll(safeAreaTop: CGFloat) -> some View {
-        if #available(iOS 26.0, *) {
+        if #available(iOS 26.0, *), heroActive && usesVerticalToolbar {
+            scrollContent(safeAreaTop: safeAreaTop)
+                .scrollEdgeEffectHidden(true, for: .top)
+        } else if #available(iOS 26.0, *) {
             scrollContent(safeAreaTop: safeAreaTop)
                 .scrollEdgeEffectStyle(heroActive && !showsPageActions ? .soft : .automatic, for: .top)
         } else {
@@ -188,6 +192,7 @@ struct PlozziOSHomePageActions: View {
 }
 
 struct PlozziOSReducedTransparencyScrollFade: ViewModifier {
+    @Environment(\.plozziOSUsesVerticalToolbar) private var usesVerticalToolbar
     @Environment(\.accessibilityReduceTransparency) private var systemReduceTransparency
     @Environment(\.plozzReduceTransparency) private var reduceTransparency
     @Environment(\.plozziOSIsRunningOnMac) private var isRunningOnMac
@@ -204,7 +209,7 @@ struct PlozziOSReducedTransparencyScrollFade: ViewModifier {
                 scrolledFraction = fraction
             }
             .overlay(alignment: .top) {
-                if #available(iOS 26.0, *), enabled, !isRunningOnMac,
+                if #available(iOS 26.0, *), enabled, !isRunningOnMac, !usesVerticalToolbar,
                    systemReduceTransparency || reduceTransparency {
                     // Protect status text without restoring the opaque native edge
                     // over the hero. The artwork remains untouched at scroll origin.

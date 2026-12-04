@@ -223,6 +223,7 @@ struct HomeHeroInteractionFixture: View {
                 )
             }
             .scrollClipDisabled()
+            .plozziOSTracksHeroContainerHeight()
             .plozzOnPageAppearanceChange { homePageIsVisible = $0 }
             .overlay(alignment: .topTrailing) {
                 if testsAutoAdvance {
@@ -305,7 +306,6 @@ struct HomeHeroInteractionFixture: View {
         .environment(\.themePalette, colorScheme == .dark ? .dark : .light)
         .environment(\.colorScheme, colorScheme)
         .preferredColorScheme(colorScheme)
-        .plozziOSTracksHeroContainerHeight()
     }
 }
 

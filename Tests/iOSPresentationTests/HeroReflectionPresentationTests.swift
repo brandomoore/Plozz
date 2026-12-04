@@ -26,6 +26,34 @@ final class HeroReflectionPresentationTests: XCTestCase {
         }
     }
 
+    func testWithoutTopChromeOriginalStartsAtTopAndOnlyBottomIsMirrored() throws {
+        for reduced in [false, true] {
+            let image = try render(
+                PlozziOSExtendedHeroArtwork(height: 340, surfaceRole: .detail, topBand: 0) { layout in
+                    VStack(spacing: 0) {
+                        HStack(spacing: 0) {
+                            ForEach(0..<50) { index in
+                                (index.isMultiple(of: 2) ? Color.white : Color.black).frame(width: 4)
+                            }
+                        }
+                        .frame(height: 8)
+                        Color(red: 0, green: 1, blue: 0)
+                        Color(red: 1, green: 0, blue: 0).frame(height: 12)
+                    }
+                    .frame(width: layout.width, height: layout.height)
+                }
+                .environment(\.plozzReduceTransparency, reduced),
+                height: 340
+            )
+            XCTAssertGreaterThan(try rgb(image, x: 98, y: 2)[0], 0.95)
+            XCTAssertLessThan(try rgb(image, x: 102, y: 2)[0], 0.05)
+            try assertColor(image, y: 12, red: false, green: true, blue: false)
+            try assertColor(image, y: 274, red: true, green: false, blue: false)
+            try assertColor(image, y: 285, red: true, green: false, blue: false)
+            try assertColor(image, y: 304, red: false, green: true, blue: false)
+        }
+    }
+
     func testReducedTransparencyKeepsTheSharpTopReflectionAndOriginalGeometry() throws {
         for height in [CGFloat(200), 340] {
             for scheme in [ColorScheme.light, .dark] {

@@ -110,9 +110,10 @@ public enum HeroStageMetrics {
     /// The picture / bottom-mirror split below the reflected top band.
     public static func geometry(
         width: CGFloat,
-        height: CGFloat
+        height: CGFloat,
+        topBand: CGFloat = topReflectionHeight
     ) -> ExtendedArtworkGeometry {
-        let contentHeight = max(0, height - topReflectionHeight)
+        let contentHeight = max(0, height - topBand)
         return ExtendedArtworkGeometry(
             slot: CGSize(width: width, height: contentHeight),
             artworkAspectRatio: portraitPictureAspectRatio,
@@ -161,13 +162,15 @@ public enum HeroStageMetrics {
     public static func compactDetailMeltStart(
         width: CGFloat,
         height: CGFloat,
-        isLight: Bool
+        isLight: Bool,
+        topBand: CGFloat = topReflectionHeight
     ) -> CGFloat {
         let start = meltStart(
             width: width,
             height: height,
             mirrorScale: isLight ? 0.86 : 1,
-            floor: isLight ? 0.38 : 0.62
+            floor: isLight ? 0.38 : 0.62,
+            topBand: topBand
         )
         return max(0, min(start, 0.5) - (isLight ? 0.1 : 0))
     }
@@ -182,11 +185,12 @@ public enum HeroStageMetrics {
         width: CGFloat,
         height: CGFloat,
         mirrorScale: CGFloat,
-        floor: CGFloat
+        floor: CGFloat,
+        topBand: CGFloat = topReflectionHeight
     ) -> CGFloat {
         guard width > 0, height > 0 else { return floor }
-        let pictureHeight = geometry(width: width, height: height).pictureHeight
-        let mirrorLine = min(1, (topReflectionHeight + pictureHeight) / height)
+        let pictureHeight = geometry(width: width, height: height, topBand: topBand).pictureHeight
+        let mirrorLine = min(1, (topBand + pictureHeight) / height)
         // Never leave the dissolve less room than it needs, and never let the
         // guarantee itself eat more than half the hero.
         let latest = 1 - min(minimumMeltSpan / height, 0.5)

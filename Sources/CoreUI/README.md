@@ -675,9 +675,9 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   touch targets and cap glyph scaling at XXX Large; text buttons continue to
   honor the full accessibility text size.
 
-- **Portrait mobile hero artwork** — `HeroStageMetrics` reserves 24pt at the
-  top for a softly faded reflection, shifting the original artwork below more
-  of the status-bar chrome without moving metadata or growing the hero.
+- **Portrait mobile hero artwork** — With status-bar chrome above the artwork,
+  `HeroStageMetrics` reserves 24pt for a softly faded top reflection. With
+  the native vertical toolbar, the original picture starts at the top instead.
   Home and Details share this still-image layout, including swipe reflections.
   Home and Details share progressive blur across the top reflection, with the
   same sharp fallback when Reduce Transparency is enabled.
