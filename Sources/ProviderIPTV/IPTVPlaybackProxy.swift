@@ -139,6 +139,14 @@ actor IPTVPlaybackProxy {
         let receivedBytes: Int
         let expiry: Task<Void, Never>
     }
+    private struct OpenedUpstream {
+        let stream: IPTVHTTPChunkStream
+        let response: HTTPURLResponse
+        let redirectOrigin: URL
+        let usedCachedRedirect: Bool
+        let cachedTarget: URL?
+        let canRecordRedirect: Bool
+    }
     private let listener: NWListener
     private let origin: URL
     private let originPortal: URL?
@@ -179,9 +187,22 @@ actor IPTVPlaybackProxy {
     private let diagnosticStarted = ProcessInfo.processInfo.systemUptime
     #if DEBUG
     private var beforeFormatProbeSendForTesting: (@Sendable () async -> Void)?
+    private var afterUpstreamFetchForTesting: (@Sendable () async -> Void)?
 
     func setBeforeFormatProbeSendForTesting(_ hook: (@Sendable () async -> Void)?) {
         beforeFormatProbeSendForTesting = hook
+    }
+
+    func setAfterUpstreamFetchForTesting(_ hook: (@Sendable () async -> Void)?) {
+        afterUpstreamFetchForTesting = hook
+    }
+
+    func openUpstreamForTesting(url: URL, method: String = "GET") async throws -> HTTPURLResponse {
+        let opened = try await openUpstream(
+            url: url, forwardedHeaders: [:], method: method, evidence: IPTVPlaybackResponseEvidence()
+        )
+        opened.stream.cancel()
+        return opened.response
     }
     #endif
 
@@ -307,35 +328,18 @@ actor IPTVPlaybackProxy {
         var rejectedBody = false
         var receivedBytes = 0
         do {
-            let (stream, response) = try await openUpstream(
-                url: origin, forwardedHeaders: [:], method: "GET", evidence: evidence
+            let opened = try await openAndReadPrefix(
+                url: origin, forwardedHeaders: [:], method: "GET", evidence: evidence,
+                diagnosticStage: &diagnosticStage, rejectedBody: &rejectedBody,
+                receivedBytes: &receivedBytes
             )
+            let stream = opened.stream
+            let response = opened.response
+            var prefix = opened.prefix
             var handedOff = false
             defer { if !handedOff { stream.cancel() } }
             try Task.checkCancellation()
             guard !stopped else { throw CancellationError() }
-            diagnosticStage = .body
-            var prefix = Data()
-            while prefix.count < 16, let chunk = try await stream.nextChunk() {
-                prefix.append(chunk)
-                receivedBytes += chunk.count
-                try Task.checkCancellation()
-            }
-            evidence.received(receivedBytes)
-            try Task.checkCancellation()
-            guard !stopped else { throw CancellationError() }
-            if response.statusCode != 206, response.value(forHTTPHeaderField: "Content-Range") == nil,
-               let format = Self.nonVideoBodyFormat(prefix) {
-                if let finalURL = response.url, finalURL != origin,
-                   let disabled = redirectCache?.recordFailure(origin: origin, target: finalURL, isAuthOrExpiredStatus: true) {
-                    HandoffDiagnostics.emit("IPTV_REDIRECT event=rejectedBody hostDisabled=\(disabled)")
-                }
-                receivedBytes = min(receivedBytes, 16)
-                evidence.received(receivedBytes)
-                evidence.detect(format)
-                rejectedBody = true
-                throw AppError.invalidResponse
-            }
             let contentType = response.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
             var hasManifestHeader = Self.hasManifestHeader(prefix)
             let isManifestInitial = contentType.contains("mpegurl") || hasManifestHeader
@@ -680,14 +684,18 @@ actor IPTVPlaybackProxy {
             diagnosticStage = .response
             let stream: IPTVHTTPChunkStream
             let response: HTTPURLResponse
+            var prefix: Data
             if let adoptedHandoff {
                 stream = adoptedHandoff.stream
                 response = adoptedHandoff.response
+                prefix = adoptedHandoff.prefix
                 activeEvidence = adoptedHandoff.evidence
                 receivedBytes = adoptedHandoff.receivedBytes
             } else {
-                (stream, response) = try await openUpstream(
-                    url: url, forwardedHeaders: outgoing, method: String(request[0]), evidence: activeEvidence
+                (stream, response, prefix) = try await openAndReadPrefix(
+                    url: url, forwardedHeaders: outgoing, method: String(request[0]),
+                    evidence: activeEvidence, diagnosticStage: &diagnosticStage,
+                    rejectedBody: &rejectedBody, receivedBytes: &receivedBytes
                 )
             }
             defer { if !handedOff { stream.cancel() } }
@@ -699,31 +707,6 @@ actor IPTVPlaybackProxy {
                     return
                 }
                 diagnosticStage = .body
-                var prefix: Data
-                if let adoptedHandoff {
-                    prefix = adoptedHandoff.prefix
-                } else {
-                    prefix = Data()
-                    while prefix.count < 16, let chunk = try await stream.nextChunk() {
-                        prefix.append(chunk)
-                        receivedBytes += chunk.count
-                    }
-                    activeEvidence.received(receivedBytes)
-                    // Keys, encrypted segments and byte ranges are opaque bytes, not documents.
-                    if isLive, url == origin, !outgoing.keys.contains(where: { $0.lowercased() == "range" }),
-                       response.statusCode != 206, response.value(forHTTPHeaderField: "Content-Range") == nil,
-                       let format = Self.nonVideoBodyFormat(prefix) {
-                        if let finalURL = response.url, finalURL != origin,
-                           let disabled = redirectCache?.recordFailure(origin: origin, target: finalURL, isAuthOrExpiredStatus: true) {
-                            HandoffDiagnostics.emit("IPTV_REDIRECT event=rejectedBody hostDisabled=\(disabled)")
-                        }
-                        receivedBytes = min(receivedBytes, 16)
-                        activeEvidence.received(receivedBytes)
-                        activeEvidence.detect(format)
-                        rejectedBody = true
-                        throw AppError.invalidResponse
-                    }
-                }
                 let contentType = response.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
                 var hasManifestHeader = Self.hasManifestHeader(prefix)
                 if !contentType.contains("mpegurl"), !hasManifestHeader,
@@ -927,10 +910,96 @@ actor IPTVPlaybackProxy {
         return true
     }
 
+    private func commitRedirectCacheIfNeeded(_ opened: OpenedUpstream) {
+        guard !stopped, !Task.isCancelled, let redirectCache else { return }
+        if opened.usedCachedRedirect {
+            redirectCache.recordSuccess(origin: opened.redirectOrigin)
+        } else if opened.canRecordRedirect,
+                  let finalURL = opened.response.url, finalURL != opened.redirectOrigin,
+                  redirectCache.record(origin: opened.redirectOrigin, target: finalURL) {
+            HandoffDiagnostics.emit("IPTV_REDIRECT event=recorded")
+        }
+    }
+
+    private func openAndReadPrefix(
+        url: URL,
+        forwardedHeaders: [String: String],
+        method: String,
+        evidence: IPTVPlaybackResponseEvidence,
+        diagnosticStage: inout PlaybackFailureDiagnostic.Stage?,
+        rejectedBody: inout Bool,
+        receivedBytes: inout Int
+    ) async throws -> (stream: IPTVHTTPChunkStream, response: HTTPURLResponse, prefix: Data) {
+        let shouldValidateBody = isLive && url == origin && method == "GET"
+            && !forwardedHeaders.keys.contains(where: { $0.lowercased() == "range" })
+        var skipCachedRedirect = false
+        while true {
+            diagnosticStage = .response
+            let opened = try await openUpstream(
+                url: url,
+                forwardedHeaders: forwardedHeaders,
+                method: method,
+                evidence: evidence,
+                skipCachedRedirect: skipCachedRedirect
+            )
+            var keepStream = false
+            defer { if !keepStream { opened.stream.cancel() } }
+            if method == "HEAD" {
+                keepStream = true
+                return (opened.stream, opened.response, Data())
+            }
+            try Task.checkCancellation()
+            guard !stopped else { throw CancellationError() }
+            diagnosticStage = .body
+            var prefix = Data()
+            try await withTaskCancellationHandler {
+                while prefix.count < 16, let chunk = try await opened.stream.nextChunk() {
+                    prefix.append(chunk)
+                    receivedBytes += chunk.count
+                    try Task.checkCancellation()
+                }
+            } onCancel: {
+                opened.stream.cancel()
+            }
+            evidence.received(receivedBytes)
+            try Task.checkCancellation()
+            guard !stopped else { throw CancellationError() }
+            // Keys, encrypted segments and byte ranges are opaque bytes, not documents.
+            if shouldValidateBody,
+               opened.response.statusCode != 206,
+               opened.response.value(forHTTPHeaderField: "Content-Range") == nil,
+               let format = Self.nonVideoBodyFormat(prefix) {
+                if opened.usedCachedRedirect {
+                    let target = opened.cachedTarget ?? opened.response.url ?? opened.redirectOrigin
+                    let disabled = redirectCache?.recordFailure(
+                        origin: opened.redirectOrigin,
+                        target: target,
+                        isAuthOrExpiredStatus: true
+                    ) ?? false
+                    HandoffDiagnostics.emit("IPTV_REDIRECT event=rejectedBody hostDisabled=\(disabled)")
+                    evidence.finish(outcome: .upstreamFailure, receivedBytes: receivedBytes)
+                    evidence.reset()
+                    receivedBytes = 0
+                    skipCachedRedirect = true
+                    continue
+                }
+                receivedBytes = min(receivedBytes, 16)
+                evidence.received(receivedBytes)
+                evidence.detect(format)
+                rejectedBody = true
+                throw AppError.invalidResponse
+            }
+            commitRedirectCacheIfNeeded(opened)
+            keepStream = true
+            return (opened.stream, opened.response, prefix)
+        }
+    }
+
     private func openUpstream(
         url: URL, forwardedHeaders: [String: String], method: String,
-        evidence: IPTVPlaybackResponseEvidence
-    ) async throws -> (IPTVHTTPChunkStream, HTTPURLResponse) {
+        evidence: IPTVPlaybackResponseEvidence,
+        skipCachedRedirect: Bool = false
+    ) async throws -> OpenedUpstream {
         let failoverTimeout: TimeInterval = 8
         func scopedHeaders(for target: URL) -> [String: String] {
             if IPTVCredential.sameOrigin(activeOrigin, target)
@@ -941,6 +1010,9 @@ actor IPTVPlaybackProxy {
             return [:]
         }
         func fetch(_ target: URL, timeout: TimeInterval? = nil) async throws -> (IPTVHTTPChunkStream, HTTPURLResponse) {
+            if stopped || Task.isCancelled {
+                throw CancellationError()
+            }
             let scoped = scopedHeaders(for: target)
             diagnosticSequence = min(1_000_000, diagnosticSequence + 1)
             var request = PlaybackDeliveryEvidence.Request(
@@ -953,22 +1025,41 @@ actor IPTVPlaybackProxy {
             request.rangeRequested = forwardedHeaders.keys.contains { $0.lowercased() == "range" }
             evidence.begin(request, delivery: deliveryFailure)
             let currentOrigin = activeOrigin
-            return try await http.chunks(
-                url: target, headers: scoped.merging(forwardedHeaders) { _, forwarded in forwarded },
-                method: method, timeout: timeout,
-                receivedResponse: { response in
-                    evidence.record(response: response, target: target, origin: currentOrigin)
+            do {
+                let result = try await http.chunks(
+                    url: target, headers: scoped.merging(forwardedHeaders) { _, forwarded in forwarded },
+                    method: method, timeout: timeout,
+                    receivedResponse: { response in
+                        evidence.record(response: response, target: target, origin: currentOrigin)
+                    }
+                )
+                #if DEBUG
+                await afterUpstreamFetchForTesting?()
+                #endif
+                if stopped || Task.isCancelled {
+                    result.0.cancel()
+                    throw CancellationError()
                 }
-            )
+                return result
+            } catch {
+                if stopped || Task.isCancelled || error is CancellationError {
+                    throw CancellationError()
+                }
+                throw error
+            }
         }
         if url == origin, !alternateOrigins.isEmpty {
             let redirectedLive = isLive ? livePlaylistURL : nil
-            let cachedRedirect: URL? = if isLive, method == "GET", redirectedLive == nil {
-                redirectCache?.target(for: origin)
+            let cacheLookupOrigin = activeOrigin
+            let activePortal = activeOrigin == origin
+                ? originPortal
+                : alternateOrigins.first(where: { $0.url == activeOrigin })?.portal
+            let cachedRedirect: URL? = if !skipCachedRedirect, isLive, method == "GET", redirectedLive == nil {
+                redirectCache?.target(for: cacheLookupOrigin)
             } else {
                 nil
             }
-            if isLive, method == "GET", redirectedLive == nil, redirectCache != nil {
+            if !skipCachedRedirect, isLive, method == "GET", redirectedLive == nil, redirectCache != nil {
                 HandoffDiagnostics.emit("IPTV_REDIRECT event=\(cachedRedirect != nil ? "hit" : "miss")")
             }
             struct Attempt {
@@ -981,16 +1072,13 @@ actor IPTVPlaybackProxy {
             var seenURLs = Set<URL>()
             if let redirectedLive, redirectedLive != origin, redirectedLive != activeOrigin,
                !alternateOrigins.contains(where: { $0.url == redirectedLive }) {
-                attempts.append(.init(portal: originPortal, url: redirectedLive, isRedirectedLive: true, isCachedRedirect: false))
+                attempts.append(.init(portal: activePortal, url: redirectedLive, isRedirectedLive: true, isCachedRedirect: false))
                 seenURLs.insert(redirectedLive)
             } else if let cachedRedirect {
-                attempts.append(.init(portal: originPortal, url: cachedRedirect, isRedirectedLive: false, isCachedRedirect: true))
+                attempts.append(.init(portal: activePortal, url: cachedRedirect, isRedirectedLive: false, isCachedRedirect: true))
                 seenURLs.insert(cachedRedirect)
             }
             if seenURLs.insert(activeOrigin).inserted {
-                let activePortal = activeOrigin == origin
-                    ? originPortal
-                    : alternateOrigins.first(where: { $0.url == activeOrigin })?.portal
                 attempts.append(.init(portal: activePortal, url: activeOrigin, isRedirectedLive: false, isCachedRedirect: false))
             }
             if seenURLs.insert(origin).inserted {
@@ -1005,34 +1093,48 @@ actor IPTVPlaybackProxy {
                 let timeout: TimeInterval? = attempt.isCachedRedirect ? 4 : (isLast ? nil : failoverTimeout)
                 do {
                     let result = try await fetch(attempt.url, timeout: timeout)
-                    if attempt.isCachedRedirect {
-                        let contentType = result.1.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
-                        if !contentType.contains("html") {
-                            redirectCache?.recordSuccess(origin: origin)
-                        }
-                    } else if !attempt.isRedirectedLive {
+                    if stopped || Task.isCancelled {
+                        result.0.cancel()
+                        throw CancellationError()
+                    }
+                    if !attempt.isCachedRedirect, !attempt.isRedirectedLive {
                         if attempt.url != activeOrigin {
                             activeOrigin = attempt.url
                             livePlaylistURL = nil
                         }
-                        if isLive, method == "GET", attempt.url == origin,
-                           let finalURL = result.1.url, finalURL != origin, let redirectCache,
-                           redirectCache.record(origin: origin, target: finalURL) {
-                            HandoffDiagnostics.emit("IPTV_REDIRECT event=recorded")
-                        }
                     }
                     if didFailOver, let portal = attempt.portal {
                         await portalPool?.recordSuccess(portal)
+                        if stopped || Task.isCancelled {
+                            result.0.cancel()
+                            throw CancellationError()
+                        }
                         PlozzLog.playback.info("IPTV_PORTAL event=streamFailoverSucceeded")
                         HandoffDiagnostics.emit("IPTV_PORTAL event=streamFailoverSucceeded")
                     }
-                    return result
+                    if attempt.isCachedRedirect {
+                        return OpenedUpstream(
+                            stream: result.0, response: result.1,
+                            redirectOrigin: cacheLookupOrigin,
+                            usedCachedRedirect: true, cachedTarget: attempt.url,
+                            canRecordRedirect: false
+                        )
+                    }
+                    return OpenedUpstream(
+                        stream: result.0, response: result.1,
+                        redirectOrigin: attempt.isRedirectedLive ? activeOrigin : attempt.url,
+                        usedCachedRedirect: false, cachedTarget: nil,
+                        canRecordRedirect: isLive && method == "GET" && !attempt.isRedirectedLive
+                    )
                 } catch {
-                    if attempt.isCachedRedirect, !Task.isCancelled, !(error is CancellationError) {
+                    if stopped || Task.isCancelled || error is CancellationError {
+                        throw CancellationError()
+                    }
+                    if attempt.isCachedRedirect {
                         let status = evidence.snapshot.status
                         let isAuthOrExpired = status.map { IPTVLiveRedirectCache.singleUseFailureStatuses.contains($0) } ?? false
                         let disabled = redirectCache?.recordFailure(
-                            origin: origin, target: attempt.url, isAuthOrExpiredStatus: isAuthOrExpired
+                            origin: cacheLookupOrigin, target: attempt.url, isAuthOrExpiredStatus: isAuthOrExpired
                         ) ?? false
                         evidence.finish(outcome: .upstreamFailure, receivedBytes: 0)
                         evidence.reset()
@@ -1041,7 +1143,7 @@ actor IPTVPlaybackProxy {
                         )
                         continue
                     }
-                    if attempt.isRedirectedLive, !Task.isCancelled, !(error is CancellationError),
+                    if attempt.isRedirectedLive,
                        let status = evidence.snapshot.status, [401, 403, 404, 410].contains(status) {
                         evidence.finish(outcome: .upstreamFailure, receivedBytes: 0)
                         livePlaylistURL = nil
@@ -1049,11 +1151,11 @@ actor IPTVPlaybackProxy {
                         PlozzLog.playback.debug("Renewing expired IPTV live delivery")
                         continue
                     }
-                    guard !isLast, !Task.isCancelled, !(error is CancellationError),
+                    guard !isLast, !stopped, !Task.isCancelled, !(error is CancellationError),
                           IPTVPortalPool.shouldFailOver(after: error, httpStatus: evidence.snapshot.status) else {
                         throw error
                     }
-                    if let portal = attempt.portal {
+                    if let portal = attempt.portal, !stopped, !Task.isCancelled {
                         await portalPool?.recordFailure(portal)
                     }
                     didFailOver = true
@@ -1063,31 +1165,41 @@ actor IPTVPlaybackProxy {
                 }
             }
         }
-        let cachedRedirect: URL? = if isLive, url == origin, method == "GET", livePlaylistURL == nil {
+        let cachedRedirect: URL? = if !skipCachedRedirect, isLive, url == origin, method == "GET", livePlaylistURL == nil {
             redirectCache?.target(for: origin)
         } else {
             nil
         }
-        if isLive, url == origin, method == "GET", livePlaylistURL == nil, redirectCache != nil {
+        if !skipCachedRedirect, isLive, url == origin, method == "GET", livePlaylistURL == nil, redirectCache != nil {
             HandoffDiagnostics.emit("IPTV_REDIRECT event=\(cachedRedirect != nil ? "hit" : "miss")")
         }
         let target = isLive && url == origin ? (livePlaylistURL ?? cachedRedirect ?? url) : url
         let usingCachedRedirect = cachedRedirect != nil && target == cachedRedirect
         do {
             let result = try await fetch(target, timeout: usingCachedRedirect ? 4 : nil)
-            if usingCachedRedirect {
-                let contentType = result.1.value(forHTTPHeaderField: "Content-Type")?.lowercased() ?? ""
-                if !contentType.contains("html") {
-                    redirectCache?.recordSuccess(origin: origin)
-                }
-            } else if isLive, url == origin, method == "GET",
-               let finalURL = result.1.url, finalURL != origin, let redirectCache,
-               redirectCache.record(origin: origin, target: finalURL) {
-                HandoffDiagnostics.emit("IPTV_REDIRECT event=recorded")
+            if stopped || Task.isCancelled {
+                result.0.cancel()
+                throw CancellationError()
             }
-            return result
+            if usingCachedRedirect {
+                return OpenedUpstream(
+                    stream: result.0, response: result.1,
+                    redirectOrigin: origin,
+                    usedCachedRedirect: true, cachedTarget: target,
+                    canRecordRedirect: false
+                )
+            }
+            return OpenedUpstream(
+                stream: result.0, response: result.1,
+                redirectOrigin: origin,
+                usedCachedRedirect: false, cachedTarget: nil,
+                canRecordRedirect: isLive && url == origin && method == "GET" && target == url
+            )
         } catch {
-            if usingCachedRedirect, !Task.isCancelled, !(error is CancellationError) {
+            if stopped || Task.isCancelled || error is CancellationError {
+                throw CancellationError()
+            }
+            if usingCachedRedirect {
                 let status = evidence.snapshot.status
                 let isAuthOrExpired = status.map { IPTVLiveRedirectCache.singleUseFailureStatuses.contains($0) } ?? false
                 let disabled = redirectCache?.recordFailure(
@@ -1098,14 +1210,26 @@ actor IPTVPlaybackProxy {
                 HandoffDiagnostics.emit(
                     "IPTV_REDIRECT event=fallback status=\(status.map(String.init) ?? "transport") hostDisabled=\(disabled)"
                 )
-                let fallback = try await fetch(url)
-                if let finalURL = fallback.1.url, finalURL != origin, let redirectCache,
-                   redirectCache.record(origin: origin, target: finalURL) {
-                    HandoffDiagnostics.emit("IPTV_REDIRECT event=recorded")
+                do {
+                    let fallback = try await fetch(url)
+                    if stopped || Task.isCancelled {
+                        fallback.0.cancel()
+                        throw CancellationError()
+                    }
+                    return OpenedUpstream(
+                        stream: fallback.0, response: fallback.1,
+                        redirectOrigin: origin,
+                        usedCachedRedirect: false, cachedTarget: nil,
+                        canRecordRedirect: isLive && url == origin && method == "GET"
+                    )
+                } catch {
+                    if stopped || Task.isCancelled || error is CancellationError {
+                        throw CancellationError()
+                    }
+                    throw error
                 }
-                return fallback
             }
-            guard target != url, !Task.isCancelled, !(error is CancellationError),
+            guard target != url, !stopped, !Task.isCancelled, !(error is CancellationError),
                   let status = evidence.snapshot.status, [401, 403, 404, 410].contains(status) else { throw error }
             evidence.finish(outcome: .upstreamFailure, receivedBytes: 0)
             // Renew only an expired redirected session, once. A refusal from
@@ -1113,7 +1237,17 @@ actor IPTVPlaybackProxy {
             livePlaylistURL = nil
             evidence.reset()
             PlozzLog.playback.debug("Renewing expired IPTV live delivery")
-            return try await fetch(url)
+            let renewed = try await fetch(url)
+            if stopped || Task.isCancelled {
+                renewed.0.cancel()
+                throw CancellationError()
+            }
+            return OpenedUpstream(
+                stream: renewed.0, response: renewed.1,
+                redirectOrigin: origin,
+                usedCachedRedirect: false, cachedTarget: nil,
+                canRecordRedirect: isLive && url == origin && method == "GET"
+            )
         }
     }
 

@@ -517,6 +517,188 @@ final class IPTVPortalFailoverTests: XCTestCase {
         ])
     }
 
+    func testStoppingBufferingProxyDoesNotDegradePrimaryPortalForNextChannel() async throws {
+        let p0 = try XCTUnwrap(URL(string: "http://primary-live.test"))
+        let p1 = try XCTUnwrap(URL(string: "http://backup-live.test"))
+        let tsPayload = Data(repeating: 0x47, count: 188 * 4)
+        let enteredPrimary = expectation(description: "Channel A entered slow primary attempt")
+        let releaseSemaphore = DispatchSemaphore(value: 0)
+        let attemptedHosts = OSAllocatedUnfairLock(initialState: [String]())
+
+        let config = PortalFailoverURLProtocol.configuration { request in
+            let url = try XCTUnwrap(request.url)
+            let host = try XCTUnwrap(url.host)
+            attemptedHosts.withLock { $0.append(host) }
+            if url.path.hasSuffix("/channel-a.ts") {
+                enteredPrimary.fulfill()
+                _ = releaseSemaphore.wait(timeout: .now() + .seconds(5))
+                return (502, [:], Data())
+            }
+            if url.path.hasSuffix("/disney.ts"), host == "primary-live.test" {
+                return (200, ["Content-Type": "video/mp2t"], tsPayload)
+            }
+            return (502, [:], Data())
+        }
+
+        let pool = IPTVPortalPool(portals: [p0, p1])
+        let bufferingProxy = try IPTVPlaybackProxy(
+            origin: p0.appendingPathComponent("channel-a.ts"),
+            headers: [:],
+            configuration: config,
+            originPortal: p0,
+            alternateOrigins: [.init(portal: p1, url: p1.appendingPathComponent("channel-a.ts"))],
+            portalPool: pool
+        )
+        let bufferingURL = try await bufferingProxy.start()
+        let session = URLSession(configuration: .ephemeral)
+        defer {
+            releaseSemaphore.signal()
+            session.invalidateAndCancel()
+        }
+        let bufferingFetch = Task { try await session.data(from: bufferingURL) }
+        await fulfillment(of: [enteredPrimary], timeout: 2)
+
+        await bufferingProxy.stop()
+        releaseSemaphore.signal()
+        _ = await bufferingFetch.result
+
+        let activeAfterStop = await pool.activePortal()
+        XCTAssertEqual(activeAfterStop, p0, "Stopping an aborted buffering channel must not cool down the healthy primary portal.")
+
+        let disneyProxy = try IPTVPlaybackProxy(
+            origin: p0.appendingPathComponent("disney.ts"),
+            headers: [:],
+            configuration: config,
+            originPortal: p0,
+            alternateOrigins: [.init(portal: p1, url: p1.appendingPathComponent("disney.ts"))],
+            portalPool: pool
+        )
+        let disneyURL = try await disneyProxy.start()
+        let (data, response) = try await session.data(from: disneyURL)
+        await disneyProxy.stop()
+
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(data, tsPayload)
+        XCTAssertEqual(attemptedHosts.withLock { $0 }, ["primary-live.test", "primary-live.test"])
+    }
+
+    func testStoppingProxyDuringFallbackOrResponseCompletionThrowsCancellationErrorWithoutMutatingPoolOrRedirectCache() async throws {
+        let tsPayload = Data(repeating: 0x47, count: 188 * 4)
+
+        // 1. Multi-portal failover: primary fails (502), backup completes (200) right as proxy stops.
+        let p0 = try XCTUnwrap(URL(string: "http://race-primary.test"))
+        let p1 = try XCTUnwrap(URL(string: "http://race-backup.test"))
+        let p2 = try XCTUnwrap(URL(string: "http://race-tertiary.test"))
+        let now = OSAllocatedUnfairLock(initialState: TimeInterval(100))
+        let pool = IPTVPortalPool(portals: [p0, p1, p2], cooldownSeconds: 60) { now.withLock { $0 } }
+
+        let failoverConfig = PortalFailoverURLProtocol.configuration { request in
+            let host = request.url?.host ?? ""
+            if host == "race-primary.test" {
+                return (502, [:], Data())
+            }
+            return (200, ["Content-Type": "video/mp2t"], tsPayload)
+        }
+        let failoverOrigin = p0.appendingPathComponent("live/101.ts")
+        let failoverProxy = try IPTVPlaybackProxy(
+            origin: failoverOrigin,
+            headers: [:],
+            configuration: failoverConfig,
+            originPortal: p0,
+            alternateOrigins: [
+                .init(portal: p1, url: p1.appendingPathComponent("live/101.ts")),
+                .init(portal: p2, url: p2.appendingPathComponent("live/101.ts"))
+            ],
+            portalPool: pool
+        )
+        await failoverProxy.setAfterUpstreamFetchForTesting {
+            await failoverProxy.stop()
+        }
+        do {
+            _ = try await failoverProxy.openUpstreamForTesting(url: failoverOrigin)
+            XCTFail("Expected CancellationError when proxy stops as failover response completes")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "Expected CancellationError, got \(error)")
+        }
+        let orderedImmediately = await pool.orderedPortals()
+        XCTAssertEqual(orderedImmediately, [p1, p2, p0], "Aborted backup completion must not degrade the backup portal.")
+        now.withLock { $0 += 61 }
+        let orderedAfterCooldown = await pool.orderedPortals()
+        XCTAssertEqual(orderedAfterCooldown, [p0, p1, p2], "Aborted failover completion must not promote the backup portal.")
+
+        // 2a. Single-portal cached-redirect fallback aborted in-flight must throw CancellationError, not URLError(.cancelled).
+        let redirectCache = IPTVLiveRedirectCache()
+        let cachedOrigin = try XCTUnwrap(URL(string: "http://cached-origin.test/live/101.ts"))
+        let staleTarget = try XCTUnwrap(URL(string: "http://stale-edge.test/live/101.ts"))
+        XCTAssertTrue(redirectCache.record(origin: cachedOrigin, target: staleTarget))
+
+        let enteredFallback = expectation(description: "Entered single-portal cached-redirect fallback")
+        let releaseFallback = DispatchSemaphore(value: 0)
+        let abortConfig = PortalFailoverURLProtocol.configuration { request in
+            if request.url?.host == "stale-edge.test" {
+                return (502, [:], Data())
+            }
+            enteredFallback.fulfill()
+            _ = releaseFallback.wait(timeout: .now() + .seconds(5))
+            return (200, ["Content-Type": "video/mp2t"], tsPayload)
+        }
+        let abortProxy = try IPTVPlaybackProxy(
+            origin: cachedOrigin,
+            headers: [:],
+            configuration: abortConfig,
+            redirectCache: redirectCache
+        )
+        defer { releaseFallback.signal() }
+        let abortTask = Task { try await abortProxy.openUpstreamForTesting(url: cachedOrigin) }
+        await fulfillment(of: [enteredFallback], timeout: 2)
+        await abortProxy.stop()
+        releaseFallback.signal()
+        do {
+            _ = try await abortTask.value
+            XCTFail("Expected CancellationError when proxy stops during cached-redirect fallback")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "Expected CancellationError, got \(error)")
+        }
+        XCTAssertNil(redirectCache.target(for: cachedOrigin))
+
+        // 2b. Single-portal cached-redirect fallback whose 302->200 response completes right as proxy stops must not record redirect.
+        let staleServer = try IPTVTestHTTPServer { _ in .init(status: 502) }
+        addTeardownBlock { await staleServer.stop() }
+        let newEdgeServer = try IPTVTestHTTPServer { _ in
+            .init(data: tsPayload, headers: ["Content-Type": "video/mp2t"])
+        }
+        addTeardownBlock { await newEdgeServer.stop() }
+        let newEdgeURL = try await newEdgeServer.start().appendingPathComponent("edge.ts")
+        let originServer = try IPTVTestHTTPServer { _ in
+            .init(status: 302, headers: ["Location": newEdgeURL.absoluteString])
+        }
+        addTeardownBlock { await originServer.stop() }
+
+        let realOrigin = try await originServer.start().appendingPathComponent("live.ts")
+        let realStale = try await staleServer.start().appendingPathComponent("stale.ts")
+        let realRedirectCache = IPTVLiveRedirectCache()
+        XCTAssertTrue(realRedirectCache.record(origin: realOrigin, target: realStale))
+
+        let completionProxy = try IPTVPlaybackProxy(
+            origin: realOrigin,
+            headers: [:],
+            redirectCache: realRedirectCache
+        )
+        await completionProxy.setAfterUpstreamFetchForTesting {
+            await completionProxy.stop()
+        }
+        do {
+            _ = try await completionProxy.openUpstreamForTesting(url: realOrigin)
+            XCTFail("Expected CancellationError when proxy stops as cached-redirect fallback completes")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "Expected CancellationError, got \(error)")
+        }
+        XCTAssertNil(
+            realRedirectCache.target(for: realOrigin),
+            "Aborted fallback response must not record a new redirect target."
+        )
+    }
+
     private func temporaryDirectory() -> URL {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("plozz-iptv-portal-failover-\(UUID().uuidString)", isDirectory: true)
