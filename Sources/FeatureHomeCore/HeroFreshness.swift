@@ -43,7 +43,17 @@ public struct HeroExposureHistory: Codable, Equatable, Sendable {
     }
 
     public mutating func record(_ item: MediaItem, at date: Date = Date()) {
-        var aliases = Self.aliases(for: item)
+        record(aliases: Self.aliases(for: item), at: date)
+    }
+
+    mutating func merge(_ accepted: Self) {
+        for entry in accepted.entries.reversed() {
+            record(aliases: Set(entry.aliases), at: entry.lastSeenAt)
+        }
+    }
+
+    private mutating func record(aliases current: Set<String>, at date: Date) {
+        var aliases = current
         var latest = date
         var remaining = entries
         // A hydrated record can bridge aliases recorded on separate servers.
@@ -59,7 +69,7 @@ public struct HeroExposureHistory: Codable, Equatable, Sendable {
                 return true
             }
         }
-        let currentAliases = Self.aliases(for: item).sorted()
+        let currentAliases = current.sorted()
         let olderAliases = aliases.subtracting(currentAliases).sorted()
         remaining.append(Entry(
             aliases: Array((currentAliases + olderAliases).prefix(Self.maximumAliases)),

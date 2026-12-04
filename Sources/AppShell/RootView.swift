@@ -31,28 +31,27 @@ private struct DismissSettingsForMediaLink: ViewModifier {
 }
 
 @MainActor
+private extension AppState {
+    var currentHomeScopeKey: String {
+        HomeRuntimeScope.homeScopeKey(
+            profileID: profilesModel.activeProfileID, accounts: accountsProviders.homeAccounts.map(\.account),
+            plexIdentityGeneration: plexHomeUsers.plexIdentityGeneration,
+            signInGeneration: accountsProviders.activeSignInGeneration
+        )
+    }
+}
+
+@MainActor
 private struct RuntimeHomeContentSnapshot: HomeContentSnapshotProviding {
     let appState: AppState
     let models: LazyViewState<HomeViewModel>
 
     var recommendationScope: HomeRecommendationScope? {
-        let key = HomeRuntimeScope.homeScopeKey(
-            profileID: appState.profilesModel.activeProfileID,
-            accounts: appState.accountsProviders.homeAccounts.map(\.account),
-            plexIdentityGeneration: appState.plexHomeUsers.plexIdentityGeneration,
-            signInGeneration: appState.accountsProviders.activeSignInGeneration
-        )
-        return models.existingValue(forKey: key)?.recommendationScope
+        models.existingValue(forKey: appState.currentHomeScopeKey)?.recommendationScope
     }
 
     func contentSnapshot(for kind: HomeGlobalRow, visibility: HomeLibraryVisibility) throws -> [MediaItem] {
-        let key = HomeRuntimeScope.homeScopeKey(
-            profileID: appState.profilesModel.activeProfileID,
-            accounts: appState.accountsProviders.homeAccounts.map(\.account),
-            plexIdentityGeneration: appState.plexHomeUsers.plexIdentityGeneration,
-            signInGeneration: appState.accountsProviders.activeSignInGeneration
-        )
-        guard let model = models.existingValue(forKey: key) else { throw AppError.notFound }
+        guard let model = models.existingValue(forKey: appState.currentHomeScopeKey) else { throw AppError.notFound }
         return try model.contentSnapshot(for: kind, visibility: visibility)
     }
 }
@@ -174,13 +173,9 @@ public struct RootView: View {
             episodeDiagnosticBox.discard { $0.invalidate() }
             return nil
         }
-        let key = HomeRuntimeScope.homeScopeKey(
-            profileID: appState.profilesModel.activeProfileID,
-            accounts: appState.accountsProviders.homeAccounts.map(\.account),
-            plexIdentityGeneration: appState.plexHomeUsers.plexIdentityGeneration,
-            signInGeneration: appState.accountsProviders.activeSignInGeneration
-        )
-        return episodeDiagnosticBox.value(forKey: key, onDiscard: { $0.invalidate() }) { EpisodeRailDiagnosticStore() }
+        return episodeDiagnosticBox.value(forKey: appState.currentHomeScopeKey, onDiscard: { $0.invalidate() }) {
+            EpisodeRailDiagnosticStore()
+        }
     }
 
     @MainActor
@@ -840,13 +835,11 @@ public struct RootView: View {
                             // switching "watching as" rebuilt the views and
                             // handed them the same model, still holding rows
                             // fetched as the previous user.
-                            scopeKey: HomeRuntimeScope.homeScopeKey(
-                                profileID: appState.profilesModel.activeProfileID,
-                                accounts: accounts.map(\.account),
-                                plexIdentityGeneration:
-                                    appState.plexHomeUsers.plexIdentityGeneration,
-                                signInGeneration: appState.accountsProviders.activeSignInGeneration
-                            ),
+                            scopeKey: appState.currentHomeScopeKey,
+                            allowsSnapshot: { [weak appState] key in
+                                guard let appState, appState.isActiveProfileAuthorized else { return false }
+                                return appState.currentHomeScopeKey == key
+                            },
                             topShelf: appState.topShelfPublication,
                             pendingPlay: appState.pendingPlay,
                             screenshotDirector: appState.screenshotDirector,

@@ -26,7 +26,52 @@ struct EmbyHomeQueryDto: Decodable {
     let IsResumable: Bool?
 }
 
-extension JellyfinProvider {
+extension JellyfinProvider: HomeLatestSnapshotProviding {
+    package func latestSnapshot(inLibraries libraryIDs: [String]?) async throws -> [MediaItem] {
+        let parents = libraryIDs?.filter { $0 != collectionDirectoryID }.map(Optional.some) ?? [nil]
+        let shelves = try await withThrowingTaskGroup(of: (Int, [MediaItem]).self) { group in
+            var shelves = Array(repeating: [MediaItem](), count: parents.count)
+            var next = 0
+            for index in parents.indices.prefix(4) {
+                group.addTask { (index, try await latestShelf(parent: parents[index])) }
+                next += 1
+            }
+            for try await (index, shelf) in group {
+                try Task.checkCancellation()
+                shelves[index] = shelf
+                if next < parents.count {
+                    let index = next
+                    group.addTask { (index, try await latestShelf(parent: parents[index])) }
+                    next += 1
+                }
+            }
+            return shelves
+        }
+        try Task.checkCancellation()
+        var seen = Set<String>()
+        return shelves.flatMap { $0.filter { seen.insert($0.id).inserted } }
+    }
+
+    private func latestShelf(parent: String?) async throws -> [MediaItem] {
+        var limit = PageRequest.defaultLimit + 1
+        let maxLimit = Int(Int32.max) / 2 // MediaBrowser servers may double the raw query limit before grouping.
+        while true {
+            try Task.checkCancellation()
+            guard HomeRecommendationScope.current?.isActive != false else { throw CancellationError() }
+            let latest = try await client.latestItems(userID: session.userID, limit: limit, parentID: parent)
+            try Task.checkCancellation()
+            guard HomeRecommendationScope.current?.isActive != false else { throw CancellationError() }
+            guard latest.count <= limit else { throw AppError.invalidResponse }
+            if latest.count < limit {
+                return latest.map { map(item: $0).taggingLibrary(parent) }
+            }
+            // A wider native prefix can regroup a lone episode into its series.
+            // Keep only the terminal response, never slices from different widths.
+            guard limit < maxLimit else { throw AppError.invalidResponse }
+            limit = min(limit * 2, maxLimit)
+        }
+    }
+
     public func libraryRecentlyAddedPage(
         in libraryID: String, kind: MediaItemKind, startIndex: Int, limit: Int
     ) async throws -> HomeRowPage {

@@ -1,5 +1,10 @@
 import Foundation
 
+/// Grouped, limit-only feeds whose results are not stable offset pages.
+package protocol HomeLatestSnapshotProviding: MediaProvider {
+    func latestSnapshot(inLibraries libraryIDs: [String]?) async throws -> [MediaItem]
+}
+
 public enum HomeRowFeed: Sendable {
     case latest(libraryIDs: [String]?)
     case nextUp(libraryID: String)

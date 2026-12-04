@@ -10,6 +10,92 @@ import CoreNetworking
 /// aggregate blank out good content already on screen.
 @MainActor
 final class HomeViewModelSnapshotHydrationTests: XCTestCase {
+    func testDurableHomeRebuildAfterSaveAndColdScopeSwitch() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let original = directory.appendingPathComponent("saved")
+        let cold = directory.appendingPathComponent("cold")
+        let items = makeItems(1_000)
+        let settings = HeroSettings(isEnabled: true, sources: [.featured], maxItems: 8,
+                                   trailersEnabled: false, hideWatched: false, randomLibraryKeys: [],
+                                   autoAdvance: true, autoAdvanceSeconds: 10)
+        let key = HeroConfigurationKey(settings: settings)
+        let writer = HomeContentStore(namespace: "fixture", directory: original)
+        writer.save(.init(latest: Array(items.prefix(30)), watchlist: items))
+        writer.saveHero(Array(items.prefix(8)), for: key)
+        try FileManager.default.copyItem(at: original, to: cold)
+
+        for root in [original, cold] {
+            let gate = HomeRefreshGate()
+            let entered = expectation(description: "visibility preparation")
+            let account = resolved(FakeMediaProvider(allItems: []), accountID: "a")
+            let start = ContinuousClock.now
+            let home = HomeViewModel(
+                accounts: [account], layoutStore: InMemoryHomeLayoutStore(),
+                contentStore: HomeContentStore(namespace: "fixture", directory: root),
+                prepareVisibility: { entered.fulfill(); await gate.wait() }
+            )
+            let firstHero = home.cachedHeroItems(for: settings)
+            let construction = start.duration(to: .now)
+            if root == original {
+                XCTAssertEqual(home.state.value?.watchlist.count, items.count)
+                XCTAssertEqual(firstHero?.count, 8)
+            } else {
+                XCTAssertNil(home.state.value, "Construction must not open a cold profile's files.")
+                XCTAssertNil(firstHero)
+                XCTAssertFalse(home.hasPersistedSnapshot, "Diagnostics must not trigger the cold read.")
+            }
+            let refresh = Task { await home.loadIfNeeded(for: .default) }
+            await fulfillment(of: [entered], timeout: 10)
+            XCTAssertEqual(home.state.value?.latest.count, 30)
+            XCTAssertEqual(home.state.value?.watchlist.count, items.count)
+            XCTAssertEqual(home.cachedHeroItems(for: settings)?.count, 8)
+            print("S23 scope=\(root.lastPathComponent) rows=1030 hero=8 mainConstruction=\(construction) throughRestore=\(start.duration(to: .now))")
+            home.invalidate()
+            gate.open()
+            await refresh.value
+        }
+    }
+
+    func testColdRestoreDropsRevokedAndInvalidatedScopesBeforeNetwork() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let original = directory.appendingPathComponent("saved")
+        HomeContentStore(directory: original).save(.init(latest: makeItems(3)))
+
+        for invalidate in [false, true] {
+            let cold = directory.appendingPathComponent("cold-\(invalidate)")
+            try FileManager.default.copyItem(at: original, to: cold)
+            let provider = FakeMediaProvider(allItems: [])
+            var allowed = true
+            let home = HomeViewModel(
+                accounts: [resolved(provider, accountID: "a")], layoutStore: InMemoryHomeLayoutStore(),
+                contentStore: HomeContentStore(directory: cold), isSnapshotAccessAllowed: { allowed }
+            )
+            let occupied = expectation(description: "worker occupied")
+            let release = DispatchSemaphore(value: 0)
+            let blocker = Task {
+                await HomeContentPrewarmer.shared.prepare {
+                    occupied.fulfill()
+                    _ = release.wait(timeout: .now() + 10)
+                    return NoOpHomeContentStore()
+                }
+            }
+            await fulfillment(of: [occupied], timeout: 10)
+            let load = Task { await home.loadIfNeeded(for: .default) }
+            let deadline = ContinuousClock.now + .seconds(2)
+            while !home.isRefreshing, .now < deadline { await Task.yield() }
+            XCTAssertTrue(home.isRefreshing)
+            XCTAssertNil(home.state.value)
+            if invalidate { home.invalidate() } else { allowed = false }
+            release.signal()
+            await blocker.value
+            await load.value
+            XCTAssertNil(home.state.value)
+            XCTAssertEqual(provider.librariesCallCount, 0)
+        }
+    }
+
     func testSilentContinueWatchingPublishesOnceBeforeUnrelatedRowsFinish() async throws {
         for kind in [ProviderKind.plex, .jellyfin, .emby] {
             for merged in [true, false] {

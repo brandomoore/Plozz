@@ -111,7 +111,7 @@ final class HomeContentStoreTests: XCTestCase {
             store.save(newest)
             return old
         }
-        XCTAssertNil(result)
+        XCTAssertEqual(result, newest)
         XCTAssertEqual(store.load()?.latest.count, 5)
     }
 
@@ -143,7 +143,10 @@ final class HomeContentStoreTests: XCTestCase {
         legacy.libraries = libraries
         try JSONEncoder().encode(Stored(content: legacy, savedAt: Date())).write(to: file)
 
-        let loaded = try XCTUnwrap(store.load())
+        let cold = tempDir.appendingPathComponent("cold")
+        try FileManager.default.createDirectory(at: cold, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: schema, to: cold.appendingPathComponent(schema.lastPathComponent))
+        let loaded = try XCTUnwrap(HomeContentStore(directory: cold).load())
         XCTAssertEqual(loaded.libraries, Array(libraries.dropFirst()))
         XCTAssertEqual(loaded.continueWatching, legacy.continueWatching)
         XCTAssertEqual(loaded.latest, legacy.latest)
@@ -437,14 +440,74 @@ final class HomeContentStoreTests: XCTestCase {
         XCTAssertFalse(store.hasPendingLegacyWatchlistSeed)
     }
 
-    func testStaleSnapshotIsMemoizedAsMissWithoutDeletingAReplacement() {
+    func testWarmSnapshotRechecksTheReadersAgeLimitWithoutDeletingAReplacement() {
         // Persist with a normal store, then read through one with maxAge == 0 so the
         // (freshly-written) file is considered stale. Same namespace/dir ⇒ same file.
         HomeContentStore(namespace: nil, directory: tempDir).save(content(cw: 2))
         let expiring = HomeContentStore(namespace: nil, directory: tempDir, maxAge: 0)
         XCTAssertNil(expiring.load(), "A snapshot older than maxAge is a miss")
-        // The miss remains memoized; a reader must not delete a concurrent write.
-        XCTAssertNil(HomeContentStore(namespace: nil, directory: tempDir).load())
+        XCTAssertEqual(HomeContentStore(directory: tempDir).load()?.continueWatching.count, 2)
+    }
+
+    func testSuccessfulWriteMemoUsesOnlyDurableValuesForRowsAndHero() throws {
+        let settings = HeroSettings.default
+        let key = HeroConfigurationKey(settings: settings)
+        var item = makeItems(1)[0]
+        item.posterURL = URL(string: "https://server.example/poster?api_key=SECRET")
+        item.selectedVersionID = "only-for-this-play"
+        item.catalogIdentityIsComplete = true
+        let store = HomeContentStore(directory: tempDir)
+        store.save(.init(latest: [item]))
+        store.saveHero([item], for: key)
+        let reopened = HomeContentStore(directory: tempDir)
+        let rows = try XCTUnwrap(reopened.cachedRows?.latest.first)
+        let hero = try XCTUnwrap(reopened.heroItems(for: key, cacheOnly: true)?.first)
+        for value in [rows, hero] {
+            XCTAssertEqual(value.posterURL?.absoluteString, "https://server.example/poster")
+            XCTAssertNil(value.selectedVersionID)
+            XCTAssertFalse(value.catalogIdentityIsComplete)
+        }
+    }
+
+    func testFailedOverwriteDoesNotPublishAttemptedRowsOrHero() throws {
+        let key = HeroConfigurationKey(settings: HeroSettings.default)
+        let store = HomeContentStore(directory: tempDir)
+        let previous = makeItems(1)
+        store.save(.init(latest: previous))
+        store.saveHero(previous, for: key)
+        let schema = try XCTUnwrap(FileManager.default.contentsOfDirectory(
+            at: tempDir, includingPropertiesForKeys: nil
+        ).first)
+        let original = tempDir.appendingPathComponent("previous")
+        try FileManager.default.moveItem(at: schema, to: original)
+        try Data().write(to: schema)
+        store.save(.init(latest: makeItems(2)))
+        store.saveHero(makeItems(2), for: key)
+        try FileManager.default.removeItem(at: schema)
+        try FileManager.default.moveItem(at: original, to: schema)
+        XCTAssertEqual(store.cachedRows?.latest, previous)
+        XCTAssertEqual(store.heroItems(for: key, cacheOnly: true), previous)
+    }
+
+    func testOverlappingMutationsLeaveMemosConsistentWithBothFiles() async throws {
+        let original = tempDir.appendingPathComponent("original")
+        let cold = tempDir.appendingPathComponent("cold")
+        let key = HeroConfigurationKey(settings: HeroSettings.default)
+        let store = HomeContentStore(directory: original)
+        let updates = (1...6).map { count in content(latest: count, watchlist: count * 30) }
+        await withTaskGroup(of: Void.self) { group in
+            for update in updates {
+                group.addTask {
+                    store.save(update)
+                    store.saveHero(update.latest, for: key)
+                }
+                group.addTask { store.clear() }
+            }
+        }
+        try FileManager.default.copyItem(at: original, to: cold)
+        let reopened = HomeContentStore(directory: cold)
+        XCTAssertEqual(store.cachedRows, reopened.load())
+        XCTAssertEqual(store.heroItems(for: key, cacheOnly: true), reopened.loadHero(for: key))
     }
 
     func testNamespacesAreIsolated() {

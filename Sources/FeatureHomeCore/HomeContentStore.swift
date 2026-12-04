@@ -27,11 +27,7 @@ public protocol HomeContentStoring: AnyObject, Sendable {
     var persistenceScope: String { get }
     /// Profile identity for artwork keys, independent of the installed container path.
     var libraryArtworkScope: String { get }
-    /// The last persisted snapshot, or `nil` on a miss (no file / stale / decode
-    /// failure / empty). Read **synchronously** so `HomeViewModel` can hydrate its
-    /// initial state at construction. `HomeContentStore` memoizes the first decode,
-    /// so the repeated `load()` calls SwiftUI triggers by re-evaluating the inline
-    /// `HomeViewModel(...)` on each `HomeTab.body` pass stay O(1) after the first.
+    /// Durable read. Call from the persistence/preparation actor, not presentation.
     func load() -> HomeViewModel.Content?
     /// Persists `content` (bounded) as the newest snapshot. The store operation is
     /// synchronous; callers dispatch it away from interaction-critical actors.
@@ -92,10 +88,15 @@ public actor HomeContentPrewarmer {
 
     public init() {}
 
+    func exposureHistory(for store: HomeContentStore) -> HeroExposureHistory {
+        store.loadHeroExposureHistory()
+    }
+
     public func prepare(makeStore: @Sendable () -> any HomeContentStoring) {
         guard !Task.isCancelled else { return }
         let store = makeStore()
         _ = store.load()
+        guard !Task.isCancelled else { return }
         store.prewarmHeroCaches()
     }
 }
@@ -216,6 +217,7 @@ public struct HeroConfigurationKey: Codable, Hashable, Sendable {
 /// `AggregatedLibrary` coding changes so old snapshots are simply ignored (a
 /// decode miss falls back to the network) and their files are reclaimed.
 public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
+    private let directory: URL?
     private let fileURL: URL?
     private let heroFileURL: URL?
     private let heroExposureFileURL: URL?
@@ -279,21 +281,18 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
     private static let legacySeedSourceSchemaDirName = "plozz-home-content-v5"
     private static let legacyWatchlistSeedSuffix = "-legacy-watchlist-seed"
 
-    /// Process-wide guards. `HomeContentStore` is (re)constructed inline in
-    /// `RootView.body` and its `load()` re-run on every `HomeTab.body` pass (the
-    /// inline `HomeViewModel(...)` argument is re-evaluated even though `@State`
-    /// keeps only the first instance). To stop that from repeatedly hitting the
-    /// main-thread filesystem, we (a) run the one-time superseded-schema cleanup
-    /// only once per process, and (b) memoize the decoded snapshot per file path —
-    /// the first `load()` reads disk, the rest are O(1). Serving the first decode on
-    /// repeat calls is correct: only the very first `load()` (first VM construction)
-    /// is ever used; later ones are discarded by `@State`.
+    // Keep at most two decoded row/hero files, not a full Home for every profile.
+    private static let maximumMemoScopes = 2
     private static let lock = NSLock()
+    // Order file mutations and their memo publication. Presentation reads
+    // never acquire this lock; they only take the short-lived memo lock.
+    private static let mutationLock = NSLock()
     private static var didCleanup = false
-    private static var memo: [String: HomeViewModel.Content?] = [:]
+    private static var memo: [String: Stored?] = [:]
     private static var memoRevision: [String: UInt64] = [:]
     private static var heroMemo: [String: StoredHero?] = [:]
     private static var heroMemoRevision: [String: UInt64] = [:]
+    private static var heroClearRevision: [String: UInt64] = [:]
     private static var heroExposureMemo: [String: HeroExposureHistory] = [:]
 
     public init(
@@ -304,6 +303,7 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
         maxAge: TimeInterval = 60 * 60 * 24 * 14,
         heroMaxAge: TimeInterval = 60 * 60 * 24
     ) {
+        self.directory = directory
         self.maxItemsPerRow = maxItemsPerRow
         self.maxWatchlistItems = maxWatchlistItems
         self.maxAge = maxAge
@@ -342,49 +342,72 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
             )
             .appendingPathComponent(safe)
             .appendingPathExtension("json")
-        // Run the superseded-schema cleanup at most once per process (it's a global
-        // one-time cleanup, not per-instance), so repeated construction never
-        // re-enumerates the Caches directory on the main thread. Before deleting
-        // v5, it moves each profile's credential-free Watchlist into a small v6
-        // sidecar so the one-shot universal-watchlist migration can still consume
-        // it. The ordinary v6 Home directory otherwise remains lazy.
-        Self.cleanupSupersededCachesOnce(besideSchemaDirIn: directory)
+    }
+
+    private func prepareDirectory() {
+        if let directory { Self.cleanupSupersededCachesOnce(besideSchemaDirIn: directory) }
+    }
+
+    private func visible(_ stored: Stored?) -> HomeViewModel.Content? {
+        guard let stored, Date().timeIntervalSince(stored.savedAt) < maxAge,
+              !stored.content.isEmpty else { return nil }
+        return stored.content
+    }
+
+    var cachedRows: HomeViewModel.Content? {
+        guard let fileURL else { return nil }
+        return visible(Self.lock.withLock { Self.memo[fileURL.path] ?? nil })
+    }
+
+    var needsLaunchPreparation: Bool {
+        guard let fileURL, let heroFileURL, let heroExposureFileURL else { return false }
+        return Self.lock.withLock {
+            Self.memo[fileURL.path] == nil || Self.heroMemo[heroFileURL.path] == nil
+                || Self.heroExposureMemo[heroExposureFileURL.path] == nil
+        }
     }
 
     public func load() -> HomeViewModel.Content? {
-        load(readSnapshot: readSnapshot(at:))
+        prepareDirectory()
+        return loadStored(readSnapshot: readSnapshot(at:))
     }
 
     func load(readSnapshot: (URL) -> HomeViewModel.Content?) -> HomeViewModel.Content? {
+        loadStored { url in readSnapshot(url).map { Stored(content: $0, savedAt: Date()) } }
+    }
+
+    private func loadStored(readSnapshot: (URL) -> Stored?) -> HomeViewModel.Content? {
         IOTimingDiagnostics.measure(.homeStoreLoad) {
             guard let fileURL else { return nil }
             let key = fileURL.path
             Self.lock.lock()
             if let cached = Self.memo[key] {
                 Self.lock.unlock()
-                return cached
+                return visible(cached)
             }
             let revision = Self.memoRevision[key, default: 0]
             Self.lock.unlock()
-
             let result = readSnapshot(fileURL)
-            Self.lock.lock()
-            defer { Self.lock.unlock() }
-            guard Self.memoRevision[key, default: 0] == revision else {
-                return Self.memo[key] ?? nil
+            let current = Self.lock.withLock {
+                guard Self.memoRevision[key, default: 0] == revision else { return Self.memo[key] ?? nil }
+                Self.remember(result, for: key, in: &Self.memo)
+                return result
             }
-            // `updateValue` (not `memo[key] = result`) so a MISS is stored as a present
-            // entry with a nil value — a bare `memo[key] = nil` would instead remove the
-            // key and re-miss forever. Distinguishing "cached miss" from "never loaded"
-            // is what makes repeated misses O(1) too.
-            Self.memo.updateValue(result, forKey: key)
-            return result
+            return visible(current)
         }
+    }
+
+    private static func remember<Value>(_ value: Value, for key: String, in cache: inout [String: Value]) {
+        if cache.index(forKey: key) == nil, cache.count >= maximumMemoScopes, let old = cache.keys.first {
+            cache.removeValue(forKey: old)
+        }
+        cache.updateValue(value, forKey: key)
     }
 
     /// The v5 Watchlist retained solely for the one-shot universal-watchlist
     /// migration. It is never presented as v6 Home content.
     public func loadLegacyWatchlistSeed() -> [MediaItem]? {
+        prepareDirectory()
         guard let legacyWatchlistSeedFileURL,
               let data = try? Data(contentsOf: legacyWatchlistSeedFileURL),
               let stored = try? JSONDecoder().decode(
@@ -403,6 +426,7 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
 
     /// Removes the migration sidecar only after the durable Watchlist accepted it.
     public func clearLegacyWatchlistSeed() {
+        prepareDirectory()
         guard let legacyWatchlistSeedFileURL else { return }
         try? FileManager.default.removeItem(at: legacyWatchlistSeedFileURL)
     }
@@ -411,6 +435,7 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
     /// exists but cannot be decoded. The universal migration must retry rather
     /// than recording an empty migration as complete in either case.
     public var hasPendingLegacyWatchlistSeed: Bool {
+        prepareDirectory()
         if let legacyWatchlistSeedFileURL,
            FileManager.default.fileExists(
                atPath: legacyWatchlistSeedFileURL.path
@@ -424,7 +449,7 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
     }
 
     /// The disk read+decode for `load()`. Expired and empty snapshots are misses.
-    private func readSnapshot(at fileURL: URL) -> HomeViewModel.Content? {
+    private func readSnapshot(at fileURL: URL) -> Stored? {
         guard let data = try? IOTimingDiagnostics.measure(
             .homeStoreRead, metrics: { .init(bytes: $0.count) },
             { try Data(contentsOf: fileURL) }
@@ -434,36 +459,37 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
                   { try JSONDecoder().decode(Stored.self, from: data) }
               )
         else { return nil }
-        guard Date().timeIntervalSince(stored.savedAt) < maxAge else {
-            // A writer may have replaced the file while this read was decoding.
-            return nil
-        }
-        var content = stored.content
-        content.libraries.removeAll(where: \.isRetiredCollectionShortcut)
-        return content.isEmpty ? nil : content
+        var result = stored
+        result.content.libraries.removeAll(where: \.isRetiredCollectionShortcut)
+        return result
     }
 
     public func clear() {
         guard let fileURL else { return }
-        Self.lock.lock()
-        Self.memoRevision[fileURL.path, default: 0] &+= 1
-        Self.memo[fileURL.path] = .some(nil)
-        if let heroFileURL {
-            Self.heroMemoRevision[heroFileURL.path, default: 0] &+= 1
-            Self.heroMemo[heroFileURL.path] = .some(nil)
-        }
-        Self.lock.unlock()
+        Self.mutationLock.lock()
+        defer { Self.mutationLock.unlock() }
         try? FileManager.default.removeItem(at: fileURL)
         if let heroFileURL { try? FileManager.default.removeItem(at: heroFileURL) }
+        Self.lock.lock()
+        Self.memoRevision[fileURL.path, default: 0] &+= 1
+        Self.remember(nil, for: fileURL.path, in: &Self.memo)
+        if let heroFileURL {
+            Self.heroMemoRevision[heroFileURL.path, default: 0] &+= 1
+            Self.heroClearRevision[heroFileURL.path, default: 0] &+= 1
+            Self.remember(nil, for: heroFileURL.path, in: &Self.heroMemo)
+        }
+        Self.lock.unlock()
     }
 
     public func clearRows() {
         guard let fileURL else { return }
+        Self.mutationLock.lock()
+        defer { Self.mutationLock.unlock() }
+        try? FileManager.default.removeItem(at: fileURL)
         Self.lock.lock()
         Self.memoRevision[fileURL.path, default: 0] &+= 1
-        Self.memo[fileURL.path] = .some(nil)
+        Self.remember(nil, for: fileURL.path, in: &Self.memo)
         Self.lock.unlock()
-        try? FileManager.default.removeItem(at: fileURL)
     }
 
     public func save(_ content: HomeViewModel.Content) {
@@ -477,31 +503,66 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
                 .sanitizedForPersistence(),
             savedAt: Date()
         )
-        guard let data = try? JSONEncoder().encode(stored) else { return }
-        // Create the schema dir lazily here (not per-init), then write atomically.
-        try? FileManager.default.createDirectory(
-            at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true
-        )
-        try? data.write(to: fileURL, options: .atomic)
-        // Invalidate the memo so the next `load()` re-reads the fresh snapshot from
-        // disk (rather than serving a stale cached decode). Repeated loads WITHOUT
-        // an intervening save still hit the memo — that's the hot path we optimize.
-        Self.lock.lock()
-        Self.memoRevision[fileURL.path, default: 0] &+= 1
-        Self.memo.removeValue(forKey: fileURL.path)
-        Self.lock.unlock()
+        do {
+            let data = try JSONEncoder().encode(stored)
+            Self.mutationLock.lock()
+            defer { Self.mutationLock.unlock() }
+            // Validate the wire representation before replacing a good file.
+            // Codable omits request capabilities and per-play selections.
+            let persisted = try JSONDecoder().decode(Stored.self, from: data)
+            try FileManager.default.createDirectory(
+                at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true
+            )
+            try data.write(to: fileURL, options: .atomic)
+            Self.lock.withLock {
+                Self.memoRevision[fileURL.path, default: 0] &+= 1
+                Self.remember(persisted, for: fileURL.path, in: &Self.memo)
+            }
+        } catch { PlozzLog.app.error("Home snapshot could not be saved") }
     }
 
     public func loadHero(for key: HeroConfigurationKey) -> [MediaItem]? {
-        guard let stored = loadStoredHero(),
+        heroItems(for: key, cacheOnly: false)
+    }
+
+    func heroItems(for key: HeroConfigurationKey, cacheOnly: Bool) -> [MediaItem]? {
+        guard let stored = loadStoredHero(cacheOnly: cacheOnly),
               stored.key == key, !stored.items.isEmpty else { return nil }
         return stored.items
     }
 
     public func loadHeroCandidatePool(for key: HeroConfigurationKey) -> HeroFreshnessCandidatePool? {
-        guard let stored = loadStoredHero(), stored.key == key,
+        heroPool(for: key, cacheOnly: false)
+    }
+
+    struct HeroRetention {
+        fileprivate let clearRevision: UInt64
+        fileprivate let expiresAt: Date
+    }
+
+    func retention(for key: HeroConfigurationKey) -> HeroRetention? {
+        guard let path = heroFileURL?.path else { return nil }
+        return Self.lock.withLock {
+            guard let stored = Self.heroMemo[path] ?? nil, stored.key == key else { return nil }
+            return HeroRetention(clearRevision: Self.heroClearRevision[path, default: 0],
+                                 expiresAt: stored.savedAt.addingTimeInterval(heroMaxAge))
+        }
+    }
+
+    func permits(_ retention: HeroRetention) -> Bool {
+        guard let path = heroFileURL?.path, Date() < retention.expiresAt else { return false }
+        return Self.lock.withLock { Self.heroClearRevision[path, default: 0] == retention.clearRevision }
+    }
+
+    func heroPool(for key: HeroConfigurationKey, cacheOnly: Bool) -> HeroFreshnessCandidatePool? {
+        guard let stored = loadStoredHero(cacheOnly: cacheOnly), stored.key == key,
               let pool = stored.candidatePool?.durable(), !pool.isEmpty else { return nil }
         return pool
+    }
+
+    var cachedExposure: HeroExposureHistory? {
+        guard let heroExposureFileURL else { return HeroExposureHistory() }
+        return Self.lock.withLock { Self.heroExposureMemo[heroExposureFileURL.path] }
     }
 
     public func prewarmHeroCaches() {
@@ -553,7 +614,7 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
         }
     }
 
-    private func loadStoredHero() -> StoredHero? {
+    private func loadStoredHero(cacheOnly: Bool = false) -> StoredHero? {
         guard let heroFileURL else { return nil }
         let path = heroFileURL.path
         Self.lock.lock()
@@ -565,12 +626,13 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
         if let memoized {
             stored = memoized
         } else {
+            guard !cacheOnly else { return nil }
             stored = readHero(at: heroFileURL)
             Self.lock.lock()
             // An off-main write may finish during this decode. Do not republish
             // the older read over its invalidation and cache it indefinitely.
             if Self.heroMemoRevision[path, default: 0] == revision {
-                Self.heroMemo.updateValue(stored, forKey: path)
+                Self.remember(stored, for: path, in: &Self.heroMemo)
             }
             Self.lock.unlock()
         }
@@ -579,23 +641,19 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
         Self.lock.unlock()
         guard isCurrent else { return nil }
         guard let stored else { return nil }
-        guard Date().timeIntervalSince(stored.savedAt) < heroMaxAge else {
-            Self.lock.lock()
-            if Self.heroMemoRevision[path, default: 0] == revision {
-                Self.heroMemo.updateValue(nil, forKey: path)
-            }
-            Self.lock.unlock()
-            return nil
-        }
+        guard Date().timeIntervalSince(stored.savedAt) < heroMaxAge else { return nil }
         return stored
     }
 
     public func clearHero() {
         guard let heroFileURL else { return }
+        Self.mutationLock.lock()
+        defer { Self.mutationLock.unlock() }
         try? FileManager.default.removeItem(at: heroFileURL)
         Self.lock.lock()
         Self.heroMemoRevision[heroFileURL.path, default: 0] &+= 1
-        Self.heroMemo.updateValue(nil, forKey: heroFileURL.path)
+        Self.heroClearRevision[heroFileURL.path, default: 0] &+= 1
+        Self.remember(nil, for: heroFileURL.path, in: &Self.heroMemo)
         Self.lock.unlock()
     }
 
@@ -634,23 +692,23 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
                 .homeHeroEncode, metrics: { .init(bytes: $0.count) },
                 { try JSONEncoder().encode(stored) }
             ) else { return }
-            try? IOTimingDiagnostics.measure(.homeHeroMkdir) {
-                try FileManager.default.createDirectory(
-                    at: heroFileURL.deletingLastPathComponent(),
-                    withIntermediateDirectories: true
-                )
-            }
-            try? IOTimingDiagnostics.measure(
-                .homeHeroWrite, metrics: { _ in .init(items: stored.items.count, bytes: data.count) }
-            ) {
-                try data.write(to: heroFileURL, options: .atomic)
-            }
-            Self.lock.lock()
-            // Re-read after a save instead of optimistically memoizing what we tried to
-            // write. If the cache write failed, the old on-disk snapshot remains truth.
-            Self.heroMemoRevision[heroFileURL.path, default: 0] &+= 1
-            Self.heroMemo.removeValue(forKey: heroFileURL.path)
-            Self.lock.unlock()
+            do {
+                Self.mutationLock.lock()
+                defer { Self.mutationLock.unlock() }
+                let persisted = try JSONDecoder().decode(StoredHero.self, from: data)
+                try IOTimingDiagnostics.measure(.homeHeroMkdir) {
+                    try FileManager.default.createDirectory(
+                        at: heroFileURL.deletingLastPathComponent(), withIntermediateDirectories: true
+                    )
+                }
+                try IOTimingDiagnostics.measure(
+                    .homeHeroWrite, metrics: { _ in .init(items: stored.items.count, bytes: data.count) }
+                ) { try data.write(to: heroFileURL, options: .atomic) }
+                Self.lock.withLock {
+                    Self.heroMemoRevision[heroFileURL.path, default: 0] &+= 1
+                    Self.remember(persisted, for: heroFileURL.path, in: &Self.heroMemo)
+                }
+            } catch { PlozzLog.app.error("Home hero could not be saved") }
         }
     }
 
@@ -658,11 +716,6 @@ public final class HomeContentStore: HomeContentStoring, @unchecked Sendable {
         guard let data = try? Data(contentsOf: fileURL),
               let stored = try? JSONDecoder().decode(StoredHero.self, from: data)
         else { return nil }
-        guard Date().timeIntervalSince(stored.savedAt) < heroMaxAge else {
-            // Only the ordered writer deletes/replaces hero files. An expired
-            // read must not unlink a newer atomic write that raced its decode.
-            return nil
-        }
         return stored
     }
 

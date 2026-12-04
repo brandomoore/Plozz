@@ -819,9 +819,14 @@ private struct FocusHeroRowStack<RowContent: View>: View {
             ? FocusHeroRow.idleShelfIDs(in: rows, nearby: nearby) : []
         VStack(alignment: .leading, spacing: FocusHeroLayout.rowSpacing) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                rowBody(row, index: index, stages: stages, mount: !stages || index < FocusHeroRow.initialShelfCount
+                FocusHeroShelf(
+                    rows: rows, index: index, model: model, rowContent: rowContent,
+                    hasEnteredContent: $hasEnteredContent,
+                    mount: !stages || index < FocusHeroRow.initialShelfCount
                         || nearby.contains(row.id) || prepared.contains(row.id),
-                        waitsForEntry: awaitsFirstEntry && index > 0)
+                    stagesPosterPrefetch: stages, entryGate: stagesRowViews ? featuredEntry : nil,
+                    waitsForEntry: awaitsFirstEntry && index > 0
+                )
                     .navigationEntryFocus(index == 0 ? (row.isPlaceholder ? .pending : .content) : nil)
                     .disabled(!stagesRowViews && awaitsFirstEntry && index > 0)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
@@ -850,9 +855,23 @@ private struct FocusHeroRowStack<RowContent: View>: View {
         onBackToTop?()
         if !backReturnsToHero { resetFocus(in: focusScope) }
     }
+}
 
-    @ViewBuilder
-    private func rowBody(_ row: FocusHeroRow, index: Int, stages: Bool, mount: Bool, waitsForEntry: Bool) -> some View {
+/// Keep the content builder and its native host outside the stack's changing
+/// focus and preparation state. Only the affected shelf receives new inputs.
+private struct FocusHeroShelf<RowContent: View>: View {
+    let rows: [FocusHeroRow]
+    let index: Int
+    let model: FocusHeroModel
+    let rowContent: (FocusHeroRow, FocusHeroRowReporter) -> RowContent
+    @Binding var hasEnteredContent: Bool
+    let mount: Bool
+    let stagesPosterPrefetch: Bool
+    let entryGate: FeaturedRowEntryGate?
+    let waitsForEntry: Bool
+
+    var body: some View {
+        let row = rows[index]
         let content = rowContent(row, reporter(for: row))
             .environment(\.plozzRowTitleOffset, {
                 model.resolvedActiveRowID(in: rows) == row.id ? -FocusHeroLayout.activeTitleLift : 0
@@ -862,8 +881,8 @@ private struct FocusHeroRowStack<RowContent: View>: View {
             content: content.fixedSize(horizontal: false, vertical: true)
                 .safeAreaPadding(.leading, FocusHeroLayout.maskHorizontalOverhang),
             motion: model.motion, kind: .row(row.id),
-            entrySourceRowIDs: entrySourceRowIDs(at: index), mount: mount, stagesPosterPrefetch: stages,
-            entryGate: stagesRowViews ? featuredEntry : nil, waitsForEntry: waitsForEntry
+            entrySourceRowIDs: entrySourceRowIDs(at: index), mount: mount, stagesPosterPrefetch: stagesPosterPrefetch,
+            entryGate: entryGate, waitsForEntry: waitsForEntry
         )
         .padding(.leading, -FocusHeroLayout.maskHorizontalOverhang)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -2004,6 +2023,7 @@ final class FocusHeroLayoutMeasurement {
 
     var onMeasure: ((Sample) -> Void)?
     var onFocusScan: ((String, Int) -> Void)?
+    var onShelfUpdate: ((String) -> Void)?
     private var nestingDepth = 0
 
     func measure(surface: Surface, proposal: CGSize, operation: () -> CGSize) -> CGSize {
@@ -2092,6 +2112,7 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
         if mount { controller.mount = true }
         #if DEBUG
         controller.measurement = context.environment.focusHeroLayoutMeasurement
+        if case .row(let id) = kind { controller.measurement?.onShelfUpdate?(id) }
         #endif
         if stagesPosterPrefetch != (controller.posterShelf != nil) {
             controller.posterShelf = stagesPosterPrefetch ? StagedPosterShelf() : nil

@@ -8,6 +8,12 @@ its first content, together over 350 ms. Skeletons and page controls remain
 visible while waiting. Refreshing, scrolling and returning from detail or
 playback do not start another fade. Reduce Motion skips the animation.
 
+Both shells construct Home from prepared memory only. If the profile's files
+are cold, the existing Home load prepares the rows, hero and exposure history
+off the main actor before fetching providers. It checks authorization and load
+ownership again before publishing. Profile files and their wire format are
+unchanged. Continue Watching still waits for live data.
+
 ## Upcoming and Coming Soon
 
 `UpcomingFeedLoader` builds the personal release agenda from the active profile's
@@ -373,8 +379,8 @@ cannot wait indefinitely for a slow source. Measure from the **profile tap**,
 including the transition, rather than starting the clock when Home is revealed.
 
 Mobile Home evaluates its `HOMEFRAME` diagnostic key only when fan-out tracing
-is enabled. Building that key can read and decode the persisted Home snapshot
-on the UI thread; normal scrolling does not need that diagnostic read.
+is enabled. Its snapshot flag reports prepared content; checking it never opens
+a cold profile's snapshot file.
 
 Home shares its measured viewport width with loaded and skeleton rails.
 `PlozziOSHomeRowSlot` reserves each row's footprint using the real card sizing
