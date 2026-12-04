@@ -273,6 +273,14 @@ checks, not an atomic transaction with either remote service.
   lookahead before resuming at the actual offset. Home feeds retain sequential
   60-item requests and ordinary browsing retains its small adaptive pages. Failure or cancellation
   never commits a partial sorted inventory.
+  Expanded global Recently Added stays on the provider's native shelf. Plex
+  advances `/library/recentlyAdded` by raw container offsets before filtering.
+  Jellyfin and Emby expose a grouped, limit-only `/Items/Latest`: the loader
+  widens each full shelf geometrically, with up to four libraries in flight.
+  It deduplicates the final responses in library order rather than joining slices
+  from differently grouped responses. A short native
+  shelf is not replaced with a catalog sorted by series creation date. Other
+  providers retain their existing Home page and watch-state contracts.
 
 ## Public surface, at a glance
 

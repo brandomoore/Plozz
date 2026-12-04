@@ -40,6 +40,13 @@ extension PlexProvider: HomeLayoutInventoryProviding {
         let key: String?
         let libraryID: String?
         switch feed {
+        case .latest:
+            // The account-wide shelf supplies section provenance. Advance by its raw
+            // offset, not by the number remaining after Home's visibility filter.
+            let page = try await client.homeShelfPage(
+                key: "/library/recentlyAdded", startIndex: startIndex, limit: limit
+            )
+            return HomeRowPage(items: page.items.map(map(metadata:)), nextOffset: page.nextOffset)
         case let .recommendation(library, _, browseID, _):
             libraryID = library
             if browseID.hasPrefix("hub:") {
@@ -101,7 +108,7 @@ extension PlexProvider: HomeLayoutInventoryProviding {
                     startIndex: startIndex, limit: limit
                 )
             }
-        default:
+        case .nextUp:
             return try await homeRowPrefixPage(feed, startIndex: startIndex, limit: limit)
         }
         guard let key else {

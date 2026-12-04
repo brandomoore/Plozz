@@ -332,6 +332,7 @@ struct HomeTab: View {
                 identitySources: identitySources,
                 currentVisibility: { homeVisibility.visibility },
                 prepareHomeVisibility: { await homeVisibility.prepareServerDefaults(accounts: accounts, homeLoad: $0) },
+                isSnapshotAccessAllowed: { [allows = runtime.allowsSnapshot, scope = runtime.scopeKey] in allows(scope) },
                 sectionDiagnostics: homeVisibility.sectionDiagnostics,
                 pendingWatchMutations: pendingWatchMutations,
                 recentlyAppliedRecency: appliedWatchRecency,

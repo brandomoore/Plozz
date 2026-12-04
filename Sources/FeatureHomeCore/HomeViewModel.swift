@@ -145,18 +145,33 @@ actor HomeSnapshotPersistence {
 private final class HeroExposureState {
     private static var states: [String: HeroExposureState] = [:]
     private static var scopeOrder: [String] = []
-    private let scopeOwner: any HomeContentStoring
+    private let scopeOwner: (any HomeContentStoring)?
     var history: HeroExposureHistory
 
-    private init(history: HeroExposureHistory, store: any HomeContentStoring) {
-        self.history = history
-        self.scopeOwner = store
+    private(set) var hasLoaded: Bool
+
+    func restoreIfNeeded(_ stored: HeroExposureHistory?) {
+        guard !hasLoaded, var stored else { return }
+        stored.merge(history)
+        history = stored
+        hasLoaded = true
+    }
+
+    private init(history: HeroExposureHistory?, store: any HomeContentStoring) {
+        self.history = history ?? HeroExposureHistory()
+        self.hasLoaded = history != nil
+        // A file path survives reader disposal. Only instance-based identities
+        // need an owner to prevent reuse of their object address.
+        self.scopeOwner = (store as? HomeContentStore)?.isFileBacked == true ? nil : store
     }
 
     static func state(for store: any HomeContentStoring) -> HeroExposureState {
         let scope = store.persistenceScope
         if let existing = states[scope] { return existing }
-        let state = HeroExposureState(history: store.loadHeroExposureHistory(), store: store)
+        let history: HeroExposureHistory?
+        if let durable = store as? HomeContentStore { history = durable.cachedExposure }
+        else { history = store.loadHeroExposureHistory() }
+        let state = HeroExposureState(history: history, store: store)
         states[scope] = state
         scopeOrder.append(scope)
         while scopeOrder.count > 32 {
@@ -390,13 +405,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     public private(set) var rowFailures: [HomeRowKind: AppError] = [:]
     public private(set) var continueWatchingDiagnostic: LibraryLoadDiagnostic?
     public var hasLiveContinueWatching: Bool { hasReceivedLiveContent }
-    /// Whether a Home snapshot actually exists on disk right now.
-    ///
-    /// Diagnostic-only, and deliberately cheap: the content store memoizes its first
-    /// decode. Exists so launch telemetry can tell "the snapshot is gone" apart from
-    /// "the snapshot is there but the restore is slow" — the two produce the same
-    /// one-frame skeleton on screen and need opposite fixes.
-    public var hasPersistedSnapshot: Bool { contentStore.load() != nil }
+    /// Diagnostic-only; a cold durable store is unknown until preparation finishes.
+    public var hasPersistedSnapshot: Bool { cachedRows != nil }
     /// Whether a live aggregation has completed at least once in this session.
     ///
     /// Consumers that would otherwise destroy durable state on an *empty* result
@@ -435,6 +445,14 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     /// persist in `ArtworkImageCache`/`URLCache`) and then silently refresh. See
     /// `HomeContentStore`.
     private let contentStore: HomeContentStoring
+    private let accountsAreResolved: Bool
+    private var durableStore: HomeContentStore? { contentStore as? HomeContentStore }
+    public private(set) var needsLaunchPreparation = false
+    private var cachedRows: Content? {
+        guard !isInvalidated, isSnapshotAccessAllowed() else { return nil }
+        if let durableStore { return durableStore.cachedRows }
+        return contentStore.load()
+    }
 
     public func libraryArtworkSource(for library: AggregatedLibrary) -> LibraryArtworkSource? {
         guard let account = accounts.first(where: { $0.account.id == library.accountID }) else {
@@ -506,7 +524,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         var configuration: HeroConfigurationKey
         var disabledLibraryKeys: Set<String>
     }
-    @ObservationIgnored private var cachedHeroSelections: [HeroLaunchSelectionKey: [MediaItem]] = [:]
+    @ObservationIgnored private var cachedHeroSelections:
+        [HeroLaunchSelectionKey: (items: [MediaItem], retention: HomeContentStore.HeroRetention?)] = [:]
     @ObservationIgnored private var heroExposurePersistenceTask: Task<Void, Never>?
     @ObservationIgnored private var heroExposurePersistenceGeneration: UInt64 = 0
     /// View subscriptions disappear while detail/playback covers Home, but the
@@ -602,6 +621,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         self.aggregator = aggregator
         self.layoutStore = layoutStore
         self.contentStore = contentStore
+        self.accountsAreResolved = accountsAreResolved
         self.heroExposureState = HeroExposureState.state(for: contentStore)
         self.identitySources = identitySources
         self.currentVisibility = currentVisibility
@@ -616,14 +636,35 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         self.mediaItemActionHandler = mediaItemActionHandler
         let persisted = layoutStore.load()
         self.skeletonLayout = persisted.isEmpty ? HomeRowKind.defaultSkeletonLayout : persisted
-        // Hydrate last-known stable rows from disk. Continue Watching is deliberately
-        // replaced by its row-sized placeholder until fresh multi-server data lands;
-        // mixed/local heroes likewise wait for complete curation. Only a non-empty
-        // snapshot is used; anything else leaves
-        // `state == .idle` so a genuine first launch shows the normal loading state.
-        if var cached = IOTimingDiagnostics.measure(.homeModelLoad, {
-            contentStore.load()
-        }) {
+        needsLaunchPreparation = durableStore?.needsLaunchPreparation == true
+        hydrateCachedRows()
+        watchMutationObserver = NotificationCenter.default.addObserver(
+            forName: .mediaItemDidMutate, object: nil, queue: .main
+        ) { [weak self] note in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.upcoming.refreshRevision += 1
+                if let mutation = MediaItemMutation.from(note) {
+                    self.applyWatchedState(mutation)
+                } else {
+                    self.recommendationContext.refresh()
+                    self.schedulePlaybackReload()
+                }
+            }
+        }
+        watchlistProviderObserver = NotificationCenter.default.addObserver(
+            forName: WatchlistProviderChange.notification, object: nil, queue: .main
+        ) { [weak self] note in
+            MainActor.assumeIsolated {
+                guard let change = note.object as? WatchlistProviderChange else { return }
+                self?.recommendationContext.refresh()
+                self?.scheduleCollectionRefresh(after: change)
+            }
+        }
+    }
+
+    private func hydrateCachedRows() {
+        if var cached = IOTimingDiagnostics.measure(.homeModelLoad, { cachedRows }) {
             cached.libraries = Self.rehydratedLibraries(
                 cached.libraries,
                 accounts: accounts
@@ -715,29 +756,6 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                     if cached.watchlist.isEmpty { pending.insert(.watchlist) }
                     self.loadingRows = pending
                 }
-            }
-        }
-        watchMutationObserver = NotificationCenter.default.addObserver(
-            forName: .mediaItemDidMutate, object: nil, queue: .main
-        ) { [weak self] note in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.upcoming.refreshRevision += 1
-                if let mutation = MediaItemMutation.from(note) {
-                    self.applyWatchedState(mutation)
-                } else {
-                    self.recommendationContext.refresh()
-                    self.schedulePlaybackReload()
-                }
-            }
-        }
-        watchlistProviderObserver = NotificationCenter.default.addObserver(
-            forName: WatchlistProviderChange.notification, object: nil, queue: .main
-        ) { [weak self] note in
-            MainActor.assumeIsolated {
-                guard let change = note.object as? WatchlistProviderChange else { return }
-                self?.recommendationContext.refresh()
-                self?.scheduleCollectionRefresh(after: change)
             }
         }
     }
@@ -922,7 +940,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     /// refresh (e.g. surfacing a brand-new resume after playback) — the currently
     /// loaded rows stay on screen until the fresh content swaps in, so there's no
     /// skeleton flash or focus reset for a background update.
-    public func load(showLoadingState: Bool) async {
+    public func load(showLoadingState requestedLoadingState: Bool) async {
         guard canLoadContent else { return }
         deferNavigationRefreshGeneration &+= 1
         // Coalesce concurrent loads. A load is a fan-out across every signed-in
@@ -980,8 +998,26 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 armCollectionRefresh()
             }
         }
-        PlozzLog.boot("HomeVM.load START vm=\(UInt(bitPattern: ObjectIdentifier(self).hashValue)) accounts=\(accounts.count) state=\(state.diagnosticName) silent=\(!showLoadingState)")
+        var showLoadingState = requestedLoadingState
         loadingVisibility = currentVisibility()
+        if needsLaunchPreparation, let durableStore {
+            guard isSnapshotAccessAllowed() else { return }
+            let intent = currentVisibility().intent
+            await HomeContentPrewarmer.shared.prepare { durableStore }
+            guard canLoadContent, generation == loadGeneration, isSnapshotAccessAllowed(),
+                  currentVisibility().intent == intent else { return }
+            if Task.isCancelled {
+                if retryCancelledPreparation { wantsReloadAfterCurrent = true }
+                return
+            }
+            heroExposureState.restoreIfNeeded(durableStore.cachedExposure)
+            if !isShowingCachedSnapshot, !hasReceivedLiveContent {
+                hydrateCachedRows()
+                if isShowingCachedSnapshot { showLoadingState = false }
+            }
+            needsLaunchPreparation = false
+        }
+        PlozzLog.boot("HomeVM.load START vm=\(UInt(bitPattern: ObjectIdentifier(self).hashValue)) accounts=\(accounts.count) state=\(state.diagnosticName) silent=\(!showLoadingState)")
         let homeLoad = HomeLoadLibraryInventory()
         await prepareVisibility(homeLoad)
         guard canLoadContent, generation == loadGeneration else { return }
@@ -1012,7 +1048,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             continueWatchingDiagnostic = nil
             loadingRows = Set(HomeRowKind.allCases).subtracting(receivedLiveRows)
             state = .loaded(loadingPresentationContent)
-        } else if showLoadingState {
+        } else if showLoadingState, !isShowingCachedSnapshot {
             state = .loading
         }
 
@@ -2161,17 +2197,25 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     /// (or by one whose enrichment added a resumable source ref afterwards) cannot
     /// repaint a stale playback position either.
     public func cachedHeroItems(for settings: HeroSettings, language: String = "en") -> [MediaItem]? {
-        guard settings.isActive, !cachedHeroIsInvalidated else { return nil }
+        guard !isInvalidated, isSnapshotAccessAllowed(), settings.isActive, !cachedHeroIsInvalidated else { return nil }
+        let isPreparing = needsLaunchPreparation
         let key = HeroConfigurationKey(settings: settings, language: language)
         let visibility = currentVisibility()
         let selectionKey = HeroLaunchSelectionKey(
             configuration: key, disabledLibraryKeys: visibility.disabledKeys
         )
-        if let selected = cachedHeroSelections[selectionKey] {
-            return selected.isEmpty ? nil : selected
+        if let selected = cachedHeroSelections[selectionKey],
+           selected.retention.map({ durableStore?.permits($0) == true }) ?? true {
+            return selected.items.isEmpty ? nil : selected.items
         }
+        let retention = durableStore?.retention(for: key)
+        if durableStore != nil, retention == nil { return nil }
         let stored: [MediaItem]
-        if let pool = contentStore.loadHeroCandidatePool(for: key) {
+        let pool: HeroFreshnessCandidatePool?
+        if let durableStore { pool = durableStore.heroPool(for: key, cacheOnly: true) }
+        else { pool = contentStore.loadHeroCandidatePool(for: key) }
+        if let pool {
+            if isPreparing, !heroExposureState.hasLoaded { return nil }
             let activeAccounts = Set(accounts.map(\.account.id))
             let rehydratedPool = pool.durable().mapItems { item in
                 let rehydrated = mediaItemActionHandler?.rehydratePersistedArtwork([item]).first ?? item
@@ -2209,7 +2253,10 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         } else {
             // Legacy blobs have no source provenance. Reordering them would
             // silently turn recency/Continue Watching into discovery.
-            guard let legacy = contentStore.loadHero(for: key) else { return nil }
+            let items: [MediaItem]?
+            if let durableStore { items = durableStore.heroItems(for: key, cacheOnly: true) }
+            else { items = contentStore.loadHero(for: key) }
+            guard let legacy = items else { return nil }
             stored = settings.sources == [.featured] ? legacy : legacy.filter {
                 $0.isVisibleOnHome(isLibraryVisible: visibility.isEnabled)
             }
@@ -2219,7 +2266,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         let rehydrated = mediaItemActionHandler?
             .rehydratePersistedArtwork(durable) ?? durable
         if cachedHeroSelections.count >= 8 { cachedHeroSelections.removeAll() }
-        cachedHeroSelections[selectionKey] = rehydrated
+        if let retention, durableStore?.permits(retention) != true { return nil }
+        cachedHeroSelections[selectionKey] = (rehydrated, retention)
         return rehydrated.isEmpty ? nil : rehydrated
     }
 
@@ -2360,14 +2408,19 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     }
 
     func recordHeroExposure(_ item: MediaItem, at date: Date) {
-        heroExposureState.history.record(item, at: date)
-        let history = heroExposureState.history
+        guard !isInvalidated, isSnapshotAccessAllowed() else { return }
+        let state = heroExposureState
+        state.history.record(item, at: date)
         let generation = Self.nextSnapshotPersistenceGeneration()
         heroExposurePersistenceGeneration = generation
         let store = contentStore
         heroExposurePersistenceTask = Task {
+            if !state.hasLoaded, let disk = store as? HomeContentStore {
+                let prior = await HomeContentPrewarmer.shared.exposureHistory(for: disk)
+                state.restoreIfNeeded(prior)
+            }
             await HomeSnapshotPersistence.shared.saveHeroExposureHistory(
-                history, generation: generation, to: store
+                state.history, generation: generation, to: store
             )
         }
     }

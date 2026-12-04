@@ -537,6 +537,31 @@ polled between the two remote presses; the expected result is a native shelf 1
 → shelf 2 transition and final focus on shelf 2. Disconnecting just the native
 row-entry callback made this assertion fail; restoring it made the test pass.
 
+#### Isolating Home shelf and restore costs
+
+The following comparisons use `95b44c41e` as the baseline and a tvOS 27
+simulator. They measure three different workloads, **not** profile selection
+to first usable Home:
+
+- **Showcase:** `HomeLayoutInvalidationPerformanceTests` hosts eight shelves.
+  Preparing the last three rebuilt the first shelf three times; moving focus
+  down one row rebuilt the last shelf once. Isolating each shelf's content
+  brought both counts to zero without skipping any deferred attachments.
+- **Custom global Recently Added:** `ExpandedRecentlyAddedTests` uses production
+  providers with fixture HTTP responses. Jellyfin and Emby each transferred
+  2,858 records in 16 shelf requests before, versus 1,041 in 7 after. Plex
+  transferred 2,117 versus 430 records in the same 8 requests. Each returned
+  the same ordered, filtered titles (429, 429 and 367 respectively). This is
+  not the default Recently Added preview, and records are not bytes or server CPU.
+- **Cached Home:** `HomeViewModelSnapshotHydrationTests` restores 1,030 row
+  entries and eight hero items after a save and from a cold directory. It
+  reports time in main-actor construction/first hero lookup separately from
+  elapsed time through usable cached data. In one matched run, construction
+  fell from 19.7 to 0.7 ms after a save and from 17.7 to 0.2 ms cold. Elapsed
+  restore was 20.2 to 1.3 ms after a save, but **18.2 to 20.4 ms cold**.
+  Saves now decode the sanitized wire data on the persistence actor; a cold
+  read still has to decode it. These are not first-frame timings.
+
 #### What the 40-shelf Home requested before the viewer could navigate
 
 On `83774fd4c`, the synthetic origin logged **224 and 240** movie-detail GETs

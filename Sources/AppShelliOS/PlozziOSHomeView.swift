@@ -446,9 +446,6 @@ struct PlozziOSHomeView: View {
         // The portrait hero is sized to the phone, not to a constant — see
         // `HeroStageMetrics`. Published here so the loading skeleton reserves the
         // same height the real hero will take, rather than reflowing when it lands.
-        .task(id: viewModel.state.diagnosticName) {
-            seedHeroFromCachedRowsIfNeeded()
-        }
         .modifier(HomeEntranceReadiness(profileID: entranceProfileID, ready: !hasScrollingContent))
         .modifier(HomeSignInOverlay(appModel: appModel, isVisible: homeIsFrontmost && homePageIsVisible))
         .modifier(
@@ -1052,7 +1049,9 @@ struct PlozziOSHomeView: View {
                     viewModel.noteHomeNavigationInteraction()
                 }
             }
-            .task(id: heroLoadKey) {
+            .task(id: viewModel.needsLaunchPreparation ? nil : heroLoadKey) {
+                guard !Task.isCancelled, !viewModel.needsLaunchPreparation else { return }
+                seedLaunchHeroIfNeeded()
                 guard !heroLoadKey.isAwaitingSources else { return }
                 await loadHero(from: heroContent)
                 guard !Task.isCancelled else { return }
@@ -1524,17 +1523,14 @@ struct PlozziOSHomeView: View {
         return Array(items.prefix(settings.maxItems))
     }
 
-    /// Paint the cached rows' hero on the first frame even when no durable hero
-    /// snapshot exists (Continue Watching sources are deliberately excluded from
-    /// that snapshot). Runs when the cached content actually lands — it is NOT
-    /// available at `init`, which is why the constructor seed alone still painted a
-    /// skeleton on the phone — and never overrides a live curation.
-    private func seedHeroFromCachedRowsIfNeeded() {
-        guard heroItems.isEmpty, !viewModel.hasCompletedLiveLoad else { return }
+    /// A cold profile's durable lineup may only become available after init.
+    private func seedLaunchHeroIfNeeded() {
+        guard heroItems.isEmpty, !heroHasCompletedLiveCuration else { return }
         let settings = appModel.settings.hero.effectiveSettings
         guard settings.isActive,
-              let seed = Self.cachedRowHeroSeed(for: settings, content: viewModel.state.value),
-              !seed.isEmpty else { return }
+              let seed = viewModel.cachedHeroItems(for: settings)
+                ?? Self.cachedRowHeroSeed(for: settings, content: viewModel.hasCompletedLiveLoad ? nil : viewModel.state.value)
+        else { return }
         heroItems = HeroDiscoveryStatus.clearingRequestStatus(in: seed)
         heroCuratedConfiguration = HeroConfigurationKey(settings: settings)
         heroCuratedDisabledLibraryKeys = appModel.settings.homeVisibility.visibility.disabledKeys

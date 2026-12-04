@@ -145,7 +145,8 @@ For long featured pages, Home measures every row but attaches the first shelves
 and upcoming focus targets first. Once a featured action or usable shelf control
 receives focus, more shelves join while Home remains active, even without scrolling.
 The loading skeleton can hold focus without starting that work. Only deferred
-shelves take an idle preparation slot. Attached rows stay available
+shelves take an idle preparation slot. Preparing a shelf or moving focus
+does not rebuild unrelated shelf content. Attached rows stay available
 when moving back up. If an earlier shelf finishes loading, the nearest usable
 shelf above focus is prepared immediately, just like the next shelves below.
 Disabled recovery actions do not count as destinations. VoiceOver keeps the

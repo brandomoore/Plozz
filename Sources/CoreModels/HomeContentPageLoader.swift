@@ -145,12 +145,19 @@ public enum HomeContentPageLoader {
                 var items: [MediaItem] = []
                 var seen = Set<String>()
                 var offset: Int? = 0
+                let shelf = try await (account.provider as? any HomeLatestSnapshotProviding)?
+                    .latestSnapshot(inLibraries: allowed)
                 while let start = offset {
                     try Task.checkCancellation()
                     guard recommendationScope?.isActive != false else { throw CancellationError() }
-                    let page = try await account.provider.homeRowPage(
-                        .latest(libraryIDs: allowed), startIndex: start, limit: PageRequest.defaultLimit
-                    )
+                    let page: HomeRowPage
+                    if let shelf {
+                        page = .prefix(shelf, startIndex: start, limit: PageRequest.defaultLimit)
+                    } else {
+                        page = try await account.provider.homeRowPage(
+                            .latest(libraryIDs: allowed), startIndex: start, limit: PageRequest.defaultLimit
+                        )
+                    }
                     guard page.nextOffset.map({ $0 > start }) ?? true,
                           page.items.count <= PageRequest.defaultLimit else { throw AppError.invalidResponse }
                     let fresh = page.items.filter { seen.insert($0.stablePresentationID).inserted }

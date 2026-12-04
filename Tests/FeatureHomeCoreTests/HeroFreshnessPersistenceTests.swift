@@ -104,6 +104,71 @@ final class HeroFreshnessPersistenceTests: XCTestCase {
         XCTAssertTrue(otherStore.loadHeroExposureHistory().entries.isEmpty)
     }
 
+    func testExposureRegistryReleasesAFileBackedReaderWhenHomeIsRetired() async throws {
+        let directory = try ownedDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        weak var reader: HomeContentStore?
+        do {
+            let store = HomeContentStore(directory: directory)
+            reader = store
+            let config = settings()
+            store.saveHero([item("cached")], for: .init(settings: config))
+            let home = model(store)
+            XCTAssertEqual(home.cachedHeroItems(for: config)?.first?.id, "cached")
+            home.recordHeroExposure(item("cached"))
+            await home.waitForHeroExposurePersistence()
+            home.invalidate()
+        }
+        XCTAssertNil(reader)
+    }
+
+    func testEvictionKeepsSelectedLineupsButExplicitClearRetiresOnlyItsProfile() throws {
+        let directory = try ownedDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let config = settings()
+        let key = HeroConfigurationKey(settings: config)
+        var homes: [(HomeContentStore, HomeViewModel, MediaItem)] = []
+        for id in ["one", "two", "three"] {
+            let store = HomeContentStore(namespace: id, directory: directory)
+            let slide = item(id)
+            store.saveHero([slide], for: key)
+            let home = model(store)
+            XCTAssertEqual(home.cachedHeroItems(for: config), [slide])
+            homes.append((store, home, slide))
+        }
+        for (_, home, slide) in homes {
+            XCTAssertEqual(home.cachedHeroItems(for: config), [slide])
+        }
+        homes[0].0.clearHero()
+        XCTAssertNil(homes[0].1.cachedHeroItems(for: config))
+        XCTAssertEqual(homes[1].1.cachedHeroItems(for: config), [homes[1].2])
+    }
+
+    func testColdExposureHistoryMergesAllAcceptedEventsAcrossModelReplacement() async throws {
+        let directory = try ownedDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let original = directory.appendingPathComponent("prior")
+        let cold = directory.appendingPathComponent("cold")
+        var earlier = HeroExposureHistory()
+        earlier.record(item("previous"))
+        HomeContentStore(directory: original).saveHeroExposureHistory(earlier)
+        try FileManager.default.copyItem(at: original, to: cold)
+        let store = HomeContentStore(directory: cold)
+        let first = model(store)
+        first.recordHeroExposure(item("first"))
+        first.recordHeroExposure(item("second"))
+        first.invalidate()
+        let next = model(HomeContentStore(directory: cold))
+        next.recordHeroExposure(item("third"))
+        await next.waitForHeroExposurePersistence()
+        await first.waitForHeroExposurePersistence()
+        let history = store.loadHeroExposureHistory()
+        XCTAssertEqual(history.entries.count, 4)
+        for id in ["previous", "first", "second", "third"] {
+            XCTAssertNotNil(history.lastSeenAt(for: item(id)))
+        }
+    }
+
     func testReplacementModelKeepsAcceptedHistoryBeforeDiskWriteCompletes() async {
         let backing = InMemoryHomeContentStore()
         let scope = UUID().uuidString
@@ -306,9 +371,14 @@ final class HeroFreshnessPersistenceTests: XCTestCase {
         let file = try XCTUnwrap(try jsonFiles(in: directory).first { $0.lastPathComponent.hasSuffix("-hero.json") })
         let legacy = try JSONEncoder().encode(LegacyHero(key: key, items: items, savedAt: Date()))
         try legacy.write(to: file, options: .atomic)
-        XCTAssertEqual(store.loadHero(for: key), items)
-        XCTAssertNil(store.loadHeroCandidatePool(for: key))
-        XCTAssertEqual(model(store).cachedHeroItems(for: config), items)
+        let cold = directory.appendingPathComponent("cold")
+        try FileManager.default.createDirectory(at: cold, withIntermediateDirectories: true)
+        let schema = file.deletingLastPathComponent()
+        try FileManager.default.copyItem(at: schema, to: cold.appendingPathComponent(schema.lastPathComponent))
+        let replacement = HomeContentStore(namespace: "legacy", directory: cold)
+        XCTAssertEqual(replacement.loadHero(for: key), items)
+        XCTAssertNil(replacement.loadHeroCandidatePool(for: key))
+        XCTAssertEqual(model(replacement).cachedHeroItems(for: config), items)
     }
 
     private func ownedDirectory() throws -> URL {

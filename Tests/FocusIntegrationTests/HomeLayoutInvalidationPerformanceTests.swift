@@ -10,6 +10,52 @@ import XCTest
 
 @MainActor
 final class HomeLayoutInvalidationPerformanceTests: XCTestCase {
+    func testStagedShowcaseDoesNotRebuildUnchangedRowsWhilePreparingNeighbors() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let model = FocusHeroModel()
+        let rows = (0..<8).map { index in
+            let item = MediaItem(id: "item-\(index)", title: "Movie \(index)", kind: .movie)
+            return FocusHeroRow(id: "row-\(index)", itemIDs: [item.id], leadItem: item, items: [item])
+        }
+        var builds: [String: Int] = [:]
+        var updates: [String: Int] = [:]
+        let measurement = FocusHeroLayoutMeasurement()
+        measurement.onShelfUpdate = { updates[$0, default: 0] += 1 }
+        let host = UIHostingController(rootView: FocusHeroScrollingRows(
+            rows: rows, model: model, rowContent: { row, _ in
+                builds[row.id, default: 0] += 1
+                return Text(verbatim: row.id).frame(height: 180)
+            }, onBackToTop: {}, stagesRowViews: true, allowsIdlePreparation: true
+        ).environment(\.focusHeroLayoutMeasurement, measurement))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        try await Fixture.waitUntil { window.layoutIfNeeded(); return model.motion.isRowAttached("row-3") }
+        XCTAssertFalse(model.motion.isRowAttached("row-7"))
+        model.activate(rows[0], in: rows)
+        try await Fixture.waitUntil { window.layoutIfNeeded(); return model.motion.isRowAttached("row-4") }
+        let beforeIdle = builds["row-0", default: 0]
+        let firstHostUpdates = updates["row-0", default: 0]
+        XCTAssertGreaterThan(beforeIdle, 0)
+        XCTAssertGreaterThan(firstHostUpdates, 0)
+        try await Fixture.waitUntil { window.layoutIfNeeded(); return model.motion.isRowAttached("row-7") }
+        XCTAssertEqual(builds["row-0"], beforeIdle, "Preparing distant shelves should not rebuild the first shelf.")
+        XCTAssertEqual(updates["row-0"], firstHostUpdates)
+        let beforeMove = builds["row-7", default: 0]
+        let lastHostUpdates = updates["row-7", default: 0]
+        XCTAssertEqual(model.motion.rowOffsets["row-0"], 0)
+        model.activate(rows[1], in: rows)
+        try await Fixture.waitUntil {
+            window.layoutIfNeeded()
+            return (model.motion.rowOffsets["row-0"] ?? 0) < 0
+        }
+        XCTAssertEqual(builds["row-7"], beforeMove, "Changing the active row should not rebuild a distant shelf.")
+        XCTAssertEqual(updates["row-7"], lastHostUpdates)
+    }
+
     func testShowcaseFocusDiscoveryFollowsAdjacentRowsAfterReorder() async throws {
         let fixture = try await Fixture.make(presentForFocus: true)
         defer { fixture.close() }
