@@ -1334,10 +1334,11 @@ struct HomeTab: View {
         private func choiceLabel(_ item: MediaItem) -> Text {
             let server = accounts.first { $0.account.id == item.sourceAccountID }?.account.server.name
             let kind = item.kind == .series ? Text("Series") : Text("Movie")
-            let title = Text("\(item.title) · \(kind)")
+            let separator = Text(verbatim: " · ")
+            let title = Text(verbatim: item.title) + separator + kind
             let details = [item.productionYear.map { String($0) }, item.edition, server]
                 .compactMap { $0 }.joined(separator: " · ")
-            return details.isEmpty ? title : Text("\(title) · \(details)")
+            return details.isEmpty ? title : title + separator + Text(verbatim: details)
         }
     }
 
