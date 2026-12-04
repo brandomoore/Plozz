@@ -18,8 +18,12 @@ ranks them with a shared policy.
 - `LibrarySearchQuery` — ranks literal titles before normalized and original
   titles, leading and weaker word matches. A trailing year also searches the
   title stem without discarding the literal query (such as *Blade Runner 2049*).
-  Equally strong results retain federated provider order, with playable items
-  ahead of discovery-only items in the same tier. No LLM is involved.
+  Playable items precede discovery-only items at equal match strength. Library
+  ties keep provider order. Seerr can use the popularity already returned with
+  a result to break a tie between two equally matching movies or two equally
+  matching series. It cannot move a weaker match ahead of a stronger match,
+  displace an unscored slot, or turn a trending title into a search hit.
+  No LLM, extra popularity lookup, or personal play-count signal is involved.
 
 ## Invariants
 
@@ -55,6 +59,12 @@ for short pages; on a saturated page, type-scoped requests can recover films
 and series without dropping the selected library's `ParentId`. Silo keeps its
 library-fair merge order among equally strong candidates.
 
+For a query such as `Time (2021)`, Search tries the literal input first. Each
+library and Seerr can make one additional lookup for `Time` if the literal title
+and requested edition are both missing. Only exact title or original-title
+matches with the requested year are added. Finding `Blade Runner 2049` on the
+first request therefore does not trigger a second search for `Blade Runner`.
+
 Share searches use partial SQLite indexes over the existing catalog: exact
 and leading-title candidates get the budget before a literal substring scan.
 Typing doesn't schedule a share scan. IPTV VOD similarly uses its existing
@@ -67,6 +77,29 @@ dropped from 10.85 ms to 0.38 ms while retaining both exact titles. The two
 indexes cost 5.25 MiB and increased median initial insert time from 0.73 s to
 0.95 s. This isolates candidate SQL, not device, artwork, hydration or
 keystroke-to-visible latency.
+
+## Measuring title relevance
+
+Use the [public reference collector](../../tools/search-relevance.py) to freeze
+the first TMDB multi-search page for 24 fixed title/year queries, including an
+ordinary bare-title page for year-qualified queries. A separate 12-query
+challenge set covers incomplete, misspelled and original-language titles. This
+is TMDB data, not an authenticated Seerr library or an Apple TV storefront. Use only a developer
+credential intended for the official TMDB API; the collector takes no library
+or search-history input. Keep the generated JSON outside Git.
+
+1. With `TMDB_BEARER_TOKEN` set, run `python3 tools/search-relevance.py capture .build/search-corpus.json`.
+2. Set `TEST_RUNNER_PLOZZ_SEARCH_REFERENCE="$PWD/.build/search-corpus.json"` for
+   an Xcode run of `SeerServiceTests/SearchRelevanceReferenceTests`. The test
+   replays those pages through Seerr DTO decoding, title lookup and Swift ranking
+   without a network connection. Without the opt-in variable it skips.
+3. Run `python3 tools/search-relevance.py report <xcodebuild.out> .build/search-corpus.json`.
+   Compare the same snapshot with native order, popularity alone, text alone,
+   year lookup alone, popularity ties alone, and the combination. Top-one and
+   top-three are per-query hits (any predeclared acceptable work); individual
+   target positions are emitted as well, so one remake cannot hide another.
+   Record candidate misses separately from ranking misses. A small judged
+   sample is not a general accuracy estimate.
 
 ## Diagnostic submissions
 

@@ -354,7 +354,7 @@ public final class SearchViewModel {
                             try await PerformanceDiagnostics.$provider.withValue(resolved.provider.kind) {
                                 let literalHits = try await resolved.provider.search(query: query.text, limit: perAccountLimit,
                                                                                     excludingLibraries: disabledForAccount)
-                                guard let stem = query.titleWithoutYear, !Task.isCancelled else { return literalHits }
+                                guard !Task.isCancelled, let stem = query.refinementTitle(after: literalHits) else { return literalHits }
                                 let yearHits: [MediaItem]
                                 do {
                                     yearHits = try await resolved.provider.search(query: stem, limit: perAccountLimit,

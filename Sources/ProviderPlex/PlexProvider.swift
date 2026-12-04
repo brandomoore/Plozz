@@ -1197,7 +1197,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProv
             guard atRisk, !candidates.contains(where: { $0.type == type && exact($0) }) else { continue }
             guard let reserve = try await optionalSearchPage({
                 try await client.libraryCandidates(titles: [trimmed], type: code)
-            }) else { break }
+            }) else { continue }
             // Some servers broaden/ignore filters (including comma-separated
             // titles). Never accept the request parameters as proof of a hit.
             admit(reserve.filter { $0.type == type && eligible($0) && exact($0) })

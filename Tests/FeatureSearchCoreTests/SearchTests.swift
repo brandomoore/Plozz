@@ -433,6 +433,17 @@ final class SearchViewModelTests: XCTestCase {
         XCTAssertEqual(provider.lastQuery, "dune")
     }
 
+    func testLibraryDoesNotRepeatSearchWhenRequestedYearOrLiteralTitleAlreadyMatched() async {
+        for (query, title, year) in [("Time (2021)", "Time", 2021), ("Blade Runner 2049", "Blade Runner 2049", 2017)] {
+            let provider = SearchStubProvider(results: [.init(id: "target", title: title, kind: .movie, productionYear: year)])
+            let model = makeVM(provider)
+            model.query = query
+            await model.search()
+            XCTAssertEqual(model.state.value?.first?.items.first?.id, "target")
+            XCTAssertEqual(provider.callCount, 1)
+        }
+    }
+
     func testNoResultsYieldsEmptyState() async {
         let provider = SearchStubProvider(results: [])
         let vm = makeVM(provider)

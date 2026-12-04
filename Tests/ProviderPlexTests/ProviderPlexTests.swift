@@ -2005,9 +2005,10 @@ final class PlexProviderMappingTests: XCTestCase {
           {"ratingKey":"enabled","type":"episode","title":"Time","librarySectionID":1}
         ]}}
         """)
-        stub.stubSequence(pathSuffix: "/library/all", jsons: [
-            #"{"MediaContainer":{"Metadata":[]}}"#,
-            #"{"MediaContainer":{"Metadata":[{"ratingKey":"old-show","type":"show","title":"Time","librarySectionID":2}]}}"#
+        // A missing movie reserve must not cancel the independently eligible TV lookup.
+        stub.stubSequence(pathSuffix: "/library/all", responses: [
+            ("", 404),
+            (#"{"MediaContainer":{"Metadata":[{"ratingKey":"old-show","type":"show","title":"Time","librarySectionID":2}]}}"#, 200)
         ])
         let provider = PlexProvider(session: makeSession(), http: stub)
         let hits = try await provider.search(query: "time", limit: 2, excludingLibraries: ["3"])

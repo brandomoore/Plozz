@@ -28,10 +28,40 @@ public struct LibrarySearchQuery: Sendable {
         }
     }
 
-    /// Swift's stable sort preserves provider relevance among equally strong matches.
-    public func ranked(_ items: [MediaItem]) -> [MediaItem] {
-        items.map { (item: $0, rank: rank($0)) }
-            .sorted { $0.rank < $1.rank }.map(\.item)
+    /// Equal matches keep provider order unless this catalog supplies comparable popularity scores.
+    public func ranked(_ items: [MediaItem], popularityByID: [String: Double] = [:]) -> [MediaItem] {
+        let ordered = items.map { (item: $0, rank: rank($0)) }.sorted { $0.rank < $1.rank }
+        var result = ordered.map(\.item)
+        guard !popularityByID.isEmpty else { return result }
+
+        // Only compare like-for-like search hits from the same catalog. Keep
+        // unscored slots, other kinds, and backend-only suggestions in native order.
+        struct Bucket: Hashable {
+            let rank: Int
+            let kind: MediaItemKind
+        }
+        var buckets: [Bucket: [(slot: Int, score: Double)]] = [:]
+        for (index, hit) in ordered.enumerated() where hit.rank < Self.backendOnlyRank {
+            guard let score = popularityByID[hit.item.id], score.isFinite, score > 0 else { continue }
+            buckets[Bucket(rank: hit.rank, kind: hit.item.kind), default: []].append((index, score))
+        }
+        for slots in buckets.values where slots.count > 1 {
+            for (target, source) in zip(slots, slots.sorted(by: { $0.score > $1.score })) {
+                result[target.slot] = ordered[source.slot].item
+            }
+        }
+        return result
+    }
+
+    private static let backendOnlyRank = 9
+
+    /// Do not issue a second request for an already resolved year or a literal
+    /// numeric title such as "Blade Runner 2049".
+    public func refinementTitle(after items: [MediaItem]) -> String? {
+        guard let titleWithoutYear else { return nil }
+        return items.contains {
+            matchesExplicitYear($0) || Self.fold($0.title) == literal || $0.originalTitle.map(Self.fold) == literal
+        } ? nil : titleWithoutYear
     }
 
     public func matchesExplicitYear(_ item: MediaItem) -> Bool {
@@ -47,7 +77,7 @@ public struct LibrarySearchQuery: Sendable {
         let originalWords = item.originalTitle.map { Self.words(Self.fold($0)) }
         if let stem, !stem.isEmpty, item.productionYear == year,
            titleWords == stem || originalWords == stem { return 1 }
-        guard !words.isEmpty else { return 9 }
+        guard !words.isEmpty else { return Self.backendOnlyRank }
         if titleWords == words { return 2 }
         if originalWords == words { return 3 }
         if titleWords.hasPrefix(words + " ") { return 4 }
@@ -56,7 +86,7 @@ public struct LibrarySearchQuery: Sendable {
         let titleTokens = titleWords.split(separator: " ")
         if tokens.allSatisfy({ token in titleTokens.contains { $0.hasPrefix(token) } }) { return 7 }
         if titleWords.contains(words) || originalWords?.contains(words) == true { return 8 }
-        return 9
+        return Self.backendOnlyRank
     }
 
     private static func fold(_ text: String) -> String {
