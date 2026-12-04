@@ -831,6 +831,8 @@ server addresses, credentials, media IDs/titles or response bodies.
   local/server trailer, using the profile's Home trailer enable/mute preferences.
   A shared coordinator arbitrates visible rails and borrows the existing hero
   player; it never creates per-card players or performs online trailer extraction.
+  Only eligible mobile previews track distance from the viewport center. That
+  ranking updates the nomination, not the card row; tvOS uses focus alone.
   Scrolling away, navigation, backgrounding, source changes and full playback
   cancel the preview. Reduce Motion keeps the cards static. Missing or failed
   trailers retain artwork. Mixed feeds, filters and library-page placement are

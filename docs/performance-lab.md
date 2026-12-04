@@ -1484,6 +1484,31 @@ of main-thread CPU during 218–300 ms pauses. This does not account for
 framework layout, commit, or compositing; it is not evidence to delay loading
 offscreen shelves.
 
+A separate Featured-row probe mounted 20 movies on an iPhone 17 Pro simulator
+(iOS 26.2) and animated four 400-point vertical scrolls. With trailers off,
+`4aafb76c2` reevaluated the row and ran its trailer task 15 times per scroll;
+isolating trailer nomination reduced both counts to zero. With trailers enabled,
+the new nomination still updated 14–15 times while the card row did not
+reevaluate. The two stationary controls left both counters unchanged in either mode.
+Across the middle 80% of these eight candidate traversals, the longest gaps
+between visible marker movements were 16.7–18.3 ms. This compares settings on
+the candidate, not physical frames or a before/after hitch rate. A separate
+eight-episode main-actor probe reduced the median for 48 warm textless reads
+from 1.39 to 0.29 ms by building one key per episode rather than one per read.
+
+To isolate artwork persistence, seed the URL cache with 0, 1,000 or 10,000
+unexpired entries, add 24 answers sequentially (one third misses), wait for the
+final write, and reopen every answer. With 10,000 entries, five matched optimized
+macOS samples had medians of 24 writes / 30.48 MB before and 2 writes / 2.54 MB
+after. The burst returned in 1.12 ms instead of 560 ms; the final write finished
+at 52.9 ms. These are elapsed times for cache callers and file bytes, not time
+spent blocking the UI. A burst at either smaller size likewise took two writes;
+isolated answers arriving after the prior write still require a new snapshot.
+The native tvOS `home-navigation` fixture completed all three cycles on both
+revisions. Cache writing and budget encoding appeared in the baseline's top 40
+sampled background app frames, not the candidate's. That ranking includes
+waiting; the standalone write counts above are the direct measure of avoided I/O.
+
 `HomeScrollGestureTests/testMinuteHeroProgressiveAndSettledSwipes` covers a
 different startup workload: the shipping mobile hero is enabled and synthetic
 providers deliver shelves over roughly 56 seconds, without waiting for input.

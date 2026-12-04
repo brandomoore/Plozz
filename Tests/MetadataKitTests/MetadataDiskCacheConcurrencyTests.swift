@@ -14,9 +14,11 @@ private final class InstrumentedFileIO: MetadataDiskCache.FileIO, @unchecked Sen
     private var readCountStorage = 0
     private var writeCountStorage = 0
     private let readGate: DispatchSemaphore?
+    private let onFirstWrite: (@Sendable () -> Void)?
 
-    init(blockReadUntilSignaled: DispatchSemaphore? = nil) {
+    init(blockReadUntilSignaled: DispatchSemaphore? = nil, onFirstWrite: (@Sendable () -> Void)? = nil) {
         self.readGate = blockReadUntilSignaled
+        self.onFirstWrite = onFirstWrite
     }
 
     var events: [String] { lock.withLock { eventsStorage } }
@@ -54,6 +56,7 @@ private final class InstrumentedFileIO: MetadataDiskCache.FileIO, @unchecked Sen
     func write(_ data: Data, to url: URL) {
         record("write")
         lock.withLock { writeCountStorage += 1 }
+        if writeCount == 1 { onFirstWrite?() }
         try? data.write(to: url, options: .atomic)
     }
 }
@@ -191,6 +194,60 @@ final class MetadataDiskCacheConcurrencyTests: XCTestCase {
     }
 
     // MARK: - Ordered writes
+
+    func testLookupBurstReturnsDuringBlockedWriteAndReopensLatestAnswers() async throws {
+        let directory = tempDir()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let started = expectation(description: "First snapshot reached disk")
+        let release = DispatchSemaphore(value: 0)
+        let io = InstrumentedFileIO {
+            started.fulfill()
+            XCTAssertEqual(release.wait(timeout: .now() + 5), .success)
+        }
+        let cache = MetadataDiskCache(directory: directory, maxBytes: 8_192, fileIO: io, coding: CountingCoding())
+        let url = try XCTUnwrap(URL(string: "https://example.test/a.jpg"))
+        // The held snapshot evicts this key. Its eventual completion must not
+        // evict the small replacement from the pending snapshot.
+        let oversized = try XCTUnwrap(URL(string: "https://example.test/" + String(repeating: "a", count: 10_000)))
+        await cache.storeForLookup(oversized, for: "updated")
+        await fulfillment(of: [started], timeout: 2)
+        await cache.storeForLookup(url, for: "updated")
+        for i in 0..<24 { await cache.storeForLookup(nil, for: "miss-\(i)") }
+        let warm = await cache.cached("updated")
+        XCTAssertEqual(warm ?? nil, url)
+        XCTAssertEqual(io.writeCount, 1)
+        release.signal()
+        await cache.flush()
+        XCTAssertEqual(io.writeCount, 2)
+        let reopened = MetadataDiskCache(directory: directory)
+        let updated = await reopened.cached("updated")
+        XCTAssertEqual(updated ?? nil, url)
+        for i in 0..<24 {
+            let miss = await reopened.cached("miss-\(i)")
+            XCTAssertTrue(miss != nil && miss! == nil)
+        }
+    }
+
+    func testClearAndBudgetChangeOrderPendingLookupsOnDisk() async throws {
+        let directory = tempDir()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = MetadataDiskCache(directory: directory)
+        for i in 0..<24 { await cache.storeForLookup(nil, for: "old-\(i)") }
+        await cache.clear()
+        let cleared = MetadataDiskCache(directory: directory)
+        let old = await cleared.cached("old-23")
+        XCTAssertTrue(old == nil)
+        await cache.storeForLookup(nil, for: "survivor")
+        let longURL = try XCTUnwrap(URL(string: "https://example.test/" + String(repeating: "a", count: 1000)))
+        await cache.storeForLookup(longURL, for: "oversized")
+        await cache.setMaxBytes(2)
+        await cache.store(nil, for: "new")
+        let reopened = MetadataDiskCache(directory: directory)
+        for key in ["old-0", "survivor", "oversized", "new"] {
+            let hit = await reopened.cached(key)
+            XCTAssertTrue(hit == nil)
+        }
+    }
 
     func testConcurrentStoresPersistNewestStateWithoutStaleOverwrite() async {
         let directory = tempDir()

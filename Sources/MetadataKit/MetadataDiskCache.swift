@@ -27,7 +27,7 @@ public actor MetadataDiskCache {
             filePrefix: String
         )
         func read(from url: URL) -> Data?
-        func write(_ data: Data, to url: URL)
+        func write(_ data: Data, to url: URL) throws
     }
 
     protocol Coding: Sendable {
@@ -55,8 +55,8 @@ public actor MetadataDiskCache {
             try? Data(contentsOf: url)
         }
 
-        func write(_ data: Data, to url: URL) {
-            try? data.write(to: url, options: .atomic)
+        func write(_ data: Data, to url: URL) throws {
+            try data.write(to: url, options: .atomic)
         }
     }
 
@@ -88,6 +88,8 @@ public actor MetadataDiskCache {
     /// I/O executor uses it to keep writes ordered and to let the actor reconcile
     /// budget evictions only when its state has not moved on.
     private var revision = 0
+    private var writer: Task<Void, Never>?
+    private var completedRevision = 0
 
     /// The on-disk cache filename carries a schema version. **Bump this whenever
     /// the provider set or chain order changes**: resolved URLs (including
@@ -153,11 +155,18 @@ public actor MetadataDiskCache {
 
     /// Stores a resolved result (positive or negative) for `key`.
     public func store(_ url: URL?, for key: String) async {
+        await storeForLookup(url, for: key)
+        await flush()
+    }
+
+    /// Make a reproducible provider answer available now. Persistence may finish
+    /// after the artwork is presented; a subsequent launch can refetch if interrupted.
+    func storeForLookup(_ url: URL?, for key: String) async {
         await loadIfNeeded()
         let ttl = url == nil ? negativeTTL : positiveTTL
         entries[key] = Entry(url: url?.absoluteString, expires: Date().addingTimeInterval(ttl))
         revision += 1
-        await persist()
+        startWriterIfNeeded()
     }
 
     /// The current serialized size of the cache in bytes (Step 6 diagnostics). It
@@ -178,7 +187,8 @@ public actor MetadataDiskCache {
         await loadIfNeeded()
         maxBytes = max(0, bytes)
         revision += 1
-        await persist()
+        startWriterIfNeeded()
+        await flush()
     }
 
     /// Drops every cached entry and persists the empty map (Step 6 "Clear cache
@@ -187,7 +197,8 @@ public actor MetadataDiskCache {
         await loadIfNeeded()
         entries = [:]
         revision += 1
-        await persist()
+        startWriterIfNeeded()
+        await flush()
     }
 
     /// Performs (or joins) the one-time load off the actor executor. Cleanup and
@@ -224,25 +235,40 @@ public actor MetadataDiskCache {
         // An oversized legacy file is pruned once, immediately after load.
         if result.wasOversized {
             revision += 1
-            await persist()
+            startWriterIfNeeded()
+            await flush()
         }
     }
 
     /// Submits the current snapshot to the serial I/O executor and reconciles any
     /// budget eviction back into actor state — but only if no newer mutation has
     /// happened since (otherwise the newer snapshot's own write owns pruning).
-    private func persist() async {
-        guard let fileURL else { return }
+    private func startWriterIfNeeded() {
+        guard let fileURL, writer == nil, completedRevision < revision else { return }
+        writer = Task(priority: .utility) { await writeLatest(to: fileURL) }
+    }
+
+    /// Wait only for the mutations present on entry, not an unbounded stream of
+    /// later lookups. Memory-only caches have no persistence barrier.
+    func flush() async {
+        let target = revision
+        while completedRevision < target, let writer { await writer.value }
+    }
+
+    private func writeLatest(to fileURL: URL) async {
         let rev = revision
-        let snapshot = entries
         let result = await io.write(
-            snapshot: snapshot,
+            snapshot: entries,
             revision: rev,
             fileURL: fileURL,
             maxBytes: maxBytes
         )
-        guard result.didWrite, !result.evicted.isEmpty, revision == rev else { return }
-        for key in result.evicted { entries[key] = nil }
+        if result.didWrite, revision == rev {
+            for key in result.evicted { entries[key] = nil }
+        }
+        completedRevision = rev
+        writer = nil
+        startWriterIfNeeded()
     }
 
     public static func defaultDirectory() -> URL? {

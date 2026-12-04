@@ -1408,6 +1408,9 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   lane. Neither focus callbacks nor touch scrolling await any preparation.
   Textless lookups coalesce per title; cancelling speculative work cannot cancel
   a visible consumer or turn an unfinished lookup into a cached miss.
+  A card builds one account-, series- and provider-qualified textless key per
+  rendering when its artwork policy needs one. Readiness, backdrop and logo
+  decisions share that key but always read the current answer.
   `TextlessBackdropIndex` keeps synchronous first-frame reads, but JSON encoding
   and atomic persistence run on a utility serial queue, never the main actor.
   One in-flight snapshot and coalesced pending changes preserve newest-answer

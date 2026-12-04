@@ -1,4 +1,5 @@
 import Foundation
+import CoreNetworking
 
 /// Serial-queue executor that owns **all** blocking filesystem and
 /// (de)serialization work for `MetadataDiskCache`, keeping the cache actor's own
@@ -117,10 +118,17 @@ final class MetadataCacheFileIO: @unchecked Sendable {
                 }
                 let (data, evicted, encodeCount) = self.encodeToBudget(snapshot, maxBytes: maxBytes)
                 guard let data else {
+                    PlozzLog.app.error("Artwork cache snapshot could not be encoded")
                     continuation.resume(returning: WriteResult(evicted: [], didWrite: false, wholeMapEncodeCount: encodeCount))
                     return
                 }
-                self.fileIO.write(data, to: fileURL)
+                do {
+                    try self.fileIO.write(data, to: fileURL)
+                } catch {
+                    PlozzLog.app.error("Artwork cache write failed (code \((error as NSError).code))")
+                    continuation.resume(returning: WriteResult(evicted: [], didWrite: false, wholeMapEncodeCount: encodeCount))
+                    return
+                }
                 self.lastWrittenRevision = revision
                 continuation.resume(returning: WriteResult(evicted: evicted, didWrite: true, wholeMapEncodeCount: encodeCount))
             }

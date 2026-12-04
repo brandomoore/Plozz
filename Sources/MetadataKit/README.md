@@ -35,9 +35,11 @@ load-bearing.
   - **TMDb** (`TMDbMetadataProvider`) — optional Tier-2 source for backdrops
     / posters / per-episode stills / logos, used only when configured. Within
     each language tier, wide heroes prefer HD originals before comparing votes.
-- `MetadataDiskCache` — small persistent KV cache for resolved URLs so a
-  library is enriched with a one-time burst of calls, then effectively
-  none.
+- `MetadataDiskCache` — caches both resolved artwork URLs and provider misses.
+  Lookups publish their answers in memory without waiting for disk. One writer
+  saves the latest snapshot; a burst during a write does not queue intermediate
+  copies. Ordinary `store`, clear and budget changes still wait for persistence.
+  If the app exits before a lookup is saved, the next launch can refetch it.
 - `MetadataHTTP` — internal lightweight `URLSession` transport for enrichment.
 - `DetailMetadataResolver` — fills missing descriptions, cast, directors, writers, producers, composers, studios,
   genres and confirmed title facts after a provider's full detail response, using the same pipeline on
