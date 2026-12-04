@@ -20,8 +20,9 @@ final class NativeSidebarHandoffTests: XCTestCase {
             field.typeText("war")
             let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "War")).firstMatch
             XCTAssertTrue(card.waitForExistence(timeout: 10), app.debugDescription)
-            let filters = app.segmentedControls["search-result-scope"]
-            XCTAssertTrue(filters.exists, app.debugDescription)
+            let filters = app.segmentedControls.containing(.button, identifier: "Top Results").firstMatch
+            XCTAssertTrue(filters.buttons["Episodes"].wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
+            XCTAssertFalse(filters.buttons["Other"].exists)
             XCUIRemote.shared.press(.down)
             let focusedFilter = filters.buttons.matching(NSPredicate(format: "hasFocus == true")).firstMatch
             XCTAssertTrue(focusedFilter.waitForExistence(timeout: 4), app.debugDescription)
@@ -29,10 +30,14 @@ final class NativeSidebarHandoffTests: XCTestCase {
             capture.name = "Search filters from keyboard"
             capture.lifetime = .keepAlways
             add(capture)
+            XCUIRemote.shared.press(.right)
+            assertFocused(filters.buttons["Movies"], app: app)
+            XCUIRemote.shared.press(.select)
             XCUIRemote.shared.press(.down)
             XCTAssertTrue(app.buttons.matching(NSPredicate(
-                format: "hasFocus == true AND (label BEGINSWITH 'War' OR label == 'The Show')"
+                format: "hasFocus == true AND label == 'War' AND value CONTAINS '2019'"
             )).firstMatch.waitForExistence(timeout: 4), app.debugDescription)
+            XCTAssertFalse(app.buttons["The Show"].exists)
         }
     }
 

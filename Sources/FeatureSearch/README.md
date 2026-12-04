@@ -23,9 +23,10 @@ ranks them with a shared policy.
 
 ## Invariants
 
-- On Apple TV the type picker labels the results; there is no duplicate section
-  heading. Down from the keyboard enters the full-width filter row before the
-  posters. The native keyboard supplies the row's top inset.
+- Apple TV shows result types in the native search bar below the keyboard.
+  The centered filters and their side rules replace the keyboard separator;
+  results do not repeat the filter or its heading. Down enters the filters
+  before the posters.
 - **Browsing belongs to empty Search.** Eligible profiles retain Discover's
   feeds and filters; Search doesn't open a second top-level page. Clearing the
   query returns to browsing. A nonempty query with no matches never shows

@@ -74,6 +74,8 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         let sections = try XCTUnwrap(fixture.model.search.state.value)
         XCTAssertEqual(SearchSection.results(in: sections, scope: .topResults).map(\.id), ["movie"])
         XCTAssertTrue(SearchSection.scopes(in: sections).contains(.movies))
+        try await waitFor { self.searchBar(in: fixture.window)?.showsScopeBar == true }
+        XCTAssertEqual(searchBar(in: fixture.window)?.scopeButtonTitles?.count, sections.count)
 
         fixture.model.search.query = ""
         try await waitFor { browse.isUserInteractionEnabled && self.searchBar(in: fixture.window) == nil }
@@ -81,12 +83,12 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         XCTAssertIdentical(browse.window, fixture.window)
     }
 
-    private func waitFor(_ condition: () -> Bool) async throws {
+    private func waitFor(file: StaticString = #filePath, line: UInt = #line, _ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
         while !condition(), ContinuousClock.now < deadline {
             try await Task.sleep(for: .milliseconds(20))
         }
-        XCTAssertTrue(condition())
+        XCTAssertTrue(condition(), file: file, line: line)
     }
 
     private func sampleContainer(_ view: UIView, in window: UIWindow, expected: CGRect) async throws {

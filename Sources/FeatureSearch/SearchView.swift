@@ -13,7 +13,6 @@ public struct SearchView: View {
     @FocusState private var focusedResultID: String?
     @Environment(\.plozzPinnedSidebarInteraction) private var pinnedSidebarInteraction
     @Environment(\.plozzTopNavigationContentInsets) private var topNavigationInsets
-    @Environment(\.plozzMetrics) private var metrics
 
     private let spoilerSettings: SpoilerSettings
     private let isActive: Bool
@@ -51,6 +50,7 @@ public struct SearchView: View {
 
     public var body: some View {
         let work = SearchWork(query: viewModel.query, refresh: refresh)
+        let scopes = query.isEmpty ? [] : SearchSection.scopes(in: viewModel.state.value ?? [])
         ZStack {
             if hasBrowse {
                 // Keep the actual scroll views mounted, not a reconstruction of their offsets.
@@ -81,9 +81,20 @@ public struct SearchView: View {
             }
             if !showsBrowser {
                 editor
+                    #if os(tvOS)
+                    .background {
+                        NativeSearchScopes(scopes: scopes, selection: $scope)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+                    #endif
                     .searchable(text: $viewModel.query, prompt: "Search movies, shows, and episodes")
                     #if os(tvOS)
                     .onExitCommand(perform: hasBrowse && isActive ? endEditing : nil)
+                    #else
+                    .searchScopes($scope) {
+                        ForEach(scopes, id: \.self) { kind in Text(kind.title).tag(kind) }
+                    }
                     #endif
             }
         }
@@ -139,49 +150,15 @@ public struct SearchView: View {
         let items = SearchSection.results(in: sections, scope: selected)
         let outside = Set(SearchSection.results(in: sections, scope: .notInLibrary).map(\.stablePresentationID))
         return ScrollView {
-            VStack(alignment: .leading, spacing: metrics.sectionTitleSpacing) {
-                if scopes.count > 1 {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: metrics.gridSpacing) {
-                            scopeRule
-                            scopePicker(scopes)
-                            scopeRule
-                        }
-                        scopePicker(scopes)
-                        ScrollView(.horizontal) { scopePicker(scopes) }
-                            .scrollIndicators(.hidden)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .focusSection()
-                }
-                SearchCards(
-                    items: items, outside: outside, spoilerSettings: spoilerSettings,
-                    focusedID: $focusedResultID, onSelect: onSelect
-                )
-            }
+            SearchCards(
+                items: items, outside: outside, spoilerSettings: spoilerSettings,
+                focusedID: $focusedResultID, onSelect: onSelect
+            )
             .padding(.horizontal, PlozzTheme.Metrics.screenPadding)
-            // The native search controller already insets content below the keyboard.
             .padding(.bottom, PlozzTheme.Metrics.screenVerticalPadding)
         }
         .scrollClipDisabled()
         .scrollsTopNavigation()
-    }
-
-    private var scopeRule: some View {
-        Rectangle()
-            .fill(.secondary.opacity(0.45))
-            .frame(minWidth: metrics.gridSpacing)
-            .frame(height: 1)
-            .accessibilityHidden(true)
-    }
-
-    private func scopePicker(_ scopes: [SearchSection.Kind]) -> some View {
-        Picker("Filter", selection: $scope) {
-            ForEach(scopes, id: \.self) { kind in Text(kind.title).tag(kind) }
-        }
-        .pickerStyle(.segmented)
-        .fixedSize()
-        .accessibilityIdentifier("search-result-scope")
     }
 
     private struct SearchWork: Equatable {
@@ -189,6 +166,106 @@ public struct SearchView: View {
         let refresh: Int
     }
 }
+
+#if os(tvOS)
+/// The native scope bar replaces the separator under the keyboard. Its titles
+/// arrive with provider results, after the search controller is already active.
+private struct NativeSearchScopes: UIViewControllerRepresentable {
+    let scopes: [SearchSection.Kind]
+    @Binding var selection: SearchSection.Kind
+    @Environment(\.locale) private var locale
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.titles = scopes.map {
+            var title = $0.title
+            title.locale = locale
+            return String(localized: title)
+        }
+        controller.selected = scopes.firstIndex(of: selection) ?? 0
+        controller.select = { index in
+            guard scopes.indices.contains(index) else { return }
+            selection = scopes[index]
+        }
+        controller.updateScopes()
+    }
+
+    static func dismantleUIViewController(_ controller: Controller, coordinator: ()) {
+        controller.detach()
+    }
+
+    final class Controller: UIViewController, UISearchBarDelegate {
+        var titles: [String] = []
+        var selected = 0
+        var select: ((Int) -> Void)?
+        private weak var bar: UISearchBar?
+        private weak var previousDelegate: (any UISearchBarDelegate)?
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            updateScopes()
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            updateScopes()
+        }
+
+        func updateScopes() {
+            var ancestor = parent
+            while let owner = ancestor {
+                if let search = owner as? UISearchController
+                    ?? (owner as? UISearchContainerViewController)?.searchController {
+                    install(on: search.searchBar)
+                    return
+                }
+                ancestor = owner.parent
+            }
+        }
+
+        private func install(on bar: UISearchBar) {
+            if self.bar !== bar {
+                detach()
+                self.bar = bar
+            }
+            if bar.delegate !== self {
+                (bar.delegate as? Controller)?.detach()
+                previousDelegate = bar.delegate
+                bar.delegate = self
+            }
+            let visible = titles.count > 1
+            let newTitles = visible ? titles : nil
+            if bar.scopeButtonTitles != newTitles { bar.scopeButtonTitles = newTitles }
+            if bar.showsScopeBar != visible { bar.showsScopeBar = visible }
+            if visible, bar.selectedScopeButtonIndex != selected { bar.selectedScopeButtonIndex = selected }
+        }
+
+        func searchBar(_ searchBar: UISearchBar, selectedScopeButtonIndexDidChange index: Int) {
+            select?(index)
+        }
+
+        func detach() {
+            if let bar, bar.delegate === self {
+                bar.delegate = previousDelegate
+                bar.showsScopeBar = false
+                bar.scopeButtonTitles = nil
+            }
+            bar = nil
+            previousDelegate = nil
+        }
+
+        override func responds(to selector: Selector!) -> Bool {
+            super.responds(to: selector) || previousDelegate?.responds(to: selector) == true
+        }
+
+        override func forwardingTarget(for selector: Selector!) -> Any? {
+            if previousDelegate?.responds(to: selector) == true { return previousDelegate }
+            return super.forwardingTarget(for: selector)
+        }
+    }
+}
+#endif
 
 private struct SearchCards: View {
     let items: [MediaItem]
