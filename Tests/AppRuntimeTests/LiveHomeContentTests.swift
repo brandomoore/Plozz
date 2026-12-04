@@ -500,6 +500,7 @@ final class LiveHomeContentTests: XCTestCase {
 
     @MainActor
     private func measureRowFilters(_ kind: ProviderKind) async throws {
+        var verifiedPlexShelves = Set<HomeContentSource.ID>()
         try await PerformanceProbe.measure(self, scenario: "home-live-\(kind.rawValue)-row-filters") {
             let http = LiveRowReads()
             let (accounts, sources) = try await http.checking("\(kind) source discovery") {
@@ -556,6 +557,9 @@ final class LiveHomeContentTests: XCTestCase {
                     XCTAssertNil(reference.nextOffset, "\(name): native reference exceeded its bounded window")
                     XCTAssertTrue(inventory.map(\.id) == reference.items.map(\.id),
                                   "\(name): paged inventory (\(inventory.count)) differs from native shelf (\(reference.items.count))")
+                } else if kind == .plex, source.recentLibrary != nil, verifiedPlexShelves.insert(source.id).inserted {
+                    let reference = try await freshPager(expand: false).loadAll()
+                    XCTAssertTrue(reference.items == inventory, "\(name): full metadata or order differs from native paging")
                 }
                 let priorWarm = await http.requests
                 let sorts: [CoreModels.SortDescriptor?] = [nil] + HomeContentQuery.sortFields.flatMap { field in

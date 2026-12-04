@@ -270,8 +270,10 @@ checks, not an atomic transaction with either remote service.
   `HomeRowPage.totalCountHint` and observed terminal pages constrain speculation
   but never override actual continuation, including after server page caps or
   visibility filtering. Changed strides drain and discard noncontiguous
-  lookahead before resuming at the actual offset. Home feeds retain sequential
-  60-item requests and ordinary browsing retains its small adaptive pages. Failure or cancellation
+  lookahead before resuming at the actual offset. Home feeds use sequential
+  60-item requests except when a pinned Plex shelf supplies a total and stable
+  offsets; it can use the same three-request budget. Ordinary browsing retains
+  its small adaptive pages. Failure or cancellation
   never commits a partial sorted inventory.
   Expanded global Recently Added stays on the provider's native shelf. Plex
   advances `/library/recentlyAdded` by raw container offsets before filtering.
@@ -281,6 +283,11 @@ checks, not an atomic transaction with either remote service.
   from differently grouped responses. A short native
   shelf is not replaced with a catalog sorted by series creation date. Other
   providers retain their existing Home page and watch-state contracts.
+  A sorted or filtered library Recently Added row can also pin a native inventory
+  to the current loader session. The editor starts a fresh traversal when moving
+  between a bounded preview and that expanded inventory; subsequent explicit
+  sorts and filters reuse it. Home shares that inventory across saved rows for
+  one refresh, never across accounts or profile refreshes.
 
 ## Public surface, at a glance
 

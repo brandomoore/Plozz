@@ -98,6 +98,7 @@ public actor HomeContentPager {
                 cursor.buffer = []
                 cursor.position = 0
                 let pageLimit = sources[index].inventoryPageLimit
+                var parallelPages = pageLimit > PageRequest.defaultLimit
                 var stride: Int?
                 var totalCountHint: Int?
                 var terminalOffsetHint: Int?
@@ -119,7 +120,7 @@ public actor HomeContentPager {
                                 var offset = nextStart
                                 for slot in 0..<(concurrency * 2) {
                                     if slot > 0 {
-                                        guard pageLimit > PageRequest.defaultLimit, let stride,
+                                        guard parallelPages, let stride,
                                               offset <= Int.max - stride else { break }
                                         offset += stride
                                         guard let totalCountHint, offset < totalCountHint else { break }
@@ -166,6 +167,7 @@ public actor HomeContentPager {
                                 }
                                 stride = limit < pageLimit && expected == 0 ? pageLimit : actualStride
                                 totalCountHint = page.totalCountHint
+                                parallelPages = pageLimit > PageRequest.defaultLimit || page.allowsParallelShelfPages
                                 if replan { break }
                             }
                             nextStart = cursor.offset

@@ -26,7 +26,11 @@ struct EmbyHomeQueryDto: Decodable {
     let IsResumable: Bool?
 }
 
-extension JellyfinProvider: HomeLatestSnapshotProviding {
+extension JellyfinProvider: HomeLatestSnapshotProviding, HomeLibraryRecentInventoryProviding {
+    package func libraryRecentInventory(in libraryID: String, kind: MediaItemKind) async throws -> HomeRowInventory {
+        HomeRowInventory(try await latestShelf(parent: libraryID, videoOnly: true))
+    }
+
     package func latestSnapshot(inLibraries libraryIDs: [String]?) async throws -> [MediaItem] {
         let parents = libraryIDs?.filter { $0 != collectionDirectoryID }.map(Optional.some) ?? [nil]
         let shelves = try await withThrowingTaskGroup(of: (Int, [MediaItem]).self) { group in
@@ -52,13 +56,13 @@ extension JellyfinProvider: HomeLatestSnapshotProviding {
         return shelves.flatMap { $0.filter { seen.insert($0.id).inserted } }
     }
 
-    private func latestShelf(parent: String?) async throws -> [MediaItem] {
-        var limit = PageRequest.defaultLimit + 1
+    private func latestShelf(parent: String?, videoOnly: Bool = false) async throws -> [MediaItem] {
+        var limit = videoOnly ? 512 : PageRequest.defaultLimit + 1
         let maxLimit = Int(Int32.max) / 2 // MediaBrowser servers may double the raw query limit before grouping.
         while true {
             try Task.checkCancellation()
             guard HomeRecommendationScope.current?.isActive != false else { throw CancellationError() }
-            let latest = try await client.latestItems(userID: session.userID, limit: limit, parentID: parent)
+            let latest = try await client.latestItems(userID: session.userID, limit: limit, parentID: parent, videoOnly: videoOnly)
             try Task.checkCancellation()
             guard HomeRecommendationScope.current?.isActive != false else { throw CancellationError() }
             guard latest.count <= limit else { throw AppError.invalidResponse }
@@ -68,7 +72,7 @@ extension JellyfinProvider: HomeLatestSnapshotProviding {
             // A wider native prefix can regroup a lone episode into its series.
             // Keep only the terminal response, never slices from different widths.
             guard limit < maxLimit else { throw AppError.invalidResponse }
-            limit = min(limit * 2, maxLimit)
+            limit = min(limit * (videoOnly ? 4 : 2), maxLimit)
         }
     }
 

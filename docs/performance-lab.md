@@ -2214,6 +2214,36 @@ also failed on the Emby matrix and the combined query while all three separate
 saved-query scenarios passed. The intermittent failure's cause is unresolved;
 passing isolated measurements do not establish reliability.
 
+**Library shelf optimization.** Run `df91e915388046c9a1f74ad6d383b807` used
+the same three scenarios, account libraries, Xcode version, simulator type and
+runtime as the default-preview measurements above, on a fresh simulator.
+All three passed (one warmup and five retained samples each). The Plex warmup
+also compared complete native metadata and ordering with ordinary shelf paging.
+
+| Provider | Movies, sorted: before → after | Movie requests | TV, sorted: before → after | TV requests |
+| --- | ---: | ---: | ---: | ---: |
+| Jellyfin | 37.39 → 3.89 s | 26 → 2 | 4.98 → 1.11 s | 6 → 1 |
+| Plex | 11.93 → 5.10 s | 52 → 27 | 0.93 → 0.94 s | 2 → 2 |
+| Emby | 5.83 → 0.53 s | 26 → 2 | 0.84 → 0.20 s | 6 → 1 |
+
+Membership, dated counts and default-preview request counts stayed unchanged.
+All 2,349 warm projections per iteration still matched without refetching.
+The 50-item Plex TV shelf already fit in one page; it did not get faster.
+Jellyfin/Emby now retain one terminal native video shelf per library for a
+complete traversal. Larger prefix reads trade a larger single decode for much
+less repeat transfer and decoding. Default previews keep their smaller window.
+For Plex, merely pinning the key and doing nine serial reads took 11.67 s
+(`b72b732f1d0045228e51f364d047759d`). Overlapping enriched shelf pages within
+the existing three-request budget mattered more than minimizing the count.
+Cancellation stops further scheduling; partial inventories are not published.
+
+Median whole-scenario CPU fell from 5.46 to 2.78 s on Jellyfin, 4.70 to
+2.34 s on Emby and 2.34 to 2.18 s on Plex. Median end-of-sample physical
+footprints were 72.7, 36.2 and 76.0 MiB respectively (previously 72.8, 34.0
+and 76.1 MiB); these are not peak memory or server resource measurements.
+This is a live-server comparison, not a latency guarantee or a fix for the
+earlier intermittent `invalidResponse`.
+
 #### Selective networking and Jellyfin scheduling comparison
 
 The non-UI adaptation of [#457](https://github.com/brandomoore/Plozz/pull/457)

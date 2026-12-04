@@ -228,6 +228,13 @@ The owning series provides its separate TVDB ID and order during playback.
 
 ## Library recommendations
 
+Explicitly sorting or filtering library Recently Added needs the complete
+video-only `/Items/Latest` shelf, not slices of successively wider results.
+The loader requests 512 entries first, quadruples only after a full response,
+and keeps only the terminal response: a wider shelf can replace an episode
+with its series. Unfiltered source-order previews still ask only for a small
+prefix. The account-wide shelf retains its own media selection and sizing.
+
 Jellyfin's Home layout and Emby's legacy fallback read `CustomPrefs` from
 `/DisplayPreferences/usersettings` as nullable strings. An unset unrelated
 preference such as `tvhome` must not reject the whole layout. Null Home slots

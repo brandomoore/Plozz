@@ -84,12 +84,13 @@ struct CollectionSectionSettingsView: View {
         let disabledLibraries: Set<String>
         let profile: ObjectIdentifier
         let retry: Int
+        let expandsRecentShelf: Bool
         var query: HomeContentQuery
 
         func sharesContent(with other: Self) -> Bool {
             sources == other.sources && credentials == other.credentials
                 && disabledLibraries == other.disabledLibraries && profile == other.profile && retry == other.retry
-                && (!sources.contains { $0.home == .recentlyAdded } || query.isDefault == other.query.isDefault)
+                && expandsRecentShelf == other.expandsRecentShelf
         }
     }
 
@@ -101,7 +102,9 @@ struct CollectionSectionSettingsView: View {
                  $0.provider.session.userID, $0.plexHomeUserID ?? ""]
             },
             disabledLibraries: visibility.visibility.disabledKeys,
-            profile: ObjectIdentifier(visibility), retry: retry, query: draft.query
+            profile: ObjectIdentifier(visibility), retry: retry,
+            expandsRecentShelf: !draft.query.isDefault && draft.sources.contains { $0.expandsForSavedQuery(in: accounts) },
+            query: draft.query
         )
     }
 

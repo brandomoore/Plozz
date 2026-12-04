@@ -79,15 +79,14 @@ public enum HomeContentPageLoader {
             let key = PageKey(source: source.id, start: start, limit: limit)
             if let page = pages[key] { return page }
             if let account = accounts.first(where: source.matches),
-               let provider = account.provider as? any HomeRowInventoryProviding,
-               let load = provider.homeRowInventoryLoader(for: source) {
+               let load = inventoryLoader(for: source, provider: account.provider) {
                 let gate = inventoryGates[source.id] ?? ConcurrencyLimiter(limit: 1)
                 inventoryGates[source.id] = gate
                 let inventory = try await gate.runUnlessCancelled {
                     try await self.inventory(source.id, load: load)
                 }
                 let page = try await HomeContentPageLoader.admit(
-                    inventory.page(start: start, limit: limit), source: source, start: start,
+                    inventory.page(start, limit), source: source, start: start,
                     account: account, visibility: visibility
                 )
                 try Task.checkCancellation()
@@ -121,6 +120,15 @@ public enum HomeContentPageLoader {
             try Task.checkCancellation()
             if cachesPages { pages[key] = page }
             return page
+        }
+
+        private func inventoryLoader(for source: HomeContentSource, provider: any MediaProvider)
+            -> (@Sendable () async throws -> HomeRowInventory)? {
+            if expandsRecentlyAdded, let library = source.recentLibrary,
+               let native = provider as? any HomeLibraryRecentInventoryProviding {
+                return { try await native.libraryRecentInventory(in: library.id, kind: library.kind) }
+            }
+            return (provider as? any HomeRowInventoryProviding)?.homeRowInventoryLoader(for: source)
         }
 
         private func inventory(_ id: HomeContentSource.ID, load: @Sendable () async throws -> HomeRowInventory)
@@ -305,6 +313,8 @@ public enum HomeContentPageLoader {
                 && (isHistory || $0.isVisibleOnHome(isLibraryVisible: visibility.isEnabled))
                 && (!isRecentlyAdded || !visibility.hideWatchedRecentlyAdded || !HomeRecentlyAddedPolicy.isWatched($0))
         }
-        return .init(items: items, nextOffset: page.nextOffset, totalCountHint: page.totalCountHint)
+        var admitted = HomeRowPage(items: items, nextOffset: page.nextOffset, totalCountHint: page.totalCountHint)
+        admitted.allowsParallelShelfPages = page.allowsParallelShelfPages
+        return admitted
     }
 }

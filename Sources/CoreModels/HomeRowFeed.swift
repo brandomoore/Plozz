@@ -5,6 +5,11 @@ package protocol HomeLatestSnapshotProviding: MediaProvider {
     func latestSnapshot(inLibraries libraryIDs: [String]?) async throws -> [MediaItem]
 }
 
+/// Complete native library shelf for an explicit sort/filter, never a bounded preview.
+package protocol HomeLibraryRecentInventoryProviding: MediaProvider {
+    func libraryRecentInventory(in libraryID: String, kind: MediaItemKind) async throws -> HomeRowInventory
+}
+
 /// Some providers must enumerate a whole directory or history before they can
 /// serve even the first page. Pin that enumeration to one authorized traversal.
 package protocol HomeRowInventoryProviding: MediaProvider {
@@ -12,19 +17,19 @@ package protocol HomeRowInventoryProviding: MediaProvider {
 }
 
 package struct HomeRowInventory: Sendable {
-    private let items: [MediaItem]
-    private let stamp: (@Sendable ([MediaItem]) async -> [MediaItem])?
+    package let page: @Sendable (_ start: Int, _ limit: Int) async throws -> HomeRowPage
 
     package init(_ items: [MediaItem], stamp: (@Sendable ([MediaItem]) async -> [MediaItem])? = nil) {
-        self.items = items
-        self.stamp = stamp
+        page = { start, limit in
+            let slice = Array(items.dropFirst(start).prefix(limit))
+            let end = start + slice.count
+            return .init(items: await stamp?(slice) ?? slice, nextOffset: end < items.count ? end : nil,
+                         totalCountHint: items.count)
+        }
     }
 
-    func page(start: Int, limit: Int) async -> HomeRowPage {
-        let slice = Array(items.dropFirst(start).prefix(limit))
-        let end = start + slice.count
-        return .init(items: await stamp?(slice) ?? slice, nextOffset: end < items.count ? end : nil,
-                     totalCountHint: items.count)
+    package init(page: @escaping @Sendable (Int, Int) async throws -> HomeRowPage) {
+        self.page = page
     }
 }
 
@@ -41,6 +46,8 @@ public struct HomeRowPage: Sendable {
     /// Scheduling hint only: providers may estimate totals. Returned offsets
     /// remain authoritative, including after filtering or server-side page caps.
     public let totalCountHint: Int?
+    /// Only stable offset-based shelves can read ahead; a total does not make grouped prefixes stable.
+    package var allowsParallelShelfPages = false
 
     public init(items: [MediaItem], nextOffset: Int?, totalCountHint: Int? = nil) {
         self.items = items
