@@ -87,8 +87,7 @@ struct PlozziOSMediaLinkDestination: View {
                             VStack(alignment: .leading) {
                                 Text(verbatim: item.title)
                                 HStack {
-                                    if item.kind == .movie { Text("Movie") }
-                                    if item.kind == .series { Text("Series") }
+                                    if let kind = item.kind.mediaLinkChoiceLabel { Text(kind) }
                                     if let year = item.productionYear { Text(verbatim: String(year)) }
                                     if let owner = account(for: item) { Text(verbatim: owner.account.server.name) }
                                 }
@@ -141,16 +140,14 @@ struct PlozziOSMediaLinkDestination: View {
                 choices = matches
                 return
             }
-            guard var item = matches.first(where: { selection?.matches($0) ?? true }),
-                  let owner = account(for: item) else { failed = true; return }
-            item.editionOpeningSource = .init(accountID: owner.account.id, itemID: item.id)
-            item.explicitSourceSelection = true
-            item.explicitVersionSelection = item.selectedVersionID != nil
+            guard let match = matches.first(where: { selection?.matches($0) ?? true }),
+                  let owner = account(for: match) else { failed = true; return }
+            let item = match.pinningMediaLinkSource(owner.account.id)
             if request.link.play {
-                let target = await HeroPlayTargetResolver.playbackTarget(for: item, provider: owner.provider)
+                let target = try await HeroPlayTargetResolver.linkedPlaybackTarget(
+                    for: item, provider: owner.provider, scope: libraries
+                )
                 guard !Task.isCancelled, isCurrent() else { return }
-                guard let target, libraries.allowsPlaybackTarget(target, for: item)
-                else { failed = true; return }
                 if target.opensExternalSource {
                     await externalOpening.open(target, provider: owner.provider, isAuthorized: isCurrent)
                     guard !Task.isCancelled, isCurrent() else { return }

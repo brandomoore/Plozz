@@ -283,6 +283,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
     @State private var isPreparationSourceSwitching = false
     @State private var playbackRequest: PlozziOSPlaybackRequest?
     @State private var pendingResumeRequest: PlozziOSPlaybackRequest?
+    @State private var linkedPlaybackError: AppError?
     @State private var downloadRecord: DownloadedMediaRecord?
     @State private var downloadError: String?
     @State private var requestError: LocalizedStringResource?
@@ -564,6 +565,9 @@ private struct PlozziOSCanonicalItemDetailView: View {
         .modifier(requestPresentation(inRequestSheet: false))
         .youTubeTrailerOpeningFailures(trailerOpening)
         .externalMediaOpeningFailures(externalOpening)
+        .alert("Unable to Open Title", isPresented: Binding(
+            get: { linkedPlaybackError != nil }, set: { if !$0 { linkedPlaybackError = nil } }
+        ), presenting: linkedPlaybackError) { _ in Button("OK", role: .cancel) {} } message: { Text($0.userMessage) }
         .alert("Couldn't load versions", isPresented: Binding(
             get: { viewModel.playbackInventoryRetryError != nil },
             set: { if !$0 { viewModel.playbackInventoryRetryError = nil } }
@@ -1235,10 +1239,14 @@ private struct PlozziOSCanonicalItemDetailView: View {
         }
         // A series can't be played directly (see `playbackTarget`), so resolve
         // its next-up episode first. Every other kind plays as-is.
-        guard !item.kind.needsPlaybackTargetResolution else {
-            if usesLinkedSelection(for: item), let linkedItem {
-                guard linkAllowsPlayback(item, from: linkedItem) else { return }
-                var request = PlozziOSPlaybackRequest(resolvedLinkItem: item)
+        if !item.kind.needsPlaybackTargetResolution {
+            if let linkedItem, usesLinkedSelection(for: item) || item.explicitSourceSelection {
+                let selection = item.retainingLinkedLibrary(from: linkedItem)
+                let libraryOwner = usesLinkedSelection(for: item) ? linkedItem : selection
+                guard selection.locallyValidatedPlayableSource,
+                      linkedLibraryScope.allowsPlaybackTarget(selection, for: libraryOwner)
+                else { linkedPlaybackError = .notFound; return }
+                var request = PlozziOSPlaybackRequest(resolvedLinkItem: selection)
                 if fromBeginning { request.startPosition = 0 }
                 presentPlay(request)
                 return
@@ -1254,18 +1262,26 @@ private struct PlozziOSCanonicalItemDetailView: View {
         guard let provider = appModel.provider(for: item) else { return }
         let scope = appModel.navigationLibrariesScopeKey
         Task { @MainActor in
+            if usesLinkedSelection(for: item) {
+                do {
+                    let episode = try await HeroPlayTargetResolver.linkedPlaybackTarget(
+                        for: item, provider: provider, scope: linkedLibraryScope
+                    )
+                    guard !Task.isCancelled, appModel.navigationLibrariesScopeKey == scope,
+                          appModel.isActiveProfileAuthorized, isMediaLinkCurrent() else { return }
+                    var request = PlozziOSPlaybackRequest(resolvedLinkItem: episode)
+                    if fromBeginning { request.startPosition = 0 }
+                    presentPlay(request)
+                } catch {
+                    if !Task.isCancelled, isMediaLinkCurrent() { linkedPlaybackError = error as? AppError ?? .notFound }
+                }
+                return
+            }
             guard let episode = await HeroPlayTargetResolver.playbackTarget(
                 for: item,
                 provider: provider
             ), !Task.isCancelled, appModel.navigationLibrariesScopeKey == scope,
                appModel.isActiveProfileAuthorized, isMediaLinkCurrent() else { return }
-            if usesLinkedSelection(for: item) {
-                guard linkAllowsPlayback(episode, from: item) else { return }
-                var request = PlozziOSPlaybackRequest(resolvedLinkItem: episode)
-                if fromBeginning { request.startPosition = 0 }
-                presentPlay(request)
-                return
-            }
             presentPlay(PlozziOSPlaybackRequest(
                 item: episode,
                 startPosition: fromBeginning ? 0 : (episode.resumePosition ?? 0),
@@ -1339,10 +1355,9 @@ private struct PlozziOSCanonicalItemDetailView: View {
              || linkedItem.kind == .season && item.seasonID == linkedItem.id))
     }
 
-    private func linkAllowsPlayback(_ target: MediaItem, from item: MediaItem) -> Bool {
-        let scope = LibraryMatchScope(accountIDs: Set(appModel.accountsProviders.resolvedActiveAccounts.map(\.account.id)),
-                                      disabledKeys: appModel.settings.homeVisibility.visibility.disabledKeys)
-        return scope.allowsPlaybackTarget(target, for: item)
+    private var linkedLibraryScope: LibraryMatchScope {
+        LibraryMatchScope(accountIDs: Set(appModel.accountsProviders.resolvedActiveAccounts.map(\.account.id)),
+                          disabledKeys: appModel.settings.homeVisibility.visibility.disabledKeys)
     }
 
     private func downloadLookupID(for item: MediaItem) -> String {

@@ -179,6 +179,7 @@ struct HomeTab: View {
 
     @State private var path = NavigationPath()
     @State private var heroRequestFailure: SeerRequestFailure?
+    @State private var linkedPlaybackError: AppError?
     @State private var heroRequestConfirmation: LocalizedStringResource?
     /// Handles owned above the tab so tab re-hosting cannot destroy them.
     let runtime: HomeTabRuntime
@@ -1301,13 +1302,13 @@ struct HomeTab: View {
                     guard let match = items.first(where: { selection?.matches($0) ?? true }),
                           let account = accounts.first(where: { $0.account.id == match.sourceAccountID })
                     else { throw AppError.notFound }
-                    let item = pinned(match, accountID: account.account.id)
+                    let item = match.pinningMediaLinkSource(account.account.id)
                     var playback: MediaItem?
                     if link.play {
-                        guard let target = await HeroPlayTargetResolver.playbackTarget(for: item, provider: account.provider),
-                              libraries.allowsPlaybackTarget(target, for: item)
-                        else { throw AppError.notFound }
-                        playback = pinned(target, accountID: account.account.id)
+                        let target = try await HeroPlayTargetResolver.linkedPlaybackTarget(
+                            for: item, provider: account.provider, scope: libraries
+                        )
+                        playback = target.pinningMediaLinkSource(account.account.id)
                     }
                     try Task.checkCancellation()
                     guard pendingPlay.allowsPresentation(request, scope: scopeKey), pendingPlay.consume(request) else { return }
@@ -1323,20 +1324,11 @@ struct HomeTab: View {
             }
         }
 
-        private func pinned(_ item: MediaItem, accountID: String) -> MediaItem {
-            var item = item
-            item.editionOpeningSource = .init(accountID: accountID, itemID: item.id)
-            item.selectedSourceAccountID = accountID
-            item.explicitSourceSelection = true
-            item.explicitVersionSelection = item.selectedVersionID != nil
-            return item
-        }
-
         private func choiceLabel(_ item: MediaItem) -> Text {
             let server = accounts.first { $0.account.id == item.sourceAccountID }?.account.server.name
-            let kind = item.kind == .series ? Text("Series") : Text("Movie")
             let separator = Text(verbatim: " · ")
-            let title = Text(verbatim: item.title) + separator + kind
+            var title = Text(verbatim: item.title)
+            if let kind = item.kind.mediaLinkChoiceLabel { title = title + separator + Text(kind) }
             let details = [item.productionYear.map { String($0) }, item.edition, server]
                 .compactMap { $0 }.joined(separator: " · ")
             return details.isEmpty ? title : title + separator + Text(verbatim: details)
@@ -1504,16 +1496,16 @@ struct HomeTab: View {
         // titles (available/partiallyAvailable) are NOT discovery: they resolve to
         // a real library copy via the identity index, so they keep the normal
         // playable detail page.
-        if let model = try? titleDetailViewModel(for: item, libraryOrigin: libraryOrigin) {
+        let detailSeed = if mediaLinkScope != nil, item.kind == .season, let seriesID = item.seriesID {
+            SeriesEpisodeEntry.seriesSeed(from: item, seriesID: seriesID, sourceAccountID: item.sourceAccountID)
+        } else { item }
+        if let model = try? titleDetailViewModel(for: detailSeed, libraryOrigin: libraryOrigin) {
             ItemDetailView(
                 viewModel: model,
                 spoilerSettings: spoilerSettings,
                 onPlay: { target in
-                    if let scope = mediaLinkScope, target.explicitSourceSelection, !target.kind.needsPlaybackTargetResolution {
-                        let queue = runtime.pendingPlay
-                        let key = runtime.scopeKey
-                        guard queue.scope(for: key) == scope else { return }
-                        presentPlay(target, linkAuthorization: { queue.scope(for: key) == scope })
+                    if let scope = mediaLinkScope, target.explicitSourceSelection {
+                        playLinkedDetail(target.retainingLinkedLibrary(from: item), scope: scope)
                     } else {
                         requestPlay(target, playlistOrigin: playlistOrigin)
                     }
@@ -1526,7 +1518,7 @@ struct HomeTab: View {
                 stackDepth: detailStackDepth,
                 heroTrailerResolver: makeHeroTrailerResolver(),
                 preservesHeroTrailerOnDisappear: preservesHeroTrailerOnReturn,
-                initialSeasonID: item.seasonID,
+                initialSeasonID: detailSeed.seasonID,
                 linkedPlaybackItem: mediaLinkScope != nil ? item : nil,
                 seerConnected: seer.isConfigured,
                 onRequest: { item in
@@ -1545,8 +1537,28 @@ struct HomeTab: View {
                 requestActingName: requestActingName,
                 confirmAdminRequest: confirmAdminRequest
             )
+            .alert("Unable to Open Title", isPresented: Binding(
+                get: { linkedPlaybackError != nil }, set: { if !$0 { linkedPlaybackError = nil } }
+            ), presenting: linkedPlaybackError) { _ in Button("OK", role: .cancel) {} } message: { Text($0.userMessage) }
         } else {
             MediaSourceUnavailableView()
+        }
+    }
+
+    private func playLinkedDetail(_ item: MediaItem, scope: PendingPlayRequest.Scope) {
+        let queue = runtime.pendingPlay
+        let key = runtime.scopeKey
+        let isCurrent = { @MainActor in queue.scope(for: key) == scope }
+        guard isCurrent(), let source = accounts.first(where: { $0.account.id == item.sourceAccountID }) else { return }
+        let libraries = LibraryMatchScope(accountIDs: Set(accounts.map(\.account.id)), disabledKeys: scope.hiddenLibraries)
+        Task { @MainActor in
+            do {
+                let target = try await HeroPlayTargetResolver.linkedPlaybackTarget(for: item, provider: source.provider, scope: libraries)
+                guard !Task.isCancelled, isCurrent() else { return }
+                presentPlay(target.pinningMediaLinkSource(source.account.id), linkAuthorization: isCurrent)
+            } catch {
+                if !Task.isCancelled, isCurrent() { linkedPlaybackError = error as? AppError ?? .notFound }
+            }
         }
     }
 

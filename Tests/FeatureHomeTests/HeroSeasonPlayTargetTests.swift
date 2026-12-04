@@ -72,6 +72,64 @@ final class HeroSeasonPlayTargetTests: XCTestCase {
         XCTAssertFalse(MediaItemKind.unknown.needsPlaybackTargetResolution)
     }
 
+    func testLinkedSeasonSelectsNextUpOnlyFromItsVisiblePlayableChildren() async throws {
+        var parent = season("s1", number: 1)
+        parent.sourceAccountID = "a"
+        parent.seriesID = "show"
+        parent.libraryID = "lib"
+        var owned = episode("owned", season: 1, number: 3, played: false)
+        owned.seasonID = parent.id
+        var metadata = episode("missing", season: 1, number: 1, played: false)
+        metadata.locallyValidatedPlayableSource = false
+        var hidden = episode("hidden", season: 1, number: 2, played: false)
+        hidden.libraryID = "hidden"
+        let provider = FakeMediaProvider(allItems: [])
+        provider.childrenByParent = [parent.id: [metadata, hidden, owned]]
+        let scope = LibraryMatchScope(accountIDs: ["a"], disabledKeys: ["a:hidden"])
+        let next = try await HeroPlayTargetResolver.linkedPlaybackTarget(for: parent, provider: provider, scope: scope)
+        XCTAssertEqual(next.id, "owned")
+        XCTAssertEqual(next.libraryID, "lib")
+        XCTAssertEqual(next.sourceAccountID, "a")
+        provider.childrenByParent = [parent.id: [metadata, hidden]]
+        do {
+            _ = try await HeroPlayTargetResolver.linkedPlaybackTarget(for: parent, provider: provider, scope: scope)
+            XCTFail("A season with no accessible video must not start playback")
+        } catch AppError.notFound {}
+    }
+
+    func testLinkedVersionPickRetainsOnlyTheSamePhysicalItemsVerifiedLibrary() async throws {
+        let provider = FakeMediaProvider(allItems: [])
+        let scope = LibraryMatchScope(accountIDs: ["a", "b"], disabledKeys: ["a:hidden", "b:hidden"])
+        let opened = episode("e3", season: 2, number: 3, played: false).taggingSource("a").taggingLibrary("tv")
+        let file = MediaVersion(id: "alternate-file")
+        let source = MediaSourceRef(accountID: "a", itemID: opened.id, kind: .episode, versions: [file])
+        var refreshed = opened
+        refreshed.libraryID = nil
+        let selected = DetailPlaybackSelection.playItem(
+            for: refreshed, sources: [source], activeAccountID: "a", versionID: file.id, explicit: true
+        ).retainingLinkedLibrary(from: opened)
+        let target = try await HeroPlayTargetResolver.linkedPlaybackTarget(for: selected, provider: provider, scope: scope)
+        XCTAssertEqual(target.libraryID, "tv")
+        XCTAssertEqual(target.selectedVersionID, file.id)
+
+        let sibling = MediaSourceRef(accountID: "a", itemID: "sibling", kind: .episode)
+        let otherAccount = MediaSourceRef(accountID: "b", itemID: opened.id, kind: .episode)
+        for candidate in [opened.selectingSource(sibling), opened.selectingSource(otherAccount),
+                          refreshed.taggingLibrary("hidden"), MediaItem(id: opened.id, title: "Movie", kind: .movie).taggingSource("a")] {
+            do {
+                _ = try await HeroPlayTargetResolver.linkedPlaybackTarget(
+                    for: candidate.retainingLinkedLibrary(from: opened), provider: provider, scope: scope
+                )
+                XCTFail("An unrelated copy or a hidden library must not inherit the opening library")
+            } catch AppError.notFound {}
+        }
+        var verifiedSibling = sibling
+        verifiedSibling.libraryID = "other-tv"
+        let alternate = opened.selectingSource(verifiedSibling).retainingLinkedLibrary(from: opened)
+        let other = try await HeroPlayTargetResolver.linkedPlaybackTarget(for: alternate, provider: provider, scope: scope)
+        XCTAssertEqual(other.libraryID, "other-tv")
+    }
+
     private func season(_ id: String, number: Int) -> MediaItem {
         var item = MediaItem(id: id, title: "Season \(number)", kind: .season)
         item.seasonNumber = number

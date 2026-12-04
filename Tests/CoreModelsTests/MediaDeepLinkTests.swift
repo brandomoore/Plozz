@@ -31,10 +31,34 @@ final class MediaDeepLinkTests: XCTestCase {
         for suffix in ["123", "123?action=details", "123?account=a", "p1.old?account=a"] {
             XCTAssertFalse(MediaDeepLink.hasReservedRoute(try XCTUnwrap(URL(string: "plozz://item/" + suffix))))
         }
+
         let malformed = try XCTUnwrap(URL(string: "plozz://item/p1.not-a-key"))
         XCTAssertTrue(MediaDeepLink.hasReservedRoute(malformed))
         XCTAssertNil(MediaDeepLink.parse(malformed))
         XCTAssertNil(MediaDeepLink.itemURL(accountID: "a", itemID: "../other"))
+    }
+
+    func testTMDBSeriesPartsUseTheShowIDAndOnlyAcceptNumberedTVRoutes() throws {
+        for prefix in ["series/", "tmdb/series/", "tmdb/tv/"] {
+            for (suffix, season, episode, play) in [("-2", 2, nil as Int?, false), ("-0-03?play", 0, 3, true)] {
+                let link = try XCTUnwrap(MediaDeepLink.parse(XCTUnwrap(URL(string: "plozz://\(prefix)42\(suffix)"))))
+                guard case let .catalog(namespace, id, kind, part) = link.target else { return XCTFail() }
+                XCTAssertEqual(namespace, "tmdb")
+                XCTAssertEqual(id, "42")
+                XCTAssertEqual(kind, .series)
+                XCTAssertEqual(part?.season, season)
+                XCTAssertEqual(part?.episode, episode)
+                XCTAssertEqual(link.play, play)
+            }
+        }
+        let shortMovie = try XCTUnwrap(MediaDeepLink.parse(XCTUnwrap(URL(string: "plozz://movie/24428?play"))))
+        XCTAssertEqual(shortMovie.target, .catalog(namespace: "tmdb", id: "24428", kind: .movie))
+        XCTAssertTrue(shortMovie.play)
+        for path in ["tmdb/42-1", "movie/42-1", "tmdb/movie/42-1-2", "series/042-1", "series/42-",
+                     "series/42--1", "series/42-1-", "series/42-1-0", "series/42-1-two", "series/42-1-2-3",
+                     "series/42-999999999999999999999", "series/42-1-2?play=true", "series/42-1/2"] {
+            XCTAssertNil(MediaDeepLink.parse(try XCTUnwrap(URL(string: "plozz://" + path))), path)
+        }
     }
 
     func testSelectedShareFileAndRawPersonalVideoUseTheSameLivePath() throws {

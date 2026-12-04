@@ -17,13 +17,32 @@ or Apple TV running Plozz. Use the title ID your automation already knows:
 | `plozz://tmdb/movie/24428` | Open the details for *The Avengers* (2012). |
 | `plozz://tmdb/movie/24428?play` | Play *The Avengers* using the profile's usual resume preference. |
 | `plozz://tmdb/1585239` | Open the matching movie or series. If both match, choose one. |
-| `plozz://tmdb/tv/42` | Open the series, even if a movie has the same number. |
+| `plozz://series/1396` | Open *Breaking Bad*, even if a movie has the same number. |
+| `plozz://series/1396-2` | Open the show with season 2 selected. |
+| `plozz://series/1396-2?play` | Play the next or in-progress episode **within season 2**. |
+| `plozz://series/1396-2-3` | Open the details for season 2, episode 3. |
+| `plozz://series/1396-2-3?play` | Play that episode, not the show's next unwatched episode. |
 | `plozz://imdb/tt2543164` | Open the matching IMDb title in your libraries. |
 
-By default, links open details. Append `?play` to request playback instead.
-Plozz matches TMDB and IMDb IDs against movies and series indexed from the
-current profile's accessible libraries. It doesn't search an online catalog.
-Online metadata can stay off if the library already supplies the ID.
+By default, links open details. Append `?play` to request playback using the
+profile's resume preference. `plozz://movie/24428` is shorthand for
+`plozz://tmdb/movie/24428`. Series links also accept `plozz://tmdb/tv/` or
+`plozz://tmdb/series/` in place of `plozz://series/`, with the same suffixes.
+
+**Finding the ID:** Open the movie or show on TMDB and take the number after
+`/movie/` or `/tv/` in the address. For example,
+[*Breaking Bad*](https://www.themoviedb.org/tv/1396-breaking-bad) is `1396`.
+For a season or episode, use the **show's ID**, then append `-season` or
+`-season-episode` using the numbers shown in your library. Use season `0` for
+numbered specials (for example, `plozz://series/1396-0-1` if you own that
+special). If one file is labeled as covering two episodes, either number
+opens the same file; the link doesn't skip to the second episode within it.
+
+Plozz looks only in the current profile's accessible libraries. If more than
+one distinct title matches, Plozz asks you to choose. If the requested movie,
+season or episode is missing, Plozz won't open an online placeholder or play a
+different episode. Online metadata can stay off if your library supplies the
+ID and episode numbers.
 
 ### Play a movie from your NAS on Apple TV
 

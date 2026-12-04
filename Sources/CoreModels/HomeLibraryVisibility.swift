@@ -45,6 +45,36 @@ public struct LibraryMatchScope: Equatable, Sendable {
         return allows(accountID: owner, libraryID: target.libraryID ?? (parentID == item.id ? item.libraryID : nil))
     }
 
+    /// Validate a live hierarchy response before borrowing identity or library from its parent.
+    public func linkedChild(_ child: MediaItem, of parent: MediaItem) -> MediaItem? {
+        guard let owner = parent.sourceAccountID, child.sourceAccountID.map({ $0 == owner }) != false,
+              child.locallyValidatedPlayableSource, child.scheduledAirDate == nil else { return nil }
+        let parentID: String?
+        switch (parent.kind, child.kind) {
+        case (.series, .season), (.series, .episode):
+            parentID = child.seriesID
+        case (.season, .episode):
+            if let show = parent.seriesID, let other = child.seriesID, show != other { return nil }
+            if let season = parent.seasonNumber, let other = child.seasonNumber, season != other { return nil }
+            parentID = child.seasonID
+        default: return nil
+        }
+        if let parentID, parentID != parent.id { return nil }
+        if let library = parent.libraryID, let other = child.libraryID, library != other { return nil }
+        let library = child.libraryID ?? (parentID == parent.id ? parent.libraryID : nil)
+        guard allows(accountID: owner, libraryID: library) else { return nil }
+        var result = child.taggingSource(owner)
+        result.libraryID = library
+        if parent.kind == .season {
+            result.seriesID = parent.seriesID ?? child.seriesID
+            result.seasonID = parent.id
+            result.seasonNumber = parent.seasonNumber ?? child.seasonNumber
+        } else {
+            result.seriesID = parent.id
+        }
+        return result
+    }
+
     public func scopedIndex(
         _ lookup: @escaping @Sendable (MediaItem) -> [MediaSourceRef]
     ) -> @Sendable (MediaItem) -> [MediaSourceRef] {

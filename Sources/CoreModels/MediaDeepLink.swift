@@ -9,9 +9,14 @@ public struct MediaDeepLink: Hashable, Sendable {
         case file([String])
     }
 
+    public struct SeriesPart: Hashable, Sendable {
+        public let season: Int
+        public let episode: Int?
+    }
+
     public enum Target: Hashable, Sendable {
         case exact(owner: String, locator: Locator, version: String?)
-        case catalog(namespace: String, id: String, kind: MediaItemKind?)
+        case catalog(namespace: String, id: String, kind: MediaItemKind?, part: SeriesPart? = nil)
     }
 
     public let target: Target
@@ -48,7 +53,7 @@ public struct MediaDeepLink: Hashable, Sendable {
     public static func hasReservedRoute(_ url: URL) -> Bool {
         guard url.scheme?.lowercased() == "plozz" else { return false }
         switch url.host?.lowercased() {
-        case "tmdb", "imdb": return true
+        case "tmdb", "imdb", "movie", "series": return true
         case "item":
             // Older scoped links carry an explicit account and/or action, and
             // must keep their interpretation even for an unusual server ID.
@@ -86,15 +91,33 @@ public struct MediaDeepLink: Hashable, Sendable {
             default: return nil
             }
             target = .exact(owner: String(fields[1]), locator: locator, version: fields.count == 5 ? String(fields[4]) : nil)
-        case "tmdb":
-            guard (1...2).contains(path.count), let id = path.last, digits(id), Int(id).map({ $0 > 0 }) == true,
-                  id.first != "0" else { return nil }
+        case "tmdb", "movie", "series":
+            guard let last = path.last else { return nil }
             let kind: MediaItemKind?
-            if path.count == 1 { kind = nil }
-            else if path[0] == "movie" { kind = .movie }
-            else if path[0] == "tv" || path[0] == "series" { kind = .series }
-            else { return nil }
-            target = .catalog(namespace: "tmdb", id: String(id), kind: kind)
+            switch (parts.host?.lowercased(), path.count) {
+            case ("movie", 1): kind = .movie
+            case ("series", 1): kind = .series
+            case ("tmdb", 1): kind = nil
+            case ("tmdb", 2) where path[0] == "movie": kind = .movie
+            case ("tmdb", 2) where path[0] == "tv" || path[0] == "series": kind = .series
+            default: return nil
+            }
+            let numbers = last.split(separator: "-", omittingEmptySubsequences: false)
+            guard let id = numbers.first, digits(id), id.first != "0", Int(id) != nil else { return nil }
+            let part: SeriesPart?
+            if numbers.count == 1 {
+                part = nil
+            } else {
+                guard kind == .series, (2...3).contains(numbers.count),
+                      digits(numbers[1]), let season = Int(numbers[1]) else { return nil }
+                var episode: Int?
+                if numbers.count == 3 {
+                    guard digits(numbers[2]), let number = Int(numbers[2]), number > 0 else { return nil }
+                    episode = number
+                }
+                part = SeriesPart(season: season, episode: episode)
+            }
+            target = .catalog(namespace: "tmdb", id: String(id), kind: kind, part: part)
         case "imdb":
             guard path.count == 1, path[0].hasPrefix("tt"), (7...16).contains(path[0].count - 2),
                   digits(path[0].dropFirst(2)) else { return nil }
@@ -135,6 +158,36 @@ public struct MediaDeepLink: Hashable, Sendable {
             + String(repeating: "=", count: (4 - value.utf8.count % 4) % 4)
         guard let data = Data(base64Encoded: padded), encode(data) == value else { return nil }
         return data
+    }
+}
+
+public extension MediaItemKind {
+    var mediaLinkChoiceLabel: LocalizedStringResource? {
+        switch self {
+        case .movie: "Movie"
+        case .series: "Series"
+        case .season: "Season"
+        case .episode: "Episode"
+        default: nil
+        }
+    }
+}
+
+public extension MediaItem {
+    /// A sparse detail refresh may reuse library membership only for the exact copy the link opened.
+    func retainingLinkedLibrary(from opened: Self) -> Self {
+        guard libraryID == nil, let owner = sourceAccountID, owner == opened.sourceAccountID,
+              id == opened.id, kind == opened.kind else { return self }
+        return taggingLibrary(opened.libraryID)
+    }
+
+    func pinningMediaLinkSource(_ accountID: String) -> Self {
+        var item = self
+        item.editionOpeningSource = .init(accountID: accountID, itemID: id)
+        item.selectedSourceAccountID = accountID
+        item.explicitSourceSelection = true
+        item.explicitVersionSelection = selectedVersionID != nil
+        return item
     }
 }
 
