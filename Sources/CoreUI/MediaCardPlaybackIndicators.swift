@@ -536,6 +536,21 @@ public struct MediaPlaybackIndicatorState: Equatable, Sendable {
         return LocalizedStringResource("Unwatched episodes: \(count)")
     }
 
+    /// Only the corner states that need a readable caption on a compact search result.
+    public enum CaptionStatus: Equatable {
+        case episodeCount(Int)
+        case library(MediaLibraryMark)
+    }
+
+    public func captionStatus(showsEpisodeCount: Bool, hidesStatus: Bool, seerConnected: Bool) -> CaptionStatus? {
+        switch MediaPlaybackIndicatorPresentation.status(for: self, hidesStatus: hidesStatus, indicator: .hidden,
+                                                        showsEpisodeCount: showsEpisodeCount, seerConnected: seerConnected) {
+        case let .episodeCount(count): .episodeCount(count)
+        case let .library(mark): .library(mark)
+        default: nil
+        }
+    }
+
     /// The corner mark this card should wear, if any. Shares
     /// ``MediaLibraryMark/mark(for:seerConnected:)`` without needing the full item.
     func libraryMark(seerConnected: Bool) -> MediaLibraryMark? {

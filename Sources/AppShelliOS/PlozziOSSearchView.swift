@@ -354,12 +354,18 @@ private struct PlozziOSSearchResultRow: View {
     @Environment(PlozziOSAppModel.self) private var appModel
     @Environment(\.plozzMetrics) private var metrics
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.plozzShowsUnwatchedEpisodeCount) private var showsEpisodeCount
+    @Environment(\.plozzSeerConnected) private var seerConnected
     let item: MediaItem
     let outsideLibrary: Bool
 
     var body: some View {
         let spoilers = appModel.settings.spoilers.settings
         let regular = sizeClass == .regular
+        let captionStatus = regular ? nil : MediaPlaybackIndicatorState(item).captionStatus(
+            showsEpisodeCount: showsEpisodeCount, hidesStatus: spoilers.shouldHideThumbnail(for: item),
+            seerConnected: seerConnected
+        )
         let width = regular ? (metrics.posterWidth * 0.8).rounded() : PlozziOSPageHeaderLayout.actionDiameter * metrics.scale
         NavigationLink {
             PlozziOSItemDetailView(appModel: appModel, provider: appModel.provider(for: item), item: item)
@@ -371,7 +377,7 @@ private struct PlozziOSSearchResultRow: View {
                 )
                 .artworkOnly(
                     cornerRadius: metrics.posterArtworkCornerRadius, playbackTextSize: metrics.cardSubtitleFontSize,
-                    playbackInset: metrics.cardInset
+                    playbackInset: metrics.cardInset, showsCornerStatus: captionStatus == nil
                 )
                 .environment(\.plozzMetrics, metrics.fittingPosterIndicators(toWidth: width))
                 .frame(width: width, height: width * 1.5)
@@ -385,7 +391,12 @@ private struct PlozziOSSearchResultRow: View {
                     metadata
                         .font(regular ? .body : .subheadline)
                         .plozzForeground(.secondary)
-                    if outsideLibrary {
+                    if let captionStatus {
+                        SearchStatusCaption(status: captionStatus)
+                            .font(.subheadline)
+                            .plozzForeground(.secondary)
+                    }
+                    if outsideLibrary && captionStatus == nil {
                         Label(SearchSection.Kind.notInLibrary.title, systemImage: "rectangle.stack.badge.plus")
                             .font(.caption)
                     } else if let cue = SearchSection.availabilityCue(for: item) {
@@ -434,6 +445,27 @@ private struct PlozziOSSearchResultRow: View {
         case .collection: "Collection"
         case .playlist: "Playlist"
         case .unknown: "Other"
+        }
+    }
+}
+
+private struct SearchStatusCaption: View {
+    let status: MediaPlaybackIndicatorState.CaptionStatus
+
+    var body: some View {
+        switch status {
+        case let .episodeCount(count):
+            Text("\(count) unwatched", comment: "Compact search result: number of episodes left unwatched in this series or season.")
+        case let .library(mark):
+            Label {
+                switch mark {
+                case .notInLibrary: Text(SearchSection.Kind.notInLibrary.title)
+                case .requestable: Text("Available to request")
+                case .requested: Text("Requested")
+                }
+            } icon: {
+                Image(systemName: mark.systemImage)
+            }
         }
     }
 }

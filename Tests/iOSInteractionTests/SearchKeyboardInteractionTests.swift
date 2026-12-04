@@ -88,8 +88,24 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         XCTAssertFalse(episode.exists)
         let outside = app.buttons["search-result-seer:movie:91"]
         XCTAssertTrue(outside.waitForExistence(timeout: 8))
-        XCTAssertTrue(outside.label.contains("Not in Your Library"), outside.label)
+        XCTAssertTrue(outside.label.contains(app.frame.width < 500 ? "Available to request" : "Not in Your Library"), outside.label)
         XCTAssertEqual(field.value as? String, "war")
+    }
+
+    func testCompactSearchMovesEpisodeCountAndRequestStateIntoRowLabels() throws {
+        let field = launch(arguments: ["--search-with-discover"])
+        try XCTSkipUnless(app.frame.width < 500, "Compact portrait layout")
+        focus(field)
+        field.typeText("indicators")
+        let counted = result("counted")
+        XCTAssertTrue(counted.waitForExistence(timeout: 8))
+        XCTAssertTrue(counted.label.contains("12 unwatched"), counted.label)
+        let pending = app.buttons["search-result-seer:movie:92"]
+        XCTAssertTrue(pending.waitForExistence(timeout: 8))
+        XCTAssertTrue(pending.label.contains("Requested"), pending.label)
+        let outside = app.buttons["search-result-seer:movie:91"]
+        XCTAssertTrue(outside.label.contains("Available to request"), outside.label)
+        XCTAssertFalse(outside.label.contains("Not in Your Library"), outside.label)
     }
 
     func testClearingRestoresBrowseFiltersWithoutDuplicateChrome() {

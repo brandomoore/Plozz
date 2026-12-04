@@ -40,7 +40,7 @@ public enum MediaLibraryMark: Equatable, Sendable {
     /// The filled plus keeps continuity with the Request button's `plus.circle`
     /// while gaining a disc, because the outline's ring is the first thing to go
     /// at 25pt. The requested clock is outlined over the same subtle grey disc.
-    var systemImage: String {  // l10n:content — SF Symbol name, not copy
+    public var systemImage: String {  // l10n:content — SF Symbol name, not copy
         switch self {
         case .notInLibrary: return "binoculars.fill"
         case .requestable: return "plus.circle.fill"

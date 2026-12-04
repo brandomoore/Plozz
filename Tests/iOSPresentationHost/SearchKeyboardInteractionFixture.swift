@@ -90,6 +90,7 @@ struct SearchKeyboardInteractionFixture: View {
         .environment(\.gradientBackgroundsEnabled, gradientEnabled)
         .environment(\.plozzReduceTransparency, ProcessInfo.processInfo.arguments.contains("--search-opaque"))
         .environment(\.plozzMetrics, .touch(density: .standard))
+        .environment(\.plozzSeerConnected, appModel.seerService.isConfigured)
         .environment(\.plozzCardStyle, ProcessInfo.processInfo.arguments.contains("--search-framed") ? .framed : .borderless)
         .environment(\.locale, Locale(identifier: "en_US"))
         .preferredColorScheme(palette.isLight ? .light : .dark)
@@ -101,9 +102,17 @@ private struct SearchFixtureHTTP: HTTPClient {
         let json: String
         switch endpoint.path {
         case "/api/v1/search":
-            json = """
-            {"page":1,"totalPages":1,"totalResults":1,"results":[{"id":91,"mediaType":"movie","title":"Outside movie","releaseDate":"2001-01-01"}]}
-            """
+            if endpoint.queryItems.contains(where: { $0.name == "query" && $0.value == "indicators" }) {
+                json = """
+                {"page":1,"totalPages":1,"totalResults":2,"results":[
+                {"id":91,"mediaType":"movie","title":"Outside movie"},
+                {"id":92,"mediaType":"movie","title":"Pending movie","mediaInfo":{"status":2}}]}
+                """
+            } else {
+                json = """
+                {"page":1,"totalPages":1,"totalResults":1,"results":[{"id":91,"mediaType":"movie","title":"Outside movie","releaseDate":"2001-01-01"}]}
+                """
+            }
         case let path where path.hasPrefix("/api/v1/discover/"):
             let type = path.contains("/tv") ? "tv" : "movie"
             json = """
@@ -138,6 +147,9 @@ private actor SearchKeyboardProvider: MediaProvider {
     func item(id: String) async throws -> MediaItem { Self.result(id: id) }
     func children(of itemID: String) async throws -> [MediaItem] { [] }
     func search(query: String, limit: Int) async throws -> [MediaItem] {
+        if query == "indicators" {
+            return [.init(id: "counted", title: "Series with remaining episodes", kind: .series, unwatchedEpisodeCount: 12)]
+        }
         if query == "war" {
             return await SearchFixtureCatalog.items
         }
