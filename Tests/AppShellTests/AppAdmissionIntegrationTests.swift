@@ -41,10 +41,16 @@ final class AppAdmissionIntegrationTests: XCTestCase {
     private final class AdmissionMembershipStore: SecureStoring, @unchecked Sendable {
         private let storage = InMemorySecureStore()
         var failMembershipReads = false
+        var failRosterReads = false
+        var failRosterWrites = false
 
-        func setString(_ value: String, for key: String) throws { try storage.setString(value, for: key) }
-        func string(for key: String) -> String? { storage.string(for: key) }
+        func setString(_ value: String, for key: String) throws {
+            if failRosterWrites, key == "com.plozz.profiles.v1" { throw CocoaError(.fileWriteUnknown) }
+            try storage.setString(value, for: key)
+        }
+        func string(for key: String) -> String? { try? readString(for: key) }
         func readString(for key: String) throws -> String? {
+            if failRosterReads, key == "com.plozz.profiles.v1" { throw CocoaError(.fileReadUnknown) }
             if failMembershipReads, key.hasPrefix("com.plozz.profile.activeAccounts.") {
                 throw CocoaError(.fileReadUnknown)
             }
@@ -277,6 +283,87 @@ final class AppAdmissionIntegrationTests: XCTestCase {
 
     func testNewProfileCanConnectAnExistingPlexLoginWithoutDuplicatingTheViewer() async throws {
         try await checkNewProfilePlexLogin(connectAll: false)
+    }
+
+    func testAddingSavedInactivePlexFromSettingsContinuesToViewerSelection() async throws {
+        let harness = try makeHarness(profileSetupComplete: true, withAccount: true, accountProvider: .plex)
+        let app = harness.state
+        let account = try XCTUnwrap(harness.accounts.loadAccounts().first)
+        app.bootstrap()
+        harness.profiles.clearActiveAccountIDs(for: harness.profiles.activeProfileID)
+        app.accountsProviders.reloadAccounts()
+        XCTAssertTrue(app.accountsProviders.activeAccountIDs.isEmpty)
+        XCTAssertNil(harness.profiles.storedActiveAccountIDs(for: harness.profiles.activeProfileID))
+        let viewer = PlexHomeUser(id: "viewer", name: "Viewer", requiresPIN: false)
+        app.plexHomeUsers.plexHomeUsersFetch = { _, _ in [viewer] }
+        app.addAccount(provider: .plex)
+        XCTAssertTrue(app.didAuthenticate(account.session(token: "renewed")))
+        let pending = try await waitForPlexChooser(in: app)
+        XCTAssertEqual(pending.users, [viewer])
+        XCTAssertEqual(pending.applyToAccountIDs, [account.id])
+        XCTAssertEqual(harness.accounts.loadAccounts().count, 1)
+        XCTAssertTrue(app.accountsProviders.activeAccountIDs.isEmpty)
+    }
+
+    func testPlexEnrollmentAfterAnUnreadableLaunchPreservesTheHouseholdAndRequiresItsPIN() async throws {
+        let secure = AdmissionMembershipStore()
+        let harness = try makeHarness(profileSetupComplete: true, withAccount: true, accountProvider: .plex, profileSecrets: secure)
+        let login = try XCTUnwrap(harness.accounts.loadAccounts().first)
+        let ownerID = harness.profiles.activeProfileID
+        harness.profiles.setActiveAccountIDs([], for: ownerID)
+        var viewer = harness.profiles.add(name: "Viewer", activeAccountIDs: [])
+        viewer.lock = try XCTUnwrap(ProfileLock.make(pin: "2468", iterations: 64))
+        harness.profiles.update(viewer)
+        harness.profiles.select(viewer.id)
+        let store = ProfileStore(defaults: harness.defaults, secureStore: secure)
+        let flag = SyncSetupFeatureFlag(defaults: harness.defaults)
+        flag.isEnabled = false
+        func launch() -> ProfilesModel? {
+            SyncSetupLaunchPreparation.prepareProfiles(flag: flag, profiles: store)
+        }
+        secure.failRosterReads = true
+        XCTAssertNil(launch(), "Never start the shell with a synthetic viewer.")
+        XCTAssertNil(launch(), "Retry must not guess a viewer while the roster is still unreadable.")
+        secure.failRosterReads = false
+        let profiles = try XCTUnwrap(launch())
+        let app = AppState(accountStore: harness.accounts, registry: ProviderRegistry(), profilesModel: profiles)
+        app.bootstrap()
+        XCTAssertEqual(profiles.activeProfileID, viewer.id)
+        XCTAssertEqual(profiles.rootNamespaceOwnerID, ownerID)
+        app.profileFlow.selectProfileFromPicker(to: viewer.id)
+        XCTAssertEqual(app.profileFlow.pendingLockedProfile?.id, viewer.id)
+        XCTAssertFalse(app.permitsSourceSetup(generation: profiles.selectionGeneration))
+        let unlocked = await app.profileFlow.submitProfileLockPIN("2468")
+        XCTAssertTrue(unlocked)
+        XCTAssertTrue(app.permitsSourceSetup(generation: profiles.selectionGeneration))
+        app.plexHomeUsers.plexHomeUsersFetch = { _, _ in [.init(id: "managed", name: "Managed", requiresPIN: true)] }
+        app.addAccount(provider: .plex)
+        XCTAssertTrue(app.didAuthenticate(login.session(token: "renewed")))
+        let choice = try await waitForPlexChooser(in: app)
+        XCTAssertEqual(choice.applyToAccountIDs, [login.id])
+        XCTAssertEqual(profiles.storedActiveAccountIDs(for: ownerID), [])
+        XCTAssertEqual(profiles.storedActiveAccountIDs(for: viewer.id), [])
+        XCTAssertEqual(harness.accounts.loadAccounts().map(\.id), [login.id])
+    }
+
+    func testFreshLaunchRetriesAnUnwrittenDefaultWithoutChangingTheCloudSetupChoice() throws {
+        let secure = AdmissionMembershipStore()
+        let suite = "PlexEnrollmentFreshLaunch.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let flag = SyncSetupFeatureFlag(defaults: defaults)
+        let store = ProfileStore(defaults: defaults, secureStore: secure)
+        secure.failRosterWrites = true
+        XCTAssertNil(SyncSetupLaunchPreparation.prepareProfiles(flag: flag, profiles: store))
+        XCTAssertTrue(flag.needsOnboardingChoice)
+        secure.failRosterWrites = false
+        let profiles = try XCTUnwrap(SyncSetupLaunchPreparation.prepareProfiles(flag: flag, profiles: store))
+        XCTAssertEqual(try store.readProfiles(), [profiles.activeProfile])
+        XCTAssertTrue(flag.needsOnboardingChoice)
+        let app = AppState(accountStore: AccountStore(secureStore: InMemorySecureStore()), registry: ProviderRegistry(),
+                           profilesModel: profiles, appAdmissionStore: AppAdmissionStore(defaults: defaults))
+        app.bootstrap()
+        XCTAssertEqual(app.state, .onboarding(.selectingServer, canReturnToApp: false))
     }
 
     private func waitForPlexChooser(in app: AppState) async throws -> PlexHomeUsersModel.PendingPlexUserSelection {
