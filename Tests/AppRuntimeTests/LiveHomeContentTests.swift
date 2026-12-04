@@ -38,6 +38,42 @@ private actor LiveRecommendationHTTP: HTTPClient {
     }
 }
 
+private actor LiveRowReads: HTTPClient {
+    private let client = URLSessionHTTPClient()
+    private(set) var requests = 0
+
+    @MainActor
+    func checking<T>(_ stage: String, _ read: () async throws -> T) async rethrows -> T {
+        do {
+            return try await read()
+        } catch let error as AppError {
+            let count = await requests
+            XCTFail("\(stage) failed at client request count \(count)")
+            throw error
+        }
+    }
+
+    func sendRaw(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
+        requests += 1
+        guard requests <= 600, endpoint.method == .get, endpoint.body == nil else {
+            XCTFail("Live row sample exceeded its read-only request budget")
+            throw AppError.invalidResponse
+        }
+        let ordinal = requests
+        let result = try await client.sendRaw(endpoint, baseURL: baseURL)
+        if !(200..<300).contains(result.1.statusCode) {
+            print("Live row read \(ordinal) returned HTTP \(result.1.statusCode)")
+        }
+        return result
+    }
+
+    func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
+        let result = try await sendRaw(endpoint, baseURL: baseURL)
+        try result.1.validateSuccessStatus()
+        return result
+    }
+}
+
 /// Experiment only: change Plex list transport, not production provider defaults.
 private actor LiveInventoryHTTP: HTTPClient {
     private struct RequestTiming: Encodable {
@@ -391,7 +427,7 @@ final class LiveHomeContentTests: XCTestCase {
     }
 
     private func querySources(
-        _ kinds: [ProviderKind], http: any HTTPClient = URLSessionHTTPClient()
+        _ kinds: [ProviderKind], http: any HTTPClient = URLSessionHTTPClient(), preferLargeSeriesLibrary: Bool = false
     ) async throws -> ([ResolvedAccount], [HomeContentSource]) {
         var accounts: [ResolvedAccount] = []
         var sources: [HomeContentSource] = []
@@ -402,7 +438,15 @@ final class LiveHomeContentTests: XCTestCase {
             accounts.append(account)
             let libraries = try await provider.libraries()
             let movies = try XCTUnwrap(libraries.first { $0.kind == .movie && !$0.isMusic })
-            let shows = try XCTUnwrap(libraries.first { $0.kind == .series && !$0.isMusic })
+            let seriesLibraries = libraries.filter { $0.kind == .series && !$0.isMusic }
+            var shows = try XCTUnwrap(seriesLibraries.first)
+            if preferLargeSeriesLibrary, seriesLibraries.count > 1 {
+                var largest = -1
+                for library in seriesLibraries.prefix(8) {
+                    let probe = try await provider.items(in: library.id, kind: .series, page: .init(limit: 1))
+                    if probe.totalCount > largest { shows = library; largest = probe.totalCount }
+                }
+            }
             func source(_ feed: HomeContentSource.Feed, library: MediaLibrary) -> HomeContentSource {
                 .init(feed: feed, accountID: account.account.id, serverUserID: provider.session.userID,
                       libraryID: library.id, title: "Internal query source")
@@ -443,6 +487,124 @@ final class LiveHomeContentTests: XCTestCase {
     @MainActor
     func testPerformanceCombinedSavedQueries() async throws {
         try await measureSavedQueries([.plex, .jellyfin, .emby], scenario: "home-live-combined-queries")
+    }
+
+    @MainActor
+    func testPerformancePlexRowFilters() async throws { try await measureRowFilters(.plex) }
+
+    @MainActor
+    func testPerformanceJellyfinRowFilters() async throws { try await measureRowFilters(.jellyfin) }
+
+    @MainActor
+    func testPerformanceEmbyRowFilters() async throws { try await measureRowFilters(.emby) }
+
+    @MainActor
+    private func measureRowFilters(_ kind: ProviderKind) async throws {
+        try await PerformanceProbe.measure(self, scenario: "home-live-\(kind.rawValue)-row-filters") {
+            let http = LiveRowReads()
+            let (accounts, sources) = try await http.checking("\(kind) source discovery") {
+                try await self.querySources([kind], http: http, preferLargeSeriesLibrary: true)
+            }
+            let account = try XCTUnwrap(accounts.first)
+            var rows = sources.enumerated().map { ("source\($0.offset)", $0.element) }
+            for source in sources {
+                guard case let .library(media) = source.feed else { continue }
+                let shelves: [LibraryHomeRowKind] = media == .series && kind.usesMediaBrowserAPI
+                    ? [.recentlyAdded, .nextUp] : [.recentlyAdded]
+                for shelf in shelves {
+                    rows.append(("\(media.rawValue)-\(shelf.rawValue)", .init(
+                        feed: .recommendation(sectionID: shelf.rawValue, kind: media),
+                        accountID: source.accountID, serverUserID: source.serverUserID,
+                        libraryID: source.libraryID, title: "Internal shelf"
+                    )))
+                }
+            }
+            rows.append(("globalRecent", .init(home: .recentlyAdded)))
+            var counters = ["rows": rows.count, "queries": 0, "warmRequests": 0]
+            for (name, source) in rows {
+                func freshPager(expand: Bool) -> HomeContentPager {
+                    let loader = HomeContentPageLoader.Session(accounts: accounts, visibility: .default, expandsRecentlyAdded: expand) { _ in
+                        XCTFail("This live row must not substitute a Home snapshot")
+                        return []
+                    }
+                    return HomeContentPager(sources: [source]) { try await loader.load($0, start: $1, limit: $2) }
+                }
+                let pager = freshPager(expand: true)
+                let before = await http.requests
+                let began = ContinuousClock.now
+                let dateOrder = CoreModels.SortDescriptor(field: .dateAdded, direction: .descending)
+                let cold = try await http.checking("\(kind) \(name) cold Date Added") {
+                    try await pager.load(limit: 20, query: .init(sort: dateOrder))
+                }
+                counters[name + "ColdUs"] = Self.nanoseconds(began.duration(to: .now)) / 1_000
+                let afterCold = await http.requests
+                counters[name + "Requests"] = afterCold - before
+                XCTAssertTrue(cold.failures.isEmpty && !cold.hasMore, "\(name): incomplete cold preview")
+                let inventory = try await pager.loadAll().items
+                let expectedCold = inventory.sorted { MediaItemSortOrder.isOrderedBefore($0, $1, sort: dateOrder) }
+                XCTAssertTrue(cold.items.map(\.id) == expectedCold.map(\.id), "\(name): cold Date Added order")
+                counters[name + "Items"] = inventory.count
+                counters[name + "Dated"] = inventory.filter { $0.librarySortValues?.dateAdded != nil }.count
+                if name != "series-nextUp" { XCTAssertFalse(inventory.isEmpty, "\(name): no live data") }
+                // A wider request can regroup lone episodes into series on MediaBrowser servers.
+                // Compare membership against one terminal native response, not our own paged inventory.
+                if kind != .plex, case let .recommendation(id, media) = source.feed,
+                   id == LibraryHomeRowKind.recentlyAdded.rawValue, let library = source.libraryID {
+                    let reference = try await http.checking("\(kind) \(name) terminal native reference") {
+                        try await account.provider.libraryRecentlyAddedPage(in: library, kind: media, startIndex: 0, limit: 6_000)
+                    }
+                    XCTAssertNil(reference.nextOffset, "\(name): native reference exceeded its bounded window")
+                    XCTAssertTrue(inventory.map(\.id) == reference.items.map(\.id),
+                                  "\(name): paged inventory (\(inventory.count)) differs from native shelf (\(reference.items.count))")
+                }
+                let priorWarm = await http.requests
+                let sorts: [CoreModels.SortDescriptor?] = [nil] + HomeContentQuery.sortFields.flatMap { field in
+                    [SortDirection.ascending, .descending].map { .init(field: field, direction: $0) }
+                }
+                for sort in sorts {
+                    let ordered = sort.map { order in inventory.sorted { MediaItemSortOrder.isOrderedBefore($0, $1, sort: order) } } ?? inventory
+                    for media in [WatchlistMediaFilter.all, .movies, .shows] {
+                        for watch in [LibraryFilter.all, .unwatched, .inProgress] {
+                            let expected = ordered.filter { item in
+                                let isShow = [.series, .season, .episode].contains(item.kind)
+                                let started = !item.isPlayed && ((item.resumePosition ?? 0) > 0 || (item.playedPercentage ?? 0) > 0)
+                                return (media == .all || (media == .movies ? item.kind == .movie : isShow))
+                                    && (watch == .all || (watch == .unwatched ? !(item.librarySortValues?.watched ?? item.isPlayed) : started))
+                            }
+                            let query = HomeContentQuery(sort: sort, media: media, filters: .init(filter: watch))
+                            let start = ContinuousClock.now
+                            let actual = try await pager.load(limit: 20, query: query)
+                            let us = Self.nanoseconds(start.duration(to: .now)) / 1_000
+                            let key = "\(media.rawValue)-\(watch.rawValue)MaxUs"
+                            counters[key] = max(counters[key] ?? 0, us)
+                            counters["queries", default: 0] += 1
+                            XCTAssertTrue(actual.failures.isEmpty && actual.items.map(\.id) == expected.map(\.id),
+                                          "\(name): \(media) \(watch) \(String(describing: sort))")
+                        }
+                    }
+                }
+                let afterWarm = await http.requests
+                counters["warmRequests", default: 0] += afterWarm - priorWarm
+                // Default global Recently Added reads the existing Home snapshot, not this server pager.
+                if source.home == nil {
+                    let bounded = freshPager(expand: false)
+                    let start = ContinuousClock.now
+                    let preview = try await http.checking("\(kind) \(name) default preview") {
+                        try await bounded.load(limit: 20, query: .init())
+                    }
+                    counters[name + "DefaultUs"] = Self.nanoseconds(start.duration(to: .now)) / 1_000
+                    counters[name + "DefaultRequests"] = await http.requests - afterWarm
+                    XCTAssertTrue(preview.failures.isEmpty && preview.items.count <= 20, "\(name): default preview")
+                    XCTAssertEqual(preview.items.isEmpty, inventory.isEmpty, "\(name): default preview population")
+                    // A narrower native TV shelf may represent a series by a newly added episode.
+                    if name != "series-recentlyAdded" {
+                        XCTAssertTrue(preview.items.map(\.id) == inventory.prefix(20).map(\.id), "\(name): default order")
+                    }
+                }
+            }
+            XCTAssertEqual(counters["warmRequests"], 0)
+            return counters
+        }
     }
 
     @MainActor

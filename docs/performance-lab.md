@@ -2150,6 +2150,70 @@ per-sample maximum main-actor wake-up gaps were 3.5–5.0 ms; those are simulato
 scheduling observations, not frame measurements. Results do not cover every server
 version, network condition, provider, or larger library.
 
+#### Live server row filters
+
+The opt-in workload uses the [read-only Home broker](testing-policy.md#live-watch-state-verification).
+With `PLOZZ_LIVE_HOME_BROKER` set and an owned simulator:
+
+```sh
+python3 tools/performance.py run --platform tvOS --sim-id "$SIMULATOR_ID" \
+  --scenario home-live-plex-row-filters home-live-jellyfin-row-filters home-live-emby-row-filters \
+  --timeout 1800
+```
+
+Each sample checks one movie library, one TV library (largest reported count
+among up to eight candidates), two collections, two playlists, each library's
+Recently Added, and expanded global Recently Added. Jellyfin and Emby also
+offer library Next Up. Every row gets 81 warm queries: All/Movies/TV Shows
+crossed with All/Unwatched/In Progress, in source order and in both directions
+of Name, Date Added, Release Date and Runtime. The test compares ordered IDs,
+including empty results, not just counts.
+
+Optimized tvOS 26.2 simulator, one warmup and five retained samples. These are
+median elapsed times for fresh **pagers**, not flushed server caches. The default
+preview asks for the first 20 in source order; an explicit sort must determine
+the order across the complete shelf. Request counts are provider HTTP client
+calls, not necessarily separate wire transfers. Discovery and reference reads
+are outside these timings.
+
+| Provider | Movie Recently Added titles | Default preview (requests) | Date Added descending (requests) | Ordinary movie library, Date Added descending (requests) |
+| --- | ---: | ---: | ---: | ---: |
+| Jellyfin | 1,524 | 120 ms (1) | 37.39 s (26) | 1.63 s (9) |
+| Plex | 1,524 | 298 ms (2) | 11.93 s (52) | 5.47 s (9) |
+| Emby | 1,516 | 24 ms (1) | 5.83 s (26) | 0.34 s (9) |
+
+| Provider | TV Recently Added: titles / sorted time | Expanded global Recently Added: titles / sorted time | TV Next Up |
+| --- | ---: | ---: | --- |
+| Jellyfin | 308 / 4.98 s | 1,843 / 6.50 s | 7 items |
+| Plex | 50 / 0.93 s | 50 / 0.21 s | Library row not offered |
+| Emby | 319 / 0.84 s | 1,835 / 0.91 s | Empty on the test account |
+
+Jellyfin/Emby library Recently Added repeatedly request a growing native prefix
+and discard earlier entries. In these libraries the completed paged result
+matched one terminal native response, including TV grouping. Plex's movie shelf
+rediscovers the hub before fetching each page. These are first-load costs, not
+costs of changing a filter once the inventory exists. Plex returned Date Added
+for 1,521 of the 1,524 movie shelf titles; its 50-item global shelf is not the
+same inventory as an expanded Jellyfin/Emby feed.
+
+All 2,349 warm projections per sample (729 Plex, 810 each Jellyfin and Emby)
+matched their reference with zero extra HTTP reads in the completed scenarios.
+The slowest single projection in the default-preview measurements above was
+10.52 ms. This is query time, not UI frame time. The ordinary default global
+row uses an existing Home snapshot and is not timed here. Empty Emby Next Up
+does not establish populated ordering; the workload does not cover every
+recommendation, account, server version, network or physical device.
+
+Run `f3dbf1af367349659159d8e6d60d07fd` passed all three sorted-row matrices
+and the combined saved-query workload (18 sources, 1,939 merged items, 7.17 s
+median cold). The default-preview figures above are the completed Plex/Jellyfin
+scenarios from `2af9a5161df44220aeb8953d3f063c57` and the isolated Emby run
+`92dc0c2ebf484fda9e464e9e64b375d1`. The former run **failed overall** on
+Emby with `invalidResponse`. An earlier run, `5a6925f57b6040709660a3eaf9a8a7d3`,
+also failed on the Emby matrix and the combined query while all three separate
+saved-query scenarios passed. The intermittent failure's cause is unresolved;
+passing isolated measurements do not establish reliability.
+
 #### Selective networking and Jellyfin scheduling comparison
 
 The non-UI adaptation of [#457](https://github.com/brandomoore/Plozz/pull/457)
