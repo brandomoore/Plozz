@@ -26,7 +26,7 @@ final class TouchFeedbackInteractionTests: XCTestCase {
             app.terminate()
             XCUIDevice.shared.orientation = previousOrientation
         }
-        let title = app.staticTexts[show].firstMatch
+        let title = app.buttons[show].firstMatch
         if fromHome {
             XCTAssertTrue(app.staticTexts["Coming Soon"].firstMatch.waitForExistence(timeout: 30), app.debugDescription)
             for _ in 0..<3 where !title.isHittable { app.swipeUp() }
@@ -34,6 +34,8 @@ final class TouchFeedbackInteractionTests: XCTestCase {
             XCTAssertTrue(title.waitForExistence(timeout: 30), app.debugDescription)
         }
         XCTAssertTrue(title.isHittable, app.debugDescription)
+        XCTAssertFalse((title.value as? String ?? "").isEmpty, "A release card must announce its release information.")
+        attachScrub(app, name: "\(fromHome ? "Home" : "Agenda") release card for \(show)")
         title.tap()
         let detail = app.staticTexts["Upcoming detail for \(show)."].firstMatch
         XCTAssertTrue(detail.waitForExistence(timeout: 10), app.debugDescription)

@@ -1126,7 +1126,9 @@ watch history and planning-list behavior are documented in
   Mobile Sort, Filter, Layout and Logo menus match the other editor rows' 44-point minimum
   content height before group insets, without changing unrelated Settings menus.
   Choose Posters, Landscape or Featured presentation, with **Logo** below Layout
-  for landscape rows. Once content is selected, a live real-title preview appears
+  for landscape rows. Apple TV Showcase offers Posters and Landscape. It previews
+  a synced Featured row as Posters without rewriting its Classic or mobile layout.
+  Once content is selected, a live real-title preview appears
   below the controls without another enclosing card, with eight additional points
   separating it from the controls. Empty drafts omit the preview.
   The preview uses Home's actual heading, rail spacing, viewport-fitted card

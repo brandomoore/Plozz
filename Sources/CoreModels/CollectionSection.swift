@@ -30,6 +30,8 @@ public struct CollectionSection: Codable, Equatable, Sendable, Identifiable {
     public enum CardStyle: String, Codable, CaseIterable, Sendable {
         case poster, landscape, featured
 
+        public var showcaseStyle: Self { self == .featured ? .poster : self }
+
         public var title: LocalizedStringResource {
             switch self {
             case .poster: "Posters"

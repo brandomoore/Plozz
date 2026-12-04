@@ -151,13 +151,7 @@ public enum SeriesUpcoming {
         // library.
         if isSeasonPremiere,
            let batch = premiereBatchCount(schedule, premiere: nextEpisode) {
-            let sameYear =
-                calendar.component(.year, from: nextEpisode.airDate)
-                == calendar.component(.year, from: now)
-            if sameYear {
-                return "First \(batch) episodes \(nextEpisode.airDate, format: .dateTime.month(.abbreviated).day())"
-            }
-            return "First \(batch) episodes \(nextEpisode.airDate, format: .dateTime.month(.abbreviated).day().year())"
+            return firstEpisodesLine(batch, date: nextEpisode.airDate, now: now, calendar: calendar)
         }
 
         // "every Friday" is a claim about the *future*, so it is only made when the
@@ -220,6 +214,40 @@ public enum SeriesUpcoming {
                 return "New episode \(nextEpisode.airDate, format: .dateTime.month(.abbreviated).day().year())"
             }
         }
+    }
+
+    private static func firstEpisodesLine(
+        _ count: Int, date: Date, now: Date, calendar: Calendar
+    ) -> LocalizedStringResource {
+        let day = Date.FormatStyle.dateTime.month(.abbreviated).day()
+        let format = calendar.isDate(date, equalTo: now, toGranularity: .year) ? day : day.year()
+        return "First \(count) episodes \(date, format: format)"
+    }
+
+    /// A single calendar day's releases are not evidence of a full-season drop.
+    public static func releaseLine(
+        for release: UpcomingRelease, now: Date = Date(), calendar: Calendar = .current
+    ) -> LocalizedStringResource {
+        let day = Date.FormatStyle.dateTime.month(.abbreviated).day()
+        let format = calendar.isDate(release.date, equalTo: now, toGranularity: .year) ? day : day.year()
+        let line: LocalizedStringResource
+        if release.kind == .digital {
+            line = "Digital release \(release.date, format: format)"
+        } else if release.episodes.count > 1 {
+            let count = release.episodes.count
+            let numbers = release.episodes.compactMap { $0.episodeNumber ?? $0.absoluteEpisodeNumber }.sorted()
+            line = numbers == Array(1...count)
+                ? firstEpisodesLine(count, date: release.date, now: now, calendar: calendar)
+                : "\(count) episodes \(release.date, format: format)"
+        } else if let episode = release.episodes.first,
+                  (episode.seasonNumber == 1 && episode.episodeNumber == 1) || episode.absoluteEpisodeNumber == 1 {
+            line = "Series premiere \(release.date, format: format)"
+        } else {
+            line = heroLine(nextEpisode: release.episodes.first, cadence: nil, now: now, calendar: calendar)
+                ?? "New episode \(release.date, format: format)"
+        }
+        guard release.datePrecision == .dateAndTime else { return line }
+        return "\(line) · \(release.date, format: .dateTime.hour().minute())"
     }
 
     private static func representativeDate(

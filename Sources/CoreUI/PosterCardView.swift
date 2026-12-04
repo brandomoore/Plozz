@@ -26,6 +26,8 @@ public struct PosterCardView: View {
     private let reservesSubtitleSpace: Bool
     /// Caller-owned caption context without changing the navigable media item's metadata.
     private let captionSubtitle: LocalizedStringResource?
+    private let compactCaptionSubtitle: CompactCardSubtitle?
+    private let accessibilitySubtitle: LocalizedStringResource?
     /// Optional caller-owned context cue. It occupies the artwork's top-leading
     /// slot, leaving watch state (top-trailing) and progress (bottom) untouched.
     ///
@@ -121,6 +123,8 @@ public struct PosterCardView: View {
         enablesAsyncArtworkFallback: Bool = true,
         reservesSubtitleSpace: Bool = true,
         captionSubtitle: LocalizedStringResource? = nil,
+        compactCaptionSubtitle: CompactCardSubtitle? = nil,
+        accessibilitySubtitle: LocalizedStringResource? = nil,
         statusCue: Text? = nil,
         playsOnSelect: Bool = false,
         showsResumeChip: Bool = false,
@@ -142,6 +146,8 @@ public struct PosterCardView: View {
         self.enablesAsyncArtworkFallback = enablesAsyncArtworkFallback && artworkPolicy.allowsOnlineFallback
         self.reservesSubtitleSpace = reservesSubtitleSpace
         self.captionSubtitle = captionSubtitle
+        self.compactCaptionSubtitle = compactCaptionSubtitle
+        self.accessibilitySubtitle = accessibilitySubtitle
         self.statusCueText = statusCue
         self.playsOnSelect = playsOnSelect
         self.showsResumeChipOverride = showsResumeChip
@@ -200,6 +206,10 @@ public struct PosterCardView: View {
     }
 
     private var cardAccessibilityValue: String? {
+        if var accessibilitySubtitle {
+            accessibilitySubtitle.locale = locale
+            return String(localized: accessibilitySubtitle) // l10n:content — native accessibility boundary
+        }
         let subtitle = usesProgressOnly ? cardSubtitle(showsRuntime: true)
             : (showsSeriesArtwork ? nil : subtitleText)
         guard var count = MediaPlaybackIndicatorState(item).episodeCountAccessibilityLabel(
@@ -616,7 +626,8 @@ public struct PosterCardView: View {
                     horizontalInset: borderlessCaptionInset,
                     reservesSubtitleSpace: reservesSubtitleSpace,
                     isFocused: isFocused,
-                    usesPosterTypography: style == .poster
+                    usesPosterTypography: style == .poster,
+                    compactSubtitle: compactCaptionSubtitle
                 )
                 // Push the caption down on focus with a pure transform, never a layout
                 // change: the gap slot is always reserved at its focused size (see
@@ -772,7 +783,8 @@ public struct PosterCardView: View {
                 font: .system(size: captionSubtitleFontSize),
                 color: subtitleColor,
                 inset: inset,
-                isFocused: isFocused
+                isFocused: isFocused,
+                compactText: compactCaptionSubtitle
             )
         } else if reservesSubtitleSpace {
             Text(verbatim: " ")

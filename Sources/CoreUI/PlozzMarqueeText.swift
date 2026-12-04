@@ -1,6 +1,17 @@
 #if canImport(SwiftUI)
 import SwiftUI
 
+/// Alternatives in order of preference for narrow, single-line card subtitles.
+public struct CompactCardSubtitle {
+    let short: Text
+    let minimum: Text
+
+    public init(short: Text, minimum: Text) {
+        self.short = short
+        self.minimum = minimum
+    }
+}
+
 /// A single line of card caption. tvOS fades overflow at the edges and walks it
 /// into view while its card holds focus. Touch platforms use native tail
 /// truncation, where focus-driven marquee behavior has no user benefit.
@@ -46,6 +57,7 @@ import SwiftUI
 /// masked, because there is nothing to fade.
 public struct PlozzMarqueeText: View {
     private let text: Text
+    private let compactText: CompactCardSubtitle?
     private let font: Font
     private let color: Color
     private let inset: CGFloat
@@ -68,9 +80,11 @@ public struct PlozzMarqueeText: View {
         color: Color,
         inset: CGFloat,
         fadeWidth: CGFloat? = nil,
-        isFocused: Bool
+        isFocused: Bool,
+        compactText: CompactCardSubtitle? = nil
     ) {
         self.text = text
+        self.compactText = compactText
         self.font = font
         self.color = color
         self.inset = inset
@@ -125,7 +139,17 @@ public struct PlozzMarqueeText: View {
     @ViewBuilder
     public var body: some View {
         #if os(iOS)
-        text
+        Group {
+            if let compactText {
+                ViewThatFits(in: .horizontal) {
+                    text.fixedSize(horizontal: true, vertical: false)
+                    compactText.short.fixedSize(horizontal: true, vertical: false)
+                    compactText.minimum
+                }
+            } else {
+                text
+            }
+        }
             .font(font)
             .foregroundStyle(color)
             .lineLimit(1)

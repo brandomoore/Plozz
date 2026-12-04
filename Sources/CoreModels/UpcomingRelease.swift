@@ -108,6 +108,12 @@ public struct UpcomingRelease: Identifiable, Equatable, Codable, Sendable {
     }
 
     public var posterSubtitle: LocalizedStringResource? {
+        if kind == .episode, episodes.count == 1, let episode = episodes.first {
+            if episode.absoluteEpisodeNumber == 1 { return "Series premiere" }
+            if episode.episodeNumber == 1, let season = episode.seasonNumber, season > 0 {
+                return season == 1 ? "Series premiere" : "Season \(season) premiere"
+            }
+        }
         guard kind == .episode, let season = episodes.first?.seasonNumber else { return subtitle }
         if episodes.count > 1 {
             return LocalizedStringResource(

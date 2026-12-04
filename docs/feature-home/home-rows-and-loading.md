@@ -307,6 +307,14 @@ a known air time drops out at that time; a date-only episode stays eligible thro
 its local air date unless the viewer's episode history rules it out. A batch shows
 only its remaining episodes and stays in Coming Soon while it includes the premiere.
 The full calendar keeps the original release dates and complete batches.
+Coming Soon uses portrait posters; Upcoming uses wide series artwork. On Classic
+and mobile Home, the caption names the title and what is arriving when. Hiding
+labels leaves the artwork clean. Narrow mobile cards shorten the wording before
+dropping anything about the date; VoiceOver keeps the full line. In Showcase the
+release line appears above the focused title, not on or below the card.
+The calendar keeps its date headings
+even with labels off; its poster captions describe the episode or premiere without
+repeating the heading date.
 Both rows use the personal agenda, sort by date, and allow up to 20 titles **each**.
 They respect hidden titles but not agenda filters. Both are enabled by default and
 can be hidden, renamed or reordered independently. A profile that hid the old

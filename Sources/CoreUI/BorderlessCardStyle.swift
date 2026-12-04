@@ -145,6 +145,7 @@ public struct BorderlessCardCaption: View {
     private let providerKind: ProviderKind?
     private let mediaShareTransport: MediaShareTransportKind?
     private let usesPosterTypography: Bool
+    private let compactSubtitle: CompactCardSubtitle?
 
     @Environment(\.plozzMetrics) private var metrics
 
@@ -156,7 +157,8 @@ public struct BorderlessCardCaption: View {
         isFocused: Bool = false,
         providerKind: ProviderKind? = nil,
         mediaShareTransport: MediaShareTransportKind? = nil,
-        usesPosterTypography: Bool = false
+        usesPosterTypography: Bool = false,
+        compactSubtitle: CompactCardSubtitle? = nil
     ) {
         self.title = title
         self.subtitle = subtitle
@@ -166,6 +168,7 @@ public struct BorderlessCardCaption: View {
         self.providerKind = providerKind
         self.mediaShareTransport = mediaShareTransport
         self.usesPosterTypography = usesPosterTypography
+        self.compactSubtitle = compactSubtitle
     }
 
     private var titleFontSize: CGFloat { usesPosterTypography ? metrics.posterTitleFontSize : metrics.cardTitleFontSize }
@@ -192,7 +195,8 @@ public struct BorderlessCardCaption: View {
                     font: .system(size: subtitleFontSize),
                     color: .secondary,
                     inset: horizontalInset,
-                    isFocused: isFocused
+                    isFocused: isFocused,
+                    compactText: compactSubtitle
                 )
             } else if reservesSubtitleSpace {
                 Text(verbatim: " ")

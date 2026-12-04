@@ -23,7 +23,8 @@ struct PlozziOSHomeRowSlot<Content: View>: View {
         switch presentation.source {
         case let .home(row): return row.style == .landscape ? .landscape : .poster
         case let .library(row): return row.cardStyle == .landscape ? .landscape : .poster
-        case .liveTV, .releases: return .landscape
+        case .liveTV: return .landscape
+        case .releases: return UpcomingHomeRow.cardStyle(for: presentation.id)
         }
     }
 

@@ -344,15 +344,16 @@ extension HomeRowArrangementHostedTests {
             for: MediaItem(id: "localized-film", title: "Fixture Film", kind: .movie),
             interests: [.watchlist], regionCode: "US"
         ).first)
-        for (identifier, expectedSubtitle, visibleSeason) in [
-            ("en_US", "Season 2 · 5 episodes", "Season 2"),
-            ("de_DE", "Staffel 2 · 5 Folgen", "Staffel 2"),
-        ] {
+        for identifier in ["en_US", "de_DE"] {
             let locale = Locale(identifier: identifier)
-            var subtitle = try XCTUnwrap(episodeRelease.subtitle)
-            subtitle.locale = locale
-            XCTAssertEqual(String(localized: subtitle), expectedSubtitle)
-            let expectedDate = movieDate.formatted(.dateTime.month(.abbreviated).day().locale(locale))
+            var batchLine = SeriesUpcoming.releaseLine(for: episodeRelease)
+            batchLine.locale = locale
+            let expectedBatch = String(localized: batchLine)
+            if identifier == "en_US" {
+                XCTAssertTrue(expectedBatch.hasPrefix("First 5 episodes"), expectedBatch)
+            }
+            let day = Date.FormatStyle.dateTime.month(.abbreviated).day().locale(locale)
+            let format = Calendar.current.isDate(date, equalTo: Date(), toGranularity: .year) ? day : day.year()
             try await withWindow(size: CGSize(width: 1024, height: 768)) {
                 UpcomingHomeRow(releases: [episodeRelease, movieRelease], onSeeAll: {})
                     .environment(\.locale, locale)
@@ -361,11 +362,10 @@ extension HomeRowArrangementHostedTests {
             } inspect: { window in
                 let lines = try await self.capture(window, name: "Upcoming localized cues \(identifier)", scale: 2)
                 let rendered = lines.map(\.0).joined(separator: " | ")
-                XCTAssertTrue(rendered.contains(visibleSeason), rendered)
-                XCTAssertTrue(rendered.contains(expectedDate), rendered)
-                XCTAssertFalse(rendered.contains("upcoming.release.status"), rendered)
+                XCTAssertTrue(rendered.contains(date.formatted(format)), rendered)
+                XCTAssertTrue(rendered.contains(movieDate.formatted(format)), rendered)
                 if identifier == "de_DE" {
-                    XCTAssertFalse(rendered.contains("Season 2"), rendered)
+                    XCTAssertFalse(expectedBatch.contains("First"), expectedBatch)
                 }
             }
         }
@@ -399,7 +399,7 @@ extension HomeRowArrangementHostedTests {
                             ),
                             source: .library(.init(
                                 section: LibrarySection(
-                                    id: "after", title: "After", style: .landscape, items: [release.item]
+                                    id: "after", title: "After", style: .poster, items: [release.item]
                                 ),
                                 isLoading: false, failure: nil
                             ))
@@ -407,7 +407,7 @@ extension HomeRowArrangementHostedTests {
                         captions: .default, continueWatchingLayout: .landscape,
                         continueWatchingUsesSeriesArtwork: true
                     ) {
-                        HomeRowPreviewView(title: Text("After"), items: [release.item], style: .landscape)
+                        HomeRowPreviewView(title: Text("After"), items: [release.item], style: .poster)
                     }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { standardHeight = $0 }
                 }
@@ -423,6 +423,35 @@ extension HomeRowArrangementHostedTests {
             XCTAssertEqual(upcoming.minX, after.minX, accuracy: 0.01)
             XCTAssertGreaterThan(standardHeight, 0)
             XCTAssertEqual(upcomingHeight, standardHeight, accuracy: 1)
+        }
+    }
+
+    func testUpcomingHomeHiddenLabelsLeaveArtworkClean() async throws {
+        let url = try XCTUnwrap(URL(string: "https://home-preview.invalid/\(UUID()).png"))
+        let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
+        let size = CGSize(width: 120, height: 180)
+        let artwork = UIGraphicsImageRenderer(size: size).image { context in
+            UIColor.systemIndigo.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        try seedArtwork(artwork, at: url, in: cache)
+        defer { cache.removeCachedResponse(for: URLRequest(url: url)) }
+        let decoded = await ArtworkImageCache.shared.image(for: .remote(url), variant: .posterCard)
+        XCTAssertNotNil(decoded)
+        let release = try XCTUnwrap(UpcomingReleaseBuilder.movies(
+            [.init(kind: .digital, date: Date(), regionCode: "US")],
+            for: MediaItem(id: "film", title: "Hidden caption", kind: .movie, posterURL: url),
+            interests: [.watchlist], regionCode: "US"
+        ).first)
+        try await withWindow(size: CGSize(width: 390, height: 844)) {
+            UpcomingHomeRow(releases: [release], onSeeAll: {})
+                .environment(\.plozzCardCaptionSettings, .init(showsLabels: false))
+                .environment(\.plozzMetrics, .touch(density: .standard))
+        } inspect: { window in
+            let text = try await self.capture(window, name: "Coming Soon with labels off").map(\.0).joined(separator: " ")
+            XCTAssertTrue(text.contains("Coming Soon"), text)
+            XCTAssertFalse(text.contains("Hidden caption"), text)
+            XCTAssertFalse(text.contains("Digital release"), text)
         }
     }
 
@@ -643,14 +672,7 @@ extension HomeRowArrangementHostedTests {
         defer { defaults.removePersistentDomain(forName: suite) }
         let visibility = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(defaults: defaults))
         let item = MediaItem(id: "featured-member", title: "Featured member", kind: .movie)
-        let collection = MediaItem(id: "collection", title: "Collection", kind: .collection)
-        var row = HomeLibrarySectionGroup.Row(
-            section: LibrarySection(id: "collection-row", title: "Collection row", items: [item]),
-            isLoading: false, failure: nil, browseItem: collection, collectionCardStyle: .featured
-        )
-        let choice = HomeRowChoice(
-            id: .global(.recentlyAdded), title: "Collection row", isProviderDefault: false
-        )
+        var definition = CollectionSection(name: "Collection row", sources: [.init(home: .watchlist)])
         var selected: MediaItem?
         var focused: MediaItem?
         var entered = 0
@@ -669,9 +691,10 @@ extension HomeRowArrangementHostedTests {
         )
         var standardSize = CGSize.zero
         for style: CollectionSection.CardStyle in [.poster, .featured] {
-            row.collectionCardStyle = style
+            definition.cardStyle = style
+            let row = HomeCollectionRow(definition: definition, items: [item]).row
             var frame = CGRect.zero
-            let presentation = HomePresentationRow(choice: choice, source: .library(row))
+            let presentation = HomePresentationRow(choice: HomeRowChoice(collectionSection: definition), source: .library(row))
             try await withWindow {
                 ScrollView {
                     home.focusHomeRowView(
@@ -700,6 +723,7 @@ extension HomeRowArrangementHostedTests {
                 entered = 0
             }
         }
+        let row = HomeCollectionRow(definition: definition, items: [item]).row
         var classicSize = CGSize.zero
         try await withWindow {
             ScrollView {
@@ -712,7 +736,9 @@ extension HomeRowArrangementHostedTests {
         }
         XCTAssertEqual(row.collectionCardStyle, .featured)
         XCTAssertEqual(row.section.items, [item])
-        XCTAssertEqual(row.browseItem, collection)
+        XCTAssertNil(row.browseItem)
+        definition.cardStyle = .landscape
+        XCTAssertEqual(HomeCollectionRow(definition: definition, items: [item]).row.showcaseCardStyle, .landscape)
     }
 
     func testHomeBrowseActionMatchesMediaCardAndOwnsNativeFocus() async throws {
@@ -1250,21 +1276,11 @@ final class HomeRowsFocusHost: UIHostingController<AnyView> {
 final class HomeRowArrangementHostedTests: XCTestCase {
     #if os(tvOS)
     func testHomeSeparatesWeeklyEpisodesAndPremieresInClassicAndShowcase() async throws {
-        let day = Date()
-        let weekly = UpcomingReleaseBuilder.episodes(
-            [.init(seriesIdentity: .external(source: "tvmaze", value: "12"), seasonNumber: 2, episodeNumber: 3,
-                   airDate: day, datePrecision: .dateOnly, source: .tvmaze, refreshedAt: day)],
-            for: MediaItem(id: "weekly", title: "Weekly Series", kind: .series)
-        )
-        let movie = UpcomingReleaseBuilder.movies(
-            [.init(kind: .digital, date: day, regionCode: "US")],
-            for: MediaItem(id: "movie", title: "Movie Premiere", kind: .movie), interests: [.requested], regionCode: "US"
-        )
-        let fixture = UpcomingCaptureState(releases: weekly + movie)
+        let fixture = UpcomingCaptureState()
         await fixture.load()
-        for (style, row, expected, excluded) in [
-            (HeroStyle.carousel, HomeGlobalRow.comingSoon, "Movie Premiere", "Weekly Series"),
-            (.followsFocus, .upcoming, "Weekly Series", "Movie Premiere")
+        for (style, row, expected, excluded, badge) in [
+            (HeroStyle.carousel, HomeGlobalRow.comingSoon, "Severance", "The Simpsons", "First 3 episodes"),
+            (.followsFocus, .upcoming, "The Simpsons", "Severance", "New episode today")
         ] {
             fixture.hero.settings.style = style
             fixture.visibility.applyRows(
@@ -1282,6 +1298,35 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 let text = try await self.capture(window, name: "Home releases \(style)").map(\.0).joined(separator: " | ")
                 XCTAssertTrue(text.localizedCaseInsensitiveContains(expected), text)
                 XCTAssertFalse(text.localizedCaseInsensitiveContains(excluded), text)
+                XCTAssertTrue(text.localizedCaseInsensitiveContains(badge), text)
+            }
+        }
+    }
+
+    func testShowcaseBadgeFollowsTheReleaseRowWhenTheSeriesDoesNotChange() async throws {
+        let now = Date()
+        let item = MediaItem(id: "both", title: "Same series", kind: .series, allowsTitleBasedMetadataMatching: false)
+        let rows = [1, 2].map { number in
+            let releases = UpcomingReleaseBuilder.episodes(
+                [.init(seriesIdentity: .external(source: "fixture", value: "both"),
+                       seasonNumber: 2, episodeNumber: number, airDate: now, datePrecision: .dateOnly,
+                       source: .tvmaze, refreshedAt: now)], for: item
+            )
+            return FocusHeroRow(id: number == 1 ? "premieres" : "weekly", itemIDs: [item.stablePresentationID],
+                                leadItem: item, items: [item], releases: releases)
+        }
+        let model = FocusHeroModel()
+        model.seed(from: rows)
+        try await withWindow {
+            FocusHeroColumn(model: model, metadata: FocusHeroMetadata(), enrich: nil, settings: .default,
+                            spoilerSettings: .default, navigationStyle: .tabBar, rows: rows, minimumDetailsTop: nil)
+        } inspect: { window in
+            for (row, expected, excluded) in [(rows[0], "New season today", "New episode today"),
+                                               (rows[1], "New episode today", "New season today")] {
+                model.activate(row, in: rows)
+                let text = try await self.capture(window, name: "Showcase row badge \(row.id)").map(\.0).joined(separator: " ")
+                XCTAssertTrue(text.contains(expected), text)
+                XCTAssertFalse(text.contains(excluded), text)
             }
         }
     }
@@ -2424,6 +2469,8 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         let visibility = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(defaults: defaults))
         let inventory = HomeSectionCatalogModel()
         let snapshot = EditorHomeSnapshot()
+        let hero = HeroSettingsModel(store: InMemoryHeroSettingsStore())
+        hero.settings.style = .carousel
         let section = CollectionSection(
             name: "Mixed preview",
             sources: [recommendation, .init(home: .continueWatching), .init(home: .watchlist)]
@@ -2440,6 +2487,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 libraries: libraries, accounts: [account]
             )
             .environment(\.homeContentSnapshot, snapshot)
+            .environment(hero)
             #if os(tvOS)
             .frame(width: SettingsFormMetrics.pageWidth)
             #elseif os(iOS)
@@ -2486,6 +2534,10 @@ final class HomeRowArrangementHostedTests: XCTestCase {
     }
 
     func testCollectionEditorPreviewsActualTitlesBelowSettingsMenus() async throws {
+        #if os(tvOS)
+        let hero = HeroSettingsModel(store: InMemoryHeroSettingsStore())
+        hero.settings.style = .carousel
+        #endif
         for style in CollectionSection.CardStyle.allCases {
             let requested = expectation(description: "Collection preview requested")
             let provider = HomeSettingsLibraryProvider(
@@ -2517,6 +2569,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 SettingsPageStack(
                     navigation: navigation, pageWidth: SettingsFormMetrics.pageWidth, onRootBack: {}
                 ) { editor } destination: { _ in EmptyView() }
+                .environment(hero)
                 #elseif os(iOS)
                 editor.environment(\.plozzMetrics, .touch(density: .standard))
                 #endif
@@ -2870,6 +2923,8 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             cardStyle: .landscape, query: .init(sort: .default, media: .shows)
         )
         let suite = "QueryPreview.\(UUID())"
+        let hero = HeroSettingsModel(store: InMemoryHeroSettingsStore())
+        hero.settings.style = .carousel
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         let visibility = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(defaults: defaults))
@@ -2878,6 +2933,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 section: section, isNew: true, inventory: HomeSectionCatalogModel(),
                 visibility: visibility, libraries: [], accounts: [account]
             )
+            .environment(hero)
             #if os(tvOS)
             .frame(width: SettingsFormMetrics.pageWidth)
             #elseif os(iOS)
@@ -3805,10 +3861,12 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         let inventory = HomeSectionCatalogModel()
         let provider = HomeSettingsLibraryProvider(name: "Collection server")
         let account = ResolvedAccount(account: Account(from: provider.session), provider: provider)
+        let hero = HeroSettingsModel(store: InMemoryHeroSettingsStore())
+        hero.settings.style = .followsFocus
         let section = CollectionSection(source: .init(
             accountID: account.account.id, collectionID: "weekend",
             title: "Weekend picks", serverUserID: account.provider.session.userID
-        ))
+        ), cardStyle: .featured)
         for isNew in [true, false] {
             if !isNew { try visibility.saveCollectionSection(section, catalog: HomeSectionCatalog(libraries: [])) }
             try await withWindow {
@@ -3816,8 +3874,11 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                     section: section, isNew: isNew, inventory: inventory, visibility: visibility,
                     libraries: [], accounts: [account]
                 )
+                .environment(hero)
             } inspect: { window in
-                _ = try await self.snapshot(window, name: "TV collection editor")
+                let text = try await self.capture(window, name: "Showcase collection editor").map(\.0)
+                XCTAssertTrue(text.contains { $0.contains("Posters") }, text.joined(separator: " "))
+                XCTAssertFalse(text.contains { $0.contains("Featured") })
                 func fields(_ view: UIView) -> [UITextField] {
                     (view as? UITextField).map { [$0] } ?? view.subviews.flatMap(fields)
                 }
@@ -3834,6 +3895,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                     XCTAssertEqual(visibility.visibility.collectionSections.first?.name, "Movie night")
                     let reloaded = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(defaults: defaults))
                     XCTAssertEqual(reloaded.visibility.collectionSections.first?.name, "Movie night")
+                    XCTAssertEqual(reloaded.visibility.collectionSections.first?.cardStyle, .featured)
                 }
                 let lines = try await self.capture(window, name: "TV collection \(isNew ? "draft" : "autosaved")")
                 XCTAssertEqual(lines.contains { $0.0.contains("Add to Home") }, isNew)

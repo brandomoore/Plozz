@@ -715,7 +715,7 @@ public struct HomeView: View {
                                                 onBrowse: browseAction(for: presentation)
                                             )
                                         case let .releases(releases):
-                                            UpcomingHomeRow(title: presentation.choice.displayName, releases: releases) {
+                                            UpcomingHomeRow(title: presentation.choice.displayName, releases: releases, rowID: presentation.id) {
                                                 onBrowse(.upcoming)
                                             }
                                         case let .library(row):
@@ -1612,9 +1612,10 @@ public struct HomeView: View {
                     FocusHeroRow(
                         id: presentation.id.presentationID, itemIDs: items.map(\.stablePresentationID),
                         leadItem: items.first, items: items,
-                        cardArtwork: { PosterCardView.leadingLandscapeArtwork(
+                        cardArtwork: UpcomingHomeRow.cardStyle(for: presentation.id) == .landscape ? { PosterCardView.leadingLandscapeArtwork(
                             for: $0, showsSeriesArtwork: false, presentationPolicy: artworkPolicy.forArea(.homeRows)
-                        ) }
+                        ) } : nil,
+                        releases: releases
                     ),
                     .releases(presentation.choice, releases)
                 ))
@@ -1635,7 +1636,7 @@ public struct HomeView: View {
                         leadItem: section.items.first, items: section.items,
                         isPlaceholder: row.isLoading,
                         hasFocusableControls: (row.issue != nil || row.failure != nil) && !viewModel.isRefreshing,
-                        cardArtwork: row.cardStyle == .landscape
+                        cardArtwork: row.showcaseCardStyle == .landscape
                             ? { PosterCardView.leadingLandscapeArtwork(
                                 for: $0, showsSeriesArtwork: false, presentationPolicy: artworkPolicy.forArea(.homeRows)
                             ) }
@@ -1925,14 +1926,14 @@ public struct HomeView: View {
             )
         case .releases(let choice, let releases):
             UpcomingHomeRow(
-                title: choice.displayName, releases: releases,
+                title: choice.displayName, releases: releases, rowID: choice.id, isShowcase: true,
                 onFocusEntered: reporter.entered, onFocusChange: onFocusChange,
                 onCardFocused: reporter.cardFocused
             ) { onBrowse(.upcoming) }
         case .section(let row, let presentation):
             let onBrowse = browseAction(for: presentation)
             let section = row.section
-            let playsOnSelect = row.browseItem == nil && section.style == .landscape
+            let playsOnSelect = row.browseItem == nil && section.style == .landscape && row.collectionCardStyle != .featured
                 && !CollectionCoverLayout.isCollectionGroup(section.items)
             if let issue = row.issue {
                 sectionStatusView(issue, browseItem: row.browseItem)
@@ -1945,7 +1946,7 @@ public struct HomeView: View {
                 MediaRowView(
                     title: section.displayName,
                     items: section.items,
-                    style: cardStyle(row.cardStyle),
+                    style: cardStyle(row.showcaseCardStyle),
                     spoilerSettings: spoilerSettings,
                     onFocusEntered: reporter.entered,
                     onFocusChange: onFocusChange,
