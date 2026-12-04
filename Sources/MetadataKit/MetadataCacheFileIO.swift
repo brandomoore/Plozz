@@ -39,8 +39,7 @@ final class MetadataCacheFileIO: @unchecked Sendable {
     }
 
     struct WriteResult: Sendable {
-        /// Keys removed by budget pruning during THIS write, so the actor can
-        /// reconcile its in-memory map when the snapshot is still current.
+        /// Snapshot keys selected for eviction. The actor checks their freshness and budget.
         var evicted: [String]
         /// Whether the atomic write succeeded, independent of in-memory pruning.
         var didWrite: Bool

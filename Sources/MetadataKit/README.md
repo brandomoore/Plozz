@@ -39,6 +39,8 @@ load-bearing.
   Lookups publish their answers in memory without waiting for disk. One writer
   saves the latest snapshot; a burst during a write does not queue intermediate
   copies. Ordinary `store`, clear and budget changes wait for a write attempt.
+  Eviction continues while lookups arrive, but never removes a newer answer
+  for the same key or applies a budget that is no longer in effect.
   A failed disk write does not undo in-memory budget eviction. The next flush
   or mutation retries the latest snapshot; there is no background retry loop.
   If the app exits before a lookup is saved, the next launch can refetch it.
