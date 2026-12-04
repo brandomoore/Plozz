@@ -3579,7 +3579,6 @@ private struct PlozziOSDetailCredits: View {
                 .foregroundStyle(palette.primaryText)
         )
         .font(.subheadline.weight(.medium))
-        .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
     }
 

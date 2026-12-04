@@ -404,6 +404,10 @@ private struct HeroInteractionProvider: MediaProvider {
             MediaItem(
                 id: "movie", title: "Hero Movie", kind: .movie,
                 overview: "A movie description in the Home hero.",
+                people: [
+                    MediaPerson(id: "actor", name: "Alex Montgomery", kind: "Actor"),
+                    MediaPerson(id: "director", name: "Jo Lee", kind: "Director")
+                ],
                 runtime: hasDetailTrailer ? 7_200 : nil,
                 resumePosition: hasDetailTrailer ? 600 : nil,
                 backdropURL: ProcessInfo.processInfo.arguments.contains("--hero-native-chrome") ? artworkURL : nil,

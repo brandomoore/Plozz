@@ -183,6 +183,7 @@ final class HomeHeroInteractionTests: XCTestCase {
                           "Requires a native vertical tab rail.")
         let artwork = app.buttons["home-hero-artwork-detail"]
         XCTAssertTrue(artwork.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let contentFrame = artwork.frame
         let viewport = app.windows.firstMatch.frame
         if unfolded {
             try XCTSkipUnless(viewport.width > viewport.height && viewport.height > 600,
@@ -199,6 +200,13 @@ final class HomeHeroInteractionTests: XCTestCase {
         XCTAssertEqual(viewport.maxY - restingBottom, 24, accuracy: 2)
         XCTAssertTrue(app.staticTexts["Details for movie from jellyfin"].firstMatch.exists)
         if unfolded {
+            let starring = app.staticTexts["Starring Alex Montgomery"]
+            let director = app.staticTexts["Director Jo Lee"]
+            XCTAssertTrue(starring.waitForExistence(timeout: 5))
+            XCTAssertTrue(director.exists)
+            XCTAssertEqual(director.frame.minX, starring.frame.minX, accuracy: 2)
+            let leadingInset = detail.frame.minX - contentFrame.minX
+            XCTAssertEqual(contentFrame.maxX - starring.frame.maxX, leadingInset, accuracy: 2)
             captureScreens("unfolded-detail-hero")
         } else {
             capture("vertical-rail-detail-hero")
