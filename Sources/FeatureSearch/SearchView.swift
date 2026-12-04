@@ -140,19 +140,19 @@ public struct SearchView: View {
         let outside = Set(SearchSection.results(in: sections, scope: .notInLibrary).map(\.stablePresentationID))
         return ScrollView {
             VStack(alignment: .leading, spacing: metrics.sectionTitleSpacing) {
-                HStack {
-                    Text(selected.title)
-                        .font(.system(size: metrics.sectionHeaderFontSize, weight: .bold))
-                        .frame(minWidth: metrics.posterWidth, alignment: .leading)
-                        .accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: metrics.gridSpacing)
-                    if scopes.count > 1 {
-                        ViewThatFits(in: .horizontal) {
+                if scopes.count > 1 {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: metrics.gridSpacing) {
+                            scopeRule
                             scopePicker(scopes)
-                            ScrollView(.horizontal) { scopePicker(scopes) }
-                                .scrollIndicators(.hidden)
+                            scopeRule
                         }
+                        scopePicker(scopes)
+                        ScrollView(.horizontal) { scopePicker(scopes) }
+                            .scrollIndicators(.hidden)
                     }
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .focusSection()
                 }
                 SearchCards(
                     items: items, outside: outside, spoilerSettings: spoilerSettings,
@@ -160,10 +160,19 @@ public struct SearchView: View {
                 )
             }
             .padding(.horizontal, PlozzTheme.Metrics.screenPadding)
-            .padding(.vertical, PlozzTheme.Metrics.screenVerticalPadding)
+            // The native search controller already insets content below the keyboard.
+            .padding(.bottom, PlozzTheme.Metrics.screenVerticalPadding)
         }
         .scrollClipDisabled()
         .scrollsTopNavigation()
+    }
+
+    private var scopeRule: some View {
+        Rectangle()
+            .fill(.secondary.opacity(0.45))
+            .frame(minWidth: metrics.gridSpacing)
+            .frame(height: 1)
+            .accessibilityHidden(true)
     }
 
     private func scopePicker(_ scopes: [SearchSection.Kind]) -> some View {
