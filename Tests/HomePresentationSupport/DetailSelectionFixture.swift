@@ -45,12 +45,17 @@ struct DetailSelectionFixture: View {
         }
         self.providers = providers
         let primary = providers[0]
+        if ProcessInfo.processInfo.arguments.contains("--selection-saved-progress") {
+            primary.advanceProgress()
+        }
         var seed = primary.seed
         seed.sources = providers.map { $0.source(for: $0.seed) }
         if ProcessInfo.processInfo.arguments.contains("--selection-linked") {
             var pinned = seed.selectingVersion("file-small")
             pinned.explicitSourceSelection = true
             pinned.explicitVersionSelection = true
+            pinned.resumePosition = 120
+            pinned.playedPercentage = 120.0 / 1800
             linkedItem = pinned
         } else {
             linkedItem = nil

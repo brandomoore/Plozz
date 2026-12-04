@@ -13,25 +13,26 @@ final class DetailSelectionInteractionTests: XCTestCase {
     }
 
     func testRefreshedAndClearedProgressReachNextPlay() {
-        exerciseRefreshedProgress(flags: ["--selection-single"], version: "file-large")
-    }
-
-    func testLinkedVersionKeepsItsFileAndUsesRefreshedAndClearedProgress() {
-        exerciseRefreshedProgress(flags: ["--selection-single", "--selection-linked"], version: "file-small")
-    }
-
-    private func exerciseRefreshedProgress(flags: [String], version: String) {
-        let app = launch(flags)
+        let app = launch(["--selection-single"])
         defer { app.terminate() }
         let play = app.buttons["detail-hero-play"]
         XCTAssertTrue(play.waitForExistence(timeout: 20), app.debugDescription)
-        handoff(app, expected: "plex|plex-movie|\(version)|0")
+        handoff(app, expected: "plex|plex-movie|file-large|0")
         backgroundAndReturn(app)
         waitUntil { play.label.contains("15m") }
-        handoff(app, expected: "plex|plex-movie|\(version)|900")
+        handoff(app, expected: "plex|plex-movie|file-large|900")
         backgroundAndReturn(app)
         waitUntil { !play.label.contains("15m") }
-        handoff(app, expected: "plex|plex-movie|\(version)|0")
+        handoff(app, expected: "plex|plex-movie|file-large|0")
+    }
+
+    func testLinkedVersionKeepsItsFileAndUsesRefreshedAndClearedProgress() {
+        for savedPosition in [900, 0] {
+            let flags = ["--selection-single", "--selection-linked"]
+            let app = launch(savedPosition == 0 ? flags : flags + ["--selection-saved-progress"])
+            defer { app.terminate() }
+            handoff(app, expected: "plex|plex-movie|file-small|\(savedPosition)")
+        }
     }
 
     private func exerciseSelection(series: Bool) {
