@@ -99,7 +99,7 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         field.typeText("indicators")
         let counted = result("counted")
         XCTAssertTrue(counted.waitForExistence(timeout: 8))
-        XCTAssertTrue(counted.label.contains("12 unwatched"), counted.label)
+        XCTAssertTrue(counted.label.contains("TV Show · 12 unwatched"), counted.label)
         let pending = app.buttons["search-result-seer:movie:92"]
         XCTAssertTrue(pending.waitForExistence(timeout: 8))
         XCTAssertTrue(pending.label.contains("Requested"), pending.label)

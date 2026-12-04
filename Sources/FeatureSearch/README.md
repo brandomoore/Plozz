@@ -27,9 +27,10 @@ ranks them with a shared policy.
 
 ## Invariants
 
-- On compact iPhone/iPad Search rows, episode counts and library/request status
-  appear beside the title instead of on the small poster. Watch marks and
-  progress stay on the artwork. Regular-width iPad retains its poster indicators.
+- Compact iPhone/iPad Search rows place episode counts and library/request status
+  on the type/year line, which can wrap at larger text sizes. Inset dividers start
+  at the text, not the poster. Watch marks and progress stay on the artwork.
+  Regular-width iPad retains its poster indicators and grid spacing.
 - Apple TV shows result types in the native search bar below the keyboard.
   The centered filters and their side rules replace the keyboard separator;
   results do not repeat the filter or its heading. Down enters the filters

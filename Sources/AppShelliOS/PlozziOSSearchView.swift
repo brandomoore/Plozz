@@ -220,9 +220,10 @@ private struct PlozziOSSearchResults: View {
                     title: { Text($0.title) }, tabIdentifier: { "search-scope-\($0.rawValue)" },
                     onSelect: onSelect
                 )
-                LazyVGrid(columns: columns, alignment: .leading, spacing: metrics.gridSpacing) {
+                LazyVGrid(columns: columns, alignment: .leading, spacing: sizeClass == .regular ? metrics.gridSpacing : 0) {
                     ForEach(items, id: \.stablePresentationID) { item in
-                        PlozziOSSearchResultRow(item: item, outsideLibrary: outside.contains(item.stablePresentationID))
+                        PlozziOSSearchResultRow(item: item, outsideLibrary: outside.contains(item.stablePresentationID),
+                                               hasFollowingRow: item.stablePresentationID != items.last?.stablePresentationID)
                     }
                 }
                 .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
@@ -358,6 +359,7 @@ private struct PlozziOSSearchResultRow: View {
     @Environment(\.plozzSeerConnected) private var seerConnected
     let item: MediaItem
     let outsideLibrary: Bool
+    let hasFollowingRow: Bool
 
     var body: some View {
         let spoilers = appModel.settings.spoilers.settings
@@ -388,18 +390,13 @@ private struct PlozziOSSearchResultRow: View {
                     } else {
                         Text(verbatim: item.title)
                     }
-                    metadata
+                    metadataLine(captionStatus: captionStatus, regular: regular)
                         .font(regular ? .body : .subheadline)
                         .plozzForeground(.secondary)
-                    if let captionStatus {
-                        SearchStatusCaption(status: captionStatus)
-                            .font(.subheadline)
-                            .plozzForeground(.secondary)
-                    }
-                    if outsideLibrary && captionStatus == nil {
+                    if regular && outsideLibrary {
                         Label(SearchSection.Kind.notInLibrary.title, systemImage: "rectangle.stack.badge.plus")
                             .font(.caption)
-                    } else if let cue = SearchSection.availabilityCue(for: item) {
+                    } else if regular, let cue = SearchSection.availabilityCue(for: item) {
                         Label(cue, systemImage: "rectangle.stack.badge.plus").font(.caption)
                     }
                 }
@@ -407,15 +404,57 @@ private struct PlozziOSSearchResultRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(minHeight: PlozziOSPageHeaderLayout.actionDiameter)
+            .padding(.vertical, regular ? 0 : PlozziOSPageHeaderLayout.actionSpacing)
             .contentShape(Rectangle())
             .plozzForeground(.primary)
         }
         .buttonStyle(.plain)
+        .overlay(alignment: .bottom) {
+            if !regular && hasFollowingRow {
+                Divider()
+                    .padding(.leading, width + PlozziOSPageHeaderLayout.actionSpacing)
+                    .accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            }
+        }
         .mediaItemContextMenu(for: item)
         .accessibilityIdentifier("search-result-\(item.stablePresentationID)")
     }
 
-    @ViewBuilder private var metadata: some View {
+    private func metadataLine(captionStatus: MediaPlaybackIndicatorState.CaptionStatus?, regular: Bool) -> Text {
+        var line = metadata
+        guard !regular else { return line }
+        if let captionStatus {
+            let status: Text = switch captionStatus {
+            case let .episodeCount(count):
+                Text("\(count) unwatched", comment: "Compact search result: number of episodes left unwatched in this series or season.")
+            case let .library(mark):
+                Self.inlineMark(mark.systemImage, title: Self.title(for: mark))
+            }
+            line = Text("\(line) · \(status)")
+        } else if outsideLibrary {
+            line = Text("\(line) · \(Text(SearchSection.Kind.notInLibrary.title))")
+        }
+        if !outsideLibrary, let cue = SearchSection.availabilityCue(for: item) {
+            let status = Self.inlineMark("rectangle.stack.badge.plus", title: Text(cue))
+            line = Text("\(line) · \(status)")
+        }
+        return line
+    }
+
+    private static func inlineMark(_ symbol: String, title: Text) -> Text {
+        Text("\(Image(systemName: symbol)) \(title)")
+    }
+
+    private static func title(for mark: MediaLibraryMark) -> Text {
+        switch mark {
+        case .notInLibrary: Text(SearchSection.Kind.notInLibrary.title)
+        case .requestable: Text("Available to request")
+        case .requested: Text("Requested")
+        }
+    }
+
+    private var metadata: Text {
         if item.kind == .episode, let series = item.parentTitle, !series.isEmpty {
             if let code = item.seasonEpisodeLabel {
                 Text(verbatim: "\(series) · \(code)")
@@ -445,27 +484,6 @@ private struct PlozziOSSearchResultRow: View {
         case .collection: "Collection"
         case .playlist: "Playlist"
         case .unknown: "Other"
-        }
-    }
-}
-
-private struct SearchStatusCaption: View {
-    let status: MediaPlaybackIndicatorState.CaptionStatus
-
-    var body: some View {
-        switch status {
-        case let .episodeCount(count):
-            Text("\(count) unwatched", comment: "Compact search result: number of episodes left unwatched in this series or season.")
-        case let .library(mark):
-            Label {
-                switch mark {
-                case .notInLibrary: Text(SearchSection.Kind.notInLibrary.title)
-                case .requestable: Text("Available to request")
-                case .requested: Text("Requested")
-                }
-            } icon: {
-                Image(systemName: mark.systemImage)
-            }
         }
     }
 }
