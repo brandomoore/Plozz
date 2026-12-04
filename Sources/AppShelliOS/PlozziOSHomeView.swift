@@ -401,7 +401,7 @@ struct PlozziOSHomeView: View {
         let displayState = HomePresentationRow.displayState(
             viewModel.state, liveTV: liveTV,
             visibility: appModel.settings.homeVisibility.visibility,
-            upcoming: viewModel.upcoming.homeReleases
+            upcoming: viewModel.upcoming.homeReleases()
         )
         let hasScrollingContent = switch displayState {
         case .idle, .loading, .loaded: true
@@ -621,6 +621,11 @@ struct PlozziOSHomeView: View {
                 for: appModel.settings.homeVisibility.visibility
             )
         }
+        .refreshHomeAtEpisodeRelease(
+            viewModel, visibility: appModel.settings.homeVisibility.visibility,
+            isVisible: scenePhase == .active && homeIsFrontmost && homePageIsVisible && appModel.allowsHomeContentLoading
+                && playbackRequest == nil && pendingResumeRequest == nil
+        )
         .contentRefreshSurface(
             id: ContentRefreshSurfaceID(kind: .home),
             isVisible: homeIsFrontmost && homePageIsVisible && appModel.allowsHomeContentLoading

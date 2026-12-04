@@ -255,13 +255,21 @@ public struct UpcomingHomeReleases: Sendable {
 
     public init(
         _ releases: [UpcomingRelease], hiddenTitles: Set<String> = [],
+        continuingEpisodes: [MediaItem] = [],
         now: Date = Date(), calendar: Calendar = .current, limit: Int = 20
     ) {
+        guard !releases.isEmpty else {
+            upcoming = []
+            comingSoon = []
+            return
+        }
         let today = calendar.startOfDay(for: now)
         var upcoming: [UpcomingRelease] = [], comingSoon: [UpcomingRelease] = []
         var seenTitles = Set<String>(), seenPremieres = Set<String>()
+        let continuing = ContinuingSeries(episodes: continuingEpisodes)
         let eligible = releases.compactMap { release -> UpcomingRelease? in
-            guard release.date >= today, !hiddenTitles.contains(release.titleKey) else { return nil }
+            guard release.date >= today, !hiddenTitles.contains(release.titleKey),
+                  !continuing.contains(release.item) else { return nil }
             return release.homeRelease(now: now)
         }
         for release in eligible.sorted(by: { $0.date == $1.date ? $0.id < $1.id : $0.date < $1.date }) {
@@ -278,5 +286,47 @@ public struct UpcomingHomeReleases: Sendable {
         }
         self.upcoming = upcoming
         self.comingSoon = comingSoon
+    }
+
+    /// Date-only listings have no broadcast time: recheck on entering and leaving their local air day.
+    public func nextEpisodeBoundary(
+        after now: Date, includeUpcoming: Bool, includePremieres: Bool, calendar: Calendar = .current
+    ) -> Date? {
+        let visible = (includeUpcoming ? upcoming : []) + (includePremieres ? comingSoon : [])
+        return visible.flatMap(\.episodes).compactMap { episode -> Date? in
+            if episode.datePrecision == .dateAndTime { return episode.airDate > now ? episode.airDate : nil }
+            guard let day = calendar.dateInterval(of: .day, for: episode.airDate) else { return nil }
+            return day.start > now ? day.start : day.end > now ? day.end : nil
+        }.min()
+    }
+
+    private struct ContinuingSeries {
+        var sources = Set<MediaItemSourceIdentity>()
+        var parentsByID: [MediaIdentity: [[MediaIdentity]]] = [:]
+
+        init(episodes: [MediaItem]) {
+            for episode in episodes where episode.kind == .episode && episode.locallyValidatedPlayableSource {
+                if let account = episode.sourceAccountID, let parent = episode.seriesID {
+                    sources.insert(.init(accountID: account, itemID: parent))
+                }
+                let ids = MediaItemIdentity.seriesIdentities(for: episode)
+                for id in ids { parentsByID[id, default: []].append(ids) }
+            }
+        }
+
+        func contains(_ series: MediaItem) -> Bool {
+            guard series.kind == .series else { return false }
+            if let account = series.sourceAccountID, sources.contains(.init(accountID: account, itemID: series.id)) {
+                return true
+            }
+            if series.sources.contains(where: {
+                $0.kind == .series && sources.contains(.init(accountID: $0.accountID, itemID: $0.itemID))
+            }) { return true }
+            guard !parentsByID.isEmpty else { return false }
+            let ids = MediaItemIdentity.identities(for: series)
+            return ids.contains { id in
+                parentsByID[id]?.contains { !MediaItemIdentity.externalIdentitiesConflict(ids, $0) } == true
+            }
+        }
     }
 }

@@ -464,7 +464,7 @@ public struct HomeView: View {
         return ContentStateView(
             state: HomePresentationRow.displayState(
                 viewModel.state, liveTV: liveTV, visibility: visibility.visibility,
-                upcoming: viewModel.upcoming.homeReleases
+                upcoming: viewModel.upcoming.homeReleases()
             ),
             emptyMessage: "Your libraries are empty. Add media on your media server to see it here.",
             onRetry: { Task { await viewModel.load() } },
@@ -951,6 +951,7 @@ public struct HomeView: View {
                 navigationActivity: navigationActivity
             )
         )
+        .refreshHomeAtEpisodeRelease(viewModel, visibility: visibility.visibility, isVisible: heroIsFrontmost && scenePhase == .active)
         .contentRefreshSurface(
             id: ContentRefreshSurfaceID(kind: .home),
             isVisible: heroIsFrontmost

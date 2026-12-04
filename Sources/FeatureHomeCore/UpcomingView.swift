@@ -3,6 +3,46 @@
     import CoreModels
     import CoreUI
 
+    public extension View {
+        func refreshHomeAtEpisodeRelease(
+            _ model: HomeViewModel, visibility: HomeLibraryVisibility, isVisible: Bool
+        ) -> some View {
+            background {
+                if isVisible {
+                    HomeEpisodeReleaseObserver(model: model, visibility: visibility)
+                        .id(ObjectIdentifier(model))
+                }
+            }
+        }
+    }
+
+    private struct HomeEpisodeReleaseObserver: View {
+        let model: HomeViewModel
+        let visibility: HomeLibraryVisibility
+        @State private var checkedThrough = Date()
+
+        var body: some View {
+            let upcoming = visibility.isGlobalRowEnabled(.upcoming)
+            let premieres = visibility.isGlobalRowEnabled(.comingSoon)
+            let boundary = upcoming || premieres
+                ? model.homeReleases(for: model.state.value, visibility: visibility, now: checkedThrough)
+                    .nextEpisodeBoundary(after: checkedThrough, includeUpcoming: upcoming, includePremieres: premieres)
+                : nil
+            Color.clear.frame(width: 0, height: 0)
+                .task(id: boundary) {
+                    guard let boundary else { return }
+                    do {
+                        try await Task.sleep(for: .seconds(max(0, boundary.timeIntervalSinceNow)))
+                    } catch { return }
+                    guard !Task.isCancelled else { return }
+                    defer { checkedThrough = max(boundary, Date()) }
+                    await model.loadIfNeeded(for: visibility, trigger: "episode-release", forceRefresh: true)
+                    guard !Task.isCancelled else { return }
+                    model.upcoming.refreshIfStale()
+                }
+        }
+    }
+
     public struct UpcomingView<TrailingToolbar: ToolbarContent>: View {
         @Bindable private var model: UpcomingFeedModel
         @Environment(\.themePalette) private var palette

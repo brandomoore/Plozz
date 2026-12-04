@@ -338,17 +338,24 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     public func presentationRows(
         rows: [HomeRow], content: Content, visibility: HomeLibraryVisibility,
         liveTV: HomeLiveTVSnapshot = .empty, presentation: LibraryPresentationSettings = .default,
-        showsEmptySectionMessages: Bool = true
+        showsEmptySectionMessages: Bool = true, now: Date = Date()
     ) -> [HomePresentationRow] {
         HomePresentationRow.resolve(
             rows: rows, content: content, visibility: visibility, liveTV: liveTV,
-            upcoming: upcoming.homeReleases, presentation: presentation,
+            upcoming: homeReleases(for: content, visibility: visibility, now: now), presentation: presentation,
             showsEmptySectionMessages: showsEmptySectionMessages,
             serverInfo: accounts.sourceServerInfo(), identitySources: identitySources
         )
     }
 
     public let upcoming = UpcomingFeedModel(cache: .shared)
+
+    public func homeReleases(
+        for content: Content?, visibility: HomeLibraryVisibility, now: Date = Date()
+    ) -> UpcomingHomeReleases {
+        let history = visibility.isGlobalRowEnabled(.continueWatching) ? content?.continueWatching : nil
+        return upcoming.homeReleases(continuingEpisodes: history ?? [], now: now)
+    }
 
     public private(set) var state: LoadState<Content> = .idle {
         didSet { stateRevision &+= 1 }
@@ -1089,7 +1096,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         // pre-play order while the server catches up (r8-cw-outbox-patch).
         var content: Content
         let recommendationContext = recommendationContext
-        let releaseRows = visibility.collectionSections.isEmpty ? UpcomingHomeReleases([]) : upcoming.homeReleases
+        let releaseRows = visibility.collectionSections.isEmpty
+            ? UpcomingHomeReleases([]) : homeReleases(for: state.value, visibility: visibility)
         if !visibility.usesIndividualHomeRows {
             let aggregationTask = Task.detached(priority: .userInitiated) {
                 await HomeRecommendationScope.$current.withValue(recommendationContext) {
@@ -2341,8 +2349,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
               let content = state.value else { throw AppError.notFound }
         switch kind {
         case .continueWatching: return content.continueWatching
-        case .comingSoon: return upcoming.homeReleases.comingSoon.map(\.item)
-        case .upcoming: return upcoming.homeReleases.upcoming.map(\.item)
+        case .comingSoon: return homeReleases(for: content, visibility: visibility).comingSoon.map(\.item)
+        case .upcoming: return homeReleases(for: content, visibility: visibility).upcoming.map(\.item)
         case .watchlist: return content.watchlist
         case .recentlyAdded:
             return HomeRecentlyAddedPolicy.items(
