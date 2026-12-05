@@ -1315,6 +1315,15 @@ public final class PlayerViewModel {
         controls.upNextCard.dismissed = true
     }
 
+    /// Back from a version choice can return to the card until the outgoing episode ends.
+    public func restoreUpNextAfterCancelledChoice() -> Bool {
+        guard !didStop, !didReachNaturalEnd, pendingNextEpisode != nil,
+              controls.upNextCard.disposition == .advancing else { return false }
+        pendingNextEpisode = nil
+        controls.upNextCard.disposition = .manualRetry
+        return true
+    }
+
     /// Fetches the playing episode's series-level ids and folds them into the
     /// item's `providerIDs` under the `Series*` namespace, so scrobblers that
     /// need the show's id (Simkl) can match an episode that only carried

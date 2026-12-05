@@ -17,6 +17,7 @@ public final class PlaybackVersionChoiceModel {
     }
 
     public private(set) var prompt: Prompt?
+    @ObservationIgnored public private(set) var lastPromptCancelledByViewer: UUID?
     @ObservationIgnored private var continuation: CheckedContinuation<MediaItem, Error>?
     @ObservationIgnored private var owner: UUID?
     @ObservationIgnored private var settings: PlaybackSettingsModel?
@@ -268,6 +269,12 @@ public final class PlaybackVersionChoiceModel {
     public func cancel() {
         guard let owner else { return }
         cancel(owner: owner)
+    }
+
+    func cancelPrompt(_ id: UUID) {
+        guard prompt?.id == id else { return }
+        if isCurrent() { lastPromptCancelledByViewer = id }
+        cancel(owner: id)
     }
 
     public static func reportFailure(_ error: Error, stage: String = "preparation") -> LocalizedStringResource {

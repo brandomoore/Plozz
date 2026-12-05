@@ -83,7 +83,6 @@ struct UpNextCardView: View {
         .ignoresSafeArea()
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: model.controlsVisible)
         .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.82), value: model.upNextCard.isPresenting)
-        .onAppear { focused = true }
         .playerPlatformAppearance()
     }
 
@@ -146,6 +145,10 @@ struct UpNextCardView: View {
             focused: focused, cornerRadius: Self.surfaceRadius, scaleAnchor: .bottomTrailing
         ))
         .focused($focused)
+        .onAppear {
+            if !model.shouldPresentUpNextPassively { focused = true }
+        }
+        .accessibilityIdentifier("player-up-next")
         .onPreferenceChange(UpNextMediaHeightKey.self) { height in
             if height > 0 { mediaHeight = height }
         }

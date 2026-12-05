@@ -279,9 +279,15 @@ public final class UpNextModel {
     /// case no Up Next card is ever offered and credits behave normally.
     public var info: UpNextInfo?
 
-    /// True once the user has dismissed the card for the current item, so it
-    /// doesn't keep re-grabbing focus through the rest of the credits.
-    public var dismissed: Bool = false
+    enum Disposition {
+        case available, dismissed, advancing, manualRetry
+    }
+    var disposition: Disposition = .available
+
+    public var dismissed: Bool {
+        get { disposition == .dismissed || disposition == .advancing }
+        set { disposition = newValue ? .dismissed : .available }
+    }
 
     /// Mirrors `CustomPlayerContainer.presentingUpNext`: true only while the
     /// container has actually *presented* the card (focused or the passive
@@ -794,6 +800,10 @@ public final class PlayerControlsModel {
         guard !upNextCard.dismissed, upNextCard.info != nil else { return false }
         if creditsOwnedByUpNext { return true }
         return !hasCreditsMarker && isNearEndByTime
+    }
+
+    var shouldPresentUpNextPassively: Bool {
+        activeSkipWasSeekEntered && upNextCard.disposition != .manualRetry
     }
 
     /// How each kind of marker is handled (Off / On / Auto (delay) / Auto

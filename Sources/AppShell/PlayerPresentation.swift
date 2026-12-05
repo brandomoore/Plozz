@@ -326,6 +326,7 @@ struct PlayerPresentation: View {
         outgoing.controls.versions.options = []
         outgoing.controls.versions.onSelect = nil
         let incomingRequest = request
+        let previousCancellation = versionChoice.lastPromptCancelledByViewer
         handoffTask = Task { @MainActor in
             let request: PlayRequest
             do {
@@ -335,6 +336,13 @@ struct PlayerPresentation: View {
                     ? try await preparedRequest(incomingRequest) : incomingRequest
             } catch is CancellationError {
                 handoffTask = nil
+                if preparesEpisodeHandoff, versionChoice.lastPromptCancelledByViewer != previousCancellation,
+                   !Task.isCancelled, isPresented, externalContext?().isAuthorized != false,
+                   activeRequest.linkAuthorization?() != false, viewModel === outgoing,
+                   outgoing.restoreUpNextAfterCancelledChoice() {
+                    updateVersionMenu()
+                    return
+                }
                 if isPresented { dismiss() }
                 return
             } catch {

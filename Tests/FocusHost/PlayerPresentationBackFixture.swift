@@ -38,7 +38,7 @@ struct PlayerPresentationBackFixture: View {
             PlayerPresentation(
                 request: PlayRequest(
                     item: state.provider.movie,
-                    startPosition: max(0, (state.provider.marker?.start ?? 0) - 4),
+                    startPosition: state.provider.nextEpisode == nil ? max(0, (state.provider.marker?.start ?? 0) - 4) : 7195,
                     versionPreferences: state.preferences
                 ),
                 make: { request, _, _ in state.makePlayer(request) },
@@ -99,6 +99,10 @@ struct PlayerPresentationBackFixture: View {
             marker("player-back-surface-focus", String(state.surfaceFocused))
             marker("player-back-controls", String(state.player?.controls.controlsVisible == true))
             marker("player-back-panel", String(state.player?.controls.isPanelOpen == true))
+            if state.provider.nextEpisode != nil {
+                marker("player-back-selected-version", state.selectedVersion ?? "none")
+                marker("player-up-next-countdown", String(state.player?.controls.upNextCard.advanceAtSeconds != nil))
+            }
             if state.provider.marker != nil, let player = state.player {
                 marker("player-marker-playhead", String(Int(player.controls.currentSeconds)))
                 marker("player-marker-focus", NSCoder.string(for: nativeFocusFrame))
@@ -142,6 +146,7 @@ private final class PlayerPresentationBackState {
     var preparationCancelled = false
     var rateLimitNextPreparation = ProcessInfo.processInfo.arguments.contains("--player-rate-limited")
     var surfaceFocused = false
+    var selectedVersion: String?
 
     init() {
         let suite = "com.thatcube.Plozz.FocusHost.PlayerPresentationBack"
@@ -149,13 +154,17 @@ private final class PlayerPresentationBackState {
         defaults.removePersistentDomain(forName: suite)
         self.defaults = defaults
         let settings = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults))
-        settings.settings.versionSelectionMode = .askEveryTime
+        let arguments = ProcessInfo.processInfo.arguments
+        settings.settings.versionSelectionMode = arguments.contains("--first-version-choice") ? nil : .askEveryTime
         settings.settings.useCommunityMarkers = false
         settings.settings.fadeOnDynamicRangeChange = false
         settings.settings.fadeOnFrameRateChange = false
         self.settings = settings
         preferences = VersionPreferenceStore(defaults: defaults)
-        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("--player-up-next-versions") {
+            settings.settings.setSkipMarkersEnabled(true)
+            settings.settings.setConfiguredSkipMode(.autoDelay, for: .credits, category: .tvShow)
+        }
         let markerKind = arguments.first { $0.hasPrefix("--player-marker=") }
             .flatMap { MediaSegment.Kind(rawValue: String($0.dropFirst("--player-marker=".count))) }
         if let markerKind {
@@ -169,14 +178,21 @@ private final class PlayerPresentationBackState {
         provider = PlayerPresentationBackProvider(
             holdDetails: arguments.contains("--player-back-hold-details"),
             offerVersions: arguments.contains("--player-back-versions"),
+            offersNextEpisode: arguments.contains("--player-up-next-versions"),
             marker: markerKind.map {
                 MediaSegment(kind: $0, start: $0 == .credits ? 350 : 5, end: $0 == .credits ? 420 : 65)
             }
         )
+        if arguments.contains("--remember-720p"), let next = provider.nextEpisode,
+           let version = next.versions.first(where: { $0.id == "low" }) {
+            preferences.rememberVersion(version, forTitle: DetailPlaybackSelection.versionPreferenceKey(for: next))
+        }
     }
 
     func makePlayer(_ request: PlayRequest) -> PlayerViewModel {
         makeCount += 1
+        selectedVersion = request.item.selectedVersionID
+        let next = request.item.id == provider.movie.id ? provider.nextEpisode : nil
         let engine = self.engine
         let player = PlayerViewModel(
             provider: provider,
@@ -191,7 +207,8 @@ private final class PlayerPresentationBackState {
             engineFactory: provider.marker == nil
                 ? EngineFactory(makeNative: { _ in engine })
                 : EngineFactory(makeNative: { NativeVideoEngine(style: $0, startsMuted: true) }),
-            preferencesStore: PlaybackPreferencesStore(defaults: defaults)
+            preferencesStore: PlaybackPreferencesStore(defaults: defaults),
+            neighborResolver: { (nil, next) }
         )
         self.player = player
         return player
@@ -201,6 +218,7 @@ private final class PlayerPresentationBackState {
 private struct PlayerPresentationBackProvider: MediaProvider, CapabilityReporting {
     let holdDetails: Bool
     let offerVersions: Bool
+    var offersNextEpisode = false
     var marker: MediaSegment? = nil
     let kind: ProviderKind = .jellyfin
     let capabilities: ProviderCapability = [.video, .remoteSubtitles]
@@ -215,7 +233,7 @@ private struct PlayerPresentationBackProvider: MediaProvider, CapabilityReportin
 
     var movie: MediaItem {
         MediaItem(
-            id: "player-back-movie", title: "Back regression", kind: .movie,
+            id: "player-back-movie", title: "Back regression", kind: offersNextEpisode ? .episode : .movie,
             people: marker == nil ? [] : [MediaPerson(id: "actor", name: "Fixture actor", kind: "Actor")],
             runtime: marker == nil ? nil : 420,
             versions: offerVersions ? [
@@ -225,8 +243,17 @@ private struct PlayerPresentationBackProvider: MediaProvider, CapabilityReportin
         )
     }
 
+    var nextEpisode: MediaItem? {
+        guard offersNextEpisode else { return nil }
+        return MediaItem(id: "next", title: "Next episode", kind: .episode, versions: [
+            MediaVersion(id: "high", height: 1080, videoRange: "SDR"),
+            MediaVersion(id: "low", height: 720, videoRange: "SDR")
+        ])
+    }
+
     func item(id: String) async throws -> MediaItem {
         if holdDetails { try await Task.sleep(for: .seconds(60)) }
+        if let nextEpisode, id == nextEpisode.id { return nextEpisode }
         return movie
     }
 
@@ -238,7 +265,7 @@ private struct PlayerPresentationBackProvider: MediaProvider, CapabilityReportin
             return PlaybackRequest(item: movie, streamURL: video)
         }
         return PlaybackRequest(
-            item: movie, streamURL: URL(string: "https://example.test/unused.mp4")!
+            item: try await item(id: itemID), streamURL: URL(string: "https://example.test/unused.mp4")!
         )
     }
 

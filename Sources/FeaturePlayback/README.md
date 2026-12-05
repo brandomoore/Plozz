@@ -1256,7 +1256,11 @@ above the title and timeline; hiding them lowers it again. Play/pause and both
 skip buttons sit above the card when visible. On Apple TV the card likewise
 lifts for the transport overlay; its focus effect grows inward to keep both
 resting margins equal. It still yields to menus that take remote
-focus. Both platforms change position without sliding when Reduce Motion is on.
+focus. When Up Next opens a version picker on Apple TV, the preferred file
+receives remote focus. Back before the current episode ends returns to its
+paused player with Up Next focused and no automatic countdown; Select reopens
+the picker. Back from an initial version choice still closes the player.
+Both platforms change position without sliding when Reduce Motion is on.
 The mobile thumbnail fills its content row, preserving equal outer insets even
 when the adjacent title wraps. Open player menus, expanded information cards
 and scrubbing temporarily hide Up Next.
