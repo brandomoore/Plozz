@@ -259,7 +259,12 @@ struct PrototypeNativeGuideList<Revision: Equatable, Content: View>: UIViewContr
             if parent.leadingExit == nil { isRequestingLeadingExit = false }
             swiftUIEnvironment = environment
             parent.scrollController.collection = collectionView
-            if rowIDs != parent.rows {
+            let rowsChanged = rowIDs.withUnsafeBufferPointer { lhs in
+                parent.rows.withUnsafeBufferPointer { rhs in
+                    lhs.count == rhs.count && lhs.baseAddress == rhs.baseAddress
+                }
+            } ? false : rowIDs != parent.rows
+            if rowsChanged {
                 rowIDs = parent.rows
                 sectionStarts = rowIDs.indices.filter {
                     $0 > 0 && rowIDs[$0].section != rowIDs[$0 - 1].section
