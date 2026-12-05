@@ -130,12 +130,12 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         }
         XCTAssertGreaterThan(try cornerContrast(outside), 90)
         XCTAssertGreaterThan(try cornerContrast(pending), 90)
-        // At this point the 24 pt clock draws its white outline; the smaller
-        // floating clock leaves only the dark placeholder underneath.
-        let rim = try sampleColor(shot, in: CGRect(
-            x: pending.frame.minX + 41, y: pending.frame.midY - 35.5, width: 2, height: 1
-        ))
-        XCTAssertTrue(rim.allSatisfy { $0 > 170 })
+        // Both rows have the same placeholder: a second clock backing or a
+        // separate outline would show up at the former rim.
+        @MainActor func backing(_ row: XCUIElement) throws -> [UInt8] {
+            try sampleColor(shot, in: CGRect(x: row.frame.minX + 41, y: row.frame.midY - 35.5, width: 2, height: 1))
+        }
+        XCTAssertLessThan(try colorDistance(backing(pending), backing(outside)), 15)
     }
 
     func testClearingRestoresBrowseFiltersWithoutDuplicateChrome() {
