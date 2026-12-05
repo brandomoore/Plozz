@@ -37,6 +37,7 @@ final class LiveTVPlaybackPreparationTests: XCTestCase {
         onClose: (@MainActor @Sendable () -> Void)? = nil,
         closeEntered: XCTestExpectation? = nil,
         closeGate: PreparationFixtureGate? = nil,
+        preconnectEntered: XCTestExpectation? = nil,
         providerKind: ProviderKind = .jellyfin
     ) throws -> PreparationFixtureLease {
         PreparationFixtureLease(
@@ -49,7 +50,8 @@ final class LiveTVPlaybackPreparationTests: XCTestCase {
                 ),
                 playSessionID: "play-\(id)"
             )),
-            closed: closed, onClose: onClose, closeEntered: closeEntered, closeGate: closeGate
+            closed: closed, onClose: onClose, closeEntered: closeEntered, closeGate: closeGate,
+            preconnectEntered: preconnectEntered
         )
     }
 
@@ -84,6 +86,91 @@ final class LiveTVPlaybackPreparationTests: XCTestCase {
             XCTAssertEqual(owner.current?.channel.id, cancelsReplacement ? nil : "ui-two")
             await owner.close()
         }
+    }
+
+    func testIPTVPreconnectDoesNotFireWhenCancelledOrCommitRejected() async throws {
+        for rejectCommit in [false, true] {
+            let closing = expectation(description: "Old IPTV connection draining")
+            let gate = PreparationFixtureGate()
+            let first = try lease("one", closeEntered: closing, closeGate: gate, providerKind: .iptv)
+            let second = try lease("two", providerKind: .iptv)
+            let provider = PreparationFixtureProvider([
+                "one": [.init(lease: first)], "two": [.init(lease: second)]
+            ])
+            let scope = PreparationFixtureScope(provider: provider)
+            scope.kind = .iptv
+            let owner = owner(scope)
+            let seeded = await prepare(
+                owner, channel: channel("one", sourceKind: .iptv), reference: reference("one"), scope: scope
+            )
+            XCTAssertTrue(seeded)
+
+            let replacement = Task {
+                await owner.prepare(
+                    channel("two", sourceKind: .iptv), serverReference: reference("two"),
+                    isAuthorized: { [scope] in scope.authorizes(self.channel("two", sourceKind: .iptv), initiatingProfile: "profile-one") },
+                    commit: { !rejectCommit },
+                    accept: { true }
+                )
+            }
+            await fulfillment(of: [closing], timeout: 2)
+            XCTAssertEqual(owner.retainedForReplacement?.channel.id, "ui-one")
+            if !rejectCommit {
+                owner.cancelPendingPreparation()
+                XCTAssertNil(owner.retainedForReplacement)
+            }
+            await gate.release()
+            let accepted = await replacement.value
+            XCTAssertFalse(accepted)
+            await owner.close()
+            let secondPreconnects = await second.preconnectCalls
+            let secondCloses = await second.closeCalls
+            XCTAssertEqual(secondPreconnects, 0, "Abandoned or uncommitted IPTV candidate must not preconnect.")
+            XCTAssertEqual(secondCloses, 1)
+            XCTAssertNil(owner.retainedForReplacement)
+        }
+    }
+
+    func testIPTVPreconnectFiresOnlyAfterCommitSucceeds() async throws {
+        let closing = expectation(description: "Old IPTV connection draining")
+        let preconnected = expectation(description: "Committed IPTV lease preconnected")
+        let gate = PreparationFixtureGate()
+        let first = try lease("one", closeEntered: closing, closeGate: gate, providerKind: .iptv)
+        let second = try lease("two", preconnectEntered: preconnected, providerKind: .iptv)
+        let provider = PreparationFixtureProvider([
+            "one": [.init(lease: first)], "two": [.init(lease: second)]
+        ])
+        let scope = PreparationFixtureScope(provider: provider)
+        scope.kind = .iptv
+        let owner = owner(scope)
+        let seeded = await prepare(
+            owner, channel: channel("one", sourceKind: .iptv), reference: reference("one"), scope: scope
+        )
+        XCTAssertTrue(seeded)
+
+        var commitRan = false
+        let replacement = Task {
+            await owner.prepare(
+                channel("two", sourceKind: .iptv), serverReference: reference("two"),
+                isAuthorized: { [scope] in scope.authorizes(self.channel("two", sourceKind: .iptv), initiatingProfile: "profile-one") },
+                commit: {
+                    commitRan = true
+                    return true
+                },
+                accept: { true }
+            )
+        }
+        await fulfillment(of: [closing], timeout: 2)
+        let preconnectsDuringDrain = await second.preconnectCalls
+        XCTAssertEqual(preconnectsDuringDrain, 0)
+        await gate.release()
+        let accepted = await replacement.value
+        XCTAssertTrue(accepted)
+        XCTAssertTrue(commitRan)
+        await fulfillment(of: [preconnected], timeout: 2)
+        let preconnectsAfterCommit = await second.preconnectCalls
+        XCTAssertEqual(preconnectsAfterCommit, 1)
+        await owner.close()
     }
 
     private func owner(_ scope: PreparationFixtureScope) -> LiveTVPlaybackPreparation {
@@ -1545,24 +1632,33 @@ private actor PreparationFixtureLease: LiveTVStreamLease {
     private let onClose: (@MainActor @Sendable () -> Void)?
     private let closeEntered: XCTestExpectation?
     private let closeGate: PreparationFixtureGate?
+    private let preconnectEntered: XCTestExpectation?
     private(set) var closeCalls = 0
+    private(set) var preconnectCalls = 0
     private(set) var reports: [LiveTVPlaybackUpdate] = []
 
     init(
         source: PlaybackSource, closed: XCTestExpectation? = nil,
         onClose: (@MainActor @Sendable () -> Void)? = nil,
         closeEntered: XCTestExpectation? = nil,
-        closeGate: PreparationFixtureGate? = nil
+        closeGate: PreparationFixtureGate? = nil,
+        preconnectEntered: XCTestExpectation? = nil
     ) {
         playbackSource = source
         self.closed = closed
         self.onClose = onClose
         self.closeEntered = closeEntered
         self.closeGate = closeGate
+        self.preconnectEntered = preconnectEntered
     }
 
     func report(_ update: LiveTVPlaybackUpdate) {
         reports.append(update)
+    }
+
+    func preconnectIfSupported() async {
+        preconnectCalls += 1
+        preconnectEntered?.fulfill()
     }
 
     func close() async {
