@@ -463,9 +463,9 @@ public final class LiveTVPortableSyncBridge {
             }
             guard mayApply(profileID, epoch: epoch) else { throw CancellationError() }
             itemCount += snapshot.items.count
-            guard itemCount <= LibraryChannelPortableState.maximumItems else {
+            guard itemCount <= LibraryChannelPortableState.maximumSyncedItems else {
                 LiveTVSyncLimitDiagnostic.record(.libraryItems, observed: itemCount,
-                                                  maximum: LibraryChannelPortableState.maximumItems)
+                                                  maximum: LibraryChannelPortableState.maximumSyncedItems)
                 throw LibraryChannelError.catalogTooLarge
             }
             values.append(snapshot)
@@ -532,9 +532,9 @@ public final class LiveTVPortableSyncBridge {
         let supplied = report.snapshots.filter { required.contains($0.id) }
         var indexed = Dictionary(uniqueKeysWithValues: supplied.map { ($0.id, $0) })
         var itemCount = supplied.reduce(0) { $0 + $1.items.count }
-        guard itemCount <= LibraryChannelPortableState.maximumItems else {
+        guard itemCount <= LibraryChannelPortableState.maximumSyncedItems else {
             LiveTVSyncLimitDiagnostic.record(.libraryItems, observed: itemCount,
-                                              maximum: LibraryChannelPortableState.maximumItems)
+                                              maximum: LibraryChannelPortableState.maximumSyncedItems)
             throw LibraryChannelError.catalogTooLarge
         }
         for id in required.sorted(by: { $0.uuidString < $1.uuidString }) {
@@ -545,9 +545,9 @@ public final class LiveTVPortableSyncBridge {
                     guard received == stored else { throw LibraryChannelError.invalidSnapshot }
                 } else {
                     itemCount += stored.items.count
-                    guard itemCount <= LibraryChannelPortableState.maximumItems else {
+                    guard itemCount <= LibraryChannelPortableState.maximumSyncedItems else {
                         LiveTVSyncLimitDiagnostic.record(.libraryItems, observed: itemCount,
-                                                          maximum: LibraryChannelPortableState.maximumItems)
+                                                          maximum: LibraryChannelPortableState.maximumSyncedItems)
                         throw LibraryChannelError.catalogTooLarge
                     }
                     indexed[id] = stored

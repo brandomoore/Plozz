@@ -7,6 +7,82 @@ import XCTest
 
 @MainActor
 final class LiveTVPortableLibraryImportTests: XCTestCase {
+    func testLargePublishedLineupSurvivesScheduleReplacementAndFreshDeviceImport() async throws {
+        let source = try fixture()
+        let destination = try fixture()
+        let profileID = source.profiles.activeProfileID
+        let library = LibraryChannelLibrary(accountID: "account", libraryID: "library")
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        let recipe = LibraryChannelRecipe(name: "Movies", libraries: [library])
+        // Five published snapshots overlap in membership. These are schedule entries,
+        // not 212,752 channels or 212,752 distinct movies.
+        let title = String(repeating: "Movie title ", count: 43)
+        let items = try (0..<42_551).map { index in
+            try LibraryChannelItem(
+                item: .init(id: "movie-\(index)", title: "\(title)\(index)", kind: .movie, runtime: 60),
+                library: library, serverID: "server", userID: "user"
+            )
+        }
+        let sourceStore = LibraryChannelSnapshotStore(databaseURL: nil)
+        let peerStore = LibraryChannelSnapshotStore(databaseURL: nil)
+        var snapshots: [LibraryChannelSnapshot] = []
+        var definitions: [LibraryChannelDefinition] = []
+        for count in [42_551, 42_551, 42_550, 42_550, 42_550] {
+            let snapshot = try LibraryChannelSnapshot(items: Array(items.prefix(count)), createdAt: date)
+            try await sourceStore.insert(snapshot, profileID: profileID)
+            snapshots.append(snapshot)
+            definitions.append(.init(profileID: profileID, revisions: [
+                .init(snapshotID: snapshot.id, recipe: recipe, epochSeconds: 1_700_000_000)
+            ]))
+        }
+        let local = PortableImportDefinitions(values: definitions)
+        let peer = PortableImportDefinitions()
+        let sourceBridge = source.bridge(definitions: local, snapshots: sourceStore)
+        let captured = await sourceBridge.capture(fallback: [:])
+        XCTAssertEqual(sourceBridge.statuses[profileID], .ready)
+        let wireBytes = captured.values.reduce(0) { $0 + $1.count }
+        let journalFiles = try XCTUnwrap(FileManager.default.enumerator(
+            at: source.directory, includingPropertiesForKeys: [.fileSizeKey]
+        )).compactMap { $0 as? URL }.filter { $0.pathExtension == "record" }
+        let diskBytes = try journalFiles.reduce(0) { try $0 + XCTUnwrap($1.resourceValues(forKeys: [.fileSizeKey]).fileSize) }
+        print("Published lineup: 212752 entries, \(captured.count) records, \(wireBytes) wire bytes, \(diskBytes) journal bytes")
+        XCTAssertGreaterThan(wireBytes, 128 * 1_024 * 1_024)
+        XCTAssertGreaterThan(diskBytes, 0)
+        XCTAssertLessThanOrEqual(diskBytes, 128 * 1_024 * 1_024)
+        let peerBridge = destination.bridge(definitions: peer, snapshots: peerStore)
+        await peerBridge.apply(captured.mapValues(Optional.some))
+        XCTAssertEqual(peerBridge.statuses[profileID], .ready)
+        XCTAssertEqual(Set(try peer.load().map(\.id)), Set(definitions.map(\.id)))
+        do {
+            let service = LibraryChannelService(profileID: profileID, store: peer, snapshotStore: peerStore)
+            try await service.load()
+            XCTAssertNil(service.issue)
+            XCTAssertEqual(Set(service.definitions.map(\.id)), Set(definitions.map(\.id)))
+        }
+        for snapshot in snapshots {
+            let restored = try await peerStore.snapshot(id: snapshot.id, profileID: profileID)
+            XCTAssertEqual(restored, snapshot)
+        }
+        let removed = definitions.removeLast()
+        let replacement = try LibraryChannelSnapshot(items: [items[0]], createdAt: date)
+        try await sourceStore.insert(replacement, profileID: profileID)
+        definitions.append(.init(profileID: profileID, revisions: [
+            .init(snapshotID: replacement.id, recipe: recipe, epochSeconds: 1_700_000_000)
+        ]))
+        try local.save(definitions)
+        let reopened = source.bridge(definitions: local, snapshots: sourceStore)
+        let updated = await reopened.capture(fallback: captured)
+        XCTAssertEqual(reopened.statuses[profileID], .ready)
+        let deleted = LiveTVPortableRecordKey(profileID: profileID, kind: .library, entityID: removed.id.uuidString)
+        XCTAssertTrue(try LiveTVPortableRecord.decode(XCTUnwrap(updated[deleted.recordName]), key: deleted).isDeleted)
+        let changes = updated.filter { captured[$0.key] != $0.value }
+        await peerBridge.apply(changes.mapValues(Optional.some))
+        XCTAssertEqual(peerBridge.statuses[profileID], .ready)
+        XCTAssertEqual(Set(try peer.load().map(\.id)), Set(definitions.map(\.id)))
+        let restoredReplacement = try await peerStore.snapshot(id: replacement.id, profileID: profileID)
+        XCTAssertEqual(restoredReplacement, replacement)
+    }
+
     func testSettledLargeExportSkipsRepeatedSnapshotReadsAndInvalidatesAfterAnEdit() async throws {
         let fixture = try fixture()
         let profileID = fixture.profiles.activeProfileID

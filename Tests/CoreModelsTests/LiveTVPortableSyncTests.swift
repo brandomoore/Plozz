@@ -1378,7 +1378,21 @@ final class LiveTVPortableSyncTests: XCTestCase {
         try await restored.prepareForOperation()
         XCTAssertEqual(try restored.capture(sourceStore: fixture.sources, fallback: [:]), records)
 
-        let overflow = Dictionary(uniqueKeysWithValues: (810..<1_040).map {
+        let largeUpdate = Dictionary(uniqueKeysWithValues: (810..<1_040).map {
+            (recordKey(.source, "source-\($0)").recordName, bytes)
+        })
+        try await restored.prepareForOperation(records: largeUpdate.mapValues(Optional.some))
+        _ = try await restored.committingJournal {
+            try restored.apply(largeUpdate.mapValues(Optional.some), sourceStore: fixture.sources)
+        }
+        records.merge(largeUpdate, uniquingKeysWith: { _, new in new })
+        XCTAssertGreaterThan(records.values.reduce(0) { $0 + $1.count }, limit)
+        XCTAssertLessThan(try journalBytes(), limit)
+        restored.discardPreparedJournal()
+        try await restored.prepareForOperation()
+        XCTAssertEqual(try restored.capture(sourceStore: fixture.sources, fallback: [:]), records)
+
+        let overflow = Dictionary(uniqueKeysWithValues: (1_040..<2_060).map {
             (recordKey(.source, "source-\($0)").recordName, bytes)
         })
         try await restored.prepareForOperation(records: overflow.mapValues(Optional.some))
@@ -1438,6 +1452,22 @@ final class LiveTVPortableSyncTests: XCTestCase {
             XCTAssertEqual(migrated.localCaptureDigest, original.localCaptureDigest)
             XCTAssertEqual(migrated.serverAccountID, original.serverAccountID)
         }
+    }
+
+    func testPackedJournalChecksIntegrityAndBoundedDecodedLength() throws {
+        let bytes = Data(repeating: 65, count: LiveTVPortableRecord.maximumBytes)
+        let receipt = StoredRecord(name: "name", value: bytes, appliedConsentRevision: "consent",
+                                   pendingRemoteFingerprint: "pending", localCaptureDigest: Data([1]), serverAccountID: nil)
+        let data = try receipt.encoded(packed: true)
+        XCTAssertLessThan(data.count, bytes.count / 2)
+        let decoded = try StoredRecord.decode(data)
+        XCTAssertEqual(decoded.value, bytes)
+        XCTAssertEqual(decoded.pendingRemoteFingerprint, receipt.pendingRemoteFingerprint)
+        XCTAssertThrowsError(try StoredRecord.decode(data.dropLast()))
+        XCTAssertThrowsError(try StoredRecord.decode(data + Data([0])))
+        var oversized = receipt
+        oversized.value.append(65)
+        XCTAssertThrowsError(try StoredRecord.decode(oversized.encoded(packed: true)))
     }
 
     @MainActor
@@ -1517,13 +1547,19 @@ final class LiveTVPortableSyncTests: XCTestCase {
 
     func testIdentityHintsAloneDoNotPublishDownloadedCatalog() throws {
         let fixture = try makeFixture()
-        let hints = Dictionary(uniqueKeysWithValues: (0..<1_000).map {
+        let hints = Dictionary(uniqueKeysWithValues: (0..<50_000).map {
             ("channel-\($0)", LiveTVPortableChannelIdentityHint(sourceID: "source", nativeID: "station.\($0)"))
         })
         let records = try fixture.adapter.capture(
             sourceStore: fixture.sources, identityHints: hints, fallback: [:]
         )
         XCTAssertTrue(records.isEmpty)
+        let favorites = Set((0..<20).map { "channel-\($0)" })
+        try fixture.preferences.save(.init(favoriteIDs: favorites))
+        let edited = try fixture.adapter.capture(
+            sourceStore: fixture.sources, identityHints: hints, fallback: records
+        )
+        XCTAssertEqual(Set(edited.keys), Set(favorites.map { recordKey(.channel, $0).recordName }))
     }
 
     func testAccountChangeInvalidatesEvenMissingProfileConsentAndOldAdapterInstances() throws {
