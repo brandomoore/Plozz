@@ -94,4 +94,23 @@ struct ChannelLogoNativeBackdrop: ViewModifier {
         content.opacity(enabled && isFocused ? 0.72 : 1)
     }
 }
+#if canImport(UIKit)
+import UIKit
+
+public extension LibraryChannelArtworkMood {
+    /// UIKit backing tint matching ``PlozzChannelWordmark``.
+    var uiKitTintColor: UIColor {
+        switch self {
+        case .neutral: UIColor(red: 0.45, green: 0.49, blue: 0.52, alpha: 1)
+        case .cinematic: UIColor(red: 0.26, green: 0.48, blue: 0.68, alpha: 1)
+        case .playful: UIColor(red: 0.82, green: 0.61, blue: 0.25, alpha: 1)
+        case .calm: UIColor(red: 0.32, green: 0.57, blue: 0.39, alpha: 1)
+        case .warm: UIColor(red: 0.71, green: 0.42, blue: 0.38, alpha: 1)
+        case .intense: UIColor(red: 0.76, green: 0.37, blue: 0.22, alpha: 1)
+        case .mysterious: UIColor(red: 0.53, green: 0.35, blue: 0.60, alpha: 1)
+        case .imaginative: UIColor(red: 0.39, green: 0.43, blue: 0.74, alpha: 1)
+        }
+    }
+}
+#endif
 #endif

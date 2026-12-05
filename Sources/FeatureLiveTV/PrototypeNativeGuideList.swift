@@ -1,23 +1,9 @@
-#if os(tvOS)
+#if canImport(UIKit)
 import CoreUI
 import FeatureLiveTVCore
 import Observation
 import SwiftUI
 import UIKit
-
-@MainActor
-final class PrototypeGuideScrollController {
-    fileprivate weak var collection: UICollectionView?
-    fileprivate var indices: [LiveTVGuideRowID: Int] = [:]
-
-    func scrollTo(_ row: LiveTVGuideRowID, anchor: UnitPoint) {
-        guard let collection, let index = indices[row] else { return }
-        collection.layoutIfNeeded()
-        collection.scrollToItem(
-            at: IndexPath(item: index, section: 0),
-            at: anchor == .top ? .top : .centeredVertically, animated: false)
-    }
-}
 
 /// Guide rows have explicit heights. Compute only the requested frames instead
 /// of asking a self-sizing compositional layout to prepare the entire catalog.
@@ -27,21 +13,27 @@ final class PrototypeGuideCollectionLayout: UICollectionViewLayout {
     private var rowHeight: CGFloat = PrototypeLayout.rowHeight + PrototypeLayout.rowGap
     private var sectionHeight: CGFloat = 0
     private var sectionStarts: [Int] = []
+    private var topInset: CGFloat = PrototypeLayout.smallGap
 
-    func update(rowCount: Int, rowHeight: CGFloat, sectionHeight: CGFloat, sectionStarts: [Int]) {
+    func update(
+        rowCount: Int, rowHeight: CGFloat, sectionHeight: CGFloat, sectionStarts: [Int],
+        topInset: CGFloat = PrototypeLayout.smallGap
+    ) {
         guard self.rowCount != rowCount || self.rowHeight != rowHeight
-                || self.sectionHeight != sectionHeight || self.sectionStarts != sectionStarts else { return }
+                || self.sectionHeight != sectionHeight || self.sectionStarts != sectionStarts
+                || self.topInset != topInset else { return }
         self.rowCount = rowCount
         self.rowHeight = rowHeight
         self.sectionHeight = sectionHeight
         self.sectionStarts = sectionStarts
+        self.topInset = topInset
         invalidateLayout()
     }
 
     override var collectionViewContentSize: CGSize {
         CGSize(
             width: collectionView?.bounds.width ?? 0,
-            height: PrototypeLayout.smallGap + CGFloat(rowCount) * rowHeight
+            height: topInset + CGFloat(rowCount) * rowHeight
                 + CGFloat(sectionStarts.count) * sectionHeight
         )
     }
@@ -81,7 +73,7 @@ final class PrototypeGuideCollectionLayout: UICollectionViewLayout {
         newBounds.width != collectionView?.bounds.width
     }
 
-    private func frame(at index: Int) -> CGRect {
+    func frame(at index: Int) -> CGRect {
         var lower = 0
         var upper = sectionStarts.count
         while lower < upper {
@@ -91,10 +83,26 @@ final class PrototypeGuideCollectionLayout: UICollectionViewLayout {
         }
         let isSectionStart = lower < sectionStarts.count && sectionStarts[lower] == index
         return CGRect(
-            x: 0, y: PrototypeLayout.smallGap + CGFloat(index) * rowHeight + CGFloat(lower) * sectionHeight,
+            x: 0, y: topInset + CGFloat(index) * rowHeight + CGFloat(lower) * sectionHeight,
             width: collectionView?.bounds.width ?? 0,
             height: rowHeight + (isSectionStart ? sectionHeight : 0)
         )
+    }
+}
+#endif
+
+#if os(tvOS)
+@MainActor
+final class PrototypeGuideScrollController {
+    fileprivate weak var collection: UICollectionView?
+    fileprivate var indices: [LiveTVGuideRowID: Int] = [:]
+
+    func scrollTo(_ row: LiveTVGuideRowID, anchor: UnitPoint) {
+        guard let collection, let index = indices[row] else { return }
+        collection.layoutIfNeeded()
+        collection.scrollToItem(
+            at: IndexPath(item: index, section: 0),
+            at: anchor == .top ? .top : .centeredVertically, animated: false)
     }
 }
 
@@ -341,7 +349,9 @@ struct PrototypeNativeGuideList<Revision: Equatable, Content: View>: UIViewContr
                     state.revision = revision
                     state.content = parentView.content(row)
                 }
-                state.environment = environment
+                if state.environment != environment {
+                    state.environment = environment
+                }
             } else {
                 let state = RowState(
                     id: row, content: parentView.content(row), environment: environment, revision: revision)
@@ -406,7 +416,7 @@ struct PrototypeNativeGuideList<Revision: Equatable, Content: View>: UIViewContr
     }
 }
 
-private final class GuideHorizontalPressRecognizer: UIGestureRecognizer {
+final class GuideHorizontalPressRecognizer: UIGestureRecognizer {
     private let onHorizontal: () -> Void
     private let leadingExit: (UIPress.PressType) -> (() -> Void)?
     private var consumedPress: UIPress?
