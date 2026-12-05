@@ -387,7 +387,7 @@ private struct PlozziOSSearchResultRow: View {
                     if libraryMark == .requestable {
                         MediaLibraryMarkView(mark: .requestable, size: min(width * 3 / 7, 28 * metrics.scale).rounded())
                             .background(.black.opacity(0.65), in: Circle())
-                            .padding([.top, .trailing], 3 * metrics.scale)
+                            .padding([.top, .trailing], 2 * metrics.scale)
                             .allowsHitTesting(false)
                     }
                 }

@@ -116,7 +116,7 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         // requestable row should paint a mark in its top-trailing corner.
         let shot = app.screenshot()
         @MainActor func cornerContrast(_ row: XCUIElement) throws -> Int {
-            let center = CGPoint(x: row.frame.minX + 41, y: row.frame.midY - 27)
+            let center = CGPoint(x: row.frame.minX + 42, y: row.frame.midY - 28)
             let background = try sampleColor(shot, in: CGRect(x: center.x - 18, y: center.y, width: 2, height: 2))
             return try [-5, 0, 5].map { offset in
                 let pixel = try sampleColor(shot, in: CGRect(x: center.x + CGFloat(offset) - 1, y: center.y - 1, width: 2, height: 2))
