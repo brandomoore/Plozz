@@ -120,21 +120,22 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         // Both discovery rows have no poster bitmap in this fixture. The plus
         // and the requested clock should both paint the top-trailing corner.
         let shot = app.screenshot()
-        @MainActor func cornerContrast(_ row: XCUIElement, centerInset: CGFloat) throws -> Int {
-            let center = CGPoint(x: row.frame.minX + 56 - centerInset, y: row.frame.midY - 42 + centerInset)
+        @MainActor func cornerContrast(_ row: XCUIElement) throws -> Int {
+            let center = CGPoint(x: row.frame.minX + 42, y: row.frame.midY - 28)
             let background = try sampleColor(shot, in: CGRect(x: center.x - 18, y: center.y, width: 2, height: 2))
             return try [-5, 0, 5].map { offset in
                 let pixel = try sampleColor(shot, in: CGRect(x: center.x + CGFloat(offset) - 1, y: center.y - 1, width: 2, height: 2))
                 return colorDistance(background, pixel)
             }.max() ?? 0
         }
-        XCTAssertGreaterThan(try cornerContrast(outside, centerInset: 14), 90)
-        XCTAssertGreaterThan(try cornerContrast(pending, centerInset: 16), 90)
-        // The requested poster must not also paint the plus-sized rim at the top.
+        XCTAssertGreaterThan(try cornerContrast(outside), 90)
+        XCTAssertGreaterThan(try cornerContrast(pending), 90)
+        // At this point the 24 pt clock draws its white outline; the smaller
+        // floating clock leaves only the dark placeholder underneath.
         let rim = try sampleColor(shot, in: CGRect(
             x: pending.frame.minX + 41, y: pending.frame.midY - 35.5, width: 2, height: 1
         ))
-        XCTAssertTrue(rim.allSatisfy { $0 < 170 })
+        XCTAssertTrue(rim.allSatisfy { $0 > 170 })
     }
 
     func testClearingRestoresBrowseFiltersWithoutDuplicateChrome() {

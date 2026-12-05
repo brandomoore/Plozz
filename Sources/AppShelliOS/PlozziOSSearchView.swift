@@ -369,9 +369,9 @@ private struct PlozziOSSearchResultRow: View {
         let libraryMark = playback.visibleLibraryMark(hidesStatus: hidesStatus, seerConnected: seerConnected)
         let countLabel = playback.episodeCountAccessibilityLabel(enabled: showsEpisodeCount, hidesStatus: hidesStatus)
         let width = regular ? (metrics.posterWidth * 0.8).rounded() : (56 * metrics.scale).rounded()
-        let badgeDiameter = min(width * 3 / 7, 28 * metrics.scale).rounded()
-        let badgeInset = 2 * metrics.scale
-        let cornerRadius = regular ? metrics.posterArtworkCornerRadius : badgeDiameter / 2 + badgeInset
+        let posterMetrics = metrics.fittingPosterIndicators(toWidth: width)
+        let markLayout = posterMetrics.posterLibraryMarkLayout(badgeInset: metrics.cardInset)
+        let cornerRadius = regular ? metrics.posterArtworkCornerRadius : markLayout.diameter / 2 + markLayout.inset
         NavigationLink {
             PlozziOSItemDetailView(appModel: appModel, provider: appModel.provider(for: item), item: item)
         } label: {
@@ -383,18 +383,10 @@ private struct PlozziOSSearchResultRow: View {
                 .artworkOnly(
                     cornerRadius: cornerRadius, cornerStyle: regular ? .continuous : .circular,
                     playbackTextSize: metrics.cardSubtitleFontSize,
-                    playbackInset: metrics.cardInset, showsCornerStatus: libraryMark == nil || libraryMark == .requested
+                    playbackInset: metrics.cardInset, showsCornerStatus: libraryMark != .notInLibrary
                 )
-                .environment(\.plozzMetrics, metrics.fittingPosterIndicators(toWidth: width))
+                .environment(\.plozzMetrics, posterMetrics)
                 .frame(width: width, height: width * 1.5)
-                .overlay(alignment: .topTrailing) {
-                    if libraryMark == .requestable {
-                        MediaLibraryMarkView(mark: .requestable, size: badgeDiameter)
-                            .background(.black.opacity(0.65), in: Circle())
-                            .padding([.top, .trailing], badgeInset)
-                            .allowsHitTesting(false)
-                    }
-                }
                 .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: metrics.posterCaptionTopSpacing) {
                     if spoilers.shouldHideText(for: item) {

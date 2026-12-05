@@ -33,8 +33,8 @@ ranks them with a shared policy.
   and trailing edges at standard density. VoiceOver announces “Available to request.” Compact
   posters are 56 × 84 pt at standard density, with a 14 pt circular corner
   (half the 24 pt badge diameter plus its 2 pt inset). The whole row still opens detail.
-  An existing request uses the standard poster card's smaller clock and artwork
-  gradient, without the plus's dark backing disc. Neither icon is repeated
+  An existing request replaces the plus with a clock in the same slot. Both
+  use the standard poster card's symbols and artwork gradient. Neither icon is repeated
   beside the type/year; VoiceOver announces “Requested” for the clock.
   The compact unwatched flag is 24 pt at standard density.
   Series and season posters use the standard top-trailing unwatched-count badge

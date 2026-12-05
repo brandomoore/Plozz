@@ -199,11 +199,24 @@ public struct PlozzMetrics: Equatable, Sendable {
 
     /// Density-scaled watched check: a 20pt minimum on touch, 36pt on TV.
     public private(set) var watchedBadgeSize: CGFloat
+    private var fittedPosterIndicatorWidth: CGFloat?
+
+    public func posterLibraryMarkLayout(badgeInset: CGFloat) -> (diameter: CGFloat, inset: CGFloat) {
+        if let width = fittedPosterIndicatorWidth {
+            return (min(width * 3 / 7, 28 * scale).rounded(), 2 * scale)
+        }
+        return (watchedBadgeSize, floatingBadgeInset(minimum: badgeInset))
+    }
+
+    func floatingBadgeInset(minimum: CGFloat) -> CGFloat {
+        max(minimum, MediaWatchIndicatorStyle.floatingInset(for: watchedBadgeSize))
+    }
 
     /// A purely proportional mark disappears into a small poster's rounded corner.
     /// Keep the whole flag or badge legible without using the full-card minimum.
     public func fittingPosterIndicators(toWidth width: CGFloat) -> Self {
         var result = self
+        result.fittedPosterIndicatorWidth = width
         let fraction = width / PlozzTheme.Metrics.posterWidth
         result.unwatchedFlagSize = min(unwatchedFlagSize, max(24 * scale, PlozzTheme.Metrics.unwatchedFlagSize * fraction))
         result.watchedBadgeSize = min(watchedBadgeSize, max(18 * scale, PlozzTheme.Metrics.watchedBadgeSize * fraction))
