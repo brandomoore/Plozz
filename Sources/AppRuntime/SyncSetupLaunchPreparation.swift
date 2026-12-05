@@ -12,8 +12,8 @@ public enum SyncSetupLaunchPreparation {
         profiles: ProfileStore = ProfileStore(secureStore: KeychainStore(service: "com.plozz.app.household"))
     ) -> ProfilesModel? {
         guard prepare(flag: flag, profiles: profiles) else { return nil }
-        let model = ProfilesModel(store: profiles)
         do {
+            let model = try ProfilesModel(preparingForLaunch: profiles)
             let roster = try model.confirmedSourceRoster()
             guard Set(roster) == Set(model.profiles),
                   roster.contains(where: { $0.id == model.activeProfileID }) else {

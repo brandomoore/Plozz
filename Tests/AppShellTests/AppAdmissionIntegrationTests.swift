@@ -43,13 +43,19 @@ final class AppAdmissionIntegrationTests: XCTestCase {
         var failMembershipReads = false
         var failRosterReads = false
         var failRosterWrites = false
+        var failLegacyPINReads = false
+        var failBestEffortRosterReads = false
 
         func setString(_ value: String, for key: String) throws {
             if failRosterWrites, key == "com.plozz.profiles.v1" { throw CocoaError(.fileWriteUnknown) }
             try storage.setString(value, for: key)
         }
-        func string(for key: String) -> String? { try? readString(for: key) }
+        func string(for key: String) -> String? {
+            if failBestEffortRosterReads, key == "com.plozz.profiles.v1" { return nil }
+            return try? readString(for: key)
+        }
         func readString(for key: String) throws -> String? {
+            if failLegacyPINReads, key == "com.plozz.profiles.parentalPIN" { throw CocoaError(.fileReadUnknown) }
             if failRosterReads, key == "com.plozz.profiles.v1" { throw CocoaError(.fileReadUnknown) }
             if failMembershipReads, key.hasPrefix("com.plozz.profile.activeAccounts.") {
                 throw CocoaError(.fileReadUnknown)
@@ -344,6 +350,44 @@ final class AppAdmissionIntegrationTests: XCTestCase {
         XCTAssertEqual(profiles.storedActiveAccountIDs(for: ownerID), [])
         XCTAssertEqual(profiles.storedActiveAccountIDs(for: viewer.id), [])
         XCTAssertEqual(harness.accounts.loadAccounts().map(\.id), [login.id])
+    }
+
+    func testUnreadableLegacyPINBlocksLaunchUntilKidsRestrictionsAreRestored() throws {
+        let secure = AdmissionMembershipStore()
+        let harness = try makeHarness(profileSecrets: secure)
+        var kid = harness.profiles.add(name: "Kid", activeAccountIDs: [])
+        kid.replaceKidsProfile(with: true)
+        harness.profiles.update(kid)
+        harness.profiles.select(kid.id)
+        let store = ProfileStore(defaults: harness.defaults, secureStore: secure)
+        let flag = SyncSetupFeatureFlag(defaults: harness.defaults)
+        let legacyPIN = try XCTUnwrap(ParentalPIN.make(pin: "4821", iterations: 64))
+        store.setParentalPIN(legacyPIN)
+        secure.failLegacyPINReads = true
+        XCTAssertNil(SyncSetupLaunchPreparation.prepareProfiles(flag: flag, profiles: store))
+        secure.failLegacyPINReads = false
+        let restored = try XCTUnwrap(SyncSetupLaunchPreparation.prepareProfiles(flag: flag, profiles: store))
+        XCTAssertEqual(restored.activeProfileID, kid.id)
+        XCTAssertTrue(restored.managementRequiresParentalPIN)
+        XCTAssertEqual(restored.parentalPIN, legacyPIN)
+        XCTAssertEqual(try store.readProfiles().first?.parentalPIN, legacyPIN)
+        secure.failLegacyPINReads = true
+        let migrated = try XCTUnwrap(SyncSetupLaunchPreparation.prepareProfiles(flag: flag, profiles: store))
+        XCTAssertTrue(migrated.managementRequiresParentalPIN)
+    }
+
+    func testRememberedViewerIsResolvedAgainstTheLoadedRoster() throws {
+        let secure = AdmissionMembershipStore()
+        let harness = try makeHarness(profileSecrets: secure)
+        let viewer = harness.profiles.add(name: "Viewer", activeAccountIDs: [])
+        harness.profiles.select(viewer.id)
+        secure.failBestEffortRosterReads = true
+        let profiles = try XCTUnwrap(SyncSetupLaunchPreparation.prepareProfiles(
+            flag: SyncSetupFeatureFlag(defaults: harness.defaults),
+            profiles: ProfileStore(defaults: harness.defaults, secureStore: secure)
+        ))
+        XCTAssertTrue(profiles.hasRememberedSelection)
+        XCTAssertEqual(profiles.activeProfileID, viewer.id)
     }
 
     func testFreshLaunchRetriesAnUnwrittenDefaultWithoutChangingTheCloudSetupChoice() throws {
