@@ -383,13 +383,13 @@ private struct PlozziOSSearchResultRow: View {
                 .artworkOnly(
                     cornerRadius: cornerRadius, cornerStyle: regular ? .continuous : .circular,
                     playbackTextSize: metrics.cardSubtitleFontSize,
-                    playbackInset: metrics.cardInset, showsCornerStatus: libraryMark == nil
+                    playbackInset: metrics.cardInset, showsCornerStatus: libraryMark == nil || libraryMark == .requested
                 )
                 .environment(\.plozzMetrics, metrics.fittingPosterIndicators(toWidth: width))
                 .frame(width: width, height: width * 1.5)
                 .overlay(alignment: .topTrailing) {
-                    if let libraryMark, libraryMark == .requestable || libraryMark == .requested {
-                        MediaLibraryMarkView(mark: libraryMark, size: badgeDiameter)
+                    if libraryMark == .requestable {
+                        MediaLibraryMarkView(mark: .requestable, size: badgeDiameter)
                             .background(.black.opacity(0.65), in: Circle())
                             .padding([.top, .trailing], badgeInset)
                             .allowsHitTesting(false)
