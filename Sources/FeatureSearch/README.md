@@ -29,8 +29,8 @@ ranks them with a shared policy.
 
 - iPhone/iPad mix requestable titles into Top Results, Movies and TV Shows;
   they do not show a separate Not in Your Library filter. Posters stay in full
-  color. Requestable titles have a filled plus in the poster's top-trailing corner, without
-  repeated visible text; VoiceOver announces “Available to request.” Compact
+  color. Requestable titles have a filled plus inset 3 pt from the poster's top
+  and trailing edges at standard density. VoiceOver announces “Available to request.” Compact
   posters are 56 × 84 pt at standard density. The whole row still opens detail.
   A clock and “Requested” on the type/year line mark an existing request.
   Series and season posters use the standard top-trailing unwatched-count badge
