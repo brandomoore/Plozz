@@ -27,14 +27,13 @@ ranks them with a shared policy.
 
 ## Invariants
 
-- Compact iPhone/iPad Search rows place episode counts and library/request status
-  on the type/year line, which can wrap at larger text sizes. Inset dividers start
-  at the text, not the poster. Watch marks and progress stay on the artwork.
-  Regular-width iPad retains its poster indicators and grid spacing. On both
-  layouts, **Available to request** posters use the missing-season treatment:
-  grayscale artwork at 25% opacity inside a dashed outline. Titles, status labels
-  and controls stay at normal contrast. Already-requested titles and playable
-  series with more seasons to request keep their usual artwork.
+- iPhone/iPad mix requestable titles into Top Results, Movies and TV Shows;
+  they do not show a separate Not in Your Library filter. Posters stay in full
+  color. An outline plus on the type/year line means available to request
+  (spoken by VoiceOver); a clock and “Requested” mark an existing request.
+  Compact rows also put episode counts on this line and start dividers at the
+  text. Regular-width iPad keeps counts on the artwork. Watch marks and
+  progress stay on the artwork in both layouts.
 - Apple TV shows result types in the native search bar below the keyboard.
   The centered filters and their side rules replace the keyboard separator;
   results do not repeat the filter or its heading. Down enters the filters

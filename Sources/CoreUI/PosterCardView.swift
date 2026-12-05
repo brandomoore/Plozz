@@ -63,7 +63,6 @@ public struct PosterCardView: View {
         let playbackInset: CGFloat
         let showsPlaybackIndicators: Bool
         let showsCornerStatus: Bool
-        let showsMissingArtwork: Bool
     }
 
     @PlozzCardFocus private var isFocused: Bool
@@ -242,13 +241,13 @@ public struct PosterCardView: View {
     /// without installing a second focus target, context menu, or detail transition.
     public func artworkOnly(
         cornerRadius: CGFloat, playbackTextSize: CGFloat, playbackInset: CGFloat,
-        showsPlaybackIndicators: Bool = true, showsCornerStatus: Bool = true, showsMissingArtwork: Bool = false
+        showsPlaybackIndicators: Bool = true, showsCornerStatus: Bool = true
     ) -> Self {
         var result = self
         result.artworkOnlyConfiguration = ArtworkOnlyConfiguration(
             cornerRadius: cornerRadius, playbackTextSize: playbackTextSize,
             playbackInset: playbackInset, showsPlaybackIndicators: showsPlaybackIndicators,
-            showsCornerStatus: showsCornerStatus, showsMissingArtwork: showsMissingArtwork
+            showsCornerStatus: showsCornerStatus
         )
         return result
     }
@@ -1066,10 +1065,6 @@ public struct PosterCardView: View {
                 image.resizable()
                     .aspectRatio(contentMode: PosterCardPresentation.fitsArtwork(for: item) ? .fit : .fill)
                     .blur(radius: hideThumbnail && spoilerSettings.mode == .blur ? 28 : 0)
-                    .plozzMissingMediaArtwork(
-                        artworkOnlyConfiguration?.showsMissingArtwork == true,
-                        cornerRadius: artworkOnlyConfiguration?.cornerRadius ?? metrics.posterArtworkCornerRadius
-                    )
                     .overlay(alignment: .topTrailing) {
                         if PosterCardPresentation.usesFolderArtwork(for: item.kind) {
                             FolderNavigationBadge(size: metrics.folderNavigationBadgeSize)

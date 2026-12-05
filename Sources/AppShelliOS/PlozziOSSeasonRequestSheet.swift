@@ -134,9 +134,16 @@ struct PlozziOSSeasonPickerArtwork: View {
         let outline = MediaArtworkPlaceholder(symbol: .media).opacity(isMissing ? 0.92 : 1)
         if !references.isEmpty, spoilerMode != .placeholder {
             FallbackAsyncImage(references: references, prefersPrimaryReference: true, variant: variant) { image in
-                ArtworkFillImage(image)
-                    .blur(radius: isMissing && spoilerMode == .blur ? 10 : 0, opaque: true)
-                    .plozzMissingMediaArtwork(isMissing)
+                if isMissing {
+                    outline.background {
+                        ArtworkFillImage(image)
+                            .blur(radius: spoilerMode == .blur ? 10 : 0, opaque: true)
+                            .saturation(0)
+                            .opacity(0.25)
+                    }
+                } else {
+                    ArtworkFillImage(image)
+                }
             } placeholder: {
                 outline
             }

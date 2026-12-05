@@ -85,21 +85,6 @@ public struct MediaArtworkPlaceholder: View {
     }
 }
 
-public extension View {
-    /// Keep the unavailable-media outline legible over artwork without dimming
-    /// the labels, status icons, or controls around it.
-    @ViewBuilder
-    func plozzMissingMediaArtwork(_ isMissing: Bool, cornerRadius: CGFloat = 6) -> some View {
-        if isMissing {
-            MediaArtworkPlaceholder(symbol: .media, cornerRadius: cornerRadius)
-                .opacity(0.92)
-                .background { self.saturation(0).opacity(0.25) }
-        } else {
-            self
-        }
-    }
-}
-
 struct ArtworkPlaceholderContent<Symbol: View>: View {
     let title: Text?
     let foreground: Color
