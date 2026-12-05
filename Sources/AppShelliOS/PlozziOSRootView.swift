@@ -23,7 +23,7 @@ extension EnvironmentValues {
 
 @MainActor
 private enum PlozziOSProcessComposition {
-    static let appModel = PlozziOSAppModel()
+    static let appModel = LazyViewState<PlozziOSAppModel>()
 }
 
 public struct PlozziOSRootView: View {
@@ -85,8 +85,10 @@ public struct PlozziOSRootView: View {
     @State private var settingsShellIdentity: (profileID: String, value: String)?
     private var releaseNotes: ReleaseNotesModel { .shared }
 
-    public init() {
-        _appModel = State(initialValue: PlozziOSProcessComposition.appModel)
+    public init(profiles: ProfilesModel) {
+        _appModel = State(initialValue: PlozziOSProcessComposition.appModel.value {
+            PlozziOSAppModel(profilesModel: profiles)
+        })
     }
 
     init(appModel: PlozziOSAppModel, homeViewModelBox: LazyViewState<HomeViewModel>? = nil) {

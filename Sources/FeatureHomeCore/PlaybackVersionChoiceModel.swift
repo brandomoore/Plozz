@@ -90,9 +90,11 @@ public final class PlaybackVersionChoiceModel {
         try Task.checkCancellation()
         guard owner == id, isCurrent() else { throw CancellationError() }
         if local == nil {
+            let itemStart = Date()
             let resolved = try await PlaybackPreparationDiagnostics.capture(provider: provider.kind, operation: .versions) {
                 try await provider.playbackItem(id: opened.id)
             }
+            let itemTook = HandoffDiagnostics.ms(itemStart)
             try Task.checkCancellation()
             guard owner == id, isCurrent() else { throw CancellationError() }
             guard resolved.id == opened.id, resolved.kind == opened.kind,
@@ -106,12 +108,15 @@ public final class PlaybackVersionChoiceModel {
             }
             item = PlayerVersionSelection.item(opened: opened, resolved: resolved, authoritativeVersions: true)
             if item.seriesID == nil { item.seriesID = resolved.seriesID }
+            var discoveryTook = "none"
             if let sourceResolver {
                 var discoveryItem = resolved
                 discoveryItem.sourceAccountID = item.sourceAccountID
                 discoveryItem.sources = item.sources
                 discoveryItem.rejectedSourceIDs.formUnion(item.rejectedSourceIDs)
+                let discoveryStart = Date()
                 let discovery = await sourceResolver(discoveryItem)
+                discoveryTook = HandoffDiagnostics.ms(discoveryStart)
                 try Task.checkCancellation()
                 guard owner == id, isCurrent() else { throw CancellationError() }
                 item.rejectedSourceIDs.formUnion(discovery.rejectedSourceIDs)
@@ -123,9 +128,15 @@ public final class PlaybackVersionChoiceModel {
                     item.sources.append(source)
                 }
             }
+            let editionsStart = Date()
             item = try await Self.resolvingAlternateInventories(in: item, provider: provider) {
                 self.owner == id && isCurrent()
             }
+            HandoffDiagnostics.emit(
+                "versions READY item=\(itemTook) discovery=\(discoveryTook)"
+                    + " editions=\(HandoffDiagnostics.ms(editionsStart)) sources=\(item.sources.count)"
+                    + " provider=\(provider.kind.rawValue)"
+            )
             if !item.explicitSourceSelection
                 || (settings.settings.versionSelectionMode == .serverOrder && !item.explicitVersionSelection) {
                 item = item.selectingVersion(nil)

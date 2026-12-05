@@ -324,6 +324,33 @@ final class HDRTransitionModelTests: XCTestCase {
         XCTAssertEqual(model.veilOpacity, 1)
     }
 
+    func testPreservedSDRHandoffRevealsWhenProbeConfirmsSDR() {
+        let model = HDRTransitionModel()
+        model.isFrameRateFadeEnabled = true
+        let pending = EffectiveDynamicRange.awaitingEngineProbe(hint: .sdr)
+        model.synchronize(with: pending, inheritedPreservedRange: .sdr)
+        XCTAssertEqual(model.veilOpacity, 1)
+
+        model.reconcile(
+            from: pending,
+            to: .resolved(.sdr, authority: .engineProbe),
+            inheritedPreservedRange: .sdr
+        )
+
+        XCTAssertEqual(model.veilOpacity, 0)
+    }
+
+    func testKeptSDRModeWithoutInheritanceWaitsForTheFrameRateSwitch() {
+        let model = HDRTransitionModel()
+        model.isFrameRateFadeEnabled = true
+        let pending = EffectiveDynamicRange.awaitingEngineProbe(hint: .sdr)
+        model.synchronize(with: pending)
+
+        model.reconcile(from: pending, to: .resolved(.sdr, authority: .engineProbe))
+
+        XCTAssertEqual(model.veilOpacity, 1)
+    }
+
     func testRestartProbeTransitionRearmsAfterPriorVeilLowered() {
         let model = HDRTransitionModel()
         model.beginProbeTransition()
@@ -529,6 +556,42 @@ final class HDRTransitionModelTests: XCTestCase {
         sleeper.release(matching: 0.1)
         _ = await waiter.value
         XCTAssertTrue(faded)
+    }
+
+    func testFastExitReachesBlackWithoutArmingASettleWait() async {
+        let sleeper = TaggedSleeper()
+        let model = makeModel(sleeper)
+        model.beginOnDemandExit(kind: nil)
+        XCTAssertTrue(model.isVeiled)
+        model.displayDidSettle()
+        var faded = false
+        let waiter = Task { @MainActor in
+            await model.awaitVeilOpaque()
+            await model.waitForExit()
+            faded = true
+        }
+        await assertEventually { sleeper.pendingCount == 1 }
+        XCTAssertFalse(faded)
+        sleeper.release(matching: model.configuration.fastFade)
+        _ = await waiter.value
+        XCTAssertTrue(faded)
+    }
+
+    func testOnDemandRateOnlyHandoffWithRateMatchingOffUsesFastFadeEvenInHDR() async {
+        let sleeper = TaggedSleeper()
+        let model = makeModel(sleeper)
+        let pending = EffectiveDynamicRange.awaitingEngineProbe(hint: .hdr10)
+        let entry = Task { await model.prepareOnDemandEntry(from: .hdr10, to: pending, keptRange: .hdr10, unchanged: false) }
+        await assertEventually { sleeper.pendingCount == 1 }
+        XCTAssertTrue(model.isVeiled)
+        XCTAssertEqual(model.fadeDuration, model.configuration.fastFade)
+        sleeper.release(matching: model.configuration.fastFade)
+        await entry.value
+        model.didPrepareOnDemandEntry()
+        XCTAssertFalse(model.isVeiled)
+        model.reconcile(from: pending, to: .resolved(.dolbyVision, authority: .engineProbe))
+        XCTAssertTrue(model.isVeiled, "A corrected dynamic range still requires protection")
+        model.cancelTransition()
     }
 
     func testEnterRevealUnaffectedByExitPath() async {

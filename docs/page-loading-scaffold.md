@@ -136,8 +136,14 @@ loading and reveal behavior stable:
 - Reserve the stage's final height before artwork resolves; never let a resource
   response change the hero band's geometry.
 - Mobile portrait detail shares Home's window-relative artwork height and mirrored
-  continuation. The title sits at the artwork's lower edge; metadata and actions
-  grow below it. Series seasons remain immediately below the complete header.
+  continuation. With the native vertical toolbar, Home leaves its paging dots
+  visible without scrolling, including when unfolded. On both displays the
+  detail action row rests 24 pt above the window bottom and scrolls with the
+  header. Larger text can grow the header without stretching the artwork. With
+  top chrome, the title sits at the artwork's lower edge and metadata and
+  actions grow below it. On wide detail heroes the credits sit at the trailing
+  content margin, with all lines sharing a leading edge. Series seasons remain
+  below the complete header.
 - Mobile detail lifts and fades in title, metadata, actions and visible rows in order after native entry,
   using available seed metadata without waiting for artwork, ratings, cast or
   related titles. Page-owned reveal state survives lazy hero reconstruction,

@@ -1903,12 +1903,13 @@ struct WindowSafeAreaPadding: ViewModifier {
     var minimumHorizontalInset: CGFloat = 0
     var balancesLandscapeMargins = false
     var clearsCameraByRow = false
+    var centeredControlHeight: CGFloat?
 
     @Environment(\.layoutDirection) private var layoutDirection
     @State private var window = WindowSafeArea()
 
     func body(content: Content) -> some View {
-        let insets = isEnabled ? window.insets : .zero
+        let insets = isEnabled ? window.insets(forCenteredControlHeight: centeredControlHeight) : .zero
         let minimum = isEnabled ? minimumInset : 0
         let horizontal = isEnabled ? minimumHorizontalInset : 0
         let rtl = layoutDirection == .rightToLeft
@@ -1944,6 +1945,17 @@ struct WindowSafeArea: Equatable {
     var insets: UIEdgeInsets = .zero
     var size: CGSize = .zero
     var cameraCorners: [CGRect] = []
+
+    func insets(forCenteredControlHeight height: CGFloat?) -> UIEdgeInsets {
+        guard let height, !cameraCorners.isEmpty else { return insets }
+        let midY = (size.height + insets.top - insets.bottom) / 2
+        let band = CGRect(x: 0, y: midY - height / 2, width: size.width, height: height)
+        guard !cameraCorners.contains(where: { $0.intersects(band) }) else { return insets }
+        var result = insets
+        result.left = min(insets.left, insets.right)
+        result.right = result.left
+        return result
+    }
 }
 
 private struct WindowSafeAreaReader: UIViewRepresentable {
@@ -1984,10 +1996,20 @@ private struct WindowSafeAreaReader: UIViewRepresentable {
             let bounds = window.bounds
             var value = WindowSafeArea(insets: insets, size: bounds.size)
             #if canImport(SwiftUI, _version: 8.0.85)
-            if #available(iOS 27.1, *), bounds.width > bounds.height, insets.left != insets.right {
-                value.cameraCorners = window.reservedRegions(kind: .occlusion).map(\.frame).filter { rect in
+            if #available(iOS 27.1, *), insets.left != insets.right {
+                let occlusions = window.reservedRegions(kind: .occlusion).map(\.frame)
+                value.cameraCorners = occlusions.filter { rect in
                     (rect.minY <= bounds.minY || rect.maxY >= bounds.maxY) && rect.height < bounds.height
                         && (insets.left > insets.right ? rect.minX <= bounds.minX : rect.maxX >= bounds.maxX)
+                }
+                // The window can still reserve its browsing toolbar's edge in a
+                // fullscreen player. That strip isn't a physical display cutout.
+                let bar = window.traitCollection.verticalBarEdge
+                let rtl = window.effectiveUserInterfaceLayoutDirection == .rightToLeft
+                if occlusions.isEmpty, bar != .unspecified,
+                   (insets.left > insets.right) == ((bar == .leading) != rtl) {
+                    value.insets.left = min(insets.left, insets.right)
+                    value.insets.right = value.insets.left
                 }
             }
             #endif
@@ -1995,6 +2017,11 @@ private struct WindowSafeAreaReader: UIViewRepresentable {
             reported = value
             // Never during SwiftUI's own update pass.
             DispatchQueue.main.async { [weak self] in self?.onChange?(value) }
+        }
+
+        override func safeAreaInsetsDidChange() {
+            super.safeAreaInsetsDidChange()
+            report()
         }
     }
 }

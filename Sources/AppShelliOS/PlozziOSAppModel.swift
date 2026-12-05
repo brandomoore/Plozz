@@ -830,6 +830,7 @@ final class PlozziOSAppModel {
         appAdmissionStore: any AppAdmissionStoring = AppAdmissionStore(),
         accountStore suppliedAccountStore: AccountStore? = nil,
         profileStore: (any ProfilePersisting)? = nil,
+        profilesModel: ProfilesModel? = nil,
         profileSetupCheckpoints: ProfileSetupCheckpointStore = .init(),
         seerService suppliedSeerService: SeerService? = nil,
         appLanguage: AppLanguageSettingsModel? = nil,
@@ -882,7 +883,7 @@ final class PlozziOSAppModel {
             into: registry,
             durableLocalStateStore: durableLocalStateStore
         )
-        let profiles = ProfilesModel(
+        let profiles = profilesModel ?? ProfilesModel(
             store: profileStore ?? ProfileStore(
                 secureStore: KeychainStore(service: "com.plozz.app.household")
             )

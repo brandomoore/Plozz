@@ -593,6 +593,23 @@ public final class ItemDetailViewModel {
     private nonisolated(unsafe) var enrichmentTask: Task<Void, Never>?
     @ObservationIgnored private var detailMetadataTask: Task<Void, Never>?
     @ObservationIgnored private var episodePrefetchTask: Task<Void, Never>?
+    private struct CompletedLoadSource: Equatable {
+        let generation: UInt64
+        let itemID: String
+        let accountID: String?
+    }
+    /// Set only when `load()` ran to its end uncancelled for this source.
+    @ObservationIgnored private var completedLoadSource: CompletedLoadSource?
+    /// `load()` awaits cast and metadata, but hiding the page cancels that fetch
+    /// without necessarily cancelling the load, so such a load is not finished.
+    @ObservationIgnored private var enrichmentSuspendedDuringLoad = false
+    /// Watch mutations can move the server's resume episode, which they cannot
+    /// recompute locally. A reveal with changes newer than the last server load or
+    /// return refresh fetches them; a failed or superseded refresh leaves them pending.
+    @ObservationIgnored private var watchChangeCount: UInt64 = 0
+    @ObservationIgnored private var refreshedWatchChangeCount: UInt64 = 0
+    /// Hiding the page cancels the opening-season prefetch; a kept page restarts it.
+    @ObservationIgnored private var openingSeasonPrefetchID: String?
     /// Season whose episodes the viewer most recently had on screen; the snapshot
     /// persists that one so a revisit paints the rail immediately.
     @ObservationIgnored private var lastLoadedSeasonID: String?
@@ -858,8 +875,33 @@ public final class ItemDetailViewModel {
         }
     }
 
+    /// The appearance load, rerun when a pushed page pops back. A page whose load
+    /// finished for this source is kept; after a watch change it runs the return
+    /// refresh instead of the full load.
+    public func loadIfNeeded() async {
+        let start = Date()
+        var action = "keep"
+        defer { HandoffDiagnostics.emit("detail APPEAR action=\(action) took=\(HandoffDiagnostics.ms(start))") }
+        guard case .loaded = state, completedLoadSource == currentLoadSource else {
+            action = "load"
+            await load()
+            return
+        }
+        guard refreshedWatchChangeCount != watchChangeCount else { return }
+        action = "refresh"
+        await refreshAfterReturn()
+    }
+
+    private var currentLoadSource: CompletedLoadSource {
+        CompletedLoadSource(generation: sourceGeneration, itemID: activeItemID, accountID: activeSourceAccountID)
+    }
+
     public func load() async {
         guard !Task.isCancelled else { return }
+        completedLoadSource = nil
+        enrichmentSuspendedDuringLoad = false
+        openingSeasonPrefetchID = nil
+        let loadWatchChangeCount = watchChangeCount
         seasonLoadingSuspended = false
         var openingItem: MediaItem?
         if let openingResolver {
@@ -971,6 +1013,7 @@ public final class ItemDetailViewModel {
             relatedTitlesLoader?.prepareRecommendations(for: seed)
         }
         var startedRelated = false
+        var finishedLoad = false
         defer {
             if !startedRelated, isCurrent() { relatedTitlesLoader?.cancelRecommendationPreparation() }
         }
@@ -1068,7 +1111,7 @@ public final class ItemDetailViewModel {
                 // Publish seasons and resume independently. Explicit episode/season
                 // entries can browse immediately; SeriesEpisodeEntry owns the
                 // resume gate for entries without an explicit selection.
-                async let resumeTask: Void = publishServerResumeEpisode(
+                async let resumeTask: Bool = publishServerResumeEpisode(
                     for: item, provider: loadProvider,
                     sourceGeneration: loadSourceGeneration
                 )
@@ -1098,17 +1141,15 @@ public final class ItemDetailViewModel {
                     children: fetchedChildren,
                     resumeSeasonID: serverResumeEpisode?.seasonID
                 ) {
-                    episodePrefetchTask?.cancel()
-                    episodePrefetchTask = Task { [weak self] in
-                        await self?.loadEpisodes(for: openingSeasonID)
-                    }
+                    openingSeasonPrefetchID = openingSeasonID
+                    startOpeningSeasonPrefetch(openingSeasonID)
                 }
                 // Deliberately after the state publish: the schedule is decoration,
                 // and must never hold up the page. Cache read first (instant), then
                 // a background refresh that repaints only if it finds something new.
                 loadUpcomingSchedule(for: taggedItem)
                 persistSnapshot()
-                await resumeTask
+                let resumeLoaded = await resumeTask
                 guard !Task.isCancelled, isCurrent() else { return }
                 // Trailers and ordinary enrichment remain on the existing load
                 // path. Optional server ratings run independently of completion.
@@ -1118,6 +1159,9 @@ public final class ItemDetailViewModel {
                     provider: loadProvider,
                     sourceGeneration: loadSourceGeneration
                 )
+                // A failed season list or resume lookup is published as empty; a
+                // later reveal retries it rather than keeping that page.
+                finishedLoad = listing != nil && resumeLoaded
             } else {
                 // Leaf kinds (movie/episode/video): the hero IS the content, so
                 // publish it immediately, then load trailers/ratings off the
@@ -1151,6 +1195,7 @@ public final class ItemDetailViewModel {
                     provider: loadProvider,
                     sourceGeneration: loadSourceGeneration
                 )
+                finishedLoad = true
             }
         } catch is CancellationError {
             // Back-button during load: leave whatever state we already published
@@ -1190,6 +1235,10 @@ public final class ItemDetailViewModel {
             await loadEpisodes(for: seasonID)
             guard !Task.isCancelled, isCurrent() else { return }
             interruptedLanguageSeasonIDs.remove(seasonID)
+        }
+        if finishedLoad, !enrichmentSuspendedDuringLoad, !Task.isCancelled, isCurrent() {
+            completedLoadSource = currentLoadSource
+            refreshedWatchChangeCount = max(refreshedWatchChangeCount, loadWatchChangeCount)
         }
     }
 
@@ -1848,6 +1897,7 @@ public final class ItemDetailViewModel {
     /// it cannot keep occupying the cooperative thread pool and starve the NEXT
     /// page's `provider.item` (the multi-second blank-detail hang).
     public func suspendEnrichment() {
+        enrichmentSuspendedDuringLoad = true
         enrichmentTask?.cancel(); enrichmentTask = nil
         // The early metadata/cast fetch and the opening-season prefetch are page-local
         // work. Leaving them running meant a page the viewer had already left kept a
@@ -1873,6 +1923,10 @@ public final class ItemDetailViewModel {
     public func resumeEnrichmentIfNeeded() {
         if seasonLoadingResumeSourceGeneration == nil {
             seasonLoadingSuspended = false
+        }
+        if !seasonLoadingSuspended, let id = openingSeasonPrefetchID,
+           seasonEpisodes[id] == nil, seasonLoads[id] == nil {
+            startOpeningSeasonPrefetch(id)
         }
         if relatedTitlesTask == nil, relatedTitlesLoader?.hasResolved == false,
            let relatedTitlesItem {
@@ -2077,6 +2131,20 @@ public final class ItemDetailViewModel {
         var matchingItem = state.value?.item
         if !sources.isEmpty { matchingItem?.sources = sources }
         let targetsDetail = matchingItem.map(mutation.targets) == true
+        let changesWatchState = mutation.played != nil || mutation.resumePosition != nil
+            || mutation.playedPercentage != nil || mutation.cascadesToSeasonEpisodes
+        let pageItemID = state.value?.item.id
+        // Some actions post bare ids (Remove from Continue Watching), so on a series
+        // page an episode change with no item to rule it out counts too.
+        let mayBelongToSeries = state.value?.item.kind == .series && mutation.item == nil
+            && (mutation.kind == nil || mutation.kind == .episode || mutation.kind == .season)
+        if changesWatchState, targetsDetail || mayBelongToSeries
+            || (pageItemID != nil && mutation.item?.seriesID == pageItemID)
+            || state.value?.serverResumeEpisode.map(mutation.targets) == true
+            || state.value?.children.contains(where: mutation.targets) == true
+            || seasonEpisodes.values.contains(where: { $0.contains(where: mutation.targets) }) {
+            watchChangeCount &+= 1
+        }
         if targetsDetail,
            mutation.played != nil || mutation.favorite != nil
             || mutation.resumePosition != nil || mutation.playedPercentage != nil {
@@ -2332,6 +2400,7 @@ public final class ItemDetailViewModel {
         let generation = sourceGeneration
         let itemID = activeItemID
         let accountID = activeSourceAccountID
+        let refreshWatchChangeCount = watchChangeCount
         returnRefreshGeneration &+= 1
         let refreshGeneration = returnRefreshGeneration
         let isSeries = detail.item.kind == .series
@@ -2375,6 +2444,7 @@ public final class ItemDetailViewModel {
                 current.serverResumeEpisode = resume.map(tagged)
             }
             publish(current)
+            refreshedWatchChangeCount = max(refreshedWatchChangeCount, refreshWatchChangeCount)
             sources = sources.map { source in
                 guard source.accountID == accountID, source.itemID == fetched.id else { return source }
                 var copy = source
@@ -2641,35 +2711,37 @@ public final class ItemDetailViewModel {
         persistSnapshot()
     }
 
+    /// Returns whether the server answered; a failed lookup still publishes no resume.
     private func publishServerResumeEpisode(
         for item: MediaItem,
         provider: any MediaProvider,
         sourceGeneration: UInt64
-    ) async {
-        guard item.kind == .series else { return }
-        let resume = await fetchServerResumeEpisode(for: item, provider: provider)
+    ) async -> Bool {
+        guard item.kind == .series else { return true }
+        let (resume, answered) = await fetchServerResumeEpisode(for: item, provider: provider)
         guard !Task.isCancelled,
               isStillLoaded(item, sourceGeneration: sourceGeneration),
-              var detail = state.value else { return }
+              var detail = state.value else { return false }
         detail.serverResumeEpisode = resume.map(tagged)
         resumeResolution.isResolving = false
         publish(detail)
+        return answered
     }
 
     private func fetchServerResumeEpisode(
         for item: MediaItem,
         provider: any MediaProvider
-    ) async -> MediaItem? {
-        guard item.kind == .series else { return nil }
+    ) async -> (episode: MediaItem?, answered: Bool) {
+        guard item.kind == .series else { return (nil, true) }
         do {
-            return try await requestServerResumeEpisode(for: item, provider: provider)
+            return (try await requestServerResumeEpisode(for: item, provider: provider), true)
         } catch is CancellationError {
-            return nil
+            return (nil, false)
         } catch let error as AppError where error == .cancelled {
-            return nil
+            return (nil, false)
         } catch {
             PlozzLog.networking.error("Series resume lookup failed (\(String(reflecting: type(of: error))))")
-            return nil
+            return (nil, false)
         }
     }
 
@@ -3302,6 +3374,13 @@ public final class ItemDetailViewModel {
         }
         publish(detail)
         persistSnapshot()
+    }
+
+    private func startOpeningSeasonPrefetch(_ seasonID: String) {
+        episodePrefetchTask?.cancel()
+        episodePrefetchTask = Task { [weak self] in
+            await self?.loadEpisodes(for: seasonID)
+        }
     }
 
     /// Starts the external metadata (cast, overview, ratings text) fetch early.

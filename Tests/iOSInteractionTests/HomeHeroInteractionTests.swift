@@ -161,6 +161,60 @@ final class HomeHeroInteractionTests: XCTestCase {
         XCTAssertEqual(artwork.value as? String, "Hero Movie", "Vertical scrolling must not page the carousel.")
     }
 
+    func testVerticalRailDetailPlayRestsAboveWindowBottomAndScrollsWithThePage() throws {
+        try checkVerticalRailHeroLayout(unfolded: false)
+    }
+
+    func testUnfoldedHomeShowsPagingDotsAndDetailPlayRestsAboveWindowBottom() throws {
+        XCUIDevice.shared.orientation = .landscapeLeft
+        try checkVerticalRailHeroLayout(unfolded: true)
+    }
+
+    private func checkVerticalRailHeroLayout(unfolded: Bool) throws {
+        app.terminate()
+        app.launchArguments += ["--hero-native-chrome"]
+        app.launch()
+        let home = app.buttons["Home"].firstMatch
+        let search = app.buttons["Search"].firstMatch
+        XCTAssertTrue(home.waitForExistence(timeout: 10))
+        XCTAssertTrue(search.exists)
+        try XCTSkipUnless(abs(home.frame.midX - search.frame.midX) < 4
+                          && abs(home.frame.midY - search.frame.midY) > 30,
+                          "Requires a native vertical tab rail.")
+        let artwork = app.buttons["home-hero-artwork-detail"]
+        XCTAssertTrue(artwork.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let contentFrame = artwork.frame
+        let viewport = app.windows.firstMatch.frame
+        if unfolded {
+            try XCTSkipUnless(viewport.width > viewport.height && viewport.height > 600,
+                              "Requires an unfolded Duo in landscape.")
+            let dots = app.otherElements["Hero item"]
+            XCTAssertTrue(dots.exists)
+            XCTAssertTrue(viewport.contains(dots.frame), "Paging dots \(dots.frame) outside \(viewport)")
+            captureScreens("unfolded-home-hero")
+        }
+        artwork.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        let detail = app.buttons["detail-hero-play"]
+        XCTAssertTrue(detail.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        let restingBottom = detail.frame.maxY
+        XCTAssertEqual(viewport.maxY - restingBottom, 24, accuracy: 2)
+        XCTAssertTrue(app.staticTexts["Details for movie from jellyfin"].firstMatch.exists)
+        if unfolded {
+            let starring = app.staticTexts["Starring Alex Montgomery"]
+            let director = app.staticTexts["Director Jo Lee"]
+            XCTAssertTrue(starring.waitForExistence(timeout: 5))
+            XCTAssertTrue(director.exists)
+            XCTAssertEqual(director.frame.minX, starring.frame.minX, accuracy: 2)
+            let leadingInset = detail.frame.minX - contentFrame.minX
+            XCTAssertEqual(contentFrame.maxX - starring.frame.maxX, leadingInset, accuracy: 2)
+            captureScreens("unfolded-detail-hero")
+        } else {
+            capture("vertical-rail-detail-hero")
+        }
+        app.scrollViews.firstMatch.swipeUp()
+        XCTAssertTrue(!detail.isHittable || detail.frame.maxY < restingBottom - 24)
+    }
+
     func testNativeHeroChromePreservesActionsAndTabNavigation() {
         app.terminate()
         app.launchArguments += ["--hero-native-chrome"]
@@ -172,12 +226,7 @@ final class HomeHeroInteractionTests: XCTestCase {
         let profile = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Settings for ")).firstMatch
         XCTAssertTrue(profile.wait(for: \.isHittable, toEqual: true, timeout: 5), app.debugDescription)
         capture("native-home-hero")
-        for (index, screen) in XCUIScreen.screens.enumerated() {
-            let attachment = XCTAttachment(screenshot: screen.screenshot())
-            attachment.name = "native-home-hero-screen-\(index)"
-            attachment.lifetime = .keepAlways
-            add(attachment)
-        }
+        captureScreens("native-home-hero")
 
         play.tap()
         XCTAssertTrue(app.staticTexts["hero-play-count"].wait(for: \.label, toEqual: "1", timeout: 5))
@@ -189,6 +238,16 @@ final class HomeHeroInteractionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Search fixture"].waitForExistence(timeout: 5), app.debugDescription)
         app.buttons["Home"].firstMatch.tap()
         XCTAssertTrue(artwork.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    }
+
+    private func captureScreens(_ name: String) {
+        for (index, screen) in XCUIScreen.screens.enumerated() {
+            let attachment = XCTAttachment(screenshot: screen.screenshot())
+            attachment.name = "\(name)-screen-\(index)"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+
     }
 
     func testReturningFromPlayingTrailerKeepsMovieAndResumeAction() {

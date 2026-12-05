@@ -338,17 +338,43 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     public func presentationRows(
         rows: [HomeRow], content: Content, visibility: HomeLibraryVisibility,
         liveTV: HomeLiveTVSnapshot = .empty, presentation: LibraryPresentationSettings = .default,
-        showsEmptySectionMessages: Bool = true
+        showsEmptySectionMessages: Bool = true, now: Date = Date()
     ) -> [HomePresentationRow] {
         HomePresentationRow.resolve(
             rows: rows, content: content, visibility: visibility, liveTV: liveTV,
-            upcoming: upcoming.homeReleases, presentation: presentation,
+            upcoming: homeReleases(for: content, visibility: visibility, now: now), presentation: presentation,
             showsEmptySectionMessages: showsEmptySectionMessages,
             serverInfo: accounts.sourceServerInfo(), identitySources: identitySources
         )
     }
 
     public let upcoming = UpcomingFeedModel(cache: .shared)
+    private var episodeReleaseCheckedThrough = Date()
+
+    public func homeReleases(
+        for content: Content?, visibility: HomeLibraryVisibility, now: Date = Date()
+    ) -> UpcomingHomeReleases {
+        let history = visibility.isGlobalRowEnabled(.continueWatching) ? content?.continueWatching : nil
+        return upcoming.homeReleases(continuingEpisodes: history ?? [], now: now)
+    }
+
+    func nextEpisodeBoundary(for visibility: HomeLibraryVisibility) -> Date? {
+        let weekly = visibility.isGlobalRowEnabled(.upcoming)
+        let premieres = visibility.isGlobalRowEnabled(.comingSoon)
+        guard weekly || premieres else { return nil }
+        return homeReleases(for: state.value, visibility: visibility, now: episodeReleaseCheckedThrough)
+            .nextEpisodeBoundary(after: episodeReleaseCheckedThrough, includeUpcoming: weekly, includePremieres: premieres)
+    }
+
+    func recheckEpisodeRelease(at boundary: Date, for visibility: HomeLibraryVisibility) {
+        let now = Date()
+        guard canLoadContent, currentVisibility() == visibility, boundary <= now,
+              boundary > episodeReleaseCheckedThrough else { return }
+        // One post-boundary history read covers every release missed while Home was away.
+        scheduleHistoryReload()
+        episodeReleaseCheckedThrough = now
+        upcoming.refreshIfStale(now: now)
+    }
 
     public private(set) var state: LoadState<Content> = .idle {
         didSet { stateRevision &+= 1 }
@@ -648,7 +674,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                     self.applyWatchedState(mutation)
                 } else {
                     self.recommendationContext.refresh()
-                    self.schedulePlaybackReload()
+                    self.scheduleHistoryReload()
                 }
             }
         }
@@ -1089,7 +1115,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         // pre-play order while the server catches up (r8-cw-outbox-patch).
         var content: Content
         let recommendationContext = recommendationContext
-        let releaseRows = visibility.collectionSections.isEmpty ? UpcomingHomeReleases([]) : upcoming.homeReleases
+        let releaseRows = visibility.collectionSections.isEmpty
+            ? UpcomingHomeReleases([]) : homeReleases(for: state.value, visibility: visibility)
         if !visibility.usesIndividualHomeRows {
             let aggregationTask = Task.detached(priority: .userInitiated) {
                 await HomeRecommendationScope.$current.withValue(recommendationContext) {
@@ -1648,7 +1675,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                     mutation.matches(accountID: account.account.id, itemID: $0)
                 }
             }) {
-                schedulePlaybackReload()
+                scheduleHistoryReload()
             }
             return
         }
@@ -1676,7 +1703,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         // Removing the finished card isn't enough for a series: ask for its
         // successor now, even when playback started outside an empty Home.
         defer {
-            if completedEpisode { schedulePlaybackReload() }
+            if completedEpisode { scheduleHistoryReload() }
         }
         for (accountID, items) in detailResumeByAccount {
             detailResumeByAccount[accountID] = applying(mutation, toContinueWatching: items)
@@ -1749,7 +1776,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             // Still refresh, so the placed card is reconciled with the server's own
             // view — cross-server sources, episode linkage, artwork it may know
             // better — once that view catches up.
-            schedulePlaybackReload()
+            scheduleHistoryReload()
         }
         ContinueWatchingDiagnostics.emit(ContinueWatchingDiagnostics.homeMutationLine(
             played: mutation.played,
@@ -2335,8 +2362,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
               let content = state.value else { throw AppError.notFound }
         switch kind {
         case .continueWatching: return content.continueWatching
-        case .comingSoon: return upcoming.homeReleases.comingSoon.map(\.item)
-        case .upcoming: return upcoming.homeReleases.upcoming.map(\.item)
+        case .comingSoon: return homeReleases(for: content, visibility: visibility).comingSoon.map(\.item)
+        case .upcoming: return homeReleases(for: content, visibility: visibility).upcoming.map(\.item)
         case .watchlist: return content.watchlist
         case .recentlyAdded:
             return HomeRecentlyAddedPolicy.items(
@@ -2542,9 +2569,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     /// persistence wins. Keeping them out of the snapshot is what bounds it.
     private var unconfirmedContinueWatchingIDs: Set<String> = []
 
-    /// Coalesces playback-driven refreshes without losing a completion that
-    /// arrives after the current fetch started.
-    private var playbackReloadInFlight = false
+    /// Coalesces requests without losing history changes that arrive during a fetch.
+    private var historyReloadInFlight = false
 
     /// The scope keys a mutation addresses. `scopedItemIDs` already carries the
     /// exact `(account, item)` pairs the fan-out targeted; the played card
@@ -2623,16 +2649,16 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
 
     /// Fetches Next Up and confirmed episode counts, or reconciles a newly placed
     /// resume card. Existing rows remain visible throughout.
-    private func schedulePlaybackReload() {
-        guard !playbackReloadInFlight else {
+    private func scheduleHistoryReload() {
+        guard !historyReloadInFlight else {
             if isLoading { wantsReloadAfterCurrent = true }
             return
         }
-        playbackReloadInFlight = true
+        historyReloadInFlight = true
         Task { [weak self] in
             guard let self else { return }
             await self.load(showLoadingState: false)
-            self.playbackReloadInFlight = false
+            self.historyReloadInFlight = false
         }
     }
 

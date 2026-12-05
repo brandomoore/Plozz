@@ -75,8 +75,8 @@ public final class UpcomingFeedModel {
         releases.filter { !hiddenTitles.contains($0.titleKey) && filters.includes($0) }
     }
 
-    public var homeReleases: UpcomingHomeReleases {
-        UpcomingHomeReleases(releases, hiddenTitles: hiddenTitles)
+    public func homeReleases(continuingEpisodes: [MediaItem] = [], now: Date = Date()) -> UpcomingHomeReleases {
+        UpcomingHomeReleases(releases, hiddenTitles: hiddenTitles, continuingEpisodes: continuingEpisodes, now: now)
     }
 
     public func hide(_ release: UpcomingRelease) {
