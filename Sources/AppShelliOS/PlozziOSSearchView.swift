@@ -388,8 +388,8 @@ private struct PlozziOSSearchResultRow: View {
                 .environment(\.plozzMetrics, metrics.fittingPosterIndicators(toWidth: width))
                 .frame(width: width, height: width * 1.5)
                 .overlay(alignment: .topTrailing) {
-                    if libraryMark == .requestable {
-                        MediaLibraryMarkView(mark: .requestable, size: badgeDiameter)
+                    if let libraryMark, libraryMark == .requestable || libraryMark == .requested {
+                        MediaLibraryMarkView(mark: libraryMark, size: badgeDiameter)
                             .background(.black.opacity(0.65), in: Circle())
                             .padding([.top, .trailing], badgeInset)
                             .allowsHitTesting(false)
@@ -435,11 +435,11 @@ private struct PlozziOSSearchResultRow: View {
         var line = metadata
         if let libraryMark {
             switch libraryMark {
-            case .requestable:
-                return line.accessibilityLabel(Text("\(line) · \(Text("Available to request"))"))
-            case .requested, .notInLibrary:
-                let title = libraryMark == .requested ? Text("Requested") : Text(SearchSection.Kind.notInLibrary.title)
-                let status = Self.inlineMark(libraryMark.systemImage, title: title)
+            case .requestable, .requested:
+                let status = libraryMark == .requested ? Text("Requested") : Text("Available to request")
+                return line.accessibilityLabel(Text("\(line) · \(status)"))
+            case .notInLibrary:
+                let status = Self.inlineMark(libraryMark.systemImage, title: Text(SearchSection.Kind.notInLibrary.title))
                 line = Text("\(line) · \(status)")
             }
         } else if outsideLibrary {

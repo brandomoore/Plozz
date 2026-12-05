@@ -205,7 +205,7 @@ public struct PlozzMetrics: Equatable, Sendable {
     public func fittingPosterIndicators(toWidth width: CGFloat) -> Self {
         var result = self
         let fraction = width / PlozzTheme.Metrics.posterWidth
-        result.unwatchedFlagSize = min(unwatchedFlagSize, max(20 * scale, PlozzTheme.Metrics.unwatchedFlagSize * fraction))
+        result.unwatchedFlagSize = min(unwatchedFlagSize, max(24 * scale, PlozzTheme.Metrics.unwatchedFlagSize * fraction))
         result.watchedBadgeSize = min(watchedBadgeSize, max(18 * scale, PlozzTheme.Metrics.watchedBadgeSize * fraction))
         return result
     }

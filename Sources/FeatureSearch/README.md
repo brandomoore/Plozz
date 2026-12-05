@@ -33,7 +33,9 @@ ranks them with a shared policy.
   and trailing edges at standard density. VoiceOver announces “Available to request.” Compact
   posters are 56 × 84 pt at standard density, with a 14 pt circular corner
   (half the 24 pt badge diameter plus its 2 pt inset). The whole row still opens detail.
-  A clock and “Requested” on the type/year line mark an existing request.
+  An existing request shows a clock instead of the plus, in the same poster
+  corner. Neither icon is repeated beside the type/year; VoiceOver announces
+  “Requested” for the clock. The compact unwatched flag is 24 pt at standard density.
   Series and season posters use the standard top-trailing unwatched-count badge
   instead of a watch mark when counts are enabled and positive. It follows the
   profile's attached/floating style; VoiceOver reads the count on the row.

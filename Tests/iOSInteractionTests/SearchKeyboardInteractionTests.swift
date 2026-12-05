@@ -77,6 +77,11 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         } else if app.frame.width < 500 {
             XCTAssertEqual(movie.frame.minX, series.frame.minX, accuracy: 2)
             XCTAssertGreaterThan(movie.frame.minY, series.frame.minY)
+            // Just inside the enlarged flag's diagonal, outside the old 20 pt flag.
+            let flag = try sampleColor(screenshot, in: CGRect(
+                x: series.frame.minX + 44, y: series.frame.midY - 32, width: 1, height: 1
+            ))
+            XCTAssertTrue(flag.allSatisfy { $0 > 190 }, "The compact unwatched flag must stand out on the artwork.")
         }
         let capture = XCTAttachment(screenshot: screenshot)
         capture.name = "Unified Search - Top Results"
@@ -112,8 +117,8 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         app.buttons["search-scope-topResults"].tap()
         assertKeyboardDismissed()
 
-        // Both discovery rows have no poster bitmap in this fixture. Only the
-        // requestable row should paint a mark in its top-trailing corner.
+        // Both discovery rows have no poster bitmap in this fixture. The plus
+        // and the requested clock should both paint the top-trailing corner.
         let shot = app.screenshot()
         @MainActor func cornerContrast(_ row: XCUIElement) throws -> Int {
             let center = CGPoint(x: row.frame.minX + 42, y: row.frame.midY - 28)
@@ -124,7 +129,7 @@ final class SearchKeyboardInteractionTests: XCTestCase {
             }.max() ?? 0
         }
         XCTAssertGreaterThan(try cornerContrast(outside), 90)
-        XCTAssertLessThan(try cornerContrast(pending), 45)
+        XCTAssertGreaterThan(try cornerContrast(pending), 90)
     }
 
     func testClearingRestoresBrowseFiltersWithoutDuplicateChrome() {
