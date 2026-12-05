@@ -106,10 +106,18 @@ struct StaleShowcaseEntryFixture: View {
 /// native sidebar, destination handoff and Settings navigation.
 struct NativeSidebarDetailFixture: View {
     @State private var app: AppState?
+    @State private var searchInbox = TVSearchIntentInbox()
 
     var body: some View {
         Group {
             if let app { RootView(appState: app) } else { ProgressView() }
+        }
+        .environment(searchInbox)
+        .task {
+            let key = "PLOZZ_FIXTURE_DICTATED_SEARCH"
+            guard ProcessInfo.processInfo.environment[key] != nil else { return }
+            await FixtureLoadGate(notificationKey: key).wait()
+            if !Task.isCancelled { searchInbox.submit("war") }
         }
         .task {
             guard app == nil else { return }

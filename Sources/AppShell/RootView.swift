@@ -19,13 +19,18 @@ import FeatureSettings
 import FeatureSyncCloud
 import MetadataKit
 
-private struct DismissSettingsForMediaLink: ViewModifier {
+private struct DismissSettingsForExternalNavigation: ViewModifier {
     let pending: PendingPlayRequest
+    let canOpenSearch: Bool
+    @Environment(TVSearchIntentInbox.self) private var searchInbox: TVSearchIntentInbox?
     @Environment(\.dismiss) private var dismiss
 
     func body(content: Content) -> some View {
         content.onChange(of: pending.request, initial: true) { _, request in
             if request?.isMediaLink == true { dismiss() }
+        }
+        .onChange(of: canOpenSearch ? searchInbox?.pending?.id : nil, initial: true) { _, id in
+            if id != nil { dismiss() }
         }
     }
 }
@@ -100,6 +105,7 @@ enum HomeRuntimeScope {
 
 /// Top-level view that renders one screen per `SessionState`.
 public struct RootView: View {
+    @Environment(TVSearchIntentInbox.self) private var searchInbox: TVSearchIntentInbox?
     @State private var appState: AppState
     @State private var providerSetupRouter = ManagedProviderSetupRouter()
     @State private var showSyncReceive = false
@@ -617,6 +623,7 @@ public struct RootView: View {
                     }
             }
         }
+        .onChange(of: appState.profilesModel.activeProfileID, initial: true) { _, id in searchInbox?.bind(to: id) }
         .seerRequestDestination(appState.seerService)
         .environment(\.episodeRailDiagnostics, episodeDiagnosticStore)
         .environment(\.diagnosticSubmissionForm, IssueDiagnosticSubmissionForm(
@@ -950,7 +957,10 @@ public struct RootView: View {
             // Sidebar settings live above the root in a native cover, so that
             // cover must own account setup while retaining its navigation path.
             AnyView(content
-                .modifier(DismissSettingsForMediaLink(pending: appState.pendingPlay))
+                .modifier(DismissSettingsForExternalNavigation(
+                    pending: appState.pendingPlay,
+                    canOpenSearch: allowsStartupContentFocus && appState.isActiveProfileAuthorized
+                ))
                 .modifier(AccountSetupOverlay(
                     appState: appState, deviceColorScheme: systemColorScheme,
                     onAppearanceSelected: completeAppearanceIntroductions

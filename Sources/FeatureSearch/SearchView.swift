@@ -9,6 +9,7 @@ public struct SearchView: View {
     @State private var refresh = 0
     @State private var completedSearch: SearchWork?
     @State private var browseHasFocus = false
+    @Binding private var submittedTerm: String?
     @FocusState private var focusedResultID: String?
     @Environment(\.plozzPinnedSidebarInteraction) private var pinnedSidebarInteraction
 
@@ -32,6 +33,7 @@ public struct SearchView: View {
         spoilerSettings: SpoilerSettings = .default,
         isActive: Bool,
         hasBrowse: Bool,
+        submittedTerm: Binding<String?> = .constant(nil),
         @ViewBuilder browse: @escaping (Bool) -> Browse,
         onSelect: @escaping (MediaItem) -> Void
     ) {
@@ -39,6 +41,7 @@ public struct SearchView: View {
         self.spoilerSettings = spoilerSettings
         self.isActive = isActive
         self.hasBrowse = hasBrowse
+        _submittedTerm = submittedTerm
         self.browse = { AnyView(browse($0)) }
         self.onSelect = onSelect
     }
@@ -84,6 +87,12 @@ public struct SearchView: View {
         }
         #endif
         .environment(\.plozzCardCaptionView, .search)
+        .onChange(of: isActive ? submittedTerm : nil, initial: true) { _, term in
+            guard let term else { return }
+            scope = .topResults
+            viewModel.query = term
+            submittedTerm = nil
+        }
         .task(id: isActive ? work : nil) {
             guard isActive, work != completedSearch else { return }
             completedSearch = nil

@@ -108,6 +108,7 @@ struct SearchTab: View {
     /// which is where it was always doing its real work: only the visible tab may
     /// consume a pending route, so the hidden one never pushes the same page.
     let isActiveTab: Bool
+    @Binding var dictatedTerm: String?
 
     @State private var path = NavigationPath()
     @State private var tabIsPresented = false
@@ -166,7 +167,8 @@ struct SearchTab: View {
                 disabledLibraryKeys: { homeVisibility.visibility.disabledKeys },
                 seerSearch: searchesSeerr ? { @Sendable query in try await access.search(query) } : nil,
                 seerRequestAvailability: searchesSeerr ? { @Sendable item in await access.searchAvailability(item) } : nil
-            ), spoilerSettings: spoilerSettings, isActive: isActiveTab && path.isEmpty, hasBrowse: allowed) { browsing in
+            ), spoilerSettings: spoilerSettings, isActive: isActiveTab && path.isEmpty, hasBrowse: allowed,
+               submittedTerm: $dictatedTerm) { browsing in
                 DiscoverBrowseView(model: DiscoverRuntime.makeModel(
                     namespace: libraryPreferencesNamespace, accounts: accounts, identitySources: identitySources,
                     visibility: visibility, seer: seer, language: locale.identifier,
@@ -376,6 +378,9 @@ struct SearchTab: View {
         }
         .cinematicDetailNavigation(path: $path)
         .onChange(of: isActiveTab, initial: true) { _, active in tabIsPresented = active }
+        .onChange(of: isActiveTab && dictatedTerm != nil, initial: true) { _, hasSubmission in
+            if hasSubmission && !path.isEmpty { path = NavigationPath() }
+        }
         .onDisappear { tabIsPresented = false }
         .onChange(of: allowsDiscovery) { _, allowed in
             if !allowed, !path.isEmpty { path = NavigationPath() }

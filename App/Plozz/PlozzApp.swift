@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 import AppShell
 import AppRuntime
@@ -64,8 +65,24 @@ struct PlozzApp: App {
             // Back must never quit the app just because focus hasn't settled —
             // see `TVBackButtonGuard`.
             .tvBackButtonGuard()
+            .environment(SearchPlozzIntent.inbox)
             .plozzBrandScope()
             .diagnosticRecordingStatus()
         }
+    }
+}
+
+struct SearchPlozzIntent: ShowInAppSearchResultsIntent {
+    static let title: LocalizedStringResource = "Search Plozz"
+    static let searchScopes: [StringSearchScope] = [.general, .movies, .tv]
+    @MainActor static let inbox = TVSearchIntentInbox()
+
+    @Parameter(title: "Search")
+    var criteria: StringSearchCriteria
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        Self.inbox.submit(criteria.term)
+        return .result()
     }
 }

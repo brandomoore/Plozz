@@ -48,6 +48,11 @@ ranks them with a shared policy.
 - Apple TV keeps the native search field and keyboard above Discover when the
   query is empty. Typing replaces the feed with results; clearing restores it
   without replacing the search field. Result types use the native scope bar.
+  A short press of the Siri Remote's Siri button invokes tvOS in-app dictation
+  where supported. Submitting a title opens this same Search page at Top
+  Results and leaves video playback; canceling dictation does neither. tvOS
+  handles the microphone and supplies text, not audio. The app waits for an
+  authorized profile and respects the available navigation destinations.
   Episode cards label the series and show the season/episode code and episode
   title, respecting spoiler settings.
   The centered filters and their side rules replace the keyboard separator;

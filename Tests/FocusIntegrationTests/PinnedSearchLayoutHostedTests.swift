@@ -9,6 +9,41 @@ import XCTest
 
 @MainActor
 final class PinnedSearchLayoutHostedTests: XCTestCase {
+    func testDictationBeforeMountIsOneShotAndDoesNotCrossProfiles() throws {
+        let inbox = TVSearchIntentInbox()
+        inbox.submit("first title")
+        let first = try XCTUnwrap(inbox.pending?.id)
+        inbox.submit("  replacement  ")
+        inbox.submit(" \n ")
+        let latest = try XCTUnwrap(inbox.pending?.id)
+        XCTAssertNil(inbox.take(id: first, for: "viewer"))
+        XCTAssertEqual(inbox.take(id: latest, for: "viewer"), "replacement")
+        XCTAssertNil(inbox.take(id: latest, for: "viewer"))
+        inbox.submit("private title")
+        let previousViewer = try XCTUnwrap(inbox.pending?.id)
+        XCTAssertNil(inbox.take(id: previousViewer, for: "another viewer"))
+        XCTAssertNil(inbox.pending)
+    }
+
+    func testSubmittedTermUsesRetainedSearchFieldAndResetsThePreviousScope() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.close() }
+        let bar = try XCTUnwrap(searchBar(in: fixture.window))
+        try await waitFor { (bar.scopeButtonTitles?.count ?? 0) >= 2 }
+        bar.selectedScopeButtonIndex = 1
+        bar.delegate?.searchBar?(bar, selectedScopeButtonIndexDidChange: 1)
+        fixture.model.path.append(1)
+        try await waitFor { fixture.model.detailView?.window === fixture.window }
+        fixture.model.submittedTerm = "A different title"
+        XCTAssertEqual(fixture.model.search.query, "Movie")
+        fixture.model.path.removeLast()
+        try await waitFor {
+            fixture.model.submittedTerm == nil && self.searchBar(in: fixture.window)?.text == "A different title"
+        }
+        XCTAssertEqual(fixture.model.search.query, "A different title")
+        try await waitFor { self.searchBar(in: fixture.window)?.selectedScopeButtonIndex == 0 }
+    }
+
     func testSearchHeaderDoesNotMoveTheNavigationContainerWhenChromeHides() async throws {
         let fixture = try await makeFixture()
         defer { fixture.close() }
@@ -186,6 +221,7 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         let chrome = NavigationChromeModel()
         var selection = NavigationRailDestination.search
         var path = NavigationPath()
+        var submittedTerm: String?
         let search = SearchViewModel(
             accounts: [], debounceMilliseconds: 0,
             seerSearch: { _ in [MediaItem(id: "movie", title: "Movie", kind: .movie)] }
@@ -216,7 +252,8 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
 
         private var stack: some View {
             NavigationStack(path: $model.path) {
-                SearchView(viewModel: model.search, isActive: model.path.isEmpty, hasBrowse: hasBrowse) { active in
+                SearchView(viewModel: model.search, isActive: model.path.isEmpty, hasBrowse: hasBrowse,
+                           submittedTerm: $model.submittedTerm) { active in
                     BrowseProbe(model: model, active: active)
                 } onSelect: { _ in model.path.append(1) }
                     .modifier(NavigationRailSearchRootInset())
