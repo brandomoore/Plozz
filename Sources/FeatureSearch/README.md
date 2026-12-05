@@ -29,8 +29,10 @@ ranks them with a shared policy.
 
 - iPhone/iPad mix requestable titles into Top Results, Movies and TV Shows;
   they do not show a separate Not in Your Library filter. Posters stay in full
-  color. An outline plus on the type/year line means available to request
-  (spoken by VoiceOver); a clock and “Requested” mark an existing request.
+  color. Requestable titles have a filled plus centered on the poster, without
+  repeated visible text; VoiceOver announces “Available to request.” Compact
+  posters are 56 × 84 pt at standard density. The whole row still opens detail.
+  A clock and “Requested” on the type/year line mark an existing request.
   Compact rows also put episode counts on this line and start dividers at the
   text. Regular-width iPad keeps counts on the artwork. Watch marks and
   progress stay on the artwork in both layouts.

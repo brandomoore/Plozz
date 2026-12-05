@@ -108,6 +108,22 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         XCTAssertTrue(outside.label.contains("Available to request"), outside.label)
         XCTAssertFalse(outside.label.contains("Not in Your Library"), outside.label)
         XCTAssertFalse(app.buttons["search-scope-notInLibrary"].exists)
+        app.buttons["search-scope-topResults"].tap()
+        assertKeyboardDismissed()
+
+        // Both discovery rows have no poster bitmap in this fixture. Only the
+        // requestable row should paint a mark at the middle of its 56 pt poster.
+        let shot = app.screenshot()
+        @MainActor func centerContrast(_ row: XCUIElement) throws -> Int {
+            let center = CGPoint(x: row.frame.minX + 28, y: row.frame.midY)
+            let background = try sampleColor(shot, in: CGRect(x: center.x - 18, y: center.y, width: 2, height: 2))
+            return try [-5, 0, 5].map { offset in
+                let pixel = try sampleColor(shot, in: CGRect(x: center.x + CGFloat(offset) - 1, y: center.y - 1, width: 2, height: 2))
+                return colorDistance(background, pixel)
+            }.max() ?? 0
+        }
+        XCTAssertGreaterThan(try centerContrast(outside), 90)
+        XCTAssertLessThan(try centerContrast(pending), 45)
     }
 
     func testClearingRestoresBrowseFiltersWithoutDuplicateChrome() {

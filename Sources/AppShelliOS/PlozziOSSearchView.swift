@@ -368,7 +368,7 @@ private struct PlozziOSSearchResultRow: View {
             showsEpisodeCount: !regular && showsEpisodeCount, hidesStatus: spoilers.shouldHideThumbnail(for: item),
             seerConnected: seerConnected
         )
-        let width = regular ? (metrics.posterWidth * 0.8).rounded() : PlozziOSPageHeaderLayout.actionDiameter * metrics.scale
+        let width = regular ? (metrics.posterWidth * 0.8).rounded() : (56 * metrics.scale).rounded()
         NavigationLink {
             PlozziOSItemDetailView(appModel: appModel, provider: appModel.provider(for: item), item: item)
         } label: {
@@ -383,6 +383,13 @@ private struct PlozziOSSearchResultRow: View {
                 )
                 .environment(\.plozzMetrics, metrics.fittingPosterIndicators(toWidth: width))
                 .frame(width: width, height: width * 1.5)
+                .overlay {
+                    if captionStatus == .library(.requestable) {
+                        MediaLibraryMarkView(mark: .requestable, size: min(width * 0.36, 28 * metrics.scale).rounded())
+                            .background(.black.opacity(0.65), in: Circle())
+                            .allowsHitTesting(false)
+                    }
+                }
                 .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: metrics.posterCaptionTopSpacing) {
                     if spoilers.shouldHideText(for: item) {
@@ -424,8 +431,7 @@ private struct PlozziOSSearchResultRow: View {
             let status: Text
             switch captionStatus {
             case .library(.requestable):
-                return Text("\(line) · \(Image(systemName: "plus.circle"))")
-                    .accessibilityLabel(Text("\(line) · \(Text("Available to request"))"))
+                return line.accessibilityLabel(Text("\(line) · \(Text("Available to request"))"))
             case let .episodeCount(count):
                 status = Text("\(count) unwatched", comment: "Compact search result: number of episodes left unwatched in this series or season.")
             case .library(.requested):
