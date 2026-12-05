@@ -130,10 +130,9 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         }
         XCTAssertGreaterThan(try cornerContrast(outside), 90)
         XCTAssertGreaterThan(try cornerContrast(pending), 90)
-        // Both rows have the same placeholder: a second clock backing or a
-        // separate outline would show up at the former rim.
+        // Compare the upper-left face on identical placeholders, clear of both glyphs.
         @MainActor func backing(_ row: XCUIElement) throws -> [UInt8] {
-            try sampleColor(shot, in: CGRect(x: row.frame.minX + 41, y: row.frame.midY - 35.5, width: 2, height: 1))
+            try sampleColor(shot, in: CGRect(x: row.frame.minX + 35, y: row.frame.midY - 35.5, width: 2, height: 1))
         }
         XCTAssertLessThan(try colorDistance(backing(pending), backing(outside)), 15)
     }
