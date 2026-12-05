@@ -161,6 +161,8 @@ public final class ControlBarEntryModel {
     public var episodeBrowserOpen: Bool = false
     public var discVideosOpen: Bool = false
     var hasDiscActions = false
+    /// Measured even when the HUD is transparent, so overlays can rise with its reveal.
+    var transportHeight: CGFloat = 0
 
     public init() {}
 }

@@ -274,11 +274,6 @@ struct PlayerControls: View {
     /// climb toward the top edge while staying pinned to the bottom cluster.
     @State private var availableHeight: CGFloat = 0
 
-    /// Measured height of the transport block (scrubber + button row). Combined
-    /// with `availableHeight`, it lets the Style panel's top margin match its side
-    /// margin exactly rather than relying on hand-tuned constants.
-    @State private var transportHeight: CGFloat = 0
-
     /// Bumped to step the open Subtitles menu back one screen (Menu).
     @State private var panelBackRequest = 0
 
@@ -789,7 +784,7 @@ struct PlayerControls: View {
         // place. Nothing moves relative to anything else, which is what stops the
         // card reading as detached from the transport above it.
         .offset(y: infoMode ? 0 : Self.infoCardLift)
-        .onPreferenceChange(TransportHeightKey.self) { transportHeight = $0 }
+        .onPreferenceChange(TransportHeightKey.self) { model.controlBar.transportHeight = $0 }
         // The reveal's clock, and — deliberately — the ONLY animation modifier at
         // cluster level that can fire while it runs. Anything else here retimes the
         // travel mid-flight, however unrelated it looks: every other fade is scoped
@@ -1300,13 +1295,17 @@ struct PlayerControls: View {
     /// measured height until the first measurement lands.
     private var menuBottomInset: CGFloat {
         guard controlsBottom > 0, trackControlsTop > 0, controlsBottom > trackControlsTop else {
-            return transportHeight + Self.bottomMargin + Self.panelLift
+            return Self.overlayBottomInset(above: model.controlBar)
         }
         // BOTH edges in global space. The layer is inset by the tvOS safe area, so its
         // height (960) is 60pt short of its bottom edge (1020) — subtracting the
         // buttons' global top from the layer's HEIGHT put every menu 60pt too low,
         // landing it on the buttons it belongs above.
         return controlsBottom - trackControlsTop + Self.panelLift
+    }
+
+    static func overlayBottomInset(above bar: ControlBarEntryModel) -> CGFloat {
+        bar.transportHeight + bottomMargin + panelLift
     }
 
     /// A thin focusable strip just above the Info tab, present only while the card

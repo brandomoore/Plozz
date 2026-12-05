@@ -1249,14 +1249,15 @@ full-player key delivery remains an unresolved interaction-test limitation.
 Mobile Up Next uses a tappable episode card with spoiler-aware artwork, the show
 name and episode metadata, plus a separate dismiss control. There is no separate
 Play button; selecting the card advances to the next episode. Its countdown still
-follows playback time. The card shares a bottom stack with the measured transport
-content and stays above that reserved band even while controls are hidden, so
-revealing the timeline cannot cover the card or move its tap target. While the
-card is present, play/pause and both skip buttons sit above it in the same stack,
-with the title and timeline below it, instead of overlapping the card at the
-center of a narrow or large-text player. The thumbnail fills its content row,
-preserving equal outer insets even when the adjacent title wraps. Open player
-menus, expanded information cards and scrubbing temporarily hide Up Next.
+follows playback time. With playback controls hidden, the card rests at the
+bottom trailing edge of the player. Revealing the controls lifts the same card
+above the title and timeline; hiding them lowers it again. Play/pause and both
+skip buttons sit above the card when visible. On Apple TV the card likewise
+lifts for the transport overlay, but still yields to menus that take remote
+focus. Both platforms change position without sliding when Reduce Motion is on.
+The mobile thumbnail fills its content row, preserving equal outer insets even
+when the adjacent title wraps. Open player menus, expanded information cards
+and scrubbing temporarily hide Up Next.
 
 Holding on-demand video for at least one second temporarily accelerates moving
 playback to at most 2x when the engine supports it; shorter presses do not boost

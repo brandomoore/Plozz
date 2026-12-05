@@ -11,6 +11,104 @@ import XCTest
 
 @MainActor
 final class PlayerTransportPositionTests: XCTestCase {
+    func testUpNextClearsTheTransientTimelineThenRestsAtThePlayerEdge() async throws {
+        func wait(for condition: () -> Bool, line: UInt = #line) async throws {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertTrue(condition(), line: line)
+        }
+        func activeScene() -> UIWindowScene? {
+            UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+                .first { $0.activationState == .foregroundActive }
+        }
+        try await wait { activeScene() != nil }
+        let scene = try XCTUnwrap(activeScene())
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        let engine = BackgroundRecoveryEngine()
+        engine.duration = 1_800
+        let request = PlaybackRequest(
+            item: .init(id: "episode", title: "The Crossing", kind: .episode, runtime: engine.duration),
+            streamURL: try XCTUnwrap(URL(string: "https://fixture.invalid/video.mp4"))
+        )
+        let model = PlayerViewModel(
+            provider: LayoutProvider(), itemID: "episode", engineFactory: .init(makeNative: { _ in engine }),
+            adoptedResolved: .init(itemID: "episode", request: request, engineKind: .native)
+        )
+        await model.load()
+        XCTAssertEqual(model.phase, .ready)
+        model.setPaused(true)
+        let controls = model.controls
+        controls.title = "Northbound"
+        controls.subtitle = "S1, E3 · The Crossing"
+        controls.currentSeconds = 1_770
+        controls.upNextCard.info = .init(
+            episode: .init(id: "next", title: "After Dark", kind: .episode, allowsTitleBasedMetadataMatching: false),
+            showName: Text(verbatim: "Northbound"), metaLine: "S1 · E4", thumbnailURLs: [], blurThumbnail: false
+        )
+        controls.upNextCard.isPresenting = true
+        let keyboard = PlozziOSPlayerKeyboardActions()
+        let host = UIHostingController(rootView: PlozziOSPlayerControlsOverlay(
+            viewModel: model, keyboardActions: keyboard,
+            hasVersions: false, versionsPresented: false, onShowVersions: {}, onClose: {}
+        )
+            .environment(\.scenePhase, .active)
+            .environment(\._accessibilityReduceMotion, true)
+            .environment(\.themePalette, .dark)
+            .preferredColorScheme(.dark)
+            .background(Color(red: 0.15, green: 0.30, blue: 0.34)))
+        host.safeAreaRegions = []
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+
+        let layout = controls.subtitleLayout
+        func capture(_ name: String) {
+            let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+                XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
+            }
+            let attachment = XCTAttachment(image: image)
+            attachment.name = name
+            attachment.lifetime = .keepAlways
+            add(attachment)
+        }
+        for size in [CGSize(width: 852, height: 393), CGSize(width: 393, height: 852), CGSize(width: 1024, height: 768)] {
+            window.frame = CGRect(origin: .zero, size: size)
+            host.view.frame = window.bounds
+            window.layoutIfNeeded()
+            try await wait {
+                guard let timeline = layout.frame(for: .timeline), layout.frame(for: .card) != nil else { return false }
+                return abs(timeline.midX - size.width / 2) < 1
+            }
+            let raised = try XCTUnwrap(layout.frame(for: .card))
+            XCTAssertLessThan(raised.maxY, try XCTUnwrap(layout.frame(for: .title)).minY)
+            capture("Up Next \(Int(size.width))x\(Int(size.height)) shown")
+
+            try XCTUnwrap(keyboard.skip)(.forward)
+            try await wait { layout.frame(for: .title) == nil && layout.frame(for: .timeline) != nil }
+            XCTAssertLessThan(try XCTUnwrap(layout.frame(for: .card)).maxY, try XCTUnwrap(layout.frame(for: .timeline)).minY)
+            try await wait { layout.frame(for: .timeline) == nil && (layout.frame(for: .card)?.minY ?? 0) > raised.minY + 44 }
+            let resting = try XCTUnwrap(layout.frame(for: .card))
+            XCTAssertTrue(window.bounds.contains(resting))
+            XCTAssertLessThanOrEqual(size.height - resting.maxY, max(44, window.safeAreaInsets.bottom + 1))
+            XCTAssertEqual(resting.maxX, raised.maxX, accuracy: 1)
+            XCTAssertEqual(resting.size, raised.size)
+            capture("Up Next \(Int(size.width))x\(Int(size.height)) hidden")
+
+            try XCTUnwrap(keyboard.playPause)()
+            try await wait { layout.frame(for: .title) != nil && layout.frame(for: .timeline) != nil }
+            let returned = try XCTUnwrap(layout.frame(for: .card))
+            XCTAssertLessThan(returned.maxY, try XCTUnwrap(layout.frame(for: .title)).minY)
+            XCTAssertLessThan(returned.minY, resting.minY - 44)
+            XCTAssertEqual(returned.maxX, resting.maxX, accuracy: 1)
+        }
+        await model.stop()
+    }
+
     func testPausedPlayerRecoversThroughNativeSceneEventsWithFrozenSwiftUIEnvironment() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })

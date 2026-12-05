@@ -26,6 +26,7 @@ struct UpNextCardView: View {
     let onPlayNext: () -> Void
     let onDismiss: () -> Void
     let onPlayPause: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: Bool
     /// Measured height of the eyebrow/title/subtitle text column. The artwork is
     /// sized to match it exactly so the two align (the text is the tallest element
@@ -76,13 +77,12 @@ struct UpNextCardView: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            // Anchored bottom-right and lifted clear of the transport cluster so
-            // it always floats above the scrub bar, matching the Skip button.
             .padding(.trailing, 60)
-            .padding(.bottom, 200)
+            .padding(.bottom, model.controlsVisible ? PlayerControls.overlayBottomInset(above: model.controlBar) : 60)
         }
         .ignoresSafeArea()
-        .animation(.spring(response: 0.32, dampingFraction: 0.82), value: model.upNextCard.isPresenting)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: model.controlsVisible)
+        .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.82), value: model.upNextCard.isPresenting)
         .onAppear { focused = true }
         .playerPlatformAppearance()
     }

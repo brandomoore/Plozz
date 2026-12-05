@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 @MainActor
@@ -7,19 +8,26 @@ final class PlayerUpNextInteractionTests: XCTestCase {
     override func setUp() async throws {
         try await super.setUp()
         continueAfterFailure = false
-        XCUIDevice.shared.orientation = .landscapeLeft
         app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
+    }
+
+    private func openPausedPlayer(_ orientation: UIDeviceOrientation = .landscapeLeft, arguments: [String] = []) {
+        XCUIDevice.shared.orientation = orientation
         app.launchArguments = [
             "--rotation-player-fixture", "--gesture-player-fixture",
             "--keyboard-up-next-fixture", "--auto"
-        ]
+        ] + arguments
         app.launch()
         XCTAssertTrue(app.buttons["Open rotation player"].waitForExistence(timeout: 10))
         app.buttons["Open rotation player"].tap()
         XCTAssertTrue(card.waitForExistence(timeout: 25), app.debugDescription)
-        if !app.buttons["Pause"].exists { backgroundPoint.tap() }
-        XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 3))
-        app.buttons["Pause"].tap()
+        // Let the initial HUD time out before tapping so Pause cannot move out
+        // from under the tap at the end of its first auto-hide interval.
+        let pause = app.buttons["Pause"]
+        XCTAssertTrue(pause.waitForNonExistence(timeout: 10))
+        backgroundPoint.tap()
+        XCTAssertTrue(pause.waitForExistence(timeout: 3))
+        pause.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.staticTexts["gesture-rate"].wait(for: \.label, toEqual: "0.0", timeout: 3))
     }
 
@@ -32,6 +40,7 @@ final class PlayerUpNextInteractionTests: XCTestCase {
     }
 
     func testCardStaysAboveTransportInLandscapeAndPortrait() {
+        openPausedPlayer()
         assertCardClearsTransport()
         XCTAssertFalse(card.buttons["Play"].exists, "The episode card replaces the separate Play button.")
         XCTAssertTrue(app.buttons["player-up-next"].isHittable)
@@ -48,21 +57,28 @@ final class PlayerUpNextInteractionTests: XCTestCase {
         capture("up-next-portrait")
     }
 
-    func testCardAnchorSurvivesHiddenControlsAndDismissDoesNotAdvance() {
+    func testCardLowersWithHiddenControlsAndReturnsAboveTimelineWithoutAdvancing() {
+        openPausedPlayer()
         assertCardClearsTransport()
         let initialFrame = card.frame
         backgroundPoint.tap()
         XCTAssertTrue(app.otherElements["player-timeline"].waitForNonExistence(timeout: 3))
-        XCTAssertFalse(app.buttons["Subtitles"].isHittable)
-        XCTAssertTrue(card.exists)
-        XCTAssertEqual(card.frame.minY, initialFrame.minY, accuracy: 1)
-        XCTAssertEqual(card.frame.maxY, initialFrame.maxY, accuracy: 1)
+        let window = app.windows.firstMatch.frame
+        let lowered = NSPredicate { [self] _, _ in
+            card.exists && window.contains(card.frame) && window.maxY - card.frame.maxY <= 44
+                && card.frame.minY > initialFrame.minY + 44
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: lowered, evaluatedWith: app)], timeout: 3), .completed)
+        XCTAssertEqual(card.frame.maxX, initialFrame.maxX, accuracy: 1)
+        XCTAssertTrue(app.buttons["player-up-next"].isHittable)
+        XCTAssertTrue(app.buttons["Dismiss Up Next"].isHittable)
         capture("up-next-controls-hidden")
 
         backgroundPoint.tap()
         XCTAssertTrue(app.otherElements["player-timeline"].waitForExistence(timeout: 3))
         assertCardClearsTransport()
         XCTAssertEqual(card.frame.maxY, initialFrame.maxY, accuracy: 1)
+        capture("up-next-controls-revealed")
         app.buttons["Dismiss Up Next"].tap()
         XCTAssertTrue(card.waitForNonExistence(timeout: 3))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Keyboard episode 1"))
@@ -71,6 +87,7 @@ final class PlayerUpNextInteractionTests: XCTestCase {
     }
 
     func testTappingEpisodeCardAdvancesWithoutASeparatePlayButton() {
+        openPausedPlayer()
         app.buttons["player-up-next"].tap()
         XCTAssertTrue(app.staticTexts["rotation-load-count"].wait(for: \.label, toEqual: "Loads 2", timeout: 10))
         XCTAssertTrue(app.staticTexts["gesture-rate"].wait(for: \.label, toEqual: "1.0", timeout: 10))
@@ -78,22 +95,13 @@ final class PlayerUpNextInteractionTests: XCTestCase {
         XCTAssertTrue(app.buttons["Pause"].waitForNonExistence(timeout: 8))
         backgroundPoint.tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 3))
-        app.buttons["Pause"].tap()
+        app.buttons["Pause"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "Keyboard episode 2"))
             .firstMatch.waitForExistence(timeout: 5), app.debugDescription)
     }
 
     func testCardFitsPortraitAtAccessibilityTextSize() {
-        app.terminate()
-        XCUIDevice.shared.orientation = .portrait
-        app.launchArguments.append("--large-player-text")
-        app.launch()
-        XCTAssertTrue(app.buttons["Open rotation player"].waitForExistence(timeout: 10))
-        app.buttons["Open rotation player"].tap()
-        XCTAssertTrue(card.waitForExistence(timeout: 25))
-        if !app.buttons["Pause"].exists { backgroundPoint.tap() }
-        app.buttons["Pause"].tap()
-        XCTAssertTrue(app.staticTexts["gesture-rate"].wait(for: \.label, toEqual: "0.0", timeout: 3))
+        openPausedPlayer(.portrait, arguments: ["--large-player-text"])
         assertCardClearsTransport()
         XCTAssertTrue(app.buttons["player-up-next"].isHittable)
         XCTAssertTrue(app.buttons["Dismiss Up Next"].isHittable)
@@ -101,16 +109,7 @@ final class PlayerUpNextInteractionTests: XCTestCase {
     }
 
     func testWrappedTitleKeepsTheCardBetweenPlaybackControlsAndTimeline() {
-        app.terminate()
-        XCUIDevice.shared.orientation = .portrait
-        app.launchArguments.append("--long-up-next-title")
-        app.launch()
-        XCTAssertTrue(app.buttons["Open rotation player"].waitForExistence(timeout: 10))
-        app.buttons["Open rotation player"].tap()
-        XCTAssertTrue(card.waitForExistence(timeout: 25))
-        if !app.buttons["Pause"].exists { backgroundPoint.tap() }
-        app.buttons["Pause"].tap()
-        XCTAssertTrue(app.staticTexts["gesture-rate"].wait(for: \.label, toEqual: "0.0", timeout: 3))
+        openPausedPlayer(.portrait, arguments: ["--long-up-next-title"])
         assertCardClearsTransport()
         XCTAssertTrue(app.buttons["player-up-next"].isHittable)
         XCTAssertTrue(app.buttons["Dismiss Up Next"].isHittable)
@@ -124,7 +123,9 @@ final class PlayerUpNextInteractionTests: XCTestCase {
     }
 
     private func assertCardClearsTransport(file: StaticString = #filePath, line: UInt = #line) {
-        let trackControls = app.buttons["Subtitles"]
+        let trackControls = app.buttons.matching(NSPredicate(
+            format: "label IN %@", ["Playback options", "Playback settings", "Subtitles"]
+        )).firstMatch
         let playPause = app.buttons["Play"]
         let settled = NSPredicate { [self] _, _ in
             guard card.exists, trackControls.exists, playPause.exists,
@@ -147,7 +148,7 @@ final class PlayerUpNextInteractionTests: XCTestCase {
     }
 
     private func capture(_ name: String) {
-        let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        let attachment = XCTAttachment(screenshot: app.screenshot())
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
