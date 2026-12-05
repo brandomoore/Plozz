@@ -2,6 +2,36 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/076.7",
+      "version": "2026.12.5",
+      "marketingVersion": "2026.11.29",
+      "build": "76.7",
+      "releasedAt": "2026-12-05",
+      "sections": [
+        {
+          "category": "Updated",
+          "items": [
+            "Home does less work as you scroll, and returning to a movie or show keeps its details in place.",
+            "Upcoming shows use portrait posters.",
+            "Up Next moves out of the way when playback controls appear. The version picker has a simpler introduction.",
+            {"text": "Shorter transitions between episodes with the same dynamic range and frame rate. Fades still cover display changes.", "platforms": ["tvOS"]},
+            {"text": "Home, title details and playback controls fit the folded and unfolded iPhone Duo screens better.", "platforms": ["iOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            "A show could stay in Upcoming after its next episode was ready in Continue Watching.",
+            "Skipping ahead during the final credits or briefly starting the next episode could leave the wrong episode in Continue Watching.",
+            "Sorted or filtered Recently Added and network-share rows could miss titles or show them in the wrong order.",
+            "Plozz now waits for saved profiles and parental controls to load instead of opening server sign-in with the wrong viewer.",
+            {"text": "Opening the version picker from Up Next could leave remote focus behind it. Back now returns to Up Next while the current episode is still open.", "platforms": ["tvOS"]},
+            {"text": "Opening Playback Info could resize the fullscreen video.", "platforms": ["iOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/076.6",
       "version": "2026.12.3",
       "marketingVersion": "2026.11.29",
