@@ -30,7 +30,17 @@ public struct LibrarySearchQuery: Sendable {
 
     /// Equal matches keep provider order unless this catalog supplies comparable popularity scores.
     public func ranked(_ items: [MediaItem], popularityByID: [String: Double] = [:]) -> [MediaItem] {
-        let ordered = items.map { (item: $0, rank: rank($0)) }.sorted { $0.rank < $1.rank }
+        let ordered = items.map { item in
+            let strength = rank(item)
+            let isEpisode = item.kind == .episode
+            // A single common word can be the exact title of dozens of episodes.
+            // Prefer title-level word matches; let an exact episode phrase compete.
+            let tier: Int
+            if strength == Self.backendOnlyRank { tier = 3 }
+            else if isEpisode { tier = strength <= 3 ? (tokens.count > 1 ? 0 : 1) : 2 }
+            else { tier = strength == 8 ? 1 : 0 }
+            return (item: item, rank: strength, order: (tier, strength, isEpisode ? 1 : 0))
+        }.sorted { $0.order < $1.order }
         var result = ordered.map(\.item)
         guard !popularityByID.isEmpty else { return result }
 

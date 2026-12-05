@@ -1079,6 +1079,11 @@ public struct MediaRowView: View {
     /// row's title.
     private var cardsLeadingInset: CGFloat {
         guard presentation != .episodeColumn else { return leadingInset }
+        #if os(iOS)
+        if presentation == .poster {
+            return PlozziOSMediaRailLayout.artworkAlignedInset(leadingInset, metrics: layoutMetrics, cardStyle: cardStyle)
+        }
+        #endif
         return layoutMetrics.cardRowLeadingPadding(leadingInset, cardStyle: cardStyle)
     }
 
@@ -1087,6 +1092,8 @@ public struct MediaRowView: View {
         // Full-bleed artwork still needs a scrollable tail for the last card's
         // native focus lift. A parent may already have consumed the safe area.
         PlozzTheme.Metrics.screenPadding + max(trailingSafeInset, pageTrailingSafeInset)
+        #elseif os(iOS)
+        presentation == .poster ? cardsLeadingInset : PlozzTheme.Metrics.screenPadding
         #else
         PlozzTheme.Metrics.screenPadding
         #endif
@@ -1104,6 +1111,8 @@ public struct MediaRowView: View {
                 leadingInset: leadingInset,
                 cardStyle: cardStyle, showsCaption: showsRailCaption
             )
+            #elseif os(iOS)
+            return layoutMetrics.cardSlotWidth(for: .poster, cardStyle: cardStyle)
             #else
             return metrics.posterWidth
             #endif

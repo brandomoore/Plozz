@@ -3,7 +3,7 @@ import XCTest
 
 @MainActor
 final class DiscoverNavigationTests: XCTestCase {
-    func testAutomaticVisibilityFollowsConfigurationWithoutPersistingIntent() throws {
+    func testDiscoverDefaultsOnForAdultsWithoutPersistingIntent() throws {
         let suite = "DiscoverNavigationTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -12,20 +12,18 @@ final class DiscoverNavigationTests: XCTestCase {
             store: NavigationStyleSettingsStore(defaults: defaults), layoutStore: store
         )
         let state = Policy()
-        model.setDiscoveryPolicy(allowed: { !state.isKids }, isSeerrConfigured: { state.connected })
+        model.setDiscoveryPolicy { !state.isKids }
         let key = NavigationLibraryLayout.discoverKey
-        XCTAssertFalse(model.resolvedLibraryLayout.isVisible(key))
-        state.connected = true
-        XCTAssertTrue(model.resolvedLibraryLayout.isVisible(key))
+        XCTAssertTrue(model.showsDiscoverInSearch)
         XCTAssertTrue(model.resolvedLayout(
             additionallyHiddenKeys: NavigationDestinationDefaults.iOSAutomaticallyHiddenKeys
         ).isVisible(key))
-        state.connected = false
-        XCTAssertFalse(model.resolvedLibraryLayout.isVisible(key))
+        state.isKids = true
+        XCTAssertFalse(model.showsDiscoverInSearch)
         XCTAssertEqual(store.load(), .default)
     }
 
-    func testManualChoiceSurvivesConnectionChangesButNeverEnablesKidsAccess() throws {
+    func testManualChoiceSurvivesNavigationResetButNeverEnablesKidsAccess() throws {
         let suite = "DiscoverNavigationTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -36,9 +34,7 @@ final class DiscoverNavigationTests: XCTestCase {
             store: NavigationStyleSettingsStore(defaults: defaults), layoutStore: store
         )
         let state = Policy()
-        model.setDiscoveryPolicy(allowed: { !state.isKids }, isSeerrConfigured: { state.connected })
-        XCTAssertTrue(model.resolvedLibraryLayout.isVisible(key))
-        state.connected = true
+        model.setDiscoveryPolicy { !state.isKids }
         XCTAssertTrue(model.resolvedLibraryLayout.isVisible(key))
         state.isKids = true
         XCTAssertFalse(model.resolvedLibraryLayout.isVisible(key))
@@ -52,9 +48,7 @@ final class DiscoverNavigationTests: XCTestCase {
         model.showsDiscoverInSearch = false
         model.resetLibraryLayout()
         XCTAssertFalse(model.showsDiscoverInSearch)
-        state.connected = false
-        state.connected = true
-        XCTAssertFalse(model.resolvedLibraryLayout.isVisible(key))
+        XCTAssertTrue(store.load().hiddenKeys.contains(key))
     }
 
     func testRetiredDiscoverRestoresSearchWithoutAddingAnotherDestination() {
@@ -83,6 +77,5 @@ final class DiscoverNavigationTests: XCTestCase {
 
     private final class Policy {
         var isKids = false
-        var connected = false
     }
 }

@@ -65,9 +65,10 @@ for a covered page, another item's theme, or a settings preview.
   restores ordinary scrolling and pull-to-stretch. The observer does not replace
   navigation or gesture delegates. Home's sidebar/reflection layout is unchanged.
 
-- **Mobile detail rails** — Related posters and Cast & Crew portraits use Home's
+- **Mobile detail rails** — Related posters, Cast & Crew portraits, and the
+  filmography shelves on a person's page (including loading placeholders) use Home's
   viewport- and density-aware poster sizing. At standard density, phone widths
-  of at least 375 points show three full items and a partial fourth; wider
+  of at least 375 points show three full items and a quarter of the fourth; wider
   windows add columns. Cast portraits keep their circular shape and match the
   poster artwork width and spacing, including framed-card spacing. Names and
   roles use the same Dynamic Type-aware title and subtitle fonts as poster

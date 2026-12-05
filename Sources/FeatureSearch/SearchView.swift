@@ -312,7 +312,10 @@ private struct SearchCards: View {
 
     private func subtitle(for item: MediaItem) -> LocalizedStringResource? {
         guard let kind = item.kind.mediaLinkChoiceLabel else { return nil }
-        if item.kind == .episode, let episode = item.subtitle { return "\(kind) · \(episode)" }
+        if item.kind == .episode {
+            if let detail = item.episodeCaptionDetail(spoilers: spoilerSettings) { return "\(detail)" }
+            return kind
+        }
         if let year = item.productionYear { return "\(kind) · \(String(year))" }
         return kind
     }

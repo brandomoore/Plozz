@@ -46,6 +46,22 @@ final class SearchPolicyTests: XCTestCase {
         XCTAssertEqual(LibrarySearchQuery("Time").ranked([other, title]).first?.id, title.id)
     }
 
+    func testBroadEpisodeHitsDoNotCrowdOutMovieAndSeriesWordMatches() {
+        let episode = MediaItem(id: "episode", title: "War", kind: .episode, parentTitle: "The Crown")
+        let lesser = MediaItem(id: "lesser", title: "War Games", kind: .episode)
+        let film = MediaItem(id: "film", title: "War Dogs", kind: .movie)
+        let show = MediaItem(id: "series", title: "Star Wars", kind: .series)
+        let other = MediaItem(id: "other", title: "Howard", kind: .movie)
+        let sections = SearchSection.rankedSections(
+            library: [episode, lesser, other, show, film], discovery: [], query: LibrarySearchQuery("war"), limit: 40)
+        XCTAssertEqual(SearchSection.results(in: sections, scope: .topResults).map(\.id), ["film", "series", "episode", "other", "lesser"])
+        XCTAssertEqual(SearchSection.results(in: sections, scope: .episodes).map(\.id), ["episode", "lesser"])
+        let exactFilm = MediaItem(id: "exactFilm", title: "War Games", kind: .movie)
+        let partialFilm = MediaItem(id: "partialFilm", title: "War Games Live", kind: .movie)
+        XCTAssertEqual(LibrarySearchQuery("war games").ranked([lesser, partialFilm, exactFilm]).map(\.id),
+                       ["exactFilm", "lesser", "partialFilm"])
+    }
+
     func testSearchFoldingPreservesSymbolOnlyTitlesAndHandlesApostrophesAndAccents() {
         let ids = ["C#", "C++", "!!!", "Schindler’s List", "Amélie"]
         let items = ids.map { MediaItem(id: $0, title: $0, kind: .movie) }

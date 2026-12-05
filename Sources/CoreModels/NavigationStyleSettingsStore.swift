@@ -85,7 +85,6 @@ public final class NavigationStyleSettingsModel {
     public private(set) var discoveredAccountIDs: Set<String>
     public private(set) var offlineAccountIDs: Set<String> = []
     @ObservationIgnored private var discoveryAllowed: @MainActor () -> Bool = { true }
-    @ObservationIgnored private var seerrConfigured: @MainActor () -> Bool = { false }
 
     public var allowsDiscover: Bool { discoveryAllowed() }
 
@@ -98,12 +97,8 @@ public final class NavigationStyleSettingsModel {
         }
     }
 
-    public func setDiscoveryPolicy(
-        allowed: @escaping @MainActor () -> Bool,
-        isSeerrConfigured: @escaping @MainActor () -> Bool
-    ) {
+    public func setDiscoveryPolicy(_ allowed: @escaping @MainActor () -> Bool) {
         discoveryAllowed = allowed
-        seerrConfigured = isSeerrConfigured
     }
 
     public func availableNavigationKeys(_ keys: [String]) -> [String] {
@@ -113,7 +108,6 @@ public final class NavigationStyleSettingsModel {
     private func resolvedHiddenKeys(_ additional: Set<String>) -> Set<String> {
         var hidden = automaticallyHiddenKeys.union(additional)
         hidden.remove(NavigationLibraryLayout.discoverKey)
-        if !seerrConfigured() { hidden.insert(NavigationLibraryLayout.discoverKey) }
         return hidden
     }
 

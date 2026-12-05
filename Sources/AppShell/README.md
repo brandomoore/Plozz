@@ -127,7 +127,7 @@ registry.
 - **Discover is part of Search, not a separate tab.** A restored Discover
   selection resolves to Search. The navigation settings' **Show Discover in Search**
   toggle retains the profile's earlier Show/Hide choice; without an override,
-  Seerr configuration enables the feeds by default. Child profiles
+  feeds are on by default, even without Seerr. Child profiles
   cannot expose them through navigation customization or a restored selection;
   a parental Settings unlock does not override this restriction.
   TV and mobile reuse their existing media rails and detail/request flows.
@@ -145,7 +145,7 @@ registry.
   Identity-index updates revalidate loaded cards without resetting pagination.
   Pending profile-scoped watched changes survive revalidation and pagination;
   confirmed optimistic changes retire so later server updates remain authoritative.
-  With Seerr disconnected, manually enabled Discover browses public metadata.
+  With Seerr disconnected, Discover browses public metadata.
   Public requests reload the household's saved TMDb credential off the UI thread;
   requesting still requires Seerr. A configured but unreachable Seerr reports
   retryable errors rather than silently switching services.

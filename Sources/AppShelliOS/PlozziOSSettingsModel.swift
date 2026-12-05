@@ -59,7 +59,7 @@ final class PlozziOSSettingsModel {
             layoutStore: NavigationLibraryLayoutStore(namespace: namespace),
             librariesSnapshotStore: NavigationLibrariesSnapshotStore(namespace: namespace)
         )
-        navigation.setDiscoveryPolicy(allowed: allowsDiscovery, isSeerrConfigured: isSeerrConfigured)
+        navigation.setDiscoveryPolicy(allowsDiscovery)
         playback = PlaybackSettingsModel(
             store: PlaybackSettingsStore(namespace: namespace)
         )

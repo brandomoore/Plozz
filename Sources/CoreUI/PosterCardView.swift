@@ -1799,17 +1799,24 @@ public extension MediaItem {
         return Text(verbatim: title)
     }
 
+    /// For cards with the series as their heading. Don't repeat the episode's
+    /// name when it's already the heading, or expose it when spoilers are hidden.
+    func episodeCaptionDetail(spoilers: SpoilerSettings) -> String? {  // l10n:content — provider episode title and formatted season/episode code
+        guard kind == .episode else { return nil }
+        let code = seasonEpisodeLabel
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !spoilers.shouldHideText(for: self), let parentTitle, !parentTitle.isEmpty,
+              !name.isEmpty, name != parentTitle, name != code else { return code }
+        return [code, name].compactMap { $0 }.joined(separator: " · ")
+    }
+
     /// Shared provider metadata for SwiftUI cards and native library cells.
     func posterCaptionSubtitle(showsSubtitle: Bool = true, showsRuntime: Bool = true, // l10n:content — joins provider metadata and locale-resolved remaining time for native captions
                                continueWatchingSpoilers: SpoilerSettings? = nil, locale: Locale = .current) -> String? {
         var parts: [String] = []
-        if showsSubtitle, let spoilers = continueWatchingSpoilers, kind == .episode, let code = seasonEpisodeLabel {
-            parts.append(code)
-            let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !spoilers.shouldHideText(for: self), let parentTitle, !parentTitle.isEmpty,
-               !name.isEmpty, name != parentTitle, name != code {
-                parts.append(name)
-            }
+        if showsSubtitle, let spoilers = continueWatchingSpoilers, seasonEpisodeLabel != nil,
+           let episode = episodeCaptionDetail(spoilers: spoilers) {
+            parts.append(episode)
         } else if showsSubtitle, let subtitle = subtitle?.trimmingCharacters(in: .whitespacesAndNewlines), !subtitle.isEmpty {
             parts.append(subtitle)
         }

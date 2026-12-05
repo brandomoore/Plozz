@@ -16,7 +16,10 @@ ranks them with a shared policy.
   / accounts (same title + year + content type → one card with merged
   ids) so the federated view never shows obvious duplicates.
 - `LibrarySearchQuery` — ranks literal titles before normalized and original
-  titles, leading and weaker word matches. A trailing year also searches the
+  titles, leading and weaker word matches. For broad searches, movie and series
+  word matches precede episode hits. An exact multiword episode title can still
+  lead partial title matches; equally strong movie or series matches win the tie.
+  A trailing year also searches the
   title stem without discarding the literal query (such as *Blade Runner 2049*).
   Playable items precede discovery-only items at equal match strength. Library
   ties keep provider order. Seerr can use the popularity already returned with
@@ -43,10 +46,14 @@ ranks them with a shared policy.
   Individual episodes keep their season/episode code in the metadata. Progress
   stays at the bottom of the poster.
 - Apple TV shows result types in the native search bar below the keyboard.
+  Episode cards label the series and show the season/episode code and episode
+  title, respecting spoiler settings.
   The centered filters and their side rules replace the keyboard separator;
   results do not repeat the filter or its heading. Down enters the filters
   before the posters.
-- **Browsing belongs to empty Search.** Eligible profiles retain Discover's
+- **Browsing belongs to empty Search.** Discover is on by default for eligible
+  adult profiles regardless of Seerr configuration. An explicit opt-out is preserved.
+  Eligible profiles retain Discover's
   feeds and filters; Search doesn't open a second top-level page. Clearing the
   query returns to browsing. A nonempty query with no matches never shows
   unrelated recommendations.

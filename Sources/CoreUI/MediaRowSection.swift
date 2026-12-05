@@ -81,6 +81,9 @@ struct MediaRowRefreshIndicator: View {
 }
 
 public struct MediaRowScroll<Content: View>: View {
+    #if os(iOS)
+    @Environment(\.plozzCardStyle) private var cardStyle
+    #endif
     private let metrics: PlozzMetrics
     private let leadingInset: CGFloat
     private let trailingInset: CGFloat
@@ -97,8 +100,13 @@ public struct MediaRowScroll<Content: View>: View {
     }
 
     public var body: some View {
+        #if os(iOS)
+        let spacing = PlozziOSMediaRailLayout.stackSpacing(metrics: metrics, cardStyle: cardStyle)
+        #else
+        let spacing = metrics.cardSpacing
+        #endif
         ScrollView(.horizontal, showsIndicators: false) {
-            LazyHStack(spacing: metrics.cardSpacing) {
+            LazyHStack(spacing: spacing) {
                 content
             }
             #if os(iOS)

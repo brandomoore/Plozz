@@ -156,6 +156,7 @@ struct SearchTab: View {
     @ViewBuilder private func searchRoot(_ access: SearchDiscoveryAccess) -> some View {
         if isProfileAuthorized(), profilesModel?.activeProfileID == profileID {
             let allowed = allowsDiscovery
+            let searchesSeerr = allowed && seer.isConfigured
             let scope = discoveryScope
             let visibility = homeVisibility.visibility
             SearchView(viewModel: SearchViewModel(
@@ -163,8 +164,8 @@ struct SearchTab: View {
                 identitySources: identitySources,
                 titleIndex: searchTitleIndex,
                 disabledLibraryKeys: { homeVisibility.visibility.disabledKeys },
-                seerSearch: allowed ? { @Sendable query in try await access.search(query) } : nil,
-                seerRequestAvailability: allowed ? { @Sendable item in await access.searchAvailability(item) } : nil
+                seerSearch: searchesSeerr ? { @Sendable query in try await access.search(query) } : nil,
+                seerRequestAvailability: searchesSeerr ? { @Sendable item in await access.searchAvailability(item) } : nil
             ), spoilerSettings: spoilerSettings, isActive: isActiveTab && path.isEmpty, hasBrowse: allowed) { browsing in
                 DiscoverBrowseView(model: DiscoverRuntime.makeModel(
                     namespace: libraryPreferencesNamespace, accounts: accounts, identitySources: identitySources,

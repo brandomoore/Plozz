@@ -96,14 +96,10 @@ public struct PersonDetailView: View {
     /// inset instead. Everywhere else that leaves the headshot, the headings and
     /// the posters all running into the screen's edge, so the page supplies one.
     private var pageInset: CGFloat {
-        #if os(tvOS)
-        return PlozzTheme.Metrics.screenPadding
+        #if os(iOS)
+        return PlozziOSMediaRailLayout.pageInset(for: horizontalSizeClass, usesDesktopSizing: metrics.usesDesktopSizing)
         #else
-        // The same 22/36 every other iOS page in this app insets by. Stepped on
-        // the size class rather than interpolated on width, deliberately: the
-        // point of this number is that a person page lines up with Home and with
-        // a title's detail page, and those step here.
-        return horizontalSizeClass == .compact ? 22 : 36
+        return PlozzTheme.Metrics.screenPadding
         #endif
     }
 
@@ -161,7 +157,11 @@ public struct PersonDetailView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: PlozzTheme.Spacing.large) {
                 header
+                #if os(iOS)
+                PlozziOSHomeRailLayout(pageInset: pageInset) { _ in credits }
+                #else
                 credits
+                #endif
             }
             .padding(.top, PlozzTheme.Spacing.large)
         }
