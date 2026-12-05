@@ -34,6 +34,7 @@ final class TouchFeedbackInteractionTests: XCTestCase {
             XCTAssertTrue(title.waitForExistence(timeout: 30), app.debugDescription)
         }
         XCTAssertTrue(title.isHittable, app.debugDescription)
+        XCTAssertGreaterThan(title.frame.height, title.frame.width, "\(show) should use a portrait poster")
         XCTAssertFalse((title.value as? String ?? "").isEmpty, "A release card must announce its release information.")
         attachScrub(app, name: "\(fromHome ? "Home" : "Agenda") release card for \(show)")
         title.tap()

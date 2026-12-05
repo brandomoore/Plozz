@@ -322,7 +322,7 @@ a known air time drops out at that time; a date-only episode stays eligible thro
 its local air date unless the viewer's episode history rules it out. A batch shows
 only its remaining episodes and stays in Coming Soon while it includes the premiere.
 The full calendar keeps the original release dates and complete batches.
-Coming Soon uses portrait posters; Upcoming uses wide series artwork. On Classic
+Both Home release rows use portrait posters. On Classic
 and mobile Home, the caption names the title and what is arriving when. Hiding
 labels leaves the artwork clean. Narrow mobile cards shorten the wording before
 dropping anything about the date; VoiceOver keeps the full line. In Showcase the

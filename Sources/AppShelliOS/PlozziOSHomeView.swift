@@ -990,7 +990,7 @@ struct PlozziOSHomeView: View {
                             onNavigationInteraction: viewModel.noteHomeNavigationInteraction
                         )
                     case let .releases(releases):
-                        UpcomingHomeRow(title: presentation.choice.displayName, releases: releases, rowID: presentation.id) {
+                        UpcomingHomeRow(title: presentation.choice.displayName, releases: releases) {
                             showingUpcoming = true
                         }
                     case let .library(row):

@@ -688,6 +688,7 @@
     }
 
     public struct UpcomingHomeRow: View {
+        public static let artworkStyle: PosterCardView.Style = .poster
         public let title: Text
         public let releases: [UpcomingRelease]
         public let onSeeAll: () -> Void
@@ -695,12 +696,8 @@
         private let onFocusChange: ((MediaItem?) -> Void)?
         private let onCardFocused: ((MediaItem) -> Void)?
         @Environment(\.mediaItemNavigator) private var navigate
-        private let style: PosterCardView.Style
         private let isShowcase: Bool
 
-        public static func cardStyle(for id: HomeRowID) -> PosterCardView.Style {
-            id == .global(.upcoming) ? .landscape : .poster
-        }
         #if os(iOS)
             @Environment(\.plozzCardStyle) private var cardStyle
             @Environment(\.mediaItemArtworkNavigator) private var navigateArtwork
@@ -709,7 +706,6 @@
         public init(
             title: Text = Text("Coming Soon"),
             releases: [UpcomingRelease],
-            rowID: HomeRowID = .global(.comingSoon),
             isShowcase: Bool = false,
             onFocusEntered: (() -> Void)? = nil,
             onFocusChange: ((MediaItem?) -> Void)? = nil,
@@ -718,7 +714,6 @@
         ) {
             self.title = title
             self.releases = releases
-            self.style = Self.cardStyle(for: rowID)
             self.isShowcase = isShowcase
             self.onSeeAll = onSeeAll
             self.onFocusEntered = onFocusEntered
@@ -736,7 +731,7 @@
         @ViewBuilder private var rail: some View {
             #if os(tvOS)
                 MediaRowView(
-                    title: title, items: releases.map(\.item), style: style,
+                    title: title, items: releases.map(\.item), style: Self.artworkStyle,
                     leadingInset: 0, onFocusEntered: onFocusEntered,
                     onFocusChange: onFocusChange, onCardFocused: onCardFocused,
                     onSelect: { navigate?($0) }
@@ -760,7 +755,7 @@
                                     else { navigate?(release.item) }
                                 } label: {
                                     PosterCardView(
-                                        item: release.item, style: style,
+                                        item: release.item, style: Self.artworkStyle,
                                         captionSubtitle: SeriesUpcoming.releaseLine(for: release),
                                         compactCaptionSubtitle: release.compactCaption
                                     ) {}
@@ -768,7 +763,7 @@
                                 .buttonStyle(.plain)
                                 .accessibilityLabel(Text(verbatim: release.item.title))
                                 .accessibilityValue(Text(SeriesUpcoming.releaseLine(for: release)))
-                                .frame(width: metrics.cardSlotWidth(for: style, cardStyle: cardStyle))
+                                .frame(width: metrics.cardSlotWidth(for: Self.artworkStyle, cardStyle: cardStyle))
                             }
                         }
                     }
