@@ -266,17 +266,33 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
     }
 
     public func search(query: String, limit: Int, excludingLibraries disabled: [String]) async throws -> [MediaItem] {
-        guard limit > 0 else { return [] }
+        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard limit > 0, !query.isEmpty else { return [] }
+        let shortTitle = (2...3).contains(query.count) && query.allSatisfy { $0.isLetter || $0.isNumber }
         var groups: [[MediaItem]] = []
         let available = try await libraries()
         let diagnostic = SearchDiagnosticJournal.currentSource
         diagnostic?.libraries(available: available.count, excluded: available.filter { disabled.contains($0.id) }.count)
         for (index, library) in available.enumerated() where !disabled.contains(library.id) {
             diagnostic?.beginLibrary(index: index)
-            let matches = try await catalogItems(
+            var matches = try await catalogItems(
                 [URLQueryItem(name: "library_id", value: library.id),
                  URLQueryItem(name: "q", value: query)],
                 limit: limit, libraryID: library.id)
+            if shortTitle {
+                // Native q is exact-title-only for a token under four characters.
+                // Keep its episode matches; supplement only movie and series titles.
+                let kinds: [MediaItemKind] = library.kind == .video ? [.movie, .series] : [library.kind]
+                for kind in kinds {
+                    try Task.checkCancellation()
+                    do {
+                        matches += try await shortTitleMatches(query, kind: kind, libraryID: library.id, limit: limit)
+                    } catch AppError.notFound {
+                        PlozzLog.networking.debug("Silo structured search unavailable; retaining scoped native results.")
+                        break
+                    }
+                }
+            }
             if !matches.isEmpty { groups.append(matches) }
         }
         var result: [MediaItem] = []
@@ -289,6 +305,24 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
         }
         guard result.count > limit else { return result }
         return Array(LibrarySearchQuery(query).ranked(result).prefix(limit))
+    }
+
+    private func shortTitleMatches(_ title: String, kind: MediaItemKind, libraryID: String, limit: Int) async throws -> [MediaItem] {
+        struct Rule: Encodable { let field = "title"; let op = "contains"; let value: String }
+        struct Group: Encodable { let match = "all"; let rules: [Rule] }
+        struct Query: Encodable {
+            let source = "query"
+            let library_id: String
+            let type: String
+            let limit: Int
+            let skip_total = true
+            let groups: [Group]
+        }
+        struct Page: Decodable { let items: [SiloItem] }
+        let budget = min(limit, 200)
+        let query = Query(library_id: libraryID, type: kind.rawValue, limit: budget, groups: [Group(rules: [Rule(value: title)])])
+        let page: Page = try await client.request("/catalog/query", method: .post, body: JSONEncoder().encode(query))
+        return page.items.prefix(budget).map { mapCatalogItem($0, libraryID: libraryID) }
     }
 
     public func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? {

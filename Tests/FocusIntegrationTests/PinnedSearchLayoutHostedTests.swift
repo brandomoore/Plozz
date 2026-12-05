@@ -59,12 +59,19 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         XCTAssertEqual(search.convert(search.bounds, to: fixture.window).minY, 60, accuracy: 0.5)
     }
 
-    func testIdleSearchBrowsesWithoutKeyboardAndRestoresSameBrowseViewAfterClearing() async throws {
+    func testNativeSearchRemainsAboveDiscoverWhenTypingAndClearing() async throws {
         let fixture = try await makeFixture(hasBrowse: true)
         defer { fixture.close() }
         let browse = try XCTUnwrap(fixture.model.browseView)
         XCTAssertTrue(browse.isUserInteractionEnabled)
-        XCTAssertNil(searchBar(in: fixture.window))
+        try await waitFor { self.searchBar(in: fixture.window)?.bounds.isEmpty == false }
+        let bar = try XCTUnwrap(searchBar(in: fixture.window))
+        let barFrame = bar.convert(bar.bounds, to: fixture.window)
+        let browseFrame = browse.convert(browse.bounds, to: fixture.window)
+        XCTAssertGreaterThan(browseFrame.height, 0)
+        XCTAssertGreaterThanOrEqual(browseFrame.minY, barFrame.maxY - 1)
+        XCTAssertLessThan(browseFrame.minY, fixture.window.bounds.maxY)
+        XCTAssertFalse(bar.showsScopeBar)
 
         fixture.model.search.query = "Movie"
         try await waitFor {
@@ -76,9 +83,11 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         XCTAssertTrue(SearchSection.scopes(in: sections).contains(.movies))
         try await waitFor { self.searchBar(in: fixture.window)?.showsScopeBar == true }
         XCTAssertEqual(searchBar(in: fixture.window)?.scopeButtonTitles?.count, sections.count)
+        XCTAssertIdentical(searchBar(in: fixture.window), bar)
 
         fixture.model.search.query = ""
-        try await waitFor { browse.isUserInteractionEnabled && self.searchBar(in: fixture.window) == nil }
+        try await waitFor { browse.isUserInteractionEnabled && !bar.showsScopeBar }
+        XCTAssertIdentical(searchBar(in: fixture.window), bar)
         XCTAssertIdentical(fixture.model.browseView, browse)
         XCTAssertIdentical(browse.window, fixture.window)
     }

@@ -5,14 +5,12 @@ import CoreUI
 
 public struct SearchView: View {
     @State private var viewModel: SearchViewModel
-    @State private var isEditing = false
     @State private var scope = SearchSection.Kind.topResults
     @State private var refresh = 0
     @State private var completedSearch: SearchWork?
     @State private var browseHasFocus = false
     @FocusState private var focusedResultID: String?
     @Environment(\.plozzPinnedSidebarInteraction) private var pinnedSidebarInteraction
-    @Environment(\.plozzTopNavigationContentInsets) private var topNavigationInsets
 
     private let spoilerSettings: SpoilerSettings
     private let isActive: Bool
@@ -46,7 +44,7 @@ public struct SearchView: View {
     }
 
     private var query: String { SearchPolicy.normalized(viewModel.query) }
-    private var showsBrowser: Bool { hasBrowse && !isEditing && query.isEmpty }
+    private var showsBrowser: Bool { hasBrowse && query.isEmpty }
 
     public var body: some View {
         let work = SearchWork(query: viewModel.query, refresh: refresh)
@@ -54,18 +52,7 @@ public struct SearchView: View {
         ZStack {
             if hasBrowse {
                 // Keep the actual scroll views mounted, not a reconstruction of their offsets.
-                VStack(spacing: 0) {
-                    Button { isEditing = true } label: {
-                        Label("Search movies, shows, and episodes", systemImage: "magnifyingglass")
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .plozzPageActionButton(role: .secondary)
-                    .navigationEntryFocus(.content)
-                    .accessibilityIdentifier("search-browse-field")
-                    .padding(.horizontal, PlozzTheme.Metrics.screenPadding)
-                    .padding(.top, topNavigationInsets.top)
-                    browse(showsBrowser && isActive)
-                }
+                browse(showsBrowser && isActive)
                 .disabled(!showsBrowser || !isActive)
                 .allowsHitTesting(showsBrowser && isActive)
                 .accessibilityHidden(!showsBrowser || !isActive)
@@ -81,23 +68,21 @@ public struct SearchView: View {
             }
             if !showsBrowser {
                 editor
-                    #if os(tvOS)
-                    .background {
-                        NativeSearchScopes(scopes: scopes, selection: $scope)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                    #endif
-                    .searchable(text: $viewModel.query, prompt: "Search movies, shows, and episodes")
-                    #if os(tvOS)
-                    .onExitCommand(perform: hasBrowse && isActive ? endEditing : nil)
-                    #else
-                    .searchScopes($scope) {
-                        ForEach(scopes, id: \.self) { kind in Text(kind.title).tag(kind) }
-                    }
-                    #endif
             }
         }
+        #if os(tvOS)
+        .background {
+            NativeSearchScopes(scopes: scopes, selection: $scope)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+        #endif
+        .searchable(text: $viewModel.query, prompt: "Search movies, shows, and episodes")
+        #if !os(tvOS)
+        .searchScopes($scope) {
+            ForEach(scopes, id: \.self) { kind in Text(kind.title).tag(kind) }
+        }
+        #endif
         .environment(\.plozzCardCaptionView, .search)
         .task(id: isActive ? work : nil) {
             guard isActive, work != completedSearch else { return }
@@ -105,10 +90,7 @@ public struct SearchView: View {
             await viewModel.search()
             if !Task.isCancelled { completedSearch = work }
         }
-        .onChange(of: query) { previous, current in
-            scope = .topResults
-            if !previous.isEmpty, current.isEmpty { isEditing = false }
-        }
+        .onChange(of: query) { _, _ in scope = .topResults }
         .onChange(of: (isActive && (showsBrowser ? browseHasFocus : focusedResultID != nil)), initial: true) {
             _, hasFocus in pinnedSidebarInteraction?.setSearchResultsFocused(hasFocus)
         }
@@ -120,11 +102,6 @@ public struct SearchView: View {
                 refresh &+= 1
             }
         }
-    }
-
-    private func endEditing() {
-        viewModel.query = ""
-        isEditing = false
     }
 
     @ViewBuilder

@@ -45,7 +45,9 @@ ranks them with a shared policy.
   profile's attached/floating style; VoiceOver reads the count on the row.
   Individual episodes keep their season/episode code in the metadata. Progress
   stays at the bottom of the poster.
-- Apple TV shows result types in the native search bar below the keyboard.
+- Apple TV keeps the native search field and keyboard above Discover when the
+  query is empty. Typing replaces the feed with results; clearing restores it
+  without replacing the search field. Result types use the native scope bar.
   Episode cards label the series and show the season/episode code and episode
   title, respecting spoiler settings.
   The centered filters and their side rules replace the keyboard separator;
