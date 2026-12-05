@@ -354,4 +354,252 @@ final class IPTVPlaybackRedirectTests: XCTestCase {
         let received = await delivery.requestCount
         XCTAssertEqual(received, 0)
     }
+
+    func testLiveRedirectCacheExpiresAndDisablesSingleUseOrNetNegativeHosts() throws {
+        let now = OSAllocatedUnfairLock(initialState: TimeInterval(1_000))
+        let cache = IPTVLiveRedirectCache(ttl: 60, singleUseWindow: 30, uptime: { now.withLock { $0 } })
+        let originA = try XCTUnwrap(URL(string: "http://panel.example/live/u/p/1.ts"))
+        let targetA = try XCTUnwrap(URL(string: "http://edge1.example/stream/token-a"))
+        let originB = try XCTUnwrap(URL(string: "http://panel.example/live/u/p/2.ts"))
+        let targetB = try XCTUnwrap(URL(string: "http://edge2.example/stream/token-b"))
+
+        // Records and hits before TTL, expires at TTL.
+        XCTAssertTrue(cache.record(origin: originA, target: targetA))
+        XCTAssertEqual(cache.target(for: originA), targetA)
+        now.withLock { $0 += 61 }
+        XCTAssertNil(cache.target(for: originA))
+
+        // Hard single-use rejection (e.g. 403) within window disables the origin host immediately.
+        XCTAssertTrue(cache.record(origin: originA, target: targetA))
+        XCTAssertTrue(cache.record(origin: originB, target: targetB))
+        now.withLock { $0 += 5 }
+        XCTAssertTrue(cache.recordFailure(origin: originA, target: targetA, isAuthOrExpiredStatus: true))
+        XCTAssertNil(cache.target(for: originA))
+        XCTAssertNil(cache.target(for: originB))
+        XCTAssertFalse(cache.record(origin: originB, target: targetB))
+
+        // Transient 509 does not disable on the first probe, but disables once failures exceed hits (>= 2).
+        cache.clear()
+        XCTAssertTrue(cache.record(origin: originA, target: targetA))
+        XCTAssertFalse(cache.recordFailure(origin: originA, target: targetA, isAuthOrExpiredStatus: false))
+        XCTAssertTrue(cache.record(origin: originB, target: targetB))
+        XCTAssertTrue(cache.recordFailure(origin: originB, target: targetB, isAuthOrExpiredStatus: false))
+        XCTAssertFalse(cache.record(origin: originA, target: targetA))
+
+        // Reusable host with successful hits stays enabled across an isolated transient failure.
+        cache.clear()
+        XCTAssertTrue(cache.record(origin: originA, target: targetA))
+        cache.recordSuccess(origin: originA)
+        cache.recordSuccess(origin: originA)
+        XCTAssertFalse(cache.recordFailure(origin: originA, target: targetA, isAuthOrExpiredStatus: false))
+        XCTAssertTrue(cache.record(origin: originB, target: targetB))
+        XCTAssertEqual(cache.target(for: originB), targetB)
+    }
+
+    func testLiveRedirectCacheRecordsOnFirstTuneAndBypassesOriginOnSecondTune() async throws {
+        let tsPayload = Data(repeating: 0x47, count: 188 * 4)
+        let delivery = try IPTVTestHTTPServer { _ in
+            .init(data: tsPayload, headers: ["Content-Type": "video/mp2t"])
+        }
+        let deliveryURL = try await delivery.start().appendingPathComponent("edge/live.ts")
+        addTeardownBlock { await delivery.stop() }
+
+        let originServer = try IPTVTestHTTPServer { _ in
+            .init(status: 302, headers: ["Location": deliveryURL.absoluteString])
+        }
+        let origin = try await originServer.start().appendingPathComponent("live/1.ts")
+        addTeardownBlock { await originServer.stop() }
+
+        let cache = IPTVLiveRedirectCache()
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+
+        // Tune 1: cache miss hits origin, follows 302, validates body, and records redirect.
+        let proxy1 = try IPTVPlaybackProxy(origin: origin, headers: [:], redirectCache: cache)
+        addTeardownBlock { await proxy1.stop() }
+        let url1 = try await proxy1.start()
+        let (data1, response1) = try await session.data(from: url1)
+        XCTAssertEqual((response1 as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(data1, tsPayload)
+        XCTAssertEqual(cache.target(for: origin), deliveryURL)
+        await proxy1.stop()
+
+        let originHitsAfterTune1 = await originServer.requestCount
+        let deliveryHitsAfterTune1 = await delivery.requestCount
+        XCTAssertEqual(originHitsAfterTune1, 1)
+        XCTAssertEqual(deliveryHitsAfterTune1, 1)
+
+        // Tune 2: cache hit goes directly to delivery without hitting origin.
+        let proxy2 = try IPTVPlaybackProxy(origin: origin, headers: [:], redirectCache: cache)
+        addTeardownBlock { await proxy2.stop() }
+        let url2 = try await proxy2.start()
+        let (data2, response2) = try await session.data(from: url2)
+        XCTAssertEqual((response2 as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(data2, tsPayload)
+        await proxy2.stop()
+
+        let originHitsAfterTune2 = await originServer.requestCount
+        let deliveryHitsAfterTune2 = await delivery.requestCount
+        XCTAssertEqual(originHitsAfterTune2, 1, "Second tune should bypass origin via cached redirect.")
+        XCTAssertEqual(deliveryHitsAfterTune2, 2)
+    }
+
+    func testFreshMissReturning200ErrorBodyDoesNotBanOriginHost() async throws {
+        let tsPayload = Data(repeating: 0x47, count: 188 * 4)
+        let delivery = try IPTVTestHTTPServer { request in
+            if request.contains("/offline.ts") {
+                return .init(data: Data(#"{"error":"channel_offline"}"#.utf8), headers: ["Content-Type": "application/json"])
+            }
+            return .init(data: tsPayload, headers: ["Content-Type": "video/mp2t"])
+        }
+        let deliveryBase = try await delivery.start()
+        addTeardownBlock { await delivery.stop() }
+
+        let originServer = try IPTVTestHTTPServer { request in
+            if request.contains("/offline.ts") {
+                return .init(status: 302, headers: [
+                    "Location": deliveryBase.appendingPathComponent("offline.ts").absoluteString
+                ])
+            }
+            return .init(status: 302, headers: [
+                "Location": deliveryBase.appendingPathComponent("healthy.ts").absoluteString
+            ])
+        }
+        let originBase = try await originServer.start()
+        addTeardownBlock { await originServer.stop() }
+
+        let cache = IPTVLiveRedirectCache()
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+
+        // Channel 1 (fresh miss): 302 -> 200 JSON error body fails playback, does NOT record, and does NOT ban host.
+        let offlineOrigin = originBase.appendingPathComponent("offline.ts")
+        let offlineProxy = try IPTVPlaybackProxy(origin: offlineOrigin, headers: [:], redirectCache: cache)
+        addTeardownBlock { await offlineProxy.stop() }
+        let offlineURL = try await offlineProxy.start()
+        let (_, offlineResponse) = try await session.data(from: offlineURL)
+        XCTAssertEqual((offlineResponse as? HTTPURLResponse)?.statusCode, 502)
+        XCTAssertNil(cache.target(for: offlineOrigin))
+        await offlineProxy.stop()
+
+        // Channel 2 on the same origin host still records and uses redirect cache.
+        let healthyOrigin = originBase.appendingPathComponent("healthy.ts")
+        let healthyProxy = try IPTVPlaybackProxy(origin: healthyOrigin, headers: [:], redirectCache: cache)
+        addTeardownBlock { await healthyProxy.stop() }
+        let healthyURL = try await healthyProxy.start()
+        let (healthyData, healthyResponse) = try await session.data(from: healthyURL)
+        XCTAssertEqual((healthyResponse as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(healthyData, tsPayload)
+        XCTAssertEqual(
+            cache.target(for: healthyOrigin),
+            deliveryBase.appendingPathComponent("healthy.ts"),
+            "An offline channel returning 200 JSON on a fresh miss must not disable caching for the origin host."
+        )
+        await healthyProxy.stop()
+    }
+
+    func testCachedRedirectReturning200ErrorBodyDisablesSingleUseHostAndFallsBackToOrigin() async throws {
+        let tsPayload = Data(repeating: 0x47, count: 188 * 4)
+        let delivery = try IPTVTestHTTPServer { request in
+            if request.contains("/stale-token") {
+                return .init(status: 302, headers: ["Location": "/expired-json"])
+            }
+            if request.contains("/expired-json") {
+                return .init(data: Data(#"{"error":"token_expired"}"#.utf8), headers: ["Content-Type": "application/json"])
+            }
+            return .init(data: tsPayload, headers: ["Content-Type": "video/mp2t"])
+        }
+        let deliveryBase = try await delivery.start()
+        addTeardownBlock { await delivery.stop() }
+
+        let freshTarget = deliveryBase.appendingPathComponent("fresh-token.ts")
+        let originServer = try IPTVTestHTTPServer { _ in
+            .init(status: 302, headers: ["Location": freshTarget.absoluteString])
+        }
+        let origin = try await originServer.start().appendingPathComponent("live/10.ts")
+        addTeardownBlock { await originServer.stop() }
+
+        let staleTarget = deliveryBase.appendingPathComponent("stale-token.ts")
+        let cache = IPTVLiveRedirectCache()
+        XCTAssertTrue(cache.record(origin: origin, target: staleTarget))
+
+        let proxy = try IPTVPlaybackProxy(origin: origin, headers: [:], redirectCache: cache)
+        addTeardownBlock { await proxy.stop() }
+        let url = try await proxy.start()
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+
+        let (data, response) = try await session.data(from: url)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(data, tsPayload)
+        await proxy.stop()
+
+        let originHits = await originServer.requestCount
+        XCTAssertEqual(originHits, 1, "Proxy must fall back to origin after cached target returns 200 JSON error body.")
+        XCTAssertNil(cache.target(for: origin))
+        XCTAssertFalse(
+            cache.record(origin: origin, target: freshTarget),
+            "Single-use host must be disabled after cached target returned a rejected error body."
+        )
+    }
+
+    func testFailoverToSecondaryPortalDoesNotPrependPrimaryCachedRedirect() async throws {
+        let tsPayload = Data(repeating: 0x47, count: 188 * 4)
+        let stalePrimaryEdgeHits = OSAllocatedUnfairLock(initialState: 0)
+        let stalePrimaryEdge = try IPTVTestHTTPServer { _ in
+            stalePrimaryEdgeHits.withLock { $0 += 1 }
+            return .init(status: 502)
+        }
+        let stalePrimaryEdgeURL = try await stalePrimaryEdge.start().appendingPathComponent("stale.ts")
+        addTeardownBlock { await stalePrimaryEdge.stop() }
+
+        let primaryServer = try IPTVTestHTTPServer { _ in .init(status: 502) }
+        let primaryBase = try await primaryServer.start()
+        addTeardownBlock { await primaryServer.stop() }
+
+        let secondaryServer = try IPTVTestHTTPServer { _ in
+            .init(data: tsPayload, headers: ["Content-Type": "video/mp2t"])
+        }
+        let secondaryBase = try await secondaryServer.start()
+        addTeardownBlock { await secondaryServer.stop() }
+
+        let primaryOrigin = primaryBase.appendingPathComponent("live/99.ts")
+        let secondaryOrigin = secondaryBase.appendingPathComponent("live/99.ts")
+        let cache = IPTVLiveRedirectCache()
+        // Pre-populate a cached redirect for the primary origin.
+        XCTAssertTrue(cache.record(origin: primaryOrigin, target: stalePrimaryEdgeURL))
+
+        let proxy = try IPTVPlaybackProxy(
+            origin: primaryOrigin,
+            headers: [:],
+            originPortal: primaryBase,
+            alternateOrigins: [.init(portal: secondaryBase, url: secondaryOrigin)],
+            redirectCache: cache
+        )
+        addTeardownBlock { await proxy.stop() }
+        let url = try await proxy.start()
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+
+        // Request 1: fails over from primary to secondary (activeOrigin becomes secondaryOrigin).
+        let (data1, response1) = try await session.data(from: url)
+        XCTAssertEqual((response1 as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(data1, tsPayload)
+        XCTAssertEqual(stalePrimaryEdgeHits.withLock { $0 }, 1)
+
+        // Re-populate a cached redirect for primaryOrigin to simulate another channel or external entry.
+        cache.clear()
+        XCTAssertTrue(cache.record(origin: primaryOrigin, target: stalePrimaryEdgeURL))
+
+        // Request 2 on the failed-over proxy must hit healthy activeOrigin (secondary) without trying primary's cached redirect.
+        let (data2, response2) = try await session.data(from: url)
+        XCTAssertEqual((response2 as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(data2, tsPayload)
+        XCTAssertEqual(
+            stalePrimaryEdgeHits.withLock { $0 },
+            1,
+            "After failing over to secondary portal, proxy must not prepend primary origin's cached redirect."
+        )
+        await proxy.stop()
+    }
 }
