@@ -5,6 +5,7 @@ import FeatureAuth
 import FeatureHomeCore
 import SeerService
 import SwiftUI
+import UIKit
 @testable import AppShelliOS
 
 struct SearchKeyboardInteractionFixture: View {
@@ -103,10 +104,11 @@ private struct SearchFixtureHTTP: HTTPClient {
         switch endpoint.path {
         case "/api/v1/search":
             if endpoint.queryItems.contains(where: { $0.name == "query" && $0.value == "indicators" }) {
+                await Self.seedComparisonPoster()
                 json = """
                 {"page":1,"totalPages":1,"totalResults":2,"results":[
-                {"id":91,"mediaType":"movie","title":"Outside movie"},
-                {"id":92,"mediaType":"movie","title":"Pending movie","mediaInfo":{"status":2}}]}
+                {"id":91,"mediaType":"movie","title":"Outside movie","posterPath":"/search-indicators-test.png"},
+                {"id":92,"mediaType":"movie","title":"Pending movie","posterPath":"/search-indicators-test.png","mediaInfo":{"status":2}}]}
                 """
             } else {
                 json = """
@@ -124,6 +126,24 @@ private struct SearchFixtureHTTP: HTTPClient {
             throw AppError.notFound
         }
         return (Data(json.utf8), HTTPURLResponse(url: baseURL, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+    }
+
+    @MainActor private static func seedComparisonPoster() {
+        let url = URL(string: "https://image.tmdb.org/t/p/w500/search-indicators-test.png")!
+        let data = UIGraphicsImageRenderer(size: CGSize(width: 44, height: 66)).pngData { context in
+            UIColor.yellow.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 22, height: 66))
+            UIColor.blue.setFill()
+            context.fill(CGRect(x: 22, y: 0, width: 22, height: 66))
+        }
+        for variant in ArtworkImageVariant.allCases {
+            let target = variant.requestURL(for: url)
+            let response = HTTPURLResponse(url: target, statusCode: 200, httpVersion: nil,
+                                           headerFields: ["Content-Type": "image/png", "Cache-Control": "max-age=3600"])!
+            ArtworkSession.shared.configuration.urlCache?.storeCachedResponse(
+                CachedURLResponse(response: response, data: data), for: URLRequest(url: target)
+            )
+        }
     }
 }
 

@@ -106,6 +106,23 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         let outside = app.buttons["search-result-seer:movie:91"]
         XCTAssertTrue(outside.label.contains("Available to request"), outside.label)
         XCTAssertFalse(outside.label.contains("Not in Your Library"), outside.label)
+        app.buttons["search-scope-notInLibrary"].tap()
+        // Identical yellow/blue posters: only the requestable one should lose
+        // chroma, and its two halves must still be distinct (not a placeholder).
+        let ready = NSPredicate { [self] _, _ in
+            let shot = app.screenshot()
+            @MainActor func pixel(_ row: XCUIElement, x: CGFloat) -> [UInt8]? {
+                try? sampleColor(shot, in: CGRect(x: row.frame.minX + x, y: row.frame.midY, width: 2, height: 2))
+            }
+            guard let full = pixel(pending, x: 11), let left = pixel(outside, x: 11),
+                  let right = pixel(outside, x: 33) else { return false }
+            return full[0] > 175 && full[1] > 175 && full[2] < 65
+                && left[0] < 115 && colorDistance(left, right) > 24
+                && Int(left.max()!) - Int(left.min()!) < 18
+                && Int(right.max()!) - Int(right.min()!) < 18
+        }
+        let appearance = XCTNSPredicateExpectation(predicate: ready, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [appearance], timeout: 8), .completed)
     }
 
     func testClearingRestoresBrowseFiltersWithoutDuplicateChrome() {

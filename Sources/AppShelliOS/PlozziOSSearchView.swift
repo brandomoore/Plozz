@@ -364,10 +364,11 @@ private struct PlozziOSSearchResultRow: View {
     var body: some View {
         let spoilers = appModel.settings.spoilers.settings
         let regular = sizeClass == .regular
-        let captionStatus = regular ? nil : MediaPlaybackIndicatorState(item).captionStatus(
+        let status = MediaPlaybackIndicatorState(item).captionStatus(
             showsEpisodeCount: showsEpisodeCount, hidesStatus: spoilers.shouldHideThumbnail(for: item),
             seerConnected: seerConnected
         )
+        let captionStatus = regular ? nil : status
         let width = regular ? (metrics.posterWidth * 0.8).rounded() : PlozziOSPageHeaderLayout.actionDiameter * metrics.scale
         NavigationLink {
             PlozziOSItemDetailView(appModel: appModel, provider: appModel.provider(for: item), item: item)
@@ -379,7 +380,8 @@ private struct PlozziOSSearchResultRow: View {
                 )
                 .artworkOnly(
                     cornerRadius: metrics.posterArtworkCornerRadius, playbackTextSize: metrics.cardSubtitleFontSize,
-                    playbackInset: metrics.cardInset, showsCornerStatus: captionStatus == nil
+                    playbackInset: metrics.cardInset, showsCornerStatus: captionStatus == nil,
+                    showsMissingArtwork: status == .library(.requestable)
                 )
                 .environment(\.plozzMetrics, metrics.fittingPosterIndicators(toWidth: width))
                 .frame(width: width, height: width * 1.5)
