@@ -171,6 +171,18 @@ fresh client inventory loading from eight warm query projections; the server's
 own caches are not cleared. Main-actor wake-up gaps are simulator scheduling
 observations, not rendered-frame or physical-iPhone evidence.
 
+`home-live-{jellyfin,emby,plex}-row-filters` checks each source separately,
+including library Recently Added, expanded global Recently Added and, on
+Jellyfin/Emby, TV Next Up. Every row is loaded with Date Added descending, then
+checked in source order and both directions of all four sorts for each of the
+nine media/watch filter pairs. Scoped rows also get a separate default preview
+with a fresh pager. The workload compares paged Jellyfin/Emby library Recently
+Added membership and order with a single native shelf response (up to 6,000
+items). Each sample allows at most 600 client GETs, including discovery and
+reference reads; warm projections must use none. An empty Next Up is valid,
+but is not evidence for populated Next Up. See the [performance lab](performance-lab.md#live-server-row-filters)
+for timings and coverage limits.
+
 `LiveWatchProgressTests` in `AppRuntimeTests` exercises production Jellyfin,
 Emby and Plex resume writers, metadata reads, Continue Watching feeds and the
 shared Home admission policy. Set `TEST_RUNNER_PLOZZ_LIVE_WATCH_BROKER` to a

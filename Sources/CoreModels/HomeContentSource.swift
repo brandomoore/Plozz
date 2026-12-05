@@ -96,6 +96,18 @@ public struct HomeContentSource: Codable, Hashable, Sendable, Identifiable {
         return nil
     }
 
+    package var recentLibrary: (id: String, kind: MediaItemKind)? {
+        guard case let .recommendation(id, kind) = feed, id == LibraryHomeRowKind.recentlyAdded.rawValue,
+              kind == .movie || kind == .series, let libraryID else { return nil }
+        return (libraryID, kind)
+    }
+
+    package func expandsForSavedQuery(in accounts: [ResolvedAccount]) -> Bool {
+        home == .recentlyAdded || (recentLibrary != nil && accounts.contains {
+            matches($0) && $0.provider is any HomeLibraryRecentInventoryProviding
+        })
+    }
+
     public var isAccountWideHistory: Bool {
         if home == .continueWatching { return true }
         if case let .server(section) = feed { return section.isAccountWideHistory }

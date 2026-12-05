@@ -1581,6 +1581,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                mutation.played == true || mutation.resumePosition == 0 {
                 return nil
             }
+            if mutation.preservesNextUp(item) { return item }
             return apply(mutation, to: item)
         }
     }
@@ -1780,6 +1781,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         } else if reflectsPlayback {
             let now = Date()
             let stamped = content.continueWatching.map { item -> MediaItem in
+                if mutation.preservesNextUp(item) { return item }
                 var updated = apply(mutation, to: item)
                 if mutation.targets(item) {
                     updated.lastPlayedAt = now
@@ -1805,8 +1807,11 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             // stamped to `now` would reshuffle it out from under the user. A stable
             // partition ("just watched" → top, everyone else in place) is the correct,
             // focus-preserving reorder.
-            let played = stamped.filter { mutation.targets($0) }
-            let rest = stamped.filter { !mutation.targets($0) }
+            func justPlayed(_ item: MediaItem) -> Bool {
+                mutation.targets(item) && !mutation.preservesNextUp(item)
+            }
+            let played = stamped.filter { justPlayed($0) }
+            let rest = stamped.filter { !justPlayed($0) }
             content.continueWatching = played + rest
         } else {
             content.continueWatching = content.continueWatching.map { apply(mutation, to: $0) }
@@ -1889,20 +1894,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     private func applying(_ mutation: MediaItemMutation, to rows: [HomeServerRow]) -> [HomeServerRow] {
         rows.map { row in
             var row = row
-            row.items = row.items.compactMap { item in
-                if row.definition.section.kind == .continueWatching, mutation.targets(item),
-                   mutation.played == true || mutation.resumePosition == 0 {
-                    return nil
-                }
-                if row.definition.section.kind == .nextUp, mutation.targets(item),
-                   mutation.played == true || (mutation.resumePosition ?? 0) > 0 {
-                    return nil
-                }
-                return apply(mutation, to: item)
-            }
-            if row.definition.section.kind == .continueWatching {
-                row.items = policy.curated(row.items)
-            }
+            row.items = applying(mutation, to: row.items, kind: row.definition.section.kind)
             return row
         }
     }
@@ -1924,18 +1916,20 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     }
 
     private func applying(_ mutation: MediaItemMutation, to section: LibrarySection) -> [MediaItem] {
-        let items: [MediaItem] = section.items.compactMap { item in
-            if section.id == "continueWatching", mutation.targets(item),
-               mutation.played == true || mutation.resumePosition == 0 {
-                return nil
-            }
-            if section.id == "nextUp", mutation.targets(item),
-               mutation.played == true || (mutation.resumePosition ?? 0) > 0 {
+        applying(mutation, to: section.items, kind: ServerHomeSection.Kind(rawValue: section.id))
+    }
+
+    private func applying(_ mutation: MediaItemMutation, to items: [MediaItem], kind: ServerHomeSection.Kind?) -> [MediaItem] {
+        if kind == .continueWatching {
+            return policy.curated(applying(mutation, toContinueWatching: items))
+        }
+        return items.compactMap { item in
+            if kind == .nextUp, mutation.preservesNextUp(item) { return item }
+            if kind == .nextUp, mutation.targets(item), mutation.played == true || (mutation.resumePosition ?? 0) > 0 {
                 return nil
             }
             return apply(mutation, to: item)
         }
-        return section.id == "continueWatching" ? policy.curated(items) : items
     }
 
     /// Re-resolves the durable alias-ordered Watchlist against already-loaded
@@ -2956,6 +2950,10 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             }
             guard let resume = m.resumePosition, resume > 0 else {
                 // A non-play mutation (e.g. mark-unwatched) — don't reorder or drop.
+                overlaid.append(item)
+                continue
+            }
+            if ContinueWatchingPolicy.preservesSuggestion(item, afterResume: resume) {
                 overlaid.append(item)
                 continue
             }

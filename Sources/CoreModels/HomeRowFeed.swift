@@ -5,6 +5,34 @@ package protocol HomeLatestSnapshotProviding: MediaProvider {
     func latestSnapshot(inLibraries libraryIDs: [String]?) async throws -> [MediaItem]
 }
 
+/// Complete native library shelf for an explicit sort/filter, never a bounded preview.
+package protocol HomeLibraryRecentInventoryProviding: MediaProvider {
+    func libraryRecentInventory(in libraryID: String, kind: MediaItemKind) async throws -> HomeRowInventory
+}
+
+/// Some providers must enumerate a whole directory or history before they can
+/// serve even the first page. Pin that enumeration to one authorized traversal.
+package protocol HomeRowInventoryProviding: MediaProvider {
+    func homeRowInventoryLoader(for source: HomeContentSource) -> (@Sendable () async throws -> HomeRowInventory)?
+}
+
+package struct HomeRowInventory: Sendable {
+    package let page: @Sendable (_ start: Int, _ limit: Int) async throws -> HomeRowPage
+
+    package init(_ items: [MediaItem], stamp: (@Sendable ([MediaItem]) async -> [MediaItem])? = nil) {
+        page = { start, limit in
+            let slice = Array(items.dropFirst(start).prefix(limit))
+            let end = start + slice.count
+            return .init(items: await stamp?(slice) ?? slice, nextOffset: end < items.count ? end : nil,
+                         totalCountHint: items.count)
+        }
+    }
+
+    package init(page: @escaping @Sendable (Int, Int) async throws -> HomeRowPage) {
+        self.page = page
+    }
+}
+
 public enum HomeRowFeed: Sendable {
     case latest(libraryIDs: [String]?)
     case nextUp(libraryID: String)
@@ -18,6 +46,8 @@ public struct HomeRowPage: Sendable {
     /// Scheduling hint only: providers may estimate totals. Returned offsets
     /// remain authoritative, including after filtering or server-side page caps.
     public let totalCountHint: Int?
+    /// Only stable offset-based shelves can read ahead; a total does not make grouped prefixes stable.
+    package var allowsParallelShelfPages = false
 
     public init(items: [MediaItem], nextOffset: Int?, totalCountHint: Int? = nil) {
         self.items = items

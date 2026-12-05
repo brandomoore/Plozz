@@ -2237,6 +2237,37 @@ final class PlayerViewModelEOFTests: XCTestCase {
     }
     #endif
 
+    func testCommittedNextEpisodeHandoffCompletesLongFinalCreditsButAnOrdinaryExitDoesNot() async throws {
+        let first = MediaItem(id: "first", title: "First", kind: .episode, runtime: 900.75)
+        let next = MediaItem(id: "next", title: "Next", kind: .episode)
+        for advancing in [false, true] {
+            let provider = RecordingPlaybackProvider(request: .init(
+                item: first, streamURL: URL(string: "https://fixture.invalid/video.mp4")!
+            ))
+            let engine = SpyVideoEngine()
+            let stopped = PlaybackStoppedRecorder()
+            let model = PlayerViewModel(
+                provider: provider, itemID: first.id, episodeItem: first,
+                playbackSettings: .init(useCommunityMarkers: false),
+                engineFactory: .init(makeNative: { _ in engine }),
+                neighborResolver: { (nil, next) },
+                onPlaybackStopped: { stopped.record(position: $0, percent: $1) }
+            )
+            await model.load()
+            await waitForNextEpisode(model)
+            engine.currentTime = 750
+            engine.duration = 900.75
+            model.controls.duration = engine.duration
+            model.controls.currentSeconds = engine.currentTime
+            model.controls.skipSegments.segments = [.init(kind: .credits, start: 745, end: 900)]
+            XCTAssertTrue(model.controls.creditsOwnedByUpNext)
+            await model.stop(advancingTo: advancing ? next : nil)
+            XCTAssertEqual(stopped.onlyCall?.percent ?? 0, advancing ? 100 : 750 / 900.75 * 100, accuracy: 0.001)
+            let reports = await provider.reports
+            XCTAssertEqual(reports.last?.progress.positionSeconds, 750)
+        }
+    }
+
     func testStopAfterNaturalEndStillWritesFinalFurthestPosition() async {
         let item = MediaItem(id: "movie", title: "Movie", kind: .movie, runtime: 120)
         let request = PlaybackRequest(

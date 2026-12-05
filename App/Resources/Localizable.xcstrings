@@ -1229520,6 +1229520,7 @@
       }
     },
     "Try again to continue without changing your iCloud preference." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

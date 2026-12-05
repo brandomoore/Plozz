@@ -15,6 +15,9 @@ public protocol ShareCatalogReading: Sendable {
     /// Recently-added items (by first-discovery date) for the Home hot path.
     func latest(limit: Int) async -> [MediaItem]
 
+    /// Complete grouped feed for an explicitly sorted or filtered Home row.
+    func latestSnapshot(in libraries: Set<CatalogLibrary>) async throws -> [MediaItem]
+
     /// Indexed search over catalog titles.
     func search(query: String, limit: Int) async -> [MediaItem]
 

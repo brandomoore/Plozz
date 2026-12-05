@@ -4,10 +4,24 @@ import XCTest
 
 @MainActor
 final class HomeRowBrowseTests: XCTestCase {
+    func testCombinedHistoryBrowserKeepsUnstartedSuccessorAfterBriefPlay() async throws {
+        let next = MediaItem(id: "next", title: "Next episode", kind: .episode)
+        let choice = try XCTUnwrap(HomeRowChoice.shared.first { $0.id == .global(.continueWatching) })
+        let browser = HomeRowBrowseFactory.make(
+            .init(choice: choice, source: .home(.init(kind: .continueWatching, items: [next]))),
+            accounts: [], visibility: .default, isCurrent: { true }
+        )
+        await browser.applyMutation(.init(itemIDs: ["next"], resumePosition: 2))
+        XCTAssertEqual(browser.items, [next])
+        await browser.applyMutation(.init(itemIDs: ["next"], resumePosition: 60))
+        XCTAssertEqual(browser.items.first?.resumePosition, 60)
+    }
+
     func testContinueWatchingBrowserCuratesWithoutChangingProviderOffsets() async throws {
         var all = (0..<125).map {
             MediaItem(id: "\($0)", title: "Video", kind: .movie, runtime: 600, resumePosition: 2)
         }
+
         all[60].resumePosition = 30
         all[61].resumePosition = 120
         all[61].isTrailer = true

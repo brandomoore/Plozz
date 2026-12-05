@@ -2928,13 +2928,18 @@ public final class PlayerViewModel {
 
     /// Call when leaving playback: report a final stop so the server records the
     /// resume point, then tear the engine down.
-    public func stop(preserveDisplayMode: Bool = false) async {
+    public func stop(preserveDisplayMode: Bool = false, advancingTo episode: MediaItem? = nil) async {
         controls.audioSyncAdjustment.cancel()
         if let stopTask {
             await stopTask.value
             return
         }
         guard !didStop else { return }
+        // A committed handoff during the final credits finishes the outgoing
+        // episode even when long credits begin before the percentage cutoff.
+        // The provider stop and tracker samples still carry the real clock.
+        let finishedAtCredits = episode != nil && episode?.id == nextEpisode?.id
+            && episode?.sourceAccountID == nextEpisode?.sourceAccountID && controls.creditsOwnedByUpNext
         stopSongWatch()
         endTemporarySpeedBoost()
         let suspendedPosition = foregroundReload.preservedPosition
@@ -3030,7 +3035,7 @@ public final class PlayerViewModel {
             if suppressesShellProgress {
                 onPlaybackStoppedWithoutProgress()
             } else {
-                onPlaybackStopped(finalPosition, percent)
+                onPlaybackStopped(finalPosition, finishedAtCredits ? 100 : percent)
             }
         }
         stopTask = task

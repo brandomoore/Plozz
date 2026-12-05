@@ -1681,6 +1681,48 @@ final class HomeLoadingLayoutTests: XCTestCase {
         }
     }
 
+    @Observable fileprivate final class TrailerPreferences {
+        var settings = HeroBackgroundSettings.default
+    }
+
+    func testVisibleFeaturedRowsHandOffPreviewAndWithdrawWhenDisabled() async throws {
+        let fixture = try Fixture()
+        defer { fixture.close() }
+        let coordinator = FeaturedTrailerCoordinator(settleDelay: .seconds(60))
+        let controller = HeroTrailerController()
+        let preferences = TrailerPreferences()
+        let first = fixture.items[0], second = fixture.items[1]
+        fixture.mount(ScrollView {
+            VStack(spacing: 0) {
+                Color.clear.frame(height: 300)
+                ForEach([first, second], id: \.id) { item in
+                    FeaturedMediaRow(
+                        title: Text("Featured"), items: [item], scope: ObjectIdentifier(controller),
+                        coordinator: coordinator, controller: controller, settings: preferences.settings,
+                        resolver: { _ in nil }, isActive: true, onSelect: { _ in }
+                    )
+                }
+                Color.clear.frame(height: 1000)
+            }
+        }.environment(\.scenePhase, .active))
+        try await fixture.settle()
+        XCTAssertEqual(coordinator.activeItemID, first.stablePresentationID)
+        let scroll = try XCTUnwrap(fixture.scrollViews().first { $0.contentSize.height > $0.bounds.height + 400 })
+        scroll.setContentOffset(CGPoint(x: 0, y: 300), animated: false)
+        try await fixture.settle()
+        XCTAssertEqual(coordinator.activeItemID, second.stablePresentationID)
+        preferences.settings.homeTrailerEnabled = false
+        try await fixture.settle()
+        XCTAssertNil(coordinator.activeItemID)
+        XCTAssertFalse(controller.isFeaturedReserved)
+        preferences.settings.homeTrailerEnabled = true
+        try await fixture.settle()
+        XCTAssertEqual(coordinator.activeItemID, second.stablePresentationID)
+        scroll.setContentOffset(CGPoint(x: 0, y: scroll.contentSize.height - scroll.bounds.height), animated: false)
+        try await fixture.settle()
+        XCTAssertNil(coordinator.activeItemID)
+    }
+
     func testLibrarySkeletonUsesTheLibraryTilesGeometry() async throws {
         let fixture = try Fixture()
         defer { fixture.close() }

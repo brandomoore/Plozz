@@ -98,6 +98,7 @@ public actor HomeContentPager {
                 cursor.buffer = []
                 cursor.position = 0
                 let pageLimit = sources[index].inventoryPageLimit
+                var parallelPages = pageLimit > PageRequest.defaultLimit
                 var stride: Int?
                 var totalCountHint: Int?
                 var terminalOffsetHint: Int?
@@ -109,9 +110,10 @@ public actor HomeContentPager {
                     } else {
                         initialLimit = pageLimit
                     }
-                    try await withThrowingTaskGroup(of: (Int, Int, HomeRowPage).self) { pages in
+                    typealias PageResult = Result<HomeRowPage, any Error>
+                    try await withThrowingTaskGroup(of: (Int, Int, PageResult).self) { pages in
                         var pending = Set<Int>()
-                        var buffered: [Int: (Int, HomeRowPage)] = [:]
+                        var buffered: [Int: (Int, PageResult)] = [:]
                         var replan = false
                         var nextStart: Int? = start
                         repeat {
@@ -119,7 +121,7 @@ public actor HomeContentPager {
                                 var offset = nextStart
                                 for slot in 0..<(concurrency * 2) {
                                     if slot > 0 {
-                                        guard pageLimit > PageRequest.defaultLimit, let stride,
+                                        guard parallelPages, let stride,
                                               offset <= Int.max - stride else { break }
                                         offset += stride
                                         guard let totalCountHint, offset < totalCountHint else { break }
@@ -132,23 +134,32 @@ public actor HomeContentPager {
                                     let limit = offset == start ? initialLimit : pageLimit
                                     pending.insert(offset)
                                     pages.addTask {
-                                        let page = try await requests.runUnlessCancelled {
-                                            try await loader(sources[index], requestedOffset, limit)
+                                        do {
+                                            let page = try await requests.runUnlessCancelled {
+                                                try await loader(sources[index], requestedOffset, limit)
+                                            }
+                                            return (requestedOffset, limit, .success(page))
+                                        } catch {
+                                            if error is CancellationError { throw error }
+                                            if let failure = error as? AppError, failure.interruptsAccountReads || failure.deniesLibraryAccess {
+                                                throw failure
+                                            }
+                                            return (requestedOffset, limit, .failure(error))
                                         }
-                                        return (requestedOffset, limit, page)
                                     }
                                 }
                             }
-                            guard let (offset, limit, page) = try await pages.next() else { break }
+                            guard let (offset, limit, result) = try await pages.next() else { break }
                             try Task.checkCancellation()
                             pending.remove(offset)
                             if replan { continue }
-                            if page.nextOffset == nil {
+                            if case let .success(page) = result, page.nextOffset == nil {
                                 terminalOffsetHint = min(terminalOffsetHint ?? offset, offset)
                             }
-                            buffered[offset] = (limit, page)
+                            buffered[offset] = (limit, result)
                             while let expected = cursor.offset,
-                                  let (limit, page) = buffered.removeValue(forKey: expected) {
+                                  let (limit, result) = buffered.removeValue(forKey: expected) {
+                                let page = try result.get()
                                 guard page.nextOffset.map({ $0 > expected }) ?? true,
                                       page.items.count <= limit else { throw AppError.invalidResponse }
                                 let fresh = page.items.filter { cursor.seen.insert($0.stablePresentationID).inserted }
@@ -166,6 +177,7 @@ public actor HomeContentPager {
                                 }
                                 stride = limit < pageLimit && expected == 0 ? pageLimit : actualStride
                                 totalCountHint = page.totalCountHint
+                                parallelPages = pageLimit > PageRequest.defaultLimit || page.allowsParallelShelfPages
                                 if replan { break }
                             }
                             nextStart = cursor.offset

@@ -457,6 +457,9 @@ struct ShareCatalogBrowseProjection {
 
     private static func preservingLiveState(_ catalog: MediaItem, from live: MediaItem) -> MediaItem {
         var item = catalog
+        let date = live.librarySortValues?.dateAdded
+        if date != nil, item.librarySortValues == nil { item.librarySortValues = .init() }
+        item.librarySortValues?.dateAdded = date
         item.watchlistAliasID = live.watchlistAliasID ?? catalog.watchlistAliasID
         item.resumePosition = live.resumePosition
         item.playedPercentage = live.playedPercentage

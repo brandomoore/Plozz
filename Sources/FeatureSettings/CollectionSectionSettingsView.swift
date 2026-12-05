@@ -84,12 +84,13 @@ struct CollectionSectionSettingsView: View {
         let disabledLibraries: Set<String>
         let profile: ObjectIdentifier
         let retry: Int
+        let expandsRecentShelf: Bool
         var query: HomeContentQuery
 
         func sharesContent(with other: Self) -> Bool {
             sources == other.sources && credentials == other.credentials
                 && disabledLibraries == other.disabledLibraries && profile == other.profile && retry == other.retry
-                && (!sources.contains { $0.home == .recentlyAdded } || query.isDefault == other.query.isDefault)
+                && expandsRecentShelf == other.expandsRecentShelf
         }
     }
 
@@ -101,7 +102,9 @@ struct CollectionSectionSettingsView: View {
                  $0.provider.session.userID, $0.plexHomeUserID ?? ""]
             },
             disabledLibraries: visibility.visibility.disabledKeys,
-            profile: ObjectIdentifier(visibility), retry: retry, query: draft.query
+            profile: ObjectIdentifier(visibility), retry: retry,
+            expandsRecentShelf: !draft.query.isDefault && draft.sources.contains { $0.expandsForSavedQuery(in: accounts) },
+            query: draft.query
         )
     }
 
@@ -223,7 +226,7 @@ struct CollectionSectionSettingsView: View {
                 libraries: libraries, accounts: accounts, allowsEmpty: isNew
             )
         }
-        .task(id: request) { await loadPreview() }
+        .task(id: request) { [request] in await loadPreview(request) }
         .environment(\.plozzCardCaptionView, .home)
         .environment(\.plozzCardCaptionSettings, cards.captions)
         .environment(\.plozzArtworkSettings, cards.artwork)
@@ -346,8 +349,8 @@ struct CollectionSectionSettingsView: View {
         }
     }
 
-    private func loadPreview() async {
-        let requested = request
+    private func loadPreview(_ requested: PreviewRequest) async {
+        guard !Task.isCancelled, request == requested else { return }
         loadedRequest = requested
         preview = .loading
         previewFailure = nil
@@ -415,10 +418,11 @@ struct CollectionSectionSettingsView: View {
                 preview = items.isEmpty ? .empty : .loaded(items)
             }
         } catch {
-            guard !Task.isCancelled, !(error is CancellationError),
-                  request == requested, (error as? AppError) != .cancelled else { return }
-            preview = .failed((error as? AppError) ?? .invalidResponse)
-            PlozzLog.app.error("Could not load collection section preview")
+            guard !Task.isCancelled, request == requested else { return }
+            // A provider can cancel without SwiftUI replacing this task.
+            let failure = error is CancellationError ? AppError.cancelled : (error as? AppError) ?? .invalidResponse
+            preview = .failed(failure)
+            if failure != .cancelled { PlozzLog.app.error("Could not load collection section preview") }
         }
     }
 }

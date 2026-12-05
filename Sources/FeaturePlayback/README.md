@@ -146,6 +146,8 @@ bounded language-match/accessibility flags without track titles or URLs.
     is preserved, but trailers never appear in Continue Watching, converge onto their parent,
     or scrobble their parent's identity to trackers.
     This client-side visibility rule does not override server resume policies.
+    A brief play alone never earns an episode a card or displaces an independently
+    established next episode. That suggestion still starts at the beginning.
     Plex can accept a short progress write without retaining a resume offset;
     live verification observed that behavior at 60 seconds and below.
     Plex trailers and special features additionally retain a device-local,
@@ -953,7 +955,11 @@ leave a pending automatic skip.
 
 Separate credits windows remain separate: a mid-credits scene is not a duplicate
 marker. Up Next owns only a credits window that reaches the known playback
-duration. A finite earlier window retains its normal Skip Credits behavior and
+duration, including an end reported at the whole second containing fractional
+EOF. A known following scene, chapter or marker prevents that rounding.
+Advancing to the queued successor during terminal credits completes the outgoing
+episode even if its credits begin before the usual watched-percentage cutoff.
+A finite earlier window retains its normal Skip Credits behavior and
 lands at its own end; neither a short unmarked tail nor a missing scene marker
 justifies skipping to the next item. Natural EOF still follows episode/playlist
 autoplay preferences. Unknown duration defers the credits-based handoff.

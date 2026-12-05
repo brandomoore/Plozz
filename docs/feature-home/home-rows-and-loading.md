@@ -721,6 +721,20 @@ server addresses, credentials, media IDs/titles or response bodies.
   cannot complete. Changing queries in one editor reuses its scoped inventory;
   Retry or changing credentials, sources or visibility starts a new traversal.
   Recently Added queries expand the native feed beyond the Home preview.
+  For indexed file shares, an explicit sort or filter reads the visible
+  libraries in one grouped catalog snapshot; later pages don't reread earlier
+  titles. **Date Added** uses the first discovery of the movie or series.
+  **Source order** still lets a newly indexed episode move its series forward.
+  Browse Files and Personal Videos enumerate the selected directory once per
+  traversal, not once per page. Their Date Added is the file creation time
+  (modification time when unavailable); a personal file is not a movie or a
+  TV show. Library Next Up pages reuse the same earned successors and their
+  indexed discovery dates. A grouped movie in Continue Watching retains the
+  earliest discovery date across its versions, just like its library card.
+  Starting the first episode qualifies a show for
+  In Progress even when no episode has been completed.
+  If a provider cancels the current preview, the editor offers Retry. Cancelling
+  a superseded preview does not change the replacement's state.
   Watch mutations reproject retained candidates and collection refreshes retain
   full membership for queried rows. Durable Home snapshots keep only the
   already-projected preview, never a truncated inventory posing as complete.
@@ -823,6 +837,8 @@ server addresses, credentials, media IDs/titles or response bodies.
   local/server trailer, using the profile's Home trailer enable/mute preferences.
   A shared coordinator arbitrates visible rails and borrows the existing hero
   player; it never creates per-card players or performs online trailer extraction.
+  Only eligible mobile previews track distance from the viewport center. That
+  ranking updates the nomination, not the card row; tvOS uses focus alone.
   Scrolling away, navigation, backgrounding, source changes and full playback
   cancel the preview. Reduce Motion keeps the cards static. Missing or failed
   trailers retain artwork. Mixed feeds, filters and library-page placement are

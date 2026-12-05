@@ -354,7 +354,10 @@ struct PlayerPresentation: View {
             let preserveDisplayMode = preparesEpisodeHandoff
                 && outgoing.shouldPreserveDisplayMode(forNext: prepared)
             let prefetched = prepared?.inheritingPreservedDisplayMode(preserveDisplayMode)
-            await outgoing.stop(preserveDisplayMode: preserveDisplayMode)
+            await outgoing.stop(
+                preserveDisplayMode: preserveDisplayMode,
+                advancingTo: preparesEpisodeHandoff ? incomingRequest.item : nil
+            )
             guard !Task.isCancelled, isPresented, externalContext?().isAuthorized != false,
                   viewModel === outgoing else {
                 await outgoing.discardEpisodeHandoff(prefetched)

@@ -41,6 +41,20 @@ HOME_HOST_FITTING_COUNTERS = [
     "rowHostFittingNanoseconds", "columnHostFittingNanoseconds",
     "hostFittingMaxNanoseconds", "hostFittingReentrantCalls",
 ]
+
+
+def live_row_filter_counters(provider):
+    rows = [f"source{i}" for i in range(6)] + ["movie-recentlyAdded", "series-recentlyAdded"]
+    if provider != "plex":
+        rows.append("series-nextUp")
+    return (
+        ["rows", "queries", "warmRequests"]
+        + [row + suffix for row in rows + ["globalRecent"] for suffix in ("ColdUs", "Requests", "Items", "Dated")]
+        + [row + suffix for row in rows for suffix in ("DefaultUs", "DefaultRequests")]
+        + [f"{media}-{watch}MaxUs" for media in ("all", "movies", "shows") for watch in ("all", "unwatched", "inProgress")]
+    )
+
+
 SCENARIOS = {
     **{
         f"related-{state}-scroll": {
@@ -331,6 +345,16 @@ SCENARIOS = {
         for provider in ("jellyfin", "emby", "plex", "silo", "combined")
     },
     **{
+        f"home-live-{provider}-row-filters": {
+            "suite": "network", "target": "AppRuntimeTests", "explicitOnly": True,
+            "test": f"LiveHomeContentTests/testPerformance{provider.title()}RowFilters",
+            "file": "Tests/AppRuntimeTests/LiveHomeContentTests.swift",
+            "description": "Check nine media/watch filter pairs and nine orderings on individual live sources, including native recent and Next Up shelves.",
+            "counters": live_row_filter_counters(provider),
+        }
+        for provider in ("jellyfin", "emby", "plex")
+    },
+    **{
         f"home-live-{provider}-{strategy}-inventory": {
             "suite": "network", "target": "AppRuntimeTests", "explicitOnly": True,
             "test": f"LiveHomeContentTests/testPerformance{provider.title()}{strategy.title()}Inventory",
@@ -342,6 +366,20 @@ SCENARIOS = {
         }
         for provider in ("plex", "combined")
         for strategy in ("eager", "deferred")
+    },
+    "share-home-row-filters": {
+        "suite": "network", "target": "ProviderShareTests",
+        "test": "ShareProviderWatchTests/testPerformanceShareHomeRowFilters",
+        "file": "Tests/ProviderShareTests/ShareHomeRowFilterTests.swift",
+        "description": "Check saved-row membership, ordering, cold previews and warm filter changes against indexed and file-backed share fixtures.",
+        "counters": ["wrongQueries", "warmReads", "indexedListings"]
+        + [row + suffix for row in ("Movies", "MoviesRecent", "TV", "TVRecent", "TVNext", "Anime", "AnimeRecent",
+                                    "AnimeNext", "Files", "FilesRecent", "Personal", "PersonalRecent", "Mixed",
+                                    "continueWatching", "comingSoon", "upcoming", "watchlist", "recentlyAdded")
+           for suffix in ("DefaultUs", "ColdUs", "Wrong")]
+        + [row + "Listings" for row in ("Files", "FilesRecent", "Personal", "PersonalRecent")]
+        + [f"{media}-{status}{suffix}" for media in ("all", "movies", "shows")
+           for status in ("all", "unwatched", "inProgress") for suffix in ("ColdMaxUs", "MaxUs")],
     },
     "home-saved-row-queries": {
         "suite": "network", "target": "FeatureHomeCoreTests",

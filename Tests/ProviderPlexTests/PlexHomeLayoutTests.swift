@@ -56,6 +56,29 @@ final class PlexHomeLayoutTests: XCTestCase {
         XCTAssertTrue(page.contains(.init(name: "includeElements", value: "Stream")))
     }
 
+    func testExpandedLibraryShelfPinsKeyAndAdvancesByServerOffsetBeforeVisibilityFiltering() async throws {
+        let stub = StubHTTPClient()
+        stub.stub(pathSuffix: "/hubs/sections/1", json: keyedPromotion)
+        stub.stubSequence(pathSuffix: "/library/sections/1/all", jsons: [
+            #"{"MediaContainer":{"offset":0,"totalSize":3,"Metadata":[{"ratingKey":"first","type":"movie"},{"ratingKey":"foreign","type":"movie","librarySectionID":9}]}}"#,
+            #"{"MediaContainer":{"offset":2,"totalSize":3,"Metadata":[{"ratingKey":"last","type":"movie"}]}}"#
+        ])
+        let provider = PlexProvider(session: session(), http: stub)
+        let account = ResolvedAccount(account: .init(id: "account", from: provider.session), provider: provider)
+        let loader = HomeContentPageLoader.Session(accounts: [account], visibility: .default, expandsRecentlyAdded: true) { _ in
+            throw AppError.notFound
+        }
+        let source = HomeContentSource(feed: .recommendation(sectionID: "recentlyAdded", kind: .movie),
+                                       accountID: "account", serverUserID: "selected-user", libraryID: "1", title: "Recent")
+        let first = try await loader.load(source, start: 0, limit: 20)
+        XCTAssertEqual(first.totalCountHint, 3)
+        let last = try await loader.load(source, start: XCTUnwrap(first.nextOffset), limit: 1)
+        XCTAssertEqual(first.items.map(\.id) + last.items.map(\.id), ["first", "last"])
+        XCTAssertNil(last.nextOffset)
+        XCTAssertEqual(stub.sentPaths, ["/hubs/sections/1", "/library/sections/1/all", "/library/sections/1/all"])
+        XCTAssertTrue(stub.sentQueryItems.last?.contains(.init(name: "X-Plex-Container-Start", value: "2")) == true)
+    }
+
     func testRecentlyAddedRecoversShelfOmittedFromSmallIndex() async throws {
         let stub = StubHTTPClient()
         stub.stubSequence(pathSuffix: "/hubs/sections/2", jsons: [
@@ -79,6 +102,29 @@ final class PlexHomeLayoutTests: XCTestCase {
         XCTAssertEqual(page.items.map(\.id), ["next"])
         XCTAssertNil(page.nextOffset)
         XCTAssertEqual(stub.sentPaths, ["/hubs/sections/2", "/hubs/sections/2"])
+    }
+
+    func testKeylessInventoryRequiresTheEntireRawShelfBeforeFiltering() async throws {
+        let metadata = #"[{"ratingKey":"ep","type":"episode"},{"ratingKey":"foreign","type":"show","librarySectionID":9}]"#
+        for (total, offset) in [(3, 0), (1, 0), (2, 1), (2, 0)] {
+            let stub = StubHTTPClient()
+            stub.stub(pathSuffix: "/hubs/sections/2", json: """
+            {"MediaContainer":{"Hub":[{"hubIdentifier":"tv.recentlyadded.2","type":"mixed",
+            "size":2,"offset":\(offset),"totalSize":\(total),"Metadata":\(metadata)}]}}
+            """)
+            let provider = PlexProvider(session: session(), http: stub)
+            if total == 2 && offset == 0 {
+                let inventory = try await provider.libraryRecentInventory(in: "2", kind: .series)
+                let page = try await inventory.page(0, 20)
+                XCTAssertEqual(page.items.map(\.id), ["ep"])
+                XCTAssertNil(page.nextOffset)
+            } else {
+                do {
+                    _ = try await provider.libraryRecentInventory(in: "2", kind: .series)
+                    XCTFail("Published a keyless prefix: offset \(offset), total \(total)")
+                } catch { XCTAssertEqual(error as? AppError, .invalidResponse) }
+            }
+        }
     }
 
     private let promoted = """

@@ -22,6 +22,8 @@ public struct PosterCardView: View {
     /// at a glance is the whole job of the card.
     private let showsSeriesArtwork: Bool
     private let textlessBackdropStore: TextlessBackdropStore
+    private var textlessKey: String?
+    private var textlessResolutionIdentity: String?
     private let enablesAsyncArtworkFallback: Bool
     private let reservesSubtitleSpace: Bool
     /// Caller-owned caption context without changing the navigable media item's metadata.
@@ -251,6 +253,20 @@ public struct PosterCardView: View {
     }
 
     public var body: some View {
+        // Share the lookup identity across this rendering and its callbacks, not
+        // the answer: preparation may settle between first paint and the next read.
+        var card = self
+        if usesLogoArtwork, seriesSource.prefersTextlessBackdrop {
+            let key = TextlessBackdropStore.key(for: item)
+            card.textlessKey = key
+            if enablesAsyncArtworkFallback {
+                card.textlessResolutionIdentity = "\(key)|\(seriesSource.identity)"
+            }
+        }
+        return card.renderedCard
+    }
+
+    @ViewBuilder private var renderedCard: some View {
         if let configuration = artworkOnlyConfiguration {
             artworkSurface(
                 cornerRadius: configuration.cornerRadius,
@@ -1234,17 +1250,15 @@ public struct PosterCardView: View {
         .accessibilityLabel(seriesDisplayTitle)
     }
 
-    private var textlessResolutionIdentity: String? {
-        guard usesLogoArtwork, style == .landscape, enablesAsyncArtworkFallback,
-              seriesSource.prefersTextlessBackdrop else { return nil }
-        return "\(TextlessBackdropStore.key(for: item))|\(seriesSource.identity)"
+    private var textlessOutcome: TextlessBackdropStore.Outcome? {
+        textlessKey.flatMap { textlessBackdropStore.outcome(forKey: $0) }
     }
 
     private func prepareTextlessArtwork() async {
-        guard let identity = textlessResolutionIdentity,
-              !textlessBackdropStore.hasAnswer(for: item) else { return }
+        guard let key = textlessKey, let identity = textlessResolutionIdentity,
+              textlessOutcome == nil else { return }
         textlessBackdropStore.warm(for: item, variant: artworkVariant)
-        await Self.settleTextlessAnswer(for: item, store: textlessBackdropStore)
+        await Self.settleTextlessAnswer(forKey: key, store: textlessBackdropStore)
         guard !Task.isCancelled else { return }
         settledTextlessIdentity = identity
     }
@@ -1255,9 +1269,9 @@ public struct PosterCardView: View {
     /// switched off entirely — must not leave the card blank. Past the deadline
     /// the server's art is used, which is exactly its job: the fallback for when
     /// nothing better can be had.
-    private static func settleTextlessAnswer(for item: MediaItem, store: TextlessBackdropStore) async {
+    private static func settleTextlessAnswer(forKey key: String, store: TextlessBackdropStore) async {
         await withTaskGroup(of: Void.self) { group in
-            group.addTask { await store.answerSettled(for: item) }
+            group.addTask { await store.answerSettled(forKey: key) }
             group.addTask {
                 try? await Task.sleep(nanoseconds: textlessAnswerDeadlineNanoseconds)
             }
@@ -1272,8 +1286,7 @@ public struct PosterCardView: View {
 
     /// A prior show's or profile's completed wait cannot release this lookup early.
     private var textlessAnswerReady: Bool {
-        style == .poster || !enablesAsyncArtworkFallback || !seriesSource.prefersTextlessBackdrop
-            || settledTextlessIdentity == textlessResolutionIdentity || textlessBackdropStore.hasAnswer(for: item)
+        textlessResolutionIdentity == nil || settledTextlessIdentity == textlessResolutionIdentity || textlessOutcome != nil
     }
 
     private var seriesArtworkPicture: some View {
@@ -1324,8 +1337,7 @@ public struct PosterCardView: View {
         seriesSource.suppressesLogo(
             artworkAlreadyCarriesTitle: artworkAlreadyCarriesTitle,
             hasCurrentArtwork: !usesLandscapeTitleLogo || resolvedLogoArtworkIdentity == seriesSource.identity,
-            textlessBackdropSuppressesLogo: seriesSource.prefersTextlessBackdrop
-                && textlessBackdropStore.suppressesLogo(for: item)
+            textlessBackdropSuppressesLogo: textlessOutcome?.suppressesLogo(for: item) == true
         )
     }
 
@@ -1339,7 +1351,7 @@ public struct PosterCardView: View {
     /// answer is fetched rather than inferred, and why reading it here (during
     /// body, synchronously) is what keeps the switch invisible.
     private var seriesArtworkReferences: [ArtworkReference] {
-        seriesSource.references(textlessBackdrop: textlessBackdropStore.backdrop(for: item))
+        seriesSource.references(textlessBackdrop: textlessOutcome?.backdrop)
     }
 
     private var seriesSource: ContinueWatchingArtworkSource {
@@ -1352,7 +1364,7 @@ public struct PosterCardView: View {
 
     private var preferredSeriesArtwork: ArtworkReference? {
         guard usesLogoArtwork else { return nil }
-        return seriesSource.primaryReference(textlessBackdrop: textlessBackdropStore.backdrop(for: item))
+        return seriesSource.primaryReference(textlessBackdrop: textlessOutcome?.backdrop)
     }
 
     private var seriesArtworkFallback: (@Sendable () async -> URL?)? {

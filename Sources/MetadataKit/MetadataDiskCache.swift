@@ -18,6 +18,10 @@ public actor MetadataDiskCache {
         /// `nil` is a remembered negative result.
         let url: String?
         let expires: Date
+        /// Actor-local: entries loaded from disk predate every write in this instance.
+        var storedRevision = 0
+
+        private enum CodingKeys: String, CodingKey { case url, expires }
     }
 
     protocol FileIO: Sendable {
@@ -27,7 +31,7 @@ public actor MetadataDiskCache {
             filePrefix: String
         )
         func read(from url: URL) -> Data?
-        func write(_ data: Data, to url: URL)
+        func write(_ data: Data, to url: URL) throws
     }
 
     protocol Coding: Sendable {
@@ -55,8 +59,8 @@ public actor MetadataDiskCache {
             try? Data(contentsOf: url)
         }
 
-        func write(_ data: Data, to url: URL) {
-            try? data.write(to: url, options: .atomic)
+        func write(_ data: Data, to url: URL) throws {
+            try data.write(to: url, options: .atomic)
         }
     }
 
@@ -78,16 +82,17 @@ public actor MetadataDiskCache {
     /// User-adjustable byte budget (Step 6). A `var` so `setMaxBytes(_:)` can lower
     /// or raise it at runtime and trigger an immediate eviction pass; the write path
     /// prunes the serialized map to this value atomically on the IO queue.
-    private var maxBytes: Int
+    private(set) var maxBytes: Int
     private let io: MetadataCacheFileIO
     private var loaded = false
     /// The single in-flight initial load. Concurrent `cached`/`store` callers all
     /// await this one task and its result is applied to the actor exactly once.
     private var loadTask: Task<MetadataCacheFileIO.LoadResult, Never>?
-    /// Monotonically increasing snapshot revision. Every mutation bumps it; the
-    /// I/O executor uses it to keep writes ordered and to let the actor reconcile
-    /// budget evictions only when its state has not moved on.
+    /// Monotonically increasing revision shared by entries and the snapshots that include them.
     private var revision = 0
+    /// Returns the revision attempted, even if persistence failed.
+    private var writer: Task<Int, Never>?
+    private var persistedRevision = 0
 
     /// The on-disk cache filename carries a schema version. **Bump this whenever
     /// the provider set or chain order changes**: resolved URLs (including
@@ -153,11 +158,18 @@ public actor MetadataDiskCache {
 
     /// Stores a resolved result (positive or negative) for `key`.
     public func store(_ url: URL?, for key: String) async {
+        await storeForLookup(url, for: key)
+        await flush()
+    }
+
+    /// Make a reproducible provider answer available now. Persistence may finish
+    /// after the artwork is presented; a subsequent launch can refetch if interrupted.
+    func storeForLookup(_ url: URL?, for key: String) async {
         await loadIfNeeded()
         let ttl = url == nil ? negativeTTL : positiveTTL
-        entries[key] = Entry(url: url?.absoluteString, expires: Date().addingTimeInterval(ttl))
         revision += 1
-        await persist()
+        entries[key] = Entry(url: url?.absoluteString, expires: Date().addingTimeInterval(ttl), storedRevision: revision)
+        startWriterIfNeeded()
     }
 
     /// The current serialized size of the cache in bytes (Step 6 diagnostics). It
@@ -178,7 +190,7 @@ public actor MetadataDiskCache {
         await loadIfNeeded()
         maxBytes = max(0, bytes)
         revision += 1
-        await persist()
+        await flush()
     }
 
     /// Drops every cached entry and persists the empty map (Step 6 "Clear cache
@@ -187,7 +199,7 @@ public actor MetadataDiskCache {
         await loadIfNeeded()
         entries = [:]
         revision += 1
-        await persist()
+        await flush()
     }
 
     /// Performs (or joins) the one-time load off the actor executor. Cleanup and
@@ -224,25 +236,44 @@ public actor MetadataDiskCache {
         // An oversized legacy file is pruned once, immediately after load.
         if result.wasOversized {
             revision += 1
-            await persist()
+            await flush()
         }
     }
 
-    /// Submits the current snapshot to the serial I/O executor and reconciles any
-    /// budget eviction back into actor state — but only if no newer mutation has
-    /// happened since (otherwise the newer snapshot's own write owns pruning).
-    private func persist() async {
-        guard let fileURL else { return }
+    private func startWriterIfNeeded() {
+        guard let fileURL, writer == nil, persistedRevision < revision else { return }
+        writer = Task(priority: .utility) { await writeLatest(to: fileURL) }
+    }
+
+    /// Wait for one attempt covering the mutations present on entry. A later
+    /// flush can retry a failed snapshot without requiring another mutation.
+    func flush() async {
+        let target = revision
+        startWriterIfNeeded()
+        while persistedRevision < target, let writer {
+            if await writer.value >= target { return }
+        }
+    }
+
+    private func writeLatest(to fileURL: URL) async -> Int {
         let rev = revision
-        let snapshot = entries
+        let budget = maxBytes
         let result = await io.write(
-            snapshot: snapshot,
+            snapshot: entries,
             revision: rev,
             fileURL: fileURL,
-            maxBytes: maxBytes
+            maxBytes: budget
         )
-        guard result.didWrite, !result.evicted.isEmpty, revision == rev else { return }
-        for key in result.evicted { entries[key] = nil }
+        if maxBytes == budget {
+            for key in result.evicted {
+                guard let entry = entries[key], entry.storedRevision <= rev else { continue }
+                entries.removeValue(forKey: key)
+            }
+        }
+        if result.didWrite { persistedRevision = rev }
+        writer = nil
+        if revision > rev { startWriterIfNeeded() }
+        return rev
     }
 
     public static func defaultDirectory() -> URL? {

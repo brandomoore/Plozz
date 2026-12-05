@@ -176,4 +176,30 @@ final class SeriesArtworkIdentityTests: XCTestCase {
         XCTAssertFalse(store.hasAnswer(for: otherAccount))
         try await index.flushForTesting()
     }
+
+    func testReusedBackdropKeyReadsNewAnswersAndDoesNotCrossProviderPolicies() async throws {
+        let settings = MetadataProviderSettingsStore()
+        let original = settings.load()
+        defer { settings.save(original) }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let index = TextlessBackdropIndex(directory: directory)
+        let store = TextlessBackdropStore(store: index)
+        let item = episode(ids: ["SeriesTmdb": "show-456"])
+        let key = TextlessBackdropStore.key(for: item)
+        XCTAssertNil(store.outcome(forKey: key))
+        store.recordForTesting(.none, for: item)
+        XCTAssertEqual(store.outcome(forKey: key), TextlessBackdropStore.Outcome.none)
+        var changed = original
+        changed.preferOnlineArtwork.toggle()
+        settings.save(changed)
+        let next = TextlessBackdropStore.key(for: item)
+        XCTAssertNotEqual(next, key)
+        XCTAssertNil(store.outcome(forKey: next))
+        let url = try XCTUnwrap(URL(string: "https://example.test/new.jpg"))
+        store.recordForTesting(.available(url), for: item)
+        XCTAssertEqual(store.outcome(forKey: next)?.backdrop, url)
+        XCTAssertNil(store.outcome(forKey: key)?.backdrop)
+        try await index.flushForTesting()
+    }
 }

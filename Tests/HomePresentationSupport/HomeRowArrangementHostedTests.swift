@@ -2615,6 +2615,42 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         }
     }
 
+    func testDateSortedRecentlyAddedPreviewShowsTitlesOrRetryAfterCancellation() async throws {
+        let section = CollectionSection(
+            sources: [.init(home: .recentlyAdded)], cardStyle: .featured,
+            query: .init(sort: .init(field: .dateAdded, direction: .descending))
+        )
+        let suite = "RecentlyAddedPreview.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let visibility = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(defaults: defaults))
+        let hero = HeroSettingsModel(store: InMemoryHeroSettingsStore())
+        hero.settings.style = .carousel
+        let movie = MediaItem(id: "orbit", title: "Orbit", kind: .movie, libraryID: "movies")
+        for cancelled in [true, false] {
+            let provider = HomeSettingsLibraryProvider(name: "Preview", latest: cancelled ? .failure(.cancelled) : .success([movie]))
+            let account = ResolvedAccount(account: .init(from: provider.session), provider: provider)
+            try await withWindow {
+                CollectionSectionSettingsView(
+                    section: section, isNew: true, inventory: HomeSectionCatalogModel(),
+                    visibility: visibility, libraries: [], accounts: [account]
+                )
+                .environment(hero)
+                #if os(tvOS)
+                .frame(width: SettingsFormMetrics.pageWidth)
+                #endif
+            } inspect: { window in
+                let lines = try await self.capture(window, name: "Recently Added preview, cancelled: \(cancelled)", beforeCapture: {
+                    try self.scrollToBottom(window)
+                })
+                let text = lines.map(\.0).joined(separator: " ")
+                XCTAssertEqual(text.contains("Retry"), cancelled, text)
+                XCTAssertEqual(text.contains("Orbit"), !cancelled, text)
+                XCTAssertFalse(text.contains("Loading"), text)
+            }
+        }
+    }
+
     func testCollectionEditorPreviewsActualTitlesBelowSettingsMenus() async throws {
         #if os(tvOS)
         let hero = HeroSettingsModel(store: InMemoryHeroSettingsStore())
@@ -5282,6 +5318,7 @@ private actor HomeSettingsLibraryProvider: MediaProvider, CapabilityReporting {
     private var requestedHome = false
     private(set) var homeRequests = 0
     private let collectionItems: [MediaItem]
+    private let latestResult: Result<[MediaItem], AppError>
     private let onCollectionRequest: (@Sendable () -> Void)?
 
     init(
@@ -5290,7 +5327,7 @@ private actor HomeSettingsLibraryProvider: MediaProvider, CapabilityReporting {
         holdsLibraries: Bool = false, homeLayout: ServerHomeLayout? = nil,
         holdsHome: Bool = false, onFirstHomeRequest: (@Sendable () -> Void)? = nil,
         collectionItems: [MediaItem] = [], onCollectionRequest: (@Sendable () -> Void)? = nil,
-        capabilities: ProviderCapability = .videoOnly
+        capabilities: ProviderCapability = .videoOnly, latest: Result<[MediaItem], AppError> = .success([])
     ) {
         self.isOffline = isOffline
         self.capabilities = capabilities
@@ -5302,6 +5339,7 @@ private actor HomeSettingsLibraryProvider: MediaProvider, CapabilityReporting {
         self.holdsHome = holdsHome
         self.onFirstHomeRequest = onFirstHomeRequest
         self.collectionItems = collectionItems
+        self.latestResult = latest
         self.onCollectionRequest = onCollectionRequest
         session = UserSession(
             server: MediaServer(
@@ -5343,7 +5381,9 @@ private actor HomeSettingsLibraryProvider: MediaProvider, CapabilityReporting {
         return [MediaLibrary(id: "movies", title: libraryTitle, kind: .movie)]
     }
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
-    func latest(limit: Int) async throws -> [MediaItem] { [] }
+    func latest(limit: Int) async throws -> [MediaItem] {
+        Array(try latestResult.get().prefix(limit))
+    }
     func collections(in libraryID: String, page: PageRequest) async throws -> MediaPage {
         .init(items: [], startIndex: 0, totalCount: 0)
     }

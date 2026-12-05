@@ -107,9 +107,8 @@ actor ShareLibraryStore {
         try await loadEntries(forContainerID: id, sort: nil, rawFiles: rawFiles)
     }
 
-    /// Paged file browsing needs filesystem-backed "Date Added" ordering before
-    /// entries are projected into catalog items (MediaItem intentionally carries
-    /// no provider date-added value). Other fields are ordered after projection
+    /// Paged file browsing uses filesystem dates, including for entries later
+    /// promoted to catalog titles. Other fields are ordered after projection
     /// by ShareProvider, when enriched runtime/rating metadata is available.
     func entries(
         forContainerID id: String,
@@ -134,58 +133,55 @@ actor ShareLibraryStore {
             try await browser.listDirectory($0)
         }
 
-        var folders: [(item: MediaItem, addedAt: Date?)] = []
-        var videos: [(item: MediaItem, addedAt: Date?)] = []
+        func dated(_ item: MediaItem, _ entry: RemoteFileEntry) -> MediaItem {
+            var item = item
+            if let date = entry.createdAt ?? entry.modifiedAt {
+                item.librarySortValues = .init(dateAdded: date)
+            }
+            return item
+        }
+        var folders: [MediaItem] = []
+        var videos: [MediaItem] = []
         if let disc {
-            videos.append((
+            videos.append(dated(
                 videoItem(
                     relPath: disc.indexPath,
                     name: (ShareBluRayFolder.classificationPath(disc.indexPath) as NSString).lastPathComponent
                 ),
-                disc.index.createdAt ?? disc.index.modifiedAt
+                disc.index
             ))
         }
-        for entry in entries {
+        for (index, entry) in entries.enumerated() {
+            if index.isMultiple(of: 256) { try Task.checkCancellation() }
             let childPath = relPath.isEmpty ? entry.name : "\(relPath)/\(entry.name)"
-            let row: (item: MediaItem, addedAt: Date?)
             if entry.kind == .directory {
                 if disc?.excludesDirectory(childPath) == true { continue }
-                row = (
-                    folderItem(relPath: childPath, name: entry.name),
-                    entry.createdAt ?? entry.modifiedAt
-                )
-                folders.append(row)
+                folders.append(dated(folderItem(relPath: childPath, name: entry.name), entry))
             } else if ShareMediaParser.isLibraryMediaFile(entry.name) {
-                row = (
-                    videoItem(relPath: childPath, name: entry.name),
-                    entry.createdAt ?? entry.modifiedAt
-                )
-                videos.append(row)
+                videos.append(dated(videoItem(relPath: childPath, name: entry.name), entry))
             }
         }
         if sort?.field == .dateAdded, let sort {
             if !foldersFirst {
                 return (folders + videos)
                     .sorted { Self.dateOrder($0, $1, direction: sort.direction) }
-                    .map(\.item)
             }
             folders.sort { Self.dateOrder($0, $1, direction: sort.direction) }
             videos.sort { Self.dateOrder($0, $1, direction: sort.direction) }
         } else {
             folders.sort {
-                $0.item.title.localizedStandardCompare($1.item.title) == .orderedAscending
+                $0.title.localizedStandardCompare($1.title) == .orderedAscending
             }
-            videos.sort { Self.videoOrder($0.item, $1.item) }
+            videos.sort(by: Self.videoOrder)
         }
-        return (folders + videos).map(\.item)
+        return folders + videos
     }
 
     private static func dateOrder(
-        _ lhs: (item: MediaItem, addedAt: Date?),
-        _ rhs: (item: MediaItem, addedAt: Date?),
+        _ lhs: MediaItem, _ rhs: MediaItem,
         direction: SortDirection
     ) -> Bool {
-        switch (lhs.addedAt, rhs.addedAt) {
+        switch (lhs.librarySortValues?.dateAdded, rhs.librarySortValues?.dateAdded) {
         case let (left?, right?) where left != right:
             return direction == .ascending ? left < right : left > right
         case (nil, .some):
@@ -193,9 +189,9 @@ actor ShareLibraryStore {
         case (.some, nil):
             return true
         default:
-            let order = lhs.item.title.localizedStandardCompare(rhs.item.title)
+            let order = lhs.title.localizedStandardCompare(rhs.title)
             return order == .orderedSame
-                ? lhs.item.id < rhs.item.id
+                ? lhs.id < rhs.id
                 : order == .orderedAscending
         }
     }
@@ -289,6 +285,7 @@ actor ShareLibraryStore {
                 id: id,
                 title: Self.displayTitle(forFileName: name),
                 kind: .video,
+                isPersonalVideo: configuration?.contentType == .personalVideos,
                 allowsTitleBasedMetadataMatching: false
             )
         }
