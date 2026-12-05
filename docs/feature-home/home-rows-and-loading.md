@@ -316,7 +316,9 @@ Continue Watching row, neither release row advertises the same show's next date.
 Home uses the current history row for that decision, even if the calendar was
 loaded earlier. Once the viewer catches up, the next announced release can return.
 A visible Home rechecks provider history at a listed episode's air time, or at the
-local day boundary for a date-only listing. A release date alone never creates a
+local day boundary for a date-only listing. If Home was covered, it catches up on
+return. If an older history read is still running, Home fetches again after it finishes.
+A release date alone never creates a
 playable card or overrides the viewer's Next Up settings. An episode with
 a known air time drops out at that time; a date-only episode stays eligible through
 its local air date unless the viewer's episode history rules it out. A batch shows
