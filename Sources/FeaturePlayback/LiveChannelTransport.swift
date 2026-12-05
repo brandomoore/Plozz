@@ -1919,11 +1919,19 @@ struct WindowSafeAreaPadding: ViewModifier {
         let common = corners.isEmpty ? max(insets.left, insets.right) : min(insets.left, insets.right)
         let leading = balance ? common : (rtl ? insets.right : insets.left)
         let trailing = balance ? common : (rtl ? insets.left : insets.right)
+        let bottomMargin = max(minimum, insets.bottom)
+        let trailingMargin = max(horizontal, trailing)
+        // A corner card needs one margin that stays safe throughout its vertical travel.
+        let cornerMargin = max(bottomMargin, trailingMargin, rtl ? insets.left : insets.right)
         content
             .environment(\.playerCameraCorners, corners)
+            .environment(\.playerCornerPadding, EdgeInsets(
+                top: 0, leading: max(0, bottomMargin - max(horizontal, leading)),
+                bottom: cornerMargin - bottomMargin, trailing: cornerMargin - trailingMargin
+            ))
             .padding(EdgeInsets(
                 top: max(minimum, insets.top), leading: max(horizontal, leading),
-                bottom: max(minimum, insets.bottom), trailing: max(horizontal, trailing)
+                bottom: bottomMargin, trailing: trailingMargin
             ))
             .ignoresSafeArea()
             // Zero-sized: a full-size UIKit view here sat above the controls in

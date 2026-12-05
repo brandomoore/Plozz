@@ -65,7 +65,8 @@ final class PlayerUpNextInteractionTests: XCTestCase {
         XCTAssertTrue(app.otherElements["player-timeline"].waitForNonExistence(timeout: 3))
         let window = app.windows.firstMatch.frame
         let lowered = NSPredicate { [self] _, _ in
-            card.exists && window.contains(card.frame) && window.maxY - card.frame.maxY <= 44
+            card.exists && window.contains(card.frame)
+                && abs((window.maxX - card.frame.maxX) - (window.maxY - card.frame.maxY)) <= 1
                 && card.frame.minY > initialFrame.minY + 44
         }
         XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: lowered, evaluatedWith: app)], timeout: 3), .completed)

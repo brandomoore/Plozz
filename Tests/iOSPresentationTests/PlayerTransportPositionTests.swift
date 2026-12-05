@@ -81,8 +81,10 @@ final class PlayerTransportPositionTests: XCTestCase {
             host.view.frame = window.bounds
             window.layoutIfNeeded()
             try await wait {
-                guard let timeline = layout.frame(for: .timeline), layout.frame(for: .card) != nil else { return false }
+                guard let timeline = layout.frame(for: .timeline), let card = layout.frame(for: .card) else { return false }
+                // The window reports its safe area after SwiftUI's first layout pass.
                 return abs(timeline.midX - size.width / 2) < 1
+                    && size.width - card.maxX + 1 >= window.safeAreaInsets.bottom
             }
             let raised = try XCTUnwrap(layout.frame(for: .card))
             XCTAssertLessThan(raised.maxY, try XCTUnwrap(layout.frame(for: .title)).minY)
@@ -94,7 +96,8 @@ final class PlayerTransportPositionTests: XCTestCase {
             try await wait { layout.frame(for: .timeline) == nil && (layout.frame(for: .card)?.minY ?? 0) > raised.minY + 44 }
             let resting = try XCTUnwrap(layout.frame(for: .card))
             XCTAssertTrue(window.bounds.contains(resting))
-            XCTAssertLessThanOrEqual(size.height - resting.maxY, max(44, window.safeAreaInsets.bottom + 1))
+            XCTAssertEqual(size.height - resting.maxY, size.width - resting.maxX, accuracy: 1)
+            XCTAssertGreaterThanOrEqual(size.height - resting.maxY + 1, window.safeAreaInsets.bottom)
             XCTAssertEqual(resting.maxX, raised.maxX, accuracy: 1)
             XCTAssertEqual(resting.size, raised.size)
             capture("Up Next \(Int(size.width))x\(Int(size.height)) hidden")

@@ -1250,10 +1250,12 @@ Mobile Up Next uses a tappable episode card with spoiler-aware artwork, the show
 name and episode metadata, plus a separate dismiss control. There is no separate
 Play button; selecting the card advances to the next episode. Its countdown still
 follows playback time. With playback controls hidden, the card rests at the
-bottom trailing edge of the player. Revealing the controls lifts the same card
+bottom trailing corner with equal space to both player edges, clear of the
+camera and home indicator. Revealing the controls lifts the same card
 above the title and timeline; hiding them lowers it again. Play/pause and both
 skip buttons sit above the card when visible. On Apple TV the card likewise
-lifts for the transport overlay, but still yields to menus that take remote
+lifts for the transport overlay; its focus effect grows inward to keep both
+resting margins equal. It still yields to menus that take remote
 focus. Both platforms change position without sliding when Reduce Motion is on.
 The mobile thumbnail fills its content row, preserving equal outer insets even
 when the adjacent title wraps. Open player menus, expanded information cards

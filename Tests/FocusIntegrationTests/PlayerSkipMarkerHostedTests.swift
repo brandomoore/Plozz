@@ -33,7 +33,15 @@ final class PlayerSkipMarkerHostedTests: XCTestCase {
             let card = try XCTUnwrap(system.focusedItem)
             let resting = try DetailTintFocusProbe.nativeFocusFrame(card, in: window)
             XCTAssertTrue(window.bounds.contains(resting))
-            XCTAssertLessThan(window.bounds.maxY - resting.maxY, 90)
+            // Measure the visible focus ring, not just the button's layout frame.
+            let rightEdge = try XCTUnwrap((0..<Int(window.bounds.width)).last {
+                restingImage.color($0, Int(resting.midY)).allSatisfy { $0 > 150 }
+            })
+            let bottomEdge = try XCTUnwrap((0..<Int(window.bounds.height)).last {
+                restingImage.color(Int(resting.midX), $0).allSatisfy { $0 > 150 }
+            })
+            XCTAssertEqual(Int(window.bounds.width) - rightEdge, Int(window.bounds.height) - bottomEdge, accuracy: 1)
+            XCTAssertLessThan(Int(window.bounds.height) - bottomEdge, 90)
             attach(restingImage.image, name: "Up Next - controls hidden")
 
             model.controlsVisible = true

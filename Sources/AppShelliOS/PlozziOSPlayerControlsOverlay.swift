@@ -815,7 +815,7 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
                 )
                 .reportSubtitleControlsFrame(in: viewModel.controls.subtitleLayout, region: .card)
                 .frame(maxWidth: .infinity, alignment: .trailing)
-                .playerCameraSafeRow()
+                .playerUpNextCorner(resting: !showsTransport)
             }
 
             if showsTransport {
