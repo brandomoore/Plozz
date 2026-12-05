@@ -4,6 +4,79 @@ import Vision
 
 final class LiveTVMultiviewRemoteTests: XCTestCase {
     @MainActor
+    func testFullscreenTransportEntersTimelineAndUpStartsAtFirstTrack() {
+        checkFullscreenTransport(nativeSidebar: true)
+    }
+
+    @MainActor
+    func testInlineFullscreenTransportCanLeaveSubtitlesAndMore() {
+        checkFullscreenTransport(nativeSidebar: false)
+    }
+
+    @MainActor
+    private func checkFullscreenTransport(nativeSidebar: Bool) {
+        continueAfterFailure = false
+        let app = fixtureApplication()
+        app.launchArguments = ["--live-root-fixture", "--visual-focus-fixture",
+                               nativeSidebar ? "--multiview-native-sidebar" : "--inline-live-tv"]
+        app.launch()
+        defer { app.terminate() }
+        startProductionChannel(in: app)
+        let timeline = app.buttons["live-channel-timeline"]
+        assertNativeFocus(timeline, in: app)
+        XCUIRemote.shared.press(.up)
+        assertNativeFocus(app.buttons["live-channel-audio"], in: app)
+        XCUIRemote.shared.press(.right)
+        assertNativeFocus(app.buttons["live-channel-subtitles"], in: app)
+        XCUIRemote.shared.press(.down)
+        assertNativeFocus(timeline, in: app)
+        XCUIRemote.shared.press(.up)
+        assertNativeFocus(app.buttons["live-channel-audio"], in: app)
+        XCUIRemote.shared.press(.right)
+        XCUIRemote.shared.press(.right)
+        let more = app.buttons["live-channel-playback"]
+        assertNativeFocus(more, in: app)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.buttons["player-settings-row-6"].waitForExistence(timeout: 5))
+        XCUIRemote.shared.press(.menu)
+        assertNativeFocus(more, in: app)
+        XCUIRemote.shared.press(.down)
+        assertNativeFocus(timeline, in: app)
+        XCUIRemote.shared.press(.down)
+        assertNativeFocus(app.buttons["live-channel-info"], in: app)
+    }
+
+    @MainActor
+    func testFullscreenTransportWakesOnSelectAndEveryDirection() {
+        checkTransportWake(nativeSidebar: true)
+    }
+
+    @MainActor
+    func testInlineTransportWakesOnSelectAndEveryDirection() {
+        checkTransportWake(nativeSidebar: false)
+    }
+
+    @MainActor
+    private func checkTransportWake(nativeSidebar: Bool) {
+        continueAfterFailure = false
+        let app = fixtureApplication()
+        app.launchArguments = ["--live-root-fixture", "--visual-focus-fixture",
+                               nativeSidebar ? "--multiview-native-sidebar" : "--inline-live-tv"]
+        app.launch()
+        defer { app.terminate() }
+        startProductionChannel(in: app)
+        let timeline = app.buttons["live-channel-timeline"]
+        let video = app.buttons["live-channel-reveal-surface"]
+        for button: XCUIRemote.Button in [.select, .left, .right, .up, .down] {
+            XCTAssertTrue(timeline.waitForNonExistence(timeout: 15))
+            assertNativeFocus(video, in: app)
+            XCUIRemote.shared.press(button)
+            assertNativeFocus(timeline, in: app)
+            XCTAssertNotEqual(timeline.label, "PAUSED", "Waking with \(button) must not pause the channel")
+        }
+    }
+
+    @MainActor
     func testFullscreenEntryAndFirstFocusDoNotReverseVideoSizing() throws {
         continueAfterFailure = false
         let app = fixtureApplication()

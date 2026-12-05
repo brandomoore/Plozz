@@ -2913,10 +2913,12 @@ including its embedded guide; standalone guide and library styling is unchanged.
 Channels change only on the remote's Channel Up / Down buttons (`.pageUp` /
 `.pageDown`, see `LiveChannelRemotePresses`), never on Left/Right.
 
-The tvOS transport declares the timeline as its default focus. If native
-navigation stalls on More, pressing toward the other toolbar buttons requests
-the nearest one, or the timeline if there are no others. Down requests the
-timeline. This recovery does not run inside the More menu.
+When the tvOS controls hide, the video takes remote input. Select, a light
+clickpad tap, a swipe or an arrow reveals the timeline without activating a
+button. Play/Pause, Back and the channel buttons keep their normal actions.
+Up from the timeline enters the first available toolbar action. Down from any
+toolbar action returns to the timeline even if native directional movement
+fails. Open menus keep their own focus.
 
 Guide opens `LiveChannelGuideOverlay`, the player's own lineup over the playing
 picture. It is modelled on the Multiview picker but is not the browse guide:

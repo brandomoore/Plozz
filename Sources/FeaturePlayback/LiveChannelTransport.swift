@@ -115,6 +115,7 @@ struct LiveChannelOverlay: View {
     #if os(tvOS)
     @Environment(\.layoutDirection) private var layoutDirection
     @State private var returningMenu: LiveChannelTrackMenuKind?
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     #else
     @State private var menuReturnFocus: LiveChannelControl?
     #endif
@@ -720,6 +721,18 @@ struct LiveChannelOverlay: View {
         tracks.engine.capabilities.contains(.videoZoom) && !tracks.continuesExternally
     }
 
+    #if os(tvOS)
+    private var firstToolbarControl: LiveChannelControl {
+        if canGoLive { return .goLive }
+        if showsAudio { return .audio }
+        return showsSubtitles ? .subtitles : .playback
+    }
+
+    private func acceptsToolbarFocus(_ control: LiveChannelControl) -> Bool {
+        voiceOverEnabled || !timelineFocused || control == firstToolbarControl
+    }
+    #endif
+
     /// VOD's track-control badges, plus the live-only actions.
     private var badges: some View {
         HStack(spacing: 20) {
@@ -730,6 +743,9 @@ struct LiveChannelOverlay: View {
                 }
                 .playerGlassButton(prominent: true)
                 .focused($focus, equals: .goLive)
+                #if os(tvOS)
+                .allowsHitTesting(acceptsToolbarFocus(.goLive))
+                #endif
                 .disabled(openMenu != nil || cardOpen || menuReturnLocksOut(.goLive))
                 .padding(.trailing, 16)
                 .accessibilityIdentifier("live-channel-go-live")
@@ -753,18 +769,16 @@ struct LiveChannelOverlay: View {
                     toggleMenu(.playback)
                 }
                 .accessibilityIdentifier("live-channel-playback")
-                #if os(tvOS)
-                .background {
-                    if openMenu == nil, !cardOpen {
-                        TVFocusActivityObserver(
-                            onActivity: {}, observesDirectionalPresses: false,
-                            onFailedMove: recoverMoveFromMore
-                        )
-                    }
-                }
-                #endif
             }
         }
+        #if os(tvOS)
+        .background {
+            if openMenu == nil, !cardOpen {
+                TVFocusActivityObserver(onActivity: {}, observesDirectionalPresses: false,
+                                        onFailedMove: recoverMoveFromToolbar)
+            }
+        }
+        #endif
         .reportSubtitleControlsFrame(
             in: tracks.subtitles.controlsLayout, region: .trackControls, isVisible: !cardOpen && !styleEditing
         )
@@ -779,13 +793,13 @@ struct LiveChannelOverlay: View {
     }
 
     #if os(tvOS)
-    // Called only when UIKit couldn't move *from this button*. A successful
-    // move (including a swipe) and navigation inside the menu stay native.
-    private func recoverMoveFromMore(_ direction: MoveCommandDirection) {
+    // Successful moves stay native. Down exits the whole row, not just More.
+    private func recoverMoveFromToolbar(_ direction: MoveCommandDirection) {
         guard openMenu == nil, !cardOpen else { return }
         let destination: LiveChannelControl
         switch direction {
         case .left where layoutDirection == .leftToRight, .right where layoutDirection == .rightToLeft:
+            guard focus == .playback else { return }
             if showsSubtitles { destination = .subtitles }
             else if showsAudio { destination = .audio }
             else if canGoLive { destination = .goLive }
@@ -806,6 +820,7 @@ struct LiveChannelOverlay: View {
         .focused($focus, equals: control)
         .disabled(openMenu != nil || cardOpen || menuReturnLocksOut(control))
         #if os(tvOS)
+        .allowsHitTesting(acceptsToolbarFocus(control))
         .background {
             if returningMenu?.control == control {
                 NativeFocusRegionObserver { returningMenu = nil }

@@ -174,8 +174,10 @@ private struct LiveTransportFocusHost: UIViewControllerRepresentable {
         }
 
         override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
-            if rejectsGeometry, context.previouslyFocusedItem === initialItem,
-               context.focusHeading == .left || context.focusHeading == .down {
+            if rejectsGeometry, let initialFrame,
+               let frame = NativeFocusRegion.frame(of: context.previouslyFocusedItem, in: view),
+               (context.focusHeading == .down && (initialFrame.minY...initialFrame.maxY).contains(frame.midY))
+                || (context.focusHeading == .left && context.previouslyFocusedItem === initialItem) {
                 rejected += 1
                 return false
             }
