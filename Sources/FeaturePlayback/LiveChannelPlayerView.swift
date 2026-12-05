@@ -979,8 +979,7 @@ public struct LiveChannelPlayerView: View {
             settings: displayTransitionSettings()
         )
         if let model {
-            displayTask = Task {
-                guard await displayTransition.preparePlayback(token) else { return }
+            let runSourceUpdate: @MainActor () -> Void = {
                 model.setDisplayMatchingAllowed(allowsDisplayMatching)
                 if sourceLoadNeeded {
                     sourceLoadNeeded = false
@@ -995,6 +994,14 @@ public struct LiveChannelPlayerView: View {
                         }
                         if !Task.isCancelled { updateDisplayTransition() }
                     }
+                }
+            }
+            if displayTransition.preparePlaybackImmediatelyIfUnveiled(token) {
+                runSourceUpdate()
+            } else {
+                displayTask = Task {
+                    guard await displayTransition.preparePlayback(token) else { return }
+                    runSourceUpdate()
                 }
             }
             return
@@ -1019,6 +1026,7 @@ public struct LiveChannelPlayerView: View {
             engine: engine, channelID: channelID, input: input,
             outputGroup: outputGroup, outputID: outputID ?? UUID(), isAudible: isAudible,
             allowsDisplayMatching: allowsDisplayMatching,
+            allowsFastJoin: !isMultiview,
             trackPreferences: trackPreferences,
             defaultVideoZoom: { displayTransitionSettings().videoZoom[.current] }
         )
@@ -1984,6 +1992,7 @@ final class LiveChannelPlayerModel {
         outputID: UUID = UUID(),
         isAudible: Bool = true,
         allowsDisplayMatching: Bool = true,
+        allowsFastJoin: Bool = true,
         trackPreferences: LiveChannelTrackPreferences? = nil,
         defaultVideoZoom: @escaping @MainActor () -> VideoZoomPreference = { .onDemandDefault },
         playbackJournal: PlaybackDiagnosticJournal = .shared
@@ -1996,7 +2005,8 @@ final class LiveChannelPlayerModel {
         self.outputGroup = outputGroup
         self.outputID = outputID
         outputPolicy = LiveChannelOutputPolicy(
-            isAudible: isAudible, suppressesDisplayMatching: !allowsDisplayMatching
+            isAudible: isAudible, suppressesDisplayMatching: !allowsDisplayMatching,
+            allowsFastJoin: allowsFastJoin
         )
         self.trackState = LiveChannelPlayerTrackState(preferences: trackPreferences ?? LiveChannelTrackPreferences())
         source = Source(
@@ -2006,7 +2016,8 @@ final class LiveChannelPlayerModel {
         self.uptime = uptime
         if let outputGroup {
             outputGroup.register(
-                engine, id: outputID, audible: isAudible, allowsDisplayMatching: allowsDisplayMatching
+                engine, id: outputID, audible: isAudible,
+                allowsDisplayMatching: allowsDisplayMatching, allowsFastJoin: allowsFastJoin
             )
         } else {
             engine.configureLiveOutput(outputPolicy)
@@ -2023,12 +2034,13 @@ final class LiveChannelPlayerModel {
         outputID: UUID = UUID(),
         isAudible: Bool = true,
         allowsDisplayMatching: Bool = true,
+        allowsFastJoin: Bool = true,
         trackPreferences: LiveChannelTrackPreferences? = nil
     ) {
         self.init(
             engine: engine, channelID: channelID, input: .stream(url: streamURL, httpHeaders: httpHeaders),
             uptime: uptime, outputGroup: outputGroup, outputID: outputID, isAudible: isAudible,
-            allowsDisplayMatching: allowsDisplayMatching,
+            allowsDisplayMatching: allowsDisplayMatching, allowsFastJoin: allowsFastJoin,
             trackPreferences: trackPreferences
         )
     }

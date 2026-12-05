@@ -1,12 +1,12 @@
 {
-  "originHash" : "4d111d75369f3d3abb98e7830a6e6d3b777b18f35bf400540be40e9e639409d8",
+  "originHash" : "6f84192b0c5c673bc669c9f97a9ae774136d819d9a4673b11424049d12949385",
   "pins" : [
     {
       "identity" : "aetherengine",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/brandomoore/AetherEngine",
+      "location" : "https://github.com/moofone/AetherEngine",
       "state" : {
-        "revision" : "6c5bc85ad3507cea9cfff762e2090dd0d45d5813"
+        "revision" : "9d6f493a8ff763fafb8586c9ce0e6e8ec0f7c74a"
       }
     },
     {
@@ -14,8 +14,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/superuser404notfound/FFmpegBuild",
       "state" : {
-        "revision" : "ff514643b8ade86005d2635f9e966ff62cb54982",
-        "version" : "3.19.1"
+        "revision" : "719c466b737f227b491a3a2c63083dbac1969336",
+        "version" : "3.19.3"
       }
     },
     {
