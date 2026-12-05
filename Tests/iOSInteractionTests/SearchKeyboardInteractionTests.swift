@@ -93,14 +93,15 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         XCTAssertEqual(field.value as? String, "war")
     }
 
-    func testCompactSearchMovesEpisodeCountAndRequestStateIntoRowLabels() throws {
+    func testCompactSearchUsesPosterCornerForUnwatchedCountAndRequestMark() throws {
         let field = launch(arguments: ["--search-with-discover"])
         try XCTSkipUnless(app.frame.width < 500, "Compact portrait layout")
         focus(field)
         field.typeText("indicators")
         let counted = result("counted")
         XCTAssertTrue(counted.waitForExistence(timeout: 8))
-        XCTAssertTrue(counted.label.contains("TV Show · 12 unwatched"), counted.label)
+        XCTAssertFalse(counted.label.contains("12 unwatched"), counted.label)
+        XCTAssertEqual(counted.value as? String, "Unwatched episodes: 12")
         let pending = app.buttons["search-result-seer:movie:92"]
         XCTAssertTrue(pending.waitForExistence(timeout: 8))
         XCTAssertTrue(pending.label.contains("Requested"), pending.label)
@@ -112,18 +113,18 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         assertKeyboardDismissed()
 
         // Both discovery rows have no poster bitmap in this fixture. Only the
-        // requestable row should paint a mark at the middle of its 56 pt poster.
+        // requestable row should paint a mark in its top-trailing corner.
         let shot = app.screenshot()
-        @MainActor func centerContrast(_ row: XCUIElement) throws -> Int {
-            let center = CGPoint(x: row.frame.minX + 28, y: row.frame.midY)
+        @MainActor func cornerContrast(_ row: XCUIElement) throws -> Int {
+            let center = CGPoint(x: row.frame.minX + 40, y: row.frame.midY - 26)
             let background = try sampleColor(shot, in: CGRect(x: center.x - 18, y: center.y, width: 2, height: 2))
             return try [-5, 0, 5].map { offset in
                 let pixel = try sampleColor(shot, in: CGRect(x: center.x + CGFloat(offset) - 1, y: center.y - 1, width: 2, height: 2))
                 return colorDistance(background, pixel)
             }.max() ?? 0
         }
-        XCTAssertGreaterThan(try centerContrast(outside), 90)
-        XCTAssertLessThan(try centerContrast(pending), 45)
+        XCTAssertGreaterThan(try cornerContrast(outside), 90)
+        XCTAssertLessThan(try cornerContrast(pending), 45)
     }
 
     func testClearingRestoresBrowseFiltersWithoutDuplicateChrome() {

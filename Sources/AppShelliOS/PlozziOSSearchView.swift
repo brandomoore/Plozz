@@ -364,10 +364,10 @@ private struct PlozziOSSearchResultRow: View {
     var body: some View {
         let spoilers = appModel.settings.spoilers.settings
         let regular = sizeClass == .regular
-        let captionStatus = MediaPlaybackIndicatorState(item).captionStatus(
-            showsEpisodeCount: !regular && showsEpisodeCount, hidesStatus: spoilers.shouldHideThumbnail(for: item),
-            seerConnected: seerConnected
-        )
+        let playback = MediaPlaybackIndicatorState(item)
+        let hidesStatus = spoilers.shouldHideThumbnail(for: item)
+        let libraryMark = playback.visibleLibraryMark(hidesStatus: hidesStatus, seerConnected: seerConnected)
+        let countLabel = playback.episodeCountAccessibilityLabel(enabled: showsEpisodeCount, hidesStatus: hidesStatus)
         let width = regular ? (metrics.posterWidth * 0.8).rounded() : (56 * metrics.scale).rounded()
         NavigationLink {
             PlozziOSItemDetailView(appModel: appModel, provider: appModel.provider(for: item), item: item)
@@ -379,14 +379,15 @@ private struct PlozziOSSearchResultRow: View {
                 )
                 .artworkOnly(
                     cornerRadius: metrics.posterArtworkCornerRadius, playbackTextSize: metrics.cardSubtitleFontSize,
-                    playbackInset: metrics.cardInset, showsCornerStatus: captionStatus == nil
+                    playbackInset: metrics.cardInset, showsCornerStatus: libraryMark == nil
                 )
                 .environment(\.plozzMetrics, metrics.fittingPosterIndicators(toWidth: width))
                 .frame(width: width, height: width * 1.5)
-                .overlay {
-                    if captionStatus == .library(.requestable) {
-                        MediaLibraryMarkView(mark: .requestable, size: min(width * 0.36, 28 * metrics.scale).rounded())
+                .overlay(alignment: .topTrailing) {
+                    if libraryMark == .requestable {
+                        MediaLibraryMarkView(mark: .requestable, size: min(width * 3 / 7, 28 * metrics.scale).rounded())
                             .background(.black.opacity(0.65), in: Circle())
+                            .padding(4 * metrics.scale)
                             .allowsHitTesting(false)
                     }
                 }
@@ -397,7 +398,7 @@ private struct PlozziOSSearchResultRow: View {
                     } else {
                         Text(verbatim: item.title)
                     }
-                    metadataLine(captionStatus: captionStatus, regular: regular)
+                    metadataLine(libraryMark: libraryMark, regular: regular)
                         .font(regular ? .body : .subheadline)
                         .plozzForeground(.secondary)
                     if regular, !outsideLibrary, let cue = SearchSection.availabilityCue(for: item) {
@@ -422,24 +423,21 @@ private struct PlozziOSSearchResultRow: View {
             }
         }
         .mediaItemContextMenu(for: item)
+        .accessibilityValue(Text(countLabel ?? ""), isEnabled: countLabel != nil)
         .accessibilityIdentifier("search-result-\(item.stablePresentationID)")
     }
 
-    private func metadataLine(captionStatus: MediaPlaybackIndicatorState.CaptionStatus?, regular: Bool) -> Text {
+    private func metadataLine(libraryMark: MediaLibraryMark?, regular: Bool) -> Text {
         var line = metadata
-        if let captionStatus {
-            let status: Text
-            switch captionStatus {
-            case .library(.requestable):
+        if let libraryMark {
+            switch libraryMark {
+            case .requestable:
                 return line.accessibilityLabel(Text("\(line) · \(Text("Available to request"))"))
-            case let .episodeCount(count):
-                status = Text("\(count) unwatched", comment: "Compact search result: number of episodes left unwatched in this series or season.")
-            case .library(.requested):
-                status = Self.inlineMark(MediaLibraryMark.requested.systemImage, title: Text("Requested"))
-            case .library(.notInLibrary):
-                status = Self.inlineMark(MediaLibraryMark.notInLibrary.systemImage, title: Text(SearchSection.Kind.notInLibrary.title))
+            case .requested, .notInLibrary:
+                let title = libraryMark == .requested ? Text("Requested") : Text(SearchSection.Kind.notInLibrary.title)
+                let status = Self.inlineMark(libraryMark.systemImage, title: title)
+                line = Text("\(line) · \(status)")
             }
-            line = Text("\(line) · \(status)")
         } else if outsideLibrary {
             line = Text("\(line) · \(Text(SearchSection.Kind.notInLibrary.title))")
         }

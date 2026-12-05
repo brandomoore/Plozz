@@ -200,13 +200,13 @@ public struct PlozzMetrics: Equatable, Sendable {
     /// Density-scaled watched check: a 20pt minimum on touch, 36pt on TV.
     public private(set) var watchedBadgeSize: CGFloat
 
-    /// Full-card visibility floors don't fit list thumbnails. Keep the same
-    /// relative flag, count and checkmark geometry without changing other cards.
+    /// A purely proportional mark disappears into a small poster's rounded corner.
+    /// Keep the whole flag or badge legible without using the full-card minimum.
     public func fittingPosterIndicators(toWidth width: CGFloat) -> Self {
         var result = self
         let fraction = width / PlozzTheme.Metrics.posterWidth
-        result.unwatchedFlagSize = min(unwatchedFlagSize, PlozzTheme.Metrics.unwatchedFlagSize * fraction)
-        result.watchedBadgeSize = min(watchedBadgeSize, PlozzTheme.Metrics.watchedBadgeSize * fraction)
+        result.unwatchedFlagSize = min(unwatchedFlagSize, max(20 * scale, PlozzTheme.Metrics.unwatchedFlagSize * fraction))
+        result.watchedBadgeSize = min(watchedBadgeSize, max(18 * scale, PlozzTheme.Metrics.watchedBadgeSize * fraction))
         return result
     }
     public var folderNavigationBadgeSize: CGFloat {

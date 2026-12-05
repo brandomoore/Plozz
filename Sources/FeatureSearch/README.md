@@ -29,13 +29,15 @@ ranks them with a shared policy.
 
 - iPhone/iPad mix requestable titles into Top Results, Movies and TV Shows;
   they do not show a separate Not in Your Library filter. Posters stay in full
-  color. Requestable titles have a filled plus centered on the poster, without
+  color. Requestable titles have a filled plus in the poster's top-trailing corner, without
   repeated visible text; VoiceOver announces “Available to request.” Compact
   posters are 56 × 84 pt at standard density. The whole row still opens detail.
   A clock and “Requested” on the type/year line mark an existing request.
-  Compact rows also put episode counts on this line and start dividers at the
-  text. Regular-width iPad keeps counts on the artwork. Watch marks and
-  progress stay on the artwork in both layouts.
+  Series and season posters use the standard top-trailing unwatched-count badge
+  instead of a watch mark when counts are enabled and positive. It follows the
+  profile's attached/floating style; VoiceOver reads the count on the row.
+  Individual episodes keep their season/episode code in the metadata. Progress
+  stays at the bottom of the poster.
 - Apple TV shows result types in the native search bar below the keyboard.
   The centered filters and their side rules replace the keyboard separator;
   results do not repeat the filter or its heading. Down enters the filters
