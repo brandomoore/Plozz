@@ -1480,6 +1480,16 @@ inactivity such as Control Center does not trigger restoration.
   AVPlayer text style — it all flows through `SubtitleStyleRules`.
 - **No secrets in URLs logged.** Stream URLs frequently embed tokens —
   `PlayerViewModel` redacts before logging.
+- **Fade before switching on tvOS.** For on-demand playback, a matching
+  dynamic-range or frame-rate change gets a 0.35-second fade to black before
+  teardown or engine commit. The separate black hold covers the display switch.
+  When neither matching preference applies, use a 0.15-second fade without
+  waiting for a display callback. tvOS can report that both matching settings
+  are off, but not which one is on; otherwise consult the two profile settings.
+  Between prepared episodes, keep a compatible display range to avoid resetting
+  through the menu's mode. Only known matching range **and** frame rates permit
+  an early reveal. Live TV keeps its own `LiveChannelDisplayTransition` rules.
+  `PLZXHAND DISPLAY` lines (opt-in) time each switch and veil.
 
 Plozzigen's Audio **Processing** row samples Aether's active audio pipeline
 label, independently of source-video probe availability. `TRUEHD → FLAC
@@ -2380,8 +2390,8 @@ reused; other selections from Plozzigen HDR playback resolve and probe before
 the outgoing engine stops. Silo is excluded from both speculative prefetch and
 pre-teardown HDR preparation: its inactive sessions can end before a signed
 URL expires. The incoming player negotiates a fresh session at playback time.
-Matching HDR display classes retain Aether's display
-criteria; unknown ranges, SDR, or native-engine transitions still reset normally.
+Matching known display classes, including SDR, retain Aether's display
+criteria; unknown ranges or native-engine transitions still reset normally.
 Cancelled handoffs release unadopted sessions and clear retained display criteria.
 The source-range decision does not establish HDMI output; physical-TV verification
 must check both initial Dolby Vision and forward/backward episode transitions.

@@ -1686,8 +1686,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     /// Same-dynamic-range hand-off: when asked to preserve the display mode, stop
     /// AetherEngine WITHOUT nil-ing `preferredDisplayCriteria`, so the panel stays
-    /// in its current HDR/DV mode. The incoming episode's engine re-applies the
-    /// identical criteria, so tvOS performs no re-sync (no DV→SDR→DV flap).
+    /// in its current mode. The incoming episode's engine re-applies the same
+    /// criteria, so tvOS performs no re-sync (no DV→SDR→DV or 24→60→24 Hz flap).
     public func stop(preserveDisplayMode: Bool) {
         stopEngine(resetDisplayCriteria: !preserveDisplayMode)
     }

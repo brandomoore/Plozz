@@ -536,7 +536,7 @@ private struct PlozziOSCanonicalItemDetailView: View {
         }
         .task(id: locale.identifier) {
             viewModel.updateMetadataLanguage(locale.identifier)
-            await viewModel.load()
+            await viewModel.loadIfNeeded()
         }
         .contentRefreshSurface(
             id: contentRefreshSurfaceID,

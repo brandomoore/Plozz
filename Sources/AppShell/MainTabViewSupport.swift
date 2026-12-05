@@ -629,6 +629,7 @@ private func makePlayerViewModel(
         },
         adoptedResolved: adoptedResolved
     )
+    episodeViewModel.enableOnDemandDisplayTransitions()
     episodeViewModel.onSubtitleStyleChanged = onSubtitleStyleChanged
     // What the in-player Cast tab can say about a person beyond their face.
     //
