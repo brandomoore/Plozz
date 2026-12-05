@@ -293,13 +293,10 @@ final class NextEpisodeCoordinator {
     /// when the frame rates are known to differ, and the veil must cover that.
     func expectsUnchangedDisplayMode(forNext next: PlayerViewModel.PrefetchedPlayback?) -> Bool {
         guard keepsDisplayMode(forNext: next) else { return false }
-        return !Self.frameRatesDiffer(host?.upNextSourceFrameRate, next?.request.sourceMetadata?.video?.frameRate)
-    }
-
-    private static func frameRatesDiffer(_ lhs: Double?, _ rhs: Double?) -> Bool {
-        guard let lhs, let rhs, lhs > 0, rhs > 0 else { return false }
+        guard let lhs = host?.upNextSourceFrameRate, let rhs = next?.request.sourceMetadata?.video?.frameRate,
+              lhs.isFinite, rhs.isFinite, lhs > 0, rhs > 0 else { return false }
         // Providers report 23.976 content as 23.976 or 23.976025; 24 is a distinct mode.
-        return abs(lhs - rhs) > 0.01
+        return abs(lhs - rhs) <= 0.01
     }
 
     private static func rateText(_ rate: Double?) -> String {

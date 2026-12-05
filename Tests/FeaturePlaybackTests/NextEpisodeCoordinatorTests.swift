@@ -374,7 +374,7 @@ final class NextEpisodeCoordinatorTests: XCTestCase {
             sut.shouldPreserveDisplayMode(forNext: next),
             "Match Frame Rate pins SDR episodes too; a reset drops the panel to the UI rate and back"
         )
-        XCTAssertTrue(sut.expectsUnchangedDisplayMode(forNext: next))
+        XCTAssertFalse(sut.expectsUnchangedDisplayMode(forNext: next), "neither frame rate is known")
     }
 
     func testPreserveDisplayModeFalseFromSDRToHDR() {
@@ -413,8 +413,11 @@ final class NextEpisodeCoordinatorTests: XCTestCase {
         }
     }
 
-    func testMatchingOrUnknownFrameRateExpectsAnUnchangedDisplayMode() {
-        let cases: [(current: Double?, next: Double?)] = [(23.976, 23.976025), (nil, 25), (23.976, nil)]
+    func testOnlyKnownMatchingFrameRatesPermitEarlyReveal() {
+        let cases: [(current: Double?, next: Double?, unchanged: Bool)] = [
+            (23.976, 23.976025, true), (23.976, 24, false), (nil, 25, false),
+            (23.976, nil, false), (0, 25, false)
+        ]
         for rates in cases {
             let (sut, host, _, _) = makeSUT()
             host.authoritativeRange = .sdr
@@ -422,7 +425,8 @@ final class NextEpisodeCoordinatorTests: XCTestCase {
             host.sourceFrameRate = rates.current
             let next = prefetched(itemID: "n", engineKind: .plozzigen,
                                   metadata: MediaSourceMetadata(video: .init(frameRate: rates.next, videoRange: "SDR")))
-            XCTAssertTrue(sut.expectsUnchangedDisplayMode(forNext: next), "\(rates)")
+            XCTAssertTrue(sut.shouldPreserveDisplayMode(forNext: next))
+            XCTAssertEqual(sut.expectsUnchangedDisplayMode(forNext: next), rates.unchanged, "\(rates)")
         }
     }
 

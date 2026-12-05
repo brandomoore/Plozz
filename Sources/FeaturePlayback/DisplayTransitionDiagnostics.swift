@@ -15,7 +15,7 @@ enum DisplayTransitionDiagnostics {
     }
 
     @MainActor
-    static var displayState: String {
+    static var displayState: String { // l10n:content - structured display diagnostics, never shown in the UI.
         #if os(tvOS)
         guard let manager = DisplayContentMatching.displayManager else { return "manager=none" }
         return "matching=\(manager.isDisplayCriteriaMatchingEnabled) switching=\(manager.isDisplayModeSwitchInProgress)"

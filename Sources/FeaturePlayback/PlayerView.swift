@@ -67,7 +67,8 @@ public struct PlayerView: View {
     @State private var suspendedGlassWasHDR = false
     /// Smooths the HDR/Dolby-Vision HDMI display-mode switch by fading to black
     /// around it (with a timeout so it can never strand on black).
-    @State private var hdrTransition = HDRTransitionModel()
+    @State private var localTransition = HDRTransitionModel()
+    private var hdrTransition: HDRTransitionModel { viewModel.onDemandVeil ?? localTransition }
     @Environment(\.locale) private var locale
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
     @Environment(\.dismiss) private var dismiss
@@ -127,6 +128,7 @@ public struct PlayerView: View {
             if shouldDismiss { dismissSmoothly() }
         }
         .onChange(of: viewModel.effectiveDynamicRange) { oldRange, newRange in
+            guard viewModel.onDemandVeil == nil else { return }
             hdrTransition.reconcile(
                 from: oldRange,
                 to: newRange,
@@ -134,6 +136,7 @@ public struct PlayerView: View {
             )
         }
         .onChange(of: viewModel.dynamicRangeTransitionToken) { _, _ in
+            guard viewModel.onDemandVeil == nil else { return }
             if viewModel.effectiveDynamicRange.isAwaitingEngineProbe {
                 hdrTransition.restartProbeTransition(hint: viewModel.effectiveDynamicRange.bestAvailable)
             } else {
@@ -156,6 +159,7 @@ public struct PlayerView: View {
         }
         #endif
         .onDisappear {
+            hdrTransition.cancelTransition()
             discStatus.dismiss()
             diagnosticsSampler.stop()
             releaseGlassSuspension()
@@ -186,6 +190,7 @@ public struct PlayerView: View {
         playerStack
         .onAppear {
             DisplayTransitionDiagnostics.emit("player appear \(DisplayTransitionDiagnostics.displayState)")
+            guard viewModel.onDemandVeil == nil else { return }
             viewModel.displayMatchesContent = DisplayContentMatching.isEnabled
             hdrTransition.isDynamicRangeFadeEnabled = viewModel.fadesOnDynamicRangeChange
             hdrTransition.isFrameRateFadeEnabled = viewModel.fadesOnFrameRateChange
@@ -305,8 +310,7 @@ public struct PlayerView: View {
             .ignoresSafeArea()
             .allowsHitTesting(hdrTransition.veilOpacity > 0.01)
             .animation(
-                .easeInOut(duration: hdrTransition.isExiting
-                    ? hdrTransition.configuration.exitVeilFade : hdrTransition.configuration.veilFade),
+                .easeInOut(duration: hdrTransition.fadeDuration),
                 value: hdrTransition.veilOpacity
             )
     }
@@ -498,8 +502,7 @@ public struct PlayerView: View {
     ///
     /// `viewModel.exitVeilKind` decides what (if anything) is being hidden: an
     /// HDR/Dolby-Vision → SDR switch, the Match Frame Rate drop back to the UI's
-    /// refresh rate, or nothing at all (both fades turned off in Settings → dismiss
-    /// immediately). When there is something to hide we:
+    /// refresh rate, or no handshake (a fast fade on tvOS). When there is a switch:
     ///   1. raise the **player** veil and let it reach solid black (pre-empt) — this
     ///      hides the switch while the player's `fullScreenCover` is still up;
     ///   2. engage the **window** veil (`DisplayVeilModel`) at the app root, which
@@ -517,23 +520,22 @@ public struct PlayerView: View {
         DisplayTransitionDiagnostics.emit(
             "player exit veil=\(viewModel.exitVeilKind.map { "\($0)" } ?? "none") \(DisplayTransitionDiagnostics.displayState)"
         )
-        guard let exitKind = viewModel.exitVeilKind else {
-            dismissPlayer()
-            return
-        }
-        guard !hdrTransition.isExiting else { return }
-        hdrTransition.beginExit(kind: exitKind)
+        #if os(tvOS)
+        let exitKind = viewModel.exitVeilKind
+        guard hdrTransition.exitDestination != .dismissal else { return }
+        hdrTransition.beginOnDemandExit(kind: exitKind)
         let windowVeil = displayVeil
-        windowVeil?.engage(kind: exitKind)
         Task { @MainActor in
             // 1. Let the player veil reach solid black before tearing the video
             //    surface down, so the switch never shows through a half-faded frame.
-            await hdrTransition.awaitExitVeilOpaque()
+            await hdrTransition.awaitVeilOpaque()
+            guard hdrTransition.isExiting else { return }
+            if let exitKind { windowVeil?.engage(kind: exitKind) }
             // 2. Stop playback: resets `preferredDisplayCriteria` and ends the
             //    signal, so the TV starts switching back behind black. Run
             //    concurrently so the final server progress report never prolongs it.
             Task { await viewModel.stop() }
-            if windowVeil != nil {
+            if windowVeil != nil || exitKind == nil {
                 // 3. The window veil now owns coverage through the physical switch —
                 //    dismiss straight onto it (black under black, no gap).
                 dismissPlayer()
@@ -544,6 +546,9 @@ public struct PlayerView: View {
                 dismissPlayer()
             }
         }
+        #else
+        dismissPlayer()
+        #endif
     }
 
     /// Starts the diagnostics sampler against the active engine. `viewModel.player`
