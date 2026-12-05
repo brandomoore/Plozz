@@ -59,6 +59,7 @@ public struct PosterCardView: View {
 
     private struct ArtworkOnlyConfiguration {
         let cornerRadius: CGFloat
+        let cornerStyle: RoundedCornerStyle
         let playbackTextSize: CGFloat
         let playbackInset: CGFloat
         let showsPlaybackIndicators: Bool
@@ -240,12 +241,12 @@ public struct PosterCardView: View {
     /// Reuses Home's artwork and playback chrome inside a caller-owned button,
     /// without installing a second focus target, context menu, or detail transition.
     public func artworkOnly(
-        cornerRadius: CGFloat, playbackTextSize: CGFloat, playbackInset: CGFloat,
+        cornerRadius: CGFloat, cornerStyle: RoundedCornerStyle = .continuous, playbackTextSize: CGFloat, playbackInset: CGFloat,
         showsPlaybackIndicators: Bool = true, showsCornerStatus: Bool = true
     ) -> Self {
         var result = self
         result.artworkOnlyConfiguration = ArtworkOnlyConfiguration(
-            cornerRadius: cornerRadius, playbackTextSize: playbackTextSize,
+            cornerRadius: cornerRadius, cornerStyle: cornerStyle, playbackTextSize: playbackTextSize,
             playbackInset: playbackInset, showsPlaybackIndicators: showsPlaybackIndicators,
             showsCornerStatus: showsCornerStatus
         )
@@ -473,7 +474,8 @@ public struct PosterCardView: View {
         cornerRadius: CGFloat, badgeInset: CGFloat, progressInset: CGFloat,
         showsIndicators: Bool = true
     ) -> some View {
-        Color.clear
+        let cornerStyle = artworkOnlyConfiguration?.cornerStyle ?? .continuous
+        return Color.clear
             .overlay { artwork }
             .overlay(alignment: .topLeading) { statusCue(inset: badgeInset) }
             .overlay {
@@ -490,9 +492,9 @@ public struct PosterCardView: View {
             }
             .overlay { if showsIndicators { resumeChip } }
             .overlay { pendingRemovalOverlay }
-            .plozzCardArtworkClip(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .plozzCardArtworkClip(RoundedRectangle(cornerRadius: cornerRadius, style: cornerStyle))
             .plozzMediaEdge(
-                cornerRadius: cornerRadius,
+                cornerRadius: cornerRadius, cornerStyle: cornerStyle,
                 isEnabled: MediaArtworkPlaceholder.Symbol(for: item) == .playback
             )
     }
@@ -1190,7 +1192,8 @@ public struct PosterCardView: View {
             ? (style == .poster ? metrics.posterArtworkCornerRadius : metrics.landscapeArtworkCornerRadius)
             : borderlessCornerRadius
         return MediaArtworkPlaceholder(
-            tint: subtitleColor, symbol: .init(for: item), cornerRadius: radius,
+            tint: subtitleColor, symbol: .init(for: item), cornerRadius: artworkOnlyConfiguration?.cornerRadius ?? radius,
+            cornerStyle: artworkOnlyConfiguration?.cornerStyle ?? .continuous,
             title: placeholderTitle, titleColor: titleColor
         )
     }

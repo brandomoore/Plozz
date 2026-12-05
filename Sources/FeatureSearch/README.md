@@ -31,7 +31,8 @@ ranks them with a shared policy.
   they do not show a separate Not in Your Library filter. Posters stay in full
   color. Requestable titles have a filled plus inset 2 pt from the poster's top
   and trailing edges at standard density. VoiceOver announces “Available to request.” Compact
-  posters are 56 × 84 pt at standard density. The whole row still opens detail.
+  posters are 56 × 84 pt at standard density, with a 14 pt circular corner
+  (half the 24 pt badge diameter plus its 2 pt inset). The whole row still opens detail.
   A clock and “Requested” on the type/year line mark an existing request.
   Series and season posters use the standard top-trailing unwatched-count badge
   instead of a watch mark when counts are enabled and positive. It follows the

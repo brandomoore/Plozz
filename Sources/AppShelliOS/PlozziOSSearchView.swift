@@ -369,6 +369,9 @@ private struct PlozziOSSearchResultRow: View {
         let libraryMark = playback.visibleLibraryMark(hidesStatus: hidesStatus, seerConnected: seerConnected)
         let countLabel = playback.episodeCountAccessibilityLabel(enabled: showsEpisodeCount, hidesStatus: hidesStatus)
         let width = regular ? (metrics.posterWidth * 0.8).rounded() : (56 * metrics.scale).rounded()
+        let badgeDiameter = min(width * 3 / 7, 28 * metrics.scale).rounded()
+        let badgeInset = 2 * metrics.scale
+        let cornerRadius = regular ? metrics.posterArtworkCornerRadius : badgeDiameter / 2 + badgeInset
         NavigationLink {
             PlozziOSItemDetailView(appModel: appModel, provider: appModel.provider(for: item), item: item)
         } label: {
@@ -378,16 +381,17 @@ private struct PlozziOSSearchResultRow: View {
                     enablesAsyncArtworkFallback: !appModel.isOfflineMode, action: {}
                 )
                 .artworkOnly(
-                    cornerRadius: metrics.posterArtworkCornerRadius, playbackTextSize: metrics.cardSubtitleFontSize,
+                    cornerRadius: cornerRadius, cornerStyle: regular ? .continuous : .circular,
+                    playbackTextSize: metrics.cardSubtitleFontSize,
                     playbackInset: metrics.cardInset, showsCornerStatus: libraryMark == nil
                 )
                 .environment(\.plozzMetrics, metrics.fittingPosterIndicators(toWidth: width))
                 .frame(width: width, height: width * 1.5)
                 .overlay(alignment: .topTrailing) {
                     if libraryMark == .requestable {
-                        MediaLibraryMarkView(mark: .requestable, size: min(width * 3 / 7, 28 * metrics.scale).rounded())
+                        MediaLibraryMarkView(mark: .requestable, size: badgeDiameter)
                             .background(.black.opacity(0.65), in: Circle())
-                            .padding([.top, .trailing], 2 * metrics.scale)
+                            .padding([.top, .trailing], badgeInset)
                             .allowsHitTesting(false)
                     }
                 }
