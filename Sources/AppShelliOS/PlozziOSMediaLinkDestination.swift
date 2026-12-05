@@ -61,6 +61,7 @@ struct PlozziOSMediaLinkDestination: View {
     @State private var playback: PlozziOSPlaybackRequest?
     @State private var resumeRequest: PlozziOSPlaybackRequest?
     @State private var externalOpening = ExternalMediaOpening()
+    @State private var trailerOpening = YouTubeTrailerOpening()
     @State private var failed = false
 
     var body: some View {
@@ -109,6 +110,7 @@ struct PlozziOSMediaLinkDestination: View {
         }
         .task(id: selection) { await resolve(selection: selection) }
         .externalMediaOpeningFailures(externalOpening)
+        .youTubeTrailerOpeningFailures(trailerOpening)
         .resumePrompt(request: $resumeRequest, mediaItem: { $0.item }) { request, position in
             guard isCurrent() else { return }
             var request = request
@@ -143,12 +145,23 @@ struct PlozziOSMediaLinkDestination: View {
             guard let match = matches.first(where: { selection?.matches($0) ?? true }),
                   let owner = account(for: match) else { failed = true; return }
             let item = match.pinningMediaLinkSource(owner.account.id)
-            if request.link.play {
-                let target = try await HeroPlayTargetResolver.linkedPlaybackTarget(
-                    for: item, provider: owner.provider, scope: libraries
-                )
+            if request.link.play || request.link.videoAction == .trailer {
+                let target: MediaItem
+                if request.link.videoAction == .trailer {
+                    target = try await VideoIntentAction.trailer(
+                        for: item, provider: owner.provider, scope: libraries,
+                        policy: { appModel.settings.heroBackground.settings.trailerSources }, isCurrent: isCurrent
+                    )
+                } else {
+                    target = try await HeroPlayTargetResolver.linkedPlaybackTarget(
+                        for: item, provider: owner.provider, scope: libraries
+                    )
+                }
                 guard !Task.isCancelled, isCurrent() else { return }
-                if target.opensExternalSource {
+                if target.isYouTubeTrailer {
+                    await trailerOpening.open(target)
+                    guard !Task.isCancelled, isCurrent() else { return }
+                } else if target.opensExternalSource {
                     await externalOpening.open(target, provider: owner.provider, isAuthorized: isCurrent)
                     guard !Task.isCancelled, isCurrent() else { return }
                 } else {
@@ -161,6 +174,9 @@ struct PlozziOSMediaLinkDestination: View {
                         playback = request
                     }
                 }
+            } else if request.link.videoAction == .addToWatchlist || request.link.videoAction == .removeFromWatchlist {
+                try VideoIntentAction.setWatchlist(request.link.videoAction == .addToWatchlist, item: item,
+                                                  handler: appModel.mediaItemActionHandler)
             }
             detail = item
         } catch {

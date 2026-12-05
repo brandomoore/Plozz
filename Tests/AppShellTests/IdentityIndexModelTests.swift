@@ -31,6 +31,30 @@ final class IdentityIndexModelTests: XCTestCase {
         XCTAssertTrue(model.identitySnapshotStore.current.isEmpty)
     }
 
+    func testSpokenTitleKeepsRemakesDistinctAndRejectsHiddenPartialAndUnownedHits() async throws {
+        let original = MediaItem(id: "61", title: "Dune", kind: .movie, productionYear: 1984, libraryID: "films")
+        var remake = original
+        remake.id = "62"
+        remake.productionYear = 2021
+        var partial = original
+        partial.id = "63"
+        partial.title = "Dune: Part Two"
+        var hidden = original
+        hidden.id = "64"
+        hidden.libraryID = "private"
+        var unowned = original
+        unowned.id = "65"
+        unowned.locallyValidatedPlayableSource = false
+        let a = resolved("j", movies: [original, partial, hidden, unowned])
+        let b = resolved("p", kind: .plex, movies: [remake])
+        let model = makeModel(accounts: { [a, b] }).0
+        let scope = LibraryMatchScope(accountIDs: ["j", "p"], disabledKeys: ["j:private"])
+        let all = try await model.resolveMediaLink(.spokenTitle("Dune", action: .play), accounts: [a, b], scope: scope)
+        XCTAssertEqual(all.map(\.id), ["61", "62"])
+        let specific = try await model.resolveMediaLink(.spokenTitle("Dune 2021", action: .addToWatchlist), accounts: [a, b], scope: scope)
+        XCTAssertEqual(specific.map(\.id), ["62"])
+    }
+
     func testMediaLinkMatchesBothCatalogKindsButTypedPlayOnlyReturnsTheRequestedKind() async throws {
         var show = movie("series", account: "b", tmdb: "42")
         show.kind = .series
@@ -822,7 +846,7 @@ private final class FakeIndexProvider: MediaProvider, @unchecked Sendable {
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] { [] }
     func children(of itemID: String) async throws -> [MediaItem] { children[itemID] ?? [] }
-    func search(query: String, limit: Int) async throws -> [MediaItem] { [] }
+    func search(query: String, limit: Int) async throws -> [MediaItem] { Array(movies.prefix(limit)) }
     func playbackInfo(for itemID: String) async throws -> PlaybackRequest { throw AppError.notFound }
     func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {}
     func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? { nil }

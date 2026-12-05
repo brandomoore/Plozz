@@ -65,6 +65,11 @@ public struct LibrarySearchQuery: Sendable {
 
     private static let backendOnlyRank = 9
 
+    /// A voice action must not start a film or change a watchlist on a partial or fuzzy match.
+    public func matchesSpokenTitle(_ item: MediaItem) -> Bool {
+        !literal.isEmpty && (Self.fold(item.title) == literal || (!words.isEmpty && rank(item) <= 3))
+    }
+
     /// Do not issue a second request for an already resolved year or a literal
     /// numeric title such as "Blade Runner 2049".
     public func refinementTitle(after items: [MediaItem]) -> String? {

@@ -17,6 +17,23 @@ public struct MediaDeepLink: Hashable, Sendable {
     public enum Target: Hashable, Sendable {
         case exact(owner: String, locator: Locator, version: String?)
         case catalog(namespace: String, id: String, kind: MediaItemKind?, part: SeriesPart? = nil)
+        // Internal App Intent handoff. The public URL parser never creates title actions.
+        case spokenTitle(String, VideoAction)
+    }
+
+    public enum VideoAction: Hashable, Sendable {
+        case play, trailer, addToWatchlist, removeFromWatchlist
+    }
+
+    public static func spokenTitle(_ input: String, action: VideoAction) throws -> Self {
+        let title = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, title.utf8.count <= 512 else { throw AppError.notFound }
+        return Self(target: .spokenTitle(title, action), play: action == .play)
+    }
+
+    public var videoAction: VideoAction? {
+        if case let .spokenTitle(_, action) = target { return action }
+        return nil
     }
 
     public let target: Target

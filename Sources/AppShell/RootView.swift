@@ -624,6 +624,11 @@ public struct RootView: View {
             }
         }
         .onChange(of: appState.profilesModel.activeProfileID, initial: true) { _, id in searchInbox?.bind(to: id) }
+        .receiveVideoActions(profile: appState.profilesModel.activeProfileID,
+                             ready: appState.mediaLinkScope != nil && !showsStartupLogo && !needsDiagnosticConsent) { link in
+            guard let scope = appState.mediaLinkScope else { return }
+            appState.pendingPlay.enqueue(link, scope: scope)
+        }
         .seerRequestDestination(appState.seerService)
         .environment(\.episodeRailDiagnostics, episodeDiagnosticStore)
         .environment(\.diagnosticSubmissionForm, IssueDiagnosticSubmissionForm(

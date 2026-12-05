@@ -28,6 +28,13 @@ ranks them with a shared policy.
   displace an unscored slot, or turn a trending title into a search hit.
   No LLM, extra popularity lookup, or personal play-count signal is involved.
 
+Dictated Search shows results rather than starting playback. Separate foreground
+App Intents play an exact library title or its trailer, or add/remove a title
+from the active viewer's **Plozz** watchlist (not the Apple TV app's watchlist).
+Remakes and distinct source copies prompt for a choice; a partial title alone
+never starts playback or changes membership. These actions do not request
+missing media or expose write actions through public links.
+
 ## Invariants
 
 - iPhone/iPad mix requestable titles into Top Results, Movies and TV Shows;

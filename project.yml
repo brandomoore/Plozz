@@ -75,6 +75,7 @@ targets:
     deploymentTarget: "18.0"
     sources:
       - path: App/Plozz
+      - path: App/Shared/PlozzVideoIntents.swift
       - path: App/Privacy/tvOS/PrivacyInfo.xcprivacy
         buildPhase: resources
       - path: App/Resources/Assets.xcassets
@@ -358,6 +359,7 @@ targets:
     deploymentTarget: "18.0"
     sources:
       - path: App/PlozziOS
+      - path: App/Shared/PlozzVideoIntents.swift
       - path: App/Privacy/iOS/PrivacyInfo.xcprivacy
         buildPhase: resources
       - path: App/Resources/CommunityAssets.xcassets

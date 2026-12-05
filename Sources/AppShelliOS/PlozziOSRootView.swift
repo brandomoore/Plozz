@@ -179,6 +179,11 @@ public struct PlozziOSRootView: View {
         .onChange(of: mediaLinks.hasPending || presentedMediaLink != nil ? mediaLinkContext : nil) { _, context in
             if context != nil { updateMediaLinkPresentation() }
         }
+        .receiveVideoActions(profile: appModel.profiles.activeProfileID,
+                             ready: mediaLinkContext.scope != nil && mediaLinkContext.ready && !appModel.isOfflineMode) { link in
+            mediaLinks.receive(link, context: mediaLinkContext)
+            updateMediaLinkPresentation()
+        }
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
             if let url = activity.webpageURL {
                 receivePairingURL(url)

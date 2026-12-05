@@ -467,6 +467,41 @@ public final class IdentityIndexModel {
         }
         try checkScope()
         switch link.target {
+        case let .spokenTitle(term, action):
+            let query = LibrarySearchQuery(term)
+            var matches: [MediaItem] = []
+            for source in accounts where scope.includesAccount(source.account.id) && source.provider.kind != .subsonic {
+                try checkScope()
+                let disabled = scope.disabledLibraryIDs(for: source.account.id)
+                var hits = try await source.provider.search(query: query.text, limit: 50, excludingLibraries: disabled)
+                try checkScope()
+                if let stem = query.refinementTitle(after: hits) {
+                    hits += try await source.provider.search(query: stem, limit: 50, excludingLibraries: disabled)
+                    try checkScope()
+                }
+                var seen = Set<String>()
+                for hit in hits where query.matchesSpokenTitle(hit)
+                    && (hit.kind == .movie || hit.kind == .series || (action == .play && hit.kind == .episode))
+                    && !hit.isTrailer && !hit.isExtra && !hit.isUpcomingUnaired && hit.locallyValidatedPlayableSource
+                    && hit.sourceAccountID.map({ $0 == source.account.id }) != false
+                    && scope.allows(accountID: source.account.id, libraryID: hit.libraryID) && seen.insert(hit.id).inserted {
+                    // Search metadata can be stale. Re-read through the current viewer's provider
+                    // before offering a choice, starting playback, or changing membership.
+                    let live: MediaItem
+                    do { live = try await source.provider.item(id: hit.id) }
+                    catch AppError.notFound { continue }
+                    catch AppError.accessRestricted { continue }
+                    try checkScope()
+                    guard live.id == hit.id, live.kind == hit.kind, live.locallyValidatedPlayableSource,
+                          !live.isTrailer, !live.isExtra, !live.isUpcomingUnaired, query.matchesSpokenTitle(live),
+                          live.sourceAccountID.map({ $0 == source.account.id }) != false,
+                          scope.allows(accountID: source.account.id, libraryID: live.libraryID ?? hit.libraryID) else { continue }
+                    matches.append(live.taggingSource(source.account.id).taggingLibrary(live.libraryID ?? hit.libraryID))
+                }
+            }
+            guard !matches.isEmpty else { throw AppError.notFound }
+            // Keep distinct remakes, episodes and source copies selectable rather than guessing.
+            return matches
         case let .exact(owner, locator, version):
             let matches = accounts.filter {
                 scope.includesAccount($0.account.id) && MediaDeepLink.fingerprint($0.account.mediaLinkSourceID) == owner
