@@ -23,6 +23,7 @@ protocol NextEpisodeCoordinatorHost: AnyObject {
     var upNextProvider: any MediaProvider { get }
     var upNextAuthoritativeRange: SourceDynamicRange? { get }
     var upNextCurrentEngineKind: PlaybackEngineKind { get }
+    var upNextSourceFrameRate: Double? { get }
     var upNextBringUpStartedAt: Date? { get }
     func upNextDidPresentFirstFrame()
     func upNextResolveAndRoute(
@@ -257,25 +258,52 @@ final class NextEpisodeCoordinator {
         return prefetched
     }
 
-    /// Whether the panel's HDR/Dolby-Vision mode should be kept across this
-    /// hand-off — i.e. stop the outgoing engine WITHOUT resetting the display, so
-    /// the TV doesn't flap DV→SDR→DV between episodes. True only when both this
-    /// and the next episode play on the on-device engine in the SAME HDR/DV mode:
-    /// the incoming engine then re-applies identical criteria, so tvOS re-syncs
-    /// nothing. Any mismatch (different range, SDR, or a native-engine side) keeps
-    /// the normal full reset so a genuine mode change still happens.
+    /// Whether the panel's display mode should be kept across this hand-off, i.e.
+    /// stop the outgoing engine WITHOUT resetting the display. Resetting flaps an
+    /// HDR/DV panel through SDR, and with Match Frame Rate it drops an SDR panel to
+    /// the UI's refresh rate before the next episode switches it back. True only
+    /// when both this and the next episode play on the on-device engine in the SAME
+    /// known dynamic range; the incoming engine then applies its own criteria. Any
+    /// mismatch (different or unknown range, or a native-engine side) keeps the
+    /// normal full reset so a genuine mode change still happens.
     func shouldPreserveDisplayMode(forNext next: PlayerViewModel.PrefetchedPlayback?) -> Bool {
         guard let host else { return false }
-        let currentRange = host.upNextAuthoritativeRange
-        let nextRange = next?.handoffRange
-        let curMode = currentRange.map(HDRDisplayMode.init)
-        let nextMode = nextRange.map(HDRDisplayMode.init)
-        let bothPlozzigen = host.upNextCurrentEngineKind == .plozzigen && next?.engineKind == .plozzigen
-        let preserve = bothPlozzigen
-            && (curMode?.isHDR ?? false)
-            && curMode == nextMode
-        HandoffDiagnostics.emit("handoff display cur=\(curMode.map { "\($0)" } ?? "unknown") next=\(nextMode.map { "\($0)" } ?? "unknown") bothPlozzigen=\(bothPlozzigen) preserve=\(preserve)")
+        let preserve = keepsDisplayMode(forNext: next)
+        HandoffDiagnostics.emit(
+            "handoff display cur=\(host.upNextAuthoritativeRange.map { "\(HDRDisplayMode($0))" } ?? "unknown")"
+                + " next=\(next?.handoffRange.map { "\(HDRDisplayMode($0))" } ?? "unknown")"
+                + " curRate=\(Self.rateText(host.upNextSourceFrameRate))"
+                + " nextRate=\(Self.rateText(next?.request.sourceMetadata?.video?.frameRate))"
+                + " curEngine=\(host.upNextCurrentEngineKind.rawValue)"
+                + " nextEngine=\(next?.engineKind.rawValue ?? "none") preserve=\(preserve)"
+                + " inherit=\(expectsUnchangedDisplayMode(forNext: next))"
+        )
         return preserve
+    }
+
+    private func keepsDisplayMode(forNext next: PlayerViewModel.PrefetchedPlayback?) -> Bool {
+        guard let host, host.upNextCurrentEngineKind == .plozzigen, next?.engineKind == .plozzigen,
+              let currentRange = host.upNextAuthoritativeRange,
+              let nextRange = next?.handoffRange else { return false }
+        return HDRDisplayMode(currentRange) == HDRDisplayMode(nextRange)
+    }
+
+    /// Whether the incoming player may treat a kept mode as already matching, so
+    /// its veil lifts once the probe confirms the range. A kept mode still switches
+    /// when the frame rates are known to differ, and the veil must cover that.
+    func expectsUnchangedDisplayMode(forNext next: PlayerViewModel.PrefetchedPlayback?) -> Bool {
+        guard keepsDisplayMode(forNext: next) else { return false }
+        return !Self.frameRatesDiffer(host?.upNextSourceFrameRate, next?.request.sourceMetadata?.video?.frameRate)
+    }
+
+    private static func frameRatesDiffer(_ lhs: Double?, _ rhs: Double?) -> Bool {
+        guard let lhs, let rhs, lhs > 0, rhs > 0 else { return false }
+        // Providers report 23.976 content as 23.976 or 23.976025; 24 is a distinct mode.
+        return abs(lhs - rhs) > 0.01
+    }
+
+    private static func rateText(_ rate: Double?) -> String {
+        rate.map { String(format: "%.3f", $0) } ?? "unknown"
     }
 
     /// Releases a prefetched-but-unadopted server session so a back-out doesn't

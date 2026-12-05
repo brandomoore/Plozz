@@ -327,6 +327,7 @@ struct PlayerPresentation: View {
         outgoing.controls.versions.onSelect = nil
         let incomingRequest = request
         handoffTask = Task { @MainActor in
+            let handoffStart = Date()
             let request: PlayRequest
             do {
                 // An in-player version change or source failover is already a
@@ -343,8 +344,10 @@ struct PlayerPresentation: View {
                 showVersionChoiceFailure(error)
                 return
             }
+            let versionDone = Date()
             let prepared = preparesEpisodeHandoff
                 ? await outgoing.prepareEpisodeHandoff(to: request.item) : nil
+            let prefetchDone = Date()
             guard !Task.isCancelled, isPresented, externalContext?().isAuthorized != false,
                   viewModel === outgoing else {
                 await outgoing.discardEpisodeHandoff(prepared)
@@ -353,10 +356,18 @@ struct PlayerPresentation: View {
             }
             let preserveDisplayMode = preparesEpisodeHandoff
                 && outgoing.shouldPreserveDisplayMode(forNext: prepared)
-            let prefetched = prepared?.inheritingPreservedDisplayMode(preserveDisplayMode)
+            let prefetched = prepared?.inheritingPreservedDisplayMode(
+                preserveDisplayMode && outgoing.expectsUnchangedDisplayMode(forNext: prepared)
+            )
             await outgoing.stop(
                 preserveDisplayMode: preserveDisplayMode,
                 advancingTo: preparesEpisodeHandoff ? incomingRequest.item : nil
+            )
+            HandoffDiagnostics.emit(
+                "handoff GAP episode=\(preparesEpisodeHandoff) prefetched=\(prepared != nil)"
+                    + " version=\(HandoffDiagnostics.ms(handoffStart, versionDone))"
+                    + " prefetch=\(HandoffDiagnostics.ms(versionDone, prefetchDone))"
+                    + " stop=\(HandoffDiagnostics.ms(prefetchDone)) total=\(HandoffDiagnostics.ms(handoffStart))"
             )
             guard !Task.isCancelled, isPresented, externalContext?().isAuthorized != false,
                   viewModel === outgoing else {

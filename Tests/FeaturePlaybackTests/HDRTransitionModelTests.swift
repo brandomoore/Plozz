@@ -324,6 +324,33 @@ final class HDRTransitionModelTests: XCTestCase {
         XCTAssertEqual(model.veilOpacity, 1)
     }
 
+    func testPreservedSDRHandoffRevealsWhenProbeConfirmsSDR() {
+        let model = HDRTransitionModel()
+        model.isFrameRateFadeEnabled = true
+        let pending = EffectiveDynamicRange.awaitingEngineProbe(hint: .sdr)
+        model.synchronize(with: pending, inheritedPreservedRange: .sdr)
+        XCTAssertEqual(model.veilOpacity, 1)
+
+        model.reconcile(
+            from: pending,
+            to: .resolved(.sdr, authority: .engineProbe),
+            inheritedPreservedRange: .sdr
+        )
+
+        XCTAssertEqual(model.veilOpacity, 0)
+    }
+
+    func testKeptSDRModeWithoutInheritanceWaitsForTheFrameRateSwitch() {
+        let model = HDRTransitionModel()
+        model.isFrameRateFadeEnabled = true
+        let pending = EffectiveDynamicRange.awaitingEngineProbe(hint: .sdr)
+        model.synchronize(with: pending)
+
+        model.reconcile(from: pending, to: .resolved(.sdr, authority: .engineProbe))
+
+        XCTAssertEqual(model.veilOpacity, 1)
+    }
+
     func testRestartProbeTransitionRearmsAfterPriorVeilLowered() {
         let model = HDRTransitionModel()
         model.beginProbeTransition()
@@ -527,6 +554,26 @@ final class HDRTransitionModelTests: XCTestCase {
         await assertEventually { sleeper.pendingCount == 2 } // safety timeout + veil fade
         XCTAssertFalse(faded)
         sleeper.release(matching: 0.1)
+        _ = await waiter.value
+        XCTAssertTrue(faded)
+    }
+
+    func testAwaitExitVeilOpaqueWaitsOnlyForTheShorterExitFade() async {
+        let defaults = HDRTransitionModel.Configuration()
+        XCTAssertLessThan(defaults.exitVeilFade, defaults.veilFade)
+        let sleeper = TaggedSleeper()
+        let model = makeModel(sleeper)
+
+        XCTAssertTrue(model.beginExit(kind: .frameRate))
+
+        var faded = false
+        let waiter = Task { @MainActor in
+            await model.awaitExitVeilOpaque()
+            faded = true
+        }
+        await assertEventually { sleeper.pendingCount == 2 } // safety timeout + exit fade
+        XCTAssertFalse(faded)
+        sleeper.release(matching: defaults.exitVeilFade)
         _ = await waiter.value
         XCTAssertTrue(faded)
     }

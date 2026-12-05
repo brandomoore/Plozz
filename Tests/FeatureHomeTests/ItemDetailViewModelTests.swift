@@ -5819,6 +5819,331 @@ final class DetailReturnRefreshTests: XCTestCase {
         XCTAssertEqual(provider.trailerCallCount, trailerCalls)
     }
 
+    private func returnSeries() -> (MediaItem, FakeMediaProvider) {
+        let series = MediaItem(id: "series", title: "Series", kind: .series)
+        var season = MediaItem(id: "season", title: "Season 1", kind: .season)
+        season.seriesID = series.id
+        season.seasonNumber = 1
+        let provider = FakeMediaProvider(allItems: [series, season])
+        provider.childrenByParent = [series.id: [season], season.id: []]
+        return (series, provider)
+    }
+
+    func testReappearanceAfterCompletedLoadKeepsTheLoadedPage() async {
+        let (series, provider) = returnSeries()
+        let vm = ItemDetailViewModel(
+            provider: provider, itemID: series.id, initialItem: series,
+            onlineTrailerResolver: { _ in [] }
+        )
+        defer { vm.suspendEnrichment() }
+        await vm.loadIfNeeded()
+        XCTAssertEqual(vm.state.value?.childrenLoaded, true)
+        let childCalls = provider.childrenCallCount
+        let trailerCalls = provider.trailerCallCount
+
+        // Popping a pushed page back restarts the appearance task.
+        vm.suspendEnrichment()
+        vm.resumeEnrichmentIfNeeded()
+        await vm.loadIfNeeded()
+
+        XCTAssertEqual(provider.childrenCallCount, childCalls)
+        XCTAssertEqual(provider.trailerCallCount, trailerCalls)
+        XCTAssertEqual(vm.state.value?.childrenLoaded, true)
+    }
+
+    func testReappearanceAfterInterruptedLoadLoadsAgain() async throws {
+        let (series, provider) = returnSeries()
+        let gate = AsyncGate()
+        provider.itemGate = [series.id: { await gate.wait() }]
+        let vm = ItemDetailViewModel(
+            provider: provider, itemID: series.id, initialItem: series,
+            onlineTrailerResolver: { _ in [] }
+        )
+        defer { vm.suspendEnrichment() }
+        let interrupted = Task { await vm.loadIfNeeded() }
+        let deadline = ContinuousClock.now + .seconds(5)
+        while provider.itemCallCounts[series.id] != 1, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(provider.itemCallCounts[series.id], 1)
+        interrupted.cancel()
+        gate.open()
+        await interrupted.value
+        XCTAssertNil(provider.childrenCallCount[series.id])
+
+        await vm.loadIfNeeded()
+
+        XCTAssertEqual(provider.childrenCallCount[series.id], 1)
+        XCTAssertEqual(vm.state.value?.childrenLoaded, true)
+    }
+
+    func testReappearanceAfterLanguageChangeLoadsAgain() async {
+        let (series, provider) = returnSeries()
+        let vm = ItemDetailViewModel(
+            provider: provider, itemID: series.id, initialItem: series,
+            onlineTrailerResolver: { _ in [] }
+        )
+        defer { vm.suspendEnrichment() }
+        await vm.loadIfNeeded()
+        XCTAssertEqual(provider.childrenCallCount[series.id], 1)
+
+        vm.updateMetadataLanguage("fr")
+        await vm.loadIfNeeded()
+
+        XCTAssertEqual(provider.childrenCallCount[series.id], 2)
+    }
+
+    func testReappearanceAfterFailedLoadRetries() async {
+        let movie = MediaItem(id: "movie", title: "Movie", kind: .movie)
+        let provider = FakeMediaProvider(allItems: [])
+        let vm = ItemDetailViewModel(
+            provider: provider, itemID: movie.id, initialItem: movie,
+            onlineTrailerResolver: { _ in [] }
+        )
+        defer { vm.suspendEnrichment() }
+        await vm.loadIfNeeded()
+        XCTAssertEqual(provider.itemCallCounts[movie.id], 1)
+
+        provider.allItems = [movie]
+        await vm.loadIfNeeded()
+
+        XCTAssertEqual(provider.itemCallCounts[movie.id], 2)
+    }
+
+    private func resumeSeries() -> (MediaItem, MediaItem, MediaItem, SeriesResumeFakeProvider) {
+        let series = MediaItem(id: "series", title: "Series", kind: .series)
+        var first = MediaItem(id: "e1", title: "E1", kind: .episode, seriesID: series.id)
+        first.episodeNumber = 1
+        var second = MediaItem(id: "e2", title: "E2", kind: .episode, seriesID: series.id)
+        second.episodeNumber = 2
+        let provider = SeriesResumeFakeProvider(allItems: [series, first, second])
+        provider.childrenByParent = [series.id: [first, second]]
+        provider.resumeHandler = { _ in first }
+        return (series, first, second, provider)
+    }
+
+    func testReappearanceAfterAWatchChangeRefreshesTheResumeEpisode() async {
+        let (series, first, second, provider) = resumeSeries()
+        let vm = ItemDetailViewModel(
+            provider: provider, itemID: series.id, initialItem: series,
+            onlineTrailerResolver: { _ in [] }
+        )
+        defer { vm.suspendEnrichment() }
+        await vm.loadIfNeeded()
+        XCTAssertEqual(vm.serverResumeEpisode?.id, first.id)
+        let trailerCalls = provider.trailerCallCount
+
+        // E1 finished on its own pushed page; the server now resumes at E2.
+        provider.resumeHandler = { _ in second }
+        vm.applyWatchedState(MediaItemMutation(itemIDs: [first.id], played: true))
+        await vm.loadIfNeeded()
+
+        XCTAssertEqual(vm.serverResumeEpisode?.id, second.id)
+        XCTAssertEqual(provider.trailerCallCount, trailerCalls)
+    }
+
+    func testReappearanceAfterAnUnrelatedWatchChangeKeepsTheLoadedPage() async {
+        let (series, first, second, provider) = resumeSeries()
+        let vm = ItemDetailViewModel(
+            provider: provider, itemID: series.id, initialItem: series,
+            onlineTrailerResolver: { _ in [] }
+        )
+        defer { vm.suspendEnrichment() }
+        await vm.loadIfNeeded()
+        let itemCalls = provider.itemCallCounts[series.id]
+
+        provider.resumeHandler = { _ in second }
+        let other = MediaItem(id: "another-show-episode", title: "Other", kind: .episode, seriesID: "another-show")
+        vm.applyWatchedState(MediaItemMutation(itemIDs: [other.id], played: true, item: other))
+        await vm.loadIfNeeded()
+
+        XCTAssertEqual(provider.itemCallCounts[series.id], itemCalls)
+        XCTAssertEqual(vm.serverResumeEpisode?.id, first.id)
+    }
+
+    func testReappearanceAfterAnUnidentifiedEpisodeWatchChangeRefreshesASeriesPage() async {
+        let (series, _, second, provider) = resumeSeries()
+        let vm = ItemDetailViewModel(
+            provider: provider, itemID: series.id, initialItem: series,
+            onlineTrailerResolver: { _ in [] }
+        )
+        defer { vm.suspendEnrichment() }
+        await vm.loadIfNeeded()
+
+        // Remove from Continue Watching posts ids only.
+        provider.resumeHandler = { _ in second }
+        vm.applyWatchedState(MediaItemMutation(itemIDs: ["s3e4"], resumePosition: 0, playedPercentage: 0))
+        await vm.loadIfNeeded()
+
+        XCTAssertEqual(vm.serverResumeEpisode?.id, second.id)
+    }
+
+    func testReappearanceAfterAFailedSeasonListLoadsAgain() async {
+        let (series, provider) = returnSeries()
+        provider.childrenFailuresByParent = [series.id: [1]]
+        let vm = ItemDetailViewModel(
+            provider: provider, itemID: series.id, initialItem: series,
+            onlineTrailerResolver: { _ in [] }
+        )
+        defer { vm.suspendEnrichment() }
+        await vm.loadIfNeeded()
+        XCTAssertEqual(vm.state.value?.children.count, 0)
+
+        await vm.loadIfNeeded()
+
+        XCTAssertEqual(vm.state.value?.children.map(\.id), ["season"])
+    }
+
+    func testReappearanceAfterAFailedResumeLookupLoadsAgain() async {
+        let (series, first, _, provider) = resumeSeries()
+        provider.resumeHandler = { _ in throw AppError.serverUnreachable }
+        let vm = ItemDetailViewModel(
+            provider: provider, itemID: series.id, initialItem: series,
+            onlineTrailerResolver: { _ in [] }
+        )
+        defer { vm.suspendEnrichment() }
+        await vm.loadIfNeeded()
+        XCTAssertNil(vm.serverResumeEpisode)
+
+        provider.resumeHandler = { _ in first }
+        await vm.loadIfNeeded()
+
+        XCTAssertEqual(vm.serverResumeEpisode?.id, first.id)
+    }
+
+    func testReappearanceRestartsAnInterruptedOpeningSeasonPrefetch() async throws {
+        let (series, provider) = returnSeries()
+        let episode = MediaItem(id: "e1", title: "E1", kind: .episode, seriesID: series.id, seasonID: "season")
+        provider.childrenByParent?["season"] = [episode]
+        let gate = AsyncGate()
+        provider.childrenGate = ["season": { call in if call == 1 { await gate.wait() } }]
+        let vm = ItemDetailViewModel(
+            provider: provider, itemID: series.id, initialItem: series,
+            onlineTrailerResolver: { _ in [] }, prefetchesOpeningSeason: true
+        )
+        defer { vm.suspendEnrichment() }
+        await vm.loadIfNeeded()
+        let deadline = ContinuousClock.now + .seconds(5)
+        while provider.childrenCallCount["season"] != 1, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        // A pushed page hides this one while the opening season is still loading.
+        vm.suspendEnrichment()
+        gate.open()
+        vm.resumeEnrichmentIfNeeded()
+        await vm.loadIfNeeded()
+
+        while vm.episodes(for: "season") == nil, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(vm.episodes(for: "season")?.map(\.id), [episode.id])
+    }
+
+    func testReappearanceAfterAWatchChangeInAnUnloadedSeasonRefreshesTheResumeEpisode() async {
+        let (series, _, second, provider) = resumeSeries()
+        let vm = ItemDetailViewModel(
+            provider: provider, itemID: series.id, initialItem: series,
+            onlineTrailerResolver: { _ in [] }
+        )
+        defer { vm.suspendEnrichment() }
+        await vm.loadIfNeeded()
+
+        let unloaded = MediaItem(id: "s4e1", title: "S4E1", kind: .episode, seriesID: series.id)
+        provider.resumeHandler = { _ in second }
+        vm.applyWatchedState(MediaItemMutation(itemIDs: [unloaded.id], played: true, item: unloaded))
+        await vm.loadIfNeeded()
+
+        XCTAssertEqual(vm.serverResumeEpisode?.id, second.id)
+    }
+
+    func testReappearanceAfterAFavoriteChangeKeepsTheLoadedPage() async {
+        let (series, _, _, provider) = resumeSeries()
+        let vm = ItemDetailViewModel(
+            provider: provider, itemID: series.id, initialItem: series,
+            onlineTrailerResolver: { _ in [] }
+        )
+        defer { vm.suspendEnrichment() }
+        await vm.loadIfNeeded()
+        let itemCalls = provider.itemCallCounts[series.id]
+
+        vm.applyWatchedState(MediaItemMutation(itemIDs: [series.id], favorite: true))
+        await vm.loadIfNeeded()
+
+        XCTAssertEqual(provider.itemCallCounts[series.id], itemCalls)
+    }
+
+    func testReappearanceRetriesAFailedWatchRefresh() async {
+        let (series, first, second, provider) = resumeSeries()
+        let vm = ItemDetailViewModel(
+            provider: provider, itemID: series.id, initialItem: series,
+            onlineTrailerResolver: { _ in [] }
+        )
+        defer { vm.suspendEnrichment() }
+        await vm.loadIfNeeded()
+
+        provider.resumeHandler = { _ in throw AppError.serverUnreachable }
+        vm.applyWatchedState(MediaItemMutation(itemIDs: [first.id], played: true))
+        await vm.loadIfNeeded()
+        XCTAssertEqual(vm.serverResumeEpisode?.id, first.id)
+
+        provider.resumeHandler = { _ in second }
+        await vm.loadIfNeeded()
+
+        XCTAssertEqual(vm.serverResumeEpisode?.id, second.id)
+    }
+
+    func testReappearanceAfterAReturnRefreshDoesNotRefreshAgain() async {
+        let (series, first, second, provider) = resumeSeries()
+        let vm = ItemDetailViewModel(
+            provider: provider, itemID: series.id, initialItem: series,
+            onlineTrailerResolver: { _ in [] }
+        )
+        defer { vm.suspendEnrichment() }
+        await vm.loadIfNeeded()
+
+        provider.resumeHandler = { _ in second }
+        vm.applyWatchedState(MediaItemMutation(itemIDs: [first.id], played: true))
+        await vm.refreshSeriesContextAfterReturn()
+        XCTAssertEqual(vm.serverResumeEpisode?.id, second.id)
+        let itemCalls = provider.itemCallCounts[series.id]
+
+        await vm.loadIfNeeded()
+
+        XCTAssertEqual(provider.itemCallCounts[series.id], itemCalls)
+    }
+
+    func testReappearanceAfterEnrichmentWasSuspendedMidLoadLoadsAgain() async {
+        let movie = MediaItem(id: "movie", title: "Movie", kind: .movie)
+        let provider = FakeMediaProvider(allItems: [movie])
+        let entered = AsyncGate()
+        let release = AsyncGate()
+        let vm = ItemDetailViewModel(
+            provider: provider, itemID: movie.id, initialItem: movie,
+            detailMetadataResolver: { _ in
+                entered.open()
+                await release.wait()
+                return .init(overview: .init(value: "Overview", source: .tmdb))
+            },
+            onlineTrailerResolver: { _ in [] }
+        )
+        defer { vm.suspendEnrichment() }
+        let firstLoad = Task { await vm.loadIfNeeded() }
+        await entered.wait()
+
+        // The page is hidden while cast and metadata are still in flight, and the
+        // load itself runs to its end.
+        vm.suspendEnrichment()
+        release.open()
+        await firstLoad.value
+        XCTAssertNil(vm.state.value?.item.overview)
+
+        vm.resumeEnrichmentIfNeeded()
+        await vm.loadIfNeeded()
+
+        XCTAssertEqual(vm.state.value?.item.overview, "Overview")
+    }
+
     func testRefreshSeriesContextAfterReturnRefreshesResumeAndPreservesExplicitSeason() async {
         let series = MediaItem(id: "series", title: "Series", kind: .series)
         var season1 = MediaItem(id: "s1", title: "Season 1", kind: .season)

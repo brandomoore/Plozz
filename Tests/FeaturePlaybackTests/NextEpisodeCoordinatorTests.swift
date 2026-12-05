@@ -364,6 +364,68 @@ final class NextEpisodeCoordinatorTests: XCTestCase {
         XCTAssertFalse(sut.shouldPreserveDisplayMode(forNext: next), "a genuine mode change keeps the full reset")
     }
 
+    func testPreserveDisplayModeBothPlozzigenSameSDR() {
+        let (sut, host, _, _) = makeSUT()
+        host.authoritativeRange = .sdr
+        host.currentEngineKind = .plozzigen
+        let next = prefetched(itemID: "n", engineKind: .plozzigen,
+                              metadata: MediaSourceMetadata(video: .init(videoRange: "SDR")))
+        XCTAssertTrue(
+            sut.shouldPreserveDisplayMode(forNext: next),
+            "Match Frame Rate pins SDR episodes too; a reset drops the panel to the UI rate and back"
+        )
+        XCTAssertTrue(sut.expectsUnchangedDisplayMode(forNext: next))
+    }
+
+    func testPreserveDisplayModeFalseFromSDRToHDR() {
+        let (sut, host, _, _) = makeSUT()
+        host.authoritativeRange = .sdr
+        host.currentEngineKind = .plozzigen
+        let next = prefetched(itemID: "n", engineKind: .plozzigen,
+                              metadata: MediaSourceMetadata(video: .init(videoRangeType: "DOVI")))
+        XCTAssertFalse(sut.shouldPreserveDisplayMode(forNext: next))
+        XCTAssertFalse(sut.expectsUnchangedDisplayMode(forNext: next))
+    }
+
+    func testPreserveDisplayModeFalseForSDRWithUnknownNextRange() {
+        let (sut, host, _, _) = makeSUT()
+        host.authoritativeRange = .sdr
+        host.currentEngineKind = .plozzigen
+        let next = prefetched(itemID: "n", engineKind: .plozzigen)
+        XCTAssertFalse(sut.shouldPreserveDisplayMode(forNext: next))
+    }
+
+    func testKnownFrameRateChangeKeepsTheModeButExpectsADisplaySwitch() {
+        for range in [SourceDynamicRange.sdr, .dolbyVision] {
+            let (sut, host, _, _) = makeSUT()
+            host.authoritativeRange = range
+            host.currentEngineKind = .plozzigen
+            host.sourceFrameRate = 23.976
+            let metadata = range == .sdr
+                ? MediaSourceMetadata(video: .init(frameRate: 25, videoRange: "SDR"))
+                : MediaSourceMetadata(video: .init(frameRate: 25, videoRangeType: "DOVI"))
+            let next = prefetched(itemID: "n", engineKind: .plozzigen, metadata: metadata)
+            XCTAssertTrue(sut.shouldPreserveDisplayMode(forNext: next), "one rate switch beats a reset and a re-apply")
+            XCTAssertFalse(
+                sut.expectsUnchangedDisplayMode(forNext: next),
+                "the incoming player must keep its veil up for the rate switch"
+            )
+        }
+    }
+
+    func testMatchingOrUnknownFrameRateExpectsAnUnchangedDisplayMode() {
+        let cases: [(current: Double?, next: Double?)] = [(23.976, 23.976025), (nil, 25), (23.976, nil)]
+        for rates in cases {
+            let (sut, host, _, _) = makeSUT()
+            host.authoritativeRange = .sdr
+            host.currentEngineKind = .plozzigen
+            host.sourceFrameRate = rates.current
+            let next = prefetched(itemID: "n", engineKind: .plozzigen,
+                                  metadata: MediaSourceMetadata(video: .init(frameRate: rates.next, videoRange: "SDR")))
+            XCTAssertTrue(sut.expectsUnchangedDisplayMode(forNext: next), "\(rates)")
+        }
+    }
+
     // MARK: - first-frame gate
 
     func testFirstFrameClearsWhenClockAdvancesWhilePlaying() async {
@@ -535,6 +597,7 @@ private final class SpyNextEpisodeHost: NextEpisodeCoordinatorHost {
     let provider: UpNextRecordingProvider
     var authoritativeRange: SourceDynamicRange?
     var currentEngineKind: PlaybackEngineKind = .native
+    var sourceFrameRate: Double?
     var bringUpStartedAt: Date?
 
     var resolveResult: PlayerViewModel.PrefetchedPlayback?
@@ -552,6 +615,7 @@ private final class SpyNextEpisodeHost: NextEpisodeCoordinatorHost {
     var upNextProvider: any MediaProvider { provider }
     var upNextAuthoritativeRange: SourceDynamicRange? { authoritativeRange }
     var upNextCurrentEngineKind: PlaybackEngineKind { currentEngineKind }
+    var upNextSourceFrameRate: Double? { sourceFrameRate }
     var upNextBringUpStartedAt: Date? { bringUpStartedAt }
 
     func upNextResolveAndRoute(

@@ -37,6 +37,9 @@ final class HDRTransitionModel {
         /// animation so the panel's mode switch never shows through a half-faded
         /// frame (the "pre-empt": go solid black *before* the switch starts).
         var veilFade: TimeInterval = 0.35
+        /// The on-demand player's fade on Back. The viewer asked to leave, so a quick
+        /// cut is enough, and the panel starts switching back sooner.
+        var exitVeilFade: TimeInterval = 0.15
         /// Absolute cap on how long the veil may stay up on the **exit** path
         /// while we wait for the display to finish switching HDR/DV → SDR. The TV
         /// can legitimately take 1–3s for that physical HDMI switch, so this is
@@ -54,6 +57,7 @@ final class HDRTransitionModel {
             frameRateMaxBlackout: TimeInterval = 2.0,
             minVeil: TimeInterval = 0.35,
             veilFade: TimeInterval = 0.35,
+            exitVeilFade: TimeInterval = 0.15,
             exitSettleTimeout: TimeInterval = 5.0,
             frameRateExitSettleTimeout: TimeInterval = 2.0
         ) {
@@ -61,6 +65,7 @@ final class HDRTransitionModel {
             self.frameRateMaxBlackout = frameRateMaxBlackout
             self.minVeil = minVeil
             self.veilFade = veilFade
+            self.exitVeilFade = exitVeilFade
             self.exitSettleTimeout = exitSettleTimeout
             self.frameRateExitSettleTimeout = frameRateExitSettleTimeout
         }
@@ -261,9 +266,11 @@ final class HDRTransitionModel {
 
     private func armVeil(kind: DisplayTransitionKind?) {
         cancelTasks()
+        let wasRaised = kind != nil && entryKind == kind && veilOpacity == 1
         entryKind = kind
         veilOpacity = kind == nil ? 0 : 1
         guard let kind else { return }
+        if !wasRaised { DisplayTransitionDiagnostics.emit("playerVeil raise kind=\(kind) exiting=\(isExiting)") }
         let sleep = self.sleep
         let timeout = kind == .frameRate ? configuration.frameRateMaxBlackout : configuration.maxBlackout
         safetyTask = Task { @MainActor [weak self] in
@@ -278,6 +285,7 @@ final class HDRTransitionModel {
     /// keeping the veil black; on the **enter** path it holds for `minVeil` then
     /// reveals. No-op if the veil isn't up or a reveal/finish is already scheduled.
     func displayDidSettle() {
+        DisplayTransitionDiagnostics.emit("playerVeil settle veiled=\(veilOpacity > 0) exiting=\(isExiting)")
         if isExiting {
             finishExitAfterHold()
             return
@@ -302,6 +310,7 @@ final class HDRTransitionModel {
 
     /// Drop the veil now and cancel any pending reveal/timeout work.
     func lowerVeil() {
+        if veilOpacity > 0 { DisplayTransitionDiagnostics.emit("playerVeil lower") }
         cancelTasks()
         isAwaitingProbeResolution = false
         didSettleWhileAwaitingProbe = false
@@ -355,6 +364,11 @@ final class HDRTransitionModel {
     /// (the pre-empt) and never shows through a half-faded frame.
     func awaitVeilOpaque() async {
         try? await sleep(configuration.veilFade)
+    }
+
+    /// `awaitVeilOpaque()` for the on-demand player, whose exit fade is shorter.
+    func awaitExitVeilOpaque() async {
+        try? await sleep(configuration.exitVeilFade)
     }
 
     /// Suspend until the exit transition resolves — either the display reports it

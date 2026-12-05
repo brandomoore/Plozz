@@ -185,6 +185,8 @@ public struct PlayerView: View {
     private var configuredPlayerStack: some View {
         playerStack
         .onAppear {
+            DisplayTransitionDiagnostics.emit("player appear \(DisplayTransitionDiagnostics.displayState)")
+            viewModel.displayMatchesContent = DisplayContentMatching.isEnabled
             hdrTransition.isDynamicRangeFadeEnabled = viewModel.fadesOnDynamicRangeChange
             hdrTransition.isFrameRateFadeEnabled = viewModel.fadesOnFrameRateChange
             hdrTransition.synchronize(
@@ -302,7 +304,11 @@ public struct PlayerView: View {
             .opacity(hdrTransition.veilOpacity)
             .ignoresSafeArea()
             .allowsHitTesting(hdrTransition.veilOpacity > 0.01)
-            .animation(.easeInOut(duration: 0.35), value: hdrTransition.veilOpacity)
+            .animation(
+                .easeInOut(duration: hdrTransition.isExiting
+                    ? hdrTransition.configuration.exitVeilFade : hdrTransition.configuration.veilFade),
+                value: hdrTransition.veilOpacity
+            )
     }
 
     /// The diagnostics overlay content, extracted from `body`. Pure extraction —
@@ -507,6 +513,10 @@ public struct PlayerView: View {
     /// If no window veil is available (previews/tests), fall back to the player-only
     /// behavior: wait for the in-player settle/timeout before dismissing.
     private func dismissSmoothly() {
+        viewModel.displayMatchesContent = DisplayContentMatching.isEnabled
+        DisplayTransitionDiagnostics.emit(
+            "player exit veil=\(viewModel.exitVeilKind.map { "\($0)" } ?? "none") \(DisplayTransitionDiagnostics.displayState)"
+        )
         guard let exitKind = viewModel.exitVeilKind else {
             dismissPlayer()
             return
@@ -518,7 +528,7 @@ public struct PlayerView: View {
         Task { @MainActor in
             // 1. Let the player veil reach solid black before tearing the video
             //    surface down, so the switch never shows through a half-faded frame.
-            await hdrTransition.awaitVeilOpaque()
+            await hdrTransition.awaitExitVeilOpaque()
             // 2. Stop playback: resets `preferredDisplayCriteria` and ends the
             //    signal, so the TV starts switching back behind black. Run
             //    concurrently so the final server progress report never prolongs it.

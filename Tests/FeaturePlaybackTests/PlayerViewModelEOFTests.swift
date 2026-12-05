@@ -2754,6 +2754,32 @@ final class PlayerViewModelEOFTests: XCTestCase {
         await frameRateOnly.stop()
     }
 
+    #if os(tvOS)
+    func testDisplayWithoutContentMatchingRaisesNoVeil() async throws {
+        let request = try makeNetworkFileRequest(
+            metadata: MediaSourceMetadata(video: .init(videoRangeType: "HDR10"))
+        )
+        let model = PlayerViewModel(
+            provider: RecordingPlaybackProvider(request: request),
+            itemID: request.item.id,
+            playbackSettings: PlaybackSettings(fadeOnDynamicRangeChange: true, fadeOnFrameRateChange: true),
+            engineFactory: EngineFactory(
+                makeNative: { _ in SpyVideoEngine() },
+                makePlozzigen: { SpyVideoEngine() }
+            )
+        )
+        await model.load()
+        XCTAssertEqual(model.exitVeilKind, .dynamicRange)
+
+        model.displayMatchesContent = false
+
+        XCTAssertNil(model.exitVeilKind)
+        XCTAssertFalse(model.fadesOnDynamicRangeChange)
+        XCTAssertFalse(model.fadesOnFrameRateChange)
+        await model.stop()
+    }
+    #endif
+
     func testUnavailablePlozzigenFallsBackToNativeRangeTruth() async throws {
         let request = try makeNetworkFileRequest()
         let provider = RecordingPlaybackProvider(request: request)

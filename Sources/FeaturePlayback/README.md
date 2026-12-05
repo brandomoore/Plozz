@@ -1477,6 +1477,15 @@ inactivity such as Control Center does not trigger restoration.
   AVPlayer text style — it all flows through `SubtitleStyleRules`.
 - **No secrets in URLs logged.** Stream URLs frequently embed tokens —
   `PlayerViewModel` redacts before logging.
+- **Veils cover real display switches only.** The on-demand entry and exit
+  black veils hide a tvOS Match Content HDMI switch. `PlayerView` reads
+  `AVDisplayManager.isDisplayCriteriaMatchingEnabled` on appear and on exit; with
+  Match Content off no switch can happen, so `PlayerViewModel` raises no veil
+  regardless of the profile's fade toggles. An unreadable display manager counts
+  as on. The flag is true when either Match Dynamic Range or Match Frame Rate is
+  on, so with only Match Frame Rate on an HDR title still takes the dynamic-range
+  veil. Live TV keeps its own `LiveChannelDisplayTransition` rules.
+  `PLZXHAND DISPLAY` lines (opt-in) time each switch and veil.
 
 Plozzigen's Audio **Processing** row samples Aether's active audio pipeline
 label, independently of source-video probe availability. `TRUEHD → FLAC

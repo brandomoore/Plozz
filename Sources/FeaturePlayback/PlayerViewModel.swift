@@ -175,6 +175,10 @@ public final class PlayerViewModel {
     /// pending-range value, allowing the view to restart its pre-probe veil.
     public private(set) var dynamicRangeTransitionToken = UUID()
 
+    /// tvOS Match Content, read by the player view from the display manager. With it
+    /// off playback never changes the display mode, so no veil has anything to hide.
+    @ObservationIgnored var displayMatchesContent = true
+
     /// Which display handshake leaving this playback has to hide, or `nil` for
     /// none (dismiss immediately, raising no needless black).
     ///
@@ -194,8 +198,8 @@ public final class PlayerViewModel {
         #if os(tvOS)
         let isDynamicRangeExit = effectiveDynamicRange.bestAvailable?.isHDR
             ?? effectiveDynamicRange.isAwaitingEngineProbe
-        if isDynamicRangeExit, playbackSettings.fadeOnDynamicRangeChange { return .dynamicRange }
-        if playbackSettings.fadeOnFrameRateChange { return .frameRate }
+        if isDynamicRangeExit, fadesOnDynamicRangeChange { return .dynamicRange }
+        if fadesOnFrameRateChange { return .frameRate }
         return nil
         #else
         return nil
@@ -206,7 +210,7 @@ public final class PlayerViewModel {
     /// tvOS only, for the same reason as ``exitVeilKind``.
     var fadesOnDynamicRangeChange: Bool {
         #if os(tvOS)
-        playbackSettings.fadeOnDynamicRangeChange
+        displayMatchesContent && playbackSettings.fadeOnDynamicRangeChange
         #else
         false
         #endif
@@ -214,7 +218,7 @@ public final class PlayerViewModel {
 
     var fadesOnFrameRateChange: Bool {
         #if os(tvOS)
-        playbackSettings.fadeOnFrameRateChange
+        displayMatchesContent && playbackSettings.fadeOnFrameRateChange
         #else
         false
         #endif
@@ -1295,11 +1299,17 @@ public final class PlayerViewModel {
         if let prepared { await nextEpisodeCoordinator.releaseSession(prepared.request) }
     }
 
-    /// Whether the panel's HDR/Dolby-Vision mode should be kept across this
-    /// hand-off. Public: the advance path (AppShell) reads it to decide whether to
-    /// preserve the display mode across the VM swap.
+    /// Whether the panel's display mode should be kept across this hand-off.
+    /// Public: the advance path (AppShell) reads it to decide whether to preserve
+    /// the display mode across the VM swap.
     public func shouldPreserveDisplayMode(forNext next: PrefetchedPlayback?) -> Bool {
         nextEpisodeCoordinator.shouldPreserveDisplayMode(forNext: next)
+    }
+
+    /// Whether a kept display mode needs no further switch for `next`, so the
+    /// incoming player can inherit it instead of waiting out a frame-rate change.
+    public func expectsUnchangedDisplayMode(forNext next: PrefetchedPlayback?) -> Bool {
+        nextEpisodeCoordinator.expectsUnchangedDisplayMode(forNext: next)
     }
 
     /// Advances to the resolved next episode (Up Next card Play / auto-advance).
@@ -3370,6 +3380,7 @@ extension PlayerViewModel: NextEpisodeCoordinatorHost {
         effectiveDynamicRange.authoritativeRange
     }
     var upNextCurrentEngineKind: PlaybackEngineKind { currentEngineKind }
+    var upNextSourceFrameRate: Double? { request?.sourceMetadata?.video?.frameRate }
     var upNextBringUpStartedAt: Date? { bringUpStartedAt }
     func upNextResolveAndRoute(
         item: MediaItem, forceTranscode: Bool
