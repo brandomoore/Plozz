@@ -253,6 +253,37 @@ final class ProfilePickerInteractionTests: XCTestCase {
         XCTAssertTrue(app.buttons["Continue"].isHittable)
     }
 
+    func testDirectSettingsSwitchHandsOffFromPlexPINToInteractiveLibraries() {
+        app.launchArguments = ["--profile-selection-fixture", "--root-profile-selection", "--imported-plex-setup"]
+        app.launch()
+        let alex = app.buttons["Alex"]
+        XCTAssertTrue(alex.waitForExistence(timeout: 10))
+        alex.tap()
+        // The outgoing viewer has no Plex Home mapping. Decline its watchlist
+        // before opening Settings; the target viewer still needs fresh PIN proof.
+        let decline = app.buttons["Don't use this server's watchlist"]
+        XCTAssertTrue(decline.wait(for: \.isHittable, toEqual: true, timeout: 12))
+        decline.tap()
+        let settings = app.buttons["Settings for Alex"].firstMatch
+        XCTAssertTrue(settings.wait(for: \.isHittable, toEqual: true, timeout: 12), app.debugDescription)
+        settings.tap()
+        let settingsMenu = app.scrollViews.containing(.staticText, identifier: "settings-expanded-title").firstMatch
+        let profiles = settingsMenu.buttons["Profiles"].firstMatch
+        for _ in 0..<6 {
+            if profiles.isHittable, profiles.frame.midY < app.frame.maxY - 110 { break }
+            settingsMenu.swipeUp()
+        }
+        XCTAssertTrue(profiles.isHittable, app.debugDescription)
+        profiles.tap()
+        app.buttons["Protected"].tap()
+        XCTAssertTrue(app.staticTexts["Enter your Plex PIN"].waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertFalse(app.navigationBars["Libraries for Protected"].exists)
+        enterPIN(["2", "4", "6", "8"])
+        XCTAssertTrue(app.navigationBars["Libraries for Protected"].waitForExistence(timeout: 8), app.debugDescription)
+        app.buttons["Continue"].tap()
+        XCTAssertTrue(app.buttons["Not now"].wait(for: \.isHittable, toEqual: true, timeout: 6))
+    }
+
     func testProfilePINFlowsDirectlyIntoPlexPINBeforeCompletion() throws {
         app.launchArguments = ["--profile-selection-fixture", "--two-pins"]
         app.launch()

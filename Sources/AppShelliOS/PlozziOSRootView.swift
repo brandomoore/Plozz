@@ -63,6 +63,7 @@ public struct PlozziOSRootView: View {
     /// whether it is up before asking for another sheet.
     @State private var showingProfileSwitcher = false
     @State private var profileSwitcherOnScreen = false
+    @State private var profileAccessGateOnScreen = false
     @State private var isSelectingLaunchProfile = false
     @State private var homeEntrance: PlozziOSProfileHomeEntrance?
     @State private var pickerRevision = 0
@@ -311,13 +312,6 @@ public struct PlozziOSRootView: View {
             providerSetupRouter.request = nil
             showAddServer()
         }
-        // One opaque cover for profile PIN then Plex PIN. Separate presentations
-        // briefly exposed the tab shell between them.
-        .plozzFullScreenCover(isPresented: profileAccessGateBinding) {
-            PlozziOSProfileAccessGateView(
-                appModel: appModel, onCancel: downloadNotifications.cancelPending
-            )
-        }
         .liveChannelSystemOverlays()
         .onAppear { PlozziOSScreenshotSeed.applyIfRequested(to: appModel) }
         .background(PlozziOSCrashScreenObserver(controller: appModel.crashReportingController))
@@ -436,6 +430,14 @@ public struct PlozziOSRootView: View {
         ))
         // Outside the profile-scoped identity, inside its shared environment:
         // changing accounts must not tear down the surface collecting their PIN.
+        .plozzFullScreenCover(isPresented: profileAccessGateBinding, onDismiss: {
+            profileAccessGateOnScreen = false
+        }) {
+            PlozziOSProfileAccessGateView(
+                appModel: appModel, onCancel: downloadNotifications.cancelPending
+            )
+            .onAppear { profileAccessGateOnScreen = true }
+        }
         .plozzFullScreenCover(isPresented: $showingProfileSwitcher, onDismiss: {
             profileSwitcherOnScreen = false
             consumeDeferredPairingURL()
@@ -459,7 +461,7 @@ public struct PlozziOSRootView: View {
         // the picker has finished verifying this viewer and its cover has dismissed.
         .plozzFullScreenCover(isPresented: Binding(
             get: {
-                !showsLaunchProfilePicker && !showingProfileSwitcher && !profileSwitcherOnScreen
+                !showsLaunchProfilePicker && !showingProfileSwitcher && !profileSwitcherOnScreen && !profileAccessGateOnScreen
                     && appModel.isPresentingProfileOnboarding(from: .launch)
             },
             set: { if !$0 && appModel.isPresentingProfileOnboarding(from: .launch) { appModel.cancelProfileOnboarding() } }
