@@ -1096,6 +1096,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             }
             var options = liveLoadOptions(httpHeaders: httpHeaders, url: url, sourceFormat: inspection?.format,
                                           localRewind: localRewind, ingestHLS: inspection?.localHLS == true)
+            // A native HLS video-carriage retry can land on an audio decoder. Its lack
+            // of video is not proof of radio, even when the engine skips a known-bad bypass.
+            liveDemuxPermitsRadio = !options.nativeRemoteHLS && inspection?.advertisesVideo != true
             Self.applyLiveOutputPolicy(outputPolicy, to: &options)
             try await engine.load(url: url, options: options)
             guard liveAttemptGate.accepts(liveGeneration),
@@ -1176,7 +1179,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     public var supportsConcurrentPlayback: Bool { true }
     public var isAudioOnlyPlaybackReady: Bool {
         guard status == .ready, engine.isSessionReady else { return false }
-        if engine.playbackBackend == .audio { return true }
+        if engine.playbackBackend == .audio {
+            return liveAttemptGate.activeGeneration == nil || liveDemuxPermitsRadio
+        }
         guard liveAttemptGate.activeGeneration != nil, engine.videoRoute == .remoteBypass,
               bypassAudio.permitsRadio, let item = bypassAudio.item, item === engine.currentAVPlayer?.currentItem,
               item.status == .readyToPlay, item.presentationSize == .zero else { return false }
@@ -1498,6 +1503,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     private var liveDeliveryFailure: PlaybackDeliveryFailure?
     private var liveFailureCaptureTask: Task<Void, Never>?
     private var liveSourceProbe: PlozzigenLiveSourceProbe?
+    private var liveDemuxPermitsRadio = false
 
     public var livePlaybackFailureDiagnostic: PlaybackFailureDiagnostic? {
         liveFailureDiagnostic?.diagnostic ?? liveDeliveryFailure?.diagnostic
@@ -1511,6 +1517,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     private func beginLiveAttempt() -> UInt64 {
+        liveDemuxPermitsRadio = false
         liveStartupBuffer = .default
         liveScrubThumbnails = nil
         liveScrubThumbnailSource = nil
@@ -1981,6 +1988,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             return
         }
         bypassAudioTask?.cancel()
+        let generation = liveAttemptGate.activeGeneration
         bypassAudioTask = Task { @MainActor [weak self] in
             let group = try? await item.asset.loadMediaSelectionGroup(for: .audible)
             guard let self, !Task.isCancelled, self.engine.currentAVPlayer?.currentItem === item else { return }
@@ -2028,6 +2036,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 next.selectedID = muxed.firstIndex(where: \.isEnabled).map { Self.bypassAudioIDBase + $0 }
             }
             guard !Task.isCancelled, self.engine.currentAVPlayer?.currentItem === item,
+                  self.liveAttemptGate.activeGeneration == generation,
                   self.engine.videoRoute == .remoteBypass, self.serverRenditionAudio == nil else { return }
             HandoffDiagnostics.emit(
                 "audio BYPASS options=\(options.count) muxed=\(muxed.count) offered=\(next.tracks.count)"
@@ -2035,6 +2044,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             let changed = next.tracks != self.bypassAudio.tracks || next.selectedID != self.bypassAudio.selectedID
             let readinessChanged = next.permitsRadio != self.bypassAudio.permitsRadio
             self.bypassAudio = next
+            if generation != nil { self.liveDemuxPermitsRadio = next.permitsRadio }
             if readinessChanged { self.onLiveOutputReadinessChanged?() }
             if changed {
                 self.audioTracks = next.tracks

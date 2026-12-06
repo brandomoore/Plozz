@@ -1,12 +1,14 @@
 import AVFoundation
 import AppRuntime
 import CoreModels
+import CoreUI
 import EnginePlozzigen
 import FeaturePlayback
 import Foundation
 import ProviderJellyfin
 import SwiftUI
 import UIKit
+import Vision
 import XCTest
 @testable import ProviderIPTV
 
@@ -26,7 +28,8 @@ final class IPTVPlaybackHostedTests: XCTestCase {
     }
 
     func testStatelessServerRedirectStartsMutedHLSRadioWithoutSendingAccountCredentialsToTheStation() async throws {
-        let destination = try await radioStation().appendingPathComponent("radio.m3u8")
+        let station = try await radioStation()
+        let destination = station.appendingPathComponent("radio.m3u8")
         let account = try IPTVTestHTTPServer { request in
             guard request.contains("fixture-access") else { return .init(status: 401) }
             if request.hasPrefix("POST /Items/123/PlaybackInfo?") {
@@ -58,20 +61,30 @@ final class IPTVPlaybackHostedTests: XCTestCase {
             .init(provider: .jellyfin, accountID: "account", credentialRevision: revision,
                   baseURL: base, token: "fixture-access")
         }
-        try await checkAudioPlayback(resolver.resolve(locator), expectsRadio: true)
+        try await checkAudioPlayback(
+            resolver.resolve(locator), expectsRadio: true,
+            artworkURL: station.appendingPathComponent("artwork.png")
+        )
     }
 
     func testPlayingHLSAudioDoesNotStandInForAnAdvertisedVideoRendition() async throws {
-        let url = try await radioStation().appendingPathComponent("video.m3u8")
-        try await checkAudioPlayback(url, expectsRadio: false)
+        let station = try await radioStation()
+        try await checkAudioPlayback(
+            station.appendingPathComponent("video.m3u8"), expectsRadio: false,
+            artworkURL: station.appendingPathComponent("artwork.png")
+        )
     }
 
     private func radioStation() async throws -> URL {
         let folder = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Fixtures", withExtension: nil))
         let segment = folder.appendingPathComponent("radio.ts")
         let size = try XCTUnwrap(segment.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        let artwork = try XCTUnwrap(radioArtwork().pngData())
         let server = try IPTVTestHTTPServer { request in
             guard !request.contains("fixture-access") else { return .init(status: 403) }
+            if request.hasPrefix("GET /artwork.png ") {
+                return .init(data: artwork, headers: ["Content-Type": "image/png"])
+            }
             if request.hasPrefix("GET /video.m3u8 ") {
                 let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=200000,CODECS=\"avc1.64001e,mp4a.40.2\",RESOLUTION=640x360\nradio.m3u8\n"
                 return .init(data: Data(master.utf8), headers: ["Content-Type": "application/vnd.apple.mpegurl"])
@@ -87,7 +100,7 @@ final class IPTVPlaybackHostedTests: XCTestCase {
         return try await server.start()
     }
 
-    private func checkAudioPlayback(_ url: URL, expectsRadio: Bool) async throws {
+    private func checkAudioPlayback(_ url: URL, expectsRadio: Bool, artworkURL: URL? = nil) async throws {
         let engine = try LibraryLiveChannelEngine(engine: PlozzigenVideoEngine())
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
@@ -95,13 +108,27 @@ final class IPTVPlaybackHostedTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         var starts = 0
         var failures: [LiveChannelFailureReport] = []
-        window.rootViewController = UIHostingController(rootView: LiveChannelPlayerView(
-            channelID: "station", title: "Radio", streamURL: url, logoURL: nil,
+        var showsControls = true
+        let host = UIHostingController(rootView: LiveChannelPlayerView(
+            channelID: "station", title: "Night Signal Radio", input: .stream(url: url, httpHeaders: [:]), logoURL: nil,
             makeEngine: { engine }, onPreviousChannel: {}, onNextChannel: {},
             isFavorite: false, canToggleFavorite: false, onToggleFavorite: {},
             onPlaybackStarted: { starts += 1 }, onPlaybackFailed: { failures.append($0) },
-            isAudible: false, countsAsWatching: true
-        ).environment(\.scenePhase, .active))
+            isAudible: false, countsAsWatching: true,
+            presentationControls: { context in
+                showsControls = context.showsControls
+                return AnyView(EmptyView())
+            },
+            program: artworkURL.map {
+                .init(title: "After Hours", start: .now.addingTimeInterval(-600),
+                      end: .now.addingTimeInterval(3_000), artworkURL: $0)
+            }
+        )
+        .environment(\.scenePhase, .active)
+        .environment(\.gradientBackgroundsEnabled, true)
+        .environment(\.locale, Locale(identifier: "en")))
+        host.safeAreaRegions = []
+        window.rootViewController = host
         window.makeKeyAndVisible()
         defer {
             window.isHidden = true
@@ -118,6 +145,198 @@ final class IPTVPlaybackHostedTests: XCTestCase {
         XCTAssertGreaterThan(engine.currentTime, 0.4)
         XCTAssertEqual(engine.isAudioOnlyPlaybackReady, expectsRadio)
         XCTAssertFalse(engine.hasPresentedVideoFrame)
+        guard expectsRadio else {
+            while engine.currentTime < 7, failures.isEmpty, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            XCTAssertGreaterThan(engine.currentTime, 6.9)
+            XCTAssertFalse(engine.isAudioOnlyPlaybackReady)
+            XCTAssertEqual(starts, 0, "The video-carriage fallback must not report successful radio playback.")
+            XCTAssertFalse(engine.hasPresentedVideoFrame)
+            XCTAssertTrue(failures.isEmpty)
+            let capture = try radioCapture(window)
+            retainRadioCapture(capture.image, name: "live-radio-video-waiting")
+            XCTAssertNil(capture.artworkBounds, "Pending video must not display a radio cover.")
+            XCTAssertFalse(try radioText(capture).contains("NIGHT SIGNAL"))
+            // Sample unobstructed background above the mobile transport and away from the loading panel.
+            let background = stride(from: capture.height / 5, to: capture.height / 3, by: 8).flatMap { y in
+                stride(from: capture.width / 20, to: capture.width / 5, by: 8).map { x in
+                    capture.pixel(x: x, y: y).max() ?? 255
+                }
+            }
+            XCTAssertLessThan(
+                Double(background.reduce(0, +)) / Double(background.count), 8,
+                "Pending video must not paint the radio gradient."
+            )
+            return
+        }
+        while showsControls, failures.isEmpty, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertFalse(showsControls, "Exercise the real HUD inactivity transition.")
+        var capture = try radioCapture(window)
+        let caption = artworkURL == nil ? "Night Signal Radio" : "After Hours"
+        var text = try radioText(capture, fullyVisibleCaption: caption)
+        while (!text.contains("Night Signal Radio") || (artworkURL != nil && capture.artworkBounds == nil)),
+              ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(100))
+            capture = try radioCapture(window)
+            text = try radioText(capture, fullyVisibleCaption: caption)
+        }
+        retainRadioCapture(capture.image, name: artworkURL == nil
+            ? "live-radio-no-art-hud-hidden" : "live-radio-artwork-hud-hidden")
+        XCTAssertTrue(text.contains("Night Signal Radio"), "The hidden HUD must leave a readable station caption: \(text)")
+        XCTAssertFalse(showsControls)
+        XCTAssertTrue(failures.isEmpty)
+        XCTAssertGreaterThan(engine.currentTime, 1)
+        if artworkURL != nil {
+            XCTAssertTrue(text.contains("After Hours"), text)
+            XCTAssertTrue(text.contains("NIGHT SIGNAL"), "The actual locally served cover must render: \(text)")
+            let bounds = try XCTUnwrap(capture.artworkBounds)
+            XCTAssertEqual(bounds.width, bounds.height, accuracy: 3, "Radio art must remain square.")
+            XCTAssertEqual(bounds.midX, CGFloat(capture.width) / 2, accuracy: 3)
+            XCTAssertGreaterThan(bounds.width, CGFloat(min(capture.width, capture.height)) * 0.25)
+            let reference = ImageRenderer(content: LiquidArtworkBackground(
+                palette: ArtworkColorExtractor.palette(from: radioArtwork()), animate: false, paletteCrossfade: 0
+            ).frame(width: capture.image.size.width, height: capture.image.size.height))
+            let gradient = try RadioPixels(image: XCTUnwrap(reference.uiImage))
+            // Avoid the native TV card's rounded outermost corners.
+            for x in [48, capture.width - 49] {
+                for y in [48, capture.height - 49] {
+                    let actual = capture.pixel(x: x, y: y)
+                    let expected = gradient.pixel(x: x, y: y)
+                    XCTAssertGreaterThan(expected.max() ?? 0, 12)
+                    for (a, b) in zip(actual, expected) {
+                        XCTAssertEqual(a, b, accuracy: 14, "The radio backdrop must use the music player's artwork palette.")
+                    }
+                }
+            }
+        } else {
+            XCTAssertNil(capture.artworkBounds)
+            let middle = capture.pixel(x: capture.width / 2, y: capture.height / 2)
+            XCTAssertGreaterThan(middle.max() ?? 0, 35, "Missing art must retain the visible fallback tile.")
+            let brightGlyphPixels = stride(from: capture.height / 3, to: capture.height / 2, by: 2).reduce(0) { count, y in
+                count + stride(from: capture.width * 2 / 5, to: capture.width * 3 / 5, by: 2).filter {
+                    capture.pixel(x: $0, y: y).allSatisfy { $0 > 160 }
+                }.count
+            }
+            XCTAssertGreaterThan(brightGlyphPixels, 30, "The fallback must paint its radio glyph, not an empty black surface.")
+        }
+    }
+
+    private func radioCapture(_ window: UIWindow) throws -> RadioPixels {
+        window.layoutIfNeeded()
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+        }
+        return try RadioPixels(image: image)
+    }
+
+    private func retainRadioCapture(_ image: UIImage, name: String) {
+        let attachment = XCTAttachment(image: image)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+    }
+
+    private func radioText(_ capture: RadioPixels, fullyVisibleCaption caption: String? = nil) throws -> String {
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.recognitionLanguages = ["en"]
+        try VNImageRequestHandler(cgImage: XCTUnwrap(capture.image.cgImage)).perform([request])
+        if let caption {
+            guard let bounds = request.results?.first(where: {
+                $0.topCandidates(1).first?.string == caption
+            })?.boundingBox else { return "" }
+            let rect = CGRect(
+                x: bounds.minX * CGFloat(capture.width), y: (1 - bounds.maxY) * CGFloat(capture.height),
+                width: bounds.width * CGFloat(capture.width), height: bounds.height * CGFloat(capture.height)
+            ).integral.intersection(CGRect(x: 0, y: 0, width: capture.width, height: capture.height))
+            // Wait for actual caption ink, not merely OCR during its opacity transition.
+            let opaque = stride(from: Int(rect.minY), to: Int(rect.maxY), by: 2).contains { y in
+                stride(from: Int(rect.minX), to: Int(rect.maxX), by: 2).contains { x in
+                    capture.pixel(x: x, y: y).allSatisfy { $0 > 225 }
+                }
+            }
+            guard opaque else { return "" }
+        }
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+    }
+
+    private func radioArtwork() -> UIImage {
+        // Original test-only station artwork; the listener serves it exclusively on loopback.
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: CGSize(width: 600, height: 600), format: format).image { context in
+            UIColor(red: 0.18, green: 0.78, blue: 0.72, alpha: 1).setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 600, height: 600))
+            UIColor(red: 0.06, green: 0.22, blue: 0.28, alpha: 1).setFill()
+            context.fill(CGRect(x: 16, y: 16, width: 568, height: 568))
+            UIColor(red: 0.97, green: 0.48, blue: 0.30, alpha: 1).setFill()
+            context.cgContext.fillEllipse(in: CGRect(x: 250, y: 94, width: 230, height: 230))
+            for index in 0..<6 {
+                UIColor(red: 0.15, green: 0.49 + Double(index) * 0.035, blue: 0.53, alpha: 1).setStroke()
+                let wave = UIBezierPath()
+                wave.move(to: CGPoint(x: 55, y: 265 + index * 22))
+                wave.addCurve(to: CGPoint(x: 545, y: 285 + index * 22),
+                              controlPoint1: CGPoint(x: 210, y: 160 + index * 22),
+                              controlPoint2: CGPoint(x: 365, y: 410 + index * 22))
+                wave.lineWidth = 7
+                wave.stroke()
+            }
+            ("NIGHT SIGNAL" as NSString).draw(at: CGPoint(x: 52, y: 451), withAttributes: [
+                .font: UIFont.systemFont(ofSize: 48, weight: .bold), .foregroundColor: UIColor.white
+            ])
+            ("INDEPENDENT RADIO" as NSString).draw(at: CGPoint(x: 55, y: 514), withAttributes: [
+                .font: UIFont.systemFont(ofSize: 20, weight: .medium),
+                .foregroundColor: UIColor(white: 0.8, alpha: 1)
+            ])
+        }
+    }
+
+    private struct RadioPixels {
+        let image: UIImage
+        let width: Int
+        let height: Int
+        let bytes: [UInt8]
+
+        init(image: UIImage) throws {
+            self.image = image
+            let cgImage = try XCTUnwrap(image.cgImage)
+            width = cgImage.width
+            height = cgImage.height
+            let context = try XCTUnwrap(CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+            ))
+            context.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+            bytes = Array(UnsafeBufferPointer(
+                start: try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self), count: width * height * 4
+            ))
+        }
+
+        func pixel(x: Int, y: Int) -> [Int] {
+            let offset = (y * width + x) * 4
+            return bytes[offset..<(offset + 3)].map(Int.init)
+        }
+
+        var artworkBounds: CGRect? {
+            var minX = width, minY = height, maxX = 0, maxY = 0
+            for y in stride(from: 0, to: height, by: 2) {
+                for x in stride(from: 0, to: width, by: 2) {
+                    let color = pixel(x: x, y: y)
+                    if color[0] < 100, color[1] > 175, color[2] > 130 {
+                        minX = min(minX, x); maxX = max(maxX, x)
+                        minY = min(minY, y); maxY = max(maxY, y)
+                    }
+                }
+            }
+            guard maxX > minX, maxY > minY else { return nil }
+            return CGRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
+        }
     }
 
     func testMutedFiniteArchiveSeeksAndReturnsToGuideAtEOF() async throws {

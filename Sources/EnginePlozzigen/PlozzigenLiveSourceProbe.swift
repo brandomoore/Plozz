@@ -12,12 +12,13 @@ final class PlozzigenLiveSourceProbe: Sendable {
     }
 
     enum PlaylistRoute: Equatable, Sendable {
-        case native, local, variant(URL)
+        case native, local, variant(URL, advertisesVideo: Bool)
     }
 
     struct Inspection: Sendable {
         let format: Format
         var localHLS = false
+        var advertisesVideo = false
     }
 
     private let session: URLSession
@@ -101,13 +102,15 @@ final class PlozzigenLiveSourceProbe: Sendable {
 
     func inspect(url: URL, headers: [String: String], forLocalRewind: Bool) async throws -> Inspection {
         let (format, route) = try await inspectResource(url, headers: headers, readPlaylist: forLocalRewind, root: true)
-        guard case .variant(let variant) = route else { return Inspection(format: format, localHLS: route == .local) }
+        guard case let .variant(variant, advertisesVideo) = route else {
+            return Inspection(format: format, localHLS: route == .local)
+        }
         // Inspect only the rendition Aether's ingest selects. A failed optional classification
         // must not prevent the native player from negotiating the master itself.
         let childHeaders = IPTVCredential.sameOrigin(url, variant) ? headers : [:]
         let child = try? await inspectResource(variant, headers: childHeaders, readPlaylist: true, root: false)
         try Task.checkCancellation()
-        return Inspection(format: format, localHLS: child?.1 == .local)
+        return Inspection(format: format, localHLS: child?.1 == .local, advertisesVideo: advertisesVideo)
     }
 
     private func inspectResource(
@@ -177,6 +180,7 @@ final class PlozzigenLiveSourceProbe: Sendable {
                       || $0.hasPrefix("#EXT-X-PART:")
               }) else { return .native }
         var bestVariant: (bandwidth: Int, url: URL)?
+        var advertisesVideo = false
         var duration: TimeInterval = 0
         var segments = 0
         var target: TimeInterval?
@@ -192,6 +196,13 @@ final class PlozzigenLiveSourceProbe: Sendable {
                 guard let value = LiveHLSScrubThumbnails.attribute("BANDWIDTH", in: line).flatMap(Int.init)
                 else { return .native }
                 bandwidth = value
+                let codecs = LiveHLSScrubThumbnails.attribute("CODECS", in: line) ?? ""
+                advertisesVideo = advertisesVideo || ["RESOLUTION", "VIDEO", "FRAME-RATE"].contains {
+                    LiveHLSScrubThumbnails.attribute($0, in: line) != nil
+                } || codecs.lowercased().split(separator: ",").contains { codec in
+                    ["avc1", "avc3", "hvc1", "hev1", "dvh1", "dvhe", "dvav", "dva1", "av01", "vp09", "mp4v"]
+                        .contains(String(codec.trimmingCharacters(in: .whitespaces).prefix(4)))
+                }
             } else if line.hasPrefix("#EXT-X-TARGETDURATION:") {
                 target = Double(line.dropFirst("#EXT-X-TARGETDURATION:".count))
             } else if line.hasPrefix("#EXT-X-SERVER-CONTROL:"),
@@ -220,7 +231,7 @@ final class PlozzigenLiveSourceProbe: Sendable {
             }
         }
         guard pendingDuration == nil, bandwidth == nil else { return .native }
-        if let bestVariant { return segments == 0 ? .variant(bestVariant.url) : .native }
+        if let bestVariant { return segments == 0 ? .variant(bestVariant.url, advertisesVideo: advertisesVideo) : .native }
         guard segments > 0, let target, target.isFinite, target > 0 else { return .native }
         let rewindableHistory = duration - max(3 * target, holdback)
         return rewindableHistory < LiveChannelRewindPolicy.maximumLocalSeconds ? .local : .native

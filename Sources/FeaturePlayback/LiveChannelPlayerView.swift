@@ -387,6 +387,9 @@ public struct LiveChannelPlayerView: View {
                     channelID: channelID,
                     input: input
                 )
+                let showsRadio = sourceMatches && model.isPlayingAudioOnly && isActive && isAuthorized
+                    && networkBlock == nil && model.networkBlock == nil && model.interruption == nil
+                    && !model.continuesExternally
                 let showsReflection = hasInlineControls && !reduceTransparency && isActive
                     && scenePhase == .active && !model.continuesExternally
                 #if os(tvOS)
@@ -409,6 +412,8 @@ public struct LiveChannelPlayerView: View {
                         reflectionIsActive: sourceMatches && model.hasPresentedFrame
                             && model.interruption == nil && model.networkBlock == nil
                     )
+
+                    if isMultiview, showsRadio { radioSurface }
 
                     if sourceMatches, model.networkBlock == nil, !model.continuesExternally {
                         LiveChannelSubtitleSurface(model: model, viewport: liveSubtitleViewport)
@@ -456,7 +461,10 @@ public struct LiveChannelPlayerView: View {
                 }
                 #endif
 
-                if !isMultiview,
+                if !isMultiview, showsRadio {
+                    radioSurface
+                        .ignoresSafeArea(.all, edges: hasInlineControls ? [] : .all)
+                } else if !isMultiview,
                    !sourceMatches || !model.hasPresentedFrame || (!isExpanded && model.interruption != nil) {
                     Rectangle()
                         .fill(.black)
@@ -646,6 +654,15 @@ public struct LiveChannelPlayerView: View {
                 }
             }
         }
+    }
+
+    private var radioSurface: some View {
+        LiveChannelRadioSurface(
+            station: title, program: program, logoURL: logoURL,
+            showsCaption: !hasInteractiveControls || !controlsVisible, expanded: isExpanded && !isMultiview
+        )
+        .id(channelID)
+        .allowsHitTesting(false)
     }
 
     private func transportOverlay(_ model: LiveChannelPlayerModel, sourceMatches: Bool) -> LiveChannelOverlay {

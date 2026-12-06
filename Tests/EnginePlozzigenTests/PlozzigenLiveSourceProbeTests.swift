@@ -29,8 +29,14 @@ final class PlozzigenLiveSourceProbeTests: XCTestCase {
             XCTAssertEqual(PlozzigenLiveSourceProbe.playlistRoute(native, base: base), .native)
         }
         let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=200\nhigh.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=100\nlow.m3u8"
+        let variant = base.deletingLastPathComponent().appendingPathComponent("high.m3u8")
         XCTAssertEqual(PlozzigenLiveSourceProbe.playlistRoute(master, base: base),
-                       .variant(base.deletingLastPathComponent().appendingPathComponent("high.m3u8")))
+                       .variant(variant, advertisesVideo: false))
+        for attributes in ["RESOLUTION=640x360", "CODECS=\"mp4a.40.2,avc1.64001e\""] {
+            let video = master.replacingOccurrences(of: "BANDWIDTH=100", with: "BANDWIDTH=100,\(attributes)")
+            XCTAssertEqual(PlozzigenLiveSourceProbe.playlistRoute(video, base: base),
+                           .variant(variant, advertisesVideo: true))
+        }
         XCTAssertEqual(PlozzigenLiveSourceProbe.playlistRoute(
             master + "\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",URI=\"other.m3u8\"", base: base
         ), .native)

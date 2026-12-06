@@ -772,7 +772,12 @@ pause intent, or multiview audio owner. Confirmed audio-only output uses its own
 readiness signal. A playing radio station clears the startup indicator and
 fullscreen fade without emitting a video first-frame event. Native HLS also
 requires an enabled audio track on the current ready item, no video track and
-no variant advertising video. A video stream without a picture still times out.
+no variant advertising video. Retrying native HLS through the audio decoder does
+not turn missing video into radio; a video stream without a picture still times out.
+For confirmed local radio, the picture area shows a square cover over the music
+player's artwork gradient. Programme art takes precedence over the station logo;
+if neither loads, a radio symbol remains. When the transport hides, the programme
+and station names stay on screen. These are guide listings, not song metadata.
 External playback retains the engine's receiver-readiness
 contract rather than waiting for a local video layer.
 
