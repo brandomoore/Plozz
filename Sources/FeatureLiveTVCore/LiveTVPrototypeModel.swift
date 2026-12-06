@@ -1642,8 +1642,7 @@ public final class LiveTVPrototypeModel {
         ))
     }
 
-    /// Updates only the `.recent` prefix rows in O(recents) when `recordWatched` changes recent
-    /// ordering without altering visible channels or favorites, avoiding rebuilding a 14k-row index.
+    /// Reordering the recent prefix does not require rebuilding every channel's ordinal.
     private func refreshRecentGuideRows() {
         guard showsRecentChannels else { return }
         let newRecentChannels = recentChannelIDs.compactMap {
@@ -1667,18 +1666,14 @@ public final class LiveTVPrototypeModel {
         let replacement = newRecentChannels.enumerated().map { index, channel in
             LiveTVGuideChannel(channel: channel, section: .recent, startsSection: index == 0)
         }
-        var updatedIndex = guideEntries
-        guard updatedIndex.replacePrefix(replacement) else {
+        guard guideEntries.replacePrefix(replacement) else {
             refreshGuideChannels()
             return
         }
-        var updatedIDs = orderedGuideRowIDs
         for index in replacement.indices {
-            updatedIDs[index] = replacement[index].id
+            orderedGuideRowIDs[index] = replacement[index].id
         }
-        orderedGuideRowIDs = updatedIDs
-        guideEntries = updatedIndex
-        guideChannels = updatedIndex.entries
+        guideChannels = guideEntries.entries
     }
 
     private func install(_ result: GuideRows) {

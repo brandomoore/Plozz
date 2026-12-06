@@ -1023,6 +1023,34 @@ final class LiveTVPlaybackCoordinatorTests: XCTestCase {
             XCTAssertEqual(secondCloses, 0)
         }
     }
+
+    func testReturnToGuideDuringProxyDrainCancelsTheIncomingChannel() async throws {
+        let closing = expectation(description: "previous proxy closing")
+        let gate = CoordinatorFixtureGate()
+        let first = try CoordinatorFixtureLease("one", closeEntered: closing, closeGate: gate, iptv: true)
+        let second = try CoordinatorFixtureLease("two", iptv: true)
+        let fixture = CoordinatorFixture(kind: .iptv, replies: ["one": [.init(lease: first)], "two": [.init(lease: second)]])
+        fixture.coordinator.setActive(true)
+        fixture.coordinator.setInteractionActive(true)
+        let started = await fixture.coordinator.watch("one").value
+        XCTAssertTrue(started)
+        let presentation = fixture.coordinator.presentationID
+        let replacement = fixture.coordinator.watch("two")
+        await fulfillment(of: [closing], timeout: 2)
+        XCTAssertNil(fixture.preparation.current)
+        XCTAssertFalse(fixture.coordinator.ownsPlayerPresentation(UUID()))
+        if fixture.coordinator.ownsPlayerPresentation(presentation) {
+            fixture.coordinator.cancelWatch()
+            fixture.preview.returnToGuide(restoresFocus: false)
+        }
+        await gate.release()
+        let didReplace = await replacement.value
+        XCTAssertFalse(didReplace)
+        XCTAssertNotEqual(fixture.preparation.current?.channel.id, "two")
+        await fixture.preparation.close()
+        let closes = await second.closeCalls
+        XCTAssertEqual(closes, 1)
+    }
 }
 
 @MainActor

@@ -2302,7 +2302,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     /// channel stops rather than carrying on behind the guide, and auto-preview
     /// leaves it alone until focus moves to another channel.
     private func leavePlaybackForGuide() {
-        let leaving = playback.preparation.current?.channel.id
+        let leaving = (playback.preparation.current ?? playback.preparation.retainedForReplacement)?.channel.id
         returnToGuide()
         guard !previewAfterWatching, !multiview.isEnabled, !hasAuthorizedExternalPlayback else { return }
         playback.stop(suppressingPreviewOf: leaving)

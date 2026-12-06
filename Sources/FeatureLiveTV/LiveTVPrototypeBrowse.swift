@@ -332,6 +332,11 @@ struct PrototypeBrowser: View {
         }
         #endif
         .onChange(of: nowRequest) { _, _ in goToNow() }
+        .onChange(of: model.catalogRevision) { _, _ in
+            guard let selected = focusedProgram else { return }
+            focusedProgram = model.programs(for: selected.channelID, from: guideStart, hours: guideHours)
+                .first { $0.id == selected.id }
+        }
         .onChange(of: isRestoringFocus) { _, restoring in
             if !restoring { restorationFallback = nil }
             if restoring, restorationTarget == nil {

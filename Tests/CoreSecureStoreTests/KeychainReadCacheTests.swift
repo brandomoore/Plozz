@@ -33,6 +33,17 @@ final class KeychainReadCacheTests: XCTestCase {
         XCTAssertEqual(cache.count, 1)
     }
 
+    func testCredentialAndPerUserReadsIgnoreProcessCachedValues() {
+        for (service, shared) in [("com.plozz.app.tokens", true), (KeychainStore.liveTVCatalogService, false)] {
+            let key = makeKey(service: service, userIndependent: shared, account: UUID().uuidString)
+            let cache = KeychainReadCache.shared
+            cache.store("previous-user", for: key, ifGeneration: cache.lookup(key).generation)
+            defer { cache.invalidate(service: service, account: key.account) }
+            let store = KeychainStore(service: service, userIndependent: shared)
+            XCTAssertNil(store.string(for: key.account))
+        }
+    }
+
     func testNegativeCachingNilForMissingItem() {
         let cache = KeychainReadCache()
         let key = makeKey(account: "absent-key")

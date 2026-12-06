@@ -24,33 +24,7 @@ public enum KeychainError: Error, Equatable {
     case encodingFailed
 }
 
-/// `Security.framework`-backed `SecureStore` using a generic-password item.
-///
-/// Items use `kSecAttrAccessibleAfterFirstThisDeviceOnly` so the token is
-/// available after the first unlock following a reboot (tvOS has no passcode
-/// prompt) but never leaves the device or syncs to iCloud.
-///
-/// ## User-independent (household-shared) items
-/// When `userIndependent` is `true` (the default on tvOS), queries add
-/// `kSecUseUserIndependentKeychain` so the item is reachable by **every** Apple
-/// TV system user. This is what lets the household "sign in once": with the
-/// `com.apple.developer.user-management` entitlement the default Keychain is
-/// partitioned per system user, and this flag is the opt-out that keeps the
-/// shared sign-in + profile set visible to all of them.
-///
-/// Credential stores default to a per-user fallback when the household
-/// entitlement is unavailable so sign-in does not hard-break. Non-recreatable
-/// durable local state disables that fallback through
-/// `DurableLocalStateStoreFactory` and surfaces the storage failure instead.
-/// In-process read-through cache for local (`!synchronizable`) Keychain items.
-///
-/// Keychain XPC calls (`SecItemCopyMatching`) are synchronous and cost ~5-15 ms
-/// each on tvOS/iOS, which adds up to hundreds of milliseconds on the main actor
-/// when authorization/settings stores query the same local keys repeatedly during
-/// a channel switch. Synchronizable (iCloud Keychain) items are never cached
-/// because they can change externally; errors are never cached; and every
-/// mutation bumps `generation` and invalidates matching keys so concurrent reads
-/// cannot store stale values.
+/// Only for process-owned local catalog items, never per-user fallback results.
 final class KeychainReadCache: @unchecked Sendable {
     struct Key: Hashable {
         let service: String
@@ -111,11 +85,17 @@ final class KeychainReadCache: @unchecked Sendable {
     }
 }
 
+/// `Security.framework`-backed `SecureStore` using a generic-password item.
+/// On tvOS, user-independent queries reach the shared household partition.
+/// Credential stores may fall back to the current user's partition when the
+/// household entitlement is unavailable. Durable local state disables fallback.
 public struct KeychainStore: SecureStore {
     private let service: String
     private let userIndependent: Bool
     private let fallbackToPerUser: Bool
     private let synchronizable: Bool
+    static let liveTVCatalogService = "com.plozz.liveTV.catalog"
+    private var isLocalCatalog: Bool { !synchronizable && service == Self.liveTVCatalogService }
 
     public init(
         service: String = "com.plozz.app.tokens",
@@ -174,11 +154,11 @@ public struct KeychainStore: SecureStore {
 
     public func setString(_ value: String, for key: String) throws {
         guard let data = value.data(using: .utf8) else { throw KeychainError.encodingFailed }
-        if !synchronizable {
+        if isLocalCatalog {
             KeychainReadCache.shared.invalidate(service: service, account: key)
         }
         defer {
-            if !synchronizable {
+            if isLocalCatalog {
                 KeychainReadCache.shared.invalidate(service: service, account: key)
             }
         }
@@ -212,11 +192,11 @@ public struct KeychainStore: SecureStore {
 
     public func insertStringIfAbsent(_ value: String, for key: String) throws -> Bool {
         guard let data = value.data(using: .utf8) else { throw KeychainError.encodingFailed }
-        if !synchronizable {
+        if isLocalCatalog {
             KeychainReadCache.shared.invalidate(service: service, account: key)
         }
         defer {
-            if !synchronizable {
+            if isLocalCatalog {
                 KeychainReadCache.shared.invalidate(service: service, account: key)
             }
         }
@@ -243,7 +223,7 @@ public struct KeychainStore: SecureStore {
     public func readString(for key: String) throws -> String? {
         let keyForCache = cacheKey(for: key)
         var cacheGeneration: UInt64?
-        if !synchronizable {
+        if isLocalCatalog && userIndependent {
             let cached = KeychainReadCache.shared.lookup(keyForCache)
             if cached.hit {
                 return cached.value
@@ -298,9 +278,6 @@ public struct KeychainStore: SecureStore {
         }
         let (fallbackStatus, fallbackResult) = copy(useUserIndependent: false)
         if fallbackStatus == errSecItemNotFound {
-            if let cacheGeneration {
-                KeychainReadCache.shared.store(nil, for: keyForCache, ifGeneration: cacheGeneration)
-            }
             return nil
         }
         guard fallbackStatus == errSecSuccess, let data = fallbackResult as? Data else {
@@ -311,8 +288,6 @@ public struct KeychainStore: SecureStore {
         }
         if status == errSecItemNotFound {
             try? setString(value, for: key) // best-effort self-heal into the shared partition
-        } else if let cacheGeneration {
-            KeychainReadCache.shared.store(value, for: keyForCache, ifGeneration: cacheGeneration)
         }
         return value
     }
@@ -322,11 +297,11 @@ public struct KeychainStore: SecureStore {
     }
 
     public func removeValue(for key: String) throws {
-        if !synchronizable {
+        if isLocalCatalog {
             KeychainReadCache.shared.invalidate(service: service, account: key)
         }
         defer {
-            if !synchronizable {
+            if isLocalCatalog {
                 KeychainReadCache.shared.invalidate(service: service, account: key)
             }
         }
@@ -362,11 +337,11 @@ public struct KeychainStore: SecureStore {
     /// never knew). For a synchronizable store this also removes the items from
     /// iCloud Keychain, propagating the deletion to the household's other devices.
     public func removeAll() throws {
-        if !synchronizable {
+        if isLocalCatalog {
             KeychainReadCache.shared.invalidate(service: service)
         }
         defer {
-            if !synchronizable {
+            if isLocalCatalog {
                 KeychainReadCache.shared.invalidate(service: service)
             }
         }

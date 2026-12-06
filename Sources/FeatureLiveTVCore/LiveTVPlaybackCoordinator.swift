@@ -356,7 +356,7 @@ public final class LiveTVPlaybackCoordinator {
     /// Native fullscreen may retain its presentation-time dismissal callback.
     /// Normal channel changes keep this identity; retiring the host invalidates it.
     public func ownsPlayerPresentation(_ id: UUID) -> Bool {
-        isActive && preparation.current != nil && presentationID == id
+        isActive && presentationID == id && (preparation.current != nil || preparation.retainedForReplacement != nil)
     }
 
     private func retirePresentation() {
