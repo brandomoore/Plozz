@@ -856,8 +856,8 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/0f9f3d378a528574bcbfaa4b7711cecccde19a54)
-at commit `0f9f3d378a528574bcbfaa4b7711cecccde19a54`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/c38fab9dcefdd6ce02070835240f6819a7305db3)
+at commit `c38fab9dcefdd6ce02070835240f6819a7305db3`, integrating upstream
 **7.78.0** (`be269bb8ce92bd983bb9210636accbbc88060b70`).
 Playback diagnostics show `AetherEngine v7.78.0`, read from the linked engine
 rather than a duplicated version constant. The exact fork commit remains in
@@ -870,6 +870,9 @@ The 7.78.0 integration uses FFmpegBuild 3.19.3 and LibDovi 2.2.0.
 The fork preserves authored seek intervals alongside the upstream HLS timeline
 origin and reports native subtitle selection from the bounded readback. MetalFX
 spatial scaling requires tvOS 27.2; earlier systems retain their existing fallback.
+The fork also backports the [software VOD read-ahead fix](https://github.com/superuser404notfound/AetherEngine/commit/f9db2e897a1e762af56034d5f15b5229f1e8bf50):
+when video packets are stored far ahead of audio in a file, the decoder can read
+on to reach the audio without repeatedly buffering. Live playback keeps its packet cap.
 Plozz opts out of the engine's new progressive-segment default except for the
 existing eligible remote-file route; read-ahead and live buffering remain unchanged.
 Plozz keeps reading embedded fonts at open so the overlay and frame renderer
@@ -938,14 +941,15 @@ Standard and Animation override classification. Raw IPTV without item metadata
 uses Standard in Automatic; library channels use the playing item's metadata.
 Bitrate is not used as a quality threshold for this selection.
 
-Standard uses VideoToolbox super resolution where supported, followed by
-MetalFX spatial scaling where available, for 8-bit SDR whose coded width is
-below 1920 and height below 1080. Animation requests Anime4K for drawn content
+Standard scales eligible 1080p SDR (8- or 10-bit, including cropped movies)
+to a larger display with Lanczos-3. For lower-resolution 8-bit SDR it uses
+VideoToolbox super resolution where supported and MetalFX spatial scaling
+where available. Animation requests Anime4K for drawn content
 up to 1920x1080 inclusive, including 10-bit SDR. Neither mode enhances 4K.
 The engine retains responsibility for OS/GPU support, larger-display checks,
 HDR/Dolby Vision and wireless AirPlay exclusions, source-route eligibility,
 and frame-budget degradation or disablement. OS 26 is required; MetalFX on TV
-also requires tvOS 27.1. Enabling the preference does not guarantee enhancement
+also requires tvOS 27.2. Enabling the preference does not guarantee enhancement
 on every source or prove physical-device picture quality or performance.
 The engine uses upstream's single privacy manifest, including local-media file
 timestamps; FFmpeg's applicable frameworks now carry their own manifests.

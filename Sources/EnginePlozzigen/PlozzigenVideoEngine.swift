@@ -1350,6 +1350,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     private nonisolated static func applyVideoUpscaling(_ selection: VideoUpscaling, to options: inout LoadOptions) {
         options.upscalesLowResolutionVideo = selection != .off
+        options.upscalesFullHDVideo = selection != .off
         options.upscaleScaler = selection == .animation ? .lineArt : .automatic
     }
 
