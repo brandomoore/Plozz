@@ -24,7 +24,7 @@ final class UIKitGuideRowCell: UICollectionViewCell, UIScrollViewDelegate {
     private var environment: UIKitGuideEnvironment?
     private var actions: UIKitGuideActions?
 
-    private let sectionLabel = UILabel()
+    private let sectionLabel = UIKitGuideSectionLabel()
     private let stationButton = UIKitGuideStationButton(type: .custom)
     private let fullRowGapButton = UIKitGuideTileButton(type: .custom)
     private let timelineMaskContainer = UIView()
@@ -62,9 +62,10 @@ final class UIKitGuideRowCell: UICollectionViewCell, UIScrollViewDelegate {
         contentView.layoutMargins = .zero
 
         sectionLabel.numberOfLines = 1
+        #if os(iOS)
         sectionLabel.adjustsFontSizeToFitWidth = true
         sectionLabel.minimumScaleFactor = 0.8
-        sectionLabel.accessibilityTraits = .header
+        #endif
         sectionLabel.isHidden = true
         contentView.addSubview(sectionLabel)
 
@@ -179,10 +180,7 @@ final class UIKitGuideRowCell: UICollectionViewCell, UIScrollViewDelegate {
         // Section header
         if snapshot.showsSectionHeader {
             sectionLabel.isHidden = false
-            sectionLabel.text = UIKitGuideLocalization.resolve(snapshot.section.title, locale: environment.locale)
-            sectionLabel.font = .systemFont(ofSize: environment.scaledSectionFontSize, weight: .medium)
-            sectionLabel.textColor = UIColor(environment.palette.secondaryText)
-            sectionLabel.textAlignment = environment.isRTL ? .right : .left
+            sectionLabel.configure(snapshot.section, environment: environment)
         } else {
             sectionLabel.isHidden = true
         }
@@ -604,12 +602,12 @@ final class UIKitGuideRowCell: UICollectionViewCell, UIScrollViewDelegate {
 
         var rowTop: CGFloat = 0
         if snapshot.showsSectionHeader {
-            sectionLabel.frame = CGRect(
-                x: PrototypeLayout.rowInset,
+            sectionLabel.place(in: CGRect(
+                x: 0,
                 y: metrics.sectionHeaderTopPadding,
-                width: max(0, b.width - PrototypeLayout.rowInset * 2),
+                width: b.width,
                 height: metrics.sectionHeaderHeight
-            )
+            ))
             rowTop = metrics.totalSectionHeight
         }
 

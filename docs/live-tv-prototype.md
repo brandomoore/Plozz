@@ -1359,7 +1359,11 @@ is no prior in-memory history to migrate on the first updated launch.
   The programme grid uses a native collection view with reusable UIKit station
   and programme controls and a pinned time ruler. The standalone Apple TV guide
   places one stationary glass panel over the full-screen channel preview; it
-  uses an opaque panel with Reduce Transparency or increased contrast. Search
+  uses an opaque panel with Reduce Transparency or increased contrast. Channel
+  details sit just above that panel: an unscheduled channel shows its category
+  and name, and a scheduled programme keeps its timing even without a synopsis.
+  Missing text leaves more of the picture visible above the title, without
+  moving the grid as focus changes. Search
   retains its separate hosted-row collection, keeping keyboard-collapse scrolling
   aimed at the actual result.
   Stable row identities and cached row configuration avoid rebuilding unrelated
@@ -1620,8 +1624,10 @@ is no prior in-memory history to migrate on the first updated launch.
   programmes; guide data loads around the viewed time, not all seven days at
   once. Returning from Search restores the browsed time and its extended span.
   The time ruler stays above the vertical list and follows the same horizontal
-  offset, with day labels after midnight. Its leading label identifies the
-  visible channel group instead of showing a date and buttons.
+  offset, with day labels after midnight. When the Apple TV guide contains
+  multiple groups, the current group has a full-width heading above the clock
+  labels, on the same leading edge and in the same type as the group headings
+  between rows. A channels-only guide keeps the compact ruler.
   Guide time in the context menu retains the date and Earlier/Now/Later controls.
   Earlier/Later shifts the window in two-hour steps. The default is one day
   back; playlist guide retention or an account's replay window can extend that

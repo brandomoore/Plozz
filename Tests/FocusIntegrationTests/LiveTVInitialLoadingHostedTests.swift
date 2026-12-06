@@ -11,6 +11,41 @@ import XCTest
 
 @MainActor
 final class LiveTVInitialLoadingHostedTests: XCTestCase {
+    func testGuideHeroEndsAtItsLastVisibleLineWithOrWithoutListings() throws {
+        let channel = LiveTVPrototypeChannel(id: "city", number: 1, name: "City News", category: "Local",
+                                             symbol: "tv", accent: 0, source: .iptv, tagline: "")
+        let now = Date()
+        let layout = PrototypePreviewLayout(size: CGSize(width: 1920, height: 1080))
+        func program(_ summary: String?) -> LiveTVPrototypeProgram {
+            .init(id: "news", channelID: channel.id, title: "Evening News", subtitle: "",
+                  start: now, end: now.addingTimeInterval(1800), details: .init(description: summary))
+        }
+        let longSummary = "The evening edition visits local neighborhoods for a closer look at the stories making news across the city today."
+        for listing in [nil, program(nil), program("News from across the city."), program(longSummary)] {
+            let hero = PrototypePreviewHero(channel: channel, program: listing, layout: layout, watch: {})
+                .environment(\.themePalette, .dark)
+                .environment(\.colorScheme, .dark)
+                .background(.black)
+            let image = try XCTUnwrap(ImageRenderer(content: hero).cgImage)
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = .accurate
+            request.minimumTextHeight = 0.01
+            try VNImageRequestHandler(cgImage: image).perform([request])
+            let lines = try XCTUnwrap(request.results)
+            let text = lines.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+            XCTAssertTrue(text.contains(listing?.title ?? channel.name), text)
+            if let summary = listing?.details?.description {
+                XCTAssertTrue(text.contains(String(summary.prefix(20))), text)
+            }
+            if listing != nil { XCTAssertTrue(text.contains(":"), "Programme timing must remain visible: \(text)") }
+            // Vision's origin is bottom-left; measure the actual ink, not the proposed text frame.
+            let gap = try XCTUnwrap(lines.map(\.boundingBox.minY).min()) * CGFloat(image.height)
+            XCTAssertLessThan(gap, 16, text)
+            XCTAssertEqual(CGFloat(image.height), layout.heroHeight, accuracy: 1,
+                           "Changing metadata must not move the guide underneath.")
+        }
+    }
+
     func testSavedLibraryChannelsNeverShowSetupWhileTheirCatalogIsPending() async throws {
         try await exerciseLoading(pinned: false)
     }
@@ -251,7 +286,7 @@ final class LiveTVInitialLoadingHostedTests: XCTestCase {
         request.recognitionLevel = .accurate
         request.recognitionLanguages = ["en-US"]
         try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
-        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
+        return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
     }
 
     private func foregroundScene() async throws -> UIWindowScene {

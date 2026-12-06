@@ -187,7 +187,12 @@ struct PrototypePreviewLayout {
         #if os(tvOS)
         let videoLeading = bounds.minX
         let videoWidth = bounds.width
-        heroHeight = min(browsingHeroHeight, largeText ? 330 : (isSearching ? 150 : 196))
+        // Budget one title and four caption lines, including their leading,
+        // independently of how much metadata the focused channel supplies.
+        let caption = ceil(UIFont.preferredFont(forTextStyle: .caption1).lineHeight)
+        let title = ceil(UIFont.preferredFont(forTextStyle: .title3).lineHeight)
+        let detailsHeight = title + 4 * (caption + PrototypeLayout.smallGap)
+        heroHeight = min(browsingHeroHeight, largeText ? 330 : (isSearching ? 150 : detailsHeight))
         #else
         let categoryWidth = Self.categorySidebarWidth(contentFrame.size)
         let videoLeading = categoryWidth > 0
@@ -570,7 +575,7 @@ struct PrototypePreviewHero: View {
         #if os(tvOS)
         .fixedSize(horizontal: false, vertical: true)
         .frame(width: layout.heroWidth, alignment: .leading)
-        .frame(minHeight: layout.heroHeight, alignment: .topLeading)
+        .frame(minHeight: layout.heroHeight, alignment: channel != nil && !isLoading ? .bottomLeading : .topLeading)
         #else
         .frame(width: layout.heroWidth, height: layout.heroHeight, alignment: layout.heroAlignment)
         .clipped()
@@ -710,7 +715,7 @@ struct PrototypePreviewHero: View {
                         .font(.caption)
                         .foregroundStyle(palette.secondaryText)
                         #if os(tvOS)
-                        .lineLimit(2, reservesSpace: true)
+                        .lineLimit(2)
                         #else
                         .lineLimit(layout.compact || layout.short ? 2 : 3)
                         #endif

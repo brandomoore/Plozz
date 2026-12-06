@@ -131,7 +131,10 @@ final class UIKitGuideViewController: UIViewController,
         lastReportedWidth = b.width
         let currentMetrics = UIKitGuideMetrics(width: b.width, environment: environment)
 
-        let rulerH = environment.scaledRulerHeight
+        var rulerH = environment.scaledRulerHeight
+        #if os(tvOS)
+        if timeRulerView.showsGroupHeading { rulerH += currentMetrics.sectionHeaderHeight }
+        #endif
         let rulerGap = PrototypeLayout.rulerGap
         timeRulerView.frame = CGRect(x: 0, y: 0, width: b.width, height: rulerH)
         let collectionY = rulerH + rulerGap
@@ -238,6 +241,13 @@ final class UIKitGuideViewController: UIViewController,
             sectionStarts = rowIDs.indices.filter {
                 $0 > 0 && rowIDs[$0].section != rowIDs[$0 - 1].section
             }
+            #if os(tvOS)
+            let grouped = !sectionStarts.isEmpty
+            if timeRulerView.showsGroupHeading != grouped {
+                timeRulerView.showsGroupHeading = grouped
+                view.setNeedsLayout()
+            }
+            #endif
             indexByRowID = Dictionary(uniqueKeysWithValues: rowIDs.enumerated().map { ($0.element, $0.offset) })
         }
 
@@ -280,7 +290,8 @@ final class UIKitGuideViewController: UIViewController,
             }
         }
 
-        if previousEnvironment?.scaledRulerHeight != environment.scaledRulerHeight {
+        if previousEnvironment?.scaledRulerHeight != environment.scaledRulerHeight
+            || previousEnvironment?.scaledSectionFontSize != environment.scaledSectionFontSize {
             view.setNeedsLayout()
         }
 

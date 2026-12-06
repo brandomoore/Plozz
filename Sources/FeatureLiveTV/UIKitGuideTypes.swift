@@ -138,6 +138,21 @@ struct UIKitGuideMetrics: Equatable {
     }
 }
 
+@MainActor
+final class UIKitGuideSectionLabel: UILabel {
+    func configure(_ section: LiveTVGuideSection, environment: UIKitGuideEnvironment) {
+        text = UIKitGuideLocalization.resolve(section.title, locale: environment.locale)
+        font = .systemFont(ofSize: environment.scaledSectionFontSize, weight: .medium)
+        textColor = UIColor(environment.palette.secondaryText)
+        textAlignment = environment.isRTL ? .right : .left
+        accessibilityTraits = .header
+    }
+
+    func place(in bounds: CGRect) {
+        frame = bounds.insetBy(dx: PrototypeLayout.rowInset, dy: 0)
+    }
+}
+
 /// Snapshot of one guide row's data, equatable so unchanged visible rows do zero work on updates.
 struct UIKitGuideRowSnapshot: Equatable {
     let rowID: LiveTVGuideRowID

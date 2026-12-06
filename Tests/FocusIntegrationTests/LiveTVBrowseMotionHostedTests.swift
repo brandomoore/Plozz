@@ -551,6 +551,50 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
         try await assertMixedGuideMotion(disablesAnimations: true)
     }
 
+    func testRecentAndChannelsHeadingsShareAReadableLeadingEdge() async throws {
+        let scene = try await foregroundScene()
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        let model = try MixedGuideModel()
+        model.collapsed = false
+        model.guide.tune("mixed-1")
+        XCTAssertTrue(model.guide.recordWatched("mixed-1"))
+        func labels(in view: UIView) -> [UILabel] {
+            guard !view.isHidden else { return [] }
+            return (view as? UILabel).map { [$0] } ?? view.subviews.flatMap { labels(in: $0) }
+        }
+        for direction in [LayoutDirection.leftToRight, .rightToLeft] {
+            window.rootViewController = UIHostingController(rootView: MixedGuidePage(model: model)
+                .environment(\.locale, Locale(identifier: "en_US"))
+                .environment(\.dynamicTypeSize, .xxLarge)
+                .environment(\.layoutDirection, direction))
+            window.makeKeyAndVisible()
+            let deadline = ContinuousClock.now + .seconds(5)
+            while !labels(in: window).contains(where: { $0.text == "Channels" }), ContinuousClock.now < deadline {
+                window.layoutIfNeeded()
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let visible = labels(in: window)
+            let recent = try XCTUnwrap(visible.first { $0.text == "Recently watched" })
+            let channels = try XCTUnwrap(visible.first { $0.text == "Channels" })
+            let a = recent.convert(recent.bounds, to: window)
+            let b = channels.convert(channels.bounds, to: window)
+            XCTAssertEqual(direction == .leftToRight ? a.minX : a.maxX,
+                           direction == .leftToRight ? b.minX : b.maxX, accuracy: 1)
+            XCTAssertEqual(recent.font, channels.font)
+            XCTAssertEqual(recent.textAlignment, direction == .leftToRight ? .left : .right)
+            XCTAssertEqual(channels.textAlignment, recent.textAlignment)
+            XCTAssertGreaterThanOrEqual(a.width, recent.intrinsicContentSize.width)
+            let clock = try XCTUnwrap(visible.first { $0.text?.contains(":") == true })
+            XCTAssertFalse(a.intersects(clock.convert(clock.bounds, to: window)))
+        }
+    }
+
     private func assertMixedGuideMotion(
         direction: LayoutDirection = .leftToRight, disablesAnimations: Bool = false,
         rapidReversal: Bool = false
