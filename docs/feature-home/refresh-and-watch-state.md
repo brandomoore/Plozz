@@ -20,8 +20,20 @@ minutes on both platforms. Accepted coordinator requests bypass Home's age gate.
 This intentionally adds a server recheck for short app switches. If the current
 Home load already published resume data, a foreground request queues one follow-up
 pass rather than being lost behind unrelated rows that are still loading.
-First appearance does not duplicate loading. Failed series refreshes preserve the
-previous context, and cancellation/source-generation checks reject late responses.
+First appearance does not duplicate loading. Popping back from a pushed page
+restarts the detail's appearance task; `ItemDetailViewModel.loadIfNeeded()` keeps
+a page whose load finished for the same source and language. If a watch-state
+mutation touched the page or an episode of its series since the last server load
+or return refresh, it runs the return refresh's server fetch instead, because only
+the server can move a series' resume episode; a failed refresh stays pending. An
+interrupted, failed or superseded load, one whose season list or series resume
+lookup failed, or one whose enrichment was suspended by hiding the page, still runs
+again; a kept page restarts an opening-season prefetch the hiding cancelled.
+Collection and discovery loads, and a `reload()` after a server switch, do not
+record completion, so those pages reload on their next reveal. The player's
+full-screen cover does not hide the page, so closing playback reveals it
+unchanged. Failed series refreshes preserve the previous context, and
+cancellation/source-generation checks reject late responses.
 Each mounted page owns its registration, including repeated pushes of one title;
 the modifier cancels refresh work when the page is hidden or the profile resets.
 Single-source playback uses the current detail model's `playbackSources`, not
@@ -64,6 +76,8 @@ rendered progress and episode Play target. Only the provider and absence
 threshold are substituted; actual UIKit/SwiftUI lifecycle delivery is exercised.
 `ContentRefreshSurfaceHostedTests` separately covers request cancellation on
 cover, background, profile reset, identity change, and unmount on both platforms.
+`DetailReturnHostedTests` mounts the production tvOS detail view and counts item
+requests across a full-screen cover, a push/pop, and a remount.
 The deterministic coordinator suite owns the exact production timing boundaries.
 
 `LiveContentRefreshInteractionTests` is a separate opt-in tvOS simulator smoke
@@ -109,6 +123,12 @@ the negative controls. Local evidence:
 71.6 binary and did not reproduce or fix the reported failure.
 
 ## Continue Watching watch actions
+
+A brief first play does not add a series to Home. When a provider already
+identifies an unwatched successor, a below-threshold play leaves it available
+from the beginning. The same rule applies to combined and separate Next Up
+rows, including while a progress write is pending. It does not mark episodes
+watched, infer history from episode numbers, or override an explicit dismissal.
 
 In-progress movies, episodes and videos offer both **Mark as Watched** and
 **Mark as Unwatched** in the shared TV/mobile menu. Mark as Unwatched resets

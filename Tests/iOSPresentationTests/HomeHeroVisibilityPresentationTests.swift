@@ -420,6 +420,124 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
         func perform(_ action: MediaItemAction, on item: MediaItem, context: MediaItemActionContext) {}
     }
 
+    func testVisibleHomeFetchesThePlayableEpisodeAtItsAirTimeWithoutNavigation() async throws {
+        let suite = "HomeEpisodeRelease.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let accounts = AccountStore(secureStore: InMemorySecureStore())
+        let app = PlozziOSAppModel(accountStore: accounts, profileStore: ProfileStore(defaults: defaults))
+        let availableAt = Mutex<Date?>(nil)
+        let provider = ToggleLatestProvider(items: []) {
+            guard availableAt.withLock({ $0.map { $0 <= Date() } == true }) else { return [] }
+            return [MediaItem(id: "e8", title: "Episode 8", kind: .episode,
+                              seasonNumber: 3, episodeNumber: 8, seriesID: "show")]
+        }
+        app.accountsProviders.registry.register(.jellyfin) { _ in provider }
+        try accounts.add(provider.account, token: "fixture")
+        let profile = app.profiles.add(name: "Viewer", activeAccountIDs: [provider.account.id], isAwaitingSetup: false)
+        app.selectProfile(profile.id)
+        app.settings.hero.settings.isEnabled = false
+        let visibility = app.settings.homeVisibility
+        let model = HomeViewModel(accounts: [.init(account: provider.account, provider: provider)],
+                                  layoutStore: InMemoryHomeLayoutStore(), currentVisibility: { visibility.visibility })
+        defer { model.invalidate() }
+        await model.load()
+        let home = NavigationStack {
+            PlozziOSHomeView(appModel: app, viewModel: model, onAddServer: {}, onShowSettings: {})
+        }
+        .environment(app)
+        .environment(HeroTrailerController())
+        .environment(PlozziOSSidebarGeometryModel())
+        .environment(\.scenePhase, .active)
+        try await withWindow(home, sizeClass: .compact) { _ in
+            let air = Date().addingTimeInterval(2)
+            let season = [8, 9].map { number in
+                UpcomingEpisode(seriesIdentity: .external(source: "tvdb", value: "42"), seasonNumber: 3,
+                                episodeNumber: number, airDate: number == 8 ? air : air.addingTimeInterval(7 * 86_400),
+                                datePrecision: .dateAndTime, source: .tvmaze, refreshedAt: Date())
+            }
+            let show = MediaItem(id: "show", title: "Returning series", kind: .series, sourceAccountID: provider.account.id)
+            let releases = UpcomingReleaseBuilder.episodes(season, for: show)
+            availableAt.withLock { $0 = air }
+            await model.upcoming.refresh(scope: "viewer", namespace: nil, isCurrent: { true }) { .init(releases: releases) }
+            XCTAssertEqual(try model.contentSnapshot(for: .upcoming, visibility: visibility.visibility).map(\.id), ["show"])
+            XCTAssertTrue(try model.contentSnapshot(for: .continueWatching, visibility: visibility.visibility).isEmpty)
+            let timeout = ContinuousClock.now + .seconds(12)
+            while model.state.value?.continueWatching.first?.id != "e8", ContinuousClock.now < timeout {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            XCTAssertEqual(try model.contentSnapshot(for: .continueWatching, visibility: visibility.visibility).map(\.id), ["e8"])
+            XCTAssertTrue(try model.contentSnapshot(for: .upcoming, visibility: visibility.visibility).isEmpty)
+        }
+    }
+
+    func testReturningToHomeCatchesAnEpisodeThatAiredWhileCovered() async throws {
+        try await verifyEpisodeReleaseRefresh(coverHome: true)
+    }
+
+    func testEpisodeAiringDuringAnUnpublishedHistoryReadQueuesAFreshRead() async throws {
+        try await verifyEpisodeReleaseRefresh(coverHome: false)
+    }
+
+    private func verifyEpisodeReleaseRefresh(coverHome: Bool) async throws {
+        let firstRead = expectation(description: "Provider captured pre-release history")
+        let gate = HomeHeroLoadingGate()
+        let reads = Mutex(0)
+        let availableAt = Mutex<Date?>(nil)
+        let provider = ToggleLatestProvider(items: []) {
+            let playable = availableAt.withLock { $0.map { $0 <= Date() } == true }
+            let first = reads.withLock { $0 += 1; return $0 == 1 }
+            if first {
+                firstRead.fulfill()
+                if !coverHome { await gate.wait() }
+            }
+            return playable ? [MediaItem(id: "e8", title: "Episode 8", kind: .episode, seriesID: "show")] : []
+        }
+        let model = HomeViewModel(accounts: [.init(account: provider.account, provider: provider)],
+                                  layoutStore: InMemoryHomeLayoutStore())
+        defer { gate.opened.withLock { $0 = true }; model.invalidate() }
+        let load = Task { await model.load() }
+        await fulfillment(of: [firstRead], timeout: 5)
+        if coverHome { await load.value }
+        let observer = Color.clear.refreshHomeAtEpisodeRelease(model, visibility: .default, isVisible: true)
+        var air = Date()
+        try await withWindow(observer, sizeClass: .compact) { window in
+            air = Date().addingTimeInterval(1)
+            availableAt.withLock { $0 = air }
+            let episode = UpcomingEpisode(seriesIdentity: .external(source: "tvdb", value: "42"),
+                                          seasonNumber: 3, episodeNumber: 8, airDate: air,
+                                          datePrecision: .dateAndTime, source: .tvmaze, refreshedAt: Date())
+            let releases = UpcomingReleaseBuilder.episodes([episode], for: MediaItem(
+                id: "show", title: "Returning series", kind: .series, sourceAccountID: provider.account.id
+            ))
+            await model.upcoming.refresh(scope: "viewer", namespace: nil, isCurrent: { true }) { .init(releases: releases) }
+            try await self.settle(window)
+            XCTAssertLessThan(Date(), air)
+            if !coverHome {
+                try await Task.sleep(for: .seconds(max(0, air.timeIntervalSinceNow)))
+                try await self.settle(window)
+                gate.opened.withLock { $0 = true }
+                await load.value
+                try await self.assertPlayableEpisode(on: model)
+            }
+        }
+        if coverHome {
+            try await Task.sleep(for: .seconds(max(0, air.timeIntervalSinceNow)))
+            XCTAssertEqual(reads.withLock { $0 }, 1, "A covered Home must not fetch at air time")
+            try await withWindow(observer, sizeClass: .compact) { _ in
+                try await self.assertPlayableEpisode(on: model)
+            }
+        }
+    }
+
+    private func assertPlayableEpisode(on model: HomeViewModel) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while model.state.value?.continueWatching.first?.id != "e8", ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        XCTAssertEqual(model.state.value?.continueWatching.map(\.id), ["e8"])
+    }
+
     func testPaintedHeroRetiresWhenAConfirmedEmptyCurationArrives() async throws {
         let app = PlozziOSAppModel()
         let original = app.profiles.activeProfileID
@@ -1166,7 +1284,12 @@ private final class ToggleLatestProvider: MediaProvider, @unchecked Sendable {
     private let lock = NSLock()
     private var latestItems: [MediaItem]
 
-    init(items: [MediaItem]) { latestItems = items }
+    private let history: @Sendable () async -> [MediaItem]
+
+    init(items: [MediaItem], history: @escaping @Sendable () async -> [MediaItem] = { [] }) {
+        latestItems = items
+        self.history = history
+    }
 
     func setItems(_ newItems: [MediaItem]) {
         lock.lock(); defer { lock.unlock() }
@@ -1178,7 +1301,7 @@ private final class ToggleLatestProvider: MediaProvider, @unchecked Sendable {
     func libraries() async throws -> [MediaLibrary] {
         [MediaLibrary(id: "movies", title: "Movies", kind: .movie)]
     }
-    func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
+    func continueWatching(limit: Int) async throws -> [MediaItem] { await history() }
     func latest(limit: Int) async throws -> [MediaItem] {
         lock.lock(); defer { lock.unlock() }
         return latestItems

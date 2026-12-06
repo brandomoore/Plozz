@@ -128,6 +128,10 @@ struct CustomPlayerContainer: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: PlayerInputViewController, context: Context) {
         controller.actions = actions
+        #if os(tvOS)
+        // SwiftUI disables the player behind modal choices; UIKit owns its remote input.
+        controller.view.isUserInteractionEnabled = context.environment.isEnabled
+        #endif
         if showsSharedControls { controller.autoHideMode = autoHideMode }
         controller.fitsInsideSafeArea = fitsInsideSafeArea
     }
@@ -956,12 +960,12 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         let deadlineReached = upNextAdvanceAtSeconds.map { model.currentSeconds >= $0 } ?? false
         switch UpNextPresentationDecision.action(
             skipMode: model.skipMode,
-            wasSeekEntered: model.activeSkipWasSeekEntered,
+            wasSeekEntered: model.shouldPresentUpNextPassively,
             presentingCard: presentingUpNext,
             focusIsSurface: focusContext == .surface,
             isScrubbing: model.isScrubbing,
             autoDelayDeadlineReached: deadlineReached,
-            autoPlayEnabled: model.upNextCard.autoPlayEnabled
+            autoPlayEnabled: model.upNextCard.autoPlayEnabled && model.upNextCard.disposition != .manualRetry
         ) {
         case .none:
             break
@@ -1017,7 +1021,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     /// Marks the card consumed so a per-tick auto mode (instant/delay) fires this
     /// exactly once and never re-summons anything for the same credits window.
     private func advanceToUpNext() {
-        model.upNextCard.dismissed = true
+        model.upNextCard.disposition = .advancing
         actions.playUpNext()
         exitUpNext()
     }

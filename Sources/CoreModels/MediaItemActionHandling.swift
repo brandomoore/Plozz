@@ -349,6 +349,12 @@ public struct MediaItemMutation: Sendable, Equatable {
         return matches(accountID: item.sourceAccountID, itemID: seasonID)
     }
 
+    /// Only meaningful for a card already selected by a history feed. Ordinary
+    /// detail and library cards must continue to reflect the stored position.
+    public func preservesNextUp(_ item: MediaItem) -> Bool {
+        played != true && targets(item) && ContinueWatchingPolicy.preservesSuggestion(item, afterResume: resumePosition)
+    }
+
     /// Applies this mutation to `item` in place, returning the updated copy. Only
     /// the fields the mutation actually carries are touched, so a screen can fold a
     /// mutation over every visible card without disturbing unrelated state. Items

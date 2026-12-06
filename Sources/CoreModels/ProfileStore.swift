@@ -27,6 +27,7 @@ public protocol ProfilePersisting: Sendable {
     func writeSourceMigration(_ migration: ProfileSourceMigration) throws
     /// The selected profile id, if one was persisted.
     func activeProfileID() -> String?
+    func activeProfileID(in roster: [Profile]) -> String?
     /// Persists (or clears) the selected profile id.
     func setActiveProfileID(_ id: String?)
     /// When each profile was last opened **on this device**, keyed by profile id.
@@ -96,6 +97,10 @@ public protocol ProfilePersisting: Sendable {
 
 extension ProfilePersisting {
     public func readProfiles() throws -> [Profile] { loadProfiles() }
+    public func activeProfileID(in roster: [Profile]) -> String? {
+        guard let id = activeProfileID(), roster.contains(where: { $0.id == id }) else { return nil }
+        return id
+    }
     public func readSourceMigration() throws -> ProfileSourceMigration? { nil }
     public func writeSourceMigration(_ migration: ProfileSourceMigration) throws {
         throw ProfilesModel.AccountSelectionError.unavailable
@@ -222,10 +227,17 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
 
     public func activeProfileID() -> String? {
         lock.lock(); defer { lock.unlock() }
-        let known = Set(loadProfilesLocked().map(\.id))
-        guard let id = defaults.string(forKey: activeProfileIDKey), known.contains(id) else {
-            return nil
-        }
+        return activeProfileIDLocked(in: loadProfilesLocked())
+    }
+
+    public func activeProfileID(in roster: [Profile]) -> String? {
+        lock.lock(); defer { lock.unlock() }
+        return activeProfileIDLocked(in: roster)
+    }
+
+    private func activeProfileIDLocked(in roster: [Profile]) -> String? {
+        guard let id = defaults.string(forKey: activeProfileIDKey),
+              roster.contains(where: { $0.id == id }) else { return nil }
         return id
     }
 
@@ -329,9 +341,18 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
     /// Stored beside the profile list (the shared/secure store), so the whole
     /// household sees one PIN rather than one per Apple TV system user.
     public func parentalPIN() -> ParentalPIN? {
+        try? readParentalPIN()
+    }
+
+    fileprivate func readParentalPIN() throws -> ParentalPIN? {
         lock.lock(); defer { lock.unlock() }
-        guard let data = sharedData(forKey: parentalPINKey) else { return nil }
-        return try? JSONDecoder().decode(ParentalPIN.self, from: data)
+        let data: Data?
+        if let secureStore {
+            data = try secureStore.readString(for: parentalPINKey).map { Data($0.utf8) }
+        } else {
+            data = try defaultsDataLocked(parentalPINKey)
+        }
+        return try data.map { try JSONDecoder().decode(ParentalPIN.self, from: $0) }
     }
 
     public func setParentalPIN(_ value: ParentalPIN?) {
@@ -682,18 +703,31 @@ public final class ProfilesModel {
     ///   - defaultName: name for the default profile created on first run.
     ///   - defaultActiveAccountIDs: the household's existing active account set,
     ///     inherited by the default profile.
-    public init(
+    public convenience init(
         store: ProfilePersisting = ProfileStore(),
         defaultName: String = "Me",
         defaultActiveAccountIDs: [String] = []
     ) {
-        self.store = store
         let migrated = store.migrateLegacyIfNeeded(
             defaultName: defaultName,
             defaultActiveAccountIDs: defaultActiveAccountIDs
         )
+        self.init(store: store, migrated: migrated, legacyPIN: store.parentalPIN())
+    }
+
+    public convenience init(preparingForLaunch store: ProfileStore) throws {
+        let roster = store.migrateLegacyIfNeeded(defaultName: "Me", defaultActiveAccountIDs: [])
+        guard let anchor = roster.first else { throw AccountSelectionError.unavailable }
+        // A revision (including an explicit removal) supersedes the legacy PIN.
+        // Without one, a failed legacy read cannot be treated as an absent PIN.
+        let pin = anchor.effectiveParentalPINRevision == nil ? try store.readParentalPIN() : store.parentalPIN()
+        self.init(store: store, migrated: roster, legacyPIN: pin)
+    }
+
+    private init(store: ProfilePersisting, migrated: [Profile], legacyPIN: ParentalPIN?) {
+        self.store = store
         self.profiles = migrated
-        let remembered = store.activeProfileID()
+        let remembered = store.activeProfileID(in: migrated)
         self.hasRememberedSelection = remembered != nil
         self.activeProfileID = remembered ?? migrated.first?.id ?? ProfileStore.defaultProfileID
         // Capture who owns the un-namespaced keys, ONCE, and keep it.
@@ -717,7 +751,7 @@ public final class ProfilesModel {
             // becoming some other profile's settings.
             self.rootNamespaceOwnerID = nil
         }
-        self.legacyLocalParentalPIN = store.parentalPIN()
+        self.legacyLocalParentalPIN = legacyPIN
         refreshAccountSelections()
         // Intentionally does *not* persist a defaulted selection: leaving it
         // unstored is what lets a fresh Apple TV system user get the picker.
@@ -1194,7 +1228,7 @@ public final class ProfilesModel {
         let migrated = store.migrateLegacyIfNeeded(defaultName: "Me", defaultActiveAccountIDs: [])
         profiles = migrated
         refreshAccountSelections()
-        let remembered = store.activeProfileID()
+        let remembered = store.activeProfileID(in: migrated)
         hasRememberedSelection = remembered != nil
         activeProfileID = remembered ?? migrated.first?.id ?? ProfileStore.defaultProfileID
     }

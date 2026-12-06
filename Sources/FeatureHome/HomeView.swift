@@ -464,7 +464,7 @@ public struct HomeView: View {
         return ContentStateView(
             state: HomePresentationRow.displayState(
                 viewModel.state, liveTV: liveTV, visibility: visibility.visibility,
-                upcoming: viewModel.upcoming.homeReleases
+                upcoming: viewModel.upcoming.homeReleases()
             ),
             emptyMessage: "Your libraries are empty. Add media on your media server to see it here.",
             onRetry: { Task { await viewModel.load() } },
@@ -724,7 +724,7 @@ public struct HomeView: View {
                                                 onBrowse: browseAction(for: presentation)
                                             )
                                         case let .releases(releases):
-                                            UpcomingHomeRow(title: presentation.choice.displayName, releases: releases, rowID: presentation.id) {
+                                            UpcomingHomeRow(title: presentation.choice.displayName, releases: releases) {
                                                 onBrowse(.upcoming)
                                             }
                                         case let .library(row):
@@ -951,6 +951,7 @@ public struct HomeView: View {
                 navigationActivity: navigationActivity
             )
         )
+        .refreshHomeAtEpisodeRelease(viewModel, visibility: visibility.visibility, isVisible: heroIsFrontmost && scenePhase == .active)
         .contentRefreshSurface(
             id: ContentRefreshSurfaceID(kind: .home),
             isVisible: heroIsFrontmost
@@ -1626,11 +1627,7 @@ public struct HomeView: View {
                 result.append((
                     FocusHeroRow(
                         id: presentation.id.presentationID, itemIDs: items.map(\.stablePresentationID),
-                        leadItem: items.first, items: items,
-                        cardArtwork: UpcomingHomeRow.cardStyle(for: presentation.id) == .landscape ? { PosterCardView.leadingLandscapeArtwork(
-                            for: $0, showsSeriesArtwork: false, presentationPolicy: artworkPolicy.forArea(.homeRows)
-                        ) } : nil,
-                        releases: releases
+                        leadItem: items.first, items: items, releases: releases
                     ),
                     .releases(presentation.choice, releases)
                 ))
@@ -1941,7 +1938,7 @@ public struct HomeView: View {
             )
         case .releases(let choice, let releases):
             UpcomingHomeRow(
-                title: choice.displayName, releases: releases, rowID: choice.id, isShowcase: true,
+                title: choice.displayName, releases: releases, isShowcase: true,
                 onFocusEntered: reporter.entered, onFocusChange: onFocusChange,
                 onCardFocused: reporter.cardFocused
             ) { onBrowse(.upcoming) }

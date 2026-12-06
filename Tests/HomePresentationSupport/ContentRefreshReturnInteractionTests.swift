@@ -6,6 +6,29 @@ final class ContentRefreshReturnInteractionTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testWatchlistCustomRowOpensWhileRecentlyAddedIsPending() {
+        #if os(tvOS)
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        #else
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
+        #endif
+        app.launchArguments = ["--content-refresh-return-fixture", "--hold-recently-added"]
+        app.launch()
+        defer { app.terminate() }
+        let card = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Refresh verification")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 12), app.debugDescription)
+        #if os(tvOS)
+        for _ in 0..<3 where !card.hasFocus { XCUIRemote.shared.press(.down) }
+        XCTAssertTrue(card.hasFocus, app.debugDescription)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.staticTexts["Selected Refresh verification"].waitForExistence(timeout: 5))
+        #else
+        XCTAssertTrue(card.isHittable, app.debugDescription)
+        card.tap()
+        XCTAssertTrue(playButton(in: app).waitForExistence(timeout: 8), app.debugDescription)
+        #endif
+    }
+
     func testMovieProgressUpdatesAfterRealBackgroundReturn() throws {
         try exercise(series: false)
     }

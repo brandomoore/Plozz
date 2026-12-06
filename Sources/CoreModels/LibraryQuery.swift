@@ -286,12 +286,12 @@ public struct LibraryQueryRecord: Sendable {
         runtime = item.runtime
         isPlayed = item.isPlayed
         unwatchedEpisodeCount = item.unwatchedEpisodeCount
-        completed = item.librarySortValues?.watched ?? item.isPlayed
+        completed = Self.isCompleted(item)
         let resumed = item.runtime.flatMap { duration in
             duration > 0 ? item.resumePosition.map { $0 / duration } : nil
         }
         progress = min(1, max(0, item.playedPercentage ?? resumed ?? (item.isPlayed ? 1 : 0)))
-        inProgress = !item.isPlayed && ((item.resumePosition ?? 0) > 0 || progress > 0)
+        inProgress = Self.isInProgress(item)
         lastPlayed = item.lastPlayedAt
         seriesID = item.seriesID
         providerIDs = item.providerIDs
@@ -330,6 +330,17 @@ public struct LibraryQueryRecord: Sendable {
             if version.hdrLabel == "HDR10+" { formats |= 4 }
             if version.audioLabel == "Atmos" || version.audioLabel == "Dolby Atmos" { formats |= 8 }
         }
+    }
+
+    static func isCompleted(_ item: MediaItem) -> Bool {
+        item.librarySortValues?.watched ?? item.isPlayed
+    }
+
+    static func isInProgress(_ item: MediaItem) -> Bool {
+        // A series can have an active episode without a completed episode (or
+        // a known runtime). Its completion fraction is not a playback offset.
+        !item.isPlayed && ((item.resumePosition ?? 0) > 0 || (item.playedPercentage ?? 0) > 0
+            || (item.librarySortValues?.episodeWatchRollup == true && item.hasBeenPlayed))
     }
 
     public var identityKey: String {

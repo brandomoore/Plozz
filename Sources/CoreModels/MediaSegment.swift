@@ -137,6 +137,9 @@ public struct MediaSegment: Codable, Equatable, Sendable, Identifiable {
     public var start: TimeInterval
     /// Exclusive end, in seconds — the position the player seeks to on skip.
     public var end: TimeInterval
+    /// An explicitly marked scene following this credits window, even if its
+    /// start coincides with the marker's rounded end.
+    public var followingSceneStart: TimeInterval?
 
     public init(id: String = UUID().uuidString, kind: Kind, start: TimeInterval, end: TimeInterval) {
         self.id = id
@@ -237,6 +240,7 @@ public extension Array where Element == MediaSegment {
                 if segment.start < protected.start {
                     var before = segment
                     before.end = protected.start
+                    before.followingSceneStart = protected.start
                     result.append(before)
                 }
                 if protected.end < segment.end {
@@ -246,6 +250,9 @@ public extension Array where Element == MediaSegment {
                     result.append(after)
                 }
             } else {
+                if segment.kind == .credits, let protected, protected.start >= segment.end {
+                    segment.followingSceneStart = protected.start
+                }
                 result.append(segment)
             }
         }
@@ -262,9 +269,13 @@ public extension Array where Element == MediaSegment {
         // coalesce, so credits with a scene between them stay separate.
         return sorted.reduce(into: []) { merged, segment in
             if let index = merged.indices.last, merged[index].kind == segment.kind {
-                if merged[index].start == segment.start, merged[index].end == segment.end { return }
-                if abs(segment.start - merged[index].end) <= 0.25 {
+                if merged[index].start == segment.start, merged[index].end == segment.end {
+                    merged[index].followingSceneStart = merged[index].followingSceneStart ?? segment.followingSceneStart
+                    return
+                }
+                if merged[index].followingSceneStart == nil, abs(segment.start - merged[index].end) <= 0.25 {
                     merged[index].end = Swift.max(merged[index].end, segment.end)
+                    merged[index].followingSceneStart = segment.followingSceneStart
                     return
                 }
             }

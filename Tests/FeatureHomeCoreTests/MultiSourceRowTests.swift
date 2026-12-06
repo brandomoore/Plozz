@@ -132,6 +132,37 @@ final class MultiSourceRowTests: XCTestCase {
         XCTAssertEqual(projected.items, row.items, "A shorter native Home snapshot cannot overwrite full query membership")
     }
 
+    func testSortingDefaultRecentGridRestartsWithNativeInventoryEvenAfterPreviewEnds() async {
+        let provider = MultiSourceProvider()
+        let account = ResolvedAccount(account: .init(id: "account", from: provider.session), provider: provider)
+        let source = HomeContentSource(feed: .recommendation(sectionID: "recentlyAdded", kind: .movie),
+                                      accountID: "account", serverUserID: "viewer", libraryID: "movies", title: "Recent")
+        let definition = CollectionSection(sources: [source])
+        let browser = HomeRowBrowseFactory.make(
+            .init(choice: .init(collectionSection: definition), source: .library(HomeCollectionRow(definition: definition).row)),
+            accounts: [account], visibility: settings(definition), isCurrent: { true }
+        )
+        await browser.load()
+        XCTAssertFalse(browser.hasMore)
+        let bounded = await provider.calls
+        XCTAssertFalse(bounded.contains("inventory"))
+        browser.query.sort = .init(field: .name, direction: .descending)
+        await browser.load()
+        XCTAssertNil(browser.error)
+        XCTAssertEqual(browser.items.first?.id, "native-7")
+        browser.query = .init(media: .movies)
+        await browser.load()
+        XCTAssertEqual(browser.items.first?.id, "native-0")
+        browser.query = .init()
+        await browser.load()
+        XCTAssertEqual(browser.items.first?.id, "library-0")
+        browser.query = .init(media: .movies)
+        await browser.load()
+        XCTAssertEqual(browser.items.first?.id, "native-0")
+        let calls = await provider.calls
+        XCTAssertEqual(calls.filter { $0 == "inventory" }.count, 1)
+    }
+
     func testSavedWatchlistQueryUsesAddedDatesAndRefreshesItsFilteredSnapshot() {
         let old = MediaItem(id: "old", title: "Zulu", kind: .movie, watchlistAddedAt: Date(timeIntervalSince1970: 1))
         let new = MediaItem(id: "new", title: "Alpha", kind: .movie, watchlistAddedAt: Date(timeIntervalSince1970: 2))
@@ -428,6 +459,48 @@ final class MultiSourceRowTests: XCTestCase {
         XCTAssertEqual(current.section.items, [updated])
     }
 
+    func testCustomRowsSettleOnlyTheirOwnFeedsAndRefreshWithNewMedia() async throws {
+        let held = AsyncStream<Void>.makeStream()
+        let heldCollection = AsyncStream<Void>.makeStream()
+        let provider = MultiSourceProvider(latestGate: held.stream, collectionGate: heldCollection.stream)
+        let account = ResolvedAccount(account: .init(id: "account", from: provider.session), provider: provider)
+        let single = CollectionSection(id: "single", sources: [.init(home: .watchlist)])
+        let mixed = CollectionSection(id: "mixed", sources: [.init(home: .watchlist), .init(home: .recentlyAdded)])
+        let server = CollectionSection(id: "server", sources: [
+            .init(feed: .collection("blocked"), accountID: "account", serverUserID: "viewer", title: "Collection")
+        ])
+        let rows = [server, mixed, single]
+        let visibility = HomeLibraryVisibility(
+            rowCustomization: .init(defaults: .custom, order: rows.map(\.rowID), shown: Set(rows.map(\.rowID))),
+            collectionSections: rows
+        )
+        let model = HomeViewModel(accounts: [account], contentStore: InMemoryHomeContentStore(), currentVisibility: { visibility })
+        let load = Task { await model.load() }
+        defer { held.continuation.finish(); heldCollection.continuation.finish(); load.cancel() }
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            model.state.value?.collectionRows.first { $0.definition.id == single.id }?.isLoading == false
+        }, object: nil)
+        await fulfillment(of: [ready], timeout: 4)
+        func presented() throws -> [HomeLibrarySectionGroup.Row] {
+            HomePresentationRow.resolve(rows: [], content: try XCTUnwrap(model.state.value), visibility: visibility)
+                .compactMap { if case let .library(row) = $0.source { row } else { nil } }
+        }
+        let early = try presented()
+        XCTAssertEqual(early.map(\.id), rows.map(\.rowID.presentationID))
+        XCTAssertTrue(early.prefix(2).allSatisfy { $0.isLoading && $0.section.items.isEmpty })
+        XCTAssertEqual(early.last?.section.items.map(\.id), ["saved-0"])
+        held.continuation.finish()
+        heldCollection.continuation.finish()
+        await load.value
+        func mixedPreview() throws -> [String] {
+            try XCTUnwrap(presented().first { $0.id == mixed.rowID.presentationID }).section.items.prefix(2).map(\.id)
+        }
+        XCTAssertEqual(try mixedPreview(), ["saved-0", "latest-0"])
+        await provider.addNewMovie()
+        await model.load(showLoadingState: false)
+        XCTAssertEqual(try mixedPreview(), ["saved-0", "new-movie"])
+    }
+
     func testRecentlyAddedSourceBrowsesBeyondHomePreviewEvenWhenNativeRowIsHidden() async throws {
         let provider = MultiSourceProvider()
         let account = ResolvedAccount(account: .init(id: "account", from: provider.session), provider: provider)
@@ -528,19 +601,25 @@ private actor SnapshotCounter {
     }
 }
 
-private actor MultiSourceProvider: MediaProvider {
+private actor MultiSourceProvider: HomeLibraryRecentInventoryProviding, WatchlistProviding {
     nonisolated let kind: ProviderKind
     nonisolated let session: UserSession
     var calls: [String] = []
     var discoveredScopes: [UUID?] = []
     let catalogDelay: Duration
     let memberCount: Int
+    let latestGate: AsyncStream<Void>?
+    let collectionGate: AsyncStream<Void>?
+    private var newMovie: [MediaItem] = []
     var catalogWaiters: [CheckedContinuation<Void, Never>] = []
 
-    init(kind: ProviderKind = .jellyfin, catalogDelay: Duration = .zero, memberCount: Int = 8) {
+    init(kind: ProviderKind = .jellyfin, catalogDelay: Duration = .zero, memberCount: Int = 8,
+         latestGate: AsyncStream<Void>? = nil, collectionGate: AsyncStream<Void>? = nil) {
         self.kind = kind
         self.catalogDelay = catalogDelay
         self.memberCount = memberCount
+        self.latestGate = latestGate
+        self.collectionGate = collectionGate
         session = .init(
             server: .init(id: "server", name: "Fixture", baseURL: URL(string: "https://fixture.invalid")!, provider: kind),
             userID: "viewer", userName: "Viewer", deviceID: "device", accessToken: "fixture"
@@ -554,8 +633,13 @@ private actor MultiSourceProvider: MediaProvider {
         return .init(items: Array(all.dropFirst(request.startIndex).prefix(request.limit)),
                      startIndex: request.startIndex, totalCount: all.count)
     }
+    func libraryRecentInventory(in libraryID: String, kind: MediaItemKind) async throws -> HomeRowInventory {
+        calls.append("inventory")
+        return HomeRowInventory(items("native"))
+    }
     func collectionMembers(of collectionID: String, page request: PageRequest) async throws -> MediaPage {
         calls.append("collection:\(collectionID)")
+        if let collectionGate { for await _ in collectionGate {} }
         return page("collection", request: request)
     }
     func videoPlaylistMembers(of playlistID: String, page request: PageRequest) async throws -> MediaPage {
@@ -594,7 +678,13 @@ private actor MultiSourceProvider: MediaProvider {
     }
     func libraries() async throws -> [MediaLibrary] { [.init(id: "movies", title: "Movies", kind: .movie)] }
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
-    func latest(limit: Int) async throws -> [MediaItem] { Array(items("latest", count: 180).prefix(limit)) }
+    func addNewMovie() { newMovie = [.init(id: "new-movie", title: "New movie", kind: .movie)] }
+    func latest(limit: Int) async throws -> [MediaItem] {
+        if let latestGate { for await _ in latestGate {} }
+        return Array((newMovie + items("latest", count: 180)).prefix(limit))
+    }
+    func watchlist() async throws -> [MediaItem] { latestGate == nil ? [] : items("saved", count: 1) }
+    func setWatchlisted(_ on: Bool, item: MediaItem) async throws { throw AppError.notFound }
     func item(id: String) async throws -> MediaItem { throw AppError.notFound }
     func children(of itemID: String) async throws -> [MediaItem] { [] }
     func search(query: String, limit: Int) async throws -> [MediaItem] { [] }

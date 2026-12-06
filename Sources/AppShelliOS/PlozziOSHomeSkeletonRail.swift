@@ -112,6 +112,7 @@ struct PlozziOSHomeSkeletonRail: View {
 /// a placeholder colour across the screen, and the shimmer is confined to the
 /// small shapes — both as tvOS does it.
 struct PlozziOSHomeHeroSkeleton: View {
+    @Environment(\.plozziOSUsesVerticalToolbar) private var usesVerticalToolbar
     @Environment(\.themePalette) private var palette
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.plozziOSHeroContainerHeight) private var heroContainerHeight
@@ -136,7 +137,8 @@ struct PlozziOSHomeHeroSkeleton: View {
                     surfaceRole: .home,
                     dynamicTypeSize: dynamicTypeSize,
                     containerHeight: heroContainerHeight,
-                    isRunningOnMac: isRunningOnMac
+                    isRunningOnMac: isRunningOnMac,
+                    usesVerticalToolbar: usesVerticalToolbar
                 )
             )
             .overlay {

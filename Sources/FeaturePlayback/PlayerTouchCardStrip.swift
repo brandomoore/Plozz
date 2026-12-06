@@ -44,6 +44,7 @@ public struct PlayerTouchCardStrip: View {
     /// layout. Measured rather than inferred from idiom or size class: an iPad
     /// window can be dragged to any width, and the card has to answer for the
     /// one it got.
+    @State private var stripWidth: CGFloat = 0
     /// The space the player has, which the HOST measures: this view is only as
     /// tall as its own content, so its height says nothing about how much of the
     /// screen a card may take.
@@ -54,7 +55,8 @@ public struct PlayerTouchCardStrip: View {
     private static let cardCurve: Animation = .easeInOut(duration: 0.24)
 
     private var metrics: PlayerCardMetrics {
-        .resolved(forWidth: availableSize.width, height: availableSize.height)
+        let pairWidth = openPanel == .info && model.songRecognition.isAvailable ? stripWidth : nil
+        return .resolved(forWidth: availableSize.width, height: availableSize.height, infoPairWidth: pairWidth)
     }
 
     public init(
@@ -113,7 +115,8 @@ public struct PlayerTouchCardStrip: View {
         //
         // `withAnimation` at each mutation opens a GLOBAL transaction instead,
         // which every dependent layout inherits — including the parent's.
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { stripWidth = $0 }
         .environment(\.playerCardMetrics, metrics)
         .environment(\.mediaBadgeScale, metrics.badgeScale)
         .task {

@@ -26,6 +26,7 @@ struct UpNextCardView: View {
     let onPlayNext: () -> Void
     let onDismiss: () -> Void
     let onPlayPause: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: Bool
     /// Measured height of the eyebrow/title/subtitle text column. The artwork is
     /// sized to match it exactly so the two align (the text is the tallest element
@@ -76,14 +77,12 @@ struct UpNextCardView: View {
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            // Anchored bottom-right and lifted clear of the transport cluster so
-            // it always floats above the scrub bar, matching the Skip button.
             .padding(.trailing, 60)
-            .padding(.bottom, 200)
+            .padding(.bottom, model.controlsVisible ? PlayerControls.overlayBottomInset(above: model.controlBar) : 60)
         }
         .ignoresSafeArea()
-        .animation(.spring(response: 0.32, dampingFraction: 0.82), value: model.upNextCard.isPresenting)
-        .onAppear { focused = true }
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: model.controlsVisible)
+        .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.82), value: model.upNextCard.isPresenting)
         .playerPlatformAppearance()
     }
 
@@ -142,8 +141,14 @@ struct UpNextCardView: View {
             .padding(.trailing, 24)
             .padding(.vertical, PlozzTheme.Metrics.cardInset)
         }
-        .buttonStyle(PlayerOverVideoCardStyle(focused: focused, cornerRadius: Self.surfaceRadius))
+        .buttonStyle(PlayerOverVideoCardStyle(
+            focused: focused, cornerRadius: Self.surfaceRadius, scaleAnchor: .bottomTrailing
+        ))
         .focused($focused)
+        .onAppear {
+            if !model.shouldPresentUpNextPassively { focused = true }
+        }
+        .accessibilityIdentifier("player-up-next")
         .onPreferenceChange(UpNextMediaHeightKey.self) { height in
             if height > 0 { mediaHeight = height }
         }
@@ -257,6 +262,7 @@ struct PlayerOverVideoCardStyle: ButtonStyle {
     /// near the screen's width, where that much growth just pushes it off the
     /// edges — so it keeps the gentler default.
     var focusScale: CGFloat = 1.04
+    var scaleAnchor: UnitPoint = .center
     /// How far a press depresses the card, as a factor of `focusScale`.
     ///
     /// `1` disables it. Worth doing where a card is the SOURCE of a transition:
@@ -286,7 +292,9 @@ struct PlayerOverVideoCardStyle: ButtonStyle {
                 )
             }
             .clipShape(shape)
-            .scaleEffect(configuration.isPressed ? focusScale * pressScale : (focused ? focusScale : 1.0))
+            .scaleEffect(
+                configuration.isPressed ? focusScale * pressScale : (focused ? focusScale : 1.0), anchor: scaleAnchor
+            )
             .shadow(color: .black.opacity(focused ? 0.30 : 0.20), radius: focused ? 14 : 8, y: focused ? 7 : 4)
             .animation(.easeOut(duration: 0.18), value: focused)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)

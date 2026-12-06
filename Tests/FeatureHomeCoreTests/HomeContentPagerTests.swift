@@ -156,6 +156,31 @@ final class HomeContentPagerTests: XCTestCase {
         XCTAssertEqual(requests.filter { $0.start == 0 }.count, 2)
     }
 
+    func testPinnedShelfDiscardsLookaheadFailuresPastItsNewEnd() async throws {
+        let fixture = ContentFixture(counts: [110], reportsTotals: true, totalHint: 181, failureStarts: [120, 180])
+        let pager = HomeContentPager(sources: [.init(home: .recentlyAdded)]) { _, start, limit in
+            var page = try await fixture.page(fixture.sources[0], start: start, limit: limit)
+            page.allowsParallelShelfPages = true
+            return page
+        }
+        let result = try await pager.loadAll()
+        XCTAssertEqual(result.items.map(\.id), (0..<110).map { "0-\($0)" })
+        let requests = await fixture.requests
+        XCTAssertTrue(requests.contains { $0.start == 120 })
+    }
+
+    func testLookaheadCannotDiscardAnAccountAccessDenial() async throws {
+        let fixture = ContentFixture(counts: [110], reportsTotals: true, totalHint: 181)
+        let pager = HomeContentPager(sources: [.init(home: .recentlyAdded)]) { _, start, limit in
+            if start >= 120 { throw AppError.unauthorized }
+            var page = try await fixture.page(fixture.sources[0], start: start, limit: limit)
+            page.allowsParallelShelfPages = true
+            return page
+        }
+        do { _ = try await pager.loadAll(); XCTFail("An expired account cannot publish the shelf") }
+        catch { XCTAssertEqual(error as? AppError, .unauthorized) }
+    }
+
     func testCompleteInventoryRejectsOversizedAndNonadvancingPages() async throws {
         for oversized in [false, true] {
             let pager = HomeContentPager(sources: ContentFixture(counts: [1]).sources) { _, start, limit in

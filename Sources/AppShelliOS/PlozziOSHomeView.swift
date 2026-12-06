@@ -401,7 +401,7 @@ struct PlozziOSHomeView: View {
         let displayState = HomePresentationRow.displayState(
             viewModel.state, liveTV: liveTV,
             visibility: appModel.settings.homeVisibility.visibility,
-            upcoming: viewModel.upcoming.homeReleases
+            upcoming: viewModel.upcoming.homeReleases()
         )
         let hasScrollingContent = switch displayState {
         case .idle, .loading, .loaded: true
@@ -621,6 +621,11 @@ struct PlozziOSHomeView: View {
                 for: appModel.settings.homeVisibility.visibility
             )
         }
+        .refreshHomeAtEpisodeRelease(
+            viewModel, visibility: appModel.settings.homeVisibility.visibility,
+            isVisible: scenePhase == .active && homeIsFrontmost && homePageIsVisible && appModel.allowsHomeContentLoading
+                && playbackRequest == nil && pendingResumeRequest == nil
+        )
         .contentRefreshSurface(
             id: ContentRefreshSurfaceID(kind: .home),
             isVisible: homeIsFrontmost && homePageIsVisible && appModel.allowsHomeContentLoading
@@ -870,7 +875,8 @@ struct PlozziOSHomeView: View {
             surfaceRole: .home,
             dynamicTypeSize: dynamicTypeSize,
             containerHeight: heroContainerHeight,
-            isRunningOnMac: isRunningOnMac
+            isRunningOnMac: isRunningOnMac,
+            usesVerticalToolbar: usesVerticalToolbar
         ) / 2
         let presentationRows = viewModel.presentationRows(
             rows: rows, content: content, visibility: visibility.visibility, liveTV: liveTV,
@@ -984,7 +990,7 @@ struct PlozziOSHomeView: View {
                             onNavigationInteraction: viewModel.noteHomeNavigationInteraction
                         )
                     case let .releases(releases):
-                        UpcomingHomeRow(title: presentation.choice.displayName, releases: releases, rowID: presentation.id) {
+                        UpcomingHomeRow(title: presentation.choice.displayName, releases: releases) {
                             showingUpcoming = true
                         }
                     case let .library(row):
@@ -1834,6 +1840,7 @@ struct PlozziOSHomeView: View {
 }
 
 struct PlozziOSHomeHeroCarousel: View {
+    @Environment(\.plozziOSUsesVerticalToolbar) private var usesVerticalToolbar
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -1914,7 +1921,8 @@ struct PlozziOSHomeHeroCarousel: View {
             surfaceRole: .home,
             dynamicTypeSize: dynamicTypeSize,
             containerHeight: heroContainerHeight,
-            isRunningOnMac: isRunningOnMac
+            isRunningOnMac: isRunningOnMac,
+            usesVerticalToolbar: usesVerticalToolbar
         )
         let extendsArtwork = PlozziOSHeroMetrics.extendsArtwork(
             style: style,

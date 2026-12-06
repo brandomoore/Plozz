@@ -886,7 +886,7 @@ public struct PlexClient: Sendable {
     }
 
     func homeShelfPage(key: String, startIndex: Int, limit: Int) async throws
-        -> (items: [PlexMetadata], nextOffset: Int?) {
+        -> (items: [PlexMetadata], nextOffset: Int?, total: Int?) {
         // Native Home recovery also reads the bounded 100-item filtering window.
         guard startIndex >= 0, limit > 0, limit <= 100,
               startIndex < Int.max - limit,
@@ -926,7 +926,7 @@ public struct PlexClient: Sendable {
         }
         let more = total.map { startIndex + items.count < $0 } ?? (hub?.more ?? (items.count == limit))
         guard !more || !items.isEmpty else { throw AppError.invalidResponse }
-        return (items, more ? startIndex + items.count : nil)
+        return (items, more ? startIndex + items.count : nil, total)
     }
 
     func promotedHubs(sectionID: String, count: Int) async throws -> [PlexHub] {

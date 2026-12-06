@@ -53,6 +53,15 @@ public final class TextlessBackdropStore {
         /// distinct from having no entry at all, and it is the only thing that
         /// licenses suppressing a logo.
         case none
+
+        var backdrop: URL? {
+            guard case .available(let url) = self else { return nil }
+            return url
+        }
+
+        func suppressesLogo(for item: MediaItem) -> Bool {
+            self == .none && ContentClassifier.isAnime(item)
+        }
     }
 
     /// Series key → what we know. Absent means "not answered yet", which is not
@@ -100,9 +109,12 @@ public final class TextlessBackdropStore {
     /// `nil` here is not "there is none" — it is "not in time", which the caller
     /// must treat as final for that card rather than waiting.
     public func backdrop(for item: MediaItem) -> URL? {
+        outcome(forKey: Self.key(for: item))?.backdrop
+    }
+
+    func outcome(forKey key: String) -> Outcome? {
         seedIfNeeded()
-        guard case .available(let url) = outcomes[Self.key(for: item)] else { return nil }
-        return url
+        return outcomes[key]
     }
 
     /// Whether this card should leave its logo off because the picture it is about
@@ -136,8 +148,7 @@ public final class TextlessBackdropStore {
     /// first-encounter guess, so a show seen for the first time kept its doubled
     /// title for the whole session no matter what the router later found.
     func suppressesLogo(for item: MediaItem) -> Bool {
-        seedIfNeeded()
-        return outcomes[Self.key(for: item)] == Outcome.none && ContentClassifier.isAnime(item)
+        outcome(forKey: Self.key(for: item))?.suppressesLogo(for: item) == true
     }
 
     /// Resolves and warms `item`'s textless backdrop, once per show per session.
@@ -247,8 +258,7 @@ public final class TextlessBackdropStore {
     /// after the first this is true on the very first frame, because the answers
     /// are read back from disk synchronously — so the common path pays nothing.
     func hasAnswer(for item: MediaItem) -> Bool {
-        seedIfNeeded()
-        return outcomes[Self.key(for: item)] != nil
+        outcome(forKey: Self.key(for: item)) != nil
     }
 
     /// Suspends until this show's answer is known, returning immediately if it
@@ -259,8 +269,11 @@ public final class TextlessBackdropStore {
     /// re-render every card in the row for each of the twenty-odd shows that
     /// resolve on a cold launch.
     func answerSettled(for item: MediaItem) async {
+        await answerSettled(forKey: Self.key(for: item))
+    }
+
+    func answerSettled(forKey key: String) async {
         seedIfNeeded()
-        let key = Self.key(for: item)
         guard outcomes[key] == nil else { return }
         let id = UUID()
         await withTaskCancellationHandler {

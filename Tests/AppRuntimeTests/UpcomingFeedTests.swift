@@ -1,6 +1,8 @@
 import CoreModels
 import FeatureHomeCore
 import Foundation
+import ProviderJellyfin
+@testable import TestSupportNetworking
 import XCTest
 
 @testable import AppRuntime
@@ -236,6 +238,64 @@ final class UpcomingFeedTests: XCTestCase {
         XCTAssertEqual(snapshot.releases.map(\.item.id), ["first-show"])
         let playbackReads = await provider.playbackReads
         XCTAssertEqual(playbackReads, 0)
+    }
+
+    func testJellyfinNextUpAndUpcomingHandOffWithoutWaitingForAnotherCalendarLoad() async throws {
+        let show = MediaItem(id: "show", title: "Series", kind: .series, sourceAccountID: "account")
+        var eighth = Self.episode()
+        eighth.seasonNumber = 3
+        eighth.episodeNumber = 8
+        eighth.datePrecision = .dateAndTime
+        eighth.airDate = Self.day
+        var ninth = eighth
+        ninth.episodeNumber = 9
+        ninth.airDate = eighth.airDate.addingTimeInterval(7 * 86_400)
+        let releases = UpcomingReleaseBuilder.episodes([eighth, ninth], for: show)
+        let http = RecordingHTTPClient()
+        let empty = #"{"Items":[],"TotalRecordCount":0}"#
+        http.stub(pathSuffix: "/Items/Resume", json: empty)
+        let phases: [(now: Date, next: Int?, upcoming: [Int])] = [
+            (eighth.airDate.addingTimeInterval(-60), nil, [8]),
+            (eighth.airDate, 8, []),
+            (eighth.airDate.addingTimeInterval(3600), nil, [9]),
+            (ninth.airDate, 9, []),
+            (ninth.airDate.addingTimeInterval(3600), nil, []),
+        ]
+        for phase in phases {
+            http.stub(pathSuffix: "/Shows/NextUp", json: phase.next.map {
+                #"{"Items":[{"Id":"e\#($0)","Name":"Episode","Type":"Episode","SeriesId":"show","ParentIndexNumber":3,"IndexNumber":\#($0),"LocationType":"FileSystem","UserData":{"Played":false}}],"TotalRecordCount":1}"#
+            } ?? empty)
+        }
+        let session = UpcomingFixtureProvider(kind: .jellyfin, items: []).session
+        let provider = JellyfinProvider(session: session, http: http)
+        let model = HomeViewModel(accounts: [], layoutStore: InMemoryHomeLayoutStore())
+        defer { model.invalidate() }
+        await model.upcoming.refresh(scope: "viewer", namespace: nil, isCurrent: { true }) {
+            .init(releases: releases)
+        }
+        for phase in phases {
+            let history = try await provider.continueWatching(limit: .max, includeSeriesRecency: false)
+            let content = HomeViewModel.Content(continueWatching: history.map { $0.taggingSource("account") })
+            let rows = model.presentationRows(rows: HomeRow.rows(for: content, isLibraryVisible: { _ in true }),
+                                              content: content, visibility: .default, now: phase.now)
+            let continuing = rows.flatMap { row -> [MediaItem] in
+                guard case let .home(home) = row.source, home.kind == .continueWatching else { return [] }
+                return home.items
+            }
+            let upcoming = rows.flatMap { row -> [UpcomingEpisode] in
+                guard case let .releases(entries) = row.source else { return [] }
+                return entries.flatMap(\.episodes)
+            }
+            XCTAssertEqual(continuing.compactMap(\.episodeNumber), phase.next.map { [$0] } ?? [])
+            XCTAssertEqual(upcoming.compactMap(\.episodeNumber), phase.upcoming)
+            XCTAssertEqual(model.upcoming.visibleReleases.flatMap(\.episodes), [eighth, ninth])
+            if phase.next == 8 {
+                var hiddenHistory = HomeLibraryVisibility.default
+                hiddenHistory.setGlobalRowEnabled(false, for: .continueWatching)
+                let releases = model.homeReleases(for: content, visibility: hiddenHistory, now: phase.now)
+                XCTAssertEqual(releases.upcoming.flatMap(\.episodes), [ninth])
+            }
+        }
     }
 
     func testHomeAdvancesPastContinuingAndCompletedEpisodesWithoutChangingTheAgenda() async throws {

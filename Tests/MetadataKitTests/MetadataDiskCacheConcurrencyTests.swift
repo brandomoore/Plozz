@@ -14,9 +14,11 @@ private final class InstrumentedFileIO: MetadataDiskCache.FileIO, @unchecked Sen
     private var readCountStorage = 0
     private var writeCountStorage = 0
     private let readGate: DispatchSemaphore?
+    private let onWrite: (@Sendable (Int) -> Void)?
 
-    init(blockReadUntilSignaled: DispatchSemaphore? = nil) {
+    init(blockReadUntilSignaled: DispatchSemaphore? = nil, onWrite: (@Sendable (Int) -> Void)? = nil) {
         self.readGate = blockReadUntilSignaled
+        self.onWrite = onWrite
     }
 
     var events: [String] { lock.withLock { eventsStorage } }
@@ -51,10 +53,11 @@ private final class InstrumentedFileIO: MetadataDiskCache.FileIO, @unchecked Sen
         return try? Data(contentsOf: url)
     }
 
-    func write(_ data: Data, to url: URL) {
+    func write(_ data: Data, to url: URL) throws {
         record("write")
         lock.withLock { writeCountStorage += 1 }
-        try? data.write(to: url, options: .atomic)
+        onWrite?(writeCount)
+        try data.write(to: url, options: .atomic)
     }
 }
 
@@ -191,6 +194,143 @@ final class MetadataDiskCacheConcurrencyTests: XCTestCase {
     }
 
     // MARK: - Ordered writes
+
+    func testLookupBurstReturnsDuringBlockedWriteAndReopensLatestAnswers() async throws {
+        let directory = tempDir()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let started = expectation(description: "First snapshot reached disk")
+        let release = DispatchSemaphore(value: 0)
+        let io = InstrumentedFileIO { write in
+            guard write == 1 else { return }
+            started.fulfill()
+            XCTAssertEqual(release.wait(timeout: .now() + 5), .success)
+        }
+        let cache = MetadataDiskCache(directory: directory, maxBytes: 8_192, fileIO: io, coding: CountingCoding())
+        let url = try XCTUnwrap(URL(string: "https://example.test/a.jpg"))
+        // The held snapshot evicts this key. Its eventual completion must not
+        // evict the small replacement from the pending snapshot.
+        let oversized = try XCTUnwrap(URL(string: "https://example.test/" + String(repeating: "a", count: 10_000)))
+        await cache.storeForLookup(oversized, for: "updated")
+        await fulfillment(of: [started], timeout: 2)
+        await cache.storeForLookup(url, for: "updated")
+        for i in 0..<24 { await cache.storeForLookup(nil, for: "miss-\(i)") }
+        let warm = await cache.cached("updated")
+        XCTAssertEqual(warm ?? nil, url)
+        XCTAssertEqual(io.writeCount, 1)
+        release.signal()
+        await cache.flush()
+        XCTAssertEqual(io.writeCount, 2)
+        let reopened = MetadataDiskCache(directory: directory)
+        let updated = await reopened.cached("updated")
+        XCTAssertEqual(updated ?? nil, url)
+        for i in 0..<24 {
+            let miss = await reopened.cached("miss-\(i)")
+            XCTAssertTrue(miss != nil && miss! == nil)
+        }
+    }
+
+    func testEvictionMakesProgressDuringSuccessiveOverlappingLookups() async {
+        let directory = tempDir()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let started = (1...4).map { expectation(description: "Snapshot \($0) reached disk") }
+        let release = DispatchSemaphore(value: 0)
+        let io = InstrumentedFileIO { write in
+            guard write <= started.count else { return }
+            started[write - 1].fulfill()
+            XCTAssertEqual(release.wait(timeout: .now() + 5), .success)
+        }
+        let cache = MetadataDiskCache(directory: directory, maxBytes: 2, fileIO: io, coding: CountingCoding())
+        await cache.storeForLookup(nil, for: "miss-0")
+        await fulfillment(of: [started[0]], timeout: 2)
+        for i in 1..<started.count {
+            await cache.storeForLookup(nil, for: "miss-\(i)")
+            release.signal()
+            await fulfillment(of: [started[i]], timeout: 2)
+            let old = await cache.cached("miss-\(i - 1)")
+            let new = await cache.cached("miss-\(i)")
+            XCTAssertTrue(old == nil, "The preceding write must evict even while the next one is blocked")
+            XCTAssertTrue(new != nil, "The preceding snapshot did not include this lookup")
+        }
+        release.signal()
+        await cache.flush()
+    }
+
+    func testRaisedBudgetDiscardsPendingEvictions() async throws {
+        let directory = tempDir()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let started = expectation(description: "Snapshot under the old budget reached disk")
+        let release = DispatchSemaphore(value: 0)
+        let io = InstrumentedFileIO { write in
+            guard write == 1 else { return }
+            started.fulfill()
+            XCTAssertEqual(release.wait(timeout: .now() + 5), .success)
+        }
+        let cache = MetadataDiskCache(directory: directory, maxBytes: 2, fileIO: io, coding: CountingCoding())
+        let url = try XCTUnwrap(URL(string: "https://example.test/keep.jpg"))
+        await cache.storeForLookup(url, for: "keep")
+        await fulfillment(of: [started], timeout: 2)
+        let raised = Task { await cache.setMaxBytes(8_192) }
+        let deadline = ContinuousClock.now + .seconds(2)
+        while await cache.maxBytes != 8_192, ContinuousClock.now < deadline { await Task.yield() }
+        let activeBudget = await cache.maxBytes
+        XCTAssertEqual(activeBudget, 8_192)
+        release.signal()
+        await raised.value
+        let hit = await cache.cached("keep")
+        let reopened = await MetadataDiskCache(directory: directory).cached("keep")
+        XCTAssertEqual(hit ?? nil, url)
+        XCTAssertEqual(reopened ?? nil, url)
+    }
+
+    func testClearAndBudgetChangeOrderPendingLookupsOnDisk() async throws {
+        let directory = tempDir()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = MetadataDiskCache(directory: directory)
+        for i in 0..<24 { await cache.storeForLookup(nil, for: "old-\(i)") }
+        await cache.clear()
+        let cleared = MetadataDiskCache(directory: directory)
+        let old = await cleared.cached("old-23")
+        XCTAssertTrue(old == nil)
+        await cache.storeForLookup(nil, for: "survivor")
+        let longURL = try XCTUnwrap(URL(string: "https://example.test/" + String(repeating: "a", count: 1000)))
+        await cache.storeForLookup(longURL, for: "oversized")
+        await cache.setMaxBytes(2)
+        await cache.store(nil, for: "new")
+        let reopened = MetadataDiskCache(directory: directory)
+        for key in ["old-0", "survivor", "oversized", "new"] {
+            let hit = await reopened.cached(key)
+            XCTAssertTrue(hit == nil)
+        }
+    }
+
+    func testFailedWriteHonorsBudgetInMemoryAndFlushRetriesAfterRecovery() async throws {
+        let root = tempDir()
+        let files = FileManager.default
+        defer { try? files.removeItem(at: root) }
+        let directory = root.appendingPathComponent("cache")
+        let offline = root.appendingPathComponent("offline")
+        try files.createDirectory(at: directory, withIntermediateDirectories: false)
+        let io = InstrumentedFileIO()
+        let cache = MetadataDiskCache(directory: directory, fileIO: io, coding: CountingCoding())
+        await cache.store(nil, for: "miss")
+        let writesBeforeFailure = io.writeCount
+
+        try files.moveItem(at: directory, to: offline)
+        await cache.setMaxBytes(2) // Only the empty JSON object fits.
+        let miss = await cache.cached("miss")
+        XCTAssertTrue(miss == nil, "Even a remembered negative must be evicted in memory")
+        XCTAssertEqual(io.writeCount, writesBeforeFailure + 1)
+        await cache.flush()
+        XCTAssertEqual(io.writeCount, writesBeforeFailure + 2, "One attempt per flush while unavailable")
+
+        try files.moveItem(at: offline, to: directory)
+        await cache.flush()
+        let data = try Data(contentsOf: directory.appendingPathComponent(MetadataDiskCache.cacheFileName))
+        let entries = try JSONDecoder().decode([String: MetadataDiskCache.Entry].self, from: data)
+        XCTAssertTrue(entries.isEmpty, "Recovery must replace the old snapshot without another mutation")
+        await cache.flush()
+        XCTAssertEqual(io.writeCount, writesBeforeFailure + 3, "A saved revision needs no further writes")
+    }
 
     func testConcurrentStoresPersistNewestStateWithoutStaleOverwrite() async {
         let directory = tempDir()

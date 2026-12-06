@@ -185,10 +185,11 @@ class EvidenceTests(unittest.TestCase):
                 ["playbackMilliseconds", "acceptedReports", "songVisible"],
             )
 
-    def test_live_home_is_never_selected_by_a_suite(self):
-        self.assertEqual(performance.select(None, ["home-jellyfin-live"]), ["home-jellyfin-live"])
-        for suite in ("core", "network", "all"):
-            self.assertNotIn("home-jellyfin-live", performance.select(suite, None))
+    def test_live_home_and_seerr_are_never_selected_by_a_suite(self):
+        for name in ("home-jellyfin-live", "seerr-title-details-live"):
+            self.assertEqual(performance.select(None, [name]), [name])
+            for suite in ("core", "network", "all"):
+                self.assertNotIn(name, performance.select(suite, None))
 
     def test_live_home_broker_is_loopback_only(self):
         for address in ("https://example.test/config", "http://user:secret@127.0.0.1:1234/",

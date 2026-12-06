@@ -2237,6 +2237,37 @@ final class PlayerViewModelEOFTests: XCTestCase {
     }
     #endif
 
+    func testCommittedNextEpisodeHandoffCompletesLongFinalCreditsButAnOrdinaryExitDoesNot() async throws {
+        let first = MediaItem(id: "first", title: "First", kind: .episode, runtime: 900.75)
+        let next = MediaItem(id: "next", title: "Next", kind: .episode)
+        for advancing in [false, true] {
+            let provider = RecordingPlaybackProvider(request: .init(
+                item: first, streamURL: URL(string: "https://fixture.invalid/video.mp4")!
+            ))
+            let engine = SpyVideoEngine()
+            let stopped = PlaybackStoppedRecorder()
+            let model = PlayerViewModel(
+                provider: provider, itemID: first.id, episodeItem: first,
+                playbackSettings: .init(useCommunityMarkers: false),
+                engineFactory: .init(makeNative: { _ in engine }),
+                neighborResolver: { (nil, next) },
+                onPlaybackStopped: { stopped.record(position: $0, percent: $1) }
+            )
+            await model.load()
+            await waitForNextEpisode(model)
+            engine.currentTime = 750
+            engine.duration = 900.75
+            model.controls.duration = engine.duration
+            model.controls.currentSeconds = engine.currentTime
+            model.controls.skipSegments.segments = [.init(kind: .credits, start: 745, end: 900)]
+            XCTAssertTrue(model.controls.creditsOwnedByUpNext)
+            await model.stop(advancingTo: advancing ? next : nil)
+            XCTAssertEqual(stopped.onlyCall?.percent ?? 0, advancing ? 100 : 750 / 900.75 * 100, accuracy: 0.001)
+            let reports = await provider.reports
+            XCTAssertEqual(reports.last?.progress.positionSeconds, 750)
+        }
+    }
+
     func testStopAfterNaturalEndStillWritesFinalFurthestPosition() async {
         let item = MediaItem(id: "movie", title: "Movie", kind: .movie, runtime: 120)
         let request = PlaybackRequest(
@@ -2687,7 +2718,7 @@ final class PlayerViewModelEOFTests: XCTestCase {
     }
 
     func testExitVeilKindFollowsTheProfilesFadeToggles() async throws {
-        // Both fades off: leaving any title dismisses immediately, no black.
+        // Both off: the player uses the fast fade without a handshake hold.
         let request = try makeNetworkFileRequest(
             metadata: MediaSourceMetadata(video: .init(videoRangeType: "HDR10"))
         )
@@ -2722,6 +2753,61 @@ final class PlayerViewModelEOFTests: XCTestCase {
         XCTAssertFalse(frameRateOnly.fadesOnDynamicRangeChange)
         await frameRateOnly.stop()
     }
+
+    #if os(tvOS)
+    func testEngineLoadWaitsForOnDemandFadeWithAndWithoutMatching() async throws {
+        let request = try makeNetworkFileRequest(metadata: .init(video: .init(videoRangeType: "HDR10")))
+        for match in [false, true] {
+            let engine = SpyVideoEngine()
+            let gate = PreCommitYieldGate()
+            let model = PlayerViewModel(
+                provider: RecordingPlaybackProvider(request: request), itemID: request.item.id,
+                engineFactory: EngineFactory(makeNative: { _ in SpyVideoEngine() }, makePlozzigen: { engine })
+            )
+            let config = HDRTransitionModel.Configuration()
+            let fade = match ? config.veilFade : config.fastFade
+            let veil = HDRTransitionModel(configuration: config, sleep: { duration in
+                if duration == fade { await gate.suspend() } else { try await Task.sleep(for: .seconds(duration)) }
+            })
+            veil.isDynamicRangeFadeEnabled = match
+            model.onDemandVeil = veil
+            let load = Task { await model.load() }
+            await waitForGate(gate, entries: 1)
+            XCTAssertTrue(veil.isVeiled)
+            XCTAssertEqual(engine.loadCount, 0)
+            gate.releaseNext()
+            await load.value
+            XCTAssertEqual(engine.loadCount, 1)
+            XCTAssertEqual(veil.isVeiled, match, "Only a matching switch needs the separate black hold")
+            veil.cancelTransition()
+            await model.stop()
+        }
+    }
+
+    func testDisplayWithoutContentMatchingRequestsNoHandshakeHold() async throws {
+        let request = try makeNetworkFileRequest(
+            metadata: MediaSourceMetadata(video: .init(videoRangeType: "HDR10"))
+        )
+        let model = PlayerViewModel(
+            provider: RecordingPlaybackProvider(request: request),
+            itemID: request.item.id,
+            playbackSettings: PlaybackSettings(fadeOnDynamicRangeChange: true, fadeOnFrameRateChange: true),
+            engineFactory: EngineFactory(
+                makeNative: { _ in SpyVideoEngine() },
+                makePlozzigen: { SpyVideoEngine() }
+            )
+        )
+        await model.load()
+        XCTAssertEqual(model.exitVeilKind, .dynamicRange)
+
+        model.displayMatchesContent = false
+
+        XCTAssertNil(model.exitVeilKind)
+        XCTAssertFalse(model.fadesOnDynamicRangeChange)
+        XCTAssertFalse(model.fadesOnFrameRateChange)
+        await model.stop()
+    }
+    #endif
 
     func testUnavailablePlozzigenFallsBackToNativeRangeTruth() async throws {
         let request = try makeNetworkFileRequest()

@@ -36,6 +36,24 @@ final class HomeViewModelNewResumeReloadTests: XCTestCase {
         XCTAssertEqual(cw(vm).map(\.id), ["movie", "next"])
     }
 
+    func testBriefPlayPreservesAnEarnedSuggestionInLiveAndPendingHomeState() async throws {
+        let episode = MediaItem(id: "next", title: "Next", kind: .episode, runtime: 900, sourceAccountID: "a")
+        let provider = FakeMediaProvider(allItems: [])
+        provider.continueWatchingItems = [episode]
+        let vm = makeViewModel(provider: provider)
+        await vm.load()
+        vm.applyWatchedState(.init(itemIDs: ["next"], scopedItemIDs: ["a:next"], resumePosition: 2, item: episode))
+        let live = try XCTUnwrap(cw(vm).first)
+        XCTAssertEqual(live.id, episode.id)
+        XCTAssertNil(live.resumePosition)
+        let pending = WatchMutation(
+            capturedAt: Date(), canonicalMediaID: episode.id, resumePosition: 2,
+            targets: [.init(accountID: "a", itemID: episode.id)]
+        )
+        XCTAssertEqual(HomeViewModel.reconcileContinueWatching([episode], pending: [pending]), [episode])
+        XCTAssertTrue(HomeViewModel.reconcileContinueWatching([], pending: [pending]).isEmpty)
+    }
+
     func testPendingAndCarriedProgressCannotBypassAdmission() {
         let movie = MediaItem(
             id: "movie", title: "Movie", kind: .movie, runtime: 7_200,
@@ -135,6 +153,12 @@ final class HomeViewModelNewResumeReloadTests: XCTestCase {
         XCTAssertEqual(nextUp().map(\.id), ["e1"])
         XCTAssertEqual(vm.continueWatchingForDetail.map(\.id), ["e1"])
         var started = try XCTUnwrap(nextUp().first)
+        vm.applyWatchedState(.init(
+            itemIDs: ["e1"], scopedItemIDs: ["a:e1"], resumePosition: 2, item: started
+        ))
+        XCTAssertEqual(nextUp().map(\.id), ["e1"])
+        XCTAssertNil(nextUp().first?.resumePosition)
+        XCTAssertTrue(cw(vm).isEmpty)
         started.resumePosition = 60
         provider.continueWatchingItems = [started]
         provider.nextUpItems = []

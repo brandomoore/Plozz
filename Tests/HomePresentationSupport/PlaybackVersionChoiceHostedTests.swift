@@ -495,9 +495,11 @@ final class PlaybackVersionChoiceHostedTests: XCTestCase {
         XCTAssertNil(probe.selected)
         XCTAssertNil(probe.error)
         let introduction = try await visibleText(in: window, name: "version-introduction-\(Int(width))-\(typeSize)")
-        for label in ["How should versions be selected", "Ask every time", "Choose automatically", "Use first from server", "Settings"] {
+        // OCR can read the adjacent Info glyph between lines of the wrapped title.
+        for label in ["How should", "versions be", "selected", "Ask every time", "Choose automatically", "Use first from server", "Settings"] {
             XCTAssertTrue(introduction.localizedCaseInsensitiveContains(label), "Missing \(label): \(introduction)")
         }
+        XCTAssertFalse(introduction.localizedCaseInsensitiveContains("let Plozz choose"))
         XCTAssertFalse(introduction.contains("Remember"), "Remembering is a separate default-on setting, not a first-use choice.")
         if introductionMode == .serverOrder {
             try assertIntroductionContrast(in: window)

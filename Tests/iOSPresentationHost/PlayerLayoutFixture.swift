@@ -75,6 +75,13 @@ struct PlayerLayoutFixture: View {
             model.controls.engineCapabilities.insert(.audioDelay)
         }
         model.controls.infoCard.cast = [MediaPerson(id: "actor", name: "Actor", role: "Character")]
+        if ProcessInfo.processInfo.arguments.contains("--matched-player-song") {
+            model.controls.infoCard.headline = "Part 1"
+            model.controls.infoCard.overview = "An episode with a recognized soundtrack and a full set of player controls."
+            model.controls.infoCard.episodeTag = "S1 · E1"
+            model.controls.infoCard.hasPreviousEpisode = true
+            model.controls.infoCard.hasNextEpisode = true
+        }
         _model = State(initialValue: model)
     }
 
@@ -107,13 +114,16 @@ struct PlayerLayoutFixture: View {
             (chapterScrollFixture ? Color(red: 0.25, green: 0.45, blue: 0.65)
                 : ProcessInfo.processInfo.arguments.contains("--white-video") ? Color.white : .black)
                 .ignoresSafeArea()
-            if ProcessInfo.processInfo.arguments.contains("--live-presentation-row") {
+            if ProcessInfo.processInfo.arguments.contains("--player-level-meters") {
+                LevelMeterFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--live-presentation-row") {
                 LivePresentationRowFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--native-avkit") {
                 NativePlayerGlassFixture(showsControls: true).ignoresSafeArea()
             } else {
                 if ProcessInfo.processInfo.arguments.contains("--video") {
                     NativePlayerGlassFixture(showsControls: false).ignoresSafeArea()
+                        .accessibilityIdentifier("fixture-video-surface")
                 }
                 if ProcessInfo.processInfo.arguments.contains("--live-player") {
                     LivePlayerLayoutFixture()
@@ -177,6 +187,15 @@ struct PlayerLayoutFixture: View {
             }
         }
         .overlay(alignment: .topTrailing) {
+            if ProcessInfo.processInfo.arguments.contains("--matched-player-song"), model.controls.songRecognition.state == .idle {
+                Button("Recognize song") {
+                    model.controls.songRecognition.isAvailable = true
+                    model.controls.songRecognition.heard(.init(
+                        title: "Arrival at the Castle", artist: "Score Composer", artworkURL: nil, appleMusicURL: nil
+                    ))
+                }
+                .padding(90)
+            }
             if continueWatchingFixture {
                 Text(verbatim: "\(continueWatchingSelection):\(continueWatchingSelections)")
                     .accessibilityIdentifier("player-cw-selection")
@@ -220,6 +239,22 @@ struct PlayerLayoutFixture: View {
             .frame(width: expanded ? nil : 280, height: expanded ? nil : 158)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .ignoresSafeArea()
+        }
+    }
+
+    private struct LevelMeterFixture: View {
+        @State private var brightness = PlayerTouchGestureState()
+        @State private var volume = PlayerTouchGestureState()
+
+        var body: some View {
+            ZStack {
+                PlayerTouchGestureFeedbackView(state: brightness)
+                PlayerTouchGestureFeedbackView(state: volume)
+            }
+            .onAppear {
+                brightness.showLevel(.brightness, value: 0.5)
+                volume.showLevel(.volume, value: 0.5)
+            }
         }
     }
 

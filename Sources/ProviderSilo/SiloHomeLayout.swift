@@ -161,6 +161,7 @@ extension SiloProvider {
                 }
                 candidate.libraryID = membership
             }
+            if row.definition.kind == .nextUp { candidate = ContinueWatchingPolicy.presentingNextUp(candidate) }
             guard seen.insert(candidate.id).inserted else { continue }
             items.append(candidate)
             if items.count == limit { break }

@@ -219,15 +219,33 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProv
     /// can omit untouched next episodes. Older servers may not route `/items`;
     /// the plain hub is tried next, and `onDeck` last.
     public func continueWatching(limit: Int) async throws -> [MediaItem] {
+        try await continueWatchingItems(limit: limit, forHome: false)
+    }
+
+    public func homeContinueWatching(
+        limit: Int, inLibraries libraryIDs: [String]?, separateNextUp: Bool
+    ) async throws -> [MediaItem] {
+        try await continueWatchingItems(limit: limit, forHome: true)
+    }
+
+    private func continueWatchingItems(limit: Int, forHome: Bool) async throws -> [MediaItem] {
         let (items, endpoint) = try await resumeFeed(limit: limit)
-        let seriesMetadata = try await seriesMetadataBestEffort(for: items)
         logContinueWatchingFeed(
             items,
             endpoint: endpoint,
             requestedLimit: limit
         )
+        let stamped = try await historyItems(items, forHome: forHome)
+        return forHome ? stamped.filter(ContinueWatchingPolicy.admits) : stamped
+    }
+
+    func historyItems(_ items: [PlexMetadata], forHome: Bool, enrichAll: Bool = true) async throws -> [MediaItem] {
         let mapped = items.map(map(metadata:))
-        let stamped = mapped.map { stampingSeriesMetadata($0, using: seriesMetadata) }
+        let needingSeries = enrichAll ? items : zip(items, mapped).compactMap { dto, item in
+            item.kind == .episode && ContinueWatchingPolicy.isBriefResume(item.resumePosition, duration: item.runtime) ? dto : nil
+        }
+        let seriesMetadata = try await seriesMetadataBestEffort(for: needingSeries)
+        let stamped = mapped.map { stampingSeriesMetadata($0, using: seriesMetadata, forHome: forHome) }
         logSeriesRecencyLifts(from: mapped, to: stamped)
         return stamped
     }
@@ -371,6 +389,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProv
     }
 
     private struct ContinueWatchingSeriesMetadata {
+        let hasCompletedEpisodes: Bool
         let lastPlayedAt: Date?
         let logoURL: URL?
         let providerIDs: [String: String]
@@ -426,6 +445,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProv
                     continue
                 }
                 result[ratingKey] = ContinueWatchingSeriesMetadata(
+                    hasCompletedEpisodes: (show.viewedLeafCount ?? 0) > 0,
                     lastPlayedAt: show.lastViewedAt.map { Date(timeIntervalSince1970: TimeInterval($0)) },
                     logoURL: logoURL(from: show),
                     providerIDs: Self.providerIDs(from: show)
@@ -440,7 +460,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProv
     /// parent supplies missing logos and series-scoped external IDs; playable
     /// episode identity and watched/resume state remain unchanged.
     private func stampingSeriesMetadata(
-        _ item: MediaItem, using seriesMetadata: [String: ContinueWatchingSeriesMetadata]
+        _ item: MediaItem, using seriesMetadata: [String: ContinueWatchingSeriesMetadata], forHome: Bool
     ) -> MediaItem {
         guard item.kind == .episode,
               let seriesID = item.seriesID,
@@ -451,7 +471,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProv
         }
         if copy.logoURL == nil { copy.logoURL = series.logoURL }
         copy.providerIDs.mergeSeriesProviderIDs(from: series.providerIDs)
-        return copy
+        return forHome && series.hasCompletedEpisodes && !copy.hasBeenPlayed ? ContinueWatchingPolicy.presentingNextUp(copy) : copy
     }
 
     public func latest(limit: Int) async throws -> [MediaItem] {

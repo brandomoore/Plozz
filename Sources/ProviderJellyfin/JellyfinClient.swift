@@ -676,6 +676,19 @@ public struct JellyfinClient: Sendable {
         return try await http.decode(BaseItemDto.self, from: endpoint, baseURL: baseURL)
     }
 
+    private static let latestVideoTypes = ["Movie", "Series", "Season", "Episode", "Video"]
+
+    func latestCandidateCount(userID: String, parentID: String?, videoOnly: Bool) async throws -> Int {
+        let response = try await items(
+            userID: userID, parentID: parentID, includeItemTypes: videoOnly ? Self.latestVideoTypes : [],
+            recursive: true, startIndex: 0, limit: 1, sort: .default
+        )
+        guard response.Items.count <= 1, let count = response.TotalRecordCount, count >= response.Items.count else {
+            throw AppError.invalidResponse
+        }
+        return count
+    }
+
     func latestItems(
         userID: String, limit: Int, parentID: String? = nil, videoOnly: Bool = false
     ) async throws -> [BaseItemDto] {
@@ -687,7 +700,7 @@ public struct JellyfinClient: Sendable {
             queryItems.append(URLQueryItem(name: "ParentId", value: parentID))
         }
         if videoOnly {
-            queryItems.append(URLQueryItem(name: "IncludeItemTypes", value: "Movie,Series,Season,Episode,Video"))
+            queryItems.append(URLQueryItem(name: "IncludeItemTypes", value: Self.latestVideoTypes.joined(separator: ",")))
         }
         let endpoint = Endpoint(
             path: "/Users/\(userID)/Items/Latest",
@@ -695,9 +708,7 @@ public struct JellyfinClient: Sendable {
             headers: authHeaders,
             allowsRequestCoalescing: true
         )
-        // /Items/Latest returns a bare array, not an Items envelope.
-        let items: [BaseItemDto] = try await http.decode([BaseItemDto].self, from: endpoint, baseURL: baseURL)
-        return items
+        return try await http.decode([BaseItemDto].self, from: endpoint, baseURL: baseURL)
     }
 
     func movieRecommendations(userID: String, parentID: String, limit: Int) async throws -> [MovieRecommendationDto] {
@@ -957,7 +968,7 @@ public struct JellyfinClient: Sendable {
     /// (folders/collections) it falls back to direct, non-recursive children.
     func items(
         userID: String,
-        parentID: String,
+        parentID: String?,
         includeItemTypes: [String],
         recursive: Bool,
         startIndex: Int,
@@ -968,7 +979,6 @@ public struct JellyfinClient: Sendable {
         useServerCollections: Bool = false
     ) async throws -> ItemsResponse {
         var queryItems = [
-            URLQueryItem(name: "ParentId", value: parentID),
             URLQueryItem(name: "StartIndex", value: String(startIndex)),
             URLQueryItem(name: "Limit", value: String(limit)),
             URLQueryItem(name: "SortBy", value: try sort.field == .lastPlayed && includeItemTypes == ["Series"]
@@ -981,6 +991,7 @@ public struct JellyfinClient: Sendable {
             URLQueryItem(name: "ImageTypeLimit", value: "1"),
             URLQueryItem(name: "EnableTotalRecordCount", value: "true")
         ]
+        if let parentID { queryItems.append(URLQueryItem(name: "ParentId", value: parentID)) }
         if recursive {
             queryItems.append(URLQueryItem(name: "Recursive", value: "true"))
         }

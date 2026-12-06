@@ -1264,6 +1264,7 @@ public struct RootView: View {
                 // being hidden). A conditional modifier here would fight both.
         }
         .modifier(RootDisplaySettleObserver { displayVeil.displayDidSettle() })
+        .displayModeSwitchDiagnostics()
         // Per-profile Night Shift: a warm/dim screen tint that multiplies the
         // whole app (player included) on the active profile's schedule. Installed
         // at the app root so it floats above every screen and modal cover. The

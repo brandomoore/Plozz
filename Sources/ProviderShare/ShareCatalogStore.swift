@@ -2803,6 +2803,13 @@ actor ShareCatalogStore {
         await withCatalogRead(unavailable: []) { readQueries.latest(limit: limit) }
     }
 
+    func latestSnapshot(in libraries: Set<CatalogLibrary>) async throws -> [MediaItem] {
+        guard await waitUntilResumed() else { throw CancellationError() }
+        ensureOpen()
+        guard db != nil else { throw AppError.invalidResponse }
+        return readQueries.latest(limit: .max, libraries: libraries)
+    }
+
     /// Free-text search across movie and series titles.
     func search(query q: String, limit: Int) async -> [MediaItem] {
         await search(query: q, limit: limit, in: CatalogLibrary.allCases)

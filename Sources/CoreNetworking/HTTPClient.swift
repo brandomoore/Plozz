@@ -30,6 +30,13 @@ public struct HTTPRequestNotSentError: Error, Sendable {
 }
 
 public extension HTTPURLResponse {
+    static func validRevalidationTag(_ tag: String?) -> Bool {
+        guard let tag, tag.utf8.count <= 512 else { return false }
+        let quoted = tag.hasPrefix("W/") ? tag.dropFirst(2) : tag[...]
+        return quoted.count >= 2 && quoted.first == "\"" && quoted.last == "\"" &&
+            quoted.dropFirst().dropLast().utf8.allSatisfy { $0 == 33 || (35...126).contains($0) }
+    }
+
     func validateSuccessStatus() throws {
         HTTPResponseDiagnostics.recordHTTPFailure(status: statusCode)
         switch statusCode {
@@ -126,13 +133,19 @@ public extension HTTPClient {
         decoder: JSONDecoder = .plozz
     ) async throws -> (value: T, response: HTTPURLResponse) {
         let (data, response) = try await send(endpoint, baseURL: baseURL)
+        return (try decodeBody(type, data: data, response: response, endpoint: endpoint, decoder: decoder), response)
+    }
+
+    func decodeBody<T: Decodable>(
+        _ type: T.Type, data: Data, response: HTTPURLResponse, endpoint: Endpoint, decoder: JSONDecoder = .plozz
+    ) throws -> T {
         let diagnostic = PerformanceDiagnostics.shared.begin(
             .serverDecode, provider: PerformanceDiagnostics.provider, metrics: .init(bytes: data.count)
         )
         do {
             let value = try decoder.decode(T.self, from: data)
             diagnostic?.finish(.succeeded)
-            return (value, response)
+            return value
         } catch {
             diagnostic?.finish(.failed)
             HTTPResponseDiagnostics.recordDecodeFailure(error, data: data, response: response)

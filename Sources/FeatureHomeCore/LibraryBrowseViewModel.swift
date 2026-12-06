@@ -1177,7 +1177,7 @@ public final class LibraryBrowseViewModel {
             try await provider.libraryRecentlyAddedPage(in: libraryID, kind: kind, startIndex: 0, limit: limit)
         }
         async let continueWatching = HTTPResponseDiagnostics.capture {
-            try await provider.continueWatching(limit: limit, inLibraries: [libraryID])
+            try await provider.homeContinueWatching(limit: limit, inLibraries: [libraryID], separateNextUp: false)
         }
         async let hubs = HTTPResponseDiagnostics.capture {
             try await provider.libraryHubs(libraryID: libraryID, kind: kind, limit: limit)

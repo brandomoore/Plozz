@@ -877,6 +877,25 @@ final class PlexProviderMappingTests: XCTestCase {
         XCTAssertFalse(stub.sentPaths.contains { $0.hasSuffix("/library/all") })
     }
 
+    func testBriefOnDeckEpisodeNeedsCompletedSeriesHistory() async throws {
+        for watched in [0, 1] {
+            let stub = StubHTTPClient()
+            stub.stub(pathSuffix: "/hubs/continueWatching/items", json: """
+            {"MediaContainer":{"size":1,"Metadata":[{"ratingKey":"ep","type":"episode",
+             "index":8,"grandparentRatingKey":"900","viewOffset":2000,"duration":1800000}]}}
+            """)
+            stub.stub(pathSuffix: "/library/metadata/900", json: """
+            {"MediaContainer":{"Metadata":[{"ratingKey":"900","type":"show","viewedLeafCount":\(watched)}]}}
+            """)
+            let provider = PlexProvider(session: makeSession(), http: stub)
+            let items = try await provider.homeContinueWatching(limit: 10, inLibraries: nil, separateNextUp: false)
+            XCTAssertEqual(items.map(\.id), watched == 0 ? [] : ["ep"])
+            XCTAssertNil(items.first?.resumePosition)
+            let history = try await provider.continueWatching(limit: 10)
+            XCTAssertEqual(history.first?.resumePosition, 2)
+        }
+    }
+
     func testContinueWatchingUsesNewerSeriesActivityWithoutDiscardingNextEpisodeResume() async throws {
         for endpoint in ["/hubs/continueWatching/items", "/library/onDeck"] {
             let stub = StubHTTPClient()

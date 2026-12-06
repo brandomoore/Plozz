@@ -311,12 +311,20 @@ can recover subject to the provider's existing outage cooldown.
 
 Coming Soon shows upcoming digital movie releases and series or season premieres.
 Upcoming shows the next episode of each ongoing show. Both Home rows skip episodes
-the active viewer has watched or already has in Continue Watching. An episode with
+the active viewer has watched. While a playable episode is in the viewer's visible
+Continue Watching row, neither release row advertises the same show's next date.
+Home uses the current history row for that decision, even if the calendar was
+loaded earlier. Once the viewer catches up, the next announced release can return.
+A visible Home rechecks provider history at a listed episode's air time, or at the
+local day boundary for a date-only listing. If Home was covered, it catches up on
+return. If an older history read is still running, Home fetches again after it finishes.
+A release date alone never creates a
+playable card or overrides the viewer's Next Up settings. An episode with
 a known air time drops out at that time; a date-only episode stays eligible through
 its local air date unless the viewer's episode history rules it out. A batch shows
 only its remaining episodes and stays in Coming Soon while it includes the premiere.
 The full calendar keeps the original release dates and complete batches.
-Coming Soon uses portrait posters; Upcoming uses wide series artwork. On Classic
+Both Home release rows use portrait posters. On Classic
 and mobile Home, the caption names the title and what is arriving when. Hiding
 labels leaves the artwork clean. Narrow mobile cards shorten the wording before
 dropping anything about the date; VoiceOver keeps the full line. In Showcase the
@@ -697,8 +705,14 @@ server addresses, credentials, media IDs/titles or response bodies.
   bounds provider fan-out to three, adapts page sizes for overlap, and caps scans
   instead of draining a library to fill a default preview. Cancellation commits no cursor
   changes; partial source failures retain usable cards and remain retryable.
-  Custom Home rows share one three-request lane and reuse identical preview
-  pages during a Home load. Their work does not occupy native Home feed lanes.
+  Custom Home rows that access a server share one three-request lane and reuse
+  identical preview pages during a Home load. Rows built entirely from Home
+  snapshots don't wait for that lane or issue their own server requests.
+  Each custom row waits only for the shared feeds it reads. A Watchlist-only
+  row can appear while Recently Added is loading; a row combining the two waits
+  for both. Each shared feed still settles across all participating accounts.
+  Release rows use the supplied calendar snapshot, and an explicitly sorted or
+  filtered Recently Added source reads its own inventory, not the global preview.
   **See all** uses the same composition in the poster grid. Recently Added
   retains native full-feed paging rather than stopping at the Home preview;
   Watchlist and Continue Watching use profile-curated runtime snapshots.
@@ -715,6 +729,20 @@ server addresses, credentials, media IDs/titles or response bodies.
   cannot complete. Changing queries in one editor reuses its scoped inventory;
   Retry or changing credentials, sources or visibility starts a new traversal.
   Recently Added queries expand the native feed beyond the Home preview.
+  For indexed file shares, an explicit sort or filter reads the visible
+  libraries in one grouped catalog snapshot; later pages don't reread earlier
+  titles. **Date Added** uses the first discovery of the movie or series.
+  **Source order** still lets a newly indexed episode move its series forward.
+  Browse Files and Personal Videos enumerate the selected directory once per
+  traversal, not once per page. Their Date Added is the file creation time
+  (modification time when unavailable); a personal file is not a movie or a
+  TV show. Library Next Up pages reuse the same earned successors and their
+  indexed discovery dates. A grouped movie in Continue Watching retains the
+  earliest discovery date across its versions, just like its library card.
+  Starting the first episode qualifies a show for
+  In Progress even when no episode has been completed.
+  If a provider cancels the current preview, the editor offers Retry. Cancelling
+  a superseded preview does not change the replacement's state.
   Watch mutations reproject retained candidates and collection refreshes retain
   full membership for queried rows. Durable Home snapshots keep only the
   already-projected preview, never a truncated inventory posing as complete.
@@ -817,6 +845,8 @@ server addresses, credentials, media IDs/titles or response bodies.
   local/server trailer, using the profile's Home trailer enable/mute preferences.
   A shared coordinator arbitrates visible rails and borrows the existing hero
   player; it never creates per-card players or performs online trailer extraction.
+  Only eligible mobile previews track distance from the viewport center. That
+  ranking updates the nomination, not the card row; tvOS uses focus alone.
   Scrolling away, navigation, backgrounding, source changes and full playback
   cancel the preview. Reduce Motion keeps the cards static. Missing or failed
   trailers retain artwork. Mixed feeds, filters and library-page placement are

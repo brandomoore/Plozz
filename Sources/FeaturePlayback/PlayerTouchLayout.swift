@@ -134,6 +134,7 @@ public struct PlayerTouchChromePadding: ViewModifier {
 
 extension EnvironmentValues {
     @Entry var playerCameraCorners: [CGRect] = []
+    @Entry var playerCornerPadding: EdgeInsets = EdgeInsets()
 }
 
 public extension View {
@@ -142,8 +143,25 @@ public extension View {
         modifier(PlayerCameraSafeRow(minimumHitHeight: minimumHitHeight))
     }
 
+    func playerUpNextCorner(resting: Bool) -> some View {
+        modifier(PlayerUpNextCorner(resting: resting))
+    }
+
     func playerCameraSafeTimeline() -> some View {
         modifier(PlayerCameraSafeTimeline())
+    }
+}
+
+private struct PlayerUpNextCorner: ViewModifier {
+    let resting: Bool
+    @Environment(\.playerCornerPadding) private var padding
+
+    func body(content: Content) -> some View {
+        content
+            .playerCameraSafeRow()
+            .padding(EdgeInsets(
+                top: 0, leading: padding.leading, bottom: resting ? padding.bottom : 0, trailing: padding.trailing
+            ))
     }
 }
 

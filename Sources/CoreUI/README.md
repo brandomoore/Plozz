@@ -675,9 +675,9 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   touch targets and cap glyph scaling at XXX Large; text buttons continue to
   honor the full accessibility text size.
 
-- **Portrait mobile hero artwork** — `HeroStageMetrics` reserves 24pt at the
-  top for a softly faded reflection, shifting the original artwork below more
-  of the status-bar chrome without moving metadata or growing the hero.
+- **Portrait mobile hero artwork** — With status-bar chrome above the artwork,
+  `HeroStageMetrics` reserves 24pt for a softly faded top reflection. With
+  the native vertical toolbar, the original picture starts at the top instead.
   Home and Details share this still-image layout, including swipe reflections.
   Home and Details share progressive blur across the top reflection, with the
   same sharp fallback when Reduce Transparency is enabled.
@@ -767,7 +767,8 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   records a mode. Mobile uses a vertically stacked, scrolling adaptation.
   The shared prompt supplies the palette's accent tint to its native controls,
   including the focused TV fill, rather than relying on a host's inherited tint.
-  Description accessories center beside the text without shrinking their hit target.
+  The version prompt places its Info button beside the title, above the three
+  choices. The Live TV prompt keeps its explanatory text below the title.
 
 - **Settings row typography** — `SettingsRowMetrics.titleFont` is the shared
   body-size label for navigation rows, TV switch variants, and labeled controls.
@@ -1408,6 +1409,9 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   lane. Neither focus callbacks nor touch scrolling await any preparation.
   Textless lookups coalesce per title; cancelling speculative work cannot cancel
   a visible consumer or turn an unfinished lookup into a cached miss.
+  A card builds one account-, series- and provider-qualified textless key per
+  rendering when its artwork policy needs one. Readiness, backdrop and logo
+  decisions share that key but always read the current answer.
   `TextlessBackdropIndex` keeps synchronous first-frame reads, but JSON encoding
   and atomic persistence run on a utility serial queue, never the main actor.
   One in-flight snapshot and coalesced pending changes preserve newest-answer
