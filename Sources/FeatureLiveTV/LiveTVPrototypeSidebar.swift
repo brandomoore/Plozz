@@ -79,6 +79,13 @@ struct PrototypeBrowseSidebar: View {
         #endif
     }
 
+    private func categoryCheckmark(_ category: String?) -> some View {
+        Image(systemName: "checkmark")
+            .font(.caption)
+            .opacity(model.category == category ? 1 : 0)
+            .accessibilityHidden(true)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: PrototypeLayout.gap) {
             #if os(tvOS)
@@ -125,22 +132,28 @@ struct PrototypeBrowseSidebar: View {
                                 else { model.category = category }
                             } label: {
                                 HStack(spacing: PrototypeLayout.smallGap) {
+                                    #if os(tvOS)
+                                    categoryCheckmark(category)
+                                        .frame(minWidth: PlozzTheme.Spacing.xLarge)
+                                    #endif
                                     if let category { Text(category) } else { Text("All categories") }
                                     Spacer(minLength: 0)
                                     Text(model.categoryChannelCount(category), format: .number)
                                         .font(.caption.monospacedDigit())
                                         .foregroundStyle(.secondary)
-                                    Image(systemName: "checkmark")
-                                        .font(.caption)
-                                        .opacity(model.category == category ? 1 : 0)
-                                        .accessibilityHidden(true)
+                                        #if os(tvOS)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                        #endif
+                                    #if !os(tvOS)
+                                    categoryCheckmark(category)
+                                    #endif
                                 }
                                 .lineLimit(2)
                                 #if os(tvOS)
                                 .frame(
                                     maxWidth: .infinity, minHeight: PrototypeLayout.controlHeight, alignment: .leading
                                 )
-                                .padding(.horizontal, PrototypeLayout.gap)
+                                .padding(.horizontal, PlozzTheme.Spacing.xLarge)
                                 #else
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 #endif

@@ -288,8 +288,10 @@ the newly focused control. Focus moves across the action row before entering
 the guide, and mirrors in RTL. Down from Manage channels enters the category
 list without selecting a filter. Focus handoffs do not dim controls, including
 on first arrival while the top navigation still owns focus. The focused
-category has a capsule highlight like Search; the checkmark still identifies
-the selected category.
+category has a capsule highlight like Search. A leading checkmark marks the
+selected category in the same column as the action icons above. Category names
+keep their alignment when selection changes, and channel counts align at the
+trailing edge under the source chevron.
 Ordinary sidebar-to-guide handoff does not hide
 app navigation or change its content insets; fullscreen playback return and
 Search retain their separate navigation suppression.
