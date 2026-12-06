@@ -192,20 +192,33 @@ struct SeerClient: Sendable {
         return try await http.decode(SeerPersonalRequestPage.self, from: endpoint, baseURL: baseURL)
     }
 
-    func requestedTitle(mediaType: String, tmdbID: Int, language: String) async throws -> SeerDiscoverResult {
-        guard mediaType == "movie" || mediaType == "tv" else { throw AppError.invalidResponse }
-        var result = try await http.decode(
-            SeerDiscoverResult.self,
-            from: Endpoint(
-                method: .get, path: "/api/v1/\(mediaType)/\(tmdbID)",
-                queryItems: [URLQueryItem(name: "language", value: language)],
-                headers: headers()
-            ),
-            baseURL: baseURL
+    func requestedTitle(_ key: SeerTitleKey, language: String, previous: SeerTitleDetail?) async throws -> SeerTitleDetail {
+        guard key.mediaType == "movie" || key.mediaType == "tv" else { throw AppError.invalidResponse }
+        var endpoint = Endpoint(
+            path: "/api/v1/\(key.mediaType)/\(key.tmdbID)", queryItems: [URLQueryItem(name: "language", value: language)],
+            headers: headers()
         )
-        // Detail endpoints may omit the discriminator present on search results.
-        if result.mediaTypeWasOmitted { result.mediaType = mediaType }
-        return result
+        endpoint.headers["If-None-Match"] = previous?.etag
+        let (data, response) = try await http.sendRaw(endpoint, baseURL: baseURL)
+        let tag = response.value(forHTTPHeaderField: "ETag")
+        let mayStore = response.value(forHTTPHeaderField: "Cache-Control")?.lowercased().contains("no-store") != true
+            && response.value(forHTTPHeaderField: "Vary")?.contains("*") != true
+        if response.statusCode == 304 {
+            guard let previous, let sent = previous.etag else { throw AppError.invalidResponse }
+            if let tag {
+                // If-None-Match compares opaque tags regardless of the weak prefix.
+                let opaque = tag.hasPrefix("W/") ? tag.dropFirst(2) : tag[...]
+                guard opaque == (sent.hasPrefix("W/") ? sent.dropFirst(2) : sent[...]) else { throw AppError.invalidResponse }
+            }
+            return SeerTitleDetail(item: previous.item, etag: mayStore ? (tag ?? sent) : nil)
+        }
+        try response.validateSuccessStatus()
+        guard response.statusCode == 200 else { throw AppError.invalidResponse }
+        var result = try http.decodeBody(SeerDiscoverResult.self, data: data, response: response, endpoint: endpoint)
+        if result.mediaTypeWasOmitted { result.mediaType = key.mediaType }
+        guard result.id == key.tmdbID, result.mediaType == key.mediaType,
+              let item = SeerMapper.mediaItem(from: result) else { throw AppError.invalidResponse }
+        return SeerTitleDetail(item: item, etag: mayStore && HTTPURLResponse.validRevalidationTag(tag) ? tag : nil)
     }
 
     /// The low-level result of `POST /api/v1/request`: either created (2xx, with

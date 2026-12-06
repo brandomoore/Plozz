@@ -88,6 +88,7 @@ public final class SeerService {
     /// connection revision that fetched it.
     @ObservationIgnored private var cachedRadarr: ServerCache?
     @ObservationIgnored private var cachedSonarr: ServerCache?
+    @ObservationIgnored private var personalTitleCache: SeerPersonalTitleCache?
 
     private struct ServerCache {
         let revision: UUID
@@ -217,28 +218,42 @@ public final class SeerService {
             if offset >= total { break }
         }
         let ordered = ["movie", "tv"].flatMap { type in
-            titles[type, default: []].sorted().map { (type, $0) }
+            titles[type, default: []].sorted().map { SeerTitleKey(mediaType: type, tmdbID: $0) }
         }
-        return try await withThrowingTaskGroup(of: (Int, MediaItem).self) { group in
-            var items: [(Int, MediaItem)] = []
+        return try await requestedTitleDetails(ordered, language: language, userID: userID, client: client, revision: revision)
+    }
+
+    func requestedTitleDetails(
+        _ ordered: [SeerTitleKey], language: String, userID: Int, client: SeerClient, revision: UUID, limit: Int = 4
+    ) async throws -> [MediaItem] {
+        precondition(limit > 0)
+        try Task.checkCancellation()
+        guard revision == connectionRevision else { throw CancellationError() }
+        let prior = personalTitleCache.flatMap { $0.userID == userID && $0.language == language ? $0.titles : nil }
+        personalTitleCache = nil
+        return try await withThrowingTaskGroup(of: (Int, SeerTitleDetail).self) { group in
+            var items: [(Int, SeerTitleDetail)] = []
             for (index, title) in ordered.enumerated() {
-                if index >= 4, let item = try await group.next() { items.append(item) }
+                if index >= limit, let item = try await group.next() { items.append(item) }
                 group.addTask { @MainActor in
                     try Task.checkCancellation()
                     guard revision == self.connectionRevision else { throw CancellationError() }
-                    let (mediaType, id) = title
-                    let result = try await client.requestedTitle(mediaType: mediaType, tmdbID: id, language: language)
+                    let detail = try await client.requestedTitle(title, language: language, previous: prior?[title])
                     try Task.checkCancellation()
                     guard revision == self.connectionRevision else { throw CancellationError() }
-                    guard result.id == id, result.mediaType == mediaType,
-                          let item = SeerMapper.mediaItem(from: result) else { throw AppError.invalidResponse }
-                    return (index, item)
+                    return (index, detail)
                 }
             }
             for try await item in group { items.append(item) }
             try Task.checkCancellation()
             guard revision == connectionRevision else { throw CancellationError() }
-            return items.sorted { $0.0 < $1.0 }.map(\.1)
+            items.sort { $0.0 < $1.0 }
+            // Keep only decoded summaries from this verified list, never the large raw detail responses.
+            let retained = items.prefix(128).compactMap { index, detail in
+                detail.etag == nil ? nil : (ordered[index], detail)
+            }
+            personalTitleCache = .init(userID: userID, language: language, titles: Dictionary(uniqueKeysWithValues: retained))
+            return items.map(\.1.item)
         }
     }
 
@@ -623,6 +638,7 @@ public final class SeerService {
         storedConfig = newConfig
         cachedRadarr = nil
         cachedSonarr = nil
+        personalTitleCache = nil
         connectionRevision = UUID()
         discoveryStatusCoordinator.replaceClient(with: SeerClient(config: newConfig, http: http))
     }

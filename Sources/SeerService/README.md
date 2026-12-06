@@ -144,7 +144,11 @@ the server currently being browsed.
 Upcoming uses the selected connection's server-bound request identity for both
 loading and cache ownership, including after changing an API-key request user.
 It validates the personal request list before fetching title details, then reads
-up to four details at a time without changing their order. A permission check
+up to four details at a time without changing their order. For up to 128 titles
+it keeps a decoded summary and the server's ETag in memory, scoped to the
+connection, viewer, and language. Every refresh still checks Seerr: only a
+`304 Not Modified` reuses a summary. Changed or untagged titles use the full
+response; errors never return stale data. A permission check
 or an unchanged conflict does not refresh Upcoming. A successful mutation or an
 uncertain result after sending one still triggers a refresh.
 It includes pending and approved personal movie and TV requests, deduplicating

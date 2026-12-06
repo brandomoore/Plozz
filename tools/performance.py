@@ -175,6 +175,20 @@ SCENARIOS = {
         "description": "Authorized live Jellyfin: compare prior and fixed Showcase enrichment of the same series, alternating order.",
         "counters": ["priorCalls", "fixedCalls", "priorBytes", "fixedBytes", "priorMicroseconds", "fixedMicroseconds"],
     },
+    "seerr-title-details-live": {
+        "suite": "network", "target": "SeerServiceTests", "explicitOnly": True,
+        "test": "SeerLiveTitlePerformanceTests/testPerformanceLiveTitleDetails",
+        "file": "Tests/SeerServiceTests/SeerLiveTitlePerformanceTests.swift",
+        "description": "Authorized read-only Seerr: compare rolling and fixed batches on first-touch and repeated real title details.",
+        "counters": ["personalItems", "personalMicroseconds", "firstTouchTitles", "repeatTitles"] + [
+            f"{mode}{limit}{metric}" for mode in ("full", "conditional") for limit in (4, 6)
+            for metric in ("Microseconds", "Bytes", "NotModified")
+        ] + [
+            f"{schedule}{phase}Microseconds"
+            for schedule in ("serial", "rolling2", "rolling4", "batch4", "rolling6", "rolling8")
+            for phase in ("First", "Repeat")
+        ],
+    },
     "home-jellyfin-live": {
         "suite": "network", "target": "FeatureHomeCoreTests", "explicitOnly": True,
         "test": "JellyfinHomePerformanceTests/testPerformanceLiveHome",
@@ -1038,7 +1052,7 @@ def configure_scheme(tree):
         action.remove(old)
     variables = ET.SubElement(action, "EnvironmentVariables")
     ET.SubElement(variables, "EnvironmentVariable", key="PLOZZ_PERFORMANCE", value="1", isEnabled="YES")
-    for name in ("PLOZZ_JELLYFIN_HOME_BROKER", "PLOZZ_MUSIC_BROKER", "PLOZZ_LIVE_HOME_BROKER"):
+    for name in ("PLOZZ_JELLYFIN_HOME_BROKER", "PLOZZ_MUSIC_BROKER", "PLOZZ_LIVE_HOME_BROKER", "PLOZZ_SEERR_BROKER"):
         broker = os.environ.get(name)
         if not broker:
             continue

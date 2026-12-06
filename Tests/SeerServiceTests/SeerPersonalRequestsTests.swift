@@ -116,6 +116,61 @@ final class SeerPersonalRequestsTests: XCTestCase {
         }
     }
 
+    func testUnchangedPersonalDetailsAreRevalidatedAndChangesAndFailuresAreNotMasked() async throws {
+        let http = SeerRecordingHTTPClient()
+        let service = service(http)
+        stubMovies(ids: [1], in: http)
+        let identity = SeerRequestIdentity.user(id: 7, server: SeerServerIdentity(baseURL: baseURL))
+        func load() async throws -> [MediaItem] {
+            try await service.personallyRequestedTitles(identity: identity, language: "en")
+        }
+        func tagSent() -> String? { http.lastSent(pathSuffix: "/movie/1")?.headers["If-None-Match"] }
+        http.stub(pathSuffix: "/movie/1", json: #"{"id":1,"title":"Original"}"#, headers: ["ETag": #"W/"v1""#])
+        let original = try await load()
+        XCTAssertNil(tagSent())
+        http.stub(pathSuffix: "/movie/1", json: "", status: 304, headers: ["ETag": #""v1""#])
+        let unchanged = try await load()
+        XCTAssertEqual(unchanged, original)
+        XCTAssertEqual(tagSent(), #"W/"v1""#)
+        http.stub(pathSuffix: "/movie/1", json: #"{"id":1,"title":"New title"}"#, headers: ["ETag": #""v2""#])
+        let changed = try await load()
+        XCTAssertEqual(changed.first?.title, "New title")
+        XCTAssertEqual(tagSent(), #""v1""#)
+        http.stub(pathSuffix: "/movie/1", json: "", status: 403)
+        do { _ = try await load(); XCTFail("A denial cannot return a cached item") }
+        catch { XCTAssertEqual(error as? AppError, .unauthorized) }
+        XCTAssertEqual(tagSent(), #""v2""#)
+        http.stub(pathSuffix: "/movie/1", json: #"{"id":1,"title":"Updated"}"#,
+                  headers: ["ETag": #""v2""#, "Cache-Control": "private, no-store"])
+        let updated = try await load()
+        XCTAssertEqual(updated.first?.title, "Updated")
+        XCTAssertNil(tagSent(), "A denied refresh retires the prior snapshot")
+        http.stub(pathSuffix: "/movie/1", json: "", status: 304)
+        do { _ = try await load(); XCTFail("An unsolicited 304 has no reusable representation") }
+        catch { XCTAssertEqual(error as? AppError, .invalidResponse) }
+        XCTAssertNil(tagSent())
+    }
+
+    func testPersonalValidatorsAreNotReusedAcrossViewersLocalesOrRemovedRequests() async throws {
+        let http = SeerRecordingHTTPClient()
+        let service = service(http)
+        let server = SeerServerIdentity(baseURL: baseURL)
+        let path = "/movie/1"
+        http.stub(pathSuffix: path, json: #"{"id":1,"title":"Film"}"#, headers: ["ETag": #""v1""#])
+        for (user, language) in [(7, "en"), (8, "en"), (8, "fr")] {
+            http.stub(pathSuffix: "/user/\(user)/requests", json: #"{"pageInfo":{"results":1},"results":[\#(request(1, user: user))]}"#)
+            _ = try await service.personallyRequestedTitles(identity: .user(id: user, server: server), language: language)
+            XCTAssertNil(http.lastSent(pathSuffix: path)?.headers["If-None-Match"])
+        }
+        let identity = SeerRequestIdentity.user(id: 8, server: server)
+        http.stub(pathSuffix: "/user/8/requests", json: #"{"pageInfo":{"results":0},"results":[]}"#)
+        let empty = try await service.personallyRequestedTitles(identity: identity, language: "fr")
+        XCTAssertTrue(empty.isEmpty)
+        http.stub(pathSuffix: "/user/8/requests", json: #"{"pageInfo":{"results":1},"results":[\#(request(1, user: 8))]}"#)
+        _ = try await service.personallyRequestedTitles(identity: identity, language: "fr")
+        XCTAssertNil(http.lastSent(pathSuffix: path)?.headers["If-None-Match"])
+    }
+
     private actor DelayedTitleHTTP: HTTPClient {
         let underlying: SeerRecordingHTTPClient
         private var active = 0
