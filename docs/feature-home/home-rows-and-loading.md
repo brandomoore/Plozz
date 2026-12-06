@@ -331,7 +331,9 @@ artwork matches landscape Continue Watching's series-artwork width, height,
 and gaps at the same density and text size. Apple TV retains its 4:3 layout. Like Continue Watching,
 they mirror the bottom edge of the picture beneath the logo (or text title),
 release cue, and date. Only the reflection softens; Reduce
-Transparency keeps it sharp. A subtle gradient replaces a solid text background.
+Transparency keeps it sharp. The release cue uses the same text size as Continue
+Watching's episode label, but with medium rather than semibold weight.
+A subtle gradient replaces a solid text background.
 The date has two lines: an abbreviated weekday for the viewer’s current calendar
 week, or an abbreviated month otherwise, above the day number. The number always
 shares its baseline with the release cue. The footer places that baseline and

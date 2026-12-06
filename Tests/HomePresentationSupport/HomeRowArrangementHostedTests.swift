@@ -4040,6 +4040,12 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 let firstLetter = CGRect(x: cue.minX, y: cue.minY, width: cue.width * 0.15, height: cue.height)
                 let cueInk = try self.textInkBounds(firstLetter, bitmap: bitmap, pixels: pixels,
                                                     minimumBrightness: 185, isolatesLine: true, horizontalPadding: 0)
+                #if os(iOS)
+                let playbackFont = UIFont.systemFont(ofSize: PlozzMetrics.touch(density: .standard).resumeChipFontSize,
+                                                     weight: .semibold)
+                XCTAssertEqual(cueInk.height / shot.scale, playbackFont.capHeight, accuracy: 1,
+                               "The Upcoming cue should read at the same size as the Continue Watching label.")
+                #endif
                 let dateInk = try self.textInkBounds(bottomLabel, bitmap: bitmap, pixels: pixels,
                                                      minimumBrightness: 185, isolatesLine: true)
                 XCTAssertEqual(cueInk.maxY, dateInk.maxY, accuracy: 2 * shot.scale, "Both columns must share a text baseline.")

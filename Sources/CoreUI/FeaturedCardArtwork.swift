@@ -239,7 +239,8 @@ public struct FeaturedCardArtwork<Video: View>: View {
                             FeaturedCardLogo(item: item, title: title, size: size, artwork: resolvedArtwork,
                                              releasePictureHeight: releasePictureHeight)
                             Text(release.cardCue)
-                                .font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.9))
+                                .font(.system(size: metrics.resumeChipFontSize, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.9))
                                 .lineLimit(2)
                         }
                         .frame(maxWidth: .infinity, alignment: .bottomLeading)
