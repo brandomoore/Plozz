@@ -856,17 +856,22 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/6c5bc85ad3507cea9cfff762e2090dd0d45d5813)
-at commit `6c5bc85ad3507cea9cfff762e2090dd0d45d5813`, integrating upstream
-**7.75.0** (`1257b90d759f3bc3f0026f167b19db9eb6d5e201`).
-Playback diagnostics show `AetherEngine v7.75.0`, read from the linked engine
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/0f9f3d378a528574bcbfaa4b7711cecccde19a54)
+at commit `0f9f3d378a528574bcbfaa4b7711cecccde19a54`, integrating upstream
+**7.78.0** (`be269bb8ce92bd983bb9210636accbbc88060b70`).
+Playback diagnostics show `AetherEngine v7.78.0`, read from the linked engine
 rather than a duplicated version constant. The exact fork commit remains in
 attributions because the upstream version does not identify Plozz's patches.
 Native audio readback and subtitle selection use bounded off-main media-selection
 reads, so an unresponsive media service does not block the UI actor. Plozz treats
 AVFoundation's media-services reset as one fresh same-engine recovery, not a
 codec failure, and retains numeric audio-session failure evidence.
-The 7.75.0 integration advances FFmpegBuild to 3.19.1; LibDovi remains at 2.2.0.
+The 7.78.0 integration uses FFmpegBuild 3.19.3 and LibDovi 2.2.0.
+The fork preserves authored seek intervals alongside the upstream HLS timeline
+origin and reports native subtitle selection from the bounded readback. MetalFX
+spatial scaling requires tvOS 27.2; earlier systems retain their existing fallback.
+Plozz opts out of the engine's new progressive-segment default except for the
+existing eligible remote-file route; read-ahead and live buffering remain unchanged.
 Plozz keeps reading embedded fonts at open so the overlay and frame renderer
 both have the authored typefaces for the first subtitle.
 VC-1 and WMV3 software decoding now uses frame threads. The fork retains

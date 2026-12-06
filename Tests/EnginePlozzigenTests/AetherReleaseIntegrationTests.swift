@@ -503,7 +503,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
     }
 
     func testResolvedEngineAndSourceCreditIdentifyPinnedReleaseIntegration() throws {
-        XCTAssertEqual(AetherEngine.version, "7.75.0")
+        XCTAssertEqual(AetherEngine.version, "7.78.0")
         XCTAssertTrue(PlozzigenVideoEngine.onDemandLoadOptions().readsContainerAttachmentsAtOpen)
         XCTAssertTrue(PlozzigenVideoEngine.liveLoadOptions(httpHeaders: [:]).readsContainerAttachmentsAtOpen)
         let credit = try XCTUnwrap(PlozzAttributions.entries.first { $0.title == "AetherEngine" })
@@ -527,11 +527,13 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         XCTAssertNotEqual(engineBundle.bundleURL, Bundle.main.bundleURL)
     }
 
-    func testUpstreamDefaultsRemainOptIn() {
+    func testPlozzKeepsProgressiveDeliveryRouteSpecificDespiteUpstreamDefault() {
         let options = LoadOptions()
         XCTAssertEqual(options.stereoPresentation, .automatic)
         XCTAssertEqual(options.objectAudioRendering, .off)
-        XCTAssertFalse(options.progressiveSegmentDelivery)
+        XCTAssertTrue(options.progressiveSegmentDelivery)
+        XCTAssertFalse(PlozzigenVideoEngine.onDemandLoadOptions().progressiveSegmentDelivery)
+        XCTAssertFalse(PlozzigenVideoEngine.liveLoadOptions(httpHeaders: [:]).progressiveSegmentDelivery)
         XCTAssertFalse(options.preferDualLayerDolbyVision)
         XCTAssertFalse(options.upscalesLowResolutionVideo)
         XCTAssertFalse(options.audioShaping.isActive)

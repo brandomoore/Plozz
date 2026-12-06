@@ -105336,7 +105336,7 @@
         "bn" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "%#@arg2@ের মধ্যে %#@arg1@ যাচাই করা হয়েছে"
+            "value" : "%#@arg2@ মধ্যে %#@arg1@ যাচাই করা হয়েছে"
           },
           "substitutions" : {
             "arg1" : {
@@ -105367,13 +105367,13 @@
                   "one" : {
                     "stringUnit" : {
                       "state" : "needs_review",
-                      "value" : "%lldটি রেকর্ড"
+                      "value" : "%lldটি রেকর্ডের"
                     }
                   },
                   "other" : {
                     "stringUnit" : {
                       "state" : "needs_review",
-                      "value" : "%lldটি রেকর্ড"
+                      "value" : "%lldটি রেকর্ডের"
                     }
                   }
                 }

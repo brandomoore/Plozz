@@ -19,6 +19,15 @@ import FeatureSettings
 import FeatureSyncCloud
 import MetadataKit
 
+extension AppState: SiriVideoCatalogSource {
+    public var siriVideoSession: SiriVideoCatalog.Session? {
+        guard let scope = mediaLinkScope, let viewer = topShelfViewer else { return nil }
+        return .init(profile: profilesModel.activeProfileID, authorization: viewer.homeScope + "|" + scope.authorization,
+                     accounts: accountsProviders.resolvedActiveAccounts, disabledLibraries: scope.hiddenLibraries,
+                     index: identityIndex)
+    }
+}
+
 private struct DismissSettingsForExternalNavigation: ViewModifier {
     let pending: PendingPlayRequest
     let canOpenSearch: Bool
@@ -624,6 +633,7 @@ public struct RootView: View {
             }
         }
         .onChange(of: appState.profilesModel.activeProfileID, initial: true) { _, id in searchInbox?.bind(to: id) }
+        .onAppear { SiriVideoCatalog.shared.source = appState }
         .receiveVideoActions(profile: appState.profilesModel.activeProfileID,
                              ready: appState.mediaLinkScope != nil && !showsStartupLogo && !needsDiagnosticConsent) { link in
             guard let scope = appState.mediaLinkScope else { return }

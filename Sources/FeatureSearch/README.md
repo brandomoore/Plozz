@@ -35,6 +35,25 @@ Remakes and distinct source copies prompt for a choice; a partial title alone
 never starts playback or changes membership. These actions do not request
 missing media or expose write actions through public links.
 
+With the 27.3 SDK the app also declares Apple's video actions for movie and
+show entities. Each entity identifies a particular viewer, server user, and
+library copy. Name lookup and playback both recheck current provider access;
+saved entities don't authorize playback or watchlist writes after a profile
+switch. The watchlist confirmation names Plozz's list. Plozz doesn't donate
+the household catalog or signed artwork URLs to Spotlight.
+
+The iPhone/iPad **Review Missing Seasons** tool opens the existing season
+picker for an authorized show; it never submits a Seerr request on its own.
+Natural-language custom tools are subject to Apple's Siri AI Developer
+Preview availability. tvOS does not expose that preview API.
+
+**27.3 beta 2 limitation:** Apple's [video playback use-case group](https://developer.apple.com/documentation/appintents/app-schema-domain-video)
+also requires an `IntentValueQuery` accepting `MediaIntents.VideoSearch`.
+In SDK build `27C5035i`, that input lacks the conformance required by
+`IntentValueQuery` on both iOS and tvOS. Entity name/ID queries and the
+older `PlayVideoIntent` are available; they do not substitute for that system
+catalog query. Recheck the public SDK before claiming full Siri AI support.
+
 ## Invariants
 
 - iPhone/iPad mix requestable titles into Top Results, Movies and TV Shows;

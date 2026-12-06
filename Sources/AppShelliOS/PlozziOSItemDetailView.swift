@@ -292,6 +292,8 @@ private struct PlozziOSCanonicalItemDetailView: View {
     @State private var requestConfirmationSeasons: [Int]?
     @State private var requestConfirmationContext: String?
     @State private var seasonRequestState = SeasonRequestState()
+    @Environment(\.plozziOSInitialSeasonRequest) private var initialSeasonRequest
+    @State private var didOpenInitialSeasonRequest = false
     @State private var seasonRequestScope: String?
     @State private var seasonRequestRefreshID = UUID()
     @State private var seasonRequestRefreshFailed = false
@@ -521,6 +523,14 @@ private struct PlozziOSCanonicalItemDetailView: View {
         }
         .onChange(of: seasonSheet) { _, mode in
             if mode == .requests { seasonRequestRetryToken &+= 1 }
+        }
+        .onChange(of: viewModel.state.value?.item.id, initial: true) { _, _ in
+            guard !didOpenInitialSeasonRequest, let initialSeasonRequest, let linkedItem,
+                  initialSeasonRequest.matches(linkedItem), let detail = viewModel.state.value,
+                  detail.item.id == linkedItem.id, isMediaLinkCurrent(), !appModel.profiles.activeProfile.isKids,
+                  seriesDownloadPresentation(for: detail).canRequestSeasons else { return }
+            didOpenInitialSeasonRequest = true
+            seasonSheet = .requests
         }
         .onChange(of: appModel.plozziOSSeasonRequestContextID) {
             if seasonSheet == .requests { seasonSheet = nil }

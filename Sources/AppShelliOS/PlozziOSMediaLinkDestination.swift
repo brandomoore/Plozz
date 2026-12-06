@@ -7,6 +7,7 @@ import SwiftUI
 
 extension EnvironmentValues {
     @Entry var plozziOSMediaLinkIsCurrent: @MainActor () -> Bool = { true }
+    @Entry var plozziOSInitialSeasonRequest: MediaItemSourceIdentity?
 }
 
 struct PlozziOSMediaLinkInbox {
@@ -78,6 +79,7 @@ struct PlozziOSMediaLinkDestination: View {
                         presentsEpisodeAsSubject: detail.kind == .episode,
                         linkedItem: detail
                     )
+                    .environment(\.plozziOSInitialSeasonRequest, initialSeasonRequest(for: detail))
                 } else if !choices.isEmpty {
                     List(choices, id: \.stablePresentationID) { item in
                         Button {
@@ -129,6 +131,12 @@ struct PlozziOSMediaLinkDestination: View {
         appModel.accountsProviders.resolvedActiveAccounts.first { $0.account.id == item.sourceAccountID }
     }
 
+    private func initialSeasonRequest(for item: MediaItem) -> MediaItemSourceIdentity? {
+        guard request.link.videoAction == .reviewMissingSeasons,
+              item.kind == .series, let account = item.sourceAccountID else { return nil }
+        return .init(accountID: account, itemID: item.id)
+    }
+
     private func resolve(selection: MediaItemSourceIdentity?) async {
         guard isCurrent() else { return }
         let accounts = appModel.accountsProviders.resolvedActiveAccounts
@@ -177,6 +185,11 @@ struct PlozziOSMediaLinkDestination: View {
             } else if request.link.videoAction == .addToWatchlist || request.link.videoAction == .removeFromWatchlist {
                 try VideoIntentAction.setWatchlist(request.link.videoAction == .addToWatchlist, item: item,
                                                   handler: appModel.mediaItemActionHandler)
+            }
+            if request.link.videoAction == .reviewMissingSeasons {
+                guard item.kind == .series, !appModel.profiles.activeProfile.isKids,
+                      appModel.seerService.isConfigured, item.requestTMDbID != nil
+                else { throw AppError.accessRestricted }
             }
             detail = item
         } catch {

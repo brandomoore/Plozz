@@ -55,6 +55,47 @@ final class IdentityIndexModelTests: XCTestCase {
         XCTAssertEqual(specific.map(\.id), ["62"])
     }
 
+    func testSiriEntitiesAreBoundToViewerCopyAndLiveLibraryScope() async throws {
+        final class Source: SiriVideoCatalogSource {
+            var siriVideoSession: SiriVideoCatalog.Session?
+        }
+        let film = MediaItem(id: "10", title: "Dune", kind: .movie, libraryID: "films")
+        let a = resolved("a", movies: [film]), b = resolved("b", kind: .plex, movies: [film])
+        let model = makeModel(accounts: { [a, b] }).0
+        let source = Source(), catalog = SiriVideoCatalog(), inbox = VideoActionInbox()
+        catalog.source = source
+        func session(_ viewer: String, disabled: Set<String> = []) -> SiriVideoCatalog.Session {
+            .init(profile: viewer, authorization: "accounts", accounts: [a, b], disabledLibraries: disabled, index: model)
+        }
+        source.siriVideoSession = session("A")
+        let choices = try await catalog.matches("Dune", kind: .movie)
+        XCTAssertEqual(Set(choices.map(\.id)).count, 2)
+        let id = try XCTUnwrap(choices.last?.id)
+        let wrongKind = try await catalog.resolve([id], kind: .series)
+        XCTAssertTrue(wrongKind.isEmpty)
+        try await catalog.perform(.trailer, id: id, kind: .movie, inbox: inbox)
+        let pending = try XCTUnwrap(inbox.pendingID)
+        let selected = try XCTUnwrap(inbox.take(pending, for: "A"))
+        XCTAssertTrue(selected.isExact)
+        XCTAssertEqual(selected.videoAction, .trailer)
+        let selectedCopy = try await model.resolveMediaLink(selected, accounts: [a, b])
+        XCTAssertEqual(selectedCopy.map(\.sourceAccountID), ["b"])
+        try await catalog.perform(.removeFromWatchlist, id: id, kind: .movie, inbox: inbox)
+        let mutation = try XCTUnwrap(inbox.pendingID)
+        source.siriVideoSession = session("A", disabled: ["b:films"])
+        XCTAssertNil(inbox.take(mutation, for: "A"))
+        let hidden = try await catalog.resolve([id], kind: .movie)
+        XCTAssertTrue(hidden.isEmpty)
+        source.siriVideoSession = session("B")
+        let stale = try await catalog.resolve([id], kind: .movie)
+        XCTAssertTrue(stale.isEmpty)
+        source.siriVideoSession = nil
+        do {
+            _ = try await catalog.matches("Dune", kind: .movie)
+            XCTFail("A locked viewer must not disclose titles to Siri")
+        } catch AppError.accessRestricted {}
+    }
+
     func testMediaLinkMatchesBothCatalogKindsButTypedPlayOnlyReturnsTheRequestedKind() async throws {
         var show = movie("series", account: "b", tmdb: "42")
         show.kind = .series

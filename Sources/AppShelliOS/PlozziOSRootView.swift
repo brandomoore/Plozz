@@ -26,6 +26,19 @@ private enum PlozziOSProcessComposition {
     static let appModel = PlozziOSAppModel()
 }
 
+extension PlozziOSAppModel: SiriVideoCatalogSource {
+    var siriVideoSession: SiriVideoCatalog.Session? {
+        let accounts = accountsProviders.resolvedActiveAccounts
+        guard allowsHomeContentAccess, !isOfflineMode, !accounts.isEmpty,
+              plexHomeUsers.plexReauthentication == nil, plexHomeUsers.pendingPlexUserSelection == nil,
+              Set(accounts.map(\.account.id)) == Set(accountsProviders.activeAccountIDs(forProfile: profiles.activeProfileID))
+        else { return nil }
+        return .init(profile: profiles.activeProfileID,
+                     authorization: navigationLibrariesScopeKey + "|" + accountsProviders.liveTVAuthorizationID,
+                     accounts: accounts, disabledLibraries: settings.homeVisibility.visibility.disabledKeys, index: identityIndex)
+    }
+}
+
 public struct PlozziOSRootView: View {
     @Environment(\.colorScheme) private var systemColorScheme
     /// The reader's text size. Feeds `PlozzMetrics` so the shared type/geometry
@@ -179,6 +192,7 @@ public struct PlozziOSRootView: View {
         .onChange(of: mediaLinks.hasPending || presentedMediaLink != nil ? mediaLinkContext : nil) { _, context in
             if context != nil { updateMediaLinkPresentation() }
         }
+        .onAppear { SiriVideoCatalog.shared.source = appModel }
         .receiveVideoActions(profile: appModel.profiles.activeProfileID,
                              ready: mediaLinkContext.scope != nil && mediaLinkContext.ready && !appModel.isOfflineMode) { link in
             mediaLinks.receive(link, context: mediaLinkContext)
