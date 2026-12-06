@@ -3858,13 +3858,14 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         defer { for url in urls { cache.removeCachedResponse(for: URLRequest(url: url)) } }
         let settings = ArtworkSettings(preference: .library)
         let policy = ArtworkPresentationPolicy(settings: settings, logoLanguage: Self.windowLocale.identifier)
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = Self.windowLocale
+        calendar.timeZone = .gmt
+        calendar.firstWeekday = 1
+        let sunday = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 12, day: 6, hour: 12)))
         var releases: [UpcomingRelease] = []
         for (index, name) in ["Orbit", "Ridgeline", "Coast", "Dusk", "Ember", "Echo"].enumerated() {
-            let month = try XCTUnwrap(Calendar.current.date(byAdding: .month, value: index == 0 ? 0 : 1, to: .now))
-            var components = Calendar.current.dateComponents([.year, .month], from: month)
-            components.day = 11 + index
-            components.hour = 12
-            let date = try XCTUnwrap(Calendar.current.date(from: components))
+            let date = try XCTUnwrap(calendar.date(byAdding: .day, value: 6 + index, to: sunday))
             let base = try XCTUnwrap(URL(string: "https://release-preview.invalid/\(UUID())/"))
             let art = base.appendingPathComponent("scene.png")
             let logo = base.appendingPathComponent("wordmark.png")
@@ -3910,19 +3911,23 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         try await withWindow(size: size) {
             ScrollView {
                 UpcomingHomeRow(releases: releases, onSeeAll: {})
+                    .environment(\.releaseCardReferenceDate, sunday)
+                    .environment(\.calendar, calendar)
+                    .environment(\.timeZone, calendar.timeZone)
                     .environment(\.plozzArtworkSettings, settings)
                     .environment(\.plozzCardCaptionSettings, .init(showsLabels: false))
                     #if os(iOS)
                     .environment(\.plozzMetrics, .touch(density: .standard))
+                    #elseif os(tvOS)
+                    .disabled(true) // Compare resting cards, without native focus magnification.
                     #endif
             }
         } inspect: { window in
             let shot = try await self.snapshot(window, name: "Release cards", scale: size == nil ? 1 : 2)
             let words = try self.recognizedText(in: shot, includesInverted: true)
             let labels = words.map(\.0).joined(separator: " | ")
-            let day = try XCTUnwrap(words.first { $0.0 == "11" }?.1, labels)
-            let weekdayLabel = releases[0].date.formatted(.dateTime.locale(Self.windowLocale).weekday(.abbreviated)).uppercased()
-            let weekday = try XCTUnwrap(words.first { $0.0.uppercased() == weekdayLabel }?.1, labels)
+            let day = try XCTUnwrap(words.first { $0.0 == "12" }?.1, labels)
+            let weekday = try XCTUnwrap(words.first { $0.0 == "SAT" }?.1, labels)
             // Vision can group the wordmark and weekday into one observation on TV.
             // Read only the pixels strictly before the date column to verify separation.
             let bitmap = try XCTUnwrap(shot.cgImage)
@@ -3934,9 +3939,12 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             XCTAssertTrue(labels.contains("Ridgeline"), labels)
             XCTAssertFalse(labels.contains("Unprinted title"), labels)
             let pixels = try self.rgba(bitmap)
-            let month = releases[1].date.formatted(.dateTime.locale(Self.windowLocale).month(.abbreviated)).uppercased()
-            let monthBox = try XCTUnwrap(words.filter { $0.0.uppercased() == month }.map(\.1).min { $0.midX < $1.midX }, labels)
-            for bottomLabel in [day, monthBox] {
+            let nextDay = try XCTUnwrap(words.first { $0.0 == "13" }?.1, labels)
+            let monthBox = try XCTUnwrap(words.filter { $0.0 == "DEC" }.map(\.1).min { $0.midX < $1.midX }, labels)
+            XCTAssertGreaterThan(monthBox.midY, nextDay.midY)
+            XCTAssertFalse(words.contains { $0.0 == "SUN" }, labels)
+            var baselines = [CGFloat]()
+            for bottomLabel in [day, nextDay] {
                 let cue = try XCTUnwrap(words.filter { $0.0 == "Digital" && $0.1.midX < bottomLabel.minX }
                     .max { $0.1.midX < $1.1.midX }?.1, labels)
                 // The upright D sits on the baseline; the g legitimately descends below it.
@@ -3946,9 +3954,11 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 let dateInk = try self.textInkBounds(bottomLabel, bitmap: bitmap, pixels: pixels,
                                                      minimumBrightness: 185, isolatesLine: true)
                 XCTAssertEqual(cueInk.maxY, dateInk.maxY, accuracy: 2 * shot.scale, "Both columns must share a text baseline.")
+                baselines.append(dateInk.maxY)
             }
+            XCTAssertEqual(baselines[0], baselines[1], accuracy: shot.scale, "The day must not shift between cards.")
             #if os(iOS)
-            // Measure the painted artwork, not the different ink widths of "11" and "12".
+            // Measure the painted artwork, not the ink widths of the numerals.
             var columns = IndexSet()
             for y in stride(from: 0, to: bitmap.height, by: 4) {
                 for x in 0..<bitmap.width where !columns.contains(x) {

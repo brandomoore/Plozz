@@ -324,10 +324,11 @@ only its remaining episodes and stays in Coming Soon while it includes the premi
 The full calendar keeps the original release dates and complete batches.
 Both Home release rows default to 4:3 artwork cards. Like Continue Watching,
 they mirror the bottom edge of the picture beneath the logo (or text title),
-release cue, and stacked weekday and day. Only the reflection softens; Reduce
+release cue, and date. Only the reflection softens; Reduce
 Transparency keeps it sharp. A subtle gradient replaces a solid text background.
-The release cue shares its last text baseline with the bottom line of the date.
-Dates outside the current month also show the month. These are part of the card,
+The date has two lines: an abbreviated weekday for the viewer’s current calendar
+week, or an abbreviated month otherwise, above the day number. The number always
+shares its baseline with the release cue. These are part of the card,
 not optional captions. At standard density an iPhone shows two cards and a quarter
 of the next. Editing either row can restore Posters or Landscape independently,
 or select Featured; saved overrides are not migrated. Poster and Landscape keep

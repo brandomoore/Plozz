@@ -271,20 +271,23 @@ public struct FeaturedCardArtwork<Video: View>: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var releaseCardReferenceDate: Date? = nil
+}
+
 private struct ReleaseDateStamp: View {
     let date: Date
     @Environment(\.calendar) private var calendar
+    @Environment(\.releaseCardReferenceDate) private var referenceDate
     @Environment(\.plozzMetrics) private var metrics
 
     var body: some View {
+        let thisWeek = calendar.isDate(date, equalTo: referenceDate ?? .now, toGranularity: .weekOfYear)
         VStack(alignment: .trailing, spacing: 0) {
-            Text(date, format: .dateTime.weekday(.abbreviated))
+            Text(date, format: thisWeek ? .dateTime.weekday(.abbreviated) : .dateTime.month(.abbreviated))
             Text(date, format: .dateTime.day())
-                .font(.system(size: metrics.cardTitleFontSize * 1.85, weight: .semibold, design: .rounded))
+                .font(.system(size: metrics.cardTitleFontSize * 1.85, weight: .semibold))
                 .monospacedDigit()
-            if !calendar.isDate(date, equalTo: .now, toGranularity: .month) {
-                Text(date, format: .dateTime.month(.abbreviated))
-            }
         }
         .font(.system(size: metrics.cardTitleFontSize * 0.74, weight: .bold))
         .textCase(.uppercase)
