@@ -1250,8 +1250,7 @@ public struct SettingsView: View {
                 }
 
                 if syncEnabled, onSetSyncEnabled != nil {
-                    SettingsPanel(title: "Sync on This Device",
-                                  footer: "Turning this on uses each profile’s shared Plozz Channels guide on this device.") {
+                    SettingsPanel(title: "Sync on This Device") {
                         ChannelScheduleSyncToggle { onSyncNow?() }
                             .modifier(SyncRecoveryDisabled(provider: syncStatusSummary))
                     }

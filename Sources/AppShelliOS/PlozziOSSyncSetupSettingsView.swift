@@ -194,8 +194,6 @@ struct PlozziOSSyncSetupSettingsView: View {
                 SettingsSectionGroup("Sync on This Device") {
                     ChannelScheduleSyncToggle { appModel.syncCloudNow() }
                         .disabled(appModel.cloudSyncStatus.isRecovering)
-                } footer: {
-                    Text("Turning this on uses each profile’s shared Plozz Channels guide on this device.")
                 }
             }
 

@@ -2339,8 +2339,8 @@ encrypted fields in an isolated zone; old clients cannot erase them.
 Parental approvals, history grants and channel health remain device-local.
 Server sign-in credentials retain their existing authorization flow.
 
-**Sync Channel Schedules** is a device-local choice under iCloud Sync. Turning it
-off keeps the current Plozz Channels guide usable and stops this installation from
+**Sync Automatically Generated Plozz Channels** is a device-local choice under iCloud Sync.
+Turning it off keeps the current Plozz Channels guide usable and stops this installation from
 publishing or applying generated schedules. It does not stop source, favorite, or
 channel-organization sync. The transport still mirrors the shared Live TV zone.
 

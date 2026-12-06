@@ -9,7 +9,7 @@ public struct ChannelScheduleSyncToggle: View {
     public init(onEnable: @escaping () -> Void) { self.onEnable = onEnable }
 
     public var body: some View {
-        Toggle("Sync Channel Schedules", isOn: Binding(
+        Toggle("Sync Automatically Generated Plozz Channels", isOn: Binding(
             get: { revision != "off" },
             set: { enabled in
                 DeviceSyncCategory.channelSchedules.setEnabled(enabled)
