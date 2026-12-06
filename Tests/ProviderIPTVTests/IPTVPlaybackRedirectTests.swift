@@ -70,7 +70,7 @@ final class IPTVPlaybackRedirectTests: XCTestCase {
                 let opens = OSAllocatedUnfairLock(initialState: 0)
                 let delivery = try IPTVTestHTTPServer { request in
                     XCTAssertFalse(request.lowercased().contains("x-provider-key:"))
-                    if request.contains("/session-1/"), expired.withLock({ $0 }) {
+                    if (request.contains("/session-1/") || (status == 407 && !allowsRenewal)), expired.withLock({ $0 }) {
                         return .init(status: status)
                     }
                     return .init(data: Data("""
@@ -85,7 +85,7 @@ final class IPTVPlaybackRedirectTests: XCTestCase {
                 let source = try IPTVTestHTTPServer { request in
                     XCTAssertTrue(request.lowercased().contains("x-provider-key: fixture-key"))
                     let number = opens.withLock { $0 += 1; return $0 }
-                    if number > 1, !allowsRenewal { return .init(status: 403) }
+                    if number > 1, !allowsRenewal, status != 407 { return .init(status: 403) }
                     return .init(status: 302, headers: [
                         "Location": deliveryURL.appendingPathComponent("session-\(number)/live.m3u8").absoluteString
                     ])
@@ -103,11 +103,11 @@ final class IPTVPlaybackRedirectTests: XCTestCase {
                 let shouldRenew = status != 503
                 XCTAssertEqual(
                     (response as? HTTPURLResponse)?.statusCode,
-                    shouldRenew ? (allowsRenewal ? 200 : 403) : 503
+                    shouldRenew ? (allowsRenewal ? 200 : status == 407 ? 407 : 403) : 503
                 )
                 XCTAssertEqual(opens.withLock { $0 }, shouldRenew ? 2 : 1)
                 let failure = PlaybackDeliveryFailure.state(for: url)
-                if shouldRenew, !allowsRenewal {
+                if shouldRenew, !allowsRenewal, status != 407 {
                     XCTAssertEqual(failure?.error, .unauthorized)
                     XCTAssertEqual(failure?.diagnostic?.httpStatus, 403)
                     _ = try await session.data(from: url)

@@ -888,7 +888,7 @@ actor IPTVPlaybackProxy {
                 do {
                     let result = try await fetchResolvingEdge407(
                         attempt.url, timeout: timeout,
-                        allowRedirected407Retry: isLive && !attempt.isRedirectedLive
+                        allowRedirected407Retry: isLive && redirectedLive == nil
                     )
                     if !attempt.isRedirectedLive {
                         if attempt.url != activeOrigin {
@@ -927,7 +927,7 @@ actor IPTVPlaybackProxy {
         }
         let target = isLive && url == origin ? livePlaylistURL ?? url : url
         do {
-            return try await fetchResolvingEdge407(target, allowRedirected407Retry: isLive && target == url)
+            return try await fetchResolvingEdge407(target, allowRedirected407Retry: isLive && url == origin && target == url)
         } catch {
             guard target != url, !Task.isCancelled, !(error is CancellationError),
                   let status = evidence.snapshot.status, redirectedEdgeRetryStatuses.contains(status) else { throw error }
@@ -937,7 +937,7 @@ actor IPTVPlaybackProxy {
             livePlaylistURL = nil
             evidence.reset()
             PlozzLog.playback.debug("Renewing expired IPTV live delivery")
-            return try await fetchResolvingEdge407(url, allowRedirected407Retry: isLive)
+            return try await fetch(url)
         }
     }
 
