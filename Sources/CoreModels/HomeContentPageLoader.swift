@@ -1,13 +1,39 @@
 import Foundation
 
+public struct HomeRowLayoutSample: Sendable {
+    public let items: [MediaItem]
+    public let nativeStyle: CollectionSection.CardStyle
+    public let releases: [UpcomingRelease]
+    public private(set) var upcoming: UpcomingHomeReleases?
+
+    public init(upcoming: UpcomingHomeReleases, including categories: Set<UpcomingHomeCategory>) {
+        self.init(releases: Array(upcoming.releases(including: categories).prefix(8)))
+        self.upcoming = upcoming
+    }
+
+    public init(items: [MediaItem], nativeStyle: CollectionSection.CardStyle) {
+        self.items = items
+        self.nativeStyle = nativeStyle
+        self.releases = []
+    }
+
+    public init(releases: [UpcomingRelease]) {
+        self.items = releases.map(\.item)
+        self.nativeStyle = .poster
+        self.releases = releases
+    }
+}
+
 @MainActor
 public protocol HomeContentSnapshotProviding: Sendable {
     var recommendationScope: HomeRecommendationScope? { get }
     func contentSnapshot(for kind: HomeGlobalRow, visibility: HomeLibraryVisibility) throws -> [MediaItem]
+    func layoutSample(for id: HomeRowID, visibility: HomeLibraryVisibility) -> HomeRowLayoutSample?
 }
 
 public extension HomeContentSnapshotProviding {
     var recommendationScope: HomeRecommendationScope? { nil }
+    func layoutSample(for id: HomeRowID, visibility: HomeLibraryVisibility) -> HomeRowLayoutSample? { nil }
 }
 
 public enum HomeContentPageLoader {

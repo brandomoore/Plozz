@@ -219,6 +219,36 @@ private func assertConverged(_ devices: [FakeDevice], _ msg: String = "",
 }
 
 final class SyncLedgerTests: XCTestCase {
+    func testSelectiveOptOutDiscardsQueuedScheduleSavesAndDeletesButKeepsOrdinaryEdits() {
+        var ledger = SyncLedger()
+        let shared = Data("peer".utf8), edit = Data("local".utf8)
+        _ = ledger.applyFetched(saved: ["schedule:changed", "schedule:deleted", "favorite"].map {
+            .init(recordName: $0, value: shared, editedAt: 1, systemFields: Data([1]))
+        }, deleted: [], now: 1)
+        _ = ledger.reconcileLocal(desired: ["schedule:changed": edit, "schedule:new": edit, "favorite": edit], now: 2)
+        XCTAssertEqual(ledger.pendingDeletes(), ["schedule:deleted"])
+        let participates: (String) -> Bool = { !$0.hasPrefix("schedule:") }
+        ledger.discardPendingEdits(excluding: participates)
+        _ = ledger.reconcileLocal(desired: ["favorite": edit, "schedule:new": edit], now: 3, participates: participates)
+        XCTAssertEqual(ledger.pendingUploads().map(\.recordName), ["favorite"])
+        XCTAssertTrue(ledger.pendingDeletes().isEmpty)
+        XCTAssertEqual(ledger.entries["schedule:changed"]?.localValue, shared)
+        XCTAssertEqual(ledger.entries["schedule:deleted"]?.localValue, shared)
+        XCTAssertNil(ledger.entries["schedule:new"])
+    }
+
+    func testVerifiedRejoinAcceptsServerGuideWithLowerClockWithoutUploading() {
+        var ledger = SyncLedger()
+        let latest = Data("shared".utf8)
+        _ = ledger.applyFetched(saved: [.init(recordName: "guide", value: Data("old".utf8),
+                                               editedAt: 100, systemFields: Data([1]))], deleted: [], now: 100)
+        ledger.adoptVerifiedBaseline(saved: [.init(recordName: "guide", value: latest,
+                                                   editedAt: 10, systemFields: Data([2]))], deleted: [], now: 101)
+        XCTAssertEqual(ledger.syncedValues()["guide"], latest)
+        _ = ledger.reconcileLocal(desired: ["guide": latest], now: 102)
+        XCTAssertTrue(ledger.pendingUploads().isEmpty)
+    }
+
     func testInventoryRepairsFiveMissedProfileDeletionsWithoutReseedingCloud() throws {
         let server = FakeCloudServer()
         let phone = FakeDevice("phone", server: server, startClock: 100)

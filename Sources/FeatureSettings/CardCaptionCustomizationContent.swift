@@ -398,10 +398,38 @@ struct CardLabelScopePreview: View {
     }
 }
 
+/// No title inventory is required to preview an empty, live, or library row.
+struct HomeRowLayoutDiagram: View {
+    let title: Text
+    let style: CollectionSection.CardStyle
+    let logo: LandscapeTitleLogo
+    var releaseCards = false
+    @Environment(\.plozzCardStyle) private var surface
+
+    var body: some View {
+        CardLabelPreviewRow(
+            row: .init(view: .home, showsLabels: !releaseCards && style != .featured, highlighted: false),
+            preview: .init(page: .home, rows: [], layout: .landscape),
+            style: surface, title: title, layout: style,
+            showsLogo: releaseCards || (style == .landscape && logo == .on), releaseCards: releaseCards
+        )
+        #if os(tvOS)
+        .frame(maxWidth: CardLabelScopePreview.illustrationWidth, alignment: .leading)
+        #else
+        .frame(maxWidth: SettingsIllustrationCardGeometry.width, alignment: .leading)
+        #endif
+        .accessibilityHidden(true)
+    }
+}
+
 private struct CardLabelPreviewRow: View {
     let row: CardLabelScopePreview.Row
     let preview: CardLabelScopePreview.Snapshot
     let style: CardStyle
+    var title: Text?
+    var layout: CollectionSection.CardStyle?
+    var showsLogo = false
+    var releaseCards = false
     @Environment(\.themePalette) private var palette
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.plozzMetrics) private var metrics
@@ -421,11 +449,12 @@ private struct CardLabelPreviewRow: View {
     var body: some View {
         let geometry = SettingsIllustrationCardGeometry(
             row: row, preview: preview, style: style, metrics: metrics,
-            playbackDetails: playbackDetails, viewportWidth: viewportWidth
+            playbackDetails: playbackDetails, viewportWidth: viewportWidth, layout: layout, releaseCards: releaseCards,
+            isPhone: UIDevice.current.userInterfaceIdiom == .phone
         )
         VStack(alignment: .leading, spacing: 8) {
             if !preview.isGrid {
-                Text(row.title)
+                (title ?? Text(row.title))
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(palette.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
@@ -438,7 +467,7 @@ private struct CardLabelPreviewRow: View {
                     context.scaleBy(x: -1, y: 1)
                 }
                 for card in geometry.cards {
-                    if style == .framed {
+                    if style == .framed && !releaseCards {
                         context.fill(Path(roundedRect: card.surface, cornerRadius: 4), with: .color(palette.fill))
                     }
                     let artwork = Path(roundedRect: card.artwork, cornerRadius: 3)
@@ -457,6 +486,16 @@ private struct CardLabelPreviewRow: View {
                         x: card.artwork.midX - iconWidth / 2, y: card.artwork.midY - iconWidth * 0.35,
                         width: iconWidth, height: iconWidth * 0.7
                     ))
+                    if showsLogo || layout == .featured {
+                        let mark = CGRect(x: card.artwork.minX + card.artwork.width * 0.12, y: card.artwork.maxY - 10,
+                                          width: card.artwork.width * 0.5, height: 4)
+                        context.fill(Path(roundedRect: mark, cornerRadius: 1), with: .color(palette.secondaryText))
+                        if releaseCards {
+                            let date = CGRect(x: card.artwork.maxX - 14, y: mark.maxY - 7, width: 8, height: 7)
+                            context.fill(Path(roundedRect: date, cornerRadius: 1), with: .color(palette.secondaryText))
+                            context.fill(Path(CGRect(x: date.minX, y: date.minY - 3, width: 8, height: 1)), with: .color(palette.secondaryText))
+                        }
+                    }
                     if row.isContinueWatching {
                         if preview.seriesArtwork && preview.layout == .landscape {
                             context.fill(Path(roundedRect: CGRect(
@@ -506,10 +545,10 @@ struct SettingsIllustrationCardGeometry {
     init(
         row: CardLabelScopePreview.Row, preview: CardLabelScopePreview.Snapshot,
         style: CardStyle, metrics: PlozzMetrics, playbackDetails: ContinueWatchingPlaybackDetails,
-        viewportWidth: CGFloat
+        viewportWidth: CGFloat, layout: CollectionSection.CardStyle? = nil, releaseCards: Bool = false, isPhone: Bool = false
     ) {
-        let landscape = row.isContinueWatching ? preview.layout == .landscape
-            : row.view == .episodes || row.view == .extras || row.view == .homeLibraries
+        let landscape = layout.map { $0 == .landscape } ?? (row.isContinueWatching ? preview.layout == .landscape
+            : row.view == .episodes || row.view == .extras || row.view == .homeLibraries)
         let cardStyle: PosterCardView.Style = landscape ? .landscape : .poster
         var size = metrics.artworkSize(
             for: cardStyle, showsSeriesArtwork: row.isContinueWatching && preview.seriesArtwork,
@@ -524,9 +563,28 @@ struct SettingsIllustrationCardGeometry {
         #else
         let isEpisode = false
         #endif
-        let scale = Self.width / viewportWidth
-        let inset = style == .framed ? metrics.cardInset * scale : 0
-        let spacing = Self.visibleGap(metrics: metrics, style: style) * scale
+        var artworkGap = Self.visibleGap(metrics: metrics, style: style)
+        var illustrationViewport = viewportWidth
+        if releaseCards {
+            #if os(tvOS)
+            let leading = PlozzTheme.Metrics.screenPadding
+            #else
+            let leading = PlozziOSMediaRailLayout.pageInset(for: viewportWidth < 600 ? .compact : .regular,
+                                                            usesDesktopSizing: metrics.usesDesktopSizing)
+            #endif
+            (size, artworkGap) = FeaturedCardLayout.releaseRail(viewportWidth: viewportWidth, leadingInset: leading,
+                                                                metrics: metrics, cardStyle: style, isPhone: isPhone)
+            illustrationViewport -= leading
+        } else if layout == .featured {
+            #if os(tvOS)
+            size = FeaturedCardLayout.size(viewportWidth: viewportWidth, television: true)
+            #else
+            size = FeaturedCardLayout.size(viewportWidth: viewportWidth, television: false)
+            #endif
+        }
+        let scale = Self.width / illustrationViewport
+        let inset = style == .framed && !releaseCards ? metrics.cardInset * scale : 0
+        let spacing = artworkGap * scale
         let captionGap = max(3, (landscape ? metrics.landscapeCaptionTopSpacing : metrics.posterCaptionTopSpacing) * scale)
         let captionHeight = max(2, metrics.cardTitleFontSize * scale * 0.65)
         let captionLineGap = max(2, captionHeight * 0.6)
@@ -535,6 +593,12 @@ struct SettingsIllustrationCardGeometry {
         if preview.isGrid {
             columns = max(2, Int(viewportWidth / (metrics.posterWidth + metrics.gridSpacing)))
             artworkWidth = (Self.width - CGFloat(columns - 1) * spacing) / CGFloat(columns) - inset * 2
+        } else if layout != nil && !releaseCards {
+            let available = Self.width - inset
+            let gap = spacing + inset * 2
+            let whole = MediaRailLayout.wholeCards(available: available, preferredSlot: size.width * scale, spacing: gap)
+            artworkWidth = MediaRailLayout.slotWidth(available: available, count: whole, spacing: gap)
+            columns = whole + 1
         } else {
             artworkWidth = size.width * scale
             columns = Int(ceil(Self.width / (artworkWidth + inset * 2 + spacing)))

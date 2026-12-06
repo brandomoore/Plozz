@@ -2413,6 +2413,19 @@ encrypted fields in an isolated zone; old clients cannot erase them.
 Parental approvals, history grants and channel health remain device-local.
 Server sign-in credentials retain their existing authorization flow.
 
+**Sync Auto-Generated Plozz Channels** is a device-local choice under iCloud Sync.
+Turning it off keeps the current Plozz Channels guide usable and stops this installation from
+publishing or applying generated schedules. It does not stop source, favorite, or
+channel-organization sync. The transport still mirrors the shared Live TV zone.
+
+On rejoin, each profile keeps its local guide until a complete, verified shared
+lineup is available. The device checks the zone inventory, reuses unchanged record
+payloads and stages every referenced snapshot before replacing the timetable.
+Offline edits are not merged into the shared guide. A manual channel absent from
+the shared lineup stays local; an explicit shared channel tombstone is respected.
+A verified empty profile can seed from local schedules only without evidence of
+a previous shared guide. A failed fetch is not an empty profile.
+
 Server-source enablement and enrollment suppression travel through the
 non-secret portable channel. Incoming state cannot overwrite a local re-add,
 removal, or enablement change that has not been captured. A captured server
@@ -2567,17 +2580,26 @@ is capped at 64 MiB, with 50,000 fingerprint/output entries across profiles; an
 unchanged collection larger than 64 MiB still qualifies. Wire formats, schedule
 agreement and polling cadence are unchanged.
 
-The journal enforces its **128 MiB serialized-storage bound** before writing.
-It stores the original cloud record bytes after a versioned receipt header rather
-than Base64-encoding them again. Existing JSON wrappers are validated on read and
-atomically replaced during the next journal write. A legacy journal over the
-limit can recover when removing Base64 overhead brings it within budget.
-Shrinking records are committed before growing ones; interrupted migrations can
-resume from mixed formats without resetting consent, pending changes or deletions.
-The cloud record format and the storage limit are unchanged, so devices on
-different app versions can still sync. Older builds cannot read the upgraded
-local journal if the app is downgraded in place.
-Each export and incoming preparation has a separate 128 MiB staging quota and
+The journal enforces its **128 MiB storage budget** before writing. Large
+payloads (8 KiB or more) use a local zlib frame only if it halves their size.
+Smaller or poorly compressible records stay in their original form. The charge
+includes the receipt and at least half the uncompressed payload, even when the
+file is much smaller. Thus a committed journal fits both the disk ceiling and
+the 256 MiB decoded staging ceiling. Each frame has a checked decoded length,
+checksum and end of stream; it restores the exact wire bytes, including fields
+this version doesn't interpret. No channel, pending change or deletion is
+discarded to make room. Charging uncompressed records at full size keeps the
+disk ceiling meaningful for them too.
+
+Existing Base64 and raw journals are validated before migration; eligible
+records are replaced atomically at the next write. Old Base64 expansion alone
+can be discounted when opening a legacy journal. Shrinking records are
+committed before growing ones, so an interrupted migration can resume with
+mixed formats. The cloud record format is unchanged; older app versions do
+not gain these local limits and cannot read compressed journal files on an
+in-place downgrade.
+
+Each export and incoming preparation has a separate 256 MiB staging quota and
 50,000-record bound, not a 64 MiB whole-library memory limit. Encoded records
 above a **4 MiB working buffer** spill to invocation-owned, memory-mapped files.
 Their file names are unlinked before payload bytes are written. Each returned
@@ -2586,7 +2608,11 @@ retained value, and process termination reclaims the backing without requiring
 `deinit`. Startup removes only recognized old numbered-record staging folders
 from this app's temporary directory, off-main, even when sync is disabled.
 These are per-operation working limits, not a claim that all simultaneously
-retained exports together occupy only 128 MiB.
+retained exports together occupy only 256 MiB. Sync may reconcile up to 400,000
+entries across saved schedule snapshots to accommodate overlapping lineups;
+the 200,000-item generation budget and 50,000-item per-snapshot limit are
+unchanged. Downloaded IPTV stations are not schedule entries: only stations
+with user-authored state (or existing sync records) participate.
 Journal reopening validates one wrapper at a time with the same bounded backing;
 prepared snapshot entries retain only validated identity and encoded bytes, not
 a second decoded copy of every item. Opt-in replay and failed-apply hydration use
@@ -2604,8 +2630,8 @@ The prior schedule remains authoritative until its replacement passes ordinary
 snapshot staging and definition compare-and-swap publication.
 
 Journal commits stage record descriptors rather than another fully serialized
-collection. The worker encodes and writes one bounded wrapper at a time; exact
-serialized sizes are checked before any new records are written. Storage quota,
+collection. The worker encodes and writes one bounded wrapper at a time; quota
+charges are checked before any new records are written. Storage quota,
 record-size and record-count failures remain explicit and never authorize a
 partial schedule. Retired temporary backing is reclaimed with its mappings; failed/cancelled
 operations retain no reusable authority. A fresh device can receive more than

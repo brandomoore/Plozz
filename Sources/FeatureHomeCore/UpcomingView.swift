@@ -4,6 +4,16 @@
     import CoreUI
 
     public extension View {
+        func homeEditorSnapshot(_ snapshot: any HomeContentSnapshotProviding) -> some View {
+            environment(\.homeContentSnapshot, snapshot)
+                .environment(\.upcomingRowPreview, { title, releases, layout, spoilers, isShowcase in
+                    AnyView(UpcomingHomeRow(
+                        title: title, releases: releases, layout: layout, spoilers: spoilers,
+                        isShowcase: isShowcase, onSeeAll: nil
+                    ).homePreviewPresentation(isShowcase: isShowcase))
+                })
+        }
+
         func refreshHomeAtEpisodeRelease(
             _ model: HomeViewModel, visibility: HomeLibraryVisibility, isVisible: Bool
         ) -> some View {
@@ -678,15 +688,20 @@
     }
 
     public struct UpcomingHomeRow: View {
-        public static let artworkStyle: PosterCardView.Style = .poster
         public let title: Text
         public let releases: [UpcomingRelease]
-        public let onSeeAll: () -> Void
+        public let onSeeAll: (() -> Void)?
         private let onFocusEntered: (() -> Void)?
         private let onFocusChange: ((MediaItem?) -> Void)?
         private let onCardFocused: ((MediaItem) -> Void)?
         @Environment(\.mediaItemNavigator) private var navigate
         private let isShowcase: Bool
+        private let layout: CollectionSection.CardStyle?
+        private let spoilers: SpoilerSettings
+        private var posterStyle: PosterCardView.Style { layout == .landscape ? .landscape : .poster }
+        #if os(tvOS)
+        @State private var focusedRelease: UpcomingRelease.ID?
+        #endif
 
         #if os(iOS)
             @Environment(\.plozzCardStyle) private var cardStyle
@@ -694,16 +709,19 @@
         #endif
 
         public init(
-            title: Text = Text("Coming Soon"),
+            title: Text = Text("Upcoming"),
             releases: [UpcomingRelease],
+            layout: CollectionSection.CardStyle? = nil, spoilers: SpoilerSettings = .default,
             isShowcase: Bool = false,
             onFocusEntered: (() -> Void)? = nil,
             onFocusChange: ((MediaItem?) -> Void)? = nil,
             onCardFocused: ((MediaItem) -> Void)? = nil,
-            onSeeAll: @escaping () -> Void
+            onSeeAll: (() -> Void)?
         ) {
             self.title = title
             self.releases = releases
+            self.layout = layout
+            self.spoilers = spoilers
             self.isShowcase = isShowcase
             self.onSeeAll = onSeeAll
             self.onFocusEntered = onFocusEntered
@@ -719,9 +737,60 @@
         }
 
         @ViewBuilder private var rail: some View {
+            if layout == nil || (layout == .featured && !isShowcase) {
+                FeaturedMediaRowPresentation(title: title, releaseCards: layout == nil, onBrowse: onSeeAll) { size in
+                    ForEach(releases) { release in
+                        let control = FeaturedCardControl(
+                            item: release.item, size: size, spoilers: spoilers, subtitle: SeriesUpcoming.releaseLine(for: release),
+                            release: layout == nil ? release : nil,
+                            onFocus: { reportFocus($0, release: release) },
+                            onSelect: { navigate?(release.item) }
+                        ) { EmptyView() }
+                        #if os(iOS)
+                        control.artworkNavigation { source in
+                            if let navigateArtwork { navigateArtwork(release.item, source) }
+                            else { navigate?(release.item) }
+                        }
+                        .allowsHitTesting(onSeeAll != nil)
+                        #else
+                        control
+                        #endif
+                    }
+                    #if os(tvOS)
+                    if let onSeeAll {
+                        MediaRowBrowseCard(width: size.width, featuredSize: size, onFocus: { onFocusEntered?() }, action: onSeeAll)
+                    }
+                    #endif
+                }
+                #if os(tvOS)
+                .task(id: focusedRelease) {
+                    guard let focusedRelease, let onFocusChange else { return }
+                    do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
+                    onFocusChange(releases.first { $0.id == focusedRelease }?.item)
+                }
+                #endif
+            } else {
+                standardRail
+            }
+        }
+
+        private func reportFocus(_ focused: Bool, release: UpcomingRelease) {
+            #if os(tvOS)
+            guard isShowcase else { return }
+            if focused {
+                onCardFocused?(release.item)
+                onFocusEntered?()
+                focusedRelease = release.id
+            } else if focusedRelease == release.id {
+                focusedRelease = nil
+            }
+            #endif
+        }
+
+        @ViewBuilder private var standardRail: some View {
             #if os(tvOS)
                 MediaRowView(
-                    title: title, items: releases.map(\.item), style: Self.artworkStyle,
+                    title: title, items: releases.map(\.item), style: posterStyle, spoilerSettings: spoilers,
                     leadingInset: 0, onFocusEntered: onFocusEntered,
                     onFocusChange: onFocusChange, onCardFocused: onCardFocused,
                     onSelect: { navigate?($0) }
@@ -745,15 +814,17 @@
                                     else { navigate?(release.item) }
                                 } label: {
                                     PosterCardView(
-                                        item: release.item, style: Self.artworkStyle,
+                                        item: release.item, style: posterStyle, spoilerSettings: spoilers,
                                         captionSubtitle: SeriesUpcoming.releaseLine(for: release),
                                         compactCaptionSubtitle: release.compactCaption
                                     ) {}
                                 }
                                 .buttonStyle(.plain)
-                                .accessibilityLabel(Text(verbatim: release.item.title))
+                                .allowsHitTesting(onSeeAll != nil)
+                                .accessibilityLabel(spoilers.shouldHideText(for: release.item)
+                                    ? Text(spoilers.maskedTitle(for: release.item)) : Text(verbatim: release.item.title))
                                 .accessibilityValue(Text(SeriesUpcoming.releaseLine(for: release)))
-                                .frame(width: metrics.cardSlotWidth(for: Self.artworkStyle, cardStyle: cardStyle))
+                                .frame(width: metrics.cardSlotWidth(for: posterStyle, cardStyle: cardStyle))
                             }
                         }
                     }

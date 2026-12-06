@@ -18,6 +18,7 @@ import CoreUI
 ///    non-focusable, so the focus engine never anchors on a placeholder.
 struct HomeSkeletonView: View {
     let layout: [HomeRowLayout]
+    var visibility = HomeLibraryVisibility()
     /// Whether the per-profile hero carousel is enabled. When `true` the skeleton
     /// mirrors the hero-on Home: an **empty** full-height hero area (no backdrop
     /// fill, no shimmer — a full-screen shimmer would be far too much) with soft
@@ -93,11 +94,16 @@ struct HomeSkeletonView: View {
     private var rowsStack: some View {
         VStack(alignment: .leading, spacing: metrics.rowSpacing) {
             ForEach(rows, id: \.kind) { row in
-                HomeSkeletonRowView(
-                    row: row,
-                    continueWatchingShowsSeriesArtwork: continueWatchingShowsSeriesArtwork,
-                    continueWatchingLayout: continueWatchingLayout
-                )
+                let style = visibility.homeRowAppearance(for: row.kind.rowID).style
+                if style == .featured {
+                    FeaturedMediaRowPresentation(title: Text(row.kind.title), isLoading: true) { _ in EmptyView() }
+                } else {
+                    HomeSkeletonRowView(
+                        row: row, layoutOverride: style,
+                        continueWatchingShowsSeriesArtwork: continueWatchingShowsSeriesArtwork,
+                        continueWatchingLayout: continueWatchingLayout
+                    )
+                }
             }
         }
     }
@@ -113,6 +119,7 @@ struct HomeSkeletonRowView: View {
     @Environment(\.plozzContinueWatchingCaptionsHidden) private var continueWatchingCaptionsHidden
     @Environment(\.plozzContinueWatchingCaptionsHiddenWithArtworkTitle) private var continueWatchingArtworkCaptionsHidden
     let row: HomeRowLayout
+    var layoutOverride: CollectionSection.CardStyle?
     /// Matches the loaded card's series-artwork shape and Recommended caption default.
     var continueWatchingShowsSeriesArtwork: Bool = true
     var continueWatchingLayout: ContinueWatchingCardLayout = .landscape
@@ -207,8 +214,8 @@ struct HomeSkeletonRowView: View {
             ? captions.showsLabels(in: .homeLibraries, isShowcase: isShowcase) : !captionsHidden
     }
 
-    /// Matches the selected Continue Watching layout and each other row's fixed shape.
     private func cardStyle(for kind: HomeRowKind) -> SkeletonCardView.Style {
+        if let layoutOverride { return layoutOverride == .landscape ? .landscape : .poster }
         switch kind {
         case .continueWatching: return continueWatchingLayout == .portrait ? .poster : .landscape
         case .libraries: return .landscape

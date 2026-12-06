@@ -32,7 +32,10 @@ extension PlozziOSAppModel {
             isHydrated: { [weak bridge] in bridge != nil },
             applySnapshot: { [weak bridge] snapshot in
                 await bridge?.apply(snapshot.changes, localCaptureDigests: snapshot.localCaptureDigests)
-            }
+            },
+            selectiveSync: .init(selection: { DeviceSyncCategory.channelSchedules.participation() },
+                                 joiningProfiles: { [weak bridge] in await bridge?.joiningScheduleProfiles($0) ?? [] },
+                                 join: { [weak bridge] in await bridge?.joinScheduleSync($0, revision: $1) })
         )
     }
 

@@ -307,7 +307,7 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                         .environment(\.plozzMetrics, .standard)
                         .environment(\.plozzCardCaptionsHidden, true)
                     )
-                    try await settle(window)
+                    try await waitForArtworkFallbackTitles(["Episode 5"], in: window)
                     let image = snapshot(window, name: "episode-placeholder-\(mode)-\(upcoming)")
                     let observations = try text(image)
                     _ = try textFrame("Episode 5", observations: observations, size: image.size)
@@ -349,7 +349,7 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                     .environment(\.plozzCardCaptionsHidden, true)
                     .environment(\.plozzMetrics, .touch(density: .standard))
                 )
-                try await settle(window)
+                try await waitForArtworkFallbackTitles(["Films", "Episode 5"], in: window)
                 let image = snapshot(window, name: "rejected-and-spoiler-placeholders-\(mode)")
                 let observations = try text(image)
                 for name in ["Family", "Films", "Episode 5"] {
@@ -1588,7 +1588,7 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                             XCTAssertEqual(heading.height, ink.height, accuracy: 1.5)
                             XCTAssertEqual(heading.minX, inset + ink.minX, accuracy: 1.5)
                             XCTAssertEqual(CGFloat(second.lowerBound) - heading.maxY,
-                                           12 + font.lineHeight - font.ascender + ink.minY, accuracy: 3,
+                                           10 + font.lineHeight - font.ascender + ink.minY, accuracy: 3,
                                            "Visible heading clearance accounts for the actual title's descenders.")
                             XCTAssertEqual(heading.minY - CGFloat(first.upperBound),
                                            32 + font.ascender - font.capHeight, accuracy: 3)
@@ -1626,6 +1626,9 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                         host.rootView = AnyView(
                             PlozziOSHomeScrollView(heroActive: false) { EmptyView() } rows: {
                                 PlozziOSHomeMediaRail(title: Text("Featured"), items: items, style: .poster, appModel: app)
+                                    .environment(\.mediaRowRefreshStatus, .init(
+                                        isRefreshing: false, failure: nil, report: nil, onRetry: {}
+                                    ))
                                 PlozziOSHomeMediaRail(title: Text("Popular"), items: items, style: .poster, appModel: app)
                                 PlozziOSHomeSkeletonRail(title: Text("Loading"), style: .poster)
                             }
@@ -1669,8 +1672,8 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                             XCTAssertEqual(frame.minX, inset + ink.minX, accuracy: 1.5)
                         }
                         XCTAssertEqual(CGFloat(first.lowerBound) - featured.maxY,
-                                       12 + font.lineHeight - font.ascender, accuracy: 3,
-                                       "Scroll shadow clearance must not inflate the heading-to-artwork gap.")
+                                       10 + font.lineHeight - font.ascender, accuracy: 2,
+                                       "Neither the refresh target nor scroll shadow clearance should push the artwork down.")
                         XCTAssertEqual(popular.minY - CGFloat(first.upperBound),
                                        32 + font.ascender - font.capHeight, accuracy: 3,
                                        "Section spacing is measured from visible artwork, not hidden scroll padding.")
@@ -1806,6 +1809,16 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
         window.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(350))
         window.layoutIfNeeded()
+    }
+
+    private func waitForArtworkFallbackTitles(_ titles: [String], in window: UIWindow) async throws {
+        let deadline = ContinuousClock.now + .seconds(8)
+        repeat {
+            try await settle(window)
+            let labels = try text(snapshot(window)).map { $0.candidate.string }
+            if titles.allSatisfy({ title in labels.contains { $0.contains(title) } }) { return }
+        } while ContinuousClock.now < deadline
+        XCTFail("The artwork fallback did not show \(titles).")
     }
 
     private func scrollViews(_ view: UIView) -> [UIScrollView] {

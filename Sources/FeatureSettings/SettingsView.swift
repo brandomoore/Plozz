@@ -1249,6 +1249,13 @@ public struct SettingsView: View {
                     }
                 }
 
+                if syncEnabled, onSetSyncEnabled != nil {
+                    SettingsPanel(title: "Sync on This Device") {
+                        ChannelScheduleSyncToggle { onSyncNow?() }
+                            .modifier(SyncRecoveryDisabled(provider: syncStatusSummary))
+                    }
+                }
+
                 if let onSetUpAnotherDevice {
                     SettingsPanel(contentPadding: .settingsPanelRowContent) {
                         setUpAnotherDeviceRow(onSetUpAnotherDevice)

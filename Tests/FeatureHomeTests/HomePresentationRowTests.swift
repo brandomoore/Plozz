@@ -101,15 +101,37 @@ final class HomePresentationRowTests: XCTestCase {
             let arranged = visibility.rowSections(
                 choices: HomeRowChoice.shared + HomeRowChoice.baseRows(for: source)
             ).enabled
-            guard case let .releases(episodes) = presented.first(where: { $0.id == .global(.upcoming) })?.source,
-                  case let .releases(movies) = presented.first(where: { $0.id == .global(.comingSoon) })?.source
-            else { return XCTFail("Both release rows must be presented") }
-            XCTAssertEqual(episodes, [weekly])
-            XCTAssertEqual(movies, [upcoming])
+            guard case let .releases(mixed) = presented.first(where: { $0.id == .global(.upcoming) })?.source
+            else { return XCTFail("The combined release row must be presented") }
+            XCTAssertEqual(mixed, [upcoming, weekly])
+            XCTAssertFalse(presented.contains { $0.id == .global(.comingSoon) })
             XCTAssertEqual(presented.map(\.id), arranged)
             XCTAssertEqual(presented.last?.id, .libraries)
             XCTAssertTrue(presented.contains { $0.id == .liveTV })
         }
+    }
+
+    func testNamedUpcomingCopyRendersIndependentlyWhenOriginalIsHidden() throws {
+        let date = Date()
+        let movie = UpcomingRelease(id: "digital", titleKey: "film", item: .init(id: "film", title: "Film", kind: .movie),
+                                    date: date, datePrecision: .dateOnly, kind: .digital, interests: [.requested])
+        let episode = UpcomingRelease(id: "weekly", titleKey: "show", item: .init(id: "show", title: "Show", kind: .series),
+                                      date: date, datePrecision: .dateOnly, kind: .episode, interests: [.watching])
+        let feed = UpcomingHomeReleases([movie, episode], now: date)
+        let copy = HomeRowID.upcomingCopy(UUID())
+        let original = HomeRowID.global(.upcoming)
+        var settings = HomeLibraryVisibility(rowCustomization: .init(defaults: .custom, order: [copy, original], shown: [copy]))
+        settings.setUpcomingCategories([.otherEpisodes], for: original)
+        settings.setUpcomingCategories([.movies], for: copy)
+        settings.setHomeRowName("Movie nights", for: copy)
+        func rows() -> [HomePresentationRow] {
+            HomePresentationRow.resolve(rows: [], content: .init(), visibility: settings, upcoming: feed)
+        }
+        XCTAssertEqual(rows().map(\.id), [copy, original])
+        XCTAssertEqual(rows().map(\.source), [.releases([movie]), .releases([episode])])
+        settings = try HomeSectionCatalog(libraries: []).settingVisible(false, id: original, in: settings)
+        XCTAssertEqual(rows().map(\.choice.title), ["Movie nights"])
+        XCTAssertEqual(rows().map(\.source), [.releases([movie])])
     }
 
     func testRetainedNativeRowsImmediatelyHonorDisabledLibraryAndItemVisibility() {

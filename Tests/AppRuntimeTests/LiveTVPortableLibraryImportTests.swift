@@ -7,6 +7,200 @@ import XCTest
 
 @MainActor
 final class LiveTVPortableLibraryImportTests: XCTestCase {
+    func testReturningDeviceKeepsLocalGuideUntilCompleteThenAdoptsWithoutEcho() async throws {
+        let f = try fixture()
+        let id = f.profiles.activeProfileID
+        let category = DeviceSyncCategory.channelSchedules
+        let (snapshot, shared) = try library(profileID: id)
+        var divergent = shared
+        divergent.publishedThrough += 600
+        let (privateSnapshot, handmade) = try library(profileID: id)
+        let local = PortableImportDefinitions(values: [divergent, handmade])
+        let snapshots = RetainingImportSnapshots()
+        try await snapshots.seed(privateSnapshot, profileID: id)
+        let bridge = f.bridge(definitions: local, snapshots: snapshots, followsMainSync: true)
+        let all = try records(snapshot: snapshot, definition: shared).compactMapValues { $0 }
+        let key = try XCTUnwrap(all.keys.first { LiveTVPortableRecordKey.parse($0)?.kind == .library })
+        category.setEnabled(false, defaults: f.defaults)
+        let preference = LiveTVPortableRecordKey(profileID: id, kind: .channel, entityID: "favorite").recordName
+        var changes = all.mapValues(Optional.some)
+        changes[preference] = try LiveTVPortableRecord(channel: .init(isFavorite: true)).encoded()
+        await bridge.apply(changes)
+        let off = await bridge.capture(fallback: [:])
+        XCTAssertNotNil(off[preference])
+        XCTAssertNil(off[key])
+        XCTAssertEqual(try local.load(), [divergent, handmade])
+
+        category.setEnabled(true, defaults: f.defaults)
+        let revision = category.participation(defaults: f.defaults).revision
+        await bridge.joinScheduleSync(.init(profiles: [id], records: [key: try XCTUnwrap(all[key])]), revision: revision)
+        XCTAssertFalse(category.participation(defaults: f.defaults).includes(id))
+        XCTAssertEqual(try local.load(), [divergent, handmade])
+        await bridge.joinScheduleSync(.init(profiles: [id], records: all), revision: revision)
+        XCTAssertTrue(category.participation(defaults: f.defaults).includes(id))
+        XCTAssertEqual(try local.load(), [handmade, shared])
+        let restarted = f.bridge(definitions: local, snapshots: snapshots, followsMainSync: true)
+        let captured = await restarted.capture(fallback: all)
+        XCTAssertEqual(captured.filter { LiveTVPortableRecordKey.parse($0.key)?.isSchedule == true }, all)
+        XCTAssertNotNil(captured[preference])
+    }
+
+    func testEmptyVerifiedGuideSeedsOnlyWithoutPriorSharedHistory() async throws {
+        let f = try fixture()
+        let id = f.profiles.activeProfileID
+        let category = DeviceSyncCategory.channelSchedules
+        let (snapshot, channel) = try library(profileID: id)
+        let automatic = LibraryChannelDefinition(
+            id: LibraryChannelAutomaticIdentity.channelID(profileID: id, key: "v1/movies"),
+            sourceID: LibraryChannelAutomaticIdentity.sourceID(profileID: id, key: "v1/movies"),
+            profileID: id, revisions: channel.revisions, automaticKey: "v1/movies"
+        )
+        let snapshots = RetainingImportSnapshots()
+        try await snapshots.seed(snapshot, profileID: id)
+        let local = PortableImportDefinitions(values: [automatic])
+        // An upgrade can have captured local journal files without ever reaching the server.
+        let legacy = f.bridge(definitions: local, snapshots: snapshots)
+        let pending = await legacy.capture(fallback: [:])
+        XCTAssertFalse(pending.isEmpty)
+        let bridge = f.bridge(definitions: local, snapshots: snapshots, followsMainSync: true)
+        let empty = ScheduleJoinBaseline(profiles: [id], records: [:])
+        let initial = category.participation(defaults: f.defaults)
+        XCTAssertTrue(initial.enabled)
+        await bridge.joinScheduleSync(empty, revision: initial.revision)
+        XCTAssertEqual(try local.load(), [automatic])
+        let seed = await bridge.capture(fallback: [:])
+        XCTAssertTrue(seed.keys.contains { LiveTVPortableRecordKey.parse($0)?.kind == .library })
+
+        category.noteSharedSchedules(for: [id], defaults: f.defaults)
+        category.setEnabled(false, defaults: f.defaults)
+        category.setEnabled(true, defaults: f.defaults)
+        await bridge.joinScheduleSync(empty, revision: category.participation(defaults: f.defaults).revision)
+        XCTAssertTrue(try local.load().isEmpty)
+        let afterDeletion = await bridge.capture(fallback: [:])
+        XCTAssertFalse(afterDeletion.keys.contains { LiveTVPortableRecordKey.parse($0)?.isSchedule == true })
+    }
+
+    func testSupersededBaselineCannotCommitAfterSnapshotStaging() async throws {
+        let f = try fixture()
+        let id = f.profiles.activeProfileID
+        let (snapshot, shared) = try library(profileID: id)
+        var original = shared
+        original.isEnabled = false
+        let local = PortableImportDefinitions(values: [original])
+        let baseline = try ScheduleJoinBaseline(profiles: [id], records: records(snapshot: snapshot, definition: shared).compactMapValues { $0 })
+        let staging = RetainingImportSnapshots { baseline.invalidate() }
+        let bridge = f.bridge(definitions: local, snapshots: staging, followsMainSync: true)
+        let category = DeviceSyncCategory.channelSchedules
+        await bridge.joinScheduleSync(baseline, revision: category.participation(defaults: f.defaults).revision)
+        XCTAssertEqual(try local.load(), [original])
+        XCTAssertFalse(category.participation(defaults: f.defaults).includes(id))
+        let counts = await staging.counts()
+        XCTAssertEqual(counts.stages, 1)
+        XCTAssertEqual(counts.releases, 1)
+    }
+
+    func testRejoinHonorsManualChannelTombstoneAndMasterConsent() async throws {
+        let f = try fixture()
+        let id = f.profiles.activeProfileID
+        let (_, deleted) = try library(profileID: id)
+        let local = PortableImportDefinitions(values: [deleted])
+        let bridge = f.bridge(definitions: local, snapshots: RetainingImportSnapshots(), followsMainSync: true)
+        let name = LiveTVPortableRecordKey(profileID: id, kind: .library, entityID: deleted.id.uuidString).recordName
+        let baseline = try ScheduleJoinBaseline(profiles: [id], records: [name: LiveTVPortableRecord(isDeleted: true).encoded()])
+        let category = DeviceSyncCategory.channelSchedules
+        let revision = category.participation(defaults: f.defaults).revision
+        let master = SyncSetupFeatureFlag(defaults: f.defaults)
+        master.isEnabled = false
+        await bridge.joinScheduleSync(baseline, revision: revision)
+        XCTAssertEqual(try local.load(), [deleted])
+        XCTAssertFalse(category.participation(defaults: f.defaults).includes(id))
+        master.isEnabled = true
+        await bridge.joinScheduleSync(baseline, revision: revision)
+        XCTAssertEqual(try local.load(), [deleted], "A fetch begun under earlier consent must not commit.")
+        await bridge.joinScheduleSync(baseline, revision: category.participation(defaults: f.defaults).revision)
+        XCTAssertTrue(try local.load().isEmpty)
+        XCTAssertTrue(category.participation(defaults: f.defaults).includes(id))
+        XCTAssertFalse(category.participation(defaults: f.defaults).includes("another-profile"))
+        LiveTVPortableSyncPreferenceStore.accountDidChange(defaults: f.defaults)
+        XCTAssertFalse(category.participation(defaults: f.defaults).includes(id))
+    }
+
+    func testLargePublishedLineupSurvivesScheduleReplacementAndFreshDeviceImport() async throws {
+        let source = try fixture()
+        let destination = try fixture()
+        let profileID = source.profiles.activeProfileID
+        let library = LibraryChannelLibrary(accountID: "account", libraryID: "library")
+        let date = Date(timeIntervalSince1970: 1_700_000_000)
+        let recipe = LibraryChannelRecipe(name: "Movies", libraries: [library])
+        // Five published snapshots overlap in membership. These are schedule entries,
+        // not 212,752 channels or 212,752 distinct movies.
+        let title = String(repeating: "Movie title ", count: 43)
+        let items = try (0..<42_551).map { index in
+            try LibraryChannelItem(
+                item: .init(id: "movie-\(index)", title: "\(title)\(index)", kind: .movie, runtime: 60),
+                library: library, serverID: "server", userID: "user"
+            )
+        }
+        let sourceStore = LibraryChannelSnapshotStore(databaseURL: nil)
+        let peerStore = LibraryChannelSnapshotStore(databaseURL: nil)
+        var snapshots: [LibraryChannelSnapshot] = []
+        var definitions: [LibraryChannelDefinition] = []
+        for count in [42_551, 42_551, 42_550, 42_550, 42_550] {
+            let snapshot = try LibraryChannelSnapshot(items: Array(items.prefix(count)), createdAt: date)
+            try await sourceStore.insert(snapshot, profileID: profileID)
+            snapshots.append(snapshot)
+            definitions.append(.init(profileID: profileID, revisions: [
+                .init(snapshotID: snapshot.id, recipe: recipe, epochSeconds: 1_700_000_000)
+            ]))
+        }
+        let local = PortableImportDefinitions(values: definitions)
+        let peer = PortableImportDefinitions()
+        let sourceBridge = source.bridge(definitions: local, snapshots: sourceStore)
+        let captured = await sourceBridge.capture(fallback: [:])
+        XCTAssertEqual(sourceBridge.statuses[profileID], .ready)
+        let wireBytes = captured.values.reduce(0) { $0 + $1.count }
+        let journalFiles = try XCTUnwrap(FileManager.default.enumerator(
+            at: source.directory, includingPropertiesForKeys: [.fileSizeKey]
+        )).compactMap { $0 as? URL }.filter { $0.pathExtension == "record" }
+        let diskBytes = try journalFiles.reduce(0) { try $0 + XCTUnwrap($1.resourceValues(forKeys: [.fileSizeKey]).fileSize) }
+        print("Published lineup: 212752 entries, \(captured.count) records, \(wireBytes) wire bytes, \(diskBytes) journal bytes")
+        XCTAssertGreaterThan(wireBytes, 128 * 1_024 * 1_024)
+        XCTAssertGreaterThan(diskBytes, 0)
+        XCTAssertLessThanOrEqual(diskBytes, 128 * 1_024 * 1_024)
+        let peerBridge = destination.bridge(definitions: peer, snapshots: peerStore)
+        await peerBridge.apply(captured.mapValues(Optional.some))
+        XCTAssertEqual(peerBridge.statuses[profileID], .ready)
+        XCTAssertEqual(Set(try peer.load().map(\.id)), Set(definitions.map(\.id)))
+        do {
+            let service = LibraryChannelService(profileID: profileID, store: peer, snapshotStore: peerStore)
+            try await service.load()
+            XCTAssertNil(service.issue)
+            XCTAssertEqual(Set(service.definitions.map(\.id)), Set(definitions.map(\.id)))
+        }
+        for snapshot in snapshots {
+            let restored = try await peerStore.snapshot(id: snapshot.id, profileID: profileID)
+            XCTAssertEqual(restored, snapshot)
+        }
+        let removed = definitions.removeLast()
+        let replacement = try LibraryChannelSnapshot(items: [items[0]], createdAt: date)
+        try await sourceStore.insert(replacement, profileID: profileID)
+        definitions.append(.init(profileID: profileID, revisions: [
+            .init(snapshotID: replacement.id, recipe: recipe, epochSeconds: 1_700_000_000)
+        ]))
+        try local.save(definitions)
+        let reopened = source.bridge(definitions: local, snapshots: sourceStore)
+        let updated = await reopened.capture(fallback: captured)
+        XCTAssertEqual(reopened.statuses[profileID], .ready)
+        let deleted = LiveTVPortableRecordKey(profileID: profileID, kind: .library, entityID: removed.id.uuidString)
+        XCTAssertTrue(try LiveTVPortableRecord.decode(XCTUnwrap(updated[deleted.recordName]), key: deleted).isDeleted)
+        let changes = updated.filter { captured[$0.key] != $0.value }
+        await peerBridge.apply(changes.mapValues(Optional.some))
+        XCTAssertEqual(peerBridge.statuses[profileID], .ready)
+        XCTAssertEqual(Set(try peer.load().map(\.id)), Set(definitions.map(\.id)))
+        let restoredReplacement = try await peerStore.snapshot(id: replacement.id, profileID: profileID)
+        XCTAssertEqual(restoredReplacement, replacement)
+    }
+
     func testSettledLargeExportSkipsRepeatedSnapshotReadsAndInvalidatesAfterAnEdit() async throws {
         let fixture = try fixture()
         let profileID = fixture.profiles.activeProfileID
@@ -696,10 +890,11 @@ private struct PortableLibraryImportFixture {
     }
     func bridge(
         definitions: any LibraryChannelDefinitionStoring, snapshots: any LibraryChannelSnapshotStoring,
+        followsMainSync: Bool = false,
         captureIdentityRevision: (@MainActor (String) async throws -> UUID)? = nil
     ) -> LiveTVPortableSyncBridge {
         LiveTVPortableSyncBridge(
-            profiles: profiles, directory: directory, defaults: defaults,
+            profiles: profiles, directory: directory, defaults: defaults, followsMainSync: followsMainSync,
             sourceStore: { _ in PortableImportSources() }, definitions: { _ in definitions }, snapshots: snapshots,
             captureIdentityRevision: captureIdentityRevision
         )

@@ -17,24 +17,52 @@ public enum FeaturedCardLayout {
         return scrimStops.last!.opacity
     }
 
-    public static func rail(
-        viewportWidth: CGFloat, television: Bool, textWidthScale: CGFloat = 1, maximumArtworkWidth: CGFloat? = nil
+    public static func releaseRail(
+        viewportWidth: CGFloat, leadingInset: CGFloat, metrics: PlozzMetrics, cardStyle: CardStyle, isPhone: Bool
     ) -> (size: CGSize, spacing: CGFloat) {
-        let available = max(1, viewportWidth - (television ? PlozzTheme.Metrics.screenPadding : 20))
-        let spacing: CGFloat = television ? 32 : 16
+        #if os(iOS)
+        if !metrics.usesDesktopSizing {
+            let rail = PlozziOSMediaRailLayout.continueWatchingRail(
+                in: viewportWidth, inset: leadingInset, metrics: metrics, cardStyle: cardStyle, isPhone: isPhone
+            )
+            return (rail.metrics.artworkSize(for: .landscape, showsSeriesArtwork: true), rail.artworkGap)
+        }
+        #endif
+        #if os(tvOS)
+        let television = true
+        #else
+        let television = false
+        #endif
+        return rail(
+            viewportWidth: viewportWidth, television: television,
+            textWidthScale: max(metrics.scale, metrics.cardTitleFontSize / (television ? 30 : 15)),
+            maximumArtworkWidth: metrics.maximumRailArtworkWidth(aspect: 4 / 3, cardStyle: .borderless, showsCaption: false),
+            releaseCards: true, desktop: metrics.usesDesktopSizing, leadingInset: leadingInset
+        )
+    }
+
+    public static func rail(
+        viewportWidth: CGFloat, television: Bool, textWidthScale: CGFloat = 1, maximumArtworkWidth: CGFloat? = nil,
+        releaseCards: Bool = false, desktop: Bool = false, leadingInset: CGFloat? = nil
+    ) -> (size: CGSize, spacing: CGFloat) {
+        let inset = leadingInset ?? (desktop ? DesktopMediaRailLayout.pageInset : (television ? PlozzTheme.Metrics.screenPadding : 20))
+        let available = max(1, viewportWidth - inset)
+        let spacing: CGFloat = television ? 32 : (releaseCards ? 12 : 16)
+        let target: CGFloat = releaseCards ? (television ? 380 : (desktop ? 250 : 160)) : (television ? 540 : 360)
         let preferred = MediaRailLayout.wholeCards(
-            available: available, preferredSlot: television ? 540 * textWidthScale : 360, spacing: spacing
+            available: available, preferredSlot: target * textWidthScale, spacing: spacing
         )
         let count = MediaRailLayout.fittingCount(
             preferred, available: available, spacing: spacing, maximumArtworkWidth: maximumArtworkWidth
         )
         let width = MediaRailLayout.slotWidth(available: available, count: count, spacing: spacing)
-        guard television else { return (CGSize(width: width, height: width * 1.125), spacing) }
-        // Native 4:5 clips need integral bounds. Absorb their rounding in the
+        let heightRatio: CGFloat = releaseCards ? 0.75 : (television ? 1.25 : 1.125)
+        guard television else { return (CGSize(width: width, height: width * heightRatio), spacing) }
+        // Native clips need integral bounds. Absorb their rounding in the
         // gutters instead of rounding away some of the quarter-card reveal.
         let aligned = max(4, (width / 4).rounded(.down) * 4)
         let gap = (available - aligned * (CGFloat(count) + MediaRailLayout.peekFraction)) / CGFloat(count)
-        return (CGSize(width: aligned, height: aligned * 1.25), max(0, gap))
+        return (CGSize(width: aligned, height: aligned * heightRatio), max(0, gap))
     }
 
     public static func size(viewportWidth: CGFloat, television: Bool) -> CGSize {
@@ -48,12 +76,16 @@ public struct FeaturedCardArtwork<Video: View>: View {
     private let size: CGSize
     private let spoilerSettings: SpoilerSettings
     private let usesNativeClipping: Bool
+    private let subtitle: LocalizedStringResource?
+    private let release: UpcomingRelease?
     private let video: Video
     @State private var resolvedArtwork: ArtworkReference?
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
     @Environment(\.plozzNativeFocusSurface) private var nativeFocusSurface
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
+    @Environment(\.plozzMetrics) private var metrics
     #if os(tvOS)
+    @Environment(\.locale) private var locale
     private struct NativeControl {
         let focus: PlozzCardFocus.Binding
         let action: () -> Void
@@ -69,13 +101,15 @@ public struct FeaturedCardArtwork<Video: View>: View {
 
     public init(
         item: MediaItem, size: CGSize, spoilerSettings: SpoilerSettings = .default,
-        usesNativeClipping: Bool = false,
+        usesNativeClipping: Bool = false, subtitle: LocalizedStringResource? = nil, release: UpcomingRelease? = nil,
         @ViewBuilder video: () -> Video
     ) {
         self.item = item
         self.size = size
         self.spoilerSettings = spoilerSettings
         self.usesNativeClipping = usesNativeClipping
+        self.subtitle = subtitle
+        self.release = release
         self.video = video()
     }
 
@@ -84,12 +118,10 @@ public struct FeaturedCardArtwork<Video: View>: View {
             ? Text(spoilerSettings.maskedTitle(for: item)) : Text(verbatim: item.title)
     }
 
-    private var metadata: String {
-        metadata(rating: item.ratingBadge.map { ContentRatingPresentation($0.label).text })
-    }
-
-    private var accessibilityMetadata: String {
-        metadata(rating: item.officialRating)
+    private var metadata: Text? {
+        if let subtitle { return Text(subtitle) }
+        let value = metadata(rating: item.ratingBadge.map { ContentRatingPresentation($0.label).text })
+        return value.isEmpty ? nil : Text(verbatim: value)
     }
 
     private func metadata(rating: String?) -> String {
@@ -114,30 +146,43 @@ public struct FeaturedCardArtwork<Video: View>: View {
             if usesNativeClipping || nativeFocusSurface {
                 layers { artwork }
             } else {
-                layers { artwork }.clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                layers { artwork }.clipShape(RoundedRectangle(cornerRadius: metrics.borderlessLandscapeCornerRadius, style: .continuous))
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue(Text(verbatim: accessibilityMetadata))
+        .accessibilityValue(subtitle.map { Text($0) } ?? Text(verbatim: metadata(rating: item.officialRating)))
     }
 
-    private var artwork: FallbackAsyncImage<ArtworkFillImage, MediaArtworkPlaceholder> {
-        FallbackAsyncImage(
+    private var releasePictureHeight: CGFloat? {
+        guard release != nil else { return nil }
+        // Reserve the footer before the wordmark arrives, without growing the rail.
+        let footer = max(size.height * 0.32, metrics.cardTitleFontSize * 2.8 + metrics.resumeChipInset)
+        return max(1, size.height - min(footer, size.height / 2))
+    }
+
+    private var artwork: FallbackAsyncImage<FeaturedCardPicture, MediaArtworkPlaceholder> {
+        let isRelease = release != nil
+        return FallbackAsyncImage(
             references: spoilerSettings.shouldHideThumbnail(for: item)
-                ? item.seriesArtworkReferences() : item.artworkReferences(for: .homeHero),
+                ? item.seriesArtworkReferences() : item.artworkReferences(for: .homeHero)
+                    + (isRelease ? item.artworkReferences(for: .poster) : []),
             variant: .posterCard,
             previewVariant: .posterPreview,
             artworkPolicy: artworkPolicy.forPlacement(.homeHero),
             asyncFallbackURL: { [item, spoilerSettings, language = artworkPolicy.artworkLanguage] in
                 guard !spoilerSettings.shouldHideThumbnail(for: item) else { return nil }
                 return await ArtworkSession.resolveArtwork(background: false) {
-                    await ArtworkRouter.shared.portraitHeroArtworkURL(for: item, language: language)
+                    if isRelease {
+                        guard item.supportsExternalArtworkLookup else { return nil }
+                        return await ArtworkRouter.shared.heroArtworkURL(for: item, placement: .homeHero, language: language)
+                    }
+                    return await ArtworkRouter.shared.portraitHeroArtworkURL(for: item, language: language)
                 }
             },
             onResolveReference: { resolvedArtwork = $0 },
-            pinIdentity: "\(item.stablePresentationID)|featured",
-            content: ArtworkFillImage.init
+            pinIdentity: "\(item.stablePresentationID)|\(isRelease ? "release" : "featured")",
+            content: { picture($0) }
         ) {
             placeholder
         }
@@ -156,11 +201,12 @@ public struct FeaturedCardArtwork<Video: View>: View {
                 fallbackWidth: size.width,
                 title: spoilerSettings.shouldHideText(for: item)
                     ? .localized(spoilerSettings.maskedTitle(for: item)) : .content(item.title),
-                subtitle: accessibilityMetadata,
+                subtitle: subtitle.map { NativePosterText.localized($0).resolve(locale: locale) }
+                    ?? metadata(rating: item.officialRating),
                 overlay: layers(scrimOutset: 40) {
                     if let image {
-                        Image(uiImage: image).resizable().scaledToFill()
-                    } else {
+                        picture(Image(uiImage: image))
+                    } else if identity != nil {
                         placeholder
                     }
                 },
@@ -186,18 +232,59 @@ public struct FeaturedCardArtwork<Video: View>: View {
                 .allowsHitTesting(false)
             scrim(outset: scrimOutset)
                 .allowsHitTesting(false)
-            VStack(alignment: .leading, spacing: 12) {
-                FeaturedCardLogo(item: item, title: title, size: size, artwork: resolvedArtwork)
-                if !metadata.isEmpty {
-                    FeaturedCardCaptionText(text: Text(verbatim: metadata), role: .metadata)
+            Group {
+                if let release {
+                    HStack(alignment: .lastTextBaseline, spacing: size.width * 0.04) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            FeaturedCardLogo(item: item, title: title, size: size, artwork: resolvedArtwork,
+                                             releasePictureHeight: releasePictureHeight)
+                            Text(release.cardCue)
+                                .font(.system(size: metrics.resumeChipFontSize, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.9))
+                                .lineLimit(2)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .bottomLeading)
+                        ReleaseDateStamp(date: release.date)
+                    }
+                    .padding(.horizontal, metrics.resumeChipInset)
+                    // Place the visible baseline, not the date font's empty descender area, at the inset.
+                    .alignmentGuide(.bottom) { $0[.lastTextBaseline] + metrics.resumeChipInset }
+                } else {
+                    VStack(alignment: .leading, spacing: 12) {
+                        FeaturedCardLogo(item: item, title: title, size: size, artwork: resolvedArtwork)
+                        if let metadata {
+                            FeaturedCardCaptionText(text: metadata, role: .metadata)
+                        }
+                    }
+                    .padding(size.width * 0.065)
                 }
             }
-            .padding(size.width * 0.065)
             .allowsHitTesting(false)
         }
         .frame(width: size.width, height: size.height)
         .coordinateSpace(name: "featured-card")
         .background(.black)
+    }
+
+    private func picture(_ image: Image) -> FeaturedCardPicture {
+        FeaturedCardPicture(image: image, releaseAspect: releasePictureHeight.map { size.width / $0 })
+    }
+
+    private struct FeaturedCardPicture: View {
+        let image: Image
+        let releaseAspect: CGFloat?
+        @Environment(\.plozzReduceTransparency) private var reduceTransparency
+
+        var body: some View {
+            if let releaseAspect {
+                // Mirror the visible crop, including when the only source is a tall poster.
+                ExtendedArtworkFill(picture: Color.clear.overlay { ArtworkFillImage(image) }.clipped(),
+                                    artworkAspectRatio: releaseAspect, sideCrop: 0,
+                                    progressivelyBlursReflection: !reduceTransparency)
+            } else {
+                ArtworkFillImage(image)
+            }
+        }
     }
 
     private func scrim(outset: CGFloat) -> some View {
@@ -206,8 +293,35 @@ public struct FeaturedCardArtwork<Video: View>: View {
         return LinearGradient(stops: FeaturedCardLayout.scrimStops.map {
             .init(color: .black.opacity($0.opacity), location: ($0.location * size.height + outset) / height)
         }, startPoint: .top, endPoint: .bottom)
+            .opacity(release == nil ? 1 : ContinueWatchingCardShape.scrimDepth)
             .frame(width: size.width + 2 * outset, height: height)
             .frame(width: size.width, height: size.height)
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var releaseCardReferenceDate: Date? = nil
+}
+
+private struct ReleaseDateStamp: View {
+    let date: Date
+    @Environment(\.calendar) private var calendar
+    @Environment(\.releaseCardReferenceDate) private var referenceDate
+    @Environment(\.plozzMetrics) private var metrics
+
+    var body: some View {
+        let thisWeek = calendar.isDate(date, equalTo: referenceDate ?? .now, toGranularity: .weekOfYear)
+        VStack(alignment: .trailing, spacing: 0) {
+            Text(date, format: thisWeek ? .dateTime.weekday(.abbreviated) : .dateTime.month(.abbreviated))
+            Text(date, format: .dateTime.day())
+                .font(.system(size: metrics.cardTitleFontSize * 1.85, weight: .semibold))
+                .monospacedDigit()
+        }
+        .font(.system(size: metrics.cardTitleFontSize * 0.74, weight: .bold))
+        .textCase(.uppercase)
+        .foregroundStyle(.white)
+        .fixedSize()
+        .accessibilityHidden(true)
     }
 }
 
@@ -216,6 +330,9 @@ private struct FeaturedCardLogo: View {
     let title: Text
     let size: CGSize
     let artwork: ArtworkReference?
+    var releasePictureHeight: CGFloat?
+    private var compact: Bool { releasePictureHeight != nil }
+    @Environment(\.plozzMetrics) private var metrics
     @State private var logoTone: ResolvedLogoTone?
     @State private var artworkTone: HeroBackgroundSample?
     @State private var frame = CGRect.zero
@@ -224,6 +341,7 @@ private struct FeaturedCardLogo: View {
         let artwork: ArtworkReference?
         let frame: CGRect
         let size: CGSize
+        let pictureHeight: CGFloat?
     }
 
     private var needsHelp: Double? {
@@ -239,28 +357,39 @@ private struct FeaturedCardLogo: View {
                     await ArtworkRouter.shared.artworkURL(.logo, for: item, language: language)
                 }
             }),
-            maxWidth: size.width * 0.72, maxHeight: size.height * 0.19,
-            constrainsToBounds: true, haloStyle: .gentle, logoNeedsHelp: needsHelp,
+            maxWidth: size.width * (compact ? 0.55 : 0.72), maxHeight: size.height * (compact ? 0.26 : 0.19),
+            constrainsToBounds: true, presentationPolicy: compact ? .whenResolved : .whenReady,
+            haloStyle: .gentle, logoNeedsHelp: needsHelp,
             onResolve: { logoTone = $0 }
         ) {
-            FeaturedCardCaptionText(text: title, role: .title)
+            if compact {
+                title.font(.system(size: metrics.cardTitleFontSize, weight: .bold))
+                    .foregroundStyle(.white).lineLimit(2)
+            } else {
+                FeaturedCardCaptionText(text: title, role: .title)
+            }
         }
         .environment(\.colorScheme, .dark)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("featured-card")) } action: { frame = $0 }
-        .task(id: SampleRequest(artwork: artwork, frame: frame, size: size)) {
+        .task(id: SampleRequest(artwork: artwork, frame: frame, size: size, pictureHeight: releasePictureHeight)) {
             artworkTone = nil
             #if canImport(UIKit)
             guard let artwork, !frame.isEmpty, size.width > 0, size.height > 0,
                   let image = await ArtworkImageCache.shared.image(for: artwork, variant: .posterCard),
                   image.size.width > 0, image.size.height > 0 else { return }
-            let scale = max(size.width / image.size.width, size.height / image.size.height)
+            let pictureHeight = releasePictureHeight ?? size.height
+            let scale = max(size.width / image.size.width, pictureHeight / image.size.height)
             let width = image.size.width * scale
             let height = image.size.height * scale
-            // Measure only the visible crop beneath the logo, not the wide image's discarded edges.
+            // Map both ends of the logo back to the original, folding at the mirror line.
+            let top = pictureHeight - abs(pictureHeight - frame.minY)
+            let bottom = pictureHeight - abs(pictureHeight - frame.maxY)
+            let upper = min(top, bottom)
+            let lower = frame.minY < pictureHeight && frame.maxY > pictureHeight ? pictureHeight : max(top, bottom)
             let region = CGRect(
                 x: (frame.minX + (width - size.width) / 2) / width,
-                y: (frame.minY + (height - size.height) / 2) / height,
-                width: frame.width / width, height: frame.height / height
+                y: (upper + (height - pictureHeight) / 2) / height,
+                width: frame.width / width, height: (lower - upper) / height
             )
             let sample = await HeroBackgroundSampler.sample(
                 artwork: FirstPaintArtwork(image: image, reference: artwork, variant: .posterCard), region: region
@@ -268,6 +397,7 @@ private struct FeaturedCardLogo: View {
             guard !Task.isCancelled else { return }
             if let sample {
                 let remaining = 1 - FeaturedCardLayout.scrimOpacity(at: frame.midY / size.height)
+                    * (compact ? ContinueWatchingCardShape.scrimDepth : 1)
                 artworkTone = HeroBackgroundSample(
                     red: sample.red * remaining, green: sample.green * remaining,
                     blue: sample.blue * remaining, luminance: sample.luminance * remaining

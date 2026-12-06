@@ -286,7 +286,7 @@ public struct EpisodeColumnCard: View, Equatable {
             aspectRatio: fittedArtworkSize.width / fittedArtworkSize.height,
             fallbackWidth: fittedArtworkSize.width, title: nil, subtitle: nil,
             overlay: ZStack {
-                if captionsHidden && nativeArtwork.image == nil { neutralPlaceholder }
+                if captionsHidden && nativeArtwork.isResolved && nativeArtwork.image == nil { neutralPlaceholder }
                 episodeOverlayContent(scrimOutset: 40)
             },
             rasterizesOverlay: false,
@@ -329,7 +329,6 @@ public struct EpisodeColumnCard: View, Equatable {
             },
             placeholder: { neutralPlaceholder }
         )
-        .showingPlaceholderWhileLoading(captionsHidden)
     }
 
     private var neutralPlaceholder: some View {

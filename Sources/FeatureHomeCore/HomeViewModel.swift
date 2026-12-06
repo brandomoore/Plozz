@@ -359,11 +359,12 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     }
 
     func nextEpisodeBoundary(for visibility: HomeLibraryVisibility) -> Date? {
-        let weekly = visibility.isGlobalRowEnabled(.upcoming)
-        let premieres = visibility.isGlobalRowEnabled(.comingSoon)
-        guard weekly || premieres else { return nil }
-        return homeReleases(for: state.value, visibility: visibility, now: episodeReleaseCheckedThrough)
-            .nextEpisodeBoundary(after: episodeReleaseCheckedThrough, includeUpcoming: weekly, includePremieres: premieres)
+        let choices = (HomeRowChoice.shared.filter(\.id.isUpcoming) + visibility.upcomingCopies).filter(visibility.isHomeRowVisible)
+        guard !choices.isEmpty else { return nil }
+        let releases = homeReleases(for: state.value, visibility: visibility, now: episodeReleaseCheckedThrough)
+        return choices.compactMap {
+            releases.nextEpisodeBoundary(after: episodeReleaseCheckedThrough, including: visibility.upcomingCategories(for: $0.id))
+        }.min()
     }
 
     func recheckEpisodeRelease(at boundary: Date, for visibility: HomeLibraryVisibility) {
@@ -2355,6 +2356,35 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         }
     }
 
+    public func layoutSample(for id: HomeRowID, visibility: HomeLibraryVisibility) -> HomeRowLayoutSample? {
+        guard !isInvalidated, isSnapshotAccessAllowed(), currentVisibility() == visibility else { return nil }
+        if id.isUpcoming {
+            return .init(upcoming: homeReleases(for: state.value, visibility: visibility), including: visibility.upcomingCategories(for: id))
+        }
+        guard var content = state.value else { return nil }
+        // Only native media rows use this preview; don't evaluate unrelated custom feeds.
+        switch id {
+        case .global, .library, .server: break
+        default: return nil
+        }
+        content.collectionRows = []
+        var native = visibility
+        native.setHomeRowAppearance(.init(), for: id)
+        let rows = HomeRow.rows(for: content, isLibraryVisible: native.isEnabled)
+        guard let row = presentationRows(rows: rows, content: content, visibility: native).first(where: { $0.id == id })
+        else { return nil }
+        switch row.source {
+        case let .home(home):
+            return .init(items: Array(home.items.prefix(8)), nativeStyle: home.kind == .libraries || home.style == .landscape ? .landscape : .poster)
+        case let .library(library):
+            return .init(items: Array(library.section.items.prefix(8)), nativeStyle: library.cardStyle == .landscape ? .landscape : .poster)
+        case let .releases(releases):
+            return .init(releases: Array(releases.prefix(8)))
+        case .liveTV:
+            return nil
+        }
+    }
+
     public func contentSnapshot(
         for kind: HomeGlobalRow, visibility: HomeLibraryVisibility
     ) throws -> [MediaItem] {
@@ -2363,7 +2393,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         switch kind {
         case .continueWatching: return content.continueWatching
         case .comingSoon: return homeReleases(for: content, visibility: visibility).comingSoon.map(\.item)
-        case .upcoming: return homeReleases(for: content, visibility: visibility).upcoming.map(\.item)
+        case .upcoming: return homeReleases(for: content, visibility: visibility)
+                .releases(including: visibility.upcomingCategories(for: .global(.upcoming))).map(\.item)
         case .watchlist: return content.watchlist
         case .recentlyAdded:
             return HomeRecentlyAddedPolicy.items(

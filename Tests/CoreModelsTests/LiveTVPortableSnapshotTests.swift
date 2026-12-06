@@ -94,7 +94,7 @@ final class LiveTVPortableSnapshotTests: XCTestCase {
     func testLibraryExportStillRejectsTheStorageQuotaWithoutReturningAPrefix() throws {
         let library = LibraryChannelLibrary(accountID: "account", libraryID: "library")
         let title = String(repeating: "x", count: 8_000)
-        let items = try (0..<17_000).map {
+        let items = try (0..<34_000).map {
             try LibraryChannelItem(
                 item: .init(id: "movie-\($0)", title: title, kind: .movie, runtime: 60),
                 library: library, serverID: "server", userID: "user"

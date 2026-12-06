@@ -1,6 +1,92 @@
 import CryptoKit
 import Foundation
 
+/// The choice belongs to this installation. Rejoin receipts, unlike the choice,
+/// identify a particular account epoch and Plozz profile.
+public enum DeviceSyncCategory: String, Sendable {
+    case channelSchedules
+
+    public var preferenceKey: String { "com.plozz.sync.deviceCategory." + rawValue }
+
+    public func revision(defaults: UserDefaults = .standard) -> String {
+        defaults.string(forKey: preferenceKey) ?? "initial"
+    }
+
+    public func setEnabled(_ enabled: Bool, defaults: UserDefaults = .standard) {
+        guard enabled != (revision(defaults: defaults) != "off") else { return }
+        defaults.set(enabled ? UUID().uuidString : "off", forKey: preferenceKey)
+        NotificationCenter.default.post(name: .plozzLiveTVPortableStateDidChange, object: nil)
+    }
+
+    public struct Participation: Sendable, Equatable {
+        public let revision: String
+        public let enabled: Bool
+        fileprivate let joined: [String: String]
+
+        public func includes(_ profileID: String) -> Bool { enabled && joined[profileID] == revision }
+        public func permitsLiveTVRecord(_ name: SyncRecordID) -> Bool {
+            guard let key = LiveTVPortableRecordKey.parse(name), key.isSchedule else { return true }
+            return includes(key.profileID)
+        }
+    }
+
+    public func participation(defaults: UserDefaults = .standard) -> Participation {
+        let choice = revision(defaults: defaults)
+        let epoch = LiveTVPortableSyncPreferenceStore.storageEpoch(defaults: defaults)
+        let master = SyncSetupFeatureFlag(defaults: defaults)
+        return Participation(
+            revision: epoch + ":" + master.participationEpoch + ":" + choice,
+            enabled: master.allowsAutomaticSync && epoch != "invalid" && choice != "off",
+            joined: defaults.dictionary(forKey: preferenceKey + ".joined") as? [String: String] ?? [:]
+        )
+    }
+
+    /// Only server evidence counts; an unsent schedule in the local journal is not history.
+    public func noteSharedSchedules(for profiles: Set<String>, defaults: UserDefaults = .standard) {
+        let epoch = LiveTVPortableSyncPreferenceStore.storageEpoch(defaults: defaults)
+        for id in profiles {
+            let key = preferenceKey + ".history." + id
+            if defaults.string(forKey: key) != epoch { defaults.set(epoch, forKey: key) }
+        }
+    }
+
+    public func hadSharedSchedules(for profileID: String, defaults: UserDefaults) -> Bool {
+        defaults.string(forKey: preferenceKey + ".history." + profileID)
+            == LiveTVPortableSyncPreferenceStore.storageEpoch(defaults: defaults)
+    }
+
+    @MainActor public func finishJoin(profileID: String, revision: String, defaults: UserDefaults) throws {
+        let state = participation(defaults: defaults)
+        guard state.enabled, state.revision == revision else { throw CancellationError() }
+        var joined = state.joined
+        joined[profileID] = revision
+        defaults.set(joined, forKey: preferenceKey + ".joined")
+    }
+}
+
+/// Serializes the short, final local guide swap with a new transport baseline.
+/// Decoding, staging snapshots and journal I/O happen outside this lock.
+public final class ScheduleJoinBaseline: @unchecked Sendable {
+    public let profiles: Set<String>
+    public let records: [SyncRecordID: Data]
+    private let lock = NSLock()
+    private var current = true
+
+    public init(profiles: Set<String>, records: [SyncRecordID: Data]) {
+        self.profiles = profiles
+        self.records = records
+    }
+
+    public func invalidate() { lock.withLock { current = false } }
+
+    public func whileCurrent(_ body: () throws -> Void) throws {
+        try lock.withLock {
+            guard current else { throw CancellationError() }
+            try body()
+        }
+    }
+}
+
 public struct LiveTVPortableSyncPreferenceStore: Sendable {
     private static let epochKey = "com.plozz.liveTV.portableSync.accountEpoch"
     private let defaults: UserDefaults
@@ -82,6 +168,7 @@ public struct LiveTVPortableRecordKey: Hashable, Sendable {
     public let profileID: String
     public let kind: Kind
     public let entityID: String
+    public var isSchedule: Bool { kind == .library || kind == .snapshot }
 
     public init(profileID: String, kind: Kind, entityID: String) {
         self.profileID = profileID

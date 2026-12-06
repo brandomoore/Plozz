@@ -4343,8 +4343,7 @@ struct PlozziOSInlineEpisodeEntry: View {
 
     private var episodeArtwork: some View {
         PlozziOSEpisodeStill(
-            item: episode, spoilers: appModel.settings.spoilers.settings,
-            showsPlaceholderWhileLoading: !captionSettings.showsLabels(in: .episodes)
+            item: episode, spoilers: appModel.settings.spoilers.settings
         ) {
             // Shared with the tvOS cards so a missing episode still looks the same
             // on every platform; this was a bare filled rectangle with no glyph.

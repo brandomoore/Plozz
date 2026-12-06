@@ -42,7 +42,8 @@ public struct HomeLibrarySectionGroup: Identifiable, Equatable, Sendable {
         public var id: String { section.id }
         public var usesPersonalVideoLayout: Bool { collectionCardStyle == nil && section.id != "continueWatching" }
         public var cardStyle: LibrarySection.Style {
-            usesPersonalVideoLayout ? section.style.forMediaGroup(section.items) : section.style
+            if let collectionCardStyle { return collectionCardStyle == .poster ? .poster : .landscape }
+            return usesPersonalVideoLayout ? section.style.forMediaGroup(section.items) : section.style
         }
 
         public var showcaseCardStyle: LibrarySection.Style {

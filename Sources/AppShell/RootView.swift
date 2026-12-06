@@ -64,6 +64,10 @@ private struct RuntimeHomeContentSnapshot: HomeContentSnapshotProviding {
         models.existingValue(forKey: appState.currentHomeScopeKey)?.recommendationScope
     }
 
+    func layoutSample(for id: HomeRowID, visibility: HomeLibraryVisibility) -> HomeRowLayoutSample? {
+        models.existingValue(forKey: appState.currentHomeScopeKey)?.layoutSample(for: id, visibility: visibility)
+    }
+
     func contentSnapshot(for kind: HomeGlobalRow, visibility: HomeLibraryVisibility) throws -> [MediaItem] {
         guard let model = models.existingValue(forKey: appState.currentHomeScopeKey) else { throw AppError.notFound }
         return try model.contentSnapshot(for: kind, visibility: visibility)
@@ -1082,7 +1086,7 @@ public struct RootView: View {
         .environment(appState.profilesModel)
         .environment(appState.profileSettings.navigationStyleModel)
         .environment(appState.profileSettings.homeLibraryVisibilityModel)
-        .environment(\.homeContentSnapshot, RuntimeHomeContentSnapshot(appState: appState, models: homeViewModelBox))
+        .homeEditorSnapshot(RuntimeHomeContentSnapshot(appState: appState, models: homeViewModelBox))
         .environment(appState.guidePreparation)
         .environment(appState.liveTVAlternateAddresses)
         .environment(glassPerformance)

@@ -189,7 +189,9 @@ public final class LibraryChannelService {
         for id in Set(loaded.flatMap(\.revisions).map(\.snapshotID)) {
             if let value = try await snapshotStore.snapshot(id: id, profileID: profileID) {
                 retainedItemCount += value.items.count
-                guard retainedItemCount <= 200_000 else { throw LibraryChannelError.catalogTooLarge }
+                guard retainedItemCount <= LibraryChannelPortableState.maximumSyncedItems else {
+                    throw LibraryChannelError.catalogTooLarge
+                }
                 cached[id] = value
             }
             else { unavailable = true }

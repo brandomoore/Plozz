@@ -85,7 +85,7 @@ struct OfflineModeReviewFixture: View {
         if needsSignIn {
             model.accountsProviders.tokenResolver = { _ in nil }
             model.settings.homeVisibility.useRowDefaults(.combined)
-            let rows: [HomeRowID] = [.global(.comingSoon)]
+            let rows: [HomeRowID] = [.global(.upcoming)]
             model.settings.homeVisibility.applyRows(
                 .init(enabled: rows, disabled: HomeRowChoice.shared.map(\.id).filter { !rows.contains($0) }),
                 choices: HomeRowChoice.shared

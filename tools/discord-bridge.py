@@ -81,9 +81,12 @@ Steps to reproduce:
 3.
 
 How often it happens:
-Screenshots or sanitized diagnostics (optional):
+Report code (if you sent diagnostics):
+Screenshots (optional):
 ```
 Version/build are in Settings, under Support or About depending on your layout. If playback is involved, include the file/stream format and playback engine if known. Don't worry if you don't know every detail.
+
+If you send diagnostics from **Settings → Help & Diagnostics → Send Diagnostics**, put the five-character **Report code** shown afterward in your post, not the logs. Sending diagnostics is optional.
 
 This pinned guide is not a bug report. Please create a new post rather than replying here.""",
     ),

@@ -530,7 +530,7 @@ public struct HomeAggregator: Sendable {
                     }
                 }
                 supply(.comingSoon, releaseRows.comingSoon.map(\.item))
-                supply(.upcoming, releaseRows.upcoming.map(\.item))
+                supply(.upcoming, releaseRows.releases(including: visibility.upcomingCategories(for: .global(.upcoming))).map(\.item))
                 queueReadyCollections()
                 var serverBatches: [ServerBatchKey: [HomeServerRowDefinition]] = [:]
                 var batchOrder: [ServerBatchKey] = []

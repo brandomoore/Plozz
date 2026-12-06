@@ -118,6 +118,21 @@ public actor CloudConfigSyncService {
     /// `isEnabled`: enablement is a single device-wide flag owned by the primary
     /// `Configuration`, shared by every channel this service multiplexes.
     public struct ChannelConfiguration: Sendable {
+        public struct SelectiveSync: Sendable {
+            public var selection: @Sendable () -> DeviceSyncCategory.Participation
+            public var joiningProfiles: @Sendable (DeviceSyncCategory.Participation) async -> Set<String>
+            public var join: @Sendable (ScheduleJoinBaseline, String) async -> Void
+
+            public init(selection: @escaping @Sendable () -> DeviceSyncCategory.Participation,
+                        joiningProfiles: @escaping @Sendable (DeviceSyncCategory.Participation) async -> Set<String>,
+                        join: @escaping @Sendable (ScheduleJoinBaseline, String) async -> Void) {
+                self.selection = selection
+                self.joiningProfiles = joiningProfiles
+                self.join = join
+            }
+        }
+
+        public var selectiveSync: SelectiveSync?
         public var schema: CloudSyncSchemaDescriptor
         public var stateFileURL: URL
         public var stateCodec: CloudSyncStateCodec?
@@ -143,8 +158,10 @@ public actor CloudConfigSyncService {
             applySnapshot: (@Sendable (SyncChannelSnapshot) async -> Void)? = nil,
             snapshotAuthority: @escaping @Sendable () -> String = { "" },
             onAccountVerified: @escaping @Sendable (String, String) async throws -> Void = { _, _ in },
-            accountVerificationAuthority: @escaping @Sendable () -> String = { "" }
+            accountVerificationAuthority: @escaping @Sendable () -> String = { "" },
+            selectiveSync: SelectiveSync? = nil
         ) {
+            self.selectiveSync = selectiveSync
             self.schema = schema
             self.stateFileURL = stateFileURL
             self.captureRecords = captureRecords
@@ -166,6 +183,10 @@ public actor CloudConfigSyncService {
     /// makes that safe, the same way the actor's own `var ledger` used to be safe
     /// pre-multiplexing.
     private final class Channel {
+        var selectiveSync: ChannelConfiguration.SelectiveSync?
+        var joiningRevision: String?
+        var joinBaseline: ScheduleJoinBaseline?
+        var joinLedgerRevision: Int?
         let isPrimary: Bool
         let schema: CloudSyncSchemaDescriptor
         let stateFileURL: URL
@@ -184,7 +205,11 @@ public actor CloudConfigSyncService {
         let applyRecords: @Sendable (SyncLocalChanges) async -> Void
         let onAccountSwitch: @Sendable () async -> Void
         let isHydrated: @Sendable () -> Bool
-        var ledger: SyncLedger
+        var ledger: SyncLedger {
+            didSet {
+                if let joinLedgerRevision, joinLedgerRevision != ledger.remoteRevision { joinBaseline?.invalidate() }
+            }
+        }
         let persistence = CloudSyncPersistenceState()
 
         init(
@@ -306,7 +331,9 @@ public actor CloudConfigSyncService {
     private var explicitSends = 0
     /// Bumped every time the engine is rebuilt; events from an older engine are
     /// ignored (generation fencing).
-    private var engineGeneration = 0
+    private var engineGeneration = 0 {
+        didSet { for channel in channels { channel.joinBaseline?.invalidate() } }
+    }
     private var accountGeneration = 0
     private var accountCheckRevision = 0
     private var identityAdmissionRevision = 0
@@ -332,7 +359,9 @@ public actor CloudConfigSyncService {
     /// deletions, so all publishing is deferred until the resync ends/aborts (S3).
     /// SHARED: a token reset rebuilds the ONE engine, so every channel's zone is
     /// re-fetched from scratch together.
-    private var isFullResyncing = false
+    private var isFullResyncing = false {
+        didSet { if isFullResyncing { for channel in channels { channel.joinBaseline?.invalidate() } } }
+    }
     private var isPreparingInitialSetup = false
     private var engineAutomaticallySyncs = false
     private var initialSetupFetchProgress = InitialSetupFetchProgress()
@@ -379,7 +408,7 @@ public actor CloudConfigSyncService {
         var built: [Channel] = [primary]
         for extra in extraChannels {
             let schema = extra.schema.scoped(to: configuration.installation)
-            built.append(Channel(
+            let channel = Channel(
                 isPrimary: false,
                 schema: schema,
                 stateFileURL: extra.stateFileURL,
@@ -395,7 +424,9 @@ public actor CloudConfigSyncService {
                 captureSnapshot: extra.captureSnapshot, applySnapshot: extra.applySnapshot,
                 snapshotAuthority: extra.snapshotAuthority, onAccountVerified: extra.onAccountVerified,
                 accountVerificationAuthority: extra.accountVerificationAuthority
-            ))
+            )
+            channel.selectiveSync = extra.selectiveSync
+            built.append(channel)
         }
         self.channels = built
         self.channelSchemas = built.map(\.schema)
@@ -530,11 +561,105 @@ public actor CloudConfigSyncService {
         let currentEngineGeneration = engineGeneration
         for channel in channels where channel.applySnapshot != nil {
             guard !isFullResyncing, currentEngineGeneration == engineGeneration else { return }
+            if let policy = channel.selectiveSync, let engine {
+                await joinSchedules(channel, policy: policy, engine: engine)
+                guard generation == accountGeneration, currentEngineGeneration == engineGeneration,
+                      !isFullResyncing, isActive else { return }
+            }
             await apply([:], to: channel)
             guard generation == accountGeneration, currentEngineGeneration == engineGeneration,
                   !isFullResyncing, isActive else { return }
         }
         engine?.state.add(pendingRecordZoneChanges: pendingLedgerChanges())
+    }
+
+    /// An incremental fetch can legitimately skip an unchanged zone. On first join or rejoin,
+    /// verify its complete inventory from a separate cursor; reuse payloads with matching tags.
+    private func joinSchedules(_ channel: Channel, policy: ChannelConfiguration.SelectiveSync, engine: CKSyncEngine) async {
+        let selection = policy.selection()
+        guard selection.enabled, channel.joiningRevision != selection.revision else { return }
+        let generation = engineGeneration, account = accountGeneration, authority = channel.currentAuthority
+        channel.joiningRevision = selection.revision
+        defer {
+            if channel.joiningRevision == selection.revision {
+                channel.joiningRevision = nil
+                channel.joinBaseline = nil
+                channel.joinLedgerRevision = nil
+            }
+        }
+        let profiles = await policy.joiningProfiles(selection)
+        guard !profiles.isEmpty else { return }
+        func isCurrent() -> Bool {
+            inventoryContextIsCurrent(channel, engine: engine, generation: generation, account: account, authority: authority)
+                && policy.selection().revision == selection.revision
+        }
+        guard isCurrent() else { return }
+        channel.ledger.discardPendingEdits(excluding: selection.permitsLiveTVRecord)
+        guard persist() else { return }
+        let revision = channel.ledger.remoteRevision
+        func owner(_ name: String) -> String? {
+            guard let key = LiveTVPortableRecordKey.parse(name), key.isSchedule,
+                  profiles.contains(key.profileID) else { return nil }
+            return key.profileID
+        }
+        let cached = channel.ledger.entries.filter { owner($0.key) != nil && $0.value.syncedValue != nil }
+        var versions: [SyncRecordID: (tag: String, editedAt: Int64)] = [:]
+        var history = Set(cached.keys.compactMap(owner))
+        var token: CKServerChangeToken?
+        do {
+            repeat {
+                let page = try await container.privateCloudDatabase.recordZoneChanges(
+                    inZoneWith: channel.schema.zoneID, since: token, desiredKeys: [channel.schema.fieldEditedAt]
+                )
+                guard isCurrent(), channel.ledger.remoteRevision == revision else { return }
+                for (id, result) in page.modificationResultsByID where owner(id.recordName) != nil {
+                    let record = try result.get().record
+                    guard record.recordType == channel.schema.recordType, let tag = record.recordChangeTag,
+                          let editedAt = channel.schema.int64(record[channel.schema.fieldEditedAt]) else {
+                        throw LiveTVPortableStateError.invalidRecord
+                    }
+                    versions[id.recordName] = (tag, editedAt)
+                }
+                for deletion in page.deletions {
+                    if let id = owner(deletion.recordID.recordName) {
+                        history.insert(id)
+                        versions[deletion.recordID.recordName] = nil
+                    }
+                }
+                token = page.changeToken
+                if !page.moreComing { break }
+            } while true
+            let changed = versions.keys.filter { name in
+                // Definitions are small and mutable. Reuse only version-matched immutable parts;
+                // legacy ledgers could retain a local winner alongside a newer server tag.
+                LiveTVPortableRecordKey.parse(name)?.kind != .snapshot
+                    || cached[name]?.syncedEditedAt != versions[name]?.editedAt
+                    || CloudSyncSystemFields.record(from: cached[name]?.systemFields)?.recordChangeTag != versions[name]?.tag
+            }
+            let missing = Set(cached.keys).subtracting(versions.keys)
+            let check = await verifyDeletionCandidates(changed + missing, schema: channel.schema)
+            guard isCurrent(), channel.ledger.remoteRevision == revision else { return }
+            guard check.completed, check.confirmedDeleted == missing, check.stillPresent.allSatisfy({
+                CloudSyncSystemFields.record(from: $0.systemFields)?.recordChangeTag == versions[$0.recordName]?.tag
+            }) else { throw LiveTVPortableStateError.incompleteSnapshot }
+            if !check.stillPresent.isEmpty || !missing.isEmpty {
+                channel.ledger.adoptVerifiedBaseline(saved: check.stillPresent, deleted: missing, now: nowMillis())
+                guard persist() else { return }
+            }
+            history.formUnion(versions.keys.compactMap(owner))
+            DeviceSyncCategory.channelSchedules.noteSharedSchedules(for: history)
+            var records: [SyncRecordID: Data] = [:]
+            for name in versions.keys {
+                guard let value = channel.ledger.entries[name]?.syncedValue else { throw LiveTVPortableStateError.incompleteSnapshot }
+                records[name] = value
+            }
+            let baseline = ScheduleJoinBaseline(profiles: profiles, records: records)
+            channel.joinLedgerRevision = channel.ledger.remoteRevision
+            channel.joinBaseline = baseline
+            await outsideDelegateContext { await policy.join(baseline, selection.revision) }
+        } catch {
+            if isCurrent() { setDiagnostic("Channel schedule join postponed: \(Self.describe(error))") }
+        }
     }
 
     func pendingLedgerChanges() -> [CKSyncEngine.PendingRecordZoneChange] {
@@ -856,6 +981,7 @@ public actor CloudConfigSyncService {
         defer { activeCaptures -= 1 }
         channel.captureRevision += 1
         let captureRevision = channel.captureRevision
+        let selection = channel.selectiveSync?.selection()
         for _ in 0..<4 {
             guard persist() else { return false }
             guard !Task.isCancelled, isActive, engine === self.engine,
@@ -886,13 +1012,15 @@ public actor CloudConfigSyncService {
         // S4: if a remote apply kept interleaving every capture, the snapshot may
         // predate the latest baseline. Do NOT reconcile an unverified capture (it could
         // clobber the just-arrived change) — skip this publish; a later one retries.
+        guard selection == channel.selectiveSync?.selection() else { return false }
         guard stabilized else {
             reportLocalCaptureFailure(CancellationError(), channel: channel)
             return false
         }
         let plan = channel.ledger.reconcileLocal(
             desired: desired.filter { !Self.isDirectTrackerRecord($0.key, schema: channel.schema) },
-            now: nowMillis(), synthesizeDeletions: channel.isHydrated())
+            now: nowMillis(), synthesizeDeletions: channel.isHydrated(),
+            participates: { selection?.permitsLiveTVRecord($0) ?? true })
         if !plan.refusedDeletions.isEmpty {
             setDiagnostic("refused \(plan.refusedDeletions.count) deletion(s) in \(channel.schema.zoneName) — capture looked incomplete; not wiping peers")
         }
@@ -1352,6 +1480,12 @@ public actor CloudConfigSyncService {
     ) async {
         guard persist() else { return }
         if let applySnapshot = channel.applySnapshot {
+            // Freeze eligibility before yielding to the bridge; a queued pre-join delta
+            // must not become eligible merely because the complete baseline committed.
+            let changes = channel.selectiveSync.map { policy in
+                let selection = policy.selection()
+                return changes.filter { selection.permitsLiveTVRecord($0.key) }
+            } ?? changes
             let snapshot = channel.snapshot(
                 deleted: Set(changes.filter { $0.value == nil }.keys), changes: changes,
                 deletedCaptureDigests: deletedCaptureDigests, cloudAccountID: verifiedAccountIdentity
@@ -1572,6 +1706,10 @@ public actor CloudConfigSyncService {
             channel.captureRevision += 1
             let captureRevision = channel.captureRevision
             for _ in 0..<4 {
+                let selection = channel.selectiveSync?.selection()
+                if let selection {
+                    channel.ledger.discardPendingEdits(excluding: selection.permitsLiveTVRecord)
+                }
                 guard isActive, !Task.isCancelled, !isErasing, !isFullResyncing,
                       generation == accountGeneration, config.isEnabled(),
                       engineRevision == engineGeneration,
@@ -1590,10 +1728,12 @@ public actor CloudConfigSyncService {
                           engineRevision == engineGeneration,
                           captureRevision == channel.captureRevision,
                           authority == channel.currentAuthority else { return false }
-                    guard revision == channel.ledger.remoteRevision else { continue }
+                    guard revision == channel.ledger.remoteRevision,
+                          selection == channel.selectiveSync?.selection() else { continue }
                     _ = channel.ledger.reconcileLocal(
                         desired: desired.filter { !Self.isDirectTrackerRecord($0.key, schema: channel.schema) },
-                        now: nowMillis(), synthesizeDeletions: channel.isHydrated())
+                        now: nowMillis(), synthesizeDeletions: channel.isHydrated(),
+                        participates: { selection?.permitsLiveTVRecord($0) ?? true })
                     staged = true
                     break
                 } catch {
@@ -2096,6 +2236,25 @@ extension CloudConfigSyncService: CKSyncEngineDelegate {
             return nil
         }
         guard persist() else { return nil }
+        let selections = channels.map { $0.selectiveSync?.selection() }
+        for (channel, selected) in zip(channels, selections) {
+            guard let selection = selected else { continue }
+            channel.ledger.discardPendingEdits(excluding: selection.permitsLiveTVRecord)
+            // CKSyncEngine persists its queue separately from our ledger. A
+            // stale delete must not survive opting out and joining again.
+            let obsolete = syncEngine.state.pendingRecordZoneChanges.filter { change in
+                switch change {
+                case .saveRecord(let id) where channel.schema.contains(id):
+                    return !selection.permitsLiveTVRecord(id.recordName)
+                        || channel.ledger.entries[id.recordName]?.dirty != true
+                case .deleteRecord(let id) where channel.schema.contains(id):
+                    return !selection.permitsLiveTVRecord(id.recordName)
+                        || channel.ledger.entries[id.recordName]?.pendingDelete != true
+                default: return false
+                }
+            }
+            syncEngine.state.remove(pendingRecordZoneChanges: obsolete)
+        }
         let schemas = channels.map(\.schema)
         let directChanges = syncEngine.state.pendingRecordZoneChanges.filter { change in
             switch change {
@@ -2124,7 +2283,7 @@ extension CloudConfigSyncService: CKSyncEngineDelegate {
         // not `self`.
         let entriesByZone: [String: (schema: CloudSyncSchemaDescriptor, entries: [SyncRecordID: SyncLedgerEntry])] =
             Dictionary(uniqueKeysWithValues: channels.map { ($0.schema.zoneName, ($0.schema, $0.ledger.entries)) })
-        return await CKSyncEngine.RecordZoneChangeBatch(pendingChanges: changes) { recordID in
+        let batch = await CKSyncEngine.RecordZoneChangeBatch(pendingChanges: changes) { recordID in
             guard let (schema, entries) = entriesByZone[recordID.zoneID.zoneName] else { return nil }
             let name = recordID.recordName
             guard let entry = entries[name], !entry.pendingDelete else {
@@ -2141,6 +2300,9 @@ extension CloudConfigSyncService: CKSyncEngineDelegate {
                 .populate(base, schema: schema)
             return base
         }
+        guard isActive, config.isEnabled(), !isFullResyncing, syncEngine === engine,
+              selections == channels.map({ $0.selectiveSync?.selection() }) else { return nil }
+        return batch
     }
 
     // MARK: Event handlers
@@ -2215,6 +2377,12 @@ extension CloudConfigSyncService: CKSyncEngineDelegate {
             }
             guard !incoming.isEmpty || !deletedNames.isEmpty else { continue }
             guard accepts(incoming, for: channel) else { return }
+            if let selection = channel.selectiveSync?.selection() {
+                let history = (incoming.map(\.recordName) + deletedNames).compactMap(LiveTVPortableRecordKey.parse)
+                    .filter(\.isSchedule).map(\.profileID)
+                DeviceSyncCategory.channelSchedules.noteSharedSchedules(for: Set(history))
+                channel.ledger.discardPendingEdits(excluding: selection.permitsLiveTVRecord)
+            }
             let deletedCaptureDigests = channel.captureReceipts(for: deletedNames)
             let changes = channel.ledger.applyFetched(saved: incoming, deleted: deletedNames, now: nowMillis())
             guard persist() else { return }
@@ -2245,10 +2413,28 @@ extension CloudConfigSyncService: CKSyncEngineDelegate {
     ) async {
         for channel in channels {
             let schema = channel.schema
+            let selection = channel.selectiveSync?.selection()
+            if let selection {
+                let confirmed = event.savedRecords.map(\.recordID) + event.deletedRecordIDs
+                let profiles = Set(confirmed.filter(schema.contains).compactMap { id -> String? in
+                    guard let key = LiveTVPortableRecordKey.parse(id.recordName), key.isSchedule else { return nil }
+                    return key.profileID
+                })
+                if !profiles.isEmpty {
+                    channel.joinBaseline?.invalidate()
+                    DeviceSyncCategory.channelSchedules.noteSharedSchedules(for: profiles)
+                    channel.ledger.discardPendingEdits(excluding: selection.permitsLiveTVRecord)
+                }
+            }
             for saved in event.savedRecords where schema.matches(saved) {
                 guard !Self.isDirectTrackerRecord(saved.recordID.recordName, schema: schema) else { continue }
                 guard let record = SyncRemoteRecord(ckRecord: saved, schema: schema) else {
                     setDiagnostic("Save acknowledgement contained an invalid payload in \(schema.zoneName); keeping the pending local value.")
+                    continue
+                }
+                if let selection, !selection.permitsLiveTVRecord(record.recordName) {
+                    channel.ledger.adoptVerifiedBaseline(saved: [record], deleted: [], now: nowMillis())
+                    failures.record(nil, for: .saveRecord(saved.recordID))
                     continue
                 }
                 channel.ledger.applySendSuccess(recordName: record.recordName, savedValue: record.value,
@@ -2257,7 +2443,11 @@ extension CloudConfigSyncService: CKSyncEngineDelegate {
             }
             for id in event.deletedRecordIDs where schema.contains(id) {
                 guard !Self.isDirectTrackerRecord(id.recordName, schema: schema) else { continue }
-                channel.ledger.applyDeleteSuccess(id.recordName)
+                if let selection, !selection.permitsLiveTVRecord(id.recordName) {
+                    _ = channel.ledger.applyFetched(saved: [], deleted: [id.recordName], now: nowMillis())
+                } else {
+                    channel.ledger.applyDeleteSuccess(id.recordName)
+                }
                 failures.resolveRecord(id)
             }
 

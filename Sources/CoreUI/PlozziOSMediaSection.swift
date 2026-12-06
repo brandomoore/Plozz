@@ -85,7 +85,9 @@ private struct PlozziOSPageActionLabelStyle: LabelStyle {
 public enum PlozziOSMediaRailLayout {
     public static let headingFont: Font = .title3.weight(.semibold)
     public static let sectionSpacing: CGFloat = 32
-    public static let headingSpacing: CGFloat = 12
+    public static func headingSpacing(metrics: PlozzMetrics) -> CGFloat {
+        metrics.usesDesktopSizing ? 12 : 10
+    }
     public static let visibleSpacing: CGFloat = 12
     public static let shadowClearance: CGFloat = 10
     public static let desktopBrowseThreshold = 10
@@ -117,6 +119,19 @@ public enum PlozziOSMediaRailLayout {
 
     public static func artworkAlignedInset(_ pageInset: CGFloat, metrics: PlozzMetrics, cardStyle: CardStyle) -> CGFloat {
         pageInset - (cardStyle == .framed ? metrics.cardInset : metrics.borderlessCardSideMargin)
+    }
+
+    /// Release cards have no frame or invisible side margins; use the same painted gap as Continue Watching.
+    public static func continueWatchingRail(
+        in width: CGFloat, inset: CGFloat, metrics: PlozzMetrics, cardStyle: CardStyle, isPhone: Bool
+    ) -> (metrics: PlozzMetrics, artworkGap: CGFloat) {
+        let spacing = stackSpacing(metrics: metrics, cardStyle: cardStyle)
+        let margin = cardStyle == .framed ? metrics.cardInset : metrics.borderlessCardSideMargin
+        let fitted = metrics.fittingContinueWatchingRail(
+            in: width, leadingInset: inset, spacing: spacing, cardStyle: cardStyle,
+            isPhone: isPhone
+        )
+        return (fitted, spacing + 2 * margin)
     }
 
     /// Exclude the card's invisible side margins from the visible artwork gap.
@@ -199,11 +214,12 @@ public struct PlozziOSMediaSection<Content: View>: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: PlozziOSMediaRailLayout.headingSpacing) {
-            HStack(spacing: refreshStatus == nil ? nil : MediaRowRefreshIndicator.headingSpacing) {
+        let hasStatusSlot = refreshStatus != nil || reservesRefreshStatusSpace
+        VStack(alignment: .leading, spacing: PlozziOSMediaRailLayout.headingSpacing(metrics: metrics)) {
+            HStack {
                 Group {
                     if onBrowse != nil || reservesBrowseSpace || editAction != nil {
-                        BrowseRowHeading(title: title, action: onBrowse, reservesChevronSpace: refreshStatus == nil)
+                        BrowseRowHeading(title: title, action: onBrowse, reservesChevronSpace: !hasStatusSlot)
                     }
                     else if let onHeadingTap { title.onTapGesture(perform: onHeadingTap) }
                     else { title }
@@ -218,14 +234,16 @@ public struct PlozziOSMediaSection<Content: View>: View {
                     .truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                MediaRowRefreshIndicator()
+                    // Reserve the control's width, not its tap-target height, in the title line.
+                    .padding(.trailing, hasStatusSlot ? MediaRowRefreshIndicator.size + MediaRowRefreshIndicator.headingSpacing : 0)
+                    .overlay(alignment: .trailing) { MediaRowRefreshIndicator(compact: !metrics.usesDesktopSizing) }
                 if onBrowse == nil, let onSeeAll {
                     Spacer()
                     Button("See all", action: onSeeAll)
                         .font(.subheadline)
                 }
             }
-                .frame(minHeight: reservesRefreshStatusSpace ? MediaRowRefreshIndicator.size : nil)
+                .frame(minHeight: metrics.usesDesktopSizing && hasStatusSlot ? MediaRowRefreshIndicator.size : nil)
                 .padding(.horizontal, horizontalInset ?? PlozziOSMediaRailLayout.pageInset(
                     for: sizeClass, usesDesktopSizing: metrics.usesDesktopSizing
                 ))
@@ -330,9 +348,10 @@ public struct PlozziOSHomeRailLayout<Content: View>: View {
         let resolved = metrics.sizingPosters(width: artworkWidth(for: count))
             .sizingLandscape(width: artworkWidth(for: landscapeCount))
         guard isContinueWatching else { return resolved }
-        return resolved.fittingContinueWatchingRail(
-            in: width, leadingInset: inset, spacing: spacing, cardStyle: cardStyle
-        )
+        return PlozziOSMediaRailLayout.continueWatchingRail(
+            in: width, inset: inset, metrics: resolved, cardStyle: cardStyle,
+            isPhone: UIDevice.current.userInterfaceIdiom == .phone
+        ).metrics
     }
 }
 

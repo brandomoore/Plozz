@@ -696,7 +696,7 @@ public struct MediaRowView: View {
                                 }
                             }
                             ForEach(liveChannels) { channel in
-                                HomeLiveTVCard(channel: channel, width: cardSlotWidth) { focused in
+                                HomeLiveTVCard(channel: channel, width: cardSlotWidth, isPoster: presentation == .poster) { focused in
                                     activity.pendingReport?.cancel()
                                     activity.pendingReport = nil
                                     onFocusEntered?()

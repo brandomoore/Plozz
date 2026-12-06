@@ -11,11 +11,13 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
 
     public let choice: HomeRowChoice
     public let source: Source
+    public let appearance: HomeRowAppearance
     public var id: HomeRowID { choice.id }
 
-    public init(choice: HomeRowChoice, source: Source) {
+    public init(choice: HomeRowChoice, source: Source, appearance: HomeRowAppearance = .init()) {
         self.choice = choice
         self.source = source
+        self.appearance = choice.collectionSection.map { .init(style: $0.cardStyle, titleLogo: $0.titleLogo) } ?? appearance
     }
 
     public var canBrowse: Bool {
@@ -95,21 +97,15 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
                 row.hasMore = preview.hasMore
                 guard !row.isEmptyOnHome else { return nil }
             }
-            let id: HomeRowID
-            if row.kind == .libraries {
-                id = .libraries
-            } else if let kind = HomeGlobalRow(rawValue: row.kind.rawValue) {
-                id = .global(kind)
-            } else {
-                return nil
-            }
-            guard let choice = shared.first(where: { $0.id == id }) else { return nil }
+            guard let choice = shared.first(where: { $0.id == row.kind.rowID }) else { return nil }
             return Self(choice: choice, source: .home(row))
         }
         var available = rows.filter { $0.kind != .libraries }.compactMap(entry)
-        let releaseRows = [(HomeGlobalRow.comingSoon, upcoming.comingSoon), (.upcoming, upcoming.upcoming)]
-        let previews = releaseRows.compactMap { kind, releases -> Self? in
-            guard !releases.isEmpty, let choice = shared.first(where: { $0.id == .global(kind) }) else { return nil }
+        let releaseRows = shared.filter(\.id.isUpcoming) + visibility.upcomingCopies
+        let previews = releaseRows.compactMap { choice -> Self? in
+            guard visibility.isHomeRowVisible(choice) else { return nil }
+            let releases = upcoming.releases(including: visibility.upcomingCategories(for: choice.id))
+            guard !releases.isEmpty else { return nil }
             return Self(choice: choice, source: .releases(releases))
         }
         let afterContinueWatching = available.firstIndex { $0.id == .global(.continueWatching) }.map { $0 + 1 } ?? 0
@@ -191,7 +187,7 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
             row = row.resolving(home: [
                 .continueWatching: content.continueWatching,
                 .comingSoon: upcoming.comingSoon.map(\.item),
-                .upcoming: upcoming.upcoming.map(\.item),
+                .upcoming: upcoming.releases(including: visibility.upcomingCategories(for: .global(.upcoming))).map(\.item),
                 .watchlist: content.watchlist,
                 .recentlyAdded: HomeRecentlyAddedPolicy.items(
                     content.recentlyAddedCandidates ?? content.latest,
@@ -253,12 +249,14 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
         return ordered.compactMap { byID[$0] }.map { entry in
             let name = visibility.homeRowName(for: entry.id)
             let choice = name.map { entry.choice.renamed(to: $0) } ?? entry.choice
+            let appearance = choice.collectionSection != nil ? entry.appearance : visibility.homeRowAppearance(for: entry.id)
             switch entry.source {
             case var .home(row):
                 row.customTitle = name
-                return Self(choice: choice, source: .home(row))
+                row.layoutOverride = appearance.style
+                return Self(choice: choice, source: .home(row), appearance: appearance)
             case .liveTV, .releases:
-                return Self(choice: choice, source: entry.source)
+                return Self(choice: choice, source: entry.source, appearance: appearance)
             case let .library(row):
                 var section = row.section.resolvingCollectionCovers(presentation.collectionCoverLayout(
                     at: LibraryPresentationSettings.collectionCoverAddress(for: entry.id)
@@ -278,8 +276,8 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
                 return Self(choice: choice, source: .library(.init(
                     section: section,
                     isLoading: row.isLoading, failure: row.failure, browseItem: row.browseItem,
-                    issue: issue, collectionCardStyle: row.collectionCardStyle
-                )))
+                    issue: issue, collectionCardStyle: appearance.style ?? row.collectionCardStyle
+                )), appearance: appearance)
             }
         }
     }

@@ -3,6 +3,34 @@ import XCTest
 
 @MainActor
 final class HomeSectionCatalogModelTests: XCTestCase {
+    func testUpcomingCopiesRetainIndependentFiltersNamesAndOrderInTheirOwnProfile() throws {
+        let suite = "UpcomingRowCopies.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = HomeLibraryVisibilityStore(defaults: defaults, namespace: "one")
+        let model = HomeLibraryVisibilityModel(store: store)
+        let catalog = HomeSectionCatalog(libraries: [])
+        let original = HomeRowID.global(.upcoming)
+        let movies = try model.addUpcomingRow(name: "Movie nights", categories: [.movies], catalog: catalog)
+        let mixed = try model.addUpcomingRow(name: "Everything", categories: UpcomingHomeCategory.all, catalog: catalog)
+        model.setUpcomingCategories([.seriesPremieres, .seasonPremieres], for: original)
+        var order = catalog.sections(in: model.visibility).enabled.filter { $0 != movies }
+        order.insert(movies, at: 0)
+        try model.reorderHomeSections(order, catalog: catalog)
+        try model.setHomeSectionVisible(false, id: original, catalog: catalog)
+
+        let saved = store.load()
+        XCTAssertEqual(catalog.sections(in: saved).enabled, order.filter { $0 != original })
+        XCTAssertEqual(saved.homeRowName(for: movies), "Movie nights")
+        XCTAssertEqual(saved.upcomingCategories(for: mixed), UpcomingHomeCategory.all)
+        XCTAssertEqual(saved.upcomingCategories(for: movies), [.movies])
+        XCTAssertEqual(saved.upcomingCategories(for: original), [.seriesPremieres, .seasonPremieres])
+        XCTAssertTrue(HomeLibraryVisibilityStore(defaults: defaults, namespace: "two").load().upcomingCopies.isEmpty)
+        try model.setHomeSectionVisible(false, id: movies, catalog: catalog)
+        try model.setHomeSectionVisible(true, id: movies, catalog: catalog)
+        XCTAssertEqual(store.load().upcomingCategories(for: movies), [.movies])
+    }
+
     func testCatalogPropagatesRecommendationOwnershipAndExplicitRetry() async throws {
         let suite = "HomeCatalogRecommendations.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -129,11 +157,11 @@ final class HomeSectionCatalogModelTests: XCTestCase {
         )
         await model.load(libraries: [], accounts: [account], visibility: visibility)
         let native = HomeRowID.server(accountID: account.account.id, section: "native")
-        XCTAssertEqual(model.catalog.sections(in: visibility.visibility).enabled, [native, .global(.comingSoon), .global(.upcoming)])
+        XCTAssertEqual(model.catalog.sections(in: visibility.visibility).enabled, [native, .global(.upcoming)])
         XCTAssertTrue(model.serverFailures.isEmpty)
         let loadedID = HomeSectionCatalogModel.loadID(libraries: [], accounts: [account], visibility: visibility)
         try visibility.setHomeSectionVisible(true, id: .libraries, catalog: model.catalog)
-        XCTAssertEqual(model.catalog.sections(in: visibility.visibility).enabled, [native, .global(.comingSoon), .global(.upcoming), .libraries])
+        XCTAssertEqual(model.catalog.sections(in: visibility.visibility).enabled, [native, .global(.upcoming), .libraries])
         XCTAssertEqual(
             HomeSectionCatalogModel.loadID(libraries: [], accounts: [account], visibility: visibility), loadedID,
             "Freezing a preset during an edit must not restart discovery or disable a lifted row."

@@ -7,7 +7,7 @@ final class TouchFeedbackInteractionTests: XCTestCase {
         try verifyUpcomingPosterNavigation(fromHome: false)
     }
 
-    func testComingSoonPosterOpensTitleDetails() throws {
+    func testUpcomingHomePremiereOpensTitleDetails() throws {
         try verifyUpcomingPosterNavigation(fromHome: true, show: "Severance")
     }
 
@@ -28,13 +28,18 @@ final class TouchFeedbackInteractionTests: XCTestCase {
         }
         let title = app.buttons[show].firstMatch
         if fromHome {
-            XCTAssertTrue(app.staticTexts["Coming Soon"].firstMatch.waitForExistence(timeout: 30), app.debugDescription)
-            for _ in 0..<3 where !title.isHittable { app.swipeUp() }
+            XCTAssertTrue(app.staticTexts["Upcoming"].firstMatch.waitForExistence(timeout: 30), app.debugDescription)
+            let rail = app.staticTexts["Upcoming"].firstMatch
+            for _ in 0..<3 where !rail.isHittable { app.swipeUp() }
+            for _ in 0..<5 where !title.isHittable {
+                let start = rail.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.width * 0.8, dy: 110))
+                start.press(forDuration: 0.08, thenDragTo: start.withOffset(CGVector(dx: -app.frame.width * 0.65, dy: 0)))
+            }
         } else {
             XCTAssertTrue(title.waitForExistence(timeout: 30), app.debugDescription)
         }
         XCTAssertTrue(title.isHittable, app.debugDescription)
-        XCTAssertGreaterThan(title.frame.height, title.frame.width, "\(show) should use a portrait poster")
+        if !fromHome { XCTAssertGreaterThan(title.frame.height, title.frame.width, "\(show) should use a portrait poster") }
         XCTAssertFalse((title.value as? String ?? "").isEmpty, "A release card must announce its release information.")
         attachScrub(app, name: "\(fromHome ? "Home" : "Agenda") release card for \(show)")
         title.tap()

@@ -1053,7 +1053,10 @@ watch history and planning-list behavior are documented in
   and Hero source selection uses the enabled library inventory. Discovering
   libraries for those controls must not restore a separate management list.
 - **Home rows** is one shared arrangement editor on TV, iPhone and iPad.
-  Normal rows open their own settings with a **Row name** field.
+  Rows share the custom editor's **Name**, **Layout**, and applicable landscape **Logo**
+  controls. **Default** restores a built-in row's native cards; Continue Watching
+  keeps its dedicated artwork and playback controls. Creating and editing a custom
+  row use the same full form, including content sources, sorting, and filtering.
   Saving applies a profile-specific heading,
   and clearing it restores the original heading. Names survive hiding, reordering,
   preset changes, and temporary source unavailability without renaming server content.
@@ -1103,6 +1106,13 @@ watch history and planning-list behavior are documented in
   the action from the editable rows. Edit/Done switches to native movement controls
   with no Hidden drop zone. Hero and Row style remain separate Home settings.
   Mobile uses the shared page inset without extra gutters.
+  **Upcoming** includes movies, series premieres, season premieres, and other
+  episodes by default. Each Upcoming row has its own **Include** choices.
+  In **Add row → Custom row → Content**, selecting only **Upcoming** creates a
+  release row with its own name, layout, and filters. Its preview uses the Home release
+  rail at Home's mobile width, without a second Settings inset. Adding other sources
+  uses the normal mixed-content editor instead. Hiding or reordering an Upcoming
+  row doesn't affect another copy or the full calendar.
   Add row separates **Custom row** from **Available rows** not already
   shown. Empty results omit the empty heading; discovery failures show source
   errors and Retry instead of claiming no rows are available. A custom row's
@@ -1555,6 +1565,9 @@ watch history and planning-list behavior are documented in
   without a subtitle-download provider. TV uses the shared whole-row menu in Subtitles;
   mobile includes it in Subtitles > Behavior. Prefer SDH permits regular-subtitle
   fallback; Only SDH does not. The same saved preference also filters searches.
+- **iCloud Sync > Sync Auto-Generated Plozz Channels** controls the generated guide
+  for every profile on this device, not other devices. It defaults on under existing iCloud consent.
+  Re-enabling adopts each profile's shared guide; other Live TV preferences continue syncing.
 - **iCloud Sync > Troubleshooting** remains reachable with sync off. The grouped
   breakdown is an on-demand local-ledger snapshot of encoded payload bytes and
   record counts, not an iCloud quota or network-usage measurement. Pending uploads

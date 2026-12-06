@@ -2,6 +2,26 @@ import CoreModels
 import CoreUI
 import SwiftUI
 
+public struct ChannelScheduleSyncToggle: View {
+    @AppStorage(DeviceSyncCategory.channelSchedules.preferenceKey) private var revision = "initial"
+    private let onEnable: () -> Void
+
+    public init(onEnable: @escaping () -> Void) { self.onEnable = onEnable }
+
+    public var body: some View {
+        Toggle("Sync Auto-Generated Plozz Channels", isOn: Binding(
+            get: { revision != "off" },
+            set: { enabled in
+                DeviceSyncCategory.channelSchedules.setEnabled(enabled)
+                if enabled { onEnable() }
+            }
+        ))
+        #if os(tvOS)
+        .toggleStyle(SettingsSwitchToggleStyle())
+        #endif
+    }
+}
+
 public struct SyncDataBreakdown: View {
     private let provider: SyncStatusProvider
     @State private var inventory: SyncDataInventory?

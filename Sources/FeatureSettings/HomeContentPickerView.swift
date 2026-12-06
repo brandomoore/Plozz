@@ -33,7 +33,7 @@ struct HomeContentPickerView: View {
                     .accessibilityIdentifier("home-content-playlists")
             }
             SettingsSectionGroup("Home") {
-                ForEach(HomeGlobalRow.allCases, id: \.self) { kind in
+                ForEach(HomeGlobalRow.selectable, id: \.self) { kind in
                     choice(.init(home: kind))
                 }
             }

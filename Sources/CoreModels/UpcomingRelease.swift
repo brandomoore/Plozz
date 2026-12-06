@@ -16,6 +16,21 @@ public enum UpcomingReleaseKind: String, CaseIterable, Codable, Hashable, Sendab
     case episode, digital
 }
 
+public enum UpcomingHomeCategory: String, CaseIterable, Codable, Sendable {
+    case movies, seriesPremieres, seasonPremieres, otherEpisodes
+
+    public static let all = Set(allCases)
+
+    public var title: LocalizedStringResource {
+        switch self {
+        case .movies: "Movies"
+        case .seriesPremieres: "Series premieres"
+        case .seasonPremieres: "Season premieres"
+        case .otherEpisodes: "Other episodes"
+        }
+    }
+}
+
 /// An announced release, not a promise that the media is in a server library.
 /// `item` is always the real title used by the existing detail navigation.
 public struct UpcomingRelease: Identifiable, Equatable, Codable, Sendable {
@@ -48,8 +63,12 @@ public struct UpcomingRelease: Identifiable, Equatable, Codable, Sendable {
         self.regionCode = regionCode
     }
 
-    var isMovieOrPremiere: Bool {
-        kind == .digital || episodes.contains { $0.episodeNumber == 1 || $0.absoluteEpisodeNumber == 1 }
+    var homeCategory: UpcomingHomeCategory {
+        if kind == .digital { return .movies }
+        if episodes.contains(where: { $0.absoluteEpisodeNumber == 1 || ($0.seasonNumber == 1 && $0.episodeNumber == 1) }) {
+            return .seriesPremieres
+        }
+        return episodes.contains { $0.episodeNumber == 1 } ? .seasonPremieres : .otherEpisodes
     }
 
     public mutating func excludeFromHome(_ presence: EpisodePresenceIndex) {
@@ -132,6 +151,17 @@ public struct UpcomingRelease: Identifiable, Equatable, Codable, Sendable {
         return subtitle
     }
 
+    public var isOpeningBatch: Bool {
+        episodes.count > 1 && episodes.compactMap { $0.episodeNumber ?? $0.absoluteEpisodeNumber }.sorted() == Array(1...episodes.count)
+    }
+
+    public var cardCue: LocalizedStringResource {
+        if isOpeningBatch {
+            return "First \(episodes.count) episodes"
+        }
+        return posterSubtitle ?? "Digital"
+    }
+
     public static func titleKey(for item: MediaItem) -> String {
         for case .external(let source, let value) in MediaItemIdentity.identities(for: item) {
             return "\(item.kind.rawValue)|\(source)|\(value)"
@@ -165,7 +195,7 @@ public struct UpcomingFilters: Equatable, Codable, Sendable {
         if mediaType == .shows && release.kind != .episode { return false }
         if mediaType == .movies && release.kind == .episode { return false }
         if hideWatchedMovies && release.item.kind == .movie && release.item.isPlayed { return false }
-        return !premieresOnly || release.isMovieOrPremiere
+        return !premieresOnly || release.homeCategory != .otherEpisodes
     }
 }
 
@@ -250,49 +280,49 @@ public enum UpcomingReleaseBuilder {
 }
 
 public struct UpcomingHomeReleases: Sendable {
-    public let upcoming: [UpcomingRelease]
-    public let comingSoon: [UpcomingRelease]
+    private let candidates: [UpcomingRelease]
+    private let limit: Int
+
+    public var upcoming: [UpcomingRelease] { releases(including: UpcomingHomeCategory.all) }
+    // Previously saved custom collection sources may still reference Coming Soon.
+    public var comingSoon: [UpcomingRelease] { releases(including: [.movies, .seriesPremieres, .seasonPremieres]) }
 
     public init(
         _ releases: [UpcomingRelease], hiddenTitles: Set<String> = [],
         continuingEpisodes: [MediaItem] = [],
         now: Date = Date(), calendar: Calendar = .current, limit: Int = 20
     ) {
-        guard !releases.isEmpty else {
-            upcoming = []
-            comingSoon = []
-            return
-        }
+        self.limit = limit
         let today = calendar.startOfDay(for: now)
-        var upcoming: [UpcomingRelease] = [], comingSoon: [UpcomingRelease] = []
-        var seenTitles = Set<String>(), seenPremieres = Set<String>()
+        var seenTitles = Set<String>()
         let continuing = ContinuingSeries(episodes: continuingEpisodes)
         let eligible = releases.compactMap { release -> UpcomingRelease? in
             guard release.date >= today, !hiddenTitles.contains(release.titleKey),
                   !continuing.contains(release.item) else { return nil }
             return release.homeRelease(now: now)
         }
-        for release in eligible.sorted(by: { $0.date == $1.date ? $0.id < $1.id : $0.date < $1.date }) {
-            if upcoming.count >= limit && comingSoon.count >= limit { break }
-            // A show whose next event is its premiere isn't an ongoing show yet.
+        candidates = eligible.sorted { $0.date == $1.date ? $0.id < $1.id : $0.date < $1.date }.filter { release in
+            // Excluding premieres must not surface episode two of a show that hasn't premiered.
             let isNext = seenTitles.insert(release.titleKey).inserted
-            if release.isMovieOrPremiere {
-                if comingSoon.count < limit, seenPremieres.insert(release.titleKey).inserted {
-                    comingSoon.append(release)
-                }
-            } else if isNext, upcoming.count < limit {
-                upcoming.append(release)
-            }
+            return isNext || release.homeCategory != .otherEpisodes
         }
-        self.upcoming = upcoming
-        self.comingSoon = comingSoon
+    }
+
+    public func releases(including categories: Set<UpcomingHomeCategory>) -> [UpcomingRelease] {
+        guard limit > 0, !categories.isEmpty else { return [] }
+        var result: [UpcomingRelease] = [], seen = Set<String>()
+        for release in candidates where categories.contains(release.homeCategory) && seen.insert(release.titleKey).inserted {
+            result.append(release)
+            if result.count == limit { break }
+        }
+        return result
     }
 
     /// Date-only listings have no broadcast time: recheck on entering and leaving their local air day.
     public func nextEpisodeBoundary(
-        after now: Date, includeUpcoming: Bool, includePremieres: Bool, calendar: Calendar = .current
+        after now: Date, including categories: Set<UpcomingHomeCategory>, calendar: Calendar = .current
     ) -> Date? {
-        let visible = (includeUpcoming ? upcoming : []) + (includePremieres ? comingSoon : [])
+        let visible = releases(including: categories)
         return visible.flatMap(\.episodes).compactMap { episode -> Date? in
             if episode.datePrecision == .dateAndTime { return episode.airDate > now ? episode.airDate : nil }
             guard let day = calendar.dateInterval(of: .day, for: episode.airDate) else { return nil }

@@ -32,6 +32,7 @@ public extension EnvironmentValues {
 struct MediaRowRefreshIndicator: View {
     static let size: CGFloat = 44
     static let headingSpacing: CGFloat = 8
+    private let compact: Bool
     @Environment(\.mediaRowRefreshStatus) private var status
     @Environment(\.themePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -40,6 +41,10 @@ struct MediaRowRefreshIndicator: View {
         let report: PlaybackDiagnosticReport
     }
     @State private var presentedFailure: PresentedFailure?
+
+    init(compact: Bool = false) {
+        self.compact = compact
+    }
 
     var body: some View {
         if let status {
@@ -56,11 +61,9 @@ struct MediaRowRefreshIndicator: View {
                         .scaleEffect(0.85, anchor: .leading)
                         .accessibilityLabel("Refreshing")
                 } else if let failure = status.failure {
-                    Button("Details", systemImage: "exclamationmark.circle") {
+                    failureButton {
                         presentedFailure = PresentedFailure(report: status.report ?? .homeSection(.failed(failure), provider: nil))
                     }
-                        .labelStyle(.iconOnly)
-                        .plozzPageActionButton(role: .secondary)
                         .help("Unable to refresh")
                         .accessibilityLabel("Refresh details")
                         .accessibilityHint("Unable to refresh")
@@ -76,6 +79,23 @@ struct MediaRowRefreshIndicator: View {
                     status.onRetry()
                 }
             }
+        }
+    }
+
+    @ViewBuilder private func failureButton(action: @escaping () -> Void) -> some View {
+        if compact {
+            Button(action: action) {
+                Image(systemName: "exclamationmark.circle")
+                    .font(.subheadline)
+                    .foregroundStyle(palette.primaryText)
+                    .frame(width: Self.size, height: Self.size, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        } else {
+            Button("Details", systemImage: "exclamationmark.circle", action: action)
+                .labelStyle(.iconOnly)
+                .plozzPageActionButton(role: .secondary)
         }
     }
 }

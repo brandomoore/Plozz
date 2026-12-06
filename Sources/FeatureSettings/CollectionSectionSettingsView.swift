@@ -30,6 +30,8 @@ struct CollectionSectionSettingsView: View {
     let accounts: [ResolvedAccount]
     let spoilerSettings: SpoilerSettings
     @State private var draft: CollectionSection
+    @State private var upcomingCategories = UpcomingHomeCategory.all
+    @State private var upcomingStyle: CollectionSection.CardStyle?
     @State private var preview: LoadState<[MediaItem]> = .idle
     @State private var previewFailure: AppError?
     @State private var previewHasMore = false
@@ -44,7 +46,6 @@ struct CollectionSectionSettingsView: View {
     @State private var exitConfirmation = SettingsPageBackConfirmation()
     @Environment(HeroSettingsModel.self) private var hero: HeroSettingsModel?
     #endif
-    @FocusState private var isNameFocused: Bool
     @Environment(CardStyleSettingsModel.self) private var cards
     @Environment(\.homeContentSnapshot) private var homeSnapshot
     @Environment(\.locale) private var locale
@@ -60,6 +61,15 @@ struct CollectionSectionSettingsView: View {
 
     private var presentedCardStyle: CollectionSection.CardStyle {
         usesShowcase ? draft.cardStyle.showcaseStyle : draft.cardStyle
+    }
+
+    // Previously saved collection rows keep their query and media-card presentation.
+    private var createsUpcomingRow: Bool {
+        isNew && draft.sources.count == 1 && draft.sources.first?.home == .upcoming
+    }
+
+    private var upcomingAppearance: HomeRowAppearance {
+        .init(style: upcomingStyle, titleLogo: draft.titleLogo)
     }
 
     init(
@@ -121,56 +131,42 @@ struct CollectionSectionSettingsView: View {
                 }
                 .buttonStyle(SettingsFormButtonStyle())
                 .accessibilityIdentifier("collection-section-source")
-                #if os(tvOS)
-                if !isNew {
-                    HomeEditorAutosavingNameInput(
-                        "Name", name: draft.name, prompt: draft.localizedContentTitle.map(Text.init) ?? Text(verbatim: draft.contentTitle),
-                        identifier: "collection-section-name", axis: .horizontal
-                    ) { value in
+                HomeRowNameField(
+                    name: $draft.name, prompt: draft.localizedContentTitle.map(Text.init) ?? Text(verbatim: draft.contentTitle),
+                    identifier: "collection-section-name", autosave: isNew ? nil : { value in
                         guard var saved = visibility.visibility.collectionSections.first(where: { $0.id == draft.id })
                         else { throw AppError.notFound }
                         saved.name = value
                         guard canSaveSources(saved) else { throw AppError.notFound }
                         try visibility.saveCollectionSection(saved, catalog: currentCatalog)
                         draft.name = value
+                    })
+                if !createsUpcomingRow {
+                    SettingsMenuRow(title: "Sort", value: sortValue, minimumContentHeight: 44) {
+                        HomeContentSortOptions(query: $draft.query)
                     }
-                } else {
-                    nameInput
-                }
-                #else
-                nameInput
-                #endif
-                SettingsMenuRow(title: "Sort", value: sortValue, minimumContentHeight: 44) {
-                    HomeContentSortOptions(query: $draft.query)
-                }
-                .accessibilityIdentifier("collection-section-sort")
-                SettingsMenuRow(title: "Filter", value: filterValue, minimumContentHeight: 44) {
-                    HomeContentFilterOptions(query: $draft.query)
-                }
-                .accessibilityIdentifier("collection-section-filter")
-                SettingsMenuRow(title: "Layout", value: Text(presentedCardStyle.title), minimumContentHeight: 44) {
-                    Picker("Layout", selection: Binding(
-                        get: { presentedCardStyle },
-                        set: { if $0 != presentedCardStyle { draft.cardStyle = $0 } }
-                    )) {
-                        ForEach(CollectionSection.CardStyle.allCases.filter { !usesShowcase || $0 != .featured }, id: \.self) { style in
-                            Text(style.title).tag(style)
-                        }
+                    .accessibilityIdentifier("collection-section-sort")
+                    SettingsMenuRow(title: "Filter", value: filterValue, minimumContentHeight: 44) {
+                        HomeContentFilterOptions(query: $draft.query)
                     }
+                    .accessibilityIdentifier("collection-section-filter")
                 }
-                .accessibilityIdentifier("collection-section-card-style")
-                if draft.cardStyle == .landscape {
-                    SettingsMenuRow(title: "Logo", value: Text(draft.titleLogo.title), minimumContentHeight: 44) {
-                        Picker("Logo", selection: $draft.titleLogo) {
-                            ForEach(LandscapeTitleLogo.allCases, id: \.self) { mode in
-                                Text(mode.title).tag(mode)
-                            }
-                        }
-                    }
-                    .accessibilityIdentifier("collection-section-title-logo")
-                }
+                HomeRowLayoutFields(
+                    style: Binding(get: { createsUpcomingRow ? upcomingStyle : draft.cardStyle }, set: { style in
+                        upcomingStyle = style
+                        if let style { draft.cardStyle = style }
+                    }),
+                    titleLogo: $draft.titleLogo, allowsDefault: createsUpcomingRow, showsLogo: true, isShowcase: usesShowcase
+                )
             }
-            if !draft.sources.isEmpty {
+            if createsUpcomingRow {
+                UpcomingRowFilters(included: $upcomingCategories)
+                UpcomingRowEditorPreview(
+                    title: draft.localizedTitle.map(Text.init) ?? Text(verbatim: draft.title),
+                    sample: homeSnapshot?.layoutSample(for: .global(.upcoming), visibility: visibility.visibility),
+                    included: upcomingCategories, appearance: upcomingAppearance, spoilers: spoilerSettings, isShowcase: usesShowcase
+                )
+            } else if !draft.sources.isEmpty {
                 previewContent
                 .padding(.top, 8)
                 .accessibilityIdentifier("collection-section-preview")
@@ -226,7 +222,9 @@ struct CollectionSectionSettingsView: View {
                 libraries: libraries, accounts: accounts, allowsEmpty: isNew
             )
         }
-        .task(id: request) { [request] in await loadPreview(request) }
+        .task(id: request) { [request] in
+            if !createsUpcomingRow { await loadPreview(request) }
+        }
         .environment(\.plozzCardCaptionView, .home)
         .environment(\.plozzCardCaptionSettings, cards.captions)
         .environment(\.plozzArtworkSettings, cards.artwork)
@@ -247,16 +245,6 @@ struct CollectionSectionSettingsView: View {
 
     private var filterValue: Text {
         draft.query.activeFilterCount == 0 ? Text("All") : Text(verbatim: draft.query.filterSummary(in: locale))
-    }
-
-    private var nameInput: some View {
-        SettingsInputRow("Name", axis: .horizontal) {
-            TextField("Name", text: $draft.name, prompt: draft.localizedContentTitle.map(Text.init) ?? Text(verbatim: draft.contentTitle))
-                .focused($isNameFocused)
-                .submitLabel(.done)
-                .onSubmit { isNameFocused = false }
-                .accessibilityIdentifier("collection-section-name")
-        }
     }
 
     private var explicitSaveAction: some View {
@@ -312,8 +300,12 @@ struct CollectionSectionSettingsView: View {
 
     private func save() throws {
         guard canSaveSources(draft) else { throw AppError.notFound }
-        try visibility.saveCollectionSection(draft, catalog: currentCatalog)
-        isNameFocused = false
+        if createsUpcomingRow {
+            try visibility.addUpcomingRow(name: draft.name, categories: upcomingCategories,
+                                         appearance: upcomingAppearance, catalog: currentCatalog)
+        } else {
+            try visibility.saveCollectionSection(draft, catalog: currentCatalog)
+        }
     }
 
     private func canSaveSources(_ section: CollectionSection) -> Bool {

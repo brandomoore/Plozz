@@ -1,13 +1,30 @@
 import Foundation
 
+public struct HomeRowAppearance: Codable, Equatable, Sendable {
+    public var style: CollectionSection.CardStyle?
+    public var titleLogo: LandscapeTitleLogo
+
+    public init(style: CollectionSection.CardStyle? = nil, titleLogo: LandscapeTitleLogo = .off) {
+        self.style = style
+        self.titleLogo = titleLogo
+    }
+}
+
 /// Stable row identity, never a localized heading or a changing recommendation subject.
 public enum HomeRowID: Hashable, Codable, Sendable {
     case global(HomeGlobalRow)
     case libraries
     case liveTV
+    case discovery
     case library(key: String, section: String)
     case server(accountID: String, section: String)
     case section(String)
+    case upcomingCopy(UUID)
+
+    public var isUpcoming: Bool {
+        if case .upcomingCopy = self { return true }
+        return self == .global(.upcoming)
+    }
 
     public static func library(_ key: String, kind: LibraryHomeRowKind) -> Self {
         .library(key: key, section: kind.rawValue)
@@ -28,7 +45,9 @@ public enum HomeRowID: Hashable, Codable, Sendable {
         case let .global(row): return "home-\(row.rawValue)"
         case .libraries: return "home-libraries"
         case .liveTV: return "home-live-tv"
+        case .discovery: return "home-discover"
         case let .section(id): return "home-section-\(id)"
+        case let .upcomingCopy(id): return "home-upcoming-\(id.uuidString)"
         case let .library(key, section):
             return "home-library-\(key.utf8.count):\(key)-\(section)"
         case let .server(accountID, section):
@@ -67,7 +86,7 @@ public struct HomeRowChoice: Identifiable, Equatable, Sendable {
     }
 
     public static var shared: [Self] {
-        HomeGlobalRow.allCases.map {
+        HomeGlobalRow.selectable.map {
             Self(id: .global($0), title: $0.rawValue, localizedTitle: $0.title,
                  isProviderDefault: $0 != .recentlyAdded)
         } + [
@@ -77,6 +96,17 @@ public struct HomeRowChoice: Identifiable, Equatable, Sendable {
                  isProviderDefault: false, isLegacyDefault: false)
         ]
     }
+
+    public static func upcomingCopy(_ id: UUID) -> Self {
+        Self(id: .upcomingCopy(id), title: "Upcoming", localizedTitle: HomeGlobalRow.upcoming.title,
+             isProviderDefault: false, isLegacyDefault: false)
+    }
+
+    public static let discovery = Self(
+        id: .discovery, title: "Discovery",
+        localizedTitle: LocalizedStringResource("home.row.discovery", defaultValue: "Discovery"),
+        isProviderDefault: false
+    )
 
     public func renamed(to name: String) -> Self {
         Self(
@@ -179,7 +209,7 @@ public struct HomeRowCustomization: Codable, Equatable, Sendable {
     public func isVisible(_ id: HomeRowID, providerDefault: Bool) -> Bool {
         if hidden.contains(id) { return false }
         if shown.contains(id) { return true }
-        if id == .global(.comingSoon) || id == .global(.upcoming) { return true }
+        if id == .global(.upcoming) { return true }
         switch defaults {
         case .matchServer:
             guard let resolvedDefaults else { return providerDefault }
@@ -202,7 +232,7 @@ public struct HomeRowCustomization: Codable, Equatable, Sendable {
     private static func isCombinedRow(_ id: HomeRowID) -> Bool {
         switch id {
         case .global, .libraries, .liveTV: return true
-        case .library, .server, .section: return false
+        case .library, .server, .section, .discovery, .upcomingCopy: return false
         }
     }
 

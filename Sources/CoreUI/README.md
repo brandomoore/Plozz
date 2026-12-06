@@ -68,9 +68,10 @@ with `browsingRow`; existing collection-detail `onSeeAll` headers elsewhere keep
 their behavior. Passing `nil` opts into Home browsing without showing an action
 or falling back to the old header action. Browse actions carry no media identity
 or context-menu actions.
-Horizontal card rails fit a whole number of cards plus one quarter of the next
-visible card. Density and text size select the number of cards; they must not
-scale away the quarter-card preview. On Apple TV, Text Size scales row headings
+Horizontal card rails normally fit a whole number of cards plus one quarter of the next
+visible card. On iPhone, landscape Continue Watching and the default release rows instead
+show one full card and half of the next at Default density and standard text size.
+On Apple TV, Text Size scales row headings
 and captions; portrait, Libraries, ordinary landscape and Featured rows make
 room for larger labels by fitting fewer cards. Two neighboring text settings
 can therefore have different type sizes but the same card width. Continue
@@ -216,7 +217,7 @@ not presented-frame timing; see [diagnostic interpretation](../../docs/performan
 `PlozzMetrics.desktop` supplies artwork width limits for the iOS-on-Mac shell
 without scaling touch controls, captions, or overlays with the artwork.
 `fittingDesktopRail` resolves those limits against the content viewport, leaving
-a quarter of the next picture at every width. The iPhone and iPad rails
+a quarter of the next picture at every width. Touch rails using the quarter-card fit
 also choose a whole-card count before fitting the artwork; frame insets
 and gaps do not count toward the preview. Native view alignment keeps the
 same leading inset between swipes and leaves the final card reachable.
@@ -1205,10 +1206,11 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   keeps the summary/source concise and wraps native recovery actions at narrow
   widths. Detailed explanations stay behind Details. Inline Settings warnings
   reuse the status content without adopting Home's full rail header.
-- **Mobile media corners** — posters and Continue Watching share a 12pt artwork
+- **Mobile media corners** — posters, Continue Watching, Featured and release cards share a 12pt artwork
   radius at every display size and responsive width. Borderless cards use that
   radius directly; glass frames add their inset to remain concentric. Loaded
-  artwork, missing-art placeholders, and skeletons agree. TV rounding is unchanged.
+  artwork, missing-art placeholders, and skeletons agree. Apple TV keeps its
+  native focus clipping and uses the TV media radius for custom clips.
   Regular artwork progress bars use the shared Detailed bar metric described
   above, including its density and Dynamic Type scaling.
   Mobile library, episode, and download artwork uses the same metric, keeping
@@ -1429,8 +1431,9 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   the selected artwork when queued; existing offline artwork is not re-fetched
   after a settings change. Clip-specific extra thumbnails, people, channel
   branding, and spoiler protection retain their separate semantics.
-  When card captions are hidden, folder and missing-art placeholders carry the
-  existing spoiler-safe title inside the artwork slot. Loaded art remains
+  Poster cards keep a blank artwork slot while the source is being selected or
+  loaded. Only when no usable artwork remains does the fallback icon appear,
+  with the existing spoiler-safe title inside the slot if captions are hidden. Loaded art remains
   label-free, visible captions are not duplicated, and loading/failure never
   changes card height. Spoiler blur applies to images, not fallback names.
   The mobile series episode rail and Episode Info use `EpisodeArtworkSource`.

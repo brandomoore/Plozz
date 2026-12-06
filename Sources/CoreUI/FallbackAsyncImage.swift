@@ -183,6 +183,7 @@ public struct FallbackAsyncImage<Content: View, Placeholder: View>: View {
     /// Supplies the resolver's initial cached bitmap directly to native artwork,
     /// retaining one content identity while an uncached image arrives. The key
     /// identifies the displayed resolution, including its source/policy boundary.
+    /// Without a bitmap, a nil key means pending; a key means this request finished without art.
     public func resolvedBitmap<ResolvedContent: View>(
         reportingHeroArtwork id: String? = nil,
         replay: ArtworkBitmapReplay? = nil,
@@ -741,10 +742,8 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
         Group {
             switch content {
             case .bitmap(let render):
-                render(
-                    selectedDisplayIdentity == displayIdentity ? image : nil,
-                    selectedDisplayIdentity == displayIdentity ? loadedKey : nil
-                )
+                let current = selectedDisplayIdentity == displayIdentity
+                render(current ? image : nil, current && (image != nil || artworkUnavailable) ? loadedKey : nil)
             case .image(let render):
                 if let posterAnchor {
                     let shouldFade = !reduceMotion && image != nil && posterAnchor.view.map {
@@ -808,12 +807,14 @@ private struct FilteredArtworkImage<Content: View, Placeholder: View>: View {
     }
 
     @ViewBuilder private var pendingArtwork: some View {
-        if showsPlaceholderWhileLoading || (resolved && image == nil) {
+        if showsPlaceholderWhileLoading || artworkUnavailable {
             placeholder()
         } else {
             palette.fill
         }
     }
+
+    private var artworkUnavailable: Bool { image == nil && resolved && loadedKey == taskKey }
 
     private func resolve() async {
         guard !Task.isCancelled else { return }

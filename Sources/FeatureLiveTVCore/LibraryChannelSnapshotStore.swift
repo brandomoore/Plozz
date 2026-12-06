@@ -151,9 +151,9 @@ public actor LibraryChannelSnapshotStore: LibraryChannelSnapshotStaging, Applica
         for snapshot in snapshots {
             try snapshot.validate()
             count += snapshot.items.count
-            guard count <= LibraryChannelPortableState.maximumItems else {
+            guard count <= LibraryChannelPortableState.maximumSyncedItems else {
                 LiveTVSyncLimitDiagnostic.record(.libraryItems, observed: count,
-                                                  maximum: LibraryChannelPortableState.maximumItems)
+                                                  maximum: LibraryChannelPortableState.maximumSyncedItems)
                 throw LibraryChannelError.catalogTooLarge
             }
         }
