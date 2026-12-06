@@ -33,7 +33,7 @@ final class LibraryNavigationTests: XCTestCase {
                                        expectedTitle: "Connect Seerr in Settings")
     }
 
-    func testClosingSiriPlayerDoesNotPlayTheSameRequestAgain() async throws {
+    func testClosingSiriPlayerReturnsToTitleDetailWithoutReplaying() async throws {
         let fixture = LibraryNavigationFixture()
         let app = try makeApp(fixture: fixture)
         try await assertLinkShowsDetail(.spokenTitle("Lighthouse 2026", action: .play), app: app,
@@ -97,17 +97,18 @@ final class LibraryNavigationTests: XCTestCase {
         XCTAssertEqual(tabs.selectedTab?.title ?? tabs.selectedViewController?.tabBarItem.title, "Search")
         route.request = request
         try await waitUntil(window: window, timeout: .seconds(25)) { host.presentedViewController?.viewIfLoaded?.window != nil }
+        let destination = try XCTUnwrap(host.presentedViewController)
         if let closePlayer {
             try await waitUntil(window: window, timeout: .seconds(15)) {
-                host.presentedViewController?.presentedViewController is PlozziOSOrientationHostingController
+                destination.presentedViewController is PlozziOSOrientationHostingController
             }
-            let player = try XCTUnwrap(host.presentedViewController?.presentedViewController as? PlozziOSOrientationHostingController)
+            let player = try XCTUnwrap(destination.presentedViewController as? PlozziOSOrientationHostingController)
             await closePlayer(player)
-            try await waitUntil(window: window) { route.request == nil && host.presentedViewController == nil }
-            XCTAssertEqual(tabs.selectedTab?.title ?? tabs.selectedViewController?.tabBarItem.title, "Search")
-            return
+            try await waitUntil(window: window) { destination.presentedViewController == nil }
+            XCTAssertIdentical(route.request, request)
+            XCTAssertIdentical(host.presentedViewController, destination)
         }
-        let cover = try XCTUnwrap(host.presentedViewController?.view)
+        let cover = try XCTUnwrap(destination.viewIfLoaded)
         let deadline = ContinuousClock.now + .seconds(12)
         var visibleText: [String] = []
         repeat {

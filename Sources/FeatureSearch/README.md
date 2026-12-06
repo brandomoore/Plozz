@@ -42,8 +42,8 @@ saved entities don't authorize playback or watchlist writes after a profile
 switch. The watchlist confirmation names Plozz's list. Plozz doesn't donate
 the household catalog or signed artwork URLs to Spotlight.
 
-On iPhone/iPad, closing a Siri-launched player returns to the previous tab
-without running the request again. Ordinary detail links still open the title.
+On iPhone/iPad, closing a Siri-launched player returns to the title’s detail
+page without replaying the request. Closing that page returns to the previous tab.
 **Review Missing Seasons** takes the show name as text, resolves exact series
 matches after profile admission, and opens the existing season picker.
 It never submits a Seerr request on its own.
