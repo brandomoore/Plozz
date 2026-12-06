@@ -756,6 +756,16 @@ observable without advancing freshness. Missing windows load on demand. This
 policy does not promise background execution while the OS suspends the app.
 Standalone prototype-source fetching retains its separate existing HTTP cache.
 
+Scrolling within the same server and time window lets an in-flight guide block
+finish, then requests the latest visible rows. Intermediate scroll positions
+are not queued. Leaving the guide or changing authorization cancels the work.
+
+A Jellyfin-compatible server can explicitly advertise a remote live HTTP
+channel that needs neither a tuner handle nor transcoding. Plozz uses the
+account's normal stream endpoint for that source, not the supplied external
+URL. Ordinary tuner sources still require an owned handle; a direct-play flag
+alone is not enough.
+
 Successful empty IPTV windows become retryable on use after 60 seconds. Truly
 empty XMLTV sources (no programme elements) use the same maximum negative-cache
 lifetime, honoring shorter HTTP freshness, including after restoration and

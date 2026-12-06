@@ -1370,6 +1370,27 @@ final class LiveChannelPlayerModelTests: XCTestCase {
         XCTAssertEqual(engine.stopCount, 1)
     }
 
+    func testConfirmedAudioOnlyChannelPlaysBeyondVideoStartupDeadlineAndResetsOnRetune() async {
+        let clock = LiveTestClock()
+        let engine = LiveEngineSpy()
+        engine.liveSnapshot.firstFrameReady = false
+        engine.isAudioOnlyPlaybackReady = true
+        let model = makeModel(engine: engine, clock: clock)
+        defer { model.stop() }
+        await model.start()
+        clock.now = 40
+        model.refreshFromEngine()
+        XCTAssertEqual(model.phase, .playing)
+        XCTAssertTrue(model.hasStartedPlayback)
+        XCTAssertFalse(model.hasPresentedFrame)
+        engine.isAudioOnlyPlaybackReady = false
+        await model.changeSource(channelID: "next", streamURL: URL(string: "https://example.invalid/next.ts")!)
+        XCTAssertFalse(model.hasStartedPlayback)
+        clock.now = 80
+        model.refreshFromEngine()
+        XCTAssertEqual(model.phase, .failed(.startupTimedOut))
+    }
+
     func testStallAllowsEngineRecoveryButIsStillBounded() async {
         let clock = LiveTestClock()
         let engine = LiveEngineSpy()
@@ -1965,7 +1986,7 @@ final class LiveChannelPlaybackStartPolicyTests: XCTestCase {
             sourceMatches: sourceMatches,
             isExpanded: isExpanded,
             phase: phase,
-            hasPresentedFrame: hasPresentedFrame
+            hasStartedPlayback: hasPresentedFrame
         )
     }
 }
@@ -2171,6 +2192,7 @@ final class LiveEngineSpy: LiveChannelEngine {
     var livePlaybackFailureDiagnostic: PlaybackFailureDiagnostic?
     var liveTelemetry: EngineLiveTelemetry?
     var isCapturingLiveFailureDiagnostic = false
+    var isAudioOnlyPlaybackReady = false
     let outputView = UIView()
     var liveSnapshot = LiveChannelEngineSnapshot(
         phase: .playing, firstFrameReady: true, position: 100,

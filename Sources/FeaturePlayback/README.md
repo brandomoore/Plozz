@@ -769,7 +769,11 @@ programme boundaries and live-clock reconciliation close the same gate; decoder
 playback continues underneath it. Readiness changes are pushed immediately, not
 delayed until the watch-reporting timer. Readiness never overrides the requested mute,
 pause intent, or multiview audio owner. Confirmed audio-only output uses its own
-readiness signal; external playback retains the engine's receiver-readiness
+readiness signal. A playing radio station clears the startup indicator and
+fullscreen fade without emitting a video first-frame event. Native HLS also
+requires an enabled audio track on the current ready item, no video track and
+no variant advertising video. A video stream without a picture still times out.
+External playback retains the engine's receiver-readiness
 contract rather than waiting for a local video layer.
 
 On tvOS, opening a fullscreen HDR channel uses the same probe-aware fade as

@@ -1175,7 +1175,14 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     public var supportsConcurrentPlayback: Bool { true }
     public var isAudioOnlyPlaybackReady: Bool {
-        status == .ready && engine.isSessionReady && engine.playbackBackend == .audio
+        guard status == .ready, engine.isSessionReady else { return false }
+        if engine.playbackBackend == .audio { return true }
+        guard liveAttemptGate.activeGeneration != nil, engine.videoRoute == .remoteBypass,
+              bypassAudio.permitsRadio, let item = bypassAudio.item, item === engine.currentAVPlayer?.currentItem,
+              item.status == .readyToPlay, item.presentationSize == .zero else { return false }
+        let tracks = item.tracks
+        return tracks.contains { $0.isEnabled && $0.assetTrack?.mediaType == .audio }
+            && tracks.allSatisfy { $0.assetTrack != nil && $0.assetTrack?.mediaType != .video }
     }
 
     public func configureLiveOutput(_ policy: LiveChannelOutputPolicy) {
@@ -1957,6 +1964,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         var source: Source?
         var tracks: [MediaTrack] = []
         var selectedID: Int?
+        var permitsRadio = false
     }
     private var bypassAudio = BypassAudio()
     // Source IDs belong to provider renegotiation, never to the rendition's demuxer.
@@ -1979,6 +1987,13 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             var next = BypassAudio(item: item)
             let options = group?.options.filter(\.isPlayable) ?? []
             let muxed = item.tracks.filter { $0.assetTrack?.mediaType == .audio }
+            // A direct media playlist has no variants. If a master exists, an audio track
+            // alone must never clear the startup watchdog for an advertised video rendition.
+            if self.liveAttemptGate.activeGeneration != nil, muxed.contains(where: \.isEnabled),
+               !item.tracks.contains(where: { $0.assetTrack?.mediaType == .video }),
+               let asset = item.asset as? AVURLAsset, let variants = try? await asset.load(.variants) {
+                next.permitsRadio = variants.allSatisfy { $0.videoAttributes == nil && $0.audioAttributes != nil }
+            }
             if let group, !options.isEmpty, options.count > 1 || muxed.count <= 1 {
                 next.source = .selectionGroup(group, options)
                 let singleAudio = options.count == 1 && muxed.count == 1
@@ -2018,7 +2033,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 "audio BYPASS options=\(options.count) muxed=\(muxed.count) offered=\(next.tracks.count)"
             )
             let changed = next.tracks != self.bypassAudio.tracks || next.selectedID != self.bypassAudio.selectedID
+            let readinessChanged = next.permitsRadio != self.bypassAudio.permitsRadio
             self.bypassAudio = next
+            if readinessChanged { self.onLiveOutputReadinessChanged?() }
             if changed {
                 self.audioTracks = next.tracks
                 self.onTracksChanged?()

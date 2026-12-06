@@ -56,6 +56,7 @@ struct PrototypeBrowser: View {
     @State private var guideWidth: CGFloat = 0
     @State private var timeline = PrototypeTimelineScroll()
     @State private var appliedPreparationRevision = 0
+    @State private var serverGuideWork = PrototypeServerGuideWork()
     @Environment(LiveTVGuidePreparationModel.self) private var guidePreparation: LiveTVGuidePreparationModel?
     @State private var uikitGuide = UIKitGuideControllerHandle()
     @FocusState private var recoveryFocused: Bool
@@ -65,16 +66,14 @@ struct PrototypeBrowser: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.layoutDirection) private var layoutDirection
 
-    private struct GuideWorkRequest: Equatable {
-        let window: PrototypeServerGuideRequest?
-        let preparationRevision: Int
-    }
-
     var body: some View {
-        let guideRequest = serverGuideRequest
         let cachedWindowRequest = cachedGuideRequest
         let generatedWindowRequest = libraryGuideRequest
         let preparationRevision = guidePreparation?.completionRevision ?? 0
+        let desired = serverGuideRequest.map {
+            PrototypeServerGuideWork.Request(window: $0, preparationRevision: preparationRevision)
+        }
+        let scheduled = serverGuideWork.scheduled
         GeometryReader { geometry in
             let focusReturnTarget = returnTarget
             let showsUIKitGrid = !isLoading && !model.visibleChannels.isEmpty
@@ -386,14 +385,16 @@ struct PrototypeBrowser: View {
             pendingFocus = target
             requestGuideFocus(target)
         }
-        .task(id: GuideWorkRequest(window: guideRequest, preparationRevision: preparationRevision)) {
-            guard let guideRequest else { return }
+        .onChange(of: desired, initial: true) { _, request in serverGuideWork.update(request) }
+        .task(id: scheduled) {
+            guard let scheduled else { return }
             try? await Task.sleep(for: .milliseconds(250))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, serverGuideWork.begin(scheduled) else { return }
+            let guideRequest = scheduled.window
             // Block by block, so extending the guide fetches only the new hours
             // instead of re-requesting the whole span as one partly loaded chunk.
             var blockStart = guideRequest.from
-            let force = appliedPreparationRevision != preparationRevision
+            let force = appliedPreparationRevision != scheduled.preparationRevision
             while blockStart < guideRequest.to, !Task.isCancelled {
                 let blockEnd = min(guideRequest.to, blockStart.addingTimeInterval(Self.guideStepSeconds))
                 await imports.reloadServerGuides(
@@ -401,8 +402,11 @@ struct PrototypeBrowser: View {
                     from: blockStart, to: blockEnd, into: model, force: force
                 )
                 blockStart = blockEnd
+                if serverGuideWork.latest != scheduled { break }
             }
-            if !Task.isCancelled { appliedPreparationRevision = preparationRevision }
+            guard !Task.isCancelled else { return }
+            if blockStart == guideRequest.to { appliedPreparationRevision = scheduled.preparationRevision }
+            serverGuideWork.finish(scheduled)
         }
         .task(id: cachedWindowRequest) {
             guard let cachedWindowRequest else { return }
@@ -433,7 +437,10 @@ struct PrototypeBrowser: View {
             guard !Task.isCancelled else { return }
             loadLibraryGuide?(generatedWindowRequest.channelIDs, generatedWindowRequest.range)
         }
-        .onDisappear { hasFocus = false }
+        .onDisappear {
+            hasFocus = false
+            serverGuideWork.update(nil)
+        }
     }
 
     private func rowFocusPolicy(for row: LiveTVGuideRowID) -> LiveTVGuideRowFocusPolicy {

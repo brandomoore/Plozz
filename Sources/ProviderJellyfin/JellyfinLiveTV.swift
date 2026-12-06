@@ -156,11 +156,12 @@ extension JellyfinProvider: ServerLiveTVProviding {
             case "RateLimitExceeded": throw AppError.rateLimited(retryAfter: nil)
             default: throw AppError.invalidResponse
             }
-            try Task.checkCancellation()
             guard var source = response.MediaSources?.first else {
+                try Task.checkCancellation()
                 throw ServerLiveTVError.noCompatibleStream
             }
             if source.RequiresOpening == true, source.LiveStreamId?.nilIfLiveTVEmpty == nil {
+                try Task.checkCancellation()
                 guard let token = source.OpenToken?.nilIfLiveTVEmpty else {
                     throw AppError.invalidResponse
                 }
@@ -182,17 +183,18 @@ extension JellyfinProvider: ServerLiveTVProviding {
                     throw AppError.invalidResponse
                 }
             }
+            await resources.setSource(
+                mediaSourceID: source.Id,
+                liveStreamID: source.LiveStreamId,
+                stateless: source.isStatelessHTTPChannel
+            )
             try Task.checkCancellation()
-            guard source.LiveStreamId?.nilIfLiveTVEmpty != nil else {
+            guard source.LiveStreamId?.nilIfLiveTVEmpty != nil || source.isStatelessHTTPChannel else {
                 // "Direct" describes delivery, not the absence of tuner ownership.
                 // Never trigger an implicit tune for which we cannot later close
                 // a server-issued handle.
                 throw ServerLiveTVError.unsupportedPlaybackMode
             }
-            await resources.setSource(
-                mediaSourceID: source.Id,
-                liveStreamID: source.LiveStreamId
-            )
             let playbackSource = try liveTVPlaybackSource(
                 source, itemID: id, playSessionID: playSessionID
             )
@@ -287,12 +289,13 @@ extension JellyfinProvider: ServerLiveTVProviding {
         let advertisedContainer = source.Container?.lowercased().nilIfLiveTVEmpty
         let manifestContainer = ["hls", "m3u", "m3u8", "dash", "mpd"]
             .contains(advertisedContainer ?? "")
+        let statelessHLS = source.isStatelessHTTPChannel && ["hls", "m3u8"].contains(advertisedContainer ?? "")
         if (source.SupportsDirectPlay == true || source.SupportsDirectStream == true),
-           !manifestContainer {
+           !manifestContainer || statelessHLS {
             guard let mediaSourceID = source.Id?.nilIfLiveTVEmpty else {
                 throw AppError.invalidResponse
             }
-            container = advertisedContainer
+            container = statelessHLS ? "m3u8" : advertisedContainer
             if let container {
                 guard container.utf8.count <= 20,
                       container.utf8.allSatisfy({
@@ -316,7 +319,7 @@ extension JellyfinProvider: ServerLiveTVProviding {
                 path: "\(audioOnly ? "Audio" : "Videos")/\(itemID)/stream\(suffix)",
                 queryItems: query
             )
-            delivery = .directFile
+            delivery = statelessHLS ? .hls : .directFile
         } else if let path = source.TranscodingUrl?.nilIfLiveTVEmpty {
             guard let playSessionID, let liveStreamID = source.LiveStreamId else {
                 throw ServerLiveTVError.unsupportedPlaybackMode
@@ -449,6 +452,7 @@ actor JellyfinLiveTVResources {
     private var mediaSourceID: String?
     private var liveStreamID: String?
     private var ownedLiveStreamIDs: Set<String> = []
+    private var stateless = false
     private var started = false
     private var lastPosition: TimeInterval = 0
     private var lastReport: Task<Void, Never>?
@@ -470,9 +474,10 @@ actor JellyfinLiveTVResources {
         }
     }
 
-    func setSource(mediaSourceID: String?, liveStreamID: String?) {
+    func setSource(mediaSourceID: String?, liveStreamID: String?, stateless: Bool) {
         self.mediaSourceID = mediaSourceID
         self.liveStreamID = liveStreamID
+        self.stateless = stateless
         adopt(liveStreamID: liveStreamID)
     }
 
@@ -506,7 +511,7 @@ actor JellyfinLiveTVResources {
         let client = client
         let stopped = started ? progressBody(position: lastPosition, paused: false) : nil
         let liveIDs = ownedLiveStreamIDs.sorted()
-        let playSessionID = playSessionID
+        let playSessionID = stateless ? nil : playSessionID
         let store = store
         let id = id
         let task = Task.detached {

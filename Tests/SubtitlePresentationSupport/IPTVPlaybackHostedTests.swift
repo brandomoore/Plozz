@@ -1,8 +1,10 @@
 import AVFoundation
+import AppRuntime
 import CoreModels
 import EnginePlozzigen
 import FeaturePlayback
 import Foundation
+import ProviderJellyfin
 import SwiftUI
 import UIKit
 import XCTest
@@ -10,6 +12,114 @@ import XCTest
 
 @MainActor
 final class IPTVPlaybackHostedTests: XCTestCase {
+    func testMutedAudioOnlyStationStartsWithoutAVideoFrame() async throws {
+        let file = try XCTUnwrap(Bundle(for: Self.self).url(
+            forResource: "radio", withExtension: "aac", subdirectory: "Fixtures"
+        ))
+        let size = try XCTUnwrap(file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        let server = try IPTVTestHTTPServer { request in
+            .rangedFile(file, size: size, type: "audio/aac", request: request)
+        }
+        addTeardownBlock { await server.stop() }
+        let url = try await server.start().appendingPathComponent("station.aac")
+        try await checkAudioPlayback(url, expectsRadio: true)
+    }
+
+    func testStatelessServerRedirectStartsMutedHLSRadioWithoutSendingAccountCredentialsToTheStation() async throws {
+        let destination = try await radioStation().appendingPathComponent("radio.m3u8")
+        let account = try IPTVTestHTTPServer { request in
+            guard request.contains("fixture-access") else { return .init(status: 401) }
+            if request.hasPrefix("POST /Items/123/PlaybackInfo?") {
+                let info = """
+                {"PlaySessionId":"play","MediaSources":[{"Id":"source","IsRemote":true,"IsInfiniteStream":true,
+                "Protocol":"Http","Container":"m3u8","SupportsDirectStream":true,"SupportsTranscoding":false,
+                "RequiresOpening":false,"RequiresClosing":false,"DirectStreamUrl":"https://unused.invalid"}]}
+                """
+                return .init(data: Data(info.utf8), headers: ["Content-Type": "application/json"])
+            }
+            guard request.hasPrefix("GET /Videos/123/stream.m3u8?"), request.contains("MediaSourceId=source"),
+                  request.contains("ApiKey=fixture-access") else { return .init(status: 404) }
+            return .init(status: 302, headers: ["Location": destination.absoluteString])
+        }
+        addTeardownBlock { await account.stop() }
+        let base = try await account.start()
+        let revision = CredentialRevision()
+        let provider = JellyfinProvider(session: .init(
+            server: .init(id: "server", name: "Fixture", baseURL: base, provider: .jellyfin),
+            userID: "user", userName: "User", deviceID: "device", accessToken: "fixture-access"
+        ), accountID: "account", credentialRevision: revision)
+        let lease = try await provider.openLiveTVChannel(id: "123")
+        addTeardownBlock { await lease.close() }
+        guard case .authenticatedHTTP(let locator) = lease.playbackSource else {
+            return XCTFail("Expected a server-authorized channel")
+        }
+        let resolver = ManagedAuthenticatedHTTPResolver()
+        resolver.configure { _ in
+            .init(provider: .jellyfin, accountID: "account", credentialRevision: revision,
+                  baseURL: base, token: "fixture-access")
+        }
+        try await checkAudioPlayback(resolver.resolve(locator), expectsRadio: true)
+    }
+
+    func testPlayingHLSAudioDoesNotStandInForAnAdvertisedVideoRendition() async throws {
+        let url = try await radioStation().appendingPathComponent("video.m3u8")
+        try await checkAudioPlayback(url, expectsRadio: false)
+    }
+
+    private func radioStation() async throws -> URL {
+        let folder = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Fixtures", withExtension: nil))
+        let segment = folder.appendingPathComponent("radio.ts")
+        let size = try XCTUnwrap(segment.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        let server = try IPTVTestHTTPServer { request in
+            guard !request.contains("fixture-access") else { return .init(status: 403) }
+            if request.hasPrefix("GET /video.m3u8 ") {
+                let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=200000,CODECS=\"avc1.64001e,mp4a.40.2\",RESOLUTION=640x360\nradio.m3u8\n"
+                return .init(data: Data(master.utf8), headers: ["Content-Type": "application/vnd.apple.mpegurl"])
+            }
+            if request.hasPrefix("GET /radio.m3u8 ") {
+                return .init(file: folder.appendingPathComponent("radio.m3u8"),
+                             headers: ["Content-Type": "application/vnd.apple.mpegurl"])
+            }
+            guard request.hasPrefix("GET /radio.ts ") else { return .init(status: 404) }
+            return .rangedFile(segment, size: size, type: "video/mp2t", request: request)
+        }
+        addTeardownBlock { await server.stop() }
+        return try await server.start()
+    }
+
+    private func checkAudioPlayback(_ url: URL, expectsRadio: Bool) async throws {
+        let engine = try LibraryLiveChannelEngine(engine: PlozzigenVideoEngine())
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        var starts = 0
+        var failures: [LiveChannelFailureReport] = []
+        window.rootViewController = UIHostingController(rootView: LiveChannelPlayerView(
+            channelID: "station", title: "Radio", streamURL: url, logoURL: nil,
+            makeEngine: { engine }, onPreviousChannel: {}, onNextChannel: {},
+            isFavorite: false, canToggleFavorite: false, onToggleFavorite: {},
+            onPlaybackStarted: { starts += 1 }, onPlaybackFailed: { failures.append($0) },
+            isAudible: false, countsAsWatching: true
+        ).environment(\.scenePhase, .active))
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            engine.stop()
+            previous?.makeKeyAndVisible()
+        }
+        let deadline = ContinuousClock.now + .seconds(35)
+        while ((expectsRadio && starts == 0) || engine.currentTime < 0.5), failures.isEmpty, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(starts, expectsRadio ? 1 : 0)
+        XCTAssertTrue(failures.isEmpty)
+        XCTAssertGreaterThan(engine.currentTime, 0.4)
+        XCTAssertEqual(engine.isAudioOnlyPlaybackReady, expectsRadio)
+        XCTAssertFalse(engine.hasPresentedVideoFrame)
+    }
+
     func testMutedFiniteArchiveSeeksAndReturnsToGuideAtEOF() async throws {
         let file = try XCTUnwrap(Bundle(for: Self.self).url(
             forResource: "iptv", withExtension: "ts", subdirectory: "Fixtures"

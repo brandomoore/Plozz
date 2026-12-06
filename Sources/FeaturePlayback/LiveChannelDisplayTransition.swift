@@ -51,9 +51,9 @@ final class LiveChannelDisplayTransition {
         return true
     }
 
-    func update(range: SourceDynamicRange?, hasPresentedFrame: Bool, failed: Bool) {
+    func update(range: SourceDynamicRange?, hasPresentedFrame: Bool, audioOnly: Bool = false, failed: Bool) {
         guard !isExiting, acceptsDisplayEvents else { return }
-        if failed {
+        if failed || audioOnly {
             reset()
         } else if hasPresentedFrame, let range, let pendingRange {
             self.pendingRange = nil
