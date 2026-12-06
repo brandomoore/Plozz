@@ -3750,7 +3750,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
 
     private func completeAppearanceChoices(in app: XCUIApplication) throws {
         for title in [
-            "Choose theme for this profile",
+            "Theme for this profile",
             "Choose navigation for this profile"
         ] {
             if app.staticTexts[title].waitForExistence(timeout: 2) {

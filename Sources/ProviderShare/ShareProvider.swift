@@ -28,7 +28,7 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
     /// Resolves the read-only catalog capability for this share on demand (the
     /// injected coordinator outlives transient provider values). A test override
     /// short-circuits to a supplied reader.
-    private let catalogAccessor: @Sendable () async -> any ShareCatalogReading
+    private let catalogAccessor: @Sendable (_ scheduleScan: Bool) async -> any ShareCatalogReading
     let watchState: ShareWatchStateService
     private let playbackSource: SharePlaybackSourceService
     /// Injected engine-side network-file header prober. It uses the same typed
@@ -135,13 +135,14 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
         let displayName = session.server.name
         // Capture the coordinator + fixed context (not `self`, which is still being
         // initialised) so the accessor can resolve the read capability lazily.
-        let accessor: @Sendable () async -> any ShareCatalogReading = {
+        let accessor: @Sendable (Bool) async -> any ShareCatalogReading = { scheduleScan in
             if let catalogStore { return catalogStore }
             return await catalogCoordinator.catalogReader(
                 accountKey: accountID,
                 displayName: displayName,
                 credentialRevision: credentialRevision,
                 libraryConfiguration: configuration,
+                scheduleScan: scheduleScan,
                 sessionFactory: sessionFactory
             )
         }
@@ -150,7 +151,7 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
             watchStore: watchStore,
             accountID: accountID,
             usesCatalogClassification: configuration?.contentType != .personalVideos,
-            catalog: accessor
+            catalog: { await accessor(false) }
         )
         self.playbackSource = SharePlaybackSourceService(
             store: libraryStore,
@@ -188,7 +189,7 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
     /// `ShareScanner`), resolved through the injected read capability so the
     /// concrete store never leaks into the facade.
     var catalog: any ShareCatalogReading {
-        get async { await catalogAccessor() }
+        get async { await catalogAccessor(true) }
     }
 
     /// Force a fresh scan + enrichment of this share now (Settings "Scan now").
@@ -798,10 +799,19 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
 
     // MARK: Search
 
+    public var searchesOnDevice: Bool { true }
+
     public func search(query: String, limit: Int) async throws -> [MediaItem] {
         guard libraryConfiguration?.contentType != .personalVideos else { return [] }
         // Indexed search over the catalog; empty until the first scan populates.
-        return await watchState.stamp(await catalog.search(query: query, limit: limit))
+        return await watchState.stamp(await catalogAccessor(false).search(query: query, limit: limit))
+    }
+
+    public func search(query: String, limit: Int, excludingLibraries disabled: [String]) async throws -> [MediaItem] {
+        guard !disabled.isEmpty else { return try await search(query: query, limit: limit) }
+        let enabled = CatalogLibrary.allCases.filter { !disabled.contains(ShareCatalogID.library($0)) }
+        guard !enabled.isEmpty, libraryConfiguration?.contentType != .personalVideos else { return [] }
+        return await watchState.stamp(await catalogAccessor(false).search(query: query, limit: limit, in: enabled))
     }
 
     // MARK: Playback

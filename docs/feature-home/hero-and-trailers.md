@@ -65,9 +65,10 @@ for a covered page, another item's theme, or a settings preview.
   restores ordinary scrolling and pull-to-stretch. The observer does not replace
   navigation or gesture delegates. Home's sidebar/reflection layout is unchanged.
 
-- **Mobile detail rails** — Related posters and Cast & Crew portraits use Home's
+- **Mobile detail rails** — Related posters, Cast & Crew portraits, and the
+  filmography shelves on a person's page (including loading placeholders) use Home's
   viewport- and density-aware poster sizing. At standard density, phone widths
-  of at least 375 points show three full items and a partial fourth; wider
+  of at least 375 points show three full items and a quarter of the fourth; wider
   windows add columns. Cast portraits keep their circular shape and match the
   poster artwork width and spacing, including framed-card spacing. Names and
   roles use the same Dynamic Type-aware title and subtitle fonts as poster
@@ -128,6 +129,13 @@ for a covered page, another item's theme, or a settings preview.
   New profiles enable Continue Watching, Recently Added, Random from Library,
   and Watchlist; Collections is opt-in. They include Discovery in the carousel
   only while Seerr is configured.
+  On Apple TV, a cold hero waits for the Home feeds its sources use, not every
+  shelf. If Continue Watching is first, its merged live feed can supply one
+  slide without waiting for other selected shelves or for Random, Discovery,
+  or Collections to respond. The usual artwork, watch-state and metadata checks
+  still run before it appears. This opening slide is not saved to disk.
+  The full lineup keeps it in place if its resume feed is unchanged. A slow
+  higher-priority source is not replaced by a lower-priority title.
   Explicitly toggling Discovery saves that profile's choice, independent of later
   connections or disconnections. Other Hero edits retain the automatic default,
   and temporary Seerr reachability failures do not change it. Existing saved

@@ -669,6 +669,197 @@ final class ShowcaseNavigationTests: XCTestCase {
         try checkProgressiveRows(layout: "--immersive-home", libraryRows: false)
     }
 
+    func testColdResumeHeroDoesNotWaitForRecentlyAdded() {
+        checkColdResumeHero(mixed: false)
+    }
+
+    func testColdMixedHeroKeepsFirstLiveSlideAsLineupFills() {
+        checkColdResumeHero(mixed: true)
+    }
+
+    func testColdHeroShowsResumeWhileRandomLibraryRequestIsPending() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        let release = "com.thatcube.Plozz.HomeRandom.\(UUID().uuidString)"
+        app.launchArguments = ["--production-home-fixture", "--pinned-home", "--hero-showcase-home", "--held-random-hero"]
+        app.launchEnvironment["PLOZZ_HOME_RANDOM_RELEASE_NOTIFICATION"] = release
+        app.launch()
+        defer { notify_post(release); app.terminate() }
+
+        let resume = app.staticTexts["home-fixture-resume-state"]
+        XCTAssertTrue(resume.waitForExistence(timeout: 20))
+        XCTAssertEqual(resume.label, "ready")
+        let hero = app.buttons["home-hero-action-row"]
+        XCTAssertTrue(hero.waitForExistence(timeout: 12), "The opening resume slide must not wait for Random.")
+        let count = app.staticTexts["home-fixture-hero-count"]
+        XCTAssertEqual(count.label, "1")
+        let first = hero.label
+        XCTAssertTrue(first.hasPrefix("Fixture movie 0,"))
+        XCTAssertEqual(notify_post(release), UInt32(NOTIFY_STATUS_OK))
+        let filled = NSPredicate { _, _ in (Int(count.label) ?? 0) > 1 && hero.label == first }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: filled, object: nil)],
+                                      timeout: 20), .completed)
+    }
+
+    private func checkColdResumeHero(mixed: Bool) {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        let release = "com.thatcube.Plozz.HomeRecent.\(UUID().uuidString)"
+        app.launchArguments = ["--production-home-fixture", "--pinned-home", "--progressive-home-load",
+                               "--hero-showcase-home"]
+            + (mixed ? ["--distinct-home-artwork", "--reject-first-hero-art"] : ["--resume-only-hero"])
+        app.launchEnvironment["PLOZZ_HOME_RECENT_RELEASE_NOTIFICATION"] = release
+        app.launch()
+        defer { notify_post(release); app.terminate() }
+
+        let hero = app.buttons["home-hero-action-row"]
+        XCTAssertTrue(hero.waitForExistence(timeout: 20), "A live resume hero cannot depend on Recently Added.")
+        XCTAssertEqual(app.staticTexts["home-fixture-latest-state"].label, "pending")
+        let count = app.staticTexts["home-fixture-hero-count"]
+        if mixed {
+            XCTAssertEqual(count.label, "1")
+            let first = hero.label
+            XCTAssertTrue(first.hasPrefix("Fixture movie 1,"), "Skip the first resume item whose backdrop failed validation.")
+            XCTAssertEqual(notify_post(release), UInt32(NOTIFY_STATUS_OK))
+            let completed = NSPredicate { _, _ in
+                (Int(count.label) ?? 0) > 1 && hero.exists && hero.label == first
+            }
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: completed, object: nil)],
+                                          timeout: 20), .completed)
+        } else {
+            XCTAssertGreaterThan(Int(count.label) ?? 0, 1)
+        }
+    }
+
+    func testColdShowcaseCanReachResumeWhileFeaturedIsPending() throws {
+        try checkColdResumeEntry(navigation: "--pinned-home")
+    }
+
+    func testColdNativeSidebarCanReachResumeWhileFeaturedIsPending() throws {
+        try checkColdResumeEntry(navigation: "--native-sidebar-home")
+    }
+
+    func testColdTopNavigationCanReachResumeWhileFeaturedIsPending() throws {
+        try checkColdResumeEntry(navigation: "--top-bar-home")
+    }
+
+    func testColdCarouselCanReachResumeWhileFeaturedIsPending() throws {
+        try checkColdResumeEntry(navigation: "--top-bar-home", showcase: false)
+    }
+
+    func testColdShowcaseIdleEntryReachesLoadedHero() throws {
+        try checkColdResumeEntry(navigation: "--native-sidebar-home", movesToRow: false)
+    }
+
+    func testColdCarouselIdleEntryReachesLoadedHero() throws {
+        try checkColdResumeEntry(navigation: "--top-bar-home", showcase: false, movesToRow: false)
+    }
+
+    private func checkColdResumeEntry(navigation: String, showcase: Bool = true, movesToRow: Bool = true) throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        let release = "com.thatcube.Plozz.HomeFeatured.\(UUID().uuidString)"
+        app.launchArguments = ["--production-home-fixture", navigation, "--progressive-home-load",
+                               "--pending-featured-hero", "--showcase-discover-fixture"]
+            + (showcase ? ["--hero-showcase-home"] : [])
+        app.launchEnvironment["PLOZZ_HOME_DISCOVER_RELEASE_NOTIFICATION"] = release
+        app.launch()
+        defer { notify_post(release); app.terminate() }
+
+        let resume = app.staticTexts["home-fixture-resume-state"]
+        let discovery = app.staticTexts["home-fixture-discover-state"]
+        let ready = NSPredicate { _, _ in resume.exists && resume.label == "ready" }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)],
+                                      timeout: 30), .completed)
+        XCTAssertEqual(discovery.label, "pending")
+        XCTAssertFalse(app.buttons["home-hero-action-row"].exists)
+        let heroFocused = NSPredicate { _, _ in app.buttons["home-hero-action-row"].hasFocus }
+        let placeholder = app.descendants(matching: .any).matching(NSPredicate(
+            format: "label == %@ AND hasFocus == true", "Loading Home content"
+        )).firstMatch
+        XCTAssertTrue(placeholder.waitForExistence(timeout: 8),
+                      "Home must receive focus automatically while Featured is pending.")
+        if !movesToRow {
+            XCTAssertEqual(notify_post(release), UInt32(NOTIFY_STATUS_OK))
+            let hero = app.buttons["home-hero-action-row"]
+            XCTAssertTrue(hero.waitForExistence(timeout: 20),
+                          "Expected loaded actions; hero count \(app.staticTexts["home-fixture-hero-count"].label), discovery \(discovery.label)")
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: heroFocused, object: nil)],
+                                          timeout: 10), .completed, app.debugDescription)
+            return
+        }
+        XCUIRemote.shared.press(.down)
+        let card = app.buttons.matching(NSPredicate(format: "hasFocus == true AND label MATCHES %@",
+                                                    "Fixture movie [0-9]+")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 8), "Down must reach Continue Watching while the hero is pending.")
+        let title = card.label
+        let index = try XCTUnwrap(Int(title.split(separator: " ").last ?? ""))
+        XCTAssertTrue((0..<24).contains(index))
+        XCTAssertEqual(discovery.label, "pending")
+        XCTAssertEqual(notify_post(release), UInt32(NOTIFY_STATUS_OK))
+        let loaded = NSPredicate { _, _ in
+            (Int(app.staticTexts["home-fixture-hero-count"].label) ?? 0) > 0 && card.exists && card.label == title
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: loaded, object: nil)],
+                                      timeout: 15), .completed)
+        XCUIRemote.shared.press(.up)
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: heroFocused, object: nil)],
+                                      timeout: 10), .completed)
+    }
+
+    func testFeaturedShowcaseDownEntersReadyRowBeforeResume() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        let notification = "com.thatcube.Plozz.HomeFixtureRows.\(UUID().uuidString)"
+        app.launchArguments = ["--production-home-fixture", "--pinned-home", "--progressive-home-load",
+                               "--hero-showcase-home", "--cached-home-hero"]
+        app.launchEnvironment["PLOZZ_HOME_ROWS_RELEASE_NOTIFICATION"] = notification
+        app.launch()
+        defer {
+            notify_post(notification)
+            app.terminate()
+        }
+
+        let hero = app.buttons["home-hero-action-row"]
+        let recent = app.staticTexts["home-fixture-latest-state"]
+        let resume = app.staticTexts["home-fixture-resume-state"]
+        let ready = NSPredicate { _, _ in recent.exists && recent.label == "ready" && hero.hasFocus }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)],
+                                      timeout: 30), .completed)
+        XCTAssertEqual(resume.label, "pending")
+        let card = app.buttons.matching(NSPredicate(format: "hasFocus == true AND label MATCHES %@",
+                                                    "Fixture movie [0-9]+")).firstMatch
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(card.waitForExistence(timeout: 10), "One Down must reach a real card, not the loading slot.")
+        let first = try XCTUnwrap(Int(card.label.split(separator: " ").last ?? ""))
+        XCTAssertTrue((24..<43).contains(first), "Expected the ready Recently Added shelf.")
+        XCUIRemote.shared.press(.up)
+        let returned = NSPredicate { _, _ in hero.hasFocus }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: returned, object: nil)],
+                                      timeout: 10), .completed)
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        XCUIRemote.shared.press(.right)
+        let nextTitle = "Fixture movie \(first + 1)"
+        var anchor = CGRect.null
+        let focused = NSPredicate { _, _ in
+            guard let match = try? card.snapshot(), match.label == nextTitle else { return false }
+            defer { anchor = match.frame }
+            return match.frame == anchor
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: focused, object: nil)],
+                                      timeout: 10), .completed)
+        XCTAssertEqual(resume.label, "pending")
+        XCTAssertEqual(notify_post(notification), UInt32(NOTIFY_STATUS_OK))
+        let loaded = NSPredicate { _, _ in
+            guard resume.label == "ready", let match = try? card.snapshot() else { return false }
+            return match.label == nextTitle && abs(match.frame.minX - anchor.minX) < 0.5
+                && abs(match.frame.minY - anchor.minY) < 0.5
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: loaded, object: nil)],
+                                      timeout: 15), .completed, "Late resume data must preserve the card and its position.")
+    }
+
     func testLoadingFocusRespectsEveryStyleAndContinueWatchingCardVariation() throws {
         for focusStyle in ["system", "highlight", "outlined"] {
             for framed in [false, true] {

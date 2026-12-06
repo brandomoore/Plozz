@@ -940,6 +940,117 @@ final class LiveTVPlaybackCoordinatorTests: XCTestCase {
             channel, reference: nil, model: model, imports: imports, configuration: renamed
         ))
     }
+
+    func testSynchronizePlayerStatePreservesPresentationAndPlaybackWhileRetainedForReplacement() async throws {
+        let closing = expectation(description: "Previous IPTV lease draining")
+        let closeGate = CoordinatorFixtureGate()
+        let first = try CoordinatorFixtureLease("one", closeEntered: closing, closeGate: closeGate, iptv: true)
+        let second = try CoordinatorFixtureLease("two", iptv: true)
+        let fixture = CoordinatorFixture(
+            kind: .iptv,
+            replies: ["one": [.init(lease: first)], "two": [.init(lease: second)]]
+        )
+        fixture.coordinator.setActive(true)
+        fixture.coordinator.setInteractionActive(true)
+
+        let seeded = await fixture.coordinator.watch("one").value
+        XCTAssertTrue(seeded)
+        let presentationID = fixture.coordinator.presentationID
+        XCTAssertEqual(fixture.model.playingChannelID, "one")
+
+        let replacement = fixture.coordinator.watch("two")
+        await fulfillment(of: [closing], timeout: 2)
+        XCTAssertNil(fixture.preparation.current)
+        XCTAssertEqual(fixture.preparation.retainedForReplacement?.channel.id, "one")
+
+        fixture.coordinator.synchronizePlayerState()
+        XCTAssertEqual(fixture.coordinator.presentationID, presentationID)
+        XCTAssertEqual(fixture.model.playingChannelID, "one")
+        XCTAssertEqual(fixture.preparation.retainedForReplacement?.channel.id, "one")
+
+        await closeGate.release()
+        let replaced = await replacement.value
+        XCTAssertTrue(replaced)
+        XCTAssertEqual(fixture.preparation.current?.channel.id, "two")
+        XCTAssertNil(fixture.preparation.retainedForReplacement)
+        XCTAssertEqual(fixture.coordinator.presentationID, presentationID)
+        XCTAssertEqual(fixture.model.playingChannelID, "two")
+        await fixture.preparation.close()
+    }
+
+    func testWatchSynchronousCancelAndImmediateReuse() async throws {
+        let openGate = CoordinatorFixtureGate()
+        let first = try CoordinatorFixtureLease("one")
+        let second = try CoordinatorFixtureLease("two")
+        let fixture = CoordinatorFixture(
+            replies: [
+                "one": [.init(lease: first)],
+                "two": [.init(lease: second, gate: openGate)]
+            ]
+        )
+        fixture.coordinator.setActive(true)
+        fixture.coordinator.setInteractionActive(true)
+
+        let started = await fixture.coordinator.watch("one").value
+        XCTAssertTrue(started)
+        let firstPreparedID = try XCTUnwrap(fixture.preparation.current?.id)
+
+        // Re-watching the already-playing channel reuses the prepared stream immediately
+        // (including when beginWatch runs synchronously via Task.immediate).
+        let reuseTask = fixture.coordinator.watch("one")
+        let reused = await reuseTask.value
+        XCTAssertTrue(reused)
+        XCTAssertEqual(fixture.preparation.current?.id, firstPreparedID)
+        XCTAssertNil(fixture.coordinator.pendingWatchChannelID)
+        let opensAfterReuse = await fixture.provider.opens
+        XCTAssertEqual(opensAfterReuse, ["one"])
+
+        // Synchronous cancel right after watch() must cancel the in-flight watchTask
+        // and leave the existing channel untouched (even if Task.immediate already entered open).
+        let cancelledTask = fixture.coordinator.watch("two")
+        fixture.coordinator.cancelWatch()
+        XCTAssertNil(fixture.coordinator.pendingWatchChannelID)
+        await openGate.release()
+        let cancelledResult = await cancelledTask.value
+        XCTAssertFalse(cancelledResult)
+        XCTAssertEqual(fixture.preparation.current?.id, firstPreparedID)
+        await fixture.preparation.close()
+        let opensAfterCancel = await fixture.provider.opens
+        let secondCloses = await second.closeCalls
+        if opensAfterCancel.contains("two") {
+            XCTAssertEqual(secondCloses, 1)
+        } else {
+            XCTAssertEqual(secondCloses, 0)
+        }
+    }
+
+    func testReturnToGuideDuringProxyDrainCancelsTheIncomingChannel() async throws {
+        let closing = expectation(description: "previous proxy closing")
+        let gate = CoordinatorFixtureGate()
+        let first = try CoordinatorFixtureLease("one", closeEntered: closing, closeGate: gate, iptv: true)
+        let second = try CoordinatorFixtureLease("two", iptv: true)
+        let fixture = CoordinatorFixture(kind: .iptv, replies: ["one": [.init(lease: first)], "two": [.init(lease: second)]])
+        fixture.coordinator.setActive(true)
+        fixture.coordinator.setInteractionActive(true)
+        let started = await fixture.coordinator.watch("one").value
+        XCTAssertTrue(started)
+        let presentation = fixture.coordinator.presentationID
+        let replacement = fixture.coordinator.watch("two")
+        await fulfillment(of: [closing], timeout: 2)
+        XCTAssertNil(fixture.preparation.current)
+        XCTAssertFalse(fixture.coordinator.ownsPlayerPresentation(UUID()))
+        if fixture.coordinator.ownsPlayerPresentation(presentation) {
+            fixture.coordinator.cancelWatch()
+            fixture.preview.returnToGuide(restoresFocus: false)
+        }
+        await gate.release()
+        let didReplace = await replacement.value
+        XCTAssertFalse(didReplace)
+        XCTAssertNotEqual(fixture.preparation.current?.channel.id, "two")
+        await fixture.preparation.close()
+        let closes = await second.closeCalls
+        XCTAssertEqual(closes, 1)
+    }
 }
 
 @MainActor

@@ -687,10 +687,7 @@ final class HomeLoadingLayoutTests: XCTestCase {
         }
     }
 
-    func testRenderedTouchHomeArtworkWidthsAndPeeks() async throws {
-        enum Rail { case poster, episode, series, release }
-        let fixture = try Fixture()
-        defer { fixture.close() }
+    private func cachedRailPosters() throws -> (items: [MediaItem], cleanup: () -> Void) {
         let url = try XCTUnwrap(URL(string: "https://ipad-rail.invalid/\(UUID()).png"))
         let artwork = UIGraphicsImageRenderer(size: CGSize(width: 320, height: 480)).image { context in
             UIColor(red: 0.05, green: 0.65, blue: 1, alpha: 1).setFill()
@@ -705,11 +702,58 @@ final class HomeLoadingLayoutTests: XCTestCase {
             CachedURLResponse(response: response, data: try XCTUnwrap(artwork.pngData())),
             for: URLRequest(url: url)
         )
-        defer { cache.removeCachedResponse(for: URLRequest(url: url)) }
         let items = (0..<12).map {
-            MediaItem(id: "ipad-peek-\($0)", title: "Movie", kind: .movie,
+            MediaItem(id: "ipad-peek-\($0)", title: "Movie \($0)", kind: .movie,
                       posterURL: url, backdropURL: url, allowsTitleBasedMetadataMatching: false)
         }
+        return (items, { cache.removeCachedResponse(for: URLRequest(url: url)) })
+    }
+
+    func testFilmographyPostersMatchHomeAcrossPhoneAndTabletWidths() async throws {
+        struct Filmography: PersonCreditsProviding {
+            let items: [MediaItem]
+            var attribution: String? { nil }
+            func credits(for name: String, limit: Int) async -> [MediaItem] { Array(items.prefix(limit)) }
+        }
+        let fixture = try Fixture()
+        let (items, cleanup) = try cachedRailPosters()
+        defer { cleanup(); fixture.close() }
+        let person = MediaPerson(id: "cast-member", name: "Cast Member")
+        for width: CGFloat in [390, 768] {
+            for style in [CardStyle.borderless, .framed] {
+                let model = PersonDetailViewModel(person: person, provider: nil, creditsProviders: [Filmography(items: items)])
+                await model.load()
+                fixture.mount(PersonDetailView(person: person, viewModel: model, onSelectItem: { _ in })
+                    .environment(\.plozzCardStyle, style)
+                    .environment(\.plozzArtworkSettings, ArtworkSettings(preference: .library)), width: width)
+                var runs: [Range<CGFloat>] = []
+                let deadline = ContinuousClock.now + .seconds(5)
+                repeat {
+                    try await fixture.settle()
+                    if let rail = fixture.scrollViews().first(where: { $0.contentSize.width > $0.bounds.width + 1 }) {
+                        let y = rail.convert(rail.bounds, to: fixture.window).midY
+                        runs = try blueArtworkRuns(in: renderedImage(fixture.window), y: y)
+                    }
+                } while runs.count < 2 && ContinuousClock.now < deadline
+                let first = try XCTUnwrap(runs.first)
+                let last = try XCTUnwrap(runs.last)
+                let inset: CGFloat = width < 600 ? 22 : 36
+                let home = PlozziOSHomeRailLayout<EmptyView>.posterMetrics(
+                    in: width, inset: inset, metrics: .touch(density: .standard), cardStyle: style
+                )
+                XCTAssertEqual(first.lowerBound, inset, accuracy: 1.5)
+                XCTAssertEqual(first.upperBound - first.lowerBound, home.posterWidth, accuracy: 1.5, "\(width)pt, \(style)")
+                XCTAssertEqual(last.upperBound, width, accuracy: 1)
+                XCTAssertEqual(last.upperBound - last.lowerBound, home.posterWidth / 4, accuracy: 1.5)
+            }
+        }
+    }
+
+    func testRenderedTouchHomeArtworkWidthsAndPeeks() async throws {
+        enum Rail { case poster, episode, series, release }
+        let fixture = try Fixture()
+        let (items, cleanup) = try cachedRailPosters()
+        defer { cleanup(); fixture.close() }
         let releases = items.map {
             UpcomingRelease(id: $0.id, titleKey: $0.id, item: $0, date: .now, datePrecision: .dateOnly,
                             kind: .digital, interests: [.watchlist])

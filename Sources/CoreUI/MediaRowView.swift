@@ -47,6 +47,7 @@ public struct MediaRowHeader: View {
     @Environment(\.themePalette) private var palette
     @Environment(\.plozzNavigationContentInset) private var navigationContentInset
     @Environment(\.mediaRowHeaderTrailingInset) private var trailingInset
+    @Environment(\.mediaRowHeaderAccessory) private var accessory
 
     public init(
         title: Text, leadingInset: CGFloat = PlozzTheme.Metrics.screenPadding,
@@ -72,12 +73,19 @@ public struct MediaRowHeader: View {
                             if focused { onFocusEntered?() }
                         }
                 }
+                .accessibilityIdentifier("media-row-title")
+                .padding(.trailing, leadingInset + trailingInset)
+            } else if let accessory {
+                HStack {
+                    headingWithStatus.accessibilityIdentifier("media-row-title")
+                    Spacer()
+                    accessory
+                }
                 .padding(.trailing, leadingInset + trailingInset)
             } else {
-                headingWithStatus
+                headingWithStatus.accessibilityIdentifier("media-row-title")
             }
         }
-        .accessibilityIdentifier("media-row-title")
         .padding(.leading, leadingInset + navigationContentInset)
         .modifier(PlozzRowTitlePosition())
     }
@@ -114,6 +122,7 @@ public struct MediaRowHeader: View {
 }
 
 extension EnvironmentValues {
+    @Entry public var mediaRowHeaderAccessory: AnyView?
     @Entry public var plozzStagedPosterShelf: StagedPosterShelf? = nil
 }
 
@@ -1079,6 +1088,11 @@ public struct MediaRowView: View {
     /// row's title.
     private var cardsLeadingInset: CGFloat {
         guard presentation != .episodeColumn else { return leadingInset }
+        #if os(iOS)
+        if presentation == .poster {
+            return PlozziOSMediaRailLayout.artworkAlignedInset(leadingInset, metrics: layoutMetrics, cardStyle: cardStyle)
+        }
+        #endif
         return layoutMetrics.cardRowLeadingPadding(leadingInset, cardStyle: cardStyle)
     }
 
@@ -1087,6 +1101,8 @@ public struct MediaRowView: View {
         // Full-bleed artwork still needs a scrollable tail for the last card's
         // native focus lift. A parent may already have consumed the safe area.
         PlozzTheme.Metrics.screenPadding + max(trailingSafeInset, pageTrailingSafeInset)
+        #elseif os(iOS)
+        presentation == .poster ? cardsLeadingInset : PlozzTheme.Metrics.screenPadding
         #else
         PlozzTheme.Metrics.screenPadding
         #endif
@@ -1104,6 +1120,8 @@ public struct MediaRowView: View {
                 leadingInset: leadingInset,
                 cardStyle: cardStyle, showsCaption: showsRailCaption
             )
+            #elseif os(iOS)
+            return layoutMetrics.cardSlotWidth(for: .poster, cardStyle: cardStyle)
             #else
             return metrics.posterWidth
             #endif

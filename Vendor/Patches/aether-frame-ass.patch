@@ -1,16 +1,16 @@
 diff --git a/Sources/AetherEngine/AetherEngine+Loading.swift b/Sources/AetherEngine/AetherEngine+Loading.swift
-index ba7167b8..e7f76027 100644
+index 40e34543..efe0bae6 100644
 --- a/Sources/AetherEngine/AetherEngine+Loading.swift
 +++ b/Sources/AetherEngine/AetherEngine+Loading.swift
-@@ -2185,6 +2185,7 @@ extension AetherEngine {
+@@ -2246,6 +2246,7 @@ extension AetherEngine {
          isLive: Bool = false,
          dvrWindowSeconds: Double? = nil,
          preopenedDemuxer: Demuxer?,
-+        frameIndexTrack: TrackInfo?,
++        frameIndexTrack: TrackInfo? = nil,
          requiresDeinterlaceWarmup: Bool,
          inverseTelecine: Bool = false,
          autostarts: Bool,
-@@ -2349,6 +2350,25 @@ extension AetherEngine {
+@@ -2421,6 +2422,25 @@ extension AetherEngine {
          // playhead-paced drainer reads it exactly like the HLS session's store.
          let packetStore = SubtitlePacketStore()
          self.softwareSubtitlePacketStore = packetStore
@@ -36,7 +36,7 @@ index ba7167b8..e7f76027 100644
          host.preserveASSMarkupForSubtitleTap = loadedOptions.preserveASSMarkup
          host.teletextPageForSubtitleTap = loadedOptions.teletextPage
          host.subtitleTapSink = { idx, pkt, tb, assembleSplitSets in
-@@ -3039,6 +3059,7 @@ extension AetherEngine {
+@@ -3149,6 +3169,7 @@ extension AetherEngine {
                      isLive: loadedOptions.isLive,
                      dvrWindowSeconds: loadedOptions.dvrWindowSeconds,
                      preopenedDemuxer: customPreopened,
@@ -45,7 +45,7 @@ index ba7167b8..e7f76027 100644
                      inverseTelecine: reopenedInverseTelecine,
                      autostarts: transportIntentUnderReconstruction ?? resumesPlaying,
 diff --git a/Sources/AetherEngine/AetherEngine+Subtitles.swift b/Sources/AetherEngine/AetherEngine+Subtitles.swift
-index 68577405..265342a1 100644
+index 48275a43..0014188e 100644
 --- a/Sources/AetherEngine/AetherEngine+Subtitles.swift
 +++ b/Sources/AetherEngine/AetherEngine+Subtitles.swift
 @@ -364,8 +364,8 @@ extension AetherEngine {
@@ -119,15 +119,15 @@ index 68577405..265342a1 100644
          for (job, events) in zip(work.channels, decodedByChannel) {
              let channel = job.channel
              let streamIndex = job.streamIndex
-@@ -594,6 +608,15 @@ extension AetherEngine {
-             let batchEnd = job.batchEnd
+@@ -592,6 +606,15 @@ extension AetherEngine {
+             let entries = job.entries
              let decodeEnd = job.decodeEnd
              let gapHold = job.gapHold
 +            // A dense ASS backscan can fill many batches before reaching the landing.
 +            // Keep the worker serial and capped, but don't sleep between already-due
 +            // batches. Retain normal pacing for distant lookahead and unread gaps.
-+            if gapHold == nil, decodeEnd > 0, decodeEnd == batchEnd, batchEnd < entries.count,
-+               entries[batchEnd].ptsSeconds <= playhead + Double(Self.subtitleDrainTickNanoseconds) / 1e9,
++            if gapHold == nil, decodeEnd > 0, decodeEnd < entries.count,
++               entries[decodeEnd].ptsSeconds <= playhead + Double(Self.subtitleDrainTickNanoseconds) / 1e9,
 +               sidecarBitmapSources[channel] == nil,
 +               subtitleTracks.contains(where: { $0.id == Int(streamIndex) && $0.assHeader != nil }) {
 +                needsCatchUp = true
@@ -135,7 +135,7 @@ index 68577405..265342a1 100644
              // #271: bind the channel's cue array ONCE for the whole batch. `subtitleCues` is
              // `@Published`, whose wrapper exposes get/set and no `_modify`, so passing it inout per
              // event both copy-on-writes the array and publishes it: every consumer then walks a
-@@ -785,6 +808,7 @@ extension AetherEngine {
+@@ -783,6 +806,7 @@ extension AetherEngine {
          // SubtitlePacketStore.perStreamByteCap (evict-oldest per stream): text tracks keep the whole
          // session, bitmap tracks keep a wide trailing window. Mirrors the segment cache retaining
          // history for backward seeks rather than clamping to a time window ahead of the playhead.
@@ -143,7 +143,7 @@ index 68577405..265342a1 100644
      }
  
      // MARK: - #151: subtitle forward prefetch
-@@ -906,6 +930,8 @@ extension AetherEngine {
+@@ -904,6 +928,8 @@ extension AetherEngine {
          cancelSubtitleForwardPrefetcher(reason: .prefetchRebuild)
          guard let store = activeSubtitlePacketStore,
              let url = loadedURL else { return }
@@ -152,7 +152,7 @@ index 68577405..265342a1 100644
          let isCustom = isCustomSource
          if isCustom, customReader == nil { return }
          let headers = loadedOptions.httpHeaders
-@@ -927,7 +953,7 @@ extension AetherEngine {
+@@ -925,7 +951,7 @@ extension AetherEngine {
                  maxConsecutiveFailures: AetherEngine.subtitleForwardPrefetchMaxConsecutiveFailures,
                  maxRestarts: AetherEngine.subtitleForwardPrefetchMaxRestarts,
                  backoffNanoseconds: AetherEngine.subtitleForwardPrefetchRestartBackoffNanoseconds)
@@ -162,7 +162,7 @@ index 68577405..265342a1 100644
              while !Task.isCancelled {
                  let originPaced = OriginRequestBudget.shared.isPaced(url)
 diff --git a/Sources/AetherEngine/AetherEngine.swift b/Sources/AetherEngine/AetherEngine.swift
-index eda50781..bde903d0 100644
+index fb1d1c48..1aadc6a4 100644
 --- a/Sources/AetherEngine/AetherEngine.swift
 +++ b/Sources/AetherEngine/AetherEngine.swift
 @@ -1067,9 +1067,14 @@ public final class AetherEngine: ObservableObject {
@@ -188,7 +188,7 @@ index eda50781..bde903d0 100644
              // SW-PiP Phase C: flip the frame compositor with the PiP state so subtitles appear in the
              // window and never double-draw under the fullscreen host overlay.
              softwareHost?.updateSubtitleCompositor(cues: subtitleCues + secondarySubtitleCues, enabled: pictureInPictureActive, delaySeconds: softwareSubtitleDelaySeconds)
-@@ -1740,6 +1746,7 @@ public final class AetherEngine: ObservableObject {
+@@ -1745,6 +1751,7 @@ public final class AetherEngine: ObservableObject {
      #endif
      /// SW-host sessions have no HLSVideoEngine; their tap fills this store instead.
      var softwareSubtitlePacketStore: SubtitlePacketStore?
@@ -196,7 +196,7 @@ index eda50781..bde903d0 100644
      var subtitleDrainDecoders: [SubtitleChannel: EmbeddedSubtitleDecoder] = [:]
      var subtitleDrainCursors: [SubtitleChannel: SubtitleDrainCursor] = [:]
      /// #271: monotonic timestamp of the previous drain tick, so a tick that ran long is not read as
-@@ -1877,7 +1884,9 @@ public final class AetherEngine: ObservableObject {
+@@ -1882,7 +1889,9 @@ public final class AetherEngine: ObservableObject {
      /// Active primary embedded subtitle stream index (matches TrackInfo.id), or nil when subtitles are off or
      /// a sidecar (not an embedded track) is active. Mirrors `activeAudioTrackIndex` so a host picker reflects
      /// the track auto-selected by `LoadOptions.preferredSubtitleLanguages` (#73) as well as host `selectSubtitleTrack` calls.
@@ -207,7 +207,7 @@ index eda50781..bde903d0 100644
  
      /// ASS script header ([Script Info] + [V4+ Styles] + [Events] Format line) for the primary sidecar, or nil.
      /// Populated when `LoadOptions.preserveASSMarkup` is set and the file is ASS/SSA; `subtitleCues` then carry
-@@ -6619,6 +6628,33 @@ public final class AetherEngine: ObservableObject {
+@@ -6791,6 +6800,33 @@ public final class AetherEngine: ObservableObject {
              EngineLog.emit(line, category: .engine)
          }
          sourceUpscalePlan = upscaleDecision.plan
@@ -241,7 +241,7 @@ index eda50781..bde903d0 100644
          sourceSoftwareOnlyForUpscale = sourceUpscalePlan != nil && !useSoftwarePath
          if sourceUpscalePlan != nil { useSoftwarePath = true }
          // #957: the same place and the same reason as the upscale route. The two never both take a source:
-@@ -6726,6 +6762,7 @@ public final class AetherEngine: ObservableObject {
+@@ -6904,6 +6940,7 @@ public final class AetherEngine: ObservableObject {
                      isLive: options.isLive,
                      dvrWindowSeconds: options.dvrWindowSeconds,
                      preopenedDemuxer: probeOpened ? probe : nil,
@@ -249,7 +249,7 @@ index eda50781..bde903d0 100644
                      requiresDeinterlaceWarmup: requiresDeinterlaceWarmup,
                      inverseTelecine: inverseTelecine,
                      autostarts: Self.loadPerformsAutostart(options),
-@@ -7560,6 +7597,10 @@ public final class AetherEngine: ObservableObject {
+@@ -7819,6 +7856,10 @@ public final class AetherEngine: ObservableObject {
              // silently extends one run over the whole offset, which is exactly the claim
              // `SubtitleHarvestCoverage` exists to refuse.
              let landingSource = host.sourceSeconds(forSession: clockTarget)
@@ -260,7 +260,7 @@ index eda50781..bde903d0 100644
              softwareSubtitlePacketStore?.noteHarvestAnchor(.pump, at: landingSource)
              // AE#1022: the landing read goes out with the seek, not with the first drain tick after
              // it, which comes only once the landed frame has prerolled (measured 0.67 s). The ground
-@@ -9559,6 +9600,7 @@ public final class AetherEngine: ObservableObject {
+@@ -9827,6 +9868,7 @@ public final class AetherEngine: ObservableObject {
          softwareHost?.stop()
          softwarePiPSource = nil
          softwareHost = nil
@@ -268,7 +268,7 @@ index eda50781..bde903d0 100644
  
          // Clear audioHost so music<->video handoffs start from a clean slate; the engine is a process-wide
          // singleton and a lingering host would keep the old synchronizer alive under the next session.
-@@ -9663,6 +9705,8 @@ public final class AetherEngine: ObservableObject {
+@@ -9939,6 +9981,8 @@ public final class AetherEngine: ObservableObject {
          resetSubtitleOCRState()                // Phase D
          resetBitmapTextRecognition()           // AE#1114
          subtitleDrainTargets.removeAll()
@@ -278,10 +278,10 @@ index eda50781..bde903d0 100644
          activeEmbeddedSubtitleStreamIndex = -1
          activeSubtitleTrackIndex = nil
 diff --git a/Sources/AetherEngine/Demuxer/Demuxer.swift b/Sources/AetherEngine/Demuxer/Demuxer.swift
-index 613d43d1..e0761799 100644
+index 5eb15a44..c2d1213b 100644
 --- a/Sources/AetherEngine/Demuxer/Demuxer.swift
 +++ b/Sources/AetherEngine/Demuxer/Demuxer.swift
-@@ -2746,6 +2746,19 @@ public final class Demuxer: @unchecked Sendable {
+@@ -2841,6 +2841,19 @@ public final class Demuxer: @unchecked Sendable {
          return Self.resolveBitrate(codecparBitrate: codecparRate, bpsTag: bpsTag)
      }
  
@@ -302,7 +302,7 @@ index 613d43d1..e0761799 100644
      /// `BPS` tag; otherwise 0. Factored out so the codecpar-vs-tag precedence is unit-testable without a fixture.
      static func resolveBitrate(codecparBitrate: Int64, bpsTag: String?) -> Int64 {
 diff --git a/Sources/AetherEngine/Native/SoftwarePlaybackHost.swift b/Sources/AetherEngine/Native/SoftwarePlaybackHost.swift
-index dd0fdf8b..d338905b 100644
+index dd8d7042..07050e96 100644
 --- a/Sources/AetherEngine/Native/SoftwarePlaybackHost.swift
 +++ b/Sources/AetherEngine/Native/SoftwarePlaybackHost.swift
 @@ -319,6 +319,8 @@ final class SoftwarePlaybackHost {
@@ -314,7 +314,7 @@ index dd0fdf8b..d338905b 100644
      /// Swapped per codec at load(): SoftwareVideoDecoder for AV1 and unsupported hardware formats, HardwareVideoDecoder for HEVC/VP9. Protocol keeps the demux loop codec-agnostic.
      private var videoDecoder: any VideoDecodingPipeline
      private var audioDecoder: (any SoftwareAudioProducing)?
-@@ -3068,6 +3070,8 @@ final class SoftwarePlaybackHost {
+@@ -3131,6 +3133,8 @@ final class SoftwarePlaybackHost {
          vodPacketReadAhead = nil
          directLiveReadAhead?.close()
          directLiveReadAhead = nil
@@ -1035,10 +1035,10 @@ index 8826e5a6..ad4f6b15 100644
              if yielded == 0 { onWaitStart() }
              guard let fresh = await playhead() else { return nil }
 diff --git a/Sources/AetherEngine/Subtitles/SubtitleForwardPrefetcher.swift b/Sources/AetherEngine/Subtitles/SubtitleForwardPrefetcher.swift
-index 843ffeca..28bb4c91 100644
+index 58f20fa5..653dcb3e 100644
 --- a/Sources/AetherEngine/Subtitles/SubtitleForwardPrefetcher.swift
 +++ b/Sources/AetherEngine/Subtitles/SubtitleForwardPrefetcher.swift
-@@ -115,6 +115,19 @@ enum SubtitleForwardPrefetcher {
+@@ -120,6 +120,19 @@ enum SubtitleForwardPrefetcher {
          let seekTimeout: TimeInterval
          private let lock = NSLock()
          private var pending: Anchor?
@@ -1056,9 +1056,9 @@ index 843ffeca..28bb4c91 100644
 +        }
 +        var servingLocalLanding: Bool { lock.withLock { readThrough != nil } }
  
-         init(anchorStreamIndex: Int32, fallbackDuration: Double, seekTimeout: TimeInterval) {
-             self.anchorStreamIndex = anchorStreamIndex
-@@ -126,6 +139,7 @@ enum SubtitleForwardPrefetcher {
+         init(anchorCandidates: [Int32], fallbackDuration: Double, seekTimeout: TimeInterval) {
+             self.anchorCandidates = anchorCandidates
+@@ -131,6 +144,7 @@ enum SubtitleForwardPrefetcher {
          func request(_ seconds: Double, seekGeneration: UInt64 = 0) {
              lock.lock()
              pending = Anchor(seconds: seconds, seekGeneration: seekGeneration)
@@ -1066,7 +1066,7 @@ index 843ffeca..28bb4c91 100644
              lock.unlock()
          }
  
-@@ -147,6 +161,7 @@ enum SubtitleForwardPrefetcher {
+@@ -152,6 +166,7 @@ enum SubtitleForwardPrefetcher {
          func clear() {
              lock.lock()
              pending = nil
@@ -1074,7 +1074,7 @@ index 843ffeca..28bb4c91 100644
              lock.unlock()
          }
      }
-@@ -319,6 +334,7 @@ enum SubtitleForwardPrefetcher {
+@@ -324,6 +339,7 @@ enum SubtitleForwardPrefetcher {
                      inAnchorGrace: {
                          DispatchTime.now() < anchorGraceUntil || reanchor?.hasPending == true
                      },
@@ -1082,7 +1082,7 @@ index 843ffeca..28bb4c91 100644
                      playhead: playhead,
                      onWaitStart: { SubtitlePrefetchTelemetry.recordLinkYield(true) })
                  else { break readLoop }
-@@ -446,6 +462,7 @@ enum SubtitleForwardPrefetcher {
+@@ -451,6 +467,7 @@ enum SubtitleForwardPrefetcher {
                  // reaches the point where the move is taken. The pending move is what voids the
                  // position this park is judging.
                  if reanchor?.hasPending == true { break }
@@ -1120,7 +1120,7 @@ index 11b9120e..9e276ea1 100644
      }
  
 diff --git a/Sources/AetherEngine/Subtitles/SubtitlePacketStore.swift b/Sources/AetherEngine/Subtitles/SubtitlePacketStore.swift
-index 0d0a5929..cf546c87 100644
+index 5a2b01ee..ff913e43 100644
 --- a/Sources/AetherEngine/Subtitles/SubtitlePacketStore.swift
 +++ b/Sources/AetherEngine/Subtitles/SubtitlePacketStore.swift
 @@ -109,6 +109,65 @@ final class SubtitlePacketStore: @unchecked Sendable {
@@ -1189,7 +1189,7 @@ index 0d0a5929..cf546c87 100644
      /// #416: which spans of the source the readers have actually read. Lives here because this is
      /// the object whose EMPTINESS gets interpreted: every "no packet between here and there" answer
      /// this store gives is only as good as the reading behind it. See `SubtitleHarvestCoverage`.
-@@ -207,6 +266,7 @@ final class SubtitlePacketStore: @unchecked Sendable {
+@@ -231,6 +290,7 @@ final class SubtitlePacketStore: @unchecked Sendable {
      private func appendLocked(streamIndex: Int32, ptsSeconds: Double, durationSeconds: Double,
                                flags: Int32, payload: Data, webvttSettings: String? = nil) {
          let before = bytesByStream[streamIndex] ?? 0
@@ -1197,7 +1197,7 @@ index 0d0a5929..cf546c87 100644
          // Audit SUB-103: taken out of the dictionary before it is mutated. Left in, the dictionary
          // holds the second reference and the insert below copied every retained packet per append,
          // 10k appends took 0.65 s and 40k took 10.9 s.
-@@ -236,6 +296,10 @@ final class SubtitlePacketStore: @unchecked Sendable {
+@@ -260,6 +320,10 @@ final class SubtitlePacketStore: @unchecked Sendable {
              entries[duplicateIndex] = entry
          } else {
              entries.insert(entry, at: run.upperBound)
@@ -1208,7 +1208,7 @@ index 0d0a5929..cf546c87 100644
          }
          bytes += payload.count
          if bytes > perStreamCap {
-@@ -247,6 +311,7 @@ final class SubtitlePacketStore: @unchecked Sendable {
+@@ -271,6 +335,7 @@ final class SubtitlePacketStore: @unchecked Sendable {
                  bytes -= entries[dropped].payload.count
                  dropped += 1
              }
@@ -1216,7 +1216,7 @@ index 0d0a5929..cf546c87 100644
              entries.removeFirst(dropped)
              payloadHashesByRun[streamIndex] = nil
          }
-@@ -345,6 +410,7 @@ final class SubtitlePacketStore: @unchecked Sendable {
+@@ -374,6 +439,7 @@ final class SubtitlePacketStore: @unchecked Sendable {
                  totalBytes -= removed
                  dropped += 1
              }
@@ -1224,7 +1224,7 @@ index 0d0a5929..cf546c87 100644
              entries.removeFirst(dropped)
              payloadHashesByRun[idx] = nil
              if entries.isEmpty {
-@@ -548,6 +614,7 @@ final class SubtitlePacketStore: @unchecked Sendable {
+@@ -577,6 +643,7 @@ final class SubtitlePacketStore: @unchecked Sendable {
          for (idx, entries) in entriesByStream {
              let kept = entries.drop { $0.ptsSeconds < cutoff }
              if kept.count != entries.count {
@@ -1232,7 +1232,7 @@ index 0d0a5929..cf546c87 100644
                  let newBytes = kept.reduce(0) { $0 + $1.payload.count }
                  totalBytes += newBytes - (bytesByStream[idx] ?? 0)
                  entriesByStream[idx] = Array(kept)
-@@ -595,6 +662,8 @@ final class SubtitlePacketStore: @unchecked Sendable {
+@@ -627,6 +694,8 @@ final class SubtitlePacketStore: @unchecked Sendable {
          totalBytes = 0
          touchCounter = 0
          appendCounter = 0
@@ -1260,7 +1260,7 @@ index e5717e12..c3e3f70c 100644
      var scalesUpOnly: Bool { targetWidth >= sourceWidth && targetHeight >= sourceHeight }
 diff --git a/Tests/AetherEngineTests/SoftwareArtworkGateTests.swift b/Tests/AetherEngineTests/SoftwareArtworkGateTests.swift
 new file mode 100644
-index 00000000..f653bd8d
+index 00000000..ff9c39b5
 --- /dev/null
 +++ b/Tests/AetherEngineTests/SoftwareArtworkGateTests.swift
 @@ -0,0 +1,287 @@
@@ -1474,7 +1474,7 @@ index 00000000..f653bd8d
 +    }
 +
 +    func testReadThroughDoesNotForgeCoverageAndCannotOutliveANewerSeek() {
-+        let reader = SubtitleForwardPrefetcher.SideReaderReanchor(anchorStreamIndex: 3, fallbackDuration: 160, seekTimeout: 1)
++        let reader = SubtitleForwardPrefetcher.SideReaderReanchor(anchorCandidates: [3], fallbackDuration: 160, seekTimeout: 1)
 +        let store = SubtitlePacketStore()
 +        store.noteHarvestAnchor(.prefetch, at: 0)
 +        store.noteHarvestProgress(.prefetch, through: 10)

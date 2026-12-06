@@ -2810,10 +2810,14 @@ actor ShareCatalogStore {
         return readQueries.latest(limit: .max, libraries: libraries)
     }
 
-    /// Free-text search across movie/episode/series titles.
+    /// Free-text search across movie and series titles.
     func search(query q: String, limit: Int) async -> [MediaItem] {
+        await search(query: q, limit: limit, in: CatalogLibrary.allCases)
+    }
+
+    func search(query q: String, limit: Int, in libraries: [CatalogLibrary]) async -> [MediaItem] {
         await withCatalogRead(unavailable: []) {
-            readQueries.search(query: q, limit: limit)
+            readQueries.search(query: q, limit: limit, libraries: libraries)
         }
     }
 

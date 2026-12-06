@@ -1803,6 +1803,7 @@ final class PlozziOSAppModel {
               !activeProfileNeedsUnlock, parentalSwitch == nil, lockedSwitch == nil,
               profileOnboardingStep == nil, profileOnboardingID == nil,
               pendingFirstRunStep == nil, plexHomeUsers.pendingPlexUserSelection == nil,
+              plexHomeUsers.pendingPlexPINRequest == nil,
               pendingLibrarySelection == nil else { return }
         let checkpoint = profileSetupCheckpoints.firstUnfinished(for: profiles.activeProfileID)
         guard profiles.activeProfile.needsSetup || checkpoint != nil || manualICloudSetup else { return }

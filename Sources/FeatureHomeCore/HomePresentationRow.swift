@@ -24,6 +24,20 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
         supportsBrowsing()
     }
 
+    public var showsHomeMedia: Bool {
+        switch source {
+        case let .home(row):
+            !row.items.isEmpty || (!row.libraries.isEmpty && row.loadingPlaceholderCount == 0)
+        case let .library(row):
+            row.failure == nil && row.issue == nil && !row.section.items.isEmpty
+                && (!row.isLoading || row.collectionCardStyle == .featured)
+        case let .liveTV(channels):
+            !channels.isEmpty
+        case let .releases(releases):
+            !releases.isEmpty
+        }
+    }
+
     /// A loaded-count threshold changes the browse action, not the rail's items or paging.
     public func supportsBrowsing(loadedItemThreshold: Int? = nil) -> Bool {
         switch source {

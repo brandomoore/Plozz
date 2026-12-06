@@ -49,9 +49,11 @@ not remove its movies or shows. Rename and removal affect only this profile,
 not the household sign-in or navigation shortcuts. Each saved IPTV playlist
 has its own row even when several share an origin. Website logos use the
 public origin only; playlist addresses stay in secure storage. Xtream sources
-also have a **Live stream format** menu. The choice applies to the next live
-channel this viewer opens from this account. If the server only offers one
-format, Plozz uses it. Ordinary playlists keep their supplied stream URLs.
+also have a **Live stream format** menu. When both formats are advertised,
+MPEG-TS is the default unless this viewer has saved a choice for this account.
+Choose HLS if a provider's raw stream is unreliable or its HLS playlist offers
+a longer seek window. Changes apply to the next tune. If the server offers only
+one supported format, Plozz uses it. Ordinary playlists keep their supplied URLs.
 
 Mobile customization choice groups use the same Settings cards and content
 insets, including contained groups such as Hero content sources. TV row sizing

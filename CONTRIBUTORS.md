@@ -41,6 +41,27 @@ that every change in that PR was adopted.
   [#102](https://github.com/brandomoore/Plozz/pull/102),
   [#282](https://github.com/brandomoore/Plozz/pull/282).
 
+## moofone
+
+7 merged or adopted PRs. [Profile](https://github.com/moofone)
+
+- Saved guide-index answers for IPTV guide batches:
+  [#456](https://github.com/brandomoore/Plozz/pull/456), integrated with
+  revision-scoped lineup validation in
+  [e4ba4d28af](https://github.com/brandomoore/Plozz/commit/e4ba4d28af12d58208881eb1c42e87ff7fc2b6c1).
+- Per-source Xtream live stream format selection from
+  [#506](https://github.com/brandomoore/Plozz/pull/506)
+  ([original contribution](https://github.com/brandomoore/Plozz/commit/2e17e3492231c637c0b96a0324ba0e2e9f87a68e)),
+  adapted for each viewer's Sources settings. This does not include the PR's
+  fast-start playback changes.
+- Live edge renewal, catalog read caching, channel switching, guide updates,
+  and Xtream live format defaults:
+  [#548](https://github.com/brandomoore/Plozz/pull/548),
+  [#549](https://github.com/brandomoore/Plozz/pull/549),
+  [#551](https://github.com/brandomoore/Plozz/pull/551),
+  [#552](https://github.com/brandomoore/Plozz/pull/552),
+  [#553](https://github.com/brandomoore/Plozz/pull/553).
+
 ## kristofferR
 
 5 merged or adopted PRs. [Profile](https://github.com/kristofferR)
@@ -109,20 +130,6 @@ the published integration commit omitted it. Its history has not been rewritten.
   The integration preserves the source PR and human co-author credit.
 - Restoring Picture in Picture to the player on app return:
   [#398](https://github.com/brandomoore/Plozz/pull/398).
-
-## moofone
-
-2 merged or adopted PRs. [Profile](https://github.com/moofone)
-
-- Saved guide-index answers for IPTV guide batches:
-  [#456](https://github.com/brandomoore/Plozz/pull/456), integrated with
-  revision-scoped lineup validation in
-  [e4ba4d28af](https://github.com/brandomoore/Plozz/commit/e4ba4d28af12d58208881eb1c42e87ff7fc2b6c1).
-- Per-source Xtream live stream format selection from
-  [#506](https://github.com/brandomoore/Plozz/pull/506)
-  ([original contribution](https://github.com/brandomoore/Plozz/commit/2e17e3492231c637c0b96a0324ba0e2e9f87a68e)),
-  adapted for each viewer's Sources settings. This does not include the PR's
-  fast-start playback changes.
 
 ## teymourb
 

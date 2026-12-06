@@ -1,4 +1,5 @@
 import CoreModels
+import CoreNetworking
 import CryptoKit
 import Foundation
 
@@ -83,7 +84,7 @@ struct PublicMetaDBHistoryPages: Sendable {
                 try page.validate(requestedPage: n, maximumPageSize: 500)
             }
             let noStore = response.value(forHTTPHeaderField: "Cache-Control")?.lowercased().contains("no-store") == true
-            if noStore || (response.statusCode == 200 && !Self.validTag(tag)) {
+            if noStore || (response.statusCode == 200 && !HTTPURLResponse.validRevalidationTag(tag)) {
                 memory[n] = nil
                 if let file { Self.remove(file) }
             } else if response.statusCode == 304 {
@@ -98,13 +99,6 @@ struct PublicMetaDBHistoryPages: Sendable {
             return page
         }
 
-        private static func validTag(_ tag: String?) -> Bool {
-            guard let tag, tag.utf8.count <= 512 else { return false }
-            let quoted = tag.hasPrefix("W/") ? tag.dropFirst(2) : tag[...]
-            return quoted.count >= 2 && quoted.first == "\"" && quoted.last == "\"" &&
-                quoted.dropFirst().dropLast().utf8.allSatisfy { $0 == 33 || (35...126).contains($0) }
-        }
-
         private func load(_ url: URL?, key: String, page n: Int) -> (tag: String, page: Page)? {
             guard let url else { return nil }
             do {
@@ -114,7 +108,7 @@ struct PublicMetaDBHistoryPages: Sendable {
                     throw PublicMetaDB.Failure.incompleteResponse
                 }
                 let saved = try PublicMetaDBClient.decoder().decode(Saved.self, from: body)
-                guard saved.key == key, Self.validTag(saved.tag) else { throw PublicMetaDB.Failure.incompleteResponse }
+                guard saved.key == key, HTTPURLResponse.validRevalidationTag(saved.tag) else { throw PublicMetaDB.Failure.incompleteResponse }
                 let page = Page(items: saved.rows.map {
                     .init(id: $0.id, value: $0.value, contributor: nil, created: nil, updated: $0.updated)
                 }, total: saved.total, page: saved.page, perPage: saved.perPage, totalPages: saved.totalPages)

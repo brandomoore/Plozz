@@ -20,6 +20,7 @@ public protocol ShareCatalogReading: Sendable {
 
     /// Indexed search over catalog titles.
     func search(query: String, limit: Int) async -> [MediaItem]
+    func search(query: String, limit: Int, in libraries: [CatalogLibrary]) async -> [MediaItem]
 
     /// One page of movies for the Movies grid.
     func movies(offset: Int, limit: Int) async -> [MediaItem]
@@ -110,6 +111,11 @@ public protocol ShareCatalogReading: Sendable {
 extension ShareCatalogStore: ShareCatalogReading {}
 
 public extension ShareCatalogReading {
+    func search(query: String, limit: Int, in libraries: [CatalogLibrary]) async -> [MediaItem] {
+        let enabled = Set(libraries.map(ShareCatalogID.library))
+        return await search(query: query, limit: limit).filter { $0.libraryID.map(enabled.contains) == true }
+    }
+
     func libraryQueryFacets(in library: CatalogLibrary) async throws -> LibraryQueryFacets { throw AppError.notFound }
     func libraryQueryEpisodes(in library: CatalogLibrary, offset: Int, limit: Int) async throws -> MediaPage { throw AppError.notFound }
     func movies(

@@ -9,18 +9,97 @@ ranks them with a shared policy.
 - `SearchView` + `SearchViewModel` — focusable tvOS search UI with
   debounced input, per-section results, and `LoadState`-driven
   loading/empty/failure rendering.
-- `SearchSection` — section model (movies / shows / episodes / people /
-  music / collections) so results are grouped consistently across
-  backends.
+- `SearchSection` — mixed Top Results plus type filters for movies, shows,
+  episodes and other supported video items. Requestable discovery titles retain
+  their own availability and detail route.
 - `SearchDeduplicator` — collapses items that appear on multiple servers
   / accounts (same title + year + content type → one card with merged
   ids) so the federated view never shows obvious duplicates.
-- `SearchPolicy` — the shared sorting/ranking rules (exact-match first,
-  watched bias, recency, etc.). Pulled out so it's unit-testable
-  independent of the view-model.
+- `LibrarySearchQuery` — ranks literal titles before normalized and original
+  titles, leading and weaker word matches. For broad searches, movie and series
+  word matches precede episode hits. An exact multiword episode title can still
+  lead partial title matches; equally strong movie or series matches win the tie.
+  A trailing year also searches the
+  title stem without discarding the literal query (such as *Blade Runner 2049*).
+  Playable items precede discovery-only items at equal match strength. Library
+  ties keep provider order. Seerr can use the popularity already returned with
+  a result to break a tie between two equally matching movies or two equally
+  matching series. It cannot move a weaker match ahead of a stronger match,
+  displace an unscored slot, or turn a trending title into a search hit.
+  No LLM, extra popularity lookup, or personal play-count signal is involved.
+
+Dictated Search shows results rather than starting playback. Separate foreground
+App Intents play an exact library title or its trailer, or add/remove a title
+from the active viewer's **Plozz** watchlist (not the Apple TV app's watchlist).
+Remakes and distinct source copies prompt for a choice; a partial title alone
+never starts playback or changes membership. These actions do not request
+missing media or expose write actions through public links.
+
+With the 27.3 SDK the app also declares Apple's video actions for movie and
+show entities. Each entity identifies a particular viewer, server user, and
+library copy. Name lookup and playback both recheck current provider access;
+saved entities don't authorize playback or watchlist writes after a profile
+switch. The watchlist confirmation names Plozz's list. Plozz doesn't donate
+the household catalog or signed artwork URLs to Spotlight.
+
+On iPhone/iPad, closing a Siri-launched player returns to the title’s detail
+page without replaying the request. Closing that page returns to the previous tab.
+**Review Missing Seasons** takes the show name as text, resolves exact series
+matches after profile admission, and opens the existing season picker.
+It never submits a Seerr request on its own.
+Natural-language custom tools are subject to Apple's Siri AI Developer
+Preview availability. tvOS does not expose that preview API.
+
+**27.3 beta 2 limitation:** Apple's [video playback use-case group](https://developer.apple.com/documentation/appintents/app-schema-domain-video)
+also requires an `IntentValueQuery` accepting `MediaIntents.VideoSearch`.
+In SDK build `27C5035i`, that input lacks the conformance required by
+`IntentValueQuery` on both iOS and tvOS. Entity name/ID queries and the
+older `PlayVideoIntent` are available; they do not substitute for that system
+catalog query. Recheck the public SDK before claiming full Siri AI support.
 
 ## Invariants
 
+- iPhone/iPad mix requestable titles into Top Results, Movies and TV Shows;
+  they do not show a separate Not in Your Library filter. Posters stay in full
+  color. Requestable titles have a filled plus inset 2 pt from the poster's top
+  and trailing edges at standard density. VoiceOver announces “Available to request.” Compact
+  posters are 56 × 84 pt at standard density, with a 14 pt circular corner
+  (half the 24 pt badge diameter plus its 2 pt inset). The whole row still opens detail.
+  An existing request replaces the plus with a clock in the same slot. Both
+  use the standard poster card's symbols and artwork gradient. Neither icon is repeated
+  beside the type/year; VoiceOver announces “Requested” for the clock.
+  The compact unwatched flag is 24 pt at standard density.
+  Series and season posters use the standard top-trailing unwatched-count badge
+  instead of a watch mark when counts are enabled and positive. It follows the
+  profile's attached/floating style; VoiceOver reads the count on the row.
+  Individual episodes keep their season/episode code in the metadata. Progress
+  stays at the bottom of the poster.
+- Apple TV keeps the native search field and keyboard above Discover when the
+  query is empty. Typing replaces the feed with results; clearing restores it
+  without replacing the search field. Result types use the native scope bar.
+  A short press of the Siri Remote's Siri button invokes tvOS in-app dictation
+  where supported. Submitting a title opens this same Search page at Top
+  Results and leaves video playback; canceling dictation does neither. tvOS
+  handles the microphone and supplies text, not audio. The app waits for an
+  authorized profile and respects the available navigation destinations.
+  Episode cards label the series and show the season/episode code and episode
+  title, respecting spoiler settings.
+  The centered filters and their side rules replace the keyboard separator;
+  results do not repeat the filter or its heading. Down enters the filters
+  before the posters.
+- **Browsing belongs to empty Search.** Discover is on by default for eligible
+  adult profiles regardless of Seerr configuration. An explicit opt-out is preserved.
+  Eligible profiles retain Discover's
+  feeds and filters; Search doesn't open a second top-level page. Clearing the
+  query returns to browsing. A nonempty query with no matches never shows
+  unrelated recommendations.
+  The browse filter sits beside the first feed heading on Apple TV and in the
+  top-trailing Search actions on mobile. Focusing the mobile field replaces
+  the browse filter with Cancel; clearing text while editing does not restore
+  the filter until editing ends. It does not reserve a separate row.
+- **Local results need not wait for the slowest server.** Device-only searches
+  skip the network debounce. The first nonempty account result can publish
+  while the other sources finish. Late requests cannot overwrite a new query.
 - **Provider-agnostic.** Search calls go through `MediaProvider`; nothing
   here imports a specific provider.
 - **Federated across active accounts.** Fans out over the active
@@ -31,7 +110,102 @@ ranks them with a shared policy.
   (`CoreUI.PlozzEmptyStateView`). Idle, loading and failure stay distinct.
 - **Compiles without UI.** `SearchPolicy` and `SearchDeduplicator` are
   plain Swift, Linux-portable, and unit-tested in
-  `Tests/FeatureSearchTests`.
+  `Tests/FeatureSearchCoreTests`.
+
+## Candidate retrieval
+
+Plex uses typed search hubs when supported, with bounded flat-feed and exact
+movie/show fallbacks for crowded responses. A restricted search excludes
+unattributed Plex hits. Jellyfin and Emby retain their ordinary single search
+for short pages; on a saturated page, type-scoped requests can recover films
+and series without dropping the selected library's `ParentId`. Silo keeps its
+library-fair merge order among equally strong candidates.
+
+For a query such as `Time (2021)`, Search tries the literal input first. Each
+library and Seerr can make one additional lookup for `Time` if the literal title
+and requested edition are both missing. Only exact title or original-title
+matches with the requested year are added. Finding `Blade Runner 2049` on the
+first request therefore does not trigger a second search for `Blade Runner`.
+
+### Misspellings
+
+Only when **all literal results are empty** does the shared Apple TV/iPhone/iPad
+search try a spelling correction. Even a provider's alias or metadata hit keeps
+its place; typo results are never mixed into a successful search. The fallback
+accepts one inserted, missing, substituted or transposed letter in one word of
+at least six letters. Its first two letters and all other words must match.
+Years, numbers, short titles and sequel markers are not spelling guesses.
+
+On a miss, Search can consult the current profile's on-device movie/series
+membership index. The spelling lookup is built lazily off the main actor per
+snapshot; it checks at most 256 records across three length buckets, restricted
+to one account and its enabled libraries. Ambiguous indexed spellings are not
+retried. If no indexed title is known, the device spelling dictionary may
+suggest a word in the current language. Seerr uses only the device dictionary:
+private library names are never sent to discovery or to another account.
+
+A suggestion is not a result. Each eligible source gets at most one corrected
+search through its usual scoped provider, and only an exact corrected display
+or original title is admitted. Show at most three movie/series results total;
+never add franchise neighbors just because they appeared on that second page.
+No spell service, catalog crawl, or persistent search history is involved. A
+cold index, an unknown proper name or a more distant typo can still return no
+results. The spelling of the user's query is never changed in the field.
+
+On December 4, 2026, [Apple TV's US Top Results for `beatlejuice`](https://tv.apple.com/us/collection/top-results/uts.col.search.TR?searchTerm=beatlejuice)
+listed the sequel, original film and animated series first, then broadened to
+other titles. [`Hallowen II`](https://tv.apple.com/us/collection/top-results/uts.col.search.TR?searchTerm=Hallowen+II)
+returned two *Halloween II* films first. These are storefront observations, not
+Apple's ranking rules. Plozz adopts the recovery, not the related-title expansion.
+In [TVmaze's show-only search](https://api.tvmaze.com/search/shows?q=severacne),
+`severacne` returned only *Severance* (2022), while `hallwoeen` returned ten
+shows led by *Halloween Wars*. That is a useful TV comparison, not a way to
+judge whether a movie should rank first in a mixed catalog.
+In the frozen US-English discovery replay, the 12-query challenge improved from
+8 to 11 top-three hits; the separate three typo controls landed first, and the
+three no-match controls returned nothing. The 24 title/year queries retained
+22 first-place and 24 top-three hits. This measures relevance, not network latency.
+
+### Local catalog retrieval
+
+Share searches use partial SQLite indexes over the existing catalog: exact
+and leading-title candidates get the budget before a literal substring scan.
+Typing doesn't schedule a share scan. IPTV VOD similarly uses its existing
+per-library title index. These native indexes use SQLite's NOCASE, not full
+multilingual tokenization; the shared Swift ranker orders candidates it
+actually receives. This is not a full-text index of every remote server.
+
+In a synthetic 100k-file Share catalog, warm host SQLite query p95 for `Time`
+dropped from 10.85 ms to 0.38 ms while retaining both exact titles. The two
+indexes cost 5.25 MiB and increased median initial insert time from 0.73 s to
+0.95 s. This isolates candidate SQL, not device, artwork, hydration or
+keystroke-to-visible latency.
+
+## Measuring title relevance
+
+Use the [public reference collector](../../tools/search-relevance.py) to freeze
+the first TMDB multi-search page for 24 fixed title/year queries, including an
+ordinary bare-title page for year-qualified queries. A separate 12-query
+challenge set covers incomplete, misspelled and original-language titles.
+Additional typo and no-match controls check recovery and unrelated suggestions.
+This is TMDB data, not an authenticated Seerr library or an Apple TV storefront. Use only a developer
+credential intended for the official TMDB API; the collector takes no library
+or search-history input. Keep the generated JSON outside Git.
+
+1. With `TMDB_BEARER_TOKEN` set, run `python3 tools/search-relevance.py capture .build/search-corpus.json`.
+2. Set `TEST_RUNNER_PLOZZ_SEARCH_REFERENCE="$PWD/.build/search-corpus.json"` for
+   an Xcode run of `SeerServiceTests/SearchRelevanceReferenceTests`. The test
+   replays those pages through Seerr decoding and the production Search coordinator
+   without a network connection. Use a US-English simulator for the English spelling
+   controls; the device dictionary may vary by OS. Recapture older snapshots that
+   lack the pages for a proposed spelling. Without the opt-in variable it skips.
+3. Run `python3 tools/search-relevance.py report <xcodebuild.out> .build/search-corpus.json`.
+   Compare the same snapshot with native order, popularity alone, text alone,
+   year lookup alone, popularity ties alone, and the combination. Top-one and
+   top-three are per-query hits (any predeclared acceptable work); individual
+   target positions are emitted as well, so one remake cannot hide another.
+   Record candidate misses separately from ranking misses. A small judged
+   sample is not a general accuracy estimate.
 
 ## Diagnostic submissions
 
@@ -69,10 +243,12 @@ behind its individual glass controls, without a full-width background. The
 header stays above the results for drawing and hit testing.
 The resting input reuses `settingsGroupSurface` with a capsule shape, including
 its gradient-aware wash, theme borders/shadows, and Reduce Transparency fallback.
-Section headings, visible poster edges, and captions share the input's 16-point
-leading margin. Grid padding accounts for each card style's internal artwork
-inset rather than aligning the invisible card slot.
-Section-heading taps dismiss the keyboard without activating a nearby result.
+Compact widths use a single list of artwork-and-text rows. Regular iPad widths
+use larger thumbnails and text, with columns adapting to the space left by the
+sidebar. Search thumbnails size watch markers in proportion to the artwork, not
+the minimum for full poster cards. Title, kind/year or episode identity distinguish same-name
+matches. Selecting a result type dismisses the keyboard without clearing the
+query. Discover-only matches carry an availability cue even in mixed results.
 Search results use a standard navigation push rather than an artwork zoom, so
 interactive Back does not scale the Search page into an inset background.
 The title/profile row collapses as search activates, moving that same field up

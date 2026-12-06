@@ -719,8 +719,14 @@ server addresses, credentials, media IDs/titles or response bodies.
   bounds provider fan-out to three, adapts page sizes for overlap, and caps scans
   instead of draining a library to fill a default preview. Cancellation commits no cursor
   changes; partial source failures retain usable cards and remain retryable.
-  Custom Home rows share one three-request lane and reuse identical preview
-  pages during a Home load. Their work does not occupy native Home feed lanes.
+  Custom Home rows that access a server share one three-request lane and reuse
+  identical preview pages during a Home load. Rows built entirely from Home
+  snapshots don't wait for that lane or issue their own server requests.
+  Each custom row waits only for the shared feeds it reads. A Watchlist-only
+  row can appear while Recently Added is loading; a row combining the two waits
+  for both. Each shared feed still settles across all participating accounts.
+  Release rows use the supplied calendar snapshot, and an explicitly sorted or
+  filtered Recently Added source reads its own inventory, not the global preview.
   **See all** uses the same composition in the poster grid. Recently Added
   retains native full-feed paging rather than stopping at the Home preview;
   Watchlist and Continue Watching use profile-curated runtime snapshots.

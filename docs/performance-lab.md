@@ -721,6 +721,65 @@ layout, including glass layout; it does not isolate a particular control as
 the cause. A row sizing/focus experiment did not materially improve p95 and
 was discarded.
 
+### Upcoming: loading personal Seerr requests
+
+On the same tvOS 26.2 simulator, `SeerPersonalRequestsTests` loaded one personal
+request page and all 12 movie details. The test transport delayed one detail
+by 100 ms and the others by 50 ms. With serial reads the load took 696 ms;
+with up to four reads in flight it took 220 ms. Both runs made 13 HTTP calls
+and returned the same ordered titles. The change overlaps network waits; it
+does not reduce the number of calls for a refresh that needs to run.
+
+The baseline also invalidated Upcoming after a denied permission check or an
+unchanged request conflict. Neither triggers a refresh now. A write that may
+have reached the server still does. These measurements cover the personal
+request lookup only, not live server latency or end-to-end Home startup.
+
+#### Live Seerr comparison
+
+`--scenario seerr-title-details-live` uses an explicitly authorized, non-admin
+Seerr account. Set `PLOZZ_SEERR_BROKER` to a single-use loopback HTTP URL
+(`127.0.0.1`, explicit port, one unguessable path component). The broker returns
+`baseURL`, `userID`, and an in-memory session `cookie`; stop it and log out the
+benchmark session when done. The workload checks `/auth/me` and reads only its
+own personal list. Never populate a live request queue for this benchmark.
+
+On one real LAN server, that viewer had **zero personal requests** (median
+12.6–14.2 ms across runs). To benchmark the nonempty detail step, the native
+tvOS 26.2 simulator used real movie and TV IDs from the same server's discovery
+pages, the production Seerr transport, decoder, mapper, and scheduler. No test
+delays or simulated detail responses. Each run discarded a warmup, then rotated
+the six strategies for five rounds. Each first-touch sample fetched eight
+distinct titles not previously fetched by the test in that run; server caches
+were not cleared. All strategies repeated the same 12 prewarmed titles in
+the same order within each run.
+
+| Scheduling strategy | 8 first-touch titles | 12 repeat titles, full responses |
+| --- | ---: | ---: |
+| Serial | 652 ms | 436 ms |
+| Rolling 2 | 414 ms | 395 ms |
+| Fixed batches of 4 | 296 ms | 403 ms |
+| Rolling 4 | 307 ms | 376 ms |
+| Rolling 6 | 297 ms | 394 ms |
+| Rolling 8 | 291 ms | 380 ms |
+
+These are pooled medians across three title sets (15 samples per cell).
+Keep the rolling limit at four: eight gained 16 ms on first-touch reads but did
+not improve repeats, and could double the number of outstanding calls. The
+first-touch comparisons use disjoint titles, not identical cold-cache data.
+
+For 60 warmed titles (30 movies, 30 series), five paired runs compared full
+responses with `If-None-Match` revalidation. At four concurrent reads, the
+median was **1.577 s full vs 1.535 s validated**; at six it was 1.560 s vs
+1.627 s. The reliable gain was bandwidth, not a large wall-time reduction:
+each full run delivered **6,094,021 response-body bytes** to the client; each
+validated run got **60 HTTP 304s, zero body bytes**, and returned the same 60
+mapped items. All 60 GETs still ran. This excludes headers, does not measure
+server CPU or cellular performance, and is not an end-to-end Home benchmark.
+A separate five-round run of the final source on the same 60 titles reproduced
+the body counts exactly. At four concurrent reads, full vs validated medians
+were **1.553 s vs 1.529 s**; at six they were 1.522 s vs 1.561 s.
+
 ### Custom Home rows with multiple sources
 
 Select `home-single-collection-row`, `home-multi-source-row`,

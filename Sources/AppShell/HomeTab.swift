@@ -35,7 +35,6 @@ enum HomeTabRoot {
     case home
     case watchlist
     case upcoming
-    case discover
     /// One library's grid.
     case library(MediaLibrary)
     /// The combined grid over every browsable library the profile can see.
@@ -236,46 +235,10 @@ struct HomeTab: View {
             watchlistRoot
         case .upcoming:
             UpcomingView(model: sharedHomeViewModel.upcoming, interval: UpcomingFeedLoader.window())
-        case .discover:
-            discoverRoot
         case let .library(library):
             libraryBrowse(for: library, isNavigationRoot: true)
         case let .allLibraries(libraries):
             allLibrariesBrowse(libraries)
-        }
-    }
-
-    @ViewBuilder
-    private var discoverRoot: some View {
-        if heroSettings.allowsDiscovery, isProfileAuthorized() {
-            let profileID = profilesModel?.activeProfileID
-            let scope = upcomingScopeKey
-            let visibility = homeVisibility.visibility
-            DiscoverBrowseView(model: DiscoverRuntime.makeModel(
-                namespace: libraryPreferencesNamespace,
-                accounts: accounts,
-                identitySources: identitySources,
-                visibility: visibility,
-                seer: seer,
-                language: locale.identifier,
-                pendingWatchMutations: pendingWatchMutations,
-                isCurrent: {
-                    heroSettings.allowsDiscovery && isProfileAuthorized()
-                        && profilesModel?.activeProfileID == profileID
-                        && upcomingScopeKey == scope
-                        && homeVisibility.visibility == visibility
-                }
-            ), isActive: isActiveTab && path.isEmpty) { feed, items, loading, loadMore in
-                MediaRowView(
-                    title: Text(feed.title), items: items,
-                    spoilerSettings: spoilerSettings,
-                    isCovered: !path.isEmpty,
-                    loadingPlaceholderCount: loading ? 6 : 0,
-                    onSelect: { navigate($0) }
-                )
-                .loadingMore(loadMore)
-            }
-            .id("\(scope)|\(visibility.disabledKeys.sorted())")
         }
     }
 
@@ -859,6 +822,8 @@ struct HomeTab: View {
                 isActive: isActiveTab,
                 mediaPresentationReady: runtime.mediaLinkPresentationReady,
                 resolveMediaLink: runtime.resolveMediaLink,
+                trailerPolicy: { heroBackground.settings.trailerSources },
+                watchlistHandler: mediaItemActionHandler,
                 onMediaBegin: {
                     playRequest = nil
                     resumePrompt = nil
@@ -874,6 +839,13 @@ struct HomeTab: View {
                     Task { @MainActor in
                         await Task.yield()
                         guard queue.allowsPresentation(request, scope: key) else { return }
+                        if playback.isTrailer {
+                            guard heroBackground.settings.trailerSources.allows(playback) else { return }
+                            if playback.isYouTubeTrailer {
+                                await trailerOpening.open(playback)
+                                return
+                            }
+                        }
                         presentPlay(playback, linkAuthorization: { queue.allowsPresentation(request, scope: key) })
                     }
                 },
@@ -1198,6 +1170,8 @@ struct HomeTab: View {
         var resolveMediaLink: @MainActor (MediaDeepLink, [ResolvedAccount], LibraryMatchScope) async throws -> [MediaItem] = { _, _, _ in
             throw AppError.notFound
         }
+        var trailerPolicy: () -> TrailerSourcePolicy = { .off }
+        var watchlistHandler: (any MediaItemActionHandling)?
         var onMediaBegin: () -> Void = {}
         var onMediaResolved: (MediaItem, MediaItem?, PendingPlayRequest.Request) -> Void = { _, _, _ in }
         let onResolved: (MediaItem, TopShelf.ItemReference.Action) -> Void
@@ -1309,9 +1283,18 @@ struct HomeTab: View {
                             for: item, provider: account.provider, scope: libraries
                         )
                         playback = target.pinningMediaLinkSource(account.account.id)
+                    } else if link.videoAction == .trailer {
+                        playback = try await VideoIntentAction.trailer(
+                            for: item, provider: account.provider, scope: libraries, policy: trailerPolicy,
+                            isCurrent: { pendingPlay.allowsPresentation(request, scope: scopeKey) }
+                        )
                     }
                     try Task.checkCancellation()
-                    guard pendingPlay.allowsPresentation(request, scope: scopeKey), pendingPlay.consume(request) else { return }
+                    guard pendingPlay.allowsPresentation(request, scope: scopeKey) else { return }
+                    if link.videoAction == .addToWatchlist || link.videoAction == .removeFromWatchlist {
+                        try VideoIntentAction.setWatchlist(link.videoAction == .addToWatchlist, item: item, handler: watchlistHandler)
+                    }
+                    guard pendingPlay.consume(request) else { return }
                     onMediaResolved(item, playback, request)
                 }
             } catch {

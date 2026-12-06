@@ -144,12 +144,11 @@ struct MainTabView: View {
             case .home:
                 switch activeLibraryNavigationDestination {
                 case .home, .library, .allLibraries: return true
-                case .watchlist, .upcoming, .discover, .search, .music, .settings: return false
+                case .watchlist, .upcoming, .search, .music, .settings: return false
                 case .liveTV: return false
                 }
             case .watchlist: return activeLibraryNavigationDestination == .watchlist
             case .upcoming: return activeLibraryNavigationDestination == .upcoming
-            case .discover: return activeLibraryNavigationDestination == .discover
             case .search: return activeLibraryNavigationDestination == .search
             case .liveTV: return activeLibraryNavigationDestination == .liveTV
             case .music: return activeLibraryNavigationDestination == .music
@@ -160,7 +159,7 @@ struct MainTabView: View {
     }
 
     private enum MainTab: String {
-        case home, watchlist, upcoming, discover, search
+        case home, watchlist, upcoming, search
         case liveTV
         case music, settings
     }
@@ -463,6 +462,7 @@ struct MainTabView: View {
     /// set from the eager identity index. Threaded into Home/Search/Browse merging,
     /// the detail picker and the watch fan-out so all read one consistent set.
     let identitySources: @Sendable (MediaItem) -> [MediaSourceRef]
+    var searchTitleIndex: IdentityIndexSnapshotStore?
     /// The identity index's publish counter, threaded to the cross-server browse so
     /// a long merge re-folds when the index grows. Defaulted for previews/tests.
     var identityRevision: @Sendable () -> Int = { 0 }
@@ -566,6 +566,8 @@ struct MainTabView: View {
     /// A title the in-player Cast card asked for, waiting to be pushed once the
     /// player has closed. Same hand-off as `pendingPersonRoute`.
     @State private var pendingTitleRoute: MediaItem?
+    @Environment(TVSearchIntentInbox.self) private var searchInbox: TVSearchIntentInbox?
+    @State private var pendingSearchTerm: String?
     @State private var retainsExplicitHomeEntry = false
     @State private var retainsExplicitWatchlistEntry = false
     /// Settings navigation identity owned above all three navigation shells.
@@ -782,7 +784,6 @@ struct MainTabView: View {
         case .home, .library, .allLibraries: return .home
         case .watchlist: return .watchlist
         case .upcoming: return .upcoming
-        case .discover: return .discover
         case .search: return .search
         case .liveTV: return .liveTV
         case .music: return .music
@@ -800,6 +801,25 @@ struct MainTabView: View {
             libraryNavigationSelection.wrappedValue = .liveTV
         }
         NotificationCenter.default.post(name: LiveTVGuideButton.pressed, object: nil)
+    }
+
+    private func openDictatedSearch(_ id: UUID) {
+        guard isLiveTVProfileAuthorized(),
+              let term = searchInbox?.take(id: id, for: activeProfile.id),
+              activeNavigationDestinations.contains(.search) else { return }
+        pendingSearchTerm = term
+        pendingPersonRoute = nil
+        pendingTitleRoute = nil
+        pendingPlaylistOrigin = nil
+        resumePrompt = nil
+        playRequest = nil
+        showNowPlaying = false
+        if navigationStyle == .tabBar {
+            selectedTab.wrappedValue = .search
+        } else {
+            if navigationStyle == .sidebar { nativeSidebarFocus.begin(.search) }
+            libraryNavigationSelection.wrappedValue = .search
+        }
     }
 
     private func openWatchlist() {
@@ -828,7 +848,6 @@ struct MainTabView: View {
         case .home: return .home
         case .watchlist: return .watchlist
         case .upcoming: return .upcoming
-        case .discover: return .discover
         case .search: return .search
         case .liveTV: return .liveTV
         case .music: return .music
@@ -1354,6 +1373,11 @@ struct MainTabView: View {
             return SearchTab(
                 accounts: accounts,
                 isProfileAuthorized: isLiveTVProfileAuthorized,
+                profileID: activeProfile.id,
+                navigationStyleModel: navigationStyleModel,
+                libraryPreferencesNamespace: liveTVPreferencesNamespace,
+                upcomingAccounts: upcomingAccounts,
+                pendingWatchMutations: pendingWatchMutations,
                 detailSnapshotCache: detailSnapshotCache,
                 authenticatedHTTPResolver: authenticatedHTTPResolver,
                 seer: seer,
@@ -1376,13 +1400,15 @@ struct MainTabView: View {
                 enqueueWatchMutation: enqueueWatchMutation,
                 watchBridge: watchBridge,
                 identitySources: identitySources,
+                searchTitleIndex: searchTitleIndex,
                 continueWatchingSnapshot: { runtime.continueWatchingForDetail },
                 onSubtitleStyleChanged: { subtitleStyleModel.style = $0 },
                 playRequest: $playRequest,
                 resumePrompt: $resumePrompt,
                 pendingPersonRoute: $pendingPersonRoute,
                 pendingTitleRoute: $pendingTitleRoute,
-                isActiveTab: isActive ?? isActiveTab(.search)
+                isActiveTab: isActive ?? isActiveTab(.search),
+                dictatedTerm: $pendingSearchTerm
             )
             .id(homeScopeKey)
     }
@@ -1468,10 +1494,6 @@ struct MainTabView: View {
             return AnyView(watchlistTabContent(
                 isActive: isActive
             ))
-        case .discover:
-            return AnyView(homeTabContent(
-                root: .discover, id: "\(homeScopeKey)|discover", isActive: isActive
-            ))
         case .upcoming:
             return AnyView(homeTabContent(
                 root: .upcoming, id: "\(homeScopeKey)|upcoming", isActive: isActive
@@ -1524,11 +1546,6 @@ struct MainTabView: View {
             return AnyView(RootNavigationTabLabel(
                 title: navigationTitles(NavigationLibraryLayout.upcomingKey, default: Text("Upcoming")),
                 systemImage: "calendar", usesCompactSidebarText: navigationStyle == .sidebar
-            ))
-        case .discover:
-            return AnyView(RootNavigationTabLabel(
-                title: navigationTitles(NavigationLibraryLayout.discoverKey, default: Text("Discover")), systemImage: "sparkles",
-                usesCompactSidebarText: navigationStyle == .sidebar
             ))
         case .liveTV:
             return AnyView(liveTVTabLabel)
@@ -1725,10 +1742,6 @@ struct MainTabView: View {
         switch activeLibraryNavigationDestination {
         case .home, .watchlist:
             return AnyView(homeBackedRailDestination)
-        case .discover:
-            return AnyView(homeTabContent(
-                root: .discover, id: "\(homeScopeKey)|discover", isActive: true
-            ))
         case .upcoming:
             return AnyView(homeTabContent(
                 root: .upcoming, id: "\(homeScopeKey)|upcoming", isActive: true
@@ -1889,6 +1902,10 @@ struct MainTabView: View {
         }
         #if os(tvOS)
         .onContinueUserActivity(LiveTVGuideButton.activityType) { _ in openLiveTVGuide() }
+        .onChange(of: homeRuntime.mediaLinkPresentationReady && scenePhase == .active && isLiveTVProfileAuthorized()
+                  ? searchInbox?.pending?.id : nil, initial: true) { _, id in
+            if let id { openDictatedSearch(id) }
+        }
         #endif
         .background {
             // Switching tabs is `MainTabView`'s job, so the capture rig's tab
@@ -1967,6 +1984,7 @@ struct MainTabView: View {
             HeroArtDiagnostics.armLatchIfTracing()
         }
         .onChange(of: homeScopeKey) { previous, current in
+            pendingSearchTerm = nil
             // TEMPORARY. `homeScopeKey` is the `.id()` of BOTH tab subtrees, so
             // every change destroys and rebuilds the whole Home/Search tree —
             // including any detail page pushed on top of it. That is the only

@@ -1274,6 +1274,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             matchContentEnabled: true,
             audioBridgeMode: losslessAudioEnabled ? .lossless : .surroundCompat
         )
+        // Only the verified remote-file route opts into progressive segments.
+        options.progressiveSegmentDelivery = false
         // Plozz displays server thumbnails or extracts a frame on demand; it never uses the idle preview cache.
         options.generatesBackgroundScrubPreviews = false
         options.objectAudioRendering = .off
@@ -1338,6 +1340,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             nativeRemoteHLS: format == .hls,
             nativeRemoteHLSIngestFallback: true
         )
+        options.progressiveSegmentDelivery = false
         options.foldsDolbyVisionFEL = false
         options.readsContainerAttachmentsAtOpen = true
         options.dolbyVisionHandling = .profile7MELOnly
@@ -1347,6 +1350,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     private nonisolated static func applyVideoUpscaling(_ selection: VideoUpscaling, to options: inout LoadOptions) {
         options.upscalesLowResolutionVideo = selection != .off
+        options.upscalesFullHDVideo = selection != .off
         options.upscaleScaler = selection == .animation ? .lineArt : .automatic
     }
 

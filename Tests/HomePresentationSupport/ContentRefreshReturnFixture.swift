@@ -20,6 +20,8 @@ struct ContentRefreshReturnFixture: View {
     @State private var stops = 0
     private let staleEpisodeReads = ProcessInfo.processInfo.arguments.contains("--stale-episode-reads")
     private let explicitFourthEpisode = ProcessInfo.processInfo.arguments.contains("--refresh-enter-fourth-episode")
+    private let pendingLatest: AsyncStream<Void>.Continuation?
+    private let pendingFeedHome: PendingFeedHome?
     @State private var trailer = HeroTrailerController()
     @State private var background = HeroBackgroundSettingsModel(store: InMemoryHeroBackgroundSettingsStore(
         HeroBackgroundSettings(homeTrailerEnabled: false, detailMode: .off)
@@ -32,8 +34,11 @@ struct ContentRefreshReturnFixture: View {
     #endif
 
     init() {
+        let held = ProcessInfo.processInfo.arguments.contains("--hold-recently-added")
+            ? AsyncStream<Void>.makeStream() : nil
+        pendingLatest = held?.continuation
         let provider = RefreshReturnProvider(
-            isSeries: ProcessInfo.processInfo.arguments.contains("--refresh-series")
+            isSeries: ProcessInfo.processInfo.arguments.contains("--refresh-series"), latestGate: held?.stream
         )
         self.provider = provider
         let leaf = ContentRefreshRule(
@@ -49,6 +54,7 @@ struct ContentRefreshReturnFixture: View {
             provider: provider, itemID: provider.seed.id, initialItem: provider.seed,
             sourceAccountID: "refresh-fixture", onlineTrailerResolver: { _ in [] }
         ))
+        pendingFeedHome = held == nil ? nil : PendingFeedHome(provider: provider)
         #else
         SyncSetupFeatureFlag().isEnabled = false
         let store = AccountStore(secureStore: InMemorySecureStore())
@@ -65,18 +71,30 @@ struct ContentRefreshReturnFixture: View {
         model.profiles.setActiveAccountIDs(["refresh-fixture"], for: profile.id)
         model.accountsProviders.tokenResolver = { _ in "fixture" }
         model.accountsProviders.reloadAccounts()
+        if held != nil {
+            model.profiles.markFirstRunProfileSetupComplete()
+            model.selectProfile(profile.id)
+            precondition(model.allowsHomeContentLoading, "Pending-feed fixture needs an authorized Home")
+        }
         model.settings.heroBackground.settings.detailMode = .off
         model.metadataProviderSettingsModel.settings = MetadataProviderSettings(
             orderMode: .custom, preferOnlineArtwork: false,
             disabledOrder: MetadataSourceAttribution.all.map(\.id)
         )
         _app = State(initialValue: model)
+        pendingFeedHome = held == nil ? nil : PendingFeedHome(provider: provider, app: model)
         #endif
     }
 
     var body: some View {
         NavigationStack {
-            detailContent
+            Group {
+                if let pendingFeedHome {
+                    pendingFeedHome
+                } else {
+                    detailContent
+                }
+            }
                 #if os(iOS)
                 .toolbar {
                     ToolbarItem(placement: .automatic) {
@@ -107,12 +125,17 @@ struct ContentRefreshReturnFixture: View {
                     .onAppear { if !staleEpisodeReads { provider.advanceServerState() } }
                 }
         }
+        #if os(iOS)
+        .environment(app)
+        .environment(sidebar)
+        #endif
         .environment(coordinator)
         .environment(trailer)
         .environment(background)
         .environment(\.themePalette, .dark)
         .environment(\.locale, Locale(identifier: "en_US"))
         .preferredColorScheme(.dark)
+        .onDisappear { pendingLatest?.finish() }
         .background(ContentRefreshLifecycleReader(coordinator: coordinator))
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
             provider.advanceServerState()
@@ -128,8 +151,6 @@ struct ContentRefreshReturnFixture: View {
         }, onSelectChild: { _ in }, initialEpisode: explicitFourthEpisode ? provider.episode(4, advanced: false) : nil)
         #else
         PlozziOSItemDetailView(appModel: app, provider: provider, item: provider.seed)
-            .environment(app)
-            .environment(sidebar)
         #endif
     }
 
@@ -139,12 +160,71 @@ struct ContentRefreshReturnFixture: View {
     }
 }
 
-private final class RefreshReturnProvider: MediaProvider, SeriesResumeProviding, @unchecked Sendable {
+@MainActor
+private struct PendingFeedHome: View {
+    @State private var model: HomeViewModel
+    private let visibility: HomeLibraryVisibilityModel
+    #if os(tvOS)
+    private let hero = HeroSettingsModel(store: InMemoryHeroSettingsStore())
+    @State private var selected: MediaItem?
+    #else
+    let app: PlozziOSAppModel
+    #endif
+
+    #if os(tvOS)
+    init(provider: RefreshReturnProvider) {
+        visibility = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(namespace: UUID().uuidString))
+        _model = State(initialValue: Self.prepare(provider, visibility: visibility))
+        hero.settings.isEnabled = false
+    }
+    #else
+    init(provider: RefreshReturnProvider, app: PlozziOSAppModel) {
+        self.app = app
+        visibility = app.settings.homeVisibility
+        app.settings.hero.settings.isEnabled = false
+        _model = State(initialValue: Self.prepare(provider, visibility: visibility))
+    }
+    #endif
+
+    private static func prepare(_ provider: RefreshReturnProvider, visibility: HomeLibraryVisibilityModel) -> HomeViewModel {
+        let single = CollectionSection(id: "saved", name: "Saved picks", sources: [.init(home: .watchlist)])
+        let mixed = CollectionSection(id: "mixed", name: "Saved and new", sources: [.init(home: .watchlist), .init(home: .recentlyAdded)])
+        let catalog = HomeSectionCatalog(libraries: [])
+        do {
+            for row in [single, mixed] { try visibility.saveCollectionSection(row, catalog: catalog) }
+        } catch { preconditionFailure("Could not configure pending-feed Home: \(error)") }
+        let choices = catalog.availableChoices(in: visibility.visibility)
+        visibility.applyRows(.init(enabled: [single.rowID, mixed.rowID], disabled: HomeRowChoice.shared.map(\.id)), choices: choices)
+        return HomeViewModel(
+            accounts: [.init(account: .init(id: "refresh-fixture", from: provider.session), provider: provider)],
+            layoutStore: InMemoryHomeLayoutStore(), contentStore: InMemoryHomeContentStore(),
+            currentVisibility: { visibility.visibility }
+        )
+    }
+
+    var body: some View {
+        #if os(tvOS)
+        HomeView(viewModel: model, visibility: visibility, heroSettings: hero,
+                 heroBackground: .init(store: InMemoryHeroBackgroundSettingsStore()), heroTrailerController: .init(),
+                 heroIsFrontmost: true, heroRuntime: .init(), onSelectItem: { selected = $0 },
+                 onPlayItem: { _ in }, onSelectLibrary: { _ in }, onBrowse: { _ in })
+            .navigationDestination(item: $selected) { item in Text(verbatim: "Selected \(item.title)") }
+        #else
+        PlozziOSHomeView(appModel: app, viewModel: model, onAddServer: {}, onShowSettings: {})
+        #endif
+    }
+}
+
+private final class RefreshReturnProvider: MediaProvider, SeriesResumeProviding, WatchlistProviding, @unchecked Sendable {
     private let lock = NSLock()
     private var advanced = false
     let isSeries: Bool
+    let latestGate: AsyncStream<Void>?
 
-    init(isSeries: Bool) { self.isSeries = isSeries }
+    init(isSeries: Bool, latestGate: AsyncStream<Void>?) {
+        self.isSeries = isSeries
+        self.latestGate = latestGate
+    }
     func advanceServerState() { lock.withLock { advanced = true } }
     var kind: ProviderKind { .jellyfin }
     var session: UserSession {
@@ -196,7 +276,13 @@ private final class RefreshReturnProvider: MediaProvider, SeriesResumeProviding,
     }
     func libraries() async throws -> [MediaLibrary] { [] }
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
-    func latest(limit: Int) async throws -> [MediaItem] { [] }
+    func latest(limit: Int) async throws -> [MediaItem] {
+        if let latestGate { for await _ in latestGate {} }
+        try Task.checkCancellation()
+        return []
+    }
+    func watchlist() async throws -> [MediaItem] { latestGate == nil ? [] : [seed] }
+    func setWatchlisted(_ on: Bool, item: MediaItem) async throws { throw AppError.notFound }
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
         MediaPage(items: [], startIndex: 0, totalCount: 0)
     }

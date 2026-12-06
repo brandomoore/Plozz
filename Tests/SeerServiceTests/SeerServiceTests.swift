@@ -450,6 +450,87 @@ final class SeerServiceTests: XCTestCase {
         return SeerService(connectionStore: store, http: http)
     }
 
+    func testSearchUsesPopularityOnlyAmongEquallyMatchingScoredTitlesOfTheSameKind() async throws {
+        let http = SeerRecordingHTTPClient()
+        http.stub(pathSuffix: "/api/v1/search", json: """
+        {"page":1,"totalPages":1,"totalResults":7,"results":[
+          {"id":1,"mediaType":"movie","title":"Halloween II","popularity":2},
+          {"id":2,"mediaType":"tv","name":"Halloween II","popularity":900},
+          {"id":3,"mediaType":"movie","title":"Halloween II"},
+          {"id":4,"mediaType":"movie","title":"Halloween II","popularity":10},
+          {"id":5,"mediaType":"movie","title":"Halloween II Returns","popularity":9999},
+          {"id":6,"mediaType":"movie","title":"Unrelated","popularity":1},
+          {"id":7,"mediaType":"movie","title":"Another suggestion","popularity":9000}
+        ]}
+        """)
+        let hits = try await makeConnectedService(http).search("Halloween II")
+        XCTAssertEqual(hits.map(\.id), ["seer:movie:4", "seer:series:2", "seer:movie:3", "seer:movie:1",
+                                        "seer:movie:5", "seer:movie:6", "seer:movie:7"])
+        XCTAssertEqual(http.sentPaths.count, 1)
+    }
+
+    func testYearSearchAddsOnlyMatchingYearAndTitleWithoutLosingLiteralCandidates() async throws {
+        let http = SeerRecordingHTTPClient()
+        let path = "/api/v1/search"
+        http.stub(pathSuffix: path, json: """
+        {"page":1,"totalPages":1,"totalResults":1,"results":[{"id":7,"mediaType":"movie","title":"Time Runner"}]}
+        """)
+        http.enqueueStub(pathSuffix: path, json: """
+        {"page":1,"totalPages":1,"totalResults":3,"results":[
+          {"id":8,"mediaType":"tv","name":"Time","firstAirDate":"2018-01-01"},
+          {"id":7,"mediaType":"tv","name":"Time","firstAirDate":"2021-06-06"},
+          {"id":9,"mediaType":"movie","title":"Time Bandits","releaseDate":"2021-01-01"}
+        ]}
+        """)
+        let hits = try await makeConnectedService(http).search("Time (2021)")
+        XCTAssertEqual(hits.map(\.id), ["seer:series:7", "seer:movie:7"])
+        XCTAssertEqual(http.sent.map { $0.queryItems.first { $0.name == "query" }?.value }, ["Time (2021)", "Time"])
+    }
+
+    func testYearSearchDoesNotRetryALiteralNumericTitle() async throws {
+        let http = SeerRecordingHTTPClient()
+        http.stub(pathSuffix: "/api/v1/search", json: """
+        {"page":1,"totalPages":1,"totalResults":1,"results":[
+          {"id":1,"mediaType":"movie","title":"Blade Runner 2049","releaseDate":"2017-10-04"}
+        ]}
+        """)
+        let hits = try await makeConnectedService(http).search("Blade Runner 2049")
+        XCTAssertEqual(hits.map(\.id), ["seer:movie:1"])
+        XCTAssertEqual(http.sentPaths.count, 1)
+    }
+
+    func testDisconnectDuringYearRefinementDiscardsBothPages() async throws {
+        let path = "/api/v1/search"
+        let http = SeerRecordingHTTPClient()
+        http.stub(pathSuffix: path, json: #"{"page":1,"totalPages":1,"totalResults":1,"results":[{"id":1,"mediaType":"movie","title":"Time Travel"}]}"#)
+        http.suspend(pathSuffix: path, onRequestNumber: 2)
+        let service = makeConnectedService(http)
+        let lookup = Task { try await service.search("Time 2021") }
+        await http.waitUntilSuspended(pathSuffix: path)
+        service.disconnect()
+        http.resume(pathSuffix: path)
+        do {
+            _ = try await lookup.value
+            XCTFail("No title from a disconnected source should be published")
+        } catch is CancellationError {}
+    }
+
+    func testRateLimitedYearRefinementKeepsLiteralResultsButDeniedAccessDoesNot() async throws {
+        for status in [429, 403] {
+            let path = "/api/v1/search"
+            let http = SeerRecordingHTTPClient()
+            http.stub(pathSuffix: path, json: #"{"page":1,"totalPages":1,"totalResults":1,"results":[{"id":1,"mediaType":"movie","title":"Time Travel"}]}"#)
+            http.enqueueStub(pathSuffix: path, json: "{}", status: status)
+            let service = makeConnectedService(http)
+            do {
+                let hits = try await service.search("Time 2021")
+                XCTAssertEqual(status, 429)
+                XCTAssertEqual(hits.map(\.id), ["seer:movie:1"])
+            } catch AppError.unauthorized { XCTAssertEqual(status, 403) }
+            XCTAssertEqual(http.sentPaths.count, 2)
+        }
+    }
+
     func testTrendingMapsAndCaps() async throws {
         let http = SeerRecordingHTTPClient()
         http.stub(pathSuffix: "/discover/trending", json: """

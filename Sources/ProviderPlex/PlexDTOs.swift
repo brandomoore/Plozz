@@ -88,11 +88,26 @@ struct PlexHub: Decodable {
     let size: Int?
     let totalSize: Int?
     let offset: Int?
-    /// The hub's items. Some hubs return `Directory` entries (e.g. genre folders)
-    /// instead of playable `Metadata`; those are ignored (we only surface playable
-    /// content rows).
+    /// Browsing hubs can contain genre directories; PMS search also returns
+    /// actual shows under `Directory` rather than `Metadata`.
     let Metadata: [PlexMetadata]?
-    let Directory: [PlexDirectory]?
+    let Directory: [PlexHubDirectory]?
+}
+
+struct PlexHubDirectory: Decodable {
+    let show: PlexMetadata?
+    private enum CodingKeys: String, CodingKey { case type }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        // Home only needs the presence of directories. An incomplete show
+        // shouldn't break other hubs; search can still use the flat endpoint.
+        if try fields.decodeIfPresent(String.self, forKey: .type) == "show" {
+            show = try? PlexMetadata(from: decoder)
+        } else {
+            show = nil
+        }
+    }
 }
 
 /// A library section (`/library/sections`).

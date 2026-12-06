@@ -215,7 +215,6 @@ struct HomeHeroView: View {
     /// Only reusable URLs survive a trip around the carousel (max 20 items).
     @State private var trailerSourceCache: [String: HeroTrailerSource] = [:]
     @State private var noFastTrailerIDs: Set<String> = []
-    /// Drives the first-appearance fade-in, matching the detail hero's polish.
     /// Air-schedule badges for the hero's series slides. Populated cache-first, so
     /// a returning viewer sees them on the first frame and only the slide actually
     /// on screen ever costs a request.
@@ -530,7 +529,6 @@ struct HomeHeroView: View {
             }
         }
         .environment(\.plozzArtworkArea, artworkPolicy.heroPolicy.area)
-        .opacity(heroVisible || showsTrailer ? 1 : 0)
         .trackHeroExposure(
             item: current,
             isVisible: isFrontmost && !pausedForRows && heroVisible && metadataVisible
@@ -561,8 +559,9 @@ struct HomeHeroView: View {
             // Start the first dwell from appearance so the initial slide's gauge
             // and auto-advance are anchored to now, not to view construction.
             restartDwell()
-            guard !heroVisible else { return }
-            withAnimation(.easeInOut(duration: 0.35)) { heroVisible = true }
+            // The loaded controls must already be focusable when the skeleton disappears.
+            // Gate trailer work and exposure on appearance, not the whole hero's opacity.
+            heroVisible = true
         }
         .onDisappear {
             guard !trailerController.isFullScreen else { return }
@@ -578,9 +577,8 @@ struct HomeHeroView: View {
             onTrailerReturnItemChanged(itemID)
         }
         // Re-seat the fronted slide when the curated *set* changes under us — not
-        // just when it shrinks. `HomeView` seeds the hero synchronously (Continue
-        // Watching + Watchlist) and then swaps in the async curated set (which
-        // also includes Featured/Random); the counts often match, so keying on
+        // just when it shrinks. The new lineup can replace or extend a launch
+        // seed without changing which title the viewer sees. Keying on
         // `count` alone would leave `index` pointing at a *different* show —
         // fronted with no slide and stale art (the "wrong image / instant appear"
         // bug). Key on identity: preserve the fronted item if it survived the

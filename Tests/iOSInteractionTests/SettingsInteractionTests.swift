@@ -1472,8 +1472,8 @@ final class SettingsInteractionTests: XCTestCase {
         let rows = app.tables.firstMatch
         let hidden = rows.staticTexts["Hidden"]
         let search = rows.cells.containing(.staticText, identifier: "Search").firstMatch
-        let discover = rows.staticTexts["Discover"]
-        XCTAssertGreaterThan(hidden.frame.minY - search.frame.maxY, discover.frame.minY - hidden.frame.maxY)
+        XCTAssertFalse(rows.staticTexts["Discover"].exists)
+        XCTAssertGreaterThan(hidden.frame.minY, search.frame.maxY)
         capture("app-navigation-page")
         let reset = app.buttons["Reset Navigation"]
         reveal(reset, fullyVisible: true)
@@ -1481,13 +1481,14 @@ final class SettingsInteractionTests: XCTestCase {
         let card = app.collectionViews.cells.containing(.button, identifier: "Reset Navigation").firstMatch
         XCTAssertGreaterThanOrEqual(reset.frame.height, 44)
         XCTAssertGreaterThanOrEqual(card.frame.maxY - reset.frame.maxY, 12)
+        let discover = app.switches["Show Discover in Search"]
         reveal(discover, fullyVisible: true)
-        discover.press(forDuration: 1)
-        app.buttons["Show"].tap()
-        XCTAssertLessThan(discover.frame.maxY, hidden.frame.minY)
+        tapNativeSwitch(discover)
+        let choice = discover.value as? String
         reveal(reset, fullyVisible: true)
         reset.tap()
-        XCTAssertGreaterThan(discover.frame.minY, hidden.frame.maxY)
+        reveal(discover, fullyVisible: true)
+        XCTAssertEqual(discover.value as? String, choice)
         app.navigationBars["App navigation"].buttons["BackButton"].tap()
         XCTAssertTrue(app.navigationBars["Screens & Navigation"].waitForExistence(timeout: 3))
         XCTAssertTrue(navigation.isHittable)

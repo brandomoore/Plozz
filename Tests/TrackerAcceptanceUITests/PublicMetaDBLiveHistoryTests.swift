@@ -153,9 +153,7 @@ final class PublicMetaDBLiveHistoryTests: XCTestCase {
         let picker = app.buttons.matching(NSPredicate(
             format: "identifier BEGINSWITH 'profile-picker-' AND label == %@", name
         ))
-        let setup = app.staticTexts[
-            "Pick the servers \(name) watches with, and who they are on each."
-        ]
+        let setup = app.navigationBars["Libraries for \(name)"]
         let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             setup.exists || picker.firstMatch.isHittable
         }, object: app)
@@ -174,16 +172,15 @@ final class PublicMetaDBLiveHistoryTests: XCTestCase {
         let name = try isolatedShareProfileName()
         try require(ProcessInfo.processInfo.environment["PLOZZ_TRACKER_HISTORY_USER"] == name,
                     "Continue only as the isolated test profile")
-        try require(app.staticTexts[
-            "Pick the servers \(name) watches with, and who they are on each."
-        ].exists && app.navigationBars.buttons["Continue"].exists, "Expected the prepared test profile")
+        try require(app.navigationBars["Libraries for \(name)"].exists && app.buttons["Continue"].exists,
+                    "Expected the prepared test profile")
         try setSourceServer(selected, selected: true)
         for label in excluded { try setSourceServer(label, selected: false) }
         XCTAssertEqual(app.switches[selected].value as? String, "1")
         for label in excluded { XCTAssertEqual(app.switches[label].value as? String, "0") }
-        try tapVisible(app.navigationBars.buttons["Continue"])
+        try tapVisible(app.buttons["Continue"])
         let next = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
-            self.app.buttons["Not Now"].exists || self.app.staticTexts["Choose Your Look"].exists
+            self.app.buttons["Not Now"].exists || self.app.staticTexts["Theme for this profile"].exists
         }, object: app)
         try require(XCTWaiter.wait(for: [next], timeout: 20) == .completed,
                     "Expected native profile setup to advance")
@@ -191,7 +188,7 @@ final class PublicMetaDBLiveHistoryTests: XCTestCase {
             try require(app.staticTexts["Requests as"].exists, "Skip only optional request-service setup")
             try tapVisible(app.buttons["Not Now"])
         }
-        try require(app.staticTexts["Choose Your Look"].waitForExistence(timeout: 10),
+        try require(app.staticTexts["Theme for this profile"].waitForExistence(timeout: 10),
                     "Expected this profile's appearance step")
         try tapVisible(app.buttons["Continue"])
         try require(app.buttons["No PIN"].waitForExistence(timeout: 10),
@@ -884,9 +881,9 @@ final class PublicMetaDBLiveHistoryTests: XCTestCase {
         app.buttons["Continue"].tap()
         XCTAssertTrue(app.buttons["Not Now"].waitForExistence(timeout: 10))
         try tapVisible(app.buttons["Not Now"])
-        XCTAssertTrue(app.staticTexts["Choose Your Look"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Theme for this profile"].waitForExistence(timeout: 10))
         try tapVisible(app.buttons["Continue"])
-        XCTAssertTrue(app.staticTexts["Choose Your Look"].waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Theme for this profile"].waitForNonExistence(timeout: 10))
     }
 
     func testOpenPublicMetaDB() throws {

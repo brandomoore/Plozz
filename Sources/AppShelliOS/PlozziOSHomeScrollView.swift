@@ -4,22 +4,6 @@ import FeatureHomeCore
 import SwiftUI
 import UIKit
 
-extension HomePresentationRow {
-    var showsHomeMedia: Bool {
-        switch source {
-        case let .home(row):
-            !row.items.isEmpty || (!row.libraries.isEmpty && row.loadingPlaceholderCount == 0)
-        case let .library(row):
-            row.failure == nil && row.issue == nil && !row.section.items.isEmpty
-                && (!row.isLoading || row.collectionCardStyle == .featured)
-        case let .liveTV(channels):
-            !channels.isEmpty
-        case let .releases(releases):
-            !releases.isEmpty
-        }
-    }
-}
-
 enum PlozziOSHomeContentEntrance {
     case initial, waiting, revealed
 

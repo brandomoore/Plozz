@@ -993,8 +993,8 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   binoculars fit the same density-scaled square and corner clearance as the
   watched badge: 21pt on standard touch cards, 42pt on standard TV cards.
   Symbol bounds, not font point sizes, determine their footprint; mobile marks
-  never inherit TV's 36pt minimum. Their existing grey/white treatment and
-  ownership/request meanings are unchanged. In-player credits use the same
+  never inherit TV's 36pt minimum. The clock and plus use white hands or strokes
+  on a single translucent grey disc, with no separate rim. In-player credits use the same
   renderer with their card-width-scaled size.
 - **Theme** — `Theme`, `ThemeOption` (System / Dark / Pure Black / Light) and
   the per-profile theme model, observed at the app root.

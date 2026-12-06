@@ -324,7 +324,6 @@ final class NavigationRailPlanTests: XCTestCase {
         ]
         var expected = [
             NavigationLibraryLayout.homeKey,
-            NavigationLibraryLayout.discoverKey,
             NavigationLibraryLayout.watchlistKey,
             NavigationLibraryLayout.upcomingKey,
         ]

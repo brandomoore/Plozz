@@ -4,6 +4,26 @@ import XCTest
 
 @MainActor
 final class UniversalWatchlistActionTests: XCTestCase {
+    func testSpokenWatchlistRemovalOnlyDispatchesForSavedTitles() async throws {
+        var mutations: [String] = []
+        let saved = expectation(description: "saved title removed")
+        let coordinator = MediaItemActionCoordinator(
+            providerResolver: { _ in nil }, primaryAccountID: { nil },
+            crossServerWatchSyncEnabled: { false }, enqueueWatchMutation: { _ in },
+            universalWatchlistEnabled: { true }, watchlistMembership: { $0.id == "saved" },
+            performUniversalWatchlist: { adding, item in
+                XCTAssertFalse(adding)
+                mutations.append(item.id)
+                saved.fulfill()
+                return true
+            }
+        )
+        try VideoIntentAction.setWatchlist(false, item: .init(id: "absent", title: "Absent", kind: .movie), handler: coordinator)
+        try VideoIntentAction.setWatchlist(false, item: .init(id: "saved", title: "Saved", kind: .movie), handler: coordinator)
+        await fulfillment(of: [saved], timeout: 3)
+        XCTAssertEqual(mutations, ["saved"])
+    }
+
     func testPersistedArtworkRehydratesEvenWhenUniversalWatchlistIsOff() {
         let signed = URL(
             string: "https://plex.example/poster?token=current"

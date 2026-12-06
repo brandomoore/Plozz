@@ -39,8 +39,8 @@ public enum MediaLibraryMark: Equatable, Sendable {
     ///
     /// The filled plus keeps continuity with the Request button's `plus.circle`
     /// while gaining a disc, because the outline's ring is the first thing to go
-    /// at 25pt. The requested clock is outlined over the same subtle grey disc.
-    var systemImage: String {  // l10n:content — SF Symbol name, not copy
+    /// at 25pt. The poster renderer puts just the clock hands on the same grey.
+    public var systemImage: String {  // l10n:content — SF Symbol name, not copy
         switch self {
         case .notInLibrary: return "binoculars.fill"
         case .requestable: return "plus.circle.fill"
@@ -119,8 +119,8 @@ public enum MediaLibraryMark: Equatable, Sendable {
 /// of the card. For the same reason it carries no drop shadow.
 ///
 /// Rendered `.palette` rather than `.hierarchical`, with both layers named. The
-/// symbols are white shapes on a white secondary layer (the plus's disc, the
-/// binoculars' body), and hierarchical separates them only
+/// symbols are white shapes on a secondary layer (the plus's disc, the clock's
+/// face, or the binoculars' body), and hierarchical separates them only
 /// by an alpha gap it picks itself — about half. Artwork bleeds through, and the
 /// mark changes tone from poster to poster.
 /// Naming that second layer as a **fixed grey** fixes both: the tone stays put
@@ -142,23 +142,24 @@ public struct MediaLibraryMarkView: View {
     }
 
     public var body: some View {
-        Image(systemName: mark.systemImage)
-            .resizable()
-            .scaledToFit()
-            .frame(width: size, height: size)
-            .background {
-                if mark == .requested {
-                    Image(systemName: "circle.fill")
-                        .resizable()
-                        .scaledToFit()
-                        .foregroundStyle(Self.secondaryLayer)
-                        .accessibilityHidden(true)
-                }
+        let symbol = Image(systemName: mark.systemImage).resizable().scaledToFit()
+        Group {
+            if mark == .requested {
+                // Keep the native hands, not the symbol's outer ring.
+                Circle().fill(Self.secondaryLayer)
+                    .overlay {
+                        symbol.symbolRenderingMode(.monochrome)
+                            .foregroundStyle(.white)
+                            .mask { Circle().scaleEffect(0.72) }
+                    }
+            } else {
+                symbol.symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, Self.secondaryLayer)
             }
-            .font(.system(size: size, weight: .semibold))
-            .symbolRenderingMode(.palette)
-            .foregroundStyle(.white, Self.secondaryLayer)
-            .accessibilityLabel(Text(mark.accessibilityLabel))
+        }
+        .frame(width: size, height: size)
+        .font(.system(size: size, weight: .semibold))
+        .accessibilityLabel(Text(mark.accessibilityLabel))
     }
 
     /// One rule for the mark's size on any card: the watched badge's share of a

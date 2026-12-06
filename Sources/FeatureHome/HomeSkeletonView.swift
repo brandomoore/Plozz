@@ -251,8 +251,8 @@ struct HomeSkeletonRowView: View {
 /// get soft, shimmering placeholders, laid out at the same position as the real
 /// hero's content column (via the shared `HomeHeroLayout` insets). The big title /
 /// logo is intentionally omitted: on the rare first launch we can't know whether a
-/// title exists as a logo image or as text. Featured-only can bypass this from its
-/// curated cache; mixed/local heroes keep it until complete fresh curation.
+/// title exists as a logo image or as text. A matching cached hero or a fully
+/// prepared live slide can replace this without waiting for the whole lineup.
 struct HomeHeroSkeletonView: View {
     /// How far the navigation chrome insets page content, so the placeholder sits
     /// exactly where the real hero column will.

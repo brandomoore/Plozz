@@ -258,6 +258,12 @@ struct AppearanceDetailView: View {
                     )
                 }
                 .settingsSearchAnchor("navigation-order")
+                if navigation.allowsDiscover {
+                    SettingsDetailGroup(title: "Search") {
+                        Toggle("Show Discover in Search", isOn: $navigation.showsDiscoverInSearch)
+                            .settingsSearchAnchor("discover-in-search")
+                    }
+                }
             }
         }
     }

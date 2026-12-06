@@ -87,6 +87,7 @@ final class SeerRecordingHTTPClient: HTTPClient, @unchecked Sendable {
         case 401, 403: throw AppError.unauthorized
         case 404: throw AppError.notFound
         case 409: throw AppError.conflict
+        case 429: throw AppError.rateLimited(retryAfter: nil)
         default: throw AppError.invalidResponse
         }
     }

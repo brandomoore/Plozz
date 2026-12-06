@@ -340,6 +340,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
             ]
             for value in options {
                 XCTAssertEqual(value.upscalesLowResolutionVideo, mode != .off)
+                XCTAssertEqual(value.upscalesFullHDVideo, mode != .off)
                 XCTAssertEqual(value.upscaleScaler, mode == .animation ? .lineArt : .automatic)
                 XCTAssertEqual(value.objectAudioRendering, .off)
                 XCTAssertEqual(value.dolbyVisionHandling, .profile7MELOnly)
@@ -394,18 +395,21 @@ final class AetherReleaseIntegrationTests: XCTestCase {
     }
 
     func testUpscalingModesRetainDecodedResolutionAndHDRLimits() {
-        let cases: [(VideoUpscaling, Int, Int, Bool, Bool, Bool)] = [
-            (.off, 1280, 720, true, false, false),
-            (.standard, 1280, 720, true, false, true),
-            (.standard, 1920, 800, true, false, false),
-            (.standard, 1920, 1080, true, false, false),
-            (.animation, 1920, 1080, true, false, true),
-            (.animation, 1920, 1080, true, true, true),
-            (.standard, 1280, 720, true, true, false),
-            (.animation, 3840, 2160, true, false, false),
-            (.standard, 3840, 2160, true, false, false),
-            (.animation, 1280, 720, false, true, false),
-            (.standard, 1280, 720, false, false, false)
+        let cases: [(VideoUpscaling, Int, Int, Bool, Bool, UpscaleScaler?)] = [
+            (.off, 1280, 720, true, false, nil),
+            (.off, 1920, 1080, true, false, nil),
+            (.standard, 1280, 720, true, false, .automatic),
+            (.standard, 1920, 800, true, false, .lanczos),
+            (.standard, 1920, 1080, true, false, .lanczos),
+            (.automatic, 1920, 1080, true, true, .lanczos),
+            (.animation, 1920, 1080, true, false, .lineArt),
+            (.animation, 1920, 1080, true, true, .lineArt),
+            (.standard, 1280, 720, true, true, nil),
+            (.animation, 3840, 2160, true, false, nil),
+            (.standard, 3840, 2160, true, false, nil),
+            (.animation, 1280, 720, false, true, nil),
+            (.standard, 1280, 720, false, false, nil),
+            (.automatic, 1920, 1080, false, true, nil)
         ]
         for (mode, width, height, sdr, tenBit, expected) in cases {
             let options = PlozzigenVideoEngine.onDemandLoadOptions(videoUpscaling: mode)
@@ -417,11 +421,9 @@ final class AetherReleaseIntegrationTests: XCTestCase {
                 display: CGSize(width: 3840, height: 2160),
                 wirelessAirPlayRoute: false, demuxedAudioLive: false,
                 mlScaleFactors: { _, _ in [2] },
-                scaler: options.upscaleScaler, isTenBit420: tenBit
+                scaler: options.upscaleScaler, isTenBit420: tenBit, fullHD: options.upscalesFullHDVideo
             )
-            let taken: Bool
-            if case .taken = decision { taken = true } else { taken = false }
-            XCTAssertEqual(taken, expected, "\(mode) \(width)x\(height), SDR: \(sdr), 10-bit: \(tenBit)")
+            XCTAssertEqual(decision.plan?.scaler, expected, "\(mode) \(width)x\(height), SDR: \(sdr), 10-bit: \(tenBit)")
         }
         for mode in [VideoUpscaling.standard, .animation] {
             let options = PlozzigenVideoEngine.onDemandLoadOptions(videoUpscaling: mode)
@@ -433,7 +435,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
                     isSDR: true, isDolbyVision: false, isEightBit420: true,
                     display: CGSize(width: 1280, height: 720),
                     wirelessAirPlayRoute: false, demuxedAudioLive: false,
-                    mlScaleFactors: { _, _ in [2] }, scaler: options.upscaleScaler
+                    mlScaleFactors: { _, _ in [2] }, scaler: options.upscaleScaler, fullHD: options.upscalesFullHDVideo
                 ),
                 .notTaken(.displayNotLarger)
             )
@@ -503,7 +505,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
     }
 
     func testResolvedEngineAndSourceCreditIdentifyPinnedReleaseIntegration() throws {
-        XCTAssertEqual(AetherEngine.version, "7.75.0")
+        XCTAssertEqual(AetherEngine.version, "7.78.0")
         XCTAssertTrue(PlozzigenVideoEngine.onDemandLoadOptions().readsContainerAttachmentsAtOpen)
         XCTAssertTrue(PlozzigenVideoEngine.liveLoadOptions(httpHeaders: [:]).readsContainerAttachmentsAtOpen)
         let credit = try XCTUnwrap(PlozzAttributions.entries.first { $0.title == "AetherEngine" })
@@ -527,11 +529,13 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         XCTAssertNotEqual(engineBundle.bundleURL, Bundle.main.bundleURL)
     }
 
-    func testUpstreamDefaultsRemainOptIn() {
+    func testPlozzKeepsProgressiveDeliveryRouteSpecificDespiteUpstreamDefault() {
         let options = LoadOptions()
         XCTAssertEqual(options.stereoPresentation, .automatic)
         XCTAssertEqual(options.objectAudioRendering, .off)
-        XCTAssertFalse(options.progressiveSegmentDelivery)
+        XCTAssertTrue(options.progressiveSegmentDelivery)
+        XCTAssertFalse(PlozzigenVideoEngine.onDemandLoadOptions().progressiveSegmentDelivery)
+        XCTAssertFalse(PlozzigenVideoEngine.liveLoadOptions(httpHeaders: [:]).progressiveSegmentDelivery)
         XCTAssertFalse(options.preferDualLayerDolbyVision)
         XCTAssertFalse(options.upscalesLowResolutionVideo)
         XCTAssertFalse(options.audioShaping.isActive)

@@ -330,7 +330,6 @@ struct LargeNativeNavigationFixture: View {
         case .home: "Home"
         case .upcoming: "Upcoming"
         case .watchlist: "Watchlist"
-        case .discover: "Discover"
         case .liveTV: "Live TV"
         case .search: "Search"
         case .music: "Music"

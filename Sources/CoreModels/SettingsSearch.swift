@@ -530,6 +530,8 @@ public enum SettingsSearchCatalog {
               keywords: "navigation tabs sidebar top bar rail menu layout", platform: .television),
         .init("navigation-order", page: .navigation, title: "Hide or Reorder Navigation",
               keywords: "move rearrange tabs libraries navigation menu order hide"),
+        .init("discover-in-search", page: .navigation, title: "Show Discover in Search",
+              keywords: "discover trending popular upcoming browse search hide", requiresAdultProfile: true),
         .init("hero-enabled", page: .hero, title: "Show hero",
               keywords: "home hero carousel spotlight banner featured showcase enable disable turn on off hide",
               preferredQueries: ["hero", "home banner", "spotlight"]),

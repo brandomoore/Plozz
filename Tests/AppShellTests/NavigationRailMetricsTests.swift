@@ -75,7 +75,6 @@ final class NavigationDestinationLayoutTests: XCTestCase {
         for hasMusic in [false, true] {
             var expected = [
                 NavigationLibraryLayout.homeKey,
-                NavigationLibraryLayout.discoverKey,
                 NavigationLibraryLayout.watchlistKey,
                 NavigationLibraryLayout.upcomingKey,
                 NavigationLibraryLayout.liveTVKey,

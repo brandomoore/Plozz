@@ -12,6 +12,31 @@ import XCTest
 
 @MainActor
 final class DeepLinkPlaybackHostedTests: XCTestCase {
+    func testSpokenTrailerPlaysTheExtraNotTheMovie() async throws {
+        let host = try await makeHost()
+        host.probe.linkMatches = [host.probe.provider.movie("film").taggingSource("fixture")]
+        host.probe.pendingPlay.enqueue(try .spokenTitle("film", action: .trailer))
+        try await waitForPlayback(host.probe, title: "film-trailer", count: 1)
+        XCTAssertEqual(host.probe.path, ["film"])
+        XCTAssertEqual(host.probe.playRequest?.item.isTrailer, true)
+    }
+
+    func testSpokenActionIsOneShotAndCannotMoveBetweenViewers() throws {
+        let inbox = VideoActionInbox()
+        inbox.bind(to: "first")
+        try inbox.submit("Film", action: .play)
+        let old = try XCTUnwrap(inbox.pendingID)
+        try inbox.submit("Film", action: .removeFromWatchlist)
+        let latest = try XCTUnwrap(inbox.pendingID)
+        XCTAssertNil(inbox.take(old, for: "first"))
+        XCTAssertNil(inbox.take(latest, for: "other"))
+        try inbox.submit("  Film  ", action: .trailer)
+        let next = try XCTUnwrap(inbox.pendingID)
+        XCTAssertThrowsError(try inbox.submit(" \n ", action: .play))
+        XCTAssertEqual(inbox.take(next, for: "other"), try .spokenTitle("Film", action: .trailer))
+        XCTAssertNil(inbox.take(next, for: "other"))
+    }
+
     func testAmbiguousPlayLinkWaitsForChoiceThenRechecksAndPinsChosenFile() async throws {
         let host = try await makeHost()
         let probe = host.probe
@@ -355,6 +380,7 @@ private struct DeepLinkPlaybackFixture: View {
                         }
                         return probe.linkMatches
                     },
+                    trailerPolicy: { .serverOnly },
                     onMediaResolved: { detail, playback, request in
                         probe.path.append(detail.id)
                         if let playback {
@@ -517,6 +543,7 @@ private struct DeepLinkPlaybackProvider: MediaProvider {
         return item
     }
     func item(id: String) async throws -> MediaItem { movie(id) }
+    func trailers(for itemID: String) async throws -> [MediaItem] { [movie(itemID + "-trailer")] }
     func playbackInfo(for itemID: String) async throws -> PlaybackRequest {
         PlaybackRequest(item: movie(itemID), streamURL: url)
     }

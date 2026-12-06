@@ -30,6 +30,7 @@ public struct MediaArtworkPlaceholder: View {
     private let glyphSize: CGFloat
     private let symbol: Symbol
     private let cornerRadius: CGFloat
+    private let cornerStyle: RoundedCornerStyle
     private let title: Text?
     private let titleColor: Color
 
@@ -48,6 +49,7 @@ public struct MediaArtworkPlaceholder: View {
         glyphSize: CGFloat = 40,
         symbol: Symbol = .playback,
         cornerRadius: CGFloat = 6,
+        cornerStyle: RoundedCornerStyle = .continuous,
         title: Text? = nil,
         titleColor: Color = .primary
     ) {
@@ -55,6 +57,7 @@ public struct MediaArtworkPlaceholder: View {
         self.glyphSize = glyphSize
         self.symbol = symbol
         self.cornerRadius = cornerRadius
+        self.cornerStyle = cornerStyle
         self.title = title
         self.titleColor = titleColor
     }
@@ -62,7 +65,7 @@ public struct MediaArtworkPlaceholder: View {
     public var body: some View {
         ZStack {
             if symbol == .media {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                RoundedRectangle(cornerRadius: cornerRadius, style: cornerStyle)
                     .strokeBorder(
                         tint.opacity(0.55),
                         style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [4, 3])
