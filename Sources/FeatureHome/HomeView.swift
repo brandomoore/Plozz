@@ -1124,7 +1124,6 @@ public struct HomeView: View {
             PlozzLog.boot("HomeHero.curate SKIP unchanged input")
             return
         }
-        let started = Date()
         let sourceScope = heroRuntime.scopeRevision
         guard let configured = curationSettings, configured.isActive else {
             heroRuntime.items = []
@@ -1133,25 +1132,36 @@ public struct HomeView: View {
         }
         let seedMatchesConfiguration = heroRuntime.cachedKey == key.configuration
             && heroRuntime.cachedDisabledLibraryKeys == key.disabledLibraryKeys
-        let openingFromResume = key.awaitingLiveHome
-        let settings: HeroSettings
-        if openingFromResume {
-            // A cold profile's default first source is the merged live resume feed.
-            // Validate and enrich its first slide normally; never substitute a
-            // lower-priority source, a cached position, or a partial server result.
-            let replacesOpener = heroRuntime.completedKey.map {
-                $0.awaitingLiveHome && !$0.canRetainLineup(for: key)
-            } ?? false
-            guard heroRuntime.items.isEmpty || replacesOpener,
-                  !seedMatchesConfiguration || heroRuntime.cachedItems.isEmpty,
-                  configured.sources.first == .continueWatching, !content.continueWatching.isEmpty else { return }
+        let replacesOpener = heroRuntime.completedKey.map {
+            $0.isResumeOpener && !$0.canRetainLineup(for: key)
+        } ?? false
+        if configured.sources.first == .continueWatching, !content.continueWatching.isEmpty,
+           heroRuntime.items.isEmpty || replacesOpener,
+           !seedMatchesConfiguration || heroRuntime.cachedItems.isEmpty,
+           key.awaitingLiveHome || configured.sources.contains(where: {
+               $0 == .randomFromLibrary || $0 == .featured || $0 == .collection
+           }) {
             var opening = configured
             opening.sources = [.continueWatching]
             opening.maxItems = 1
-            settings = opening
-        } else {
-            settings = configured
+            await curateHero(content: content, randomLibraries: randomLibraries, settings: opening,
+                             key: key.resumeOpenerKey, seedMatchesConfiguration: seedMatchesConfiguration)
+            guard !Task.isCancelled, sourceScope == heroRuntime.scopeRevision else { return }
         }
+        // A slow hero provider need not change any Home row. Continue in this task
+        // when the local feeds are ready, even if no opener survived validation.
+        guard !key.awaitingLiveHome else { return }
+        await curateHero(content: content, randomLibraries: randomLibraries, settings: configured,
+                         key: key, seedMatchesConfiguration: seedMatchesConfiguration)
+    }
+
+    @MainActor
+    private func curateHero(
+        content: HomeViewModel.Content, randomLibraries: [HeroRandomLibrary], settings: HeroSettings,
+        key: HeroRecomputeKey, seedMatchesConfiguration: Bool
+    ) async {
+        let started = Date()
+        let sourceScope = heroRuntime.scopeRevision
 
         // External-refresh-only fast path. When the candidate structure is unchanged
         // and only watch history may have moved (a watch mutation / warmed identity
@@ -1199,7 +1209,7 @@ public struct HomeView: View {
         PlozzLog.boot(
             "HomeHero.curate START max=\(settings.maxItems) sources=\(settings.sources.count)"
         )
-        if !openingFromResume { heroRuntime.freshnessRefresh.beganCuration() }
+        if !key.isResumeOpener { heroRuntime.freshnessRefresh.beganCuration() }
         let durableWatchMutations = await viewModel.pendingHeroWatchMutations()
         guard !Task.isCancelled, sourceScope == heroRuntime.scopeRevision else { return }
         heroRuntime.durableWatchMutations = durableWatchMutations
@@ -1326,7 +1336,7 @@ public struct HomeView: View {
             watchMutations: durableWatchMutations + heroRuntime.watchMutations,
             preservesLineup: settings.style == .followsFocus
         )
-        if openingFromResume {
+        if key.isResumeOpener {
             // An empty opening pass cannot settle the slot or erase the launch cache.
             guard !stableItems.isEmpty else { return }
             heroRuntime.items = stableItems
@@ -2153,6 +2163,13 @@ struct HeroRecomputeKey: Equatable {
     let disabledLibraryKeys: Set<String>
     let discoverySeeds: [HeroDiscoveryRequest.SeedIdentity]
     let awaitingLiveHome: Bool
+    private(set) var isResumeOpener = false
+
+    var resumeOpenerKey: Self {
+        var key = self
+        key.isResumeOpener = true
+        return key
+    }
 
     init(
         content: HomeViewModel.Content,
@@ -2233,6 +2250,7 @@ struct HeroRecomputeKey: Equatable {
             && disabledLibraryKeys == other.disabledLibraryKeys
             && discoverySeeds == other.discoverySeeds
             && awaitingLiveHome == other.awaitingLiveHome
+            && isResumeOpener == other.isResumeOpener
     }
 
     /// Whether both keys describe the same hero *configuration* — see
@@ -2245,7 +2263,7 @@ struct HeroRecomputeKey: Equatable {
     /// A provisional slide has only the live resume feed as evidence. Do not
     /// carry it into a new lineup if that feed or its playback positions changed.
     func canRetainLineup(for other: HeroRecomputeKey) -> Bool {
-        matchesConfiguration(other) && (!awaitingLiveHome || continueWatching == other.continueWatching)
+        matchesConfiguration(other) && (!isResumeOpener || continueWatching == other.continueWatching)
     }
 }
 

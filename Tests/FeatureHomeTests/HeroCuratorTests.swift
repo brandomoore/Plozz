@@ -1677,7 +1677,7 @@ final class HomeHeroDisplayResolverTests: XCTestCase {
         runtime.completedKey = HeroRecomputeKey(
             content: .init(continueWatching: [resume]), settings: settings,
             randomLibraries: [], awaitingLiveHome: true
-        )
+        ).resumeOpenerKey
         let current = key(settings, content: .init(latest: [item("other")]))
         XCTAssertTrue(HomeHeroDisplayResolver.resolve(
             runtime: runtime, key: current, settings: settings, continueWatching: [],
