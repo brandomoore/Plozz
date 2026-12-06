@@ -3904,7 +3904,8 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                                   kind: .digital, interests: [.watchlist]))
         }
         #if os(iOS)
-        let size: CGSize? = CGSize(width: 390, height: 600)
+        // Show two complete dates even when iPhone Normal leaves a variable trailing peek.
+        let size: CGSize? = CGSize(width: 430, height: 600)
         #else
         let size: CGSize? = nil
         #endif
@@ -3943,8 +3944,8 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             let monthBox = try XCTUnwrap(words.filter { $0.0 == "DEC" }.map(\.1).min { $0.midX < $1.midX }, labels)
             XCTAssertGreaterThan(monthBox.midY, nextDay.midY)
             XCTAssertFalse(words.contains { $0.0 == "SUN" }, labels)
-            var baselines = [CGFloat]()
-            for bottomLabel in [day, nextDay] {
+            var footerInk = [(cue: CGRect, date: CGRect, baseline: CGFloat)]()
+            for (bottomLabel, topLabel) in [(day, weekday), (nextDay, monthBox)] {
                 let cue = try XCTUnwrap(words.filter { $0.0 == "Digital" && $0.1.midX < bottomLabel.minX }
                     .max { $0.1.midX < $1.1.midX }?.1, labels)
                 // The upright D sits on the baseline; the g legitimately descends below it.
@@ -3954,9 +3955,11 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 let dateInk = try self.textInkBounds(bottomLabel, bitmap: bitmap, pixels: pixels,
                                                      minimumBrightness: 185, isolatesLine: true)
                 XCTAssertEqual(cueInk.maxY, dateInk.maxY, accuracy: 2 * shot.scale, "Both columns must share a text baseline.")
-                baselines.append(dateInk.maxY)
+                let topInk = try self.textInkBounds(topLabel, bitmap: bitmap, pixels: pixels,
+                                                    minimumBrightness: 185, isolatesLine: true)
+                footerInk.append((cueInk, topInk.union(dateInk), dateInk.maxY))
             }
-            XCTAssertEqual(baselines[0], baselines[1], accuracy: shot.scale, "The day must not shift between cards.")
+            XCTAssertEqual(footerInk[0].baseline, footerInk[1].baseline, accuracy: shot.scale, "The day must not shift between cards.")
             #if os(iOS)
             // Measure the painted artwork, not the ink widths of the numerals.
             var columns = IndexSet()
@@ -3968,10 +3971,19 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 }
             }
             let painted = Array(columns.rangeView).filter { $0.count > 5 }
-            XCTAssertEqual(painted.count, 3)
-            if painted.count == 3 {
-                XCTAssertEqual(painted[0].count, painted[1].count, accuracy: 2)
-                XCTAssertEqual(Double(painted[2].count), Double(painted[0].count) / 4, accuracy: 2)
+            XCTAssertGreaterThanOrEqual(painted.count, 2)
+            for (card, ink) in zip(painted, footerInk) {
+                let center = (card.lowerBound + card.upperBound) / 2
+                let bottom = try XCTUnwrap((0..<bitmap.height).last { y in
+                    let i = (y * bitmap.width + center) * 4
+                    let r = pixels[i], g = pixels[i + 1], b = pixels[i + 2]
+                    return max(r, g, b) - min(r, g, b) > 8
+                }) + 1
+                let left = ink.cue.minX - CGFloat(card.lowerBound)
+                let right = CGFloat(card.upperBound) - ink.date.maxX
+                let below = CGFloat(bottom) - ink.baseline
+                XCTAssertEqual(left, below, accuracy: 2 * shot.scale, "Leading and bottom ink margins")
+                XCTAssertEqual(right, below, accuracy: 2 * shot.scale, "Trailing and bottom ink margins")
             }
             #endif
         }

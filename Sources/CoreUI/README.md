@@ -68,9 +68,9 @@ with `browsingRow`; existing collection-detail `onSeeAll` headers elsewhere keep
 their behavior. Passing `nil` opts into Home browsing without showing an action
 or falling back to the old header action. Browse actions carry no media identity
 or context-menu actions.
-Horizontal card rails fit a whole number of cards plus one quarter of the next
-visible card. Density and text size select the number of cards; they must not
-scale away the quarter-card preview. On Apple TV, Text Size scales row headings
+Horizontal card rails normally fit a whole number of cards plus one quarter of the next
+visible card. On iPhone, landscape Continue Watching and the default release rows instead
+size artwork directly so Default stays larger than Micro. On Apple TV, Text Size scales row headings
 and captions; portrait, Libraries, ordinary landscape and Featured rows make
 room for larger labels by fitting fewer cards. Two neighboring text settings
 can therefore have different type sizes but the same card width. Continue
@@ -216,7 +216,7 @@ not presented-frame timing; see [diagnostic interpretation](../../docs/performan
 `PlozzMetrics.desktop` supplies artwork width limits for the iOS-on-Mac shell
 without scaling touch controls, captions, or overlays with the artwork.
 `fittingDesktopRail` resolves those limits against the content viewport, leaving
-a quarter of the next picture at every width. The iPhone and iPad rails
+a quarter of the next picture at every width. Touch rails using the quarter-card fit
 also choose a whole-card count before fitting the artwork; frame insets
 and gaps do not count toward the preview. Native view alignment keeps the
 same leading inset between swipes and leaves the final card reachable.

@@ -158,7 +158,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
     private var releasePictureHeight: CGFloat? {
         guard release != nil else { return nil }
         // Reserve the footer before the wordmark arrives, without growing the rail.
-        let footer = max(size.height * 0.32, metrics.cardTitleFontSize * 2.8 + size.width * 0.065)
+        let footer = max(size.height * 0.32, metrics.cardTitleFontSize * 2.8 + metrics.resumeChipInset)
         return max(1, size.height - min(footer, size.height / 2))
     }
 
@@ -245,6 +245,9 @@ public struct FeaturedCardArtwork<Video: View>: View {
                         .frame(maxWidth: .infinity, alignment: .bottomLeading)
                         ReleaseDateStamp(date: release.date)
                     }
+                    .padding(.horizontal, metrics.resumeChipInset)
+                    // Place the visible baseline, not the date font's empty descender area, at the inset.
+                    .alignmentGuide(.bottom) { $0[.lastTextBaseline] + metrics.resumeChipInset }
                 } else {
                     VStack(alignment: .leading, spacing: 12) {
                         FeaturedCardLogo(item: item, title: title, size: size, artwork: resolvedArtwork)
@@ -252,9 +255,9 @@ public struct FeaturedCardArtwork<Video: View>: View {
                             FeaturedCardCaptionText(text: Text(verbatim: metadata), role: .metadata)
                         }
                     }
+                    .padding(size.width * 0.065)
                 }
             }
-            .padding(size.width * 0.065)
             .allowsHitTesting(false)
         }
         .frame(width: size.width, height: size.height)

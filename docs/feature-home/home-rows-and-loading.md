@@ -330,7 +330,8 @@ release cue, and date. Only the reflection softens; Reduce
 Transparency keeps it sharp. A subtle gradient replaces a solid text background.
 The date has two lines: an abbreviated weekday for the viewer’s current calendar
 week, or an abbreviated month otherwise, above the day number. The number always
-shares its baseline with the release cue. These are part of the card,
+shares its baseline with the release cue. The footer places that baseline and
+both side edges at the Continue Watching content inset. These are part of the card,
 not optional captions. Editing either row can restore Posters or Landscape independently,
 or select Featured; saved overrides are not migrated. Poster and Landscape keep
 their usual caption policy. Showcase still reports the focused release to the hero.
@@ -416,9 +417,10 @@ read the active profile's selected-version download index; mounting a card does
 not start a registry task or scan unrelated downloads for a source ID. Detail-art prewarming validates the current viewer
 once and uses that same scope for both the snapshot cache and bitmap replay.
 
-On iPhone, landscape Continue Watching and the default release cards fit fewer
-whole cards rather than shrinking the artwork below 132 points wide. They still
-show a quarter of the next picture when more content is available.
+On iPhone, landscape Continue Watching and the default release cards size the
+artwork directly rather than snapping to whole columns. At a 390-point viewport
+with standard text, Default is about 192 points wide and Micro about 153.
+The visible fraction of the following card varies with density and viewport.
 On iPad, landscape Continue Watching fits complete cards and matches the next
 poster card's visible peek at the same viewport width. Standard density uses
 four cards in wide windows, three at intermediate widths, and two in narrow

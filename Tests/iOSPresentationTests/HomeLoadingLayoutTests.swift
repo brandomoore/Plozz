@@ -628,7 +628,10 @@ final class HomeLoadingLayoutTests: XCTestCase {
                         )
                         XCTAssertEqual(releases.size, fitted.artworkSize(for: .landscape, showsSeriesArtwork: true))
                         XCTAssertEqual(releases.spacing, spacing + 2 * slotInset)
-                        for artwork in [posters.posterWidth, posters.landscapeWidth, fitted.continueWatchingWidth] {
+                        let tabletFit = PlozziOSMediaRailLayout.continueWatchingRail(
+                            in: width, inset: inset, metrics: metrics, cardStyle: cardStyle, isPhone: false
+                        ).metrics
+                        for artwork in [posters.posterWidth, posters.landscapeWidth, tabletFit.continueWatchingWidth] {
                             let stride = artwork + 2 * slotInset + spacing
                             let count = floor(available / stride)
                             XCTAssertGreaterThanOrEqual(count, 1)
@@ -668,23 +671,23 @@ final class HomeLoadingLayoutTests: XCTestCase {
         for (width, expectedCount) in [(CGFloat(600), 2), (768, 3), (900, 3), (1194, 4), (1366, 4)] {
             for cardStyle in [CardStyle.borderless, .framed] {
                 let base = PlozzMetrics.touch(density: .standard)
-                let fitted = PlozziOSHomeRailLayout<EmptyView>.posterMetrics(
-                    in: width, inset: 36, metrics: base, cardStyle: cardStyle, isContinueWatching: true
-                )
+                let fitted = PlozziOSMediaRailLayout.continueWatchingRail(
+                    in: width, inset: 36, metrics: base, cardStyle: cardStyle, isPhone: false
+                ).metrics
                 let frameInset = cardStyle == .framed ? base.cardInset : 0
                 let count = floor((width - 36) / (fitted.continueWatchingWidth + 2 * frameInset + 12))
                 XCTAssertEqual(Int(count), expectedCount, "Viewport \(width), \(cardStyle)")
-                let largerText = PlozziOSHomeRailLayout<EmptyView>.posterMetrics(
+                let largerText = PlozziOSMediaRailLayout.continueWatchingRail(
                     in: width, inset: 36,
                     metrics: .touch(density: .standard, dynamicTypeSize: .accessibility3),
-                    cardStyle: cardStyle, isContinueWatching: true
-                )
+                    cardStyle: cardStyle, isPhone: false
+                ).metrics
                 XCTAssertGreaterThan(largerText.continueWatchingWidth, fitted.continueWatchingWidth)
             }
         }
     }
 
-    func testRenderedTouchContinueWatchingKeepsWholeCardsAndQuarterPeek() async throws {
+    func testRenderedTouchHomeArtworkWidthsAndPeeks() async throws {
         enum Rail { case poster, episode, series, release }
         let fixture = try Fixture()
         defer { fixture.close() }
@@ -717,7 +720,8 @@ final class HomeLoadingLayoutTests: XCTestCase {
         ] {
             for cardStyle in [CardStyle.borderless, .framed] {
                 var continueWatchingWidth: CGFloat?
-                let rails: [Rail] = density == .micro ? [.series, .release] : [.poster, .episode, .series]
+                let rails: [Rail] = density == .micro ? [.series, .release]
+                    : (width == 390 && !rtl ? [.poster, .episode, .series, .release] : [.poster, .episode, .series])
                 for rail in rails {
                     fixture.mount(
                         ScrollView {
@@ -741,7 +745,7 @@ final class HomeLoadingLayoutTests: XCTestCase {
                     try await fixture.settle()
                     var image = renderedImage(fixture.window)
                     // Stay below the rounded corners and above the date on narrow iPad cards.
-                    let sampleY: CGFloat = density == .micro ? 57 : 100
+                    let sampleY: CGFloat = density == .micro || rail == .release ? 57 : 100
                     var runs = try blueArtworkRuns(in: image, y: sampleY)
                     let deadline = ContinuousClock.now + .seconds(3)
                     while runs.isEmpty, ContinuousClock.now < deadline {
@@ -761,18 +765,22 @@ final class HomeLoadingLayoutTests: XCTestCase {
                     if rail == .release {
                         XCTAssertEqual(paintedWidth, try XCTUnwrap(continueWatchingWidth), accuracy: 1)
                         if UIDevice.current.userInterfaceIdiom == .phone {
-                            XCTAssertGreaterThanOrEqual(paintedWidth, 132, "Micro should no longer squeeze three cards onto this phone.")
-                            XCTAssertEqual(logical.count - 1, 2)
-                        } else {
+                            XCTAssertEqual(paintedWidth, density == .micro ? 154 : 192, accuracy: 2)
+                            XCTAssertEqual(logical.count - 1, density == .micro ? 2 : 1)
+                        } else if density == .micro {
                             XCTAssertEqual(logical.count - 1, 3, "Narrow iPad windows keep their original density.")
                         }
                     }
                     XCTAssertEqual(first.lowerBound, width < 600 ? 22 : 36, accuracy: 1.5)
-                    XCTAssertEqual(last.upperBound, width, accuracy: 1)
                     let peek = last.upperBound - last.lowerBound
                     print("RAIL_INK viewport=\(width) rtl=\(rtl) style=\(cardStyle) rail=\(rail) density=\(density) n=\(logical.count-1) full=\(paintedWidth) peek=\(peek)")
                     XCTAssertGreaterThanOrEqual(runs.count, 2)
-                    XCTAssertEqual(peek, (first.upperBound - first.lowerBound) / 4, accuracy: 1.5)
+                    if rail == .poster || UIDevice.current.userInterfaceIdiom != .phone {
+                        XCTAssertEqual(last.upperBound, width, accuracy: 1)
+                        XCTAssertEqual(peek, paintedWidth / 4, accuracy: 1.5)
+                    } else {
+                        XCTAssertEqual(peek, min(width - last.lowerBound, paintedWidth), accuracy: 1.5)
+                    }
                     for run in logical.dropLast() {
                         XCTAssertEqual(run.upperBound - run.lowerBound,
                                        first.upperBound - first.lowerBound, accuracy: 1.5)

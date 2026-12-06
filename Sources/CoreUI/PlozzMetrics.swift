@@ -450,28 +450,29 @@ public struct PlozzMetrics: Equatable, Sendable {
 
     public func fittingContinueWatchingRail(
         in viewportWidth: CGFloat, leadingInset: CGFloat,
-        spacing: CGFloat, cardStyle: CardStyle, minimumArtworkWidth: CGFloat = 0
+        spacing: CGFloat, cardStyle: CardStyle, isPhone: Bool = false
     ) -> Self {
         guard !usesDesktopSizing, viewportWidth.isFinite, viewportWidth > 0 else { return self }
         let margin = cardStyle == .framed ? cardInset : borderlessCardSideMargin
         let available = viewportWidth - leadingInset
         let strideOverhead = spacing + 2 * margin
-        // Narrow windows retain two cards; wider windows approach a 220-point
-        // minimum before adding columns. Density and text growth can reduce the count.
-        let standardColumns = min(4, max(2, floor(available / (220 + strideOverhead))))
-        let standardLandscapeWidth = (PlozzTheme.Metrics.landscapeWidth * geometryScale).rounded()
-        let standardWidth = (standardLandscapeWidth * ContinueWatchingCardShape.widthScale).rounded()
-        let sizeScale = continueWatchingTargetWidth / standardWidth
-        var columns = max(1, Int(floor(standardColumns / sizeScale)))
-        if minimumArtworkWidth > 0 {
-            columns = min(columns, MediaRailLayout.wholeCards(
-                available: available, preferredSlot: minimumArtworkWidth + 2 * margin,
-                spacing: spacing, sideMargin: margin, rounding: .down
-            ))
+        let artworkWidth: CGFloat
+        if isPhone {
+            // Use the unfitted, text-scaled target. Half-strength reductions below Default
+            // preserve the readable Micro size without making adjacent densities identical.
+            let phoneScale = scale < 1 ? (1 + scale) / 2 : scale
+            artworkWidth = max(1, min(available - strideOverhead, continueWatchingTargetWidth / scale * phoneScale))
+        } else {
+            // iPad retains whole columns and a quarter of the next picture, including in Split View.
+            let standardColumns = min(4, max(2, floor(available / (220 + strideOverhead))))
+            let standardLandscapeWidth = (PlozzTheme.Metrics.landscapeWidth * geometryScale).rounded()
+            let standardWidth = (standardLandscapeWidth * ContinueWatchingCardShape.widthScale).rounded()
+            let sizeScale = continueWatchingTargetWidth / standardWidth
+            let columns = max(1, Int(floor(standardColumns / sizeScale)))
+            artworkWidth = max(1, MediaRailLayout.slotWidth(
+                available: available, count: columns, spacing: spacing, sideMargin: margin
+            ) - 2 * margin)
         }
-        let artworkWidth = max(1, MediaRailLayout.slotWidth(
-            available: available, count: columns, spacing: spacing, sideMargin: margin
-        ) - 2 * margin)
         var result = self
         result.continueWatchingWidth = artworkWidth
         result.landscapeWidth = artworkWidth

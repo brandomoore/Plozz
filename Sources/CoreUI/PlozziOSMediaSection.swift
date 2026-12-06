@@ -127,7 +127,7 @@ public enum PlozziOSMediaRailLayout {
         let margin = cardStyle == .framed ? metrics.cardInset : metrics.borderlessCardSideMargin
         let fitted = metrics.fittingContinueWatchingRail(
             in: width, leadingInset: inset, spacing: spacing, cardStyle: cardStyle,
-            minimumArtworkWidth: isPhone ? 132 : 0
+            isPhone: isPhone
         )
         return (fitted, spacing + 2 * margin)
     }
