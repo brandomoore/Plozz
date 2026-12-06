@@ -30,6 +30,8 @@ struct CollectionSectionSettingsView: View {
     let accounts: [ResolvedAccount]
     let spoilerSettings: SpoilerSettings
     @State private var draft: CollectionSection
+    @State private var upcomingCategories = UpcomingHomeCategory.all
+    @State private var upcomingStyle: CollectionSection.CardStyle?
     @State private var preview: LoadState<[MediaItem]> = .idle
     @State private var previewFailure: AppError?
     @State private var previewHasMore = false
@@ -59,6 +61,15 @@ struct CollectionSectionSettingsView: View {
 
     private var presentedCardStyle: CollectionSection.CardStyle {
         usesShowcase ? draft.cardStyle.showcaseStyle : draft.cardStyle
+    }
+
+    // Previously saved collection rows keep their query and media-card presentation.
+    private var createsUpcomingRow: Bool {
+        isNew && draft.sources.count == 1 && draft.sources.first?.home == .upcoming
+    }
+
+    private var upcomingAppearance: HomeRowAppearance {
+        .init(style: upcomingStyle, titleLogo: draft.titleLogo)
     }
 
     init(
@@ -130,20 +141,32 @@ struct CollectionSectionSettingsView: View {
                         try visibility.saveCollectionSection(saved, catalog: currentCatalog)
                         draft.name = value
                     })
-                SettingsMenuRow(title: "Sort", value: sortValue, minimumContentHeight: 44) {
-                    HomeContentSortOptions(query: $draft.query)
+                if !createsUpcomingRow {
+                    SettingsMenuRow(title: "Sort", value: sortValue, minimumContentHeight: 44) {
+                        HomeContentSortOptions(query: $draft.query)
+                    }
+                    .accessibilityIdentifier("collection-section-sort")
+                    SettingsMenuRow(title: "Filter", value: filterValue, minimumContentHeight: 44) {
+                        HomeContentFilterOptions(query: $draft.query)
+                    }
+                    .accessibilityIdentifier("collection-section-filter")
                 }
-                .accessibilityIdentifier("collection-section-sort")
-                SettingsMenuRow(title: "Filter", value: filterValue, minimumContentHeight: 44) {
-                    HomeContentFilterOptions(query: $draft.query)
-                }
-                .accessibilityIdentifier("collection-section-filter")
                 HomeRowLayoutFields(
-                    style: Binding(get: { draft.cardStyle }, set: { if let style = $0 { draft.cardStyle = style } }),
-                    titleLogo: $draft.titleLogo, allowsDefault: false, showsLogo: true, isShowcase: usesShowcase
+                    style: Binding(get: { createsUpcomingRow ? upcomingStyle : draft.cardStyle }, set: { style in
+                        upcomingStyle = style
+                        if let style { draft.cardStyle = style }
+                    }),
+                    titleLogo: $draft.titleLogo, allowsDefault: createsUpcomingRow, showsLogo: true, isShowcase: usesShowcase
                 )
             }
-            if !draft.sources.isEmpty {
+            if createsUpcomingRow {
+                UpcomingRowFilters(included: $upcomingCategories)
+                UpcomingRowEditorPreview(
+                    title: draft.localizedTitle.map(Text.init) ?? Text(verbatim: draft.title),
+                    sample: homeSnapshot?.layoutSample(for: .global(.upcoming), visibility: visibility.visibility),
+                    included: upcomingCategories, appearance: upcomingAppearance, spoilers: spoilerSettings, isShowcase: usesShowcase
+                )
+            } else if !draft.sources.isEmpty {
                 previewContent
                 .padding(.top, 8)
                 .accessibilityIdentifier("collection-section-preview")
@@ -199,7 +222,9 @@ struct CollectionSectionSettingsView: View {
                 libraries: libraries, accounts: accounts, allowsEmpty: isNew
             )
         }
-        .task(id: request) { [request] in await loadPreview(request) }
+        .task(id: request) { [request] in
+            if !createsUpcomingRow { await loadPreview(request) }
+        }
         .environment(\.plozzCardCaptionView, .home)
         .environment(\.plozzCardCaptionSettings, cards.captions)
         .environment(\.plozzArtworkSettings, cards.artwork)
@@ -275,7 +300,12 @@ struct CollectionSectionSettingsView: View {
 
     private func save() throws {
         guard canSaveSources(draft) else { throw AppError.notFound }
-        try visibility.saveCollectionSection(draft, catalog: currentCatalog)
+        if createsUpcomingRow {
+            try visibility.addUpcomingRow(name: draft.name, categories: upcomingCategories,
+                                         appearance: upcomingAppearance, catalog: currentCatalog)
+        } else {
+            try visibility.saveCollectionSection(draft, catalog: currentCatalog)
+        }
     }
 
     private func canSaveSources(_ section: CollectionSection) -> Bool {

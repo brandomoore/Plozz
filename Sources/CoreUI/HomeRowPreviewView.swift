@@ -32,16 +32,16 @@ struct HomeRowPreviewScrollViewport: ViewModifier {
 }
 #endif
 
-/// The Home presentation without routing, playback, trailers or context actions.
-public struct HomeRowPreviewView: View {
-    private let title: Text
-    private let items: [MediaItem]
-    private let releases: [UpcomingRelease]
-    private let style: CollectionSection.CardStyle
-    private let spoilers: SpoilerSettings
-    private let hasMore: Bool
-    private let isShowcase: Bool
-    @Environment(\.plozzCardStyle) private var cardStyle
+public typealias UpcomingRowPreviewBuilder = @MainActor (
+    Text, [UpcomingRelease], CollectionSection.CardStyle?, SpoilerSettings, Bool
+) -> AnyView
+
+public extension EnvironmentValues {
+    @Entry var upcomingRowPreview: UpcomingRowPreviewBuilder? = nil
+}
+
+private struct HomePreviewPresentation: ViewModifier {
+    let isShowcase: Bool
     #if os(tvOS)
     @Environment(\.homeRowPreviewViewport) private var viewport
     @Environment(\.plozzNavigationContentInset) private var navigationInset
@@ -50,33 +50,13 @@ public struct HomeRowPreviewView: View {
     @State private var columnWidth: CGFloat = 0
     #endif
 
-    public init(
-        title: Text, items: [MediaItem], style: CollectionSection.CardStyle,
-        spoilers: SpoilerSettings = .default, hasMore: Bool = false, isShowcase: Bool = false
-    ) {
-        self.title = title
-        self.items = items
-        self.releases = []
-        self.style = style
-        self.spoilers = spoilers
-        self.hasMore = hasMore
-        self.isShowcase = isShowcase
-    }
-
-    public init(title: Text, releases: [UpcomingRelease], spoilers: SpoilerSettings) {
-        self.title = title
-        self.items = []
-        self.releases = releases
-        self.style = .featured
-        self.spoilers = spoilers
-        self.hasMore = false
-        self.isShowcase = false
-    }
-
-    public var body: some View {
-        row
+    func body(content: Content) -> some View {
+        content
             .environment(\.mediaItemActionHandler, nil)
             .environment(\.mediaItemNavigator, nil)
+            #if os(iOS)
+            .environment(\.mediaItemArtworkNavigator, nil)
+            #endif
             .environment(\.homeRowEditAction, nil)
             .environment(\.plozzCardCaptionIsShowcase, isShowcase)
             .environment(\.plozzCardCaptionView, .home)
@@ -99,20 +79,42 @@ public struct HomeRowPreviewView: View {
         return viewport.width + viewport.trailingSafeAreaInset - (pinnedSidebarActive ? navigationInset : 0)
     }
     #endif
+}
+
+public extension View {
+    func homePreviewPresentation(isShowcase: Bool) -> some View {
+        modifier(HomePreviewPresentation(isShowcase: isShowcase))
+    }
+}
+
+/// The Home presentation without routing, playback, trailers or context actions.
+public struct HomeRowPreviewView: View {
+    private let title: Text
+    private let items: [MediaItem]
+    private let style: CollectionSection.CardStyle
+    private let spoilers: SpoilerSettings
+    private let hasMore: Bool
+    private let isShowcase: Bool
+    @Environment(\.plozzCardStyle) private var cardStyle
+
+    public init(
+        title: Text, items: [MediaItem], style: CollectionSection.CardStyle,
+        spoilers: SpoilerSettings = .default, hasMore: Bool = false, isShowcase: Bool = false
+    ) {
+        self.title = title
+        self.items = items
+        self.style = style
+        self.spoilers = spoilers
+        self.hasMore = hasMore
+        self.isShowcase = isShowcase
+    }
+
+    public var body: some View {
+        row.homePreviewPresentation(isShowcase: isShowcase)
+    }
 
     @ViewBuilder private var row: some View {
-        if !releases.isEmpty {
-            FeaturedMediaRowPresentation(title: title, releaseCards: true) { size in
-                ForEach(releases) { release in
-                    FeaturedCardControl(item: release.item, size: size, spoilers: spoilers, release: release, onSelect: {}) {
-                        EmptyView()
-                    }
-                    #if os(iOS)
-                    .allowsHitTesting(false)
-                    #endif
-                }
-            }
-        } else if style == .featured {
+        if style == .featured {
             FeaturedMediaRowPresentation(title: title, isEmpty: items.isEmpty, onBrowse: browseAction) { size in
                 ForEach(items, id: \.stablePresentationID) { item in
                     FeaturedCardControl(item: item, size: size, spoilers: spoilers, onSelect: {}) {

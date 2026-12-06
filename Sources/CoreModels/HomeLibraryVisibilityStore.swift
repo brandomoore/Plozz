@@ -274,11 +274,13 @@ public final class HomeLibraryVisibilityModel {
     }
 
     @discardableResult
-    public func addUpcomingRow(name: String, categories: Set<UpcomingHomeCategory>, catalog: HomeSectionCatalog) throws -> HomeRowID {
+    public func addUpcomingRow(name: String, categories: Set<UpcomingHomeCategory>,
+                               appearance: HomeRowAppearance = .init(), catalog: HomeSectionCatalog) throws -> HomeRowID {
         let id = HomeRowID.upcomingCopy(UUID())
         var updated = visibility
         updated.setUpcomingCategories(categories, for: id)
         updated.setHomeRowName(name, for: id)
+        updated.setHomeRowAppearance(appearance, for: id)
         visibility = try catalog.settingVisible(true, id: id, in: updated)
         store.save(visibility)
         return id

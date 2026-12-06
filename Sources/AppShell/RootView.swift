@@ -1060,7 +1060,7 @@ public struct RootView: View {
         .environment(appState.profilesModel)
         .environment(appState.profileSettings.navigationStyleModel)
         .environment(appState.profileSettings.homeLibraryVisibilityModel)
-        .environment(\.homeContentSnapshot, RuntimeHomeContentSnapshot(appState: appState, models: homeViewModelBox))
+        .homeEditorSnapshot(RuntimeHomeContentSnapshot(appState: appState, models: homeViewModelBox))
         .environment(appState.guidePreparation)
         .environment(appState.liveTVAlternateAddresses)
         .environment(glassPerformance)

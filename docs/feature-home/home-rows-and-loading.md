@@ -310,7 +310,7 @@ can recover subject to the provider's existing outage cooldown.
 Home has one Upcoming row by default. It shows the next matching event for each
 title, ordered by date: digital movie releases, series premieres, season premieres,
 and other episodes. In Home rows, edit Upcoming to choose which categories it
-includes. **Add row → Upcoming row** creates another independently named and
+includes. In **Add row → Custom row → Content**, choosing **Upcoming** alone creates another independently named and
 positioned row; for example, keep movies and premieres together and put weekly
 episodes in their own row. Each row filters before taking its first 20 titles.
 All copies skip episodes the active viewer has watched. While a playable episode

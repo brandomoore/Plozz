@@ -4,6 +4,16 @@
     import CoreUI
 
     public extension View {
+        func homeEditorSnapshot(_ snapshot: any HomeContentSnapshotProviding) -> some View {
+            environment(\.homeContentSnapshot, snapshot)
+                .environment(\.upcomingRowPreview, { title, releases, layout, spoilers, isShowcase in
+                    AnyView(UpcomingHomeRow(
+                        title: title, releases: releases, layout: layout, spoilers: spoilers,
+                        isShowcase: isShowcase, onSeeAll: nil
+                    ).homePreviewPresentation(isShowcase: isShowcase))
+                })
+        }
+
         func refreshHomeAtEpisodeRelease(
             _ model: HomeViewModel, visibility: HomeLibraryVisibility, isVisible: Bool
         ) -> some View {
@@ -680,7 +690,7 @@
     public struct UpcomingHomeRow: View {
         public let title: Text
         public let releases: [UpcomingRelease]
-        public let onSeeAll: () -> Void
+        public let onSeeAll: (() -> Void)?
         private let onFocusEntered: (() -> Void)?
         private let onFocusChange: ((MediaItem?) -> Void)?
         private let onCardFocused: ((MediaItem) -> Void)?
@@ -707,7 +717,7 @@
             onFocusEntered: (() -> Void)? = nil,
             onFocusChange: ((MediaItem?) -> Void)? = nil,
             onCardFocused: ((MediaItem) -> Void)? = nil,
-            onSeeAll: @escaping () -> Void
+            onSeeAll: (() -> Void)?
         ) {
             self.title = title
             self.releases = releases
@@ -742,12 +752,15 @@
                             if let navigateArtwork { navigateArtwork(release.item, source) }
                             else { navigate?(release.item) }
                         }
+                        .allowsHitTesting(onSeeAll != nil)
                         #else
                         control
                         #endif
                     }
                     #if os(tvOS)
-                    MediaRowBrowseCard(width: size.width, featuredSize: size, onFocus: { onFocusEntered?() }, action: onSeeAll)
+                    if let onSeeAll {
+                        MediaRowBrowseCard(width: size.width, featuredSize: size, onFocus: { onFocusEntered?() }, action: onSeeAll)
+                    }
                     #endif
                 }
                 #if os(tvOS)
@@ -784,7 +797,7 @@
         @ViewBuilder private var standardRail: some View {
             #if os(tvOS)
                 MediaRowView(
-                    title: title, items: releases.map(\.item), style: posterStyle,
+                    title: title, items: releases.map(\.item), style: posterStyle, spoilerSettings: spoilers,
                     leadingInset: 0, onFocusEntered: onFocusEntered,
                     onFocusChange: onFocusChange, onCardFocused: onCardFocused,
                     onSelect: { navigate?($0) }
@@ -808,13 +821,15 @@
                                     else { navigate?(release.item) }
                                 } label: {
                                     PosterCardView(
-                                        item: release.item, style: posterStyle,
+                                        item: release.item, style: posterStyle, spoilerSettings: spoilers,
                                         captionSubtitle: SeriesUpcoming.releaseLine(for: release),
                                         compactCaptionSubtitle: release.compactCaption
                                     ) {}
                                 }
                                 .buttonStyle(.plain)
-                                .accessibilityLabel(Text(verbatim: release.item.title))
+                                .allowsHitTesting(onSeeAll != nil)
+                                .accessibilityLabel(spoilers.shouldHideText(for: release.item)
+                                    ? Text(spoilers.maskedTitle(for: release.item)) : Text(verbatim: release.item.title))
                                 .accessibilityValue(Text(SeriesUpcoming.releaseLine(for: release)))
                                 .frame(width: metrics.cardSlotWidth(for: posterStyle, cardStyle: cardStyle))
                             }

@@ -3179,9 +3179,15 @@ final class SettingsInteractionTests: XCTestCase {
         app.launch()
         openHomeSections()
         app.buttons["home-section-add"].tap()
-        app.buttons["home-add-upcoming-copy"].tap()
+        XCTAssertFalse(app.buttons["home-add-upcoming-copy"].exists)
+        app.buttons["home-add-collection"].tap()
+        app.buttons["collection-section-source"].tap()
+        let upcoming = app.buttons["home-content-choice-upcoming"]
+        reveal(upcoming)
+        upcoming.tap()
+        app.buttons["home-content-done"].tap()
         let otherEpisodes = app.switches["upcoming-include-otherEpisodes"]
-        let name = app.textFields["home-section-name"]
+        let name = app.textFields["collection-section-name"]
         XCTAssertTrue(name.waitForExistence(timeout: 5), app.debugDescription)
         reveal(otherEpisodes)
         tapNativeSwitch(otherEpisodes)
@@ -3189,7 +3195,7 @@ final class SettingsInteractionTests: XCTestCase {
         reveal(name)
         name.tap()
         name.typeText("Movie nights")
-        app.buttons["home-upcoming-add"].tap()
+        app.buttons["collection-section-save"].tap()
         XCTAssertTrue(app.navigationBars["Add row"].waitForExistence(timeout: 5))
         app.navigationBars.buttons["BackButton"].tap()
         let original = app.buttons["home-section-home-upcoming"]

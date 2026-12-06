@@ -2609,6 +2609,11 @@ final class HomeRowArrangementHostedTests: XCTestCase {
     @MainActor
     private final class EditorHomeSnapshot: HomeContentSnapshotProviding {
         var requests: [HomeGlobalRow] = []
+        var releases: [UpcomingRelease] = []
+
+        func layoutSample(for id: HomeRowID, visibility: HomeLibraryVisibility) -> HomeRowLayoutSample? {
+            id.isUpcoming ? .init(upcoming: .init(releases), including: visibility.upcomingCategories(for: id)) : nil
+        }
 
         func contentSnapshot(for kind: HomeGlobalRow, visibility: HomeLibraryVisibility) throws -> [MediaItem] {
             requests.append(kind)
@@ -3165,7 +3170,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         }
     }
 
-    func testAddRowOffersUpcomingEvenWhenAllBuiltInRowsAreEnabled() async throws {
+    func testAddRowOnlyOffersCustomCreationWhenAllBuiltInRowsAreEnabled() async throws {
         let suite = "HomeAddEmpty.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -3182,7 +3187,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             let lines = try await self.capture(window, name: "Home Add row empty state")
             let text = lines.map(\.0).joined(separator: " ")
             XCTAssertTrue(text.contains("Custom row"), text)
-            XCTAssertTrue(text.contains("Upcoming row"), text)
+            XCTAssertFalse(text.contains("Upcoming row"), text)
             XCTAssertFalse(text.contains("Available rows"), text)
             XCTAssertTrue(text.contains("Next Up is included in Continue Watching."), text)
         }
@@ -3853,9 +3858,69 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 XCTAssertEqual(lines.contains { $0.contains("Logo") }, style == .landscape)
                 XCTAssertFalse(lines.contains { $0 == "Sort" || $0 == "Filter" })
                 XCTAssertTrue(lines.contains { $0.contains("Series premieres") }, lines.joined(separator: " | "))
+                XCTAssertFalse(lines.contains { $0.contains("Personal releases") })
             }
         }
     }
+
+    #if os(iOS)
+    func testUpcomingEditorMatchesHomeHeadingAndVisibleCardWidths() async throws {
+        let suite = "UpcomingPreview.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let visibility = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(defaults: defaults))
+        let choice = try XCTUnwrap(HomeRowChoice.shared.first { $0.id == .global(.upcoming) })
+        let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
+        let url = try XCTUnwrap(URL(string: "https://release-preview.invalid/\(UUID()).png"))
+        defer { cache.removeCachedResponse(for: URLRequest(url: url)) }
+        try seedArtwork(UIGraphicsImageRenderer(size: CGSize(width: 240, height: 180)).image { ctx in
+            UIColor.blue.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 240, height: 180))
+        }, at: url, in: cache)
+        let decoded = await ArtworkImageCache.shared.image(for: .remote(url), variant: .posterCard)
+        XCTAssertNotNil(decoded)
+        let snapshot = EditorHomeSnapshot()
+        snapshot.releases = ["Orbit", "Comet", "Eclipse"].map { title in
+            .init(id: title, titleKey: title, item: .init(id: title, title: title, kind: .movie,
+                  backdropURL: url, allowsTitleBasedMetadataMatching: false),
+                  date: Date().addingTimeInterval(86400), datePrecision: .dateOnly, kind: .digital, interests: [.watchlist])
+        }
+        var headingX: [CGFloat] = []
+        var visibleArtwork: [[Range<Int>]] = []
+        for preview in [false, true] {
+            try await withWindow(size: CGSize(width: 390, height: 1000)) {
+                Group {
+                    if preview {
+                        HomeRowSettingsView(choice: choice, libraries: [], accounts: [], visibility: visibility)
+                            .homeEditorSnapshot(snapshot)
+                    } else {
+                        ScrollView { UpcomingHomeRow(releases: snapshot.releases, onSeeAll: {}) }
+                    }
+                }
+                .environment(\.plozzMetrics, .touch(density: .standard))
+            } inspect: { window in
+                let image = try await self.snapshot(window, name: preview ? "Upcoming in Settings" : "Upcoming on Home")
+                let words = try self.recognizedText(in: image)
+                let heading = try XCTUnwrap(words.last { $0.0.hasPrefix("Upcoming") }, "\(words)")
+                headingX.append(heading.1.minX * window.bounds.width)
+                let bitmap = try XCTUnwrap(image.cgImage)
+                let pixels = try self.rgba(bitmap)
+                var columns = IndexSet()
+                for y in stride(from: 0, to: bitmap.height, by: 4) {
+                    for x in 0..<bitmap.width {
+                        let i = (y * bitmap.width + x) * 4
+                        if Int(pixels[i + 2]) > max(Int(pixels[i]), Int(pixels[i + 1])) + 100 { columns.insert(x) }
+                    }
+                }
+                let ranges = columns.rangeView.filter { $0.count > 10 }
+                XCTAssertGreaterThanOrEqual(ranges.count, 2, "Expected a whole card and the start of the next.")
+                visibleArtwork.append(Array(ranges.prefix(2)))
+            }
+        }
+        XCTAssertEqual(headingX[0], headingX[1], accuracy: 2)
+        XCTAssertEqual(visibleArtwork[0], visibleArtwork[1])
+    }
+    #endif
 
     func testDefaultReleaseRailShowsWordmarkAndCalendarDayOnTheArtwork() async throws {
         let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
@@ -5182,7 +5247,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                                                 provider: sources[index].0, size: 20, showsBackground: false,
                                                 mediaShareTransport: sources[index].1
                                             )
-                                            choices[index].homeEditorSource.font(.footnote).settingsRowSecondary()
+                                            choices[index].homeEditorSource?.font(.footnote).settingsRowSecondary()
                                         }
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
