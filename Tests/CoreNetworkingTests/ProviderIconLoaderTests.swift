@@ -29,6 +29,15 @@ final class ProviderIconLoaderTests: XCTestCase {
         XCTAssertEqual(data, Data("icon".utf8))
     }
 
+    func testRepositoryHostingIsNotProviderArtwork() throws {
+        for host in ["github.com", "RAW.GITHUBUSERCONTENT.COM.", "gist.githubusercontent.com"] {
+            XCTAssertNil(ProviderIconLoader.iconURL(for: try XCTUnwrap(URL(string: "https://\(host)/playlist.m3u"))))
+        }
+        // A provider's own Pages site can serve its own artwork.
+        XCTAssertEqual(ProviderIconLoader.iconURL(for: try XCTUnwrap(URL(string: "https://example.github.io/live.m3u")))?.host,
+                       "example.github.io")
+    }
+
     func testRejectsFailedAndOversizedResponses() async throws {
         let session = makeSession()
         defer { session.invalidateAndCancel() }

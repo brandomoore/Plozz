@@ -279,7 +279,10 @@ On Apple TV, the categories sidebar places the same source menu above
 **Search**, with icon-only **Multiviews** and **Manage channels** buttons beside
 Search. These use native bordered buttons. On tvOS 26, leave the system fill
 untinted so idle controls stay subdued and the whole focused button stands out.
-Both control rows span the same width as the categories. The viewport
+Both control rows span the same width as the categories. The glass panel
+uses the same inset above the source menu, beside the controls and between the
+controls and the station column. The source menu uses the same playlist or
+connected-server icon as Settings. The viewport
 leaves room outside those bounds for native shadows while the leading fade
 still ends before pinned navigation icons. There is no second custom background or focus outline,
 and accessible names and help text are retained.
@@ -1164,6 +1167,7 @@ Provider/type and status share one secondary line, with compact row insets rathe
 than another full layer of group padding. Long content can still wrap.
 Playlist icons on TV, iPhone, and iPad optionally load the source origin's favicon, with a generic
 fallback; no playlist credentials or third-party favicon service are used.
+GitHub repository and raw-file URLs use the generic icon rather than the hosting site's mark.
 Connected media servers reuse `ProviderBrandMark`, including the same Plex,
 Jellyfin, and Emby logos and focus-aware colors used elsewhere in Settings.
 Their identity comes from the active profile's account metadata, not their
@@ -1352,11 +1356,12 @@ is no prior in-memory history to migrate on the first updated launch.
   row without tuning a channel. Back without selecting a category still restores
   the previous guide position. Mobile searches both channels and programs across
   categories, restoring the prior category on Close; TV retains its separate scopes.
-  On TV, the guide and Search use `PrototypeNativeGuideList`, a native collection
-  view that recycles visible rows while retaining the shared SwiftUI row controls.
-  The focus engine no longer traverses a full-catalog set of synthetic lazy-stack
-  placeholders. Each row has its own hosting boundary, preserving the logo/programme
-  focus column and keeping keyboard-collapse scrolling aimed at the actual row.
+  The programme grid uses a native collection view with reusable UIKit station
+  and programme controls and a pinned time ruler. The standalone Apple TV guide
+  places one stationary glass panel over the full-screen channel preview; it
+  uses an opaque panel with Reduce Transparency or increased contrast. Search
+  retains its separate hosted-row collection, keeping keyboard-collapse scrolling
+  aimed at the actual result.
   Stable row identities and cached row configuration avoid rebuilding unrelated
   rows as focus moves. The native layout computes frames only for the requested
   viewport, using the guide's shared Dynamic Type-scaled row and section-label
@@ -1639,7 +1644,9 @@ is no prior in-memory history to migrate on the first updated launch.
   row height. Short programmes and clipped edge intervals cannot enlarge an
   entire row through timestamp wrapping, including cells outside the viewport.
   Wide cells prioritize titles rather than repeating timestamps/progress bars in
-  every row; very small slices show an ellipsis. Compact touch cards retain times.
+  every row. The UIKit timeline fades the leading edge of a programme already
+  in progress at the start of the guide. A visible slice shows a title only if
+  the full title or at least two whole words plus an ellipsis fit. Compact touch cards retain times.
   Their time widths remain accurate, and full titles/times remain available
   through accessibility and programme details.
 - iPhone and narrow iPad windows use compact rows with horizontally browsable

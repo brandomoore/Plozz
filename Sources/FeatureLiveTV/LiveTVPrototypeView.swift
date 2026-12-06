@@ -395,6 +395,13 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
 
     private var playerAndGuideSurface: some View {
         GeometryReader { geometry in
+            #if os(tvOS)
+            let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+            let displayFrame = scene?.coordinateSpace.bounds.offsetBy(
+                dx: -geometry.frame(in: .global).minX, dy: -geometry.frame(in: .global).minY)
+            #else
+            let displayFrame: CGRect? = nil
+            #endif
             let layout = PrototypePreviewLayout(
                 size: geometry.size, safeAreaInsets: geometry.safeAreaInsets,
                 navigationInset: isMultiviewWorkspace ? 0 : navigationInset,
@@ -404,8 +411,10 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 isSearching: isSearching, hidesSidebar: categorySidebarCollapsed,
                 showsCategories: showsCategoryDirectory,
                 showsVideoPreview: playback.preparation.current != nil || playback.pendingWatchChannelID != nil,
-                toolbarControlsBottom: toolbarControlsBottom.map { $0 - geometry.frame(in: .global).minY }
+                toolbarControlsBottom: toolbarControlsBottom.map { $0 - geometry.frame(in: .global).minY },
+                viewportBottom: displayFrame?.maxY
             )
+            let backgroundFrame = displayFrame ?? layout.bounds
             let expanded = multiviewSelection == nil && (preview.isExpanded || multiview.isEnabled)
             #if os(iOS)
             let playerTransition: Animation? = reduceMotion ? nil : .smooth(duration: 0.35)
@@ -433,7 +442,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                                 aspectRatios: LiveTVMultiviewGeometry.aspectRatios(in: multiview.panes)
                             )
                             .offsetBy(dx: layout.bounds.minX, dy: layout.bounds.minY)
-                            : (expanded ? layout.bounds : layout.videoFrame)
+                            : (expanded || displayFrame != nil ? backgroundFrame : layout.videoFrame)
                         #if os(tvOS)
                         let roundsPicture = usesMultiviewLayout && multiview.expandedPaneID == nil
                         let videoFrame = roundsPicture
@@ -448,7 +457,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                         let videoFrame = slotFrame
                         let cornerRadius: CGFloat = showingMultiview && multiview.isEditingLayout ? 10 : 0
                         #endif
-                        let reflectionHeight = !expanded && !usesMultiviewLayout && !reduceTransparency
+                        let reflectionHeight = displayFrame == nil && !expanded && !usesMultiviewLayout && !reduceTransparency
                             ? layout.videoReflectionHeight : 0
                         let topReflectionHeight = reflectionHeight > 0 ? layout.videoTopReflectionHeight : 0
                         let leadingReflectionWidth = reflectionHeight > 0 ? layout.videoLeadingReflectionWidth : 0
@@ -476,21 +485,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                         rightReflectionWidth: layoutDirection == .rightToLeft ? leadingReflectionWidth : trailingReflectionWidth,
                         cornerRadius: cornerRadius))
                     #endif
-                    .overlay {
-                        #if os(tvOS)
-                        LinearGradient(
-                            stops: [
-                                .init(color: palette.backgroundBase, location: 0),
-                                .init(color: .clear, location: 0.28),
-                                .init(color: .clear, location: 1)
-                            ],
-                            startPoint: .leading, endPoint: .trailing
-                        )
-                        .opacity(expanded || usesMultiviewLayout || layout.compact ? 0 : 1)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                        #endif
-                    }
                     #if os(tvOS)
                     .modifier(PrototypeVideoPlacement(frame:
                         !usesMultiviewLayout && layoutDirection == .rightToLeft
@@ -552,14 +546,15 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 #endif
 
                 #if os(tvOS)
-                PrototypePreviewScrim(layout: layout, reduceTransparency: reduceTransparency)
-                    .frame(width: layout.bounds.width, height: layout.bounds.height)
+                HeroLegibilityScrim(tone: palette.backgroundBase, edgePeak: 0.76, wash: 0.20, edges: [.leading])
+                    .allowsHitTesting(false).accessibilityHidden(true)
+                    .frame(width: backgroundFrame.width, height: backgroundFrame.height)
                     .position(
                         x: layoutDirection == .rightToLeft
-                            ? geometry.size.width - layout.bounds.midX : layout.bounds.midX,
-                        y: layout.bounds.midY
+                            ? geometry.size.width - backgroundFrame.midX : backgroundFrame.midX,
+                        y: backgroundFrame.midY
                     )
-                    .opacity(expanded || model.channels.isEmpty ? 0 : 1)
+                    .opacity(expanded || playback.preparation.current == nil ? 0 : 1)
                     .animation(isMultiviewWorkspace && expanded ? nil : playerTransition, value: expanded)
                 #endif
 
@@ -619,7 +614,14 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 }
             }
             #if os(tvOS)
-            .settingsPageBackground()
+            .background {
+                Color.clear
+                    .frame(width: backgroundFrame.width, height: backgroundFrame.height)
+                    .settingsPageBackground()
+                    .position(x: layoutDirection == .rightToLeft
+                        ? geometry.size.width - backgroundFrame.midX : backgroundFrame.midX,
+                              y: backgroundFrame.midY)
+            }
             .environment(\.videoCardFocusMemory, multiviewFocusMemory)
             #elseif os(iOS)
             .background(PrototypeToolbarBottomReader {
@@ -1492,7 +1494,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             }
             .transition(.opacity)
         } else {
-            PrototypeGuidePlacement(frame: layout.contentFrame, canvasWidth: canvasWidth) {
+            PrototypeGuidePlacement(frame: layout.browseFrame, canvasWidth: canvasWidth) {
                 browsingContent(layout)
             }
             .transition(.opacity)
@@ -1870,7 +1872,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 PrototypeLoadingSidebar()
             } else {
                 PrototypeBrowseSidebar(
-                    model: model, configuration: browseConfiguration, active: $controlsActive,
+                    model: model, configuration: browseConfiguration, serverChoices: serverChoices, active: $controlsActive,
                     lastFocusedControl: $sidebarLastFocusedControl,
                     focusRequest: toolbarFocusRequest, isSearching: isSearching,
                     categoryFocusRequest: categoryFocusRequest,
@@ -1916,7 +1918,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             .allowsHitTesting(!isSearching)
             .accessibilityHidden(isSearching)
         }
-        .frame(height: layout.heroHeight, alignment: layout.heroAlignment)
         #endif
         if let multiviewSelection {
             LiveTVMultiviewGuideSelectionHeader(
@@ -2083,6 +2084,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 }
                 guideBrowser(closeSearch: closeSearch)
             }
+            .background { LiveTVGuidePanel().allowsHitTesting(false).accessibilityHidden(true) }
         } else if model.query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             ContentUnavailableView {
                 Label("Search programs", systemImage: "magnifyingglass")
@@ -2175,6 +2177,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             isActive: isActive, hasOverlay: isSearching || sheet != nil || needsPreviewChoice
         ) {
             controlsActive = true
+            sidebarLastFocusedControl = .category(model.category)
             sidebarRestoresCategoryFocus = true
             categoryFocusRequest &+= 1
             return

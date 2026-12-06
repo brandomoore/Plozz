@@ -134,11 +134,15 @@ struct PrototypeBrowseToolbar: View {
 
 struct PrototypeBrowseSourceMenu: View {
     let configuration: LiveTVSourcesConfiguration
+    var serverChoices: [LiveTVServerChoice] = []
     let selectedSourceID: String?
     let includesLibraryChannels: Bool
     let selectSource: (String?) -> Void
     let addSource: () -> Void
     @Environment(\.horizontalSizeClass) private var sizeClass
+    #if os(tvOS)
+    @ScaledMetric(relativeTo: .subheadline) private var iconSize: CGFloat = 28
+    #endif
 
     var singleSourceID: String? {
         guard !includesLibraryChannels else { return nil }
@@ -175,7 +179,7 @@ struct PrototypeBrowseSourceMenu: View {
         } label: {
             HStack(spacing: 6) {
                 #if os(tvOS)
-                Image(systemName: "antenna.radiowaves.left.and.right")
+                sourceIcon
                 #endif
                 sourceLabel
                     #if os(iOS)
@@ -203,6 +207,21 @@ struct PrototypeBrowseSourceMenu: View {
         .accessibilityValue(sourceLabel)
         .accessibilityIdentifier("live-tv-source")
     }
+
+    #if os(tvOS)
+    @ViewBuilder private var sourceIcon: some View {
+        if let playlist = configuration.playlists.first(where: { $0.id == displayedSourceID && $0.isEnabled }) {
+            LiveTVPlaylistSourceIcon(source: playlist, size: iconSize)
+                .id(playlist.id)
+        } else if let server = configuration.servers.first(where: { $0.id == displayedSourceID && $0.isEnabled }) {
+            LiveTVSourceProviderIcon(source: serverChoices.first { $0.id == server.accountID }?.kind, size: iconSize)
+                .accessibilityHidden(true)
+        } else {
+            Image(systemName: "antenna.radiowaves.left.and.right")
+                .accessibilityHidden(true)
+        }
+    }
+    #endif
 
     private var sourceLabel: Text {
         if let source = configuration.playlists.first(where: { $0.id == displayedSourceID && $0.isEnabled }) {

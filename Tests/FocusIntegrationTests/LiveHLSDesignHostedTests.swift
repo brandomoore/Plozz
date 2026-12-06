@@ -8,6 +8,76 @@ import XCTest
 
 @MainActor
 final class LiveHLSDesignHostedTests: XCTestCase {
+    func testLiveRewindStepDrawsIntermediatePlayheadPositions() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        func timeline(behind: Double, history: Double = 60, preview: Double? = nil) -> some View {
+            LiveChannelTimeline(
+                program: nil, earlierPrograms: [], seekWindowSeconds: history,
+                behindLiveSeconds: behind, isAtLiveEdge: behind == 0, isPaused: false,
+                holdsFocusedShape: true, followsRemotePan: preview != nil, scrubBehind: .constant(preview)
+            )
+            .frame(width: 400, height: 82)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(.black)
+        }
+        let host = UIHostingController(rootView: timeline(behind: 0))
+        host.safeAreaRegions = []
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        window.layoutIfNeeded()
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        let strip = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 1), format: format)
+        func playheadX() throws -> Int {
+            // Above the fill, only the white tip of the focused playhead crosses this line.
+            let image = strip.image { context in
+                context.cgContext.translateBy(x: 0, y: -9)
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
+            }
+            let pixels = try XCTUnwrap(image.cgImage)
+            var gray = [UInt8](repeating: 0, count: 400)
+            try gray.withUnsafeMutableBytes { bytes in
+                let bitmap = try XCTUnwrap(CGContext(
+                    data: bytes.baseAddress, width: 400, height: 1, bitsPerComponent: 8, bytesPerRow: 400,
+                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0
+                ))
+                bitmap.draw(pixels, in: CGRect(x: 0, y: 0, width: 400, height: 1))
+            }
+            return try XCTUnwrap(gray.firstIndex { $0 > 200 })
+        }
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertGreaterThan(try playheadX(), 390)
+        func samples(until target: Int) async throws -> [Int] {
+            var positions: [Int] = []
+            let deadline = ContinuousClock.now + .seconds(2)
+            repeat {
+                try await Task.sleep(for: .milliseconds(10))
+                positions.append(try playheadX())
+            } while abs(positions.last! - target) > 3 && ContinuousClock.now < deadline
+            XCTAssertEqual(try XCTUnwrap(positions.last), target, accuracy: 3)
+            return positions
+        }
+        host.rootView = timeline(behind: 30, history: 120)
+        let backward = try await samples(until: 196)
+        XCTAssertGreaterThan(Set(backward.filter { (205...385).contains($0) }).count, 1, "\(backward)")
+        host.rootView = timeline(behind: 10, history: 90)
+        let forward = try await samples(until: 329)
+        XCTAssertGreaterThan(Set(forward.filter { (205...320).contains($0) }).count, 1, "\(forward)")
+        host.rootView = timeline(behind: 10, history: 90, preview: 45)
+        _ = try await samples(until: 96)
+        host.rootView = timeline(behind: 45, history: 150)
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(try playheadX(), 96, accuracy: 3, "Confirming the preview must not reframe the bar.")
+    }
+
     func testLivePlaybackButtonMatchesOnDemandWithMenuOpen() async throws {
         try await comparePlaybackButtons(menuOpen: true)
     }

@@ -6,6 +6,7 @@ import SwiftUI
 struct PrototypePreviewLayout {
     let bounds: CGRect
     let contentFrame: CGRect
+    let browseFrame: CGRect
     let heroHeight: CGFloat
     let videoFrame: CGRect
     let fadeEnd: CGFloat
@@ -88,29 +89,26 @@ struct PrototypePreviewLayout {
 
     var sidebarWidth: CGFloat { hidesSidebar ? 0 : availableSidebarWidth }
 
+    var columnGap: CGFloat {
+        guard sidebarWidth > 0 else { return 0 }
+        #if os(tvOS)
+        // Inside the shared panel, the guide already supplies the gutter before its stations.
+        if !isSearching { return 0 }
+        #endif
+        return PrototypeLayout.sectionGap
+    }
+
     var guideWidth: CGFloat {
-        contentFrame.width - (sidebarWidth > 0 ? sidebarWidth + PrototypeLayout.sectionGap : 0)
+        contentFrame.width - sidebarWidth - columnGap
     }
 
     var heroWidth: CGFloat {
-        #if os(tvOS)
-        guideWidth
-        #else
         contentFrame.width
-        #endif
-    }
-
-    var guideBottomExtension: CGFloat {
-        #if os(tvOS)
-        max(0, bounds.maxY - contentFrame.maxY)
-        #else
-        0
-        #endif
     }
 
     var guideTrailingExtension: CGFloat {
         #if os(tvOS)
-        max(0, bounds.maxX - contentFrame.maxX)
+        0
         #else
         guideSideBleed
         #endif
@@ -130,7 +128,8 @@ struct PrototypePreviewLayout {
         topNavigationInsets: EdgeInsets = EdgeInsets(),
         largeText: Bool = false, isSearching: Bool = false,
         hidesSidebar: Bool = false, showsCategories: Bool = false,
-        showsVideoPreview: Bool = false, toolbarControlsBottom: CGFloat? = nil
+        showsVideoPreview: Bool = false, toolbarControlsBottom: CGFloat? = nil,
+        viewportBottom: CGFloat? = nil
     ) {
         #if os(tvOS)
         self.hidesSidebar = hidesSidebar
@@ -153,7 +152,7 @@ struct PrototypePreviewLayout {
             + (navigationInset > 0 ? PrototypeLayout.inset : 0)
         let top = max(32, topNavigationInsets.top > 0 ? topNavigationInsets.top : safeAreaInsets.top)
             + (nativeNavigation || topNavigationInsets.top > 0 ? 16 : 0)
-        let bottom: CGFloat = 20
+        let bottom = max(0, side - max(0, (viewportBottom ?? bounds.maxY) - bounds.maxY))
         guideSideBleed = 0
         #else
         let side = max(16, safeAreaInsets.trailing)
@@ -168,9 +167,12 @@ struct PrototypePreviewLayout {
             height: max(1, bounds.height - top - bottom)
         )
         #if os(tvOS)
+        browseFrame = CGRect(x: contentFrame.minX, y: contentFrame.minY, width: contentFrame.width,
+                             height: max(1, (viewportBottom ?? bounds.maxY) - contentFrame.minY))
         short = false
         self.isSearching = isSearching
         #else
+        browseFrame = contentFrame
         short = !compact && !largeText && contentFrame.height < 500
         self.isSearching = isSearching || (showsCategories && !Self.hasRoomForCategorySidebar(contentFrame.size))
         #endif
@@ -185,9 +187,7 @@ struct PrototypePreviewLayout {
         #if os(tvOS)
         let videoLeading = bounds.minX
         let videoWidth = bounds.width
-        heroHeight = isSearching
-            ? min(browsingHeroHeight, largeText ? 230 : (compact ? 140 : 180))
-            : browsingHeroHeight
+        heroHeight = min(browsingHeroHeight, largeText ? 330 : (isSearching ? 150 : 196))
         #else
         let categoryWidth = Self.categorySidebarWidth(contentFrame.size)
         let videoLeading = categoryWidth > 0
@@ -297,17 +297,23 @@ struct PrototypeBrowseLayout<Header: View, Sidebar: View, Guide: View>: View {
 
     var body: some View {
         #if os(tvOS)
-        HStack(alignment: .top, spacing: layout.sidebarWidth > 0 ? PrototypeLayout.sectionGap : 0) {
-            sidebarSlot
-            VStack(spacing: layout.sectionGap) {
-                header()
+        VStack(alignment: .leading, spacing: layout.sectionGap) {
+            header()
+            HStack(alignment: .top, spacing: layout.columnGap) {
+                sidebarSlot
                 guideSlot
+                    .frame(width: layout.guideWidth)
             }
-            .frame(width: layout.guideWidth)
+            .background {
+                LiveTVGuidePanel()
+                    .padding(.bottom, -LiveTVGuidePanel.radius)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .animation(reduceMotion ? nil : PrototypeLayout.sidebarAnimation, value: layout.hidesSidebar)
         }
-        .animation(reduceMotion ? nil : PrototypeLayout.sidebarAnimation, value: layout.hidesSidebar)
         #else
-        HStack(alignment: .top, spacing: layout.sidebarWidth > 0 ? PrototypeLayout.sectionGap : 0) {
+        HStack(alignment: .top, spacing: layout.columnGap) {
             sidebarSlot
             VStack(spacing: PrototypeLayout.smallGap) {
                 header()
@@ -326,13 +332,13 @@ struct PrototypeBrowseLayout<Header: View, Sidebar: View, Guide: View>: View {
                 #if os(tvOS)
                 // Keep the native scroll view and its viewport intact while the pane is hidden.
                 sidebar()
+                    .padding([.leading, .top], PrototypeLayout.sectionGap)
                     .frame(width: layout.availableSidebarWidth)
                     .geometryGroup()
                     .offset(x: layout.hidesSidebar
                         ? layout.availableSidebarWidth * (layoutDirection == .rightToLeft ? 1 : -1) : 0)
                     .opacity(layout.hidesSidebar ? 0 : 1)
                     .allowsHitTesting(!layout.hidesSidebar)
-                    .accessibilityHidden(layout.hidesSidebar)
                 #else
                 if layout.sidebarWidth > 0 {
                     sidebar()
@@ -346,6 +352,8 @@ struct PrototypeBrowseLayout<Header: View, Sidebar: View, Guide: View>: View {
                 sidebarWidth: layout.availableSidebarWidth,
                 fadeWidth: layout.sidebarLeadingFadeWidth
             ))
+            .accessibilityElement(children: .contain)
+            .accessibilityHidden(layout.hidesSidebar)
             #else
             .clipped()
             #endif
@@ -357,7 +365,6 @@ struct PrototypeBrowseLayout<Header: View, Sidebar: View, Guide: View>: View {
             .frame(width: layout.guideWidth + leadingExtension + trailingExtension)
             .padding(.leading, -leadingExtension)
             .padding(.trailing, -trailingExtension)
-            .padding(.bottom, -layout.guideBottomExtension)
     }
 
     private var leadingExtension: CGFloat { extendsGuideToEdges ? layout.guideLeadingExtension : 0 }
@@ -445,10 +452,15 @@ struct PrototypeGuidePlacement<Content: View>: View {
     var body: some View {
         content()
             .frame(width: frame.width, height: frame.height)
+            #if os(tvOS)
+            // The layout reserves the rail on the logical leading edge; position mirrors it in RTL.
+            .position(x: frame.midX, y: frame.midY)
+            #else
             .position(
                 x: layoutDirection == .rightToLeft ? canvasWidth - frame.midX : frame.midX,
                 y: frame.midY
             )
+            #endif
     }
 }
 
@@ -518,6 +530,10 @@ struct PrototypePreviewHero: View {
             if isLoading {
                 PrototypePreviewHeroSkeleton(layout: layout)
             } else if let channel {
+                #if os(tvOS)
+                details(channel)
+                    .frame(maxWidth: layout.metadataWidth, alignment: .topLeading)
+                #else
                 if layout.compact {
                     compactBar(channel)
                 } else if layout.short {
@@ -540,6 +556,7 @@ struct PrototypePreviewHero: View {
                         #endif
                     }
                 }
+                #endif
             } else {
                 VStack(alignment: .leading, spacing: PrototypeLayout.rowGap) {
                     Text("Find your next channel")
@@ -550,8 +567,14 @@ struct PrototypePreviewHero: View {
                 .frame(width: layout.metadataWidth, alignment: .leading)
             }
         }
+        #if os(tvOS)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: layout.heroWidth, alignment: .leading)
+        .frame(minHeight: layout.heroHeight, alignment: .topLeading)
+        #else
         .frame(width: layout.heroWidth, height: layout.heroHeight, alignment: layout.heroAlignment)
         .clipped()
+        #endif
         #if DEBUG
         .modifier(PrototypeHeroLayoutObservation(phase: isLoading ? "loading" : "content"))
         #endif
@@ -686,7 +709,11 @@ struct PrototypePreviewHero: View {
                     Text(summary)
                         .font(.caption)
                         .foregroundStyle(palette.secondaryText)
+                        #if os(tvOS)
+                        .lineLimit(2, reservesSpace: true)
+                        #else
                         .lineLimit(layout.compact || layout.short ? 2 : 3)
+                        #endif
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

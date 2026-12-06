@@ -512,6 +512,19 @@ struct LiveChannelOverlay: View {
                         .lineLimit(1)
                 }
                 LiveChannelStatusPill(status: status, isLive: !input.isArchive && isAtLiveEdge && phase == .playing)
+                #if os(tvOS)
+                if let rewindAvailability {
+                    Label {
+                        Text(rewindAvailability)
+                    } icon: {
+                        Image(systemName: "backward.end")
+                    }
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.85))
+                    .lineLimit(1)
+                    .accessibilityIdentifier("live-rewind-available")
+                }
+                #endif
             }
             Text(program?.title ?? title)
                 .font(.largeTitle.weight(.bold))
@@ -876,6 +889,17 @@ struct LiveChannelOverlay: View {
 
     // MARK: Timeline
 
+    #if os(tvOS)
+    private var rewindAvailability: LocalizedStringResource? {
+        guard !input.isArchive, let seconds = seekWindowSeconds, seconds.isFinite, seconds >= 1 else { return nil }
+        let whole = seconds < 60 ? seconds.rounded(.down) : (seconds / 60).rounded(.down) * 60
+        let units: Set<Duration.UnitsFormatStyle.Unit> = seconds < 60 ? [.seconds] : [.hours, .minutes]
+        let duration = Duration.seconds(whole).formatted(.units(allowed: units, width: .abbreviated).locale(locale))
+        return LocalizedStringResource("Rewind up to \(duration)", locale: locale,
+                                       comment: "Available live TV history; the duration is measured back from live.")
+    }
+    #endif
+
     @ViewBuilder
     private var timelineRow: some View {
         #if os(tvOS)
@@ -909,6 +933,7 @@ struct LiveChannelOverlay: View {
             .disabled(openMenu != nil || menuReturnLocksOut(.timeline))
             .accessibilityIdentifier("live-channel-timeline")
             .accessibilityLabel(Text(status))
+            .accessibilityValue(rewindAvailability.map { Text($0) } ?? Text(verbatim: ""))
         #else
         VStack(spacing: 14) {
             timeline
@@ -954,12 +979,14 @@ struct LiveChannelOverlay: View {
             isAtLiveEdge: isAtLiveEdge,
             isPaused: phase == .paused,
             holdsFocusedShape: cardOpen,
+            followsRemotePan: scrubPanActive,
             scrubBehind: $scrubBehind,
             scrubThumbnail: scrubThumbnail,
             showsScrubThumbnail: tracks.offersScrubThumbnails,
             previewAvailableSize: timelinePreviewSize,
             seekToBehindLive: seekWindowSeconds == nil ? nil : onSeekBehindLive
         )
+        .id(channelID)
     }
 
     private var timelinePreviewSize: CGSize {
@@ -2323,7 +2350,7 @@ private struct GuideArchiveTimeline: View {
 /// fill (and tvOS playhead) is what is on screen, which trails it while paused or
 /// time-shifted. The label riding the playhead is the clock time of the picture
 /// on screen. Without guide data the bar is simply full at the live edge.
-private struct LiveChannelTimeline: View {
+struct LiveChannelTimeline: View {
     let program: LiveChannelProgramInfo?
     /// Programmes before `program`, for a rewind window that reaches past its start.
     let earlierPrograms: [LiveChannelProgramInfo]
@@ -2335,6 +2362,7 @@ private struct LiveChannelTimeline: View {
     /// The card is up: keep the bar in its focused shape while it travels
     /// (see `ScrubBar`), whatever holds focus.
     let holdsFocusedShape: Bool
+    let followsRemotePan: Bool
     /// A swipe or drag in progress: where it would land, in seconds behind live.
     @Binding var scrubBehind: TimeInterval?
     /// The frame there, when one has loaded.
@@ -2348,7 +2376,12 @@ private struct LiveChannelTimeline: View {
     @Environment(\.locale) private var locale
     /// The timeline's own button's focus: a `Button` label sees it natively.
     @Environment(\.isFocused) private var isFocused
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var currentLabelWidth: CGFloat = 0
+    #if os(tvOS)
+    @State private var viewport: LiveChannelTimelineLayout.Viewport?
+    @State private var scrubClock: Date?
+    #endif
 
     private var focused: Bool { isFocused || holdsFocusedShape }
 
@@ -2360,11 +2393,17 @@ private struct LiveChannelTimeline: View {
 
     private func content(now: Date) -> some View {
         // A scrub shows where it would land, as VOD's playhead follows the finger.
-        let behind = scrubBehind ?? behindLiveSeconds
-        let onScreen = now.addingTimeInterval(-behind)
+        let behind = scrubBehind.map { min($0, seekWindowSeconds ?? $0) } ?? behindLiveSeconds
+        #if os(iOS)
+        let clockNow = now
+        let viewport: LiveChannelTimelineLayout.Viewport? = nil
+        #else
+        let clockNow = scrubBehind == nil ? now : scrubClock ?? now
+        #endif
+        let onScreen = clockNow.addingTimeInterval(-behind)
         let layout = LiveChannelTimelineLayout(
-            now: now, program: program, earlierPrograms: earlierPrograms,
-            seekWindowSeconds: seekWindowSeconds, behindLiveSeconds: behind
+            now: clockNow, program: program, earlierPrograms: earlierPrograms,
+            seekWindowSeconds: seekWindowSeconds, behindLiveSeconds: behind, preserving: viewport
         )
         #if os(iOS)
         let samples = PlayerClockTimes.clockWidthSamples(locale: locale)
@@ -2395,6 +2434,11 @@ private struct LiveChannelTimeline: View {
                 .frame(height: Self.barRowHeight)
             labels(layout, onScreen: onScreen)
                 .frame(height: Self.labelRowHeight)
+        }
+        .animation(followsRemotePan || reduceMotion ? nil : .easeOut(duration: 0.16), value: layout)
+        .onChange(of: layout.viewport, initial: true) { _, next in viewport = next }
+        .onChange(of: scrubBehind != nil) { _, previewing in
+            scrubClock = previewing ? now : nil
         }
         // The bar and its time row together: about VOD's 44pt touch target,
         // where the bar alone is too thin to catch without aiming.
@@ -2498,6 +2542,14 @@ private struct LiveChannelTimeline: View {
                     )
                     .equatable()
                 }
+                if layout.showsOldestPoint {
+                    Capsule()
+                        .fill(.white)
+                        .frame(width: 3, height: barHeight)
+                        .offset(x: min(fillStart, max(0, width - 3)))
+                        .shadow(radius: 1)
+                        .accessibilityHidden(true)
+                }
                 #endif
                 if scrubbing, showsScrubThumbnail {
                     LiveChannelScrubThumbnail(
@@ -2515,7 +2567,7 @@ private struct LiveChannelTimeline: View {
                 #endif
             }
             .frame(maxHeight: .infinity, alignment: .center)
-            .animation(.easeOut(duration: 0.2), value: focused)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: focused)
         }
     }
 
@@ -2562,7 +2614,6 @@ private struct LiveChannelTimeline: View {
                 }
                 .position(x: centerX, y: midY)
         }
-        .animation(.easeOut(duration: 0.15), value: playing)
     }
 
     private func clock(_ date: Date) -> String { // l10n:content — locale-formatted time

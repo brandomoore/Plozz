@@ -19,6 +19,24 @@ private final class LiveChannelObservationChanges: @unchecked Sendable {
 
 @MainActor
 final class LiveChannelPlayerModelTests: XCTestCase {
+    func testFullProviderWindowAvoidsRecordingRetuneButLocalHistoryDoesNotDisableItself() async throws {
+        let engine = LiveEngineSpy()
+        let input = LiveChannelInput.stream(url: try XCTUnwrap(URL(string: "https://example.invalid/live.m3u8")),
+                                            httpHeaders: [:])
+        let model = LiveChannelPlayerModel(engine: engine, channelID: "one", input: input, isAudible: false)
+        defer { model.stop() }
+        await model.start()
+        for (range, needsLocal) in [(nil, true), (50.0...185.0, true), (50.0...1850.0, false)] {
+            engine.liveSnapshot.seekableRange = range
+            model.refreshFromEngine()
+            XCTAssertEqual(model.needsLocalRewind, needsLocal)
+        }
+        await model.changeSource(channelID: "one", input: input, localRewind: true)
+        engine.liveSnapshot.seekableRange = 50...1850
+        model.refreshFromEngine()
+        XCTAssertTrue(model.needsLocalRewind)
+    }
+
     func testRetainedPaneRetunesOnlyWhenItsLocalRewindRoleChanges() async throws {
         let engine = LiveEngineSpy()
         let channel = LibraryLiveChannelEngine(engine: engine)
@@ -983,7 +1001,7 @@ final class LiveChannelPlayerModelTests: XCTestCase {
         engine.liveSnapshot.behindLiveSeconds = 2
         model.refreshFromEngine()
         XCTAssertTrue(model.canSeekWindow)
-        XCTAssertEqual(model.seekWindowSeconds, 600)
+        XCTAssertEqual(model.seekWindowSeconds, 594)
 
         model.seek(by: -10)
         model.seek(by: -10)

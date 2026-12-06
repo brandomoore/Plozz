@@ -308,9 +308,16 @@ final class LiveTVCategorySearchInteractionTests: XCTestCase {
         defer { app.terminate() }
         let leading: XCUIRemote.Button = rightToLeft ? .right : .left
         let trailing: XCUIRemote.Button = rightToLeft ? .left : .right
-        XCTAssertTrue(app.buttons["live-tv-sidebar-category-all"].wait(for: \.hasFocus, toEqual: true, timeout: 15))
+        let all = app.buttons["live-tv-sidebar-category-all"]
+        XCTAssertTrue(all.wait(for: \.hasFocus, toEqual: true, timeout: 15), app.debugDescription)
+        let navigationFrame = app.buttons["Navigation"].frame
+        if rightToLeft {
+            XCTAssertLessThan(all.frame.maxX, navigationFrame.minX)
+        } else {
+            XCTAssertGreaterThan(all.frame.minX, navigationFrame.maxX)
+        }
         assertPinnedNavigationRoundTrip(
-            in: app, from: app.buttons["live-tv-sidebar-category-all"], opening: leading, returning: trailing
+            in: app, from: all, opening: leading, returning: trailing
         )
         for index in 1...20 {
             XCUIRemote.shared.press(.down)
@@ -318,23 +325,25 @@ final class LiveTVCategorySearchInteractionTests: XCTestCase {
             XCTAssertTrue(category.wait(for: \.hasFocus, toEqual: true, timeout: 5))
         }
         let category = app.buttons["live-tv-sidebar-category-Category 20"]
-        let stations = app.buttons.matching(NSPredicate(
-            format: "identifier BEGINSWITH %@ AND NOT identifier BEGINSWITH %@",
+        let focusedStation = app.buttons.matching(NSPredicate(
+            format: "hasFocus == true AND identifier BEGINSWITH %@ AND NOT identifier BEGINSWITH %@",
             "live-tv-channel-", "live-tv-channel-content-"
-        ))
-        let guideControls = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "live-tv-channel-"))
+        )).firstMatch
+        let focusedGuideControl = app.buttons.matching(NSPredicate(
+            format: "hasFocus == true AND (identifier BEGINSWITH %@ OR identifier BEGINSWITH %@)",
+            "live-tv-channel-", "live-tv-program-"
+        )).firstMatch
         for _ in 0..<3 {
             let before = category.frame
             XCUIRemote.shared.press(trailing)
             XCTAssertTrue(category.waitForNonExistence(timeout: 5))
-            let guideFocused = NSPredicate { _, _ in
-                guideControls.allElementsBoundByIndex.contains { self.containsFocus($0) }
-            }
-            XCTAssertEqual(XCTWaiter.wait(for: [
-                XCTNSPredicateExpectation(predicate: guideFocused, object: nil)
-            ], timeout: 5), .completed, app.debugDescription)
-            if !stations.allElementsBoundByIndex.contains(where: { containsFocus($0) }) {
+            XCTAssertTrue(focusedGuideControl.waitForExistence(timeout: 5), app.debugDescription)
+            if !focusedStation.exists {
+                let viewport = app.collectionViews.scrollViews.containing(.button, identifier: focusedGuideControl.identifier).firstMatch
+                XCTAssertTrue(viewport.frame.intersects(focusedGuideControl.frame),
+                              "The focused programme must remain visible when the sidebar collapses.")
                 XCUIRemote.shared.press(leading)
+                XCTAssertTrue(focusedStation.waitForExistence(timeout: 5), app.debugDescription)
             }
             XCUIRemote.shared.press(leading)
             XCTAssertTrue(category.wait(for: \.hasFocus, toEqual: true, timeout: 5),
@@ -356,12 +365,10 @@ final class LiveTVCategorySearchInteractionTests: XCTestCase {
         let before = control.frame
         XCUIRemote.shared.press(opening)
         func assertNavigationFocus(_ title: String) {
-            let focused = NSPredicate { _, _ in
-                app.buttons.allElementsBoundByIndex.contains { $0.label.hasPrefix(title) && $0.hasFocus }
-            }
-            XCTAssertEqual(XCTWaiter.wait(for: [
-                XCTNSPredicateExpectation(predicate: focused, object: nil)
-            ], timeout: 5), .completed, app.debugDescription)
+            let focused = app.buttons.matching(NSPredicate(
+                format: "label BEGINSWITH %@ AND hasFocus == true", title
+            )).firstMatch
+            XCTAssertTrue(focused.waitForExistence(timeout: 5), app.debugDescription)
         }
         assertNavigationFocus("Live TV")
         XCUIRemote.shared.press(.up)

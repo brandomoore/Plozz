@@ -1005,7 +1005,8 @@ For watched HLS, a bounded manifest read checks the media playlist (the highest
 bandwidth variant for a master). A clear rolling TS playlist uses local retention
 unless it offers at least **30 minutes of history before its live holdback**.
 A provider that meets or exceeds that horizon stays native, preserving footage
-from before tune-in, even beyond 30 minutes. Fragmented MP4, encrypted media, EVENT
+from before tune-in, even beyond 30 minutes. Expanding a preview that already
+exposes the full window keeps the same stream open. Fragmented MP4, encrypted media, EVENT
 playlists, masters with separate audio playlists, and unknown carriage stay
 native rather than sacrificing playback.
 These native routes offer only the provider's actual seekable range; turning
@@ -1025,6 +1026,17 @@ horizontal Siri Remote swipes move the pending position; Select confirms it,
 while Back, focus loss, or five seconds without input cancels it. iPhone/iPad
 drags seek on release. Channel/source changes and overlay teardown cancel pending
 preview work and discard outgoing frames.
+
+On Apple TV the live timeline keeps the same number of seconds per point while
+the controls are open. New segments and programme changes update the rewind
+limit without zooming the bar. Seeking beyond either visible end scrolls it
+without changing scale. The playhead, fill and time label follow a swipe
+directly; discrete skips animate together unless Reduce Motion is enabled.
+Drawing intermediate positions does not send additional seeks. A short tick
+marks the earliest reachable point when it is in view.
+The duration beside the live status shows the available history, not the
+configured recording limit, and excludes the oldest segment's eviction margin.
+Live-only streams and finite guide replays do not show a rewind window.
 
 Native HLS previews use bounded segment prefixes, not a second persistent player.
 Relative playlist URLs resolve against the final serving URL after redirects.

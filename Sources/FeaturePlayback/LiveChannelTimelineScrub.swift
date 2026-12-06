@@ -12,6 +12,7 @@ struct LiveChannelTimelineScrub {
     private var startBehind: TimeInterval = 0
     private var lastTranslationX: Double = 0
     private var axis: Axis = .undecided
+    private var gestureTuning = Self.tuning(windowSeconds: 0)
 
     enum Axis { case undecided, horizontal, vertical }
 
@@ -34,6 +35,7 @@ struct LiveChannelTimelineScrub {
             guard max(abs(translationX), abs(translationY)) >= Self.axisLockDistance else { return }
             axis = abs(translationX) > abs(translationY) * 1.2 ? .horizontal : .vertical
             if axis == .horizontal {
+                gestureTuning = Self.tuning(windowSeconds: windowSeconds)
                 behindLive = startBehind
                 lastTranslationX = translationX
             }
@@ -43,7 +45,7 @@ struct LiveChannelTimelineScrub {
         lastTranslationX = translationX
         let delta = ScrubGeometry.scrubDeltaSeconds(
             translationDeltaPoints: dx, speedPointsPerSecond: speed,
-            tuning: Self.tuning(windowSeconds: windowSeconds)
+            tuning: gestureTuning
         )
         behindLive = min(max(current - delta, 0), max(0, windowSeconds))
     }

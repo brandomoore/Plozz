@@ -6,6 +6,7 @@ import SwiftUI
 struct PrototypeBrowseSidebar: View {
     @Bindable var model: LiveTVPrototypeModel
     let configuration: LiveTVSourcesConfiguration
+    var serverChoices: [LiveTVServerChoice] = []
     @Binding var active: Bool
     @Binding var lastFocusedControl: Control?
     let focusRequest: Int
@@ -83,7 +84,7 @@ struct PrototypeBrowseSidebar: View {
         VStack(alignment: .leading, spacing: PrototypeLayout.gap) {
             #if os(tvOS)
             PrototypeBrowseSourceMenu(
-                configuration: configuration, selectedSourceID: model.configuredSourceID,
+                configuration: configuration, serverChoices: serverChoices, selectedSourceID: model.configuredSourceID,
                 includesLibraryChannels: model.includesLibraryChannels,
                 selectSource: selectSource, addSource: addSource
             )
@@ -92,7 +93,6 @@ struct PrototypeBrowseSidebar: View {
             .onMoveCommand { move(from: .source, direction: $0) }
             .background { nativeFocusRequest(for: .source) }
             .prototypeFocusGate(isFocusDisabled(.source))
-            .padding(.top, PrototypeLayout.gap)
 
             HStack(spacing: PrototypeLayout.gap) {
                 Button(action: search) {
@@ -210,6 +210,7 @@ struct PrototypeBrowseSidebar: View {
         #endif
         .onChange(of: focused) { _, target in
             guard let target else { return }
+            guard !isRestoringFocus || target == entryTarget else { return }
             hasFocusedControl = true
             if target == entryTarget {
                 completedCategoryFocusRequest = categoryFocusRequest

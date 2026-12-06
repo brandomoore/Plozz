@@ -947,7 +947,8 @@ public struct LiveChannelPlayerView: View {
 
     private func updateSource() {
         guard isActive, isAuthorized else { return }
-        let localRewind = playbackRequest.localRewind
+        let changesSource = !sourceMatchesCurrentModel || model?.sessionReportingID != reportingID
+        let localRewind = playbackRequest.localRewind && (changesSource || model?.needsLocalRewind != false)
         model?.onExternalContinuationChanged = onExternalContinuationChanged
         model?.setPermitsExternalPresentation(permitsExternalPresentation)
         if sourceMatchesCurrentModel, model?.sessionReportingID == reportingID {
@@ -956,7 +957,6 @@ public struct LiveChannelPlayerView: View {
                 || (!sourceLoadNeeded && model?.allowsDisplayMatching == allowsDisplayMatching
                     && model?.localRewind == localRewind) { return }
         }
-        let changesSource = !sourceMatchesCurrentModel || model?.sessionReportingID != reportingID
         if changesSource {
             playbackStartPolicy.resetViewing()
         }
@@ -2157,9 +2157,16 @@ final class LiveChannelPlayerModel {
         return seekableWindow.duration >= Self.minimumSeekWindow
     }
 
-    /// How far back the window reaches, for the timeline; nil when it can't be seeked.
+    /// Reachable history, excluding the oldest segment's eviction margin.
     var seekWindowSeconds: TimeInterval? {
-        canSeekWindow ? seekableWindow?.duration : nil
+        guard !source.input.isArchive, let range = transportSeekRange else { return nil }
+        return range.upperBound - range.lowerBound
+    }
+
+    /// A preview that already supplies the full DVR window can expand without reopening the stream.
+    /// Once local recording starts, its own growing history must not turn it off.
+    var needsLocalRewind: Bool {
+        localRewind || (seekableWindow?.duration ?? 0) < LiveChannelRewindPolicy.maximumLocalSeconds
     }
 
     var archiveSeekRange: ClosedRange<TimeInterval>? {
