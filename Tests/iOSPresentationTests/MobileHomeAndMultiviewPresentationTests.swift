@@ -307,7 +307,7 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                         .environment(\.plozzMetrics, .standard)
                         .environment(\.plozzCardCaptionsHidden, true)
                     )
-                    try await settle(window)
+                    try await waitForArtworkFallbackTitles(["Episode 5"], in: window)
                     let image = snapshot(window, name: "episode-placeholder-\(mode)-\(upcoming)")
                     let observations = try text(image)
                     _ = try textFrame("Episode 5", observations: observations, size: image.size)
@@ -349,7 +349,7 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                     .environment(\.plozzCardCaptionsHidden, true)
                     .environment(\.plozzMetrics, .touch(density: .standard))
                 )
-                try await settle(window)
+                try await waitForArtworkFallbackTitles(["Films", "Episode 5"], in: window)
                 let image = snapshot(window, name: "rejected-and-spoiler-placeholders-\(mode)")
                 let observations = try text(image)
                 for name in ["Family", "Films", "Episode 5"] {
@@ -1806,6 +1806,16 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
         window.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(350))
         window.layoutIfNeeded()
+    }
+
+    private func waitForArtworkFallbackTitles(_ titles: [String], in window: UIWindow) async throws {
+        let deadline = ContinuousClock.now + .seconds(8)
+        repeat {
+            try await settle(window)
+            let labels = try text(snapshot(window)).map { $0.candidate.string }
+            if titles.allSatisfy({ title in labels.contains { $0.contains(title) } }) { return }
+        } while ContinuousClock.now < deadline
+        XCTFail("The artwork fallback did not show \(titles).")
     }
 
     private func scrollViews(_ view: UIView) -> [UIScrollView] {

@@ -1429,8 +1429,9 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   the selected artwork when queued; existing offline artwork is not re-fetched
   after a settings change. Clip-specific extra thumbnails, people, channel
   branding, and spoiler protection retain their separate semantics.
-  When card captions are hidden, folder and missing-art placeholders carry the
-  existing spoiler-safe title inside the artwork slot. Loaded art remains
+  Poster cards keep a blank artwork slot while the source is being selected or
+  loaded. Only when no usable artwork remains does the fallback icon appear,
+  with the existing spoiler-safe title inside the slot if captions are hidden. Loaded art remains
   label-free, visible captions are not duplicated, and loading/failure never
   changes card height. Spoiler blur applies to images, not fallback names.
   The mobile series episode rail and Episode Info use `EpisodeArtworkSource`.

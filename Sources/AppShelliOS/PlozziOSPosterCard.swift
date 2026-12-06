@@ -57,7 +57,6 @@ struct PlozziOSEpisodeStill<Placeholder: View>: View {
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
     let item: MediaItem
     let spoilers: SpoilerSettings
-    var showsPlaceholderWhileLoading = false
     @ViewBuilder let placeholder: () -> Placeholder
 
     var body: some View {
@@ -73,7 +72,6 @@ struct PlozziOSEpisodeStill<Placeholder: View>: View {
             },
             placeholder: placeholder
         )
-        .showingPlaceholderWhileLoading(showsPlaceholderWhileLoading)
     }
 }
 
@@ -103,31 +101,19 @@ struct PlozziOSPosterCard: View {
     var captionHorizontalInset: CGFloat?
 
     var body: some View {
-        PosterCardView(
-            item: item ?? placeholderItem,
-            style: style,
-            artworkPolicy: artworkPolicy,
-            spoilerSettings: spoilerSettings,
-            showsSeriesArtwork: showsSeriesArtwork,
-            reservesSubtitleSpace: reservesSubtitleSpace,
-            statusCue: statusCue.map { Text($0) },
-            showsResumeChip: showsResumeChip,
-            downloadState: downloadState,
-            showsActionsMenu: showsActionsMenu,
-            isPendingRemoval: isPendingRemoval,
-            captionHorizontalInset: captionHorizontalInset,
-            action: {}
-        )
-        .redacted(reason: item == nil ? .placeholder : [])
-        .allowsHitTesting(item != nil)
-    }
-
-    private var placeholderItem: MediaItem {
-        MediaItem(
-            id: "placeholder",
-            title: "Loading…",
-            kind: .folder
-        )
+        if let item {
+            PosterCardView(
+                item: item, style: style, artworkPolicy: artworkPolicy, spoilerSettings: spoilerSettings,
+                showsSeriesArtwork: showsSeriesArtwork, reservesSubtitleSpace: reservesSubtitleSpace,
+                statusCue: statusCue.map { Text($0) }, showsResumeChip: showsResumeChip,
+                downloadState: downloadState, showsActionsMenu: showsActionsMenu,
+                isPendingRemoval: isPendingRemoval, captionHorizontalInset: captionHorizontalInset, action: {}
+            )
+        } else {
+            SkeletonCardView(style: style == .poster ? .poster : .landscape, showsSeriesArtwork: showsSeriesArtwork)
+                .accessibilityHidden(true)
+                .allowsHitTesting(false)
+        }
     }
 }
 

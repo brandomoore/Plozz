@@ -7,6 +7,93 @@ import XCTest
 
 @MainActor
 final class ArtworkStabilityHostedTests: XCTestCase {
+    func testCaptionFreePosterStaysBlankUntilArtworkLoadsOrFails() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.close() }
+        fixture.window.frame.size = CGSize(width: 480, height: 640)
+        let size = CGSize(width: 160, height: 240)
+        let data = try XCTUnwrap(UIGraphicsImageRenderer(size: size).image {
+            UIColor.red.setFill()
+            $0.fill(CGRect(origin: .zero, size: size))
+        }.pngData())
+        for succeeds in [true, false] {
+            let (stream, release) = AsyncStream<Void>.makeStream()
+            let gate = Task { for await _ in stream {} }
+            defer { release.finish() }
+            let server = try IPTVTestHTTPServer(beforeBodyChunk: { await gate.value }) { _ in
+                .init(data: succeeds ? data : Data([0]), headers: ["Content-Type": "image/png"])
+            }
+            addTeardownBlock { await server.stop() }
+            let url = try await server.start().appendingPathComponent("poster.png")
+            let item = MediaItem(id: UUID().uuidString, title: "Orbit", kind: .movie, posterURL: url)
+            let card = PosterCardView(item: item, enablesAsyncArtworkFallback: false, action: {})
+                .frame(width: 260)
+                .environment(\.plozzCardCaptionsHidden, true)
+                .environment(\.plozzCardStyle, .borderless)
+                .environment(\.plozzCardFocusStyle, .system)
+                .environment(\.colorScheme, .dark)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black)
+                .disabled(true)
+            fixture.window.rootViewController = UIHostingController(rootView: card)
+            fixture.window.makeKeyAndVisible()
+            fixture.window.layoutIfNeeded()
+            let deadline = ContinuousClock.now + .seconds(5)
+            while await server.requestCount == 0, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let requests = await server.requestCount
+            XCTAssertGreaterThan(requests, 0, "Observe the actual suspended poster request.")
+            let pending = try posterCenterColors(in: fixture.window)
+            XCTAssertLessThan(pending.contrast, 8,
+                              "The loading surface must contain neither a glyph nor a title.")
+            release.finish()
+            let settled = ContinuousClock.now + .seconds(8)
+            var didSettle = false
+            repeat {
+                let colors = try posterCenterColors(in: fixture.window)
+                didSettle = succeeds ? colors.red : colors.contrast > 60
+                if !didSettle { try await Task.sleep(for: .milliseconds(40)) }
+            } while !didSettle && ContinuousClock.now < settled
+            if !didSettle {
+                let attachment = XCTAttachment(image: UIGraphicsImageRenderer(bounds: fixture.window.bounds).image { _ in
+                    fixture.window.drawHierarchy(in: fixture.window.bounds, afterScreenUpdates: true)
+                })
+                attachment.name = "unsettled-card-\(succeeds)"
+                add(attachment)
+                XCTFail("Unexpected artwork: \(try posterCenterColors(in: fixture.window)), success expected: \(succeeds)")
+            }
+            await server.stop()
+        }
+    }
+
+    private func posterCenterColors(in window: UIWindow) throws -> (red: Bool, contrast: Int) {
+        let size = CGSize(width: 100, height: 100)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { renderer in
+            renderer.cgContext.translateBy(x: size.width / 2 - window.bounds.midX, y: size.height / 2 - window.bounds.midY)
+            XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
+        }
+        let cg = try XCTUnwrap(image.cgImage)
+        var pixels = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
+        try pixels.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(
+                data: bytes.baseAddress, width: cg.width, height: cg.height, bitsPerComponent: 8,
+                bytesPerRow: cg.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            context.draw(cg, in: CGRect(origin: .zero, size: size))
+        }
+        var low: UInt8 = 255, high: UInt8 = 0, red = true
+        for offset in stride(from: 0, to: pixels.count, by: 4) {
+            low = min(low, pixels[offset])
+            high = max(high, pixels[offset])
+            red = red && pixels[offset] > 180 && pixels[offset + 1] < 50 && pixels[offset + 2] < 50
+        }
+        return (red, Int(high) - Int(low))
+    }
+
     func testVisibleColdPosterFadesAndCachedRevisitPaintsImmediately() async throws {
         try await checkPosterHandoff(reduceMotion: false)
     }

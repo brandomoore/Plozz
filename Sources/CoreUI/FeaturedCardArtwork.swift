@@ -162,7 +162,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
                 overlay: layers(scrimOutset: 40) {
                     if let image {
                         Image(uiImage: image).resizable().scaledToFill()
-                    } else {
+                    } else if identity != nil {
                         placeholder
                     }
                 },
