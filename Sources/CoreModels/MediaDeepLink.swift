@@ -17,10 +17,36 @@ public struct MediaDeepLink: Hashable, Sendable {
     public enum Target: Hashable, Sendable {
         case exact(owner: String, locator: Locator, version: String?)
         case catalog(namespace: String, id: String, kind: MediaItemKind?, part: SeriesPart? = nil)
+        // Internal App Intent handoff. The public URL parser never creates title actions.
+        case spokenTitle(String, VideoAction)
+    }
+
+    public enum VideoAction: Hashable, Sendable {
+        case play, trailer, addToWatchlist, removeFromWatchlist, reviewMissingSeasons
+    }
+
+    public static func spokenTitle(_ input: String, action: VideoAction) throws -> Self {
+        let title = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty, title.utf8.count <= 512 else { throw AppError.notFound }
+        return Self(target: .spokenTitle(title, action), play: action == .play)
+    }
+
+    public var videoAction: VideoAction? {
+        if case let .spokenTitle(_, action) = target { return action }
+        return entityAction
+    }
+
+    /// Only an in-process, reauthorized entity can attach a write or trailer action.
+    /// Parsing even the same public URL continues to produce an ordinary details link.
+    public func selectingVideoAction(_ action: VideoAction, kind: MediaItemKind) throws -> Self {
+        guard isExact else { throw AppError.notFound }
+        return Self(target: target, play: action == .play, entityAction: action, entityKind: kind)
     }
 
     public let target: Target
     public let play: Bool
+    private var entityAction: VideoAction? = nil
+    public private(set) var entityKind: MediaItemKind? = nil
     public var isExact: Bool {
         if case .exact = target { return true }
         return false

@@ -253,7 +253,7 @@ struct PrototypeTouchBrowseToolbar: ToolbarContent {
             if (showsDirectory || hasSidebar) && !isSearching {
                 PrototypeBrowseSourceMenu(
                     configuration: configuration, selectedSourceID: model.configuredSourceID,
-                    includesLibraryChannels: model.channels.contains { $0.source == .plozz },
+                    includesLibraryChannels: model.includesLibraryChannels,
                     selectSource: selectSource, addSource: addSource
                 )
                 .disabled(isDisabled)

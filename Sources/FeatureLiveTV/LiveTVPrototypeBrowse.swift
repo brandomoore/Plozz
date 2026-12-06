@@ -332,6 +332,11 @@ struct PrototypeBrowser: View {
         }
         #endif
         .onChange(of: nowRequest) { _, _ in goToNow() }
+        .onChange(of: model.catalogRevision) { _, _ in
+            guard let selected = focusedProgram else { return }
+            focusedProgram = model.programs(for: selected.channelID, from: guideStart, hours: guideHours)
+                .first { $0.id == selected.id }
+        }
         .onChange(of: isRestoringFocus) { _, restoring in
             if !restoring { restorationFallback = nil }
             if restoring, restorationTarget == nil {
@@ -344,11 +349,12 @@ struct PrototypeBrowser: View {
             railActive = false
             focusRestored(request)
         }
-        .onChange(of: model.guideChannels) { _, rows in
+        .onChange(of: model.guideChannelsRevision) { _, _ in
+            let rows = model.guideChannels
             if rows.isEmpty, isRestoringFocus {
                 focusRestored(restoreFocusRequest)
             }
-            if !rows.contains(where: { $0.id == selectedRowID }) {
+            if selectedRowID.flatMap({ model.guideEntry(for: $0) }) == nil {
                 focusedProgram = nil
                 let replacement = selectedID.flatMap { model.guideRow(for: $0) } ?? rows.first?.id
                 selectedRowID = replacement

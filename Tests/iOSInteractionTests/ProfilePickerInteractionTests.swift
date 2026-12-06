@@ -121,7 +121,7 @@ final class ProfilePickerInteractionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Emby"].exists)
     }
 
-    func testRevisitingConnectedProfileKeepsItsSourceAndResumesAtAppearance() {
+    func testRevisitingConnectedProfileKeepsItsSourceAndResumesAtAppearance() throws {
         app.launchArguments = ["--profile-selection-fixture", "--root-profile-selection", "--connected-profile-setup"]
         app.launch()
         let profile = app.buttons["Connected viewer"]
@@ -133,20 +133,51 @@ final class ProfilePickerInteractionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Family Jellyfin"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(app.textFields["add-server-address"].exists)
         app.buttons["Continue"].tap()
-        let next = app.navigationBars.buttons["Continue"]
+        let next = app.buttons["Continue"].firstMatch
         XCTAssertTrue(next.waitForExistence(timeout: 5))
         next.tap()
         let skip = app.buttons["Not now"]
         XCTAssertTrue(skip.waitForExistence(timeout: 5), app.debugDescription)
         skip.tap()
-        let appearance = app.staticTexts["Choose Your Look"]
+        let appearance = app.staticTexts["Theme for this profile"]
         XCTAssertTrue(appearance.waitForExistence(timeout: 5))
+        let gradient = app.switches["Gradient Backgrounds"].firstMatch
+        XCTAssertEqual(gradient.value as? String, "1")
+        gradient.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(gradient.value as? String, "0")
+        app.buttons["Black"].tap()
+        let black = try appearanceBackground("Black without gradients")
+        app.buttons["Dark"].tap()
+        let dark = try appearanceBackground("Dark without gradients")
+        XCTAssertGreaterThan(dark - black, 10, "Dark and Black must change the page, not just the selected card.")
+        gradient.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertGreaterThan(abs(try appearanceBackground("Dark with gradients") - dark), 3)
         back.tap()
         XCTAssertTrue(skip.waitForExistence(timeout: 5))
         app.navigationBars.buttons["Close"].tap()
         XCTAssertTrue(profile.wait(for: \.isHittable, toEqual: true, timeout: 5))
         profile.tap()
         XCTAssertTrue(appearance.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(app.buttons["Dark"].isSelected)
+        XCTAssertEqual(gradient.value as? String, "1")
+    }
+
+    private func appearanceBackground(_ name: String) throws -> Int {
+        let screenshot = app.screenshot()
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let image = try XCTUnwrap(screenshot.image.cgImage)
+        // The side gutter near the heading contains only the live page background.
+        let crop = try XCTUnwrap(image.cropping(to: CGRect(
+            x: CGFloat(image.width) * 0.02, y: CGFloat(image.height) * 0.2, width: 8, height: 8
+        )))
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let context = try XCTUnwrap(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8,
+            bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(crop, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return pixel.prefix(3).map(Int.init).reduce(0, +) / 3
     }
 
     func testPlexPINStaysInsidePickerAndCancelReturnsToProfiles() throws {
@@ -174,6 +205,83 @@ final class ProfilePickerInteractionTests: XCTestCase {
         let result = app.staticTexts["fixture-selection-result"]
         XCTAssertTrue(result.wait(for: \.isHittable, toEqual: true, timeout: 8), app.debugDescription)
         XCTAssertEqual(result.label, "Selected")
+    }
+
+    func testImportedViewerFinishesPlexVerificationBeforeLibrariesCanAdvance() {
+        app.launchArguments = ["--profile-selection-fixture", "--root-profile-selection", "--imported-plex-setup",
+                               "--slow-plex-check", "--unprotected-plex-check"]
+        app.launch()
+        let viewer = app.buttons["Family"]
+        XCTAssertTrue(viewer.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        viewer.tap()
+        let verifying = app.buttons["profile-picker-cancel-verification"]
+        XCTAssertTrue(verifying.wait(for: \.isHittable, toEqual: true, timeout: 4), app.debugDescription)
+        XCTAssertFalse(app.buttons["Continue"].isHittable)
+        let next = app.buttons["Continue"].firstMatch
+        XCTAssertTrue(next.wait(for: \.isHittable, toEqual: true, timeout: 12), app.debugDescription)
+        XCTAssertTrue(app.navigationBars["Libraries for Family"].exists)
+        XCTAssertFalse(app.buttons["Add Another Plex Account"].exists)
+        XCTAssertGreaterThan(next.frame.minY, app.navigationBars.firstMatch.frame.maxY)
+        let movies = app.buttons["Movies"].firstMatch
+        XCTAssertTrue(movies.wait(for: \.isHittable, toEqual: true, timeout: 6), app.debugDescription)
+        let selected = movies.isSelected
+        movies.tap()
+        XCTAssertEqual(movies.isSelected, !selected)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Imported viewer libraries"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        next.tap()
+        XCTAssertTrue(app.buttons["Not now"].wait(for: \.isHittable, toEqual: true, timeout: 6), app.debugDescription)
+        app.navigationBars.buttons["Back"].tap()
+        XCTAssertTrue(movies.waitForExistence(timeout: 5))
+        XCTAssertEqual(movies.isSelected, !selected)
+        app.navigationBars.buttons["Close"].tap()
+        XCTAssertTrue(viewer.wait(for: \.isHittable, toEqual: true, timeout: 6))
+    }
+
+    func testProtectedImportedViewerCannotEnterLibrariesUntilPlexAcceptsPIN() {
+        app.launchArguments = ["--profile-selection-fixture", "--root-profile-selection", "--imported-plex-setup"]
+        app.launch()
+        let viewer = app.buttons["Protected"]
+        XCTAssertTrue(viewer.waitForExistence(timeout: 10))
+        viewer.tap()
+        XCTAssertTrue(app.staticTexts["Plex PIN"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.navigationBars["Libraries for Protected"].exists)
+        enterPIN(["2", "4", "6", "8"])
+        XCTAssertTrue(app.navigationBars["Libraries for Protected"].waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(app.buttons["Continue"].isHittable)
+    }
+
+    func testDirectSettingsSwitchHandsOffFromPlexPINToInteractiveLibraries() {
+        app.launchArguments = ["--profile-selection-fixture", "--root-profile-selection", "--imported-plex-setup"]
+        app.launch()
+        let alex = app.buttons["Alex"]
+        XCTAssertTrue(alex.waitForExistence(timeout: 10))
+        alex.tap()
+        // The outgoing viewer has no Plex Home mapping. Decline its watchlist
+        // before opening Settings; the target viewer still needs fresh PIN proof.
+        let decline = app.buttons["Don't use this server's watchlist"]
+        XCTAssertTrue(decline.wait(for: \.isHittable, toEqual: true, timeout: 12))
+        decline.tap()
+        let settings = app.buttons["Settings for Alex"].firstMatch
+        XCTAssertTrue(settings.wait(for: \.isHittable, toEqual: true, timeout: 12), app.debugDescription)
+        settings.tap()
+        let settingsMenu = app.scrollViews.containing(.staticText, identifier: "settings-expanded-title").firstMatch
+        let profiles = settingsMenu.buttons["Profiles"].firstMatch
+        for _ in 0..<6 {
+            if profiles.isHittable, profiles.frame.midY < app.frame.maxY - 110 { break }
+            settingsMenu.swipeUp()
+        }
+        XCTAssertTrue(profiles.isHittable, app.debugDescription)
+        profiles.tap()
+        app.buttons["Protected"].tap()
+        XCTAssertTrue(app.staticTexts["Enter your Plex PIN"].waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertFalse(app.navigationBars["Libraries for Protected"].exists)
+        enterPIN(["2", "4", "6", "8"])
+        XCTAssertTrue(app.navigationBars["Libraries for Protected"].waitForExistence(timeout: 8), app.debugDescription)
+        app.buttons["Continue"].tap()
+        XCTAssertTrue(app.buttons["Not now"].wait(for: \.isHittable, toEqual: true, timeout: 6))
     }
 
     func testProfilePINFlowsDirectlyIntoPlexPINBeforeCompletion() throws {

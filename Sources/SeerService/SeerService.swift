@@ -734,10 +734,43 @@ public final class SeerService {
 
     /// Multi-search for movies/TV via Seerr's discovery backend.
     public func search(_ query: String) async throws -> [MediaItem] {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard Self.hasUsableEndpoint(config), !trimmed.isEmpty else { return [] }
-        let page = try await client.search(query: trimmed)
-        return SeerMapper.mediaItems(from: page)
+        let search = LibrarySearchQuery(query)
+        guard Self.hasUsableEndpoint(config), !search.text.isEmpty else { return [] }
+        let activeClient = client
+        let revision = connectionRevision
+        let authorization = requestAuthorizationGeneration
+        func checkScope() throws {
+            try Task.checkCancellation()
+            guard revision == connectionRevision, authorization == requestAuthorizationGeneration,
+                  Self.hasUsableEndpoint(config) else { throw CancellationError() }
+        }
+
+        let page = try await activeClient.search(query: search.text)
+        try checkScope()
+        var items: [MediaItem] = []
+        var seen = Set<String>()
+        var popularity: [String: Double] = [:]
+        func append(_ page: SeerDiscoverPage, matchingYearOnly: Bool) {
+            for row in page.results {
+                guard let item = SeerMapper.mediaItem(from: row),
+                      !matchingYearOnly || search.matchesExplicitYear(item),
+                      seen.insert(item.id).inserted else { continue }
+                items.append(item)
+                popularity[item.id] = row.popularity
+            }
+        }
+        append(page, matchingYearOnly: false)
+        if let stem = search.refinementTitle(after: items) {
+            do {
+                let extra = try await activeClient.search(query: stem)
+                try checkScope()
+                append(extra, matchingYearOnly: true)
+            } catch let error as AppError where !items.isEmpty && !error.deniesLibraryAccess && error != .cancelled {
+                PlozzLog.discovery.debug("Seerr year refinement unavailable; retaining literal search matches.")
+            }
+        }
+        try checkScope()
+        return search.ranked(items, popularityByID: popularity)
     }
 
     /// The current request/availability state for a discovery title, fetched fresh

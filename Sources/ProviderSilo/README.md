@@ -384,6 +384,11 @@ result limit so a full movie library cannot hide TV results. Duplicate content I
 libraries are not queried. Authentication and server failures remain errors,
 not empty successful searches.
 
+For two- and three-character alphanumeric queries, native `q` only matches
+exact titles. Plozz keeps those hits and supplements them with one bounded
+`title contains` page per movie/series kind in each enabled library, using
+the same profile. It does not enumerate the catalog or expand episode titles.
+
 Catalog cursor sequences keep their initial page size (at most 200), including
 after a short nonterminal page. Silo binds `limit` into the cursor scope, so a
 smaller final request is invalid; the client trims the final results locally.

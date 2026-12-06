@@ -136,6 +136,9 @@ private struct NavigationRailShellContent<Content: View>: View {
                         onFocusEntered: { contentEntry.wrappedValue = true }
                     )
                     .allowsHitTesting(false)
+                    .onChange(of: pinnedSidebarInteraction.searchResultsHaveFocus) { _, focused in
+                        if focused && presentation.shouldEnterSearchContent { contentEntry.wrappedValue = true }
+                    }
                     .accessibilityHidden(true)
                 }
                 // The rail makes room for itself by PUBLISHING an inset, never by

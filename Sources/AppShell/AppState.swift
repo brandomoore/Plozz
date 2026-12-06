@@ -244,7 +244,7 @@ public final class AppState {
         isAuthorized: { [weak self] in self?.isActiveProfileAuthorized == true }
     )
 
-    private var mediaLinkScope: PendingPlayRequest.Scope? {
+    var mediaLinkScope: PendingPlayRequest.Scope? {
         guard isActiveProfileAuthorized, accountsProviders.hasResolvedAccounts,
               plexHomeUsers.plexReauthentication == nil, plexHomeUsers.pendingPlexUserSelection == nil,
               !accountsProviders.homeAccounts.isEmpty,

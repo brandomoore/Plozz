@@ -38,7 +38,7 @@ final class PublicMetaDBLiveSetupTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Requests as"].waitForExistence(timeout: 10))
         try select(app.buttons["Not Now"], moving: .down)
         for heading in [
-            "Choose theme for this profile",
+            "Theme for this profile",
             "Choose navigation for this profile",
             "Choose Home layout for this profile",
         ] {

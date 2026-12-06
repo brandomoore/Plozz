@@ -195,10 +195,33 @@ public struct PlozzMetrics: Equatable, Sendable {
     /// Leg length of the "unwatched" corner flag, density-scaled and floored at
     /// `PlozzTheme.Metrics.unwatchedFlagMinSize` so it grows with the display-size
     /// setting yet never shrinks below a clearly-visible minimum on tiny cards.
-    public let unwatchedFlagSize: CGFloat
+    public private(set) var unwatchedFlagSize: CGFloat
 
     /// Density-scaled watched check: a 20pt minimum on touch, 36pt on TV.
-    public let watchedBadgeSize: CGFloat
+    public private(set) var watchedBadgeSize: CGFloat
+    private var fittedPosterIndicatorWidth: CGFloat?
+
+    public func posterLibraryMarkLayout(badgeInset: CGFloat) -> (diameter: CGFloat, inset: CGFloat) {
+        if let width = fittedPosterIndicatorWidth {
+            return (min(width * 3 / 7, 28 * scale).rounded(), 2 * scale)
+        }
+        return (watchedBadgeSize, floatingBadgeInset(minimum: badgeInset))
+    }
+
+    func floatingBadgeInset(minimum: CGFloat) -> CGFloat {
+        max(minimum, MediaWatchIndicatorStyle.floatingInset(for: watchedBadgeSize))
+    }
+
+    /// A purely proportional mark disappears into a small poster's rounded corner.
+    /// Keep the whole flag or badge legible without using the full-card minimum.
+    public func fittingPosterIndicators(toWidth width: CGFloat) -> Self {
+        var result = self
+        result.fittedPosterIndicatorWidth = width
+        let fraction = width / PlozzTheme.Metrics.posterWidth
+        result.unwatchedFlagSize = min(unwatchedFlagSize, max(24 * scale, PlozzTheme.Metrics.unwatchedFlagSize * fraction))
+        result.watchedBadgeSize = min(watchedBadgeSize, max(18 * scale, PlozzTheme.Metrics.watchedBadgeSize * fraction))
+        return result
+    }
     public var folderNavigationBadgeSize: CGFloat {
         max((PlozzTheme.Metrics.watchedBadgeSize * scale * geometryScale).rounded(),
             PlozzTheme.Metrics.watchedBadgeMinSize)

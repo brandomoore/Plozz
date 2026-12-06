@@ -18,17 +18,38 @@ final class LibraryNavigationTests: XCTestCase {
         let accounts = app.accountsProviders.resolvedActiveAccounts.map(\.account)
         let owner = try XCTUnwrap(accounts.first { $0.id == "plex" })
         let url = try XCTUnwrap(MediaDeepLink.itemURL(accountID: owner.mediaLinkSourceID, itemID: "4242"))
-        try await assertLinkShowsDetail(url, app: app, expectedTitle: "Lighthouse")
+        try await assertLinkShowsDetail(XCTUnwrap(MediaDeepLink.parse(url)), app: app, expectedTitle: "Lighthouse")
     }
 
     func testTMDBEpisodeLinkOpensEpisodeAsTheSubjectWithoutLeavingSearch() async throws {
         let app = try makeApp(fixture: .init(hasLinkedShow: true))
         let url = try XCTUnwrap(URL(string: "plozz://tmdb/tv/42-2-3"))
-        try await assertLinkShowsDetail(url, app: app, expectedTitle: "Moonrise")
+        try await assertLinkShowsDetail(XCTUnwrap(MediaDeepLink.parse(url)), app: app, expectedTitle: "Moonrise")
     }
 
-    private func assertLinkShowsDetail(_ url: URL, app: PlozziOSAppModel, expectedTitle: String) async throws {
-        let link = try XCTUnwrap(MediaDeepLink.parse(url))
+    func testSpokenSeasonReviewResolvesTheShowBeforeCheckingSeerr() async throws {
+        let app = try makeApp(fixture: .init(hasLinkedShow: true))
+        try await assertLinkShowsDetail(.spokenTitle("Night Sky", action: .reviewMissingSeasons), app: app,
+                                       expectedTitle: "Connect Seerr in Settings")
+    }
+
+    func testClosingSiriPlayerReturnsToTitleDetailWithoutReplaying() async throws {
+        let fixture = LibraryNavigationFixture()
+        let app = try makeApp(fixture: fixture)
+        try await assertLinkShowsDetail(.spokenTitle("Lighthouse 2026", action: .play), app: app,
+                                       expectedTitle: "Lighthouse", closePlayer: { player in
+            let replay = self.expectation(description: "Siri lookup repeated after closing player")
+            replay.isInverted = true
+            await fixture.observeSearch(replay)
+            player.orientation.close()
+            await self.fulfillment(of: [replay], timeout: 1.5)
+        })
+    }
+
+    private func assertLinkShowsDetail(
+        _ link: MediaDeepLink, app: PlozziOSAppModel, expectedTitle: String,
+        closePlayer: ((PlozziOSOrientationHostingController) async -> Void)? = nil
+    ) async throws {
         var inbox = PlozziOSMediaLinkInbox()
         let cold = PlozziOSMediaLinkInbox.Context(viewer: "viewer", scope: nil, ready: false)
         inbox.receive(link, context: cold)
@@ -76,7 +97,18 @@ final class LibraryNavigationTests: XCTestCase {
         XCTAssertEqual(tabs.selectedTab?.title ?? tabs.selectedViewController?.tabBarItem.title, "Search")
         route.request = request
         try await waitUntil(window: window, timeout: .seconds(25)) { host.presentedViewController?.viewIfLoaded?.window != nil }
-        let cover = try XCTUnwrap(host.presentedViewController?.view)
+        let destination = try XCTUnwrap(host.presentedViewController)
+        if let closePlayer {
+            try await waitUntil(window: window, timeout: .seconds(15)) {
+                destination.presentedViewController is PlozziOSOrientationHostingController
+            }
+            let player = try XCTUnwrap(destination.presentedViewController as? PlozziOSOrientationHostingController)
+            await closePlayer(player)
+            try await waitUntil(window: window) { destination.presentedViewController == nil }
+            XCTAssertIdentical(route.request, request)
+            XCTAssertIdentical(host.presentedViewController, destination)
+        }
+        let cover = try XCTUnwrap(destination.viewIfLoaded)
         let deadline = ContinuousClock.now + .seconds(12)
         var visibleText: [String] = []
         repeat {
@@ -812,7 +844,8 @@ private struct LibraryNavigationProvider: MediaProvider {
             return item
         }
         guard session.server.id == "plex", id == "4242" else { throw AppError.notFound }
-        return MediaItem(id: id, title: "Lighthouse", kind: .movie, allowsTitleBasedMetadataMatching: false, libraryID: library.id)
+        return MediaItem(id: id, title: "Lighthouse", kind: .movie, productionYear: 2026,
+                         allowsTitleBasedMetadataMatching: false, libraryID: library.id)
     }
     private var linkedItems: [MediaItem] {
         [
@@ -836,7 +869,14 @@ private struct LibraryNavigationProvider: MediaProvider {
         }
         return .init(items: [], startIndex: 0, totalCount: 0)
     }
-    func search(query: String, limit: Int) async throws -> [MediaItem] { [] }
+    func search(query: String, limit: Int) async throws -> [MediaItem] {
+        if query == "Night Sky", fixture.hasLinkedShow, session.server.id == "jellyfin" {
+            return linkedItems.filter { $0.kind == .series }
+        }
+        guard query == "Lighthouse 2026", session.server.id == "plex" else { return [] }
+        await fixture.recordSearch()
+        return [try await item(id: "4242")]
+    }
     func playbackInfo(for itemID: String) async throws -> PlaybackRequest { throw AppError.notFound }
     func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {}
     func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? { nil }
@@ -851,6 +891,9 @@ private actor LibraryNavigationFixture {
     private var allPaused = false
     private var allContinuations: [CheckedContinuation<Void, Never>] = []
     private(set) var browseRequests: [String] = []
+    private var onSearch: XCTestExpectation?
+    func observeSearch(_ expectation: XCTestExpectation) { onSearch = expectation }
+    func recordSearch() { onSearch?.fulfill(); onSearch = nil }
 
     init(libraryCount: Int = 1, hasLinkedShow: Bool = false) {
         self.libraryCount = libraryCount

@@ -163,10 +163,6 @@ private struct PlozziOSMyLibrariesContent: View {
 
     var body: some View {
         SettingsPageList {
-            ProfileLibrariesSummary(profile: appModel.profiles.activeProfile)
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-                .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 16, trailing: 0))
             if searchRequest?.targetID == "watcher-plex-user",
                searchGroup(for: "watcher-plex-user") == nil {
                 Text("Add a Plex server to choose a Plex user.")
@@ -204,7 +200,7 @@ private struct PlozziOSMyLibrariesContent: View {
                 }
             }
         }
-        .navigationTitle(SettingsCopy.libraries)
+        .navigationTitle("Libraries for \(appModel.profiles.activeProfile.name)")
         .task(id: appModel.navigationLibrariesScopeKey) {
             await loadLibraries()
         }
@@ -253,7 +249,9 @@ private struct PlozziOSMyLibrariesContent: View {
             )
 
             if isWatching(group) {
-                identityControl(for: group)
+                if !isImportedPlexIdentity(in: group) {
+                    identityControl(for: group)
+                }
 
                 if let account = activeAccount(in: group),
                    discovery.refreshingAccountIDs.contains(account.id),
@@ -393,6 +391,15 @@ private struct PlozziOSMyLibrariesContent: View {
                 )
             }
         }
+    }
+
+    private func isImportedPlexIdentity(in group: ServerAccountGroup) -> Bool {
+        let profile = appModel.profiles.activeProfile
+        guard presentation == .profileSetup, group.providerKind == .plex,
+              let account = activeAccount(in: group), let imported = profile.plexHomeImportIdentity,
+              imported.ownerUserID == account.userID,
+              let binding = profile.homeUserBinding(forPlexAccount: account.id) else { return false }
+        return imported.homeUserID == binding.homeUserID
     }
 
     private func plexIdentityName(for account: Account) -> String {   // l10n:content — Plex user name

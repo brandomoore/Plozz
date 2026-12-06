@@ -85,26 +85,29 @@ public final class NavigationStyleSettingsModel {
     public private(set) var discoveredAccountIDs: Set<String>
     public private(set) var offlineAccountIDs: Set<String> = []
     @ObservationIgnored private var discoveryAllowed: @MainActor () -> Bool = { true }
-    @ObservationIgnored private var seerrConfigured: @MainActor () -> Bool = { false }
 
     public var allowsDiscover: Bool { discoveryAllowed() }
 
-    public func setDiscoveryPolicy(
-        allowed: @escaping @MainActor () -> Bool,
-        isSeerrConfigured: @escaping @MainActor () -> Bool
-    ) {
+    /// Keep the original profile-scoped Show/Hide choice as a Search preference.
+    public var showsDiscoverInSearch: Bool {
+        get { resolvedLibraryLayout.isVisible(NavigationLibraryLayout.discoverKey) }
+        set {
+            guard allowsDiscover else { return }
+            setDestination(newValue, key: NavigationLibraryLayout.discoverKey)
+        }
+    }
+
+    public func setDiscoveryPolicy(_ allowed: @escaping @MainActor () -> Bool) {
         discoveryAllowed = allowed
-        seerrConfigured = isSeerrConfigured
     }
 
     public func availableNavigationKeys(_ keys: [String]) -> [String] {
-        keys.filter { $0 != NavigationLibraryLayout.discoverKey || allowsDiscover }
+        keys.filter { $0 != NavigationLibraryLayout.discoverKey }
     }
 
     private func resolvedHiddenKeys(_ additional: Set<String>) -> Set<String> {
         var hidden = automaticallyHiddenKeys.union(additional)
         hidden.remove(NavigationLibraryLayout.discoverKey)
-        if !seerrConfigured() { hidden.insert(NavigationLibraryLayout.discoverKey) }
         return hidden
     }
 
@@ -233,6 +236,10 @@ public final class NavigationStyleSettingsModel {
     /// Restores every destination's default visibility and order.
     public func resetLibraryLayout() {
         var next = NavigationLibraryLayout.default
+        let discover = NavigationLibraryLayout.discoverKey
+        if libraryLayout.hiddenKeys.contains(discover) || libraryLayout.shownKeys.contains(discover) {
+            next.setVisible(libraryLayout.isVisible(discover), for: discover)
+        }
         for (key, name) in libraryLayout.customNames { next.setCustomName(name, for: key) }
         guard libraryLayout != next else { return }
         libraryLayout = next

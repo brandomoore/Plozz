@@ -26,6 +26,19 @@ private enum PlozziOSProcessComposition {
     static let appModel = LazyViewState<PlozziOSAppModel>()
 }
 
+extension PlozziOSAppModel: SiriVideoCatalogSource {
+    var siriVideoSession: SiriVideoCatalog.Session? {
+        let accounts = accountsProviders.resolvedActiveAccounts
+        guard allowsHomeContentAccess, !isOfflineMode, !accounts.isEmpty,
+              plexHomeUsers.plexReauthentication == nil, plexHomeUsers.pendingPlexUserSelection == nil,
+              Set(accounts.map(\.account.id)) == Set(accountsProviders.activeAccountIDs(forProfile: profiles.activeProfileID))
+        else { return nil }
+        return .init(profile: profiles.activeProfileID,
+                     authorization: navigationLibrariesScopeKey + "|" + accountsProviders.liveTVAuthorizationID,
+                     accounts: accounts, disabledLibraries: settings.homeVisibility.visibility.disabledKeys, index: identityIndex)
+    }
+}
+
 public struct PlozziOSRootView: View {
     @Environment(\.colorScheme) private var systemColorScheme
     /// The reader's text size. Feeds `PlozzMetrics` so the shared type/geometry
@@ -49,6 +62,8 @@ public struct PlozziOSRootView: View {
     /// Owned here rather than in the tab shell so `receivePairingURL` can see
     /// whether it is up before asking for another sheet.
     @State private var showingProfileSwitcher = false
+    @State private var profileSwitcherOnScreen = false
+    @State private var profileAccessGateOnScreen = false
     @State private var isSelectingLaunchProfile = false
     @State private var homeEntrance: PlozziOSProfileHomeEntrance?
     @State private var pickerRevision = 0
@@ -181,6 +196,12 @@ public struct PlozziOSRootView: View {
         .onChange(of: mediaLinks.hasPending || presentedMediaLink != nil ? mediaLinkContext : nil) { _, context in
             if context != nil { updateMediaLinkPresentation() }
         }
+        .onAppear { SiriVideoCatalog.shared.source = appModel }
+        .receiveVideoActions(profile: appModel.profiles.activeProfileID,
+                             ready: mediaLinkContext.scope != nil && mediaLinkContext.ready && !appModel.isOfflineMode) { link in
+            mediaLinks.receive(link, context: mediaLinkContext)
+            updateMediaLinkPresentation()
+        }
         .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
             if let url = activity.webpageURL {
                 receivePairingURL(url)
@@ -291,29 +312,6 @@ public struct PlozziOSRootView: View {
             providerSetupRouter.request = nil
             showAddServer()
         }
-        // One opaque cover for profile PIN then Plex PIN. Separate presentations
-        // briefly exposed the tab shell between them.
-        .plozzFullScreenCover(isPresented: profileAccessGateBinding) {
-            PlozziOSProfileAccessGateView(
-                appModel: appModel, onCancel: downloadNotifications.cancelPending
-            )
-        }
-        // Setup that was abandoned part-way — quit mid-flow, or arrived over sync
-        // from a device where it was never finished. The gate is persisted, so a
-        // profile left behind it never imports a watchlist at all; resuming asks
-        // the question that was never answered.
-        //
-        // Settings-origin creation dismisses Settings before activating the
-        // profile, so its rebuilt shell presents setup here. Resumed setup while
-        // Settings remains visible belongs to that sheet instead.
-        .plozzFullScreenCover(isPresented: Binding(
-            get: { appModel.isPresentingProfileOnboarding(from: .launch) },
-            set: { if !$0 { appModel.cancelProfileOnboarding() } }
-        )) {
-            PlozziOSProfileOnboardingCover(appModel: appModel)
-                .interactiveDismissDisabled(appModel.initialSetupRestoration.isManualSetupPending)
-        }
-        .task { appModel.resumeProfileOnboardingIfNeeded() }
         .liveChannelSystemOverlays()
         .onAppear { PlozziOSScreenshotSeed.applyIfRequested(to: appModel) }
         .background(PlozziOSCrashScreenObserver(controller: appModel.crashReportingController))
@@ -432,7 +430,16 @@ public struct PlozziOSRootView: View {
         ))
         // Outside the profile-scoped identity, inside its shared environment:
         // changing accounts must not tear down the surface collecting their PIN.
+        .plozzFullScreenCover(isPresented: profileAccessGateBinding, onDismiss: {
+            profileAccessGateOnScreen = false
+        }) {
+            PlozziOSProfileAccessGateView(
+                appModel: appModel, onCancel: downloadNotifications.cancelPending
+            )
+            .onAppear { profileAccessGateOnScreen = true }
+        }
         .plozzFullScreenCover(isPresented: $showingProfileSwitcher, onDismiss: {
+            profileSwitcherOnScreen = false
             consumeDeferredPairingURL()
             notificationDismissals.remove(.profileSwitcher)
         }) {
@@ -448,6 +455,22 @@ public struct PlozziOSRootView: View {
             // Keep the normal Home attached under UIKit's cover; the picker
             // paints its own opaque background, including during PIN checks.
             .presentationBackground(.clear)
+            .onAppear { profileSwitcherOnScreen = true }
+        }
+        // Keep Libraries off the picker (and out of the re-keyed tab shell) until
+        // the picker has finished verifying this viewer and its cover has dismissed.
+        .plozzFullScreenCover(isPresented: Binding(
+            get: {
+                !showsLaunchProfilePicker && !showingProfileSwitcher && !profileSwitcherOnScreen && !profileAccessGateOnScreen
+                    && appModel.isPresentingProfileOnboarding(from: .launch)
+            },
+            set: { if !$0 && appModel.isPresentingProfileOnboarding(from: .launch) { appModel.cancelProfileOnboarding() } }
+        )) {
+            PlozziOSProfileOnboardingCover(appModel: appModel)
+                .interactiveDismissDisabled(appModel.initialSetupRestoration.isManualSetupPending)
+        }
+        .task(id: appModel.plexHomeUsers.pendingPlexPINRequest?.id) {
+            appModel.resumeProfileOnboardingIfNeeded()
         }
         .task(id: homeEntrance?.id) {
             guard let request = homeEntrance else { return }
@@ -1079,7 +1102,6 @@ enum PlozziOSDestination: Identifiable, Hashable {
     case home
     case watchlist
     case upcoming
-    case discover
     case liveTV
     case downloads
     case music
@@ -1095,7 +1117,6 @@ enum PlozziOSDestination: Identifiable, Hashable {
         case .home: "home"
         case .watchlist: "watchlist"
         case .upcoming: "upcoming"
-        case .discover: "discover"
         case .liveTV: "liveTV"
         case .downloads: "downloads"
         case .music: "music"
@@ -1111,11 +1132,10 @@ enum PlozziOSDestination: Identifiable, Hashable {
         case "home": self = .home
         case "watchlist": self = .watchlist
         case "upcoming": self = .upcoming
-        case "discover": self = .discover
         case "liveTV": self = .liveTV
         case "downloads": self = .downloads
         case "music": self = .music
-        case "search": self = .search
+        case "search", "discover": self = .search
         case "settings": self = .settings
         case "allLibraries": self = .allLibraries
         default:
@@ -1135,7 +1155,6 @@ enum PlozziOSDestination: Identifiable, Hashable {
         case .home: "Home"
         case .watchlist: "Watchlist"
         case .upcoming: "Upcoming"
-        case .discover: "Discover"
         case .liveTV: "Live TV"
         case .downloads: "Downloads"
         case .music: "Music"
@@ -1156,7 +1175,6 @@ enum PlozziOSDestination: Identifiable, Hashable {
         case .home: "house"
         case .watchlist: "bookmark"
         case .upcoming: "calendar"
-        case .discover: "sparkles"
         case .liveTV: "antenna.radiowaves.left.and.right"
         case .downloads: "arrow.down.circle"
         case .music: "music.note"
@@ -1467,7 +1485,6 @@ struct PlozziOSTabShell: View {
                 case NavigationLibraryLayout.homeKey: return .home
                 case NavigationLibraryLayout.watchlistKey: return .watchlist
                 case NavigationLibraryLayout.upcomingKey: return .upcoming
-                case NavigationLibraryLayout.discoverKey: return .discover
                 case NavigationLibraryLayout.liveTVKey: return .liveTV
                 case NavigationLibraryLayout.searchKey: return .search
                 case NavigationLibraryLayout.downloadsKey: return .downloads
@@ -1615,7 +1632,7 @@ struct PlozziOSTabShell: View {
     private func destinationContent(
         for destination: PlozziOSDestination, keepsNavigationBar: Bool = false
     ) -> some View {
-        if appModel.isOfflineMode && (destination == .discover || destination == .liveTV) {
+        if appModel.isOfflineMode && destination == .liveTV {
             PlozziOSOfflineUnavailableView()
         } else {
         switch destination {
@@ -1668,11 +1685,6 @@ struct PlozziOSTabShell: View {
             }
                 .plozziOSItemNavigation(appModel: appModel)
                 .toolbarBackground(.automatic, for: .navigationBar)
-                .background { AppBackground(palette: palette) }
-        case .discover:
-            PlozziOSDiscoverView(appModel: appModel, onShowSettings: showSettings)
-                .plozziOSItemNavigation(appModel: appModel)
-                .toolbarBackground(.hidden, for: .navigationBar)
                 .background { AppBackground(palette: palette) }
         case .liveTV:
             PlozziOSLiveTVDestination(
@@ -1731,6 +1743,9 @@ struct PlozziOSTabShell: View {
                 onShowSettings: showSettings,
                 keepsNavigationBar: keepsNavigationBar
             )
+            .environment(\.plozziOSSearchIsFrontmost,
+                         effectiveSelectedDestination == .search && !isShowingMorePage
+                            && !showingSettings && !showingProfileSwitcher)
             .plozziOSItemNavigation(appModel: appModel)
             .toolbarBackground(.hidden, for: .navigationBar)
             .background { AppBackground(palette: palette) }
@@ -2912,7 +2927,7 @@ private struct PlozziOSDestinationView: View {
                 viewModel: sharedHomeViewModel,
                 onShowSettings: onShowSettings
             )
-        case .discover, .upcoming, .liveTV, .library, .allLibraries, .music:
+        case .upcoming, .liveTV, .library, .allLibraries, .music:
             EmptyView()
         case .search:
             PlozziOSSearchView(

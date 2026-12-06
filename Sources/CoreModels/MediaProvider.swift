@@ -234,6 +234,9 @@ public protocol MediaProvider: Sendable {
     /// guard against stale responses, so this need only perform a single query.
     func search(query: String, limit: Int) async throws -> [MediaItem]
 
+    /// True only when a keystroke cannot trigger network search or catalog synchronization.
+    var searchesOnDevice: Bool { get }
+
     /// Search, **excluding** the given libraries — used to keep **app-wide
     /// disabled** libraries out of Search results. `disabledLibraryIDs` are the
     /// provider-local library ids the user turned off app-wide; an empty array
@@ -672,13 +675,15 @@ public extension MediaProvider {
     /// Default: no person records to search by name.
     func person(named name: String) async throws -> MediaPerson? { nil }
 
-    /// Default: ignore the exclusions and run the unscoped search. Providers that
-    /// can attribute results to a library (Plex `librarySectionID`) or scope the
-    /// query (Jellyfin `ParentId`) override this; everyone else inherits this
-    /// pass-through, so enabling app-wide "disable" only affects Search where the
-    /// provider can actually honour it.
+    var searchesOnDevice: Bool { false }
+
+    /// Providers with scoped server queries can filter before retrieval. A sparse
+    /// unscoped row cannot prove membership when a library is explicitly excluded.
     func search(query: String, limit: Int, excludingLibraries disabledLibraryIDs: [String]) async throws -> [MediaItem] {
-        try await search(query: query, limit: limit)
+        let hits = try await search(query: query, limit: limit)
+        guard !disabledLibraryIDs.isEmpty else { return hits }
+        let disabled = Set(disabledLibraryIDs)
+        return hits.filter { $0.libraryID.map { !disabled.contains($0) } ?? false }
     }
 
     func remoteSubtitleSearch(itemID: String, language: String, preference: SubtitleSearchPreference) async throws -> [RemoteSubtitle] { [] }

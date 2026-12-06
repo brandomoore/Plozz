@@ -835,6 +835,26 @@ actor IPTVPlaybackProxy {
                 }
             )
         }
+        let redirectedEdgeRetryStatuses: Set<Int> = [401, 403, 404, 407, 410]
+        /// On a redirect chain, HTTP 407 from a resolved edge server indicates that edge lease
+        /// failed or was intercepted rather than proxy authentication against the origin.
+        func fetchResolvingEdge407(
+            _ target: URL, timeout: TimeInterval? = nil, allowRedirected407Retry: Bool
+        ) async throws -> (IPTVHTTPChunkStream, HTTPURLResponse) {
+            do {
+                return try await fetch(target, timeout: timeout)
+            } catch {
+                let snapshot = evidence.snapshot
+                guard allowRedirected407Retry, !Task.isCancelled, !(error is CancellationError),
+                      snapshot.redirected, snapshot.status == 407 else {
+                    throw error
+                }
+                evidence.finish(outcome: .upstreamFailure, receivedBytes: 0)
+                evidence.reset()
+                PlozzLog.playback.debug("Retrying IPTV live redirect after edge HTTP 407")
+                return try await fetch(target, timeout: timeout)
+            }
+        }
         if url == origin, !alternateOrigins.isEmpty {
             let redirectedLive = isLive ? livePlaylistURL : nil
             struct Attempt {
@@ -866,7 +886,10 @@ actor IPTVPlaybackProxy {
                 let isLast = index == attempts.count - 1
                 let timeout: TimeInterval? = isLast ? nil : failoverTimeout
                 do {
-                    let result = try await fetch(attempt.url, timeout: timeout)
+                    let result = try await fetchResolvingEdge407(
+                        attempt.url, timeout: timeout,
+                        allowRedirected407Retry: isLive && redirectedLive == nil
+                    )
                     if !attempt.isRedirectedLive {
                         if attempt.url != activeOrigin {
                             activeOrigin = attempt.url
@@ -881,7 +904,7 @@ actor IPTVPlaybackProxy {
                     return result
                 } catch {
                     if attempt.isRedirectedLive, !Task.isCancelled, !(error is CancellationError),
-                       let status = evidence.snapshot.status, [401, 403, 404, 410].contains(status) {
+                       let status = evidence.snapshot.status, redirectedEdgeRetryStatuses.contains(status) {
                         evidence.finish(outcome: .upstreamFailure, receivedBytes: 0)
                         livePlaylistURL = nil
                         evidence.reset()
@@ -904,10 +927,10 @@ actor IPTVPlaybackProxy {
         }
         let target = isLive && url == origin ? livePlaylistURL ?? url : url
         do {
-            return try await fetch(target)
+            return try await fetchResolvingEdge407(target, allowRedirected407Retry: isLive && url == origin && target == url)
         } catch {
             guard target != url, !Task.isCancelled, !(error is CancellationError),
-                  let status = evidence.snapshot.status, [401, 403, 404, 410].contains(status) else { throw error }
+                  let status = evidence.snapshot.status, redirectedEdgeRetryStatuses.contains(status) else { throw error }
             evidence.finish(outcome: .upstreamFailure, receivedBytes: 0)
             // Renew only an expired redirected session, once. A refusal from
             // the original entrypoint still follows the terminal failure path.
@@ -929,12 +952,13 @@ actor IPTVPlaybackProxy {
         private let lock = NSLock()
         private var status: Int?
         private var format: PlaybackFailureDiagnostic.Format = .unknown
+        private var redirected = false
         private var request: PlaybackDeliveryEvidence.Request?
         private var delivery: PlaybackDeliveryFailure?
         private var started = ProcessInfo.processInfo.systemUptime
 
-        var snapshot: (status: Int?, format: PlaybackFailureDiagnostic.Format) {
-            lock.withLock { (status, format) }
+        var snapshot: (status: Int?, format: PlaybackFailureDiagnostic.Format, redirected: Bool) {
+            lock.withLock { (status, format, redirected) }
         }
 
         func begin(_ request: PlaybackDeliveryEvidence.Request, delivery: PlaybackDeliveryFailure?) {
@@ -962,6 +986,7 @@ actor IPTVPlaybackProxy {
             lock.withLock {
                 status = response.statusCode
                 format = .init(mimeType: response.mimeType)
+                redirected = response.url.map { $0 != target } ?? false
             }
             update {
                 $0.status = response.statusCode
@@ -989,7 +1014,7 @@ actor IPTVPlaybackProxy {
             lock.withLock { format = detected }
             update { $0.format = detected }
         }
-        func reset() { lock.withLock { status = nil; format = .unknown } }
+        func reset() { lock.withLock { status = nil; format = .unknown; redirected = false } }
     }
 
     nonisolated static func nonVideoBodyFormat(_ prefix: Data) -> PlaybackFailureDiagnostic.Format? {

@@ -31,6 +31,94 @@ final class IdentityIndexModelTests: XCTestCase {
         XCTAssertTrue(model.identitySnapshotStore.current.isEmpty)
     }
 
+    func testSpokenTitleKeepsRemakesDistinctAndRejectsHiddenPartialAndUnownedHits() async throws {
+        let original = MediaItem(id: "61", title: "Dune", kind: .movie, productionYear: 1984, libraryID: "films")
+        var remake = original
+        remake.id = "62"
+        remake.productionYear = 2021
+        var partial = original
+        partial.id = "63"
+        partial.title = "Dune: Part Two"
+        var hidden = original
+        hidden.id = "64"
+        hidden.libraryID = "private"
+        var unowned = original
+        unowned.id = "65"
+        unowned.locallyValidatedPlayableSource = false
+        let a = resolved("j", movies: [original, partial, hidden, unowned])
+        let b = resolved("p", kind: .plex, movies: [remake])
+        let model = makeModel(accounts: { [a, b] }).0
+        let scope = LibraryMatchScope(accountIDs: ["j", "p"], disabledKeys: ["j:private"])
+        let all = try await model.resolveMediaLink(.spokenTitle("Dune", action: .play), accounts: [a, b], scope: scope)
+        XCTAssertEqual(all.map(\.id), ["61", "62"])
+        let specific = try await model.resolveMediaLink(.spokenTitle("Dune 2021", action: .addToWatchlist), accounts: [a, b], scope: scope)
+        XCTAssertEqual(specific.map(\.id), ["62"])
+    }
+
+    func testSpokenMissingSeasonsOnlyOffersExactSeriesCopies() async throws {
+        let show = MediaItem(id: "s", title: "South Park", kind: .series)
+        let film = MediaItem(id: "f", title: "South Park", kind: .movie)
+        let episode = MediaItem(id: "e", title: "South Park", kind: .episode)
+        let other = MediaItem(id: "other", title: "South Park Specials", kind: .series)
+        let source = resolved("viewer", movies: [film, episode, other, show])
+        let model = makeModel(accounts: { [source] }).0
+        let inbox = VideoActionInbox()
+        try inbox.submit(" South Park ", action: .reviewMissingSeasons)
+        let request = try XCTUnwrap(inbox.take(XCTUnwrap(inbox.pendingID), for: "viewer"))
+        let results = try await model.resolveMediaLink(request, accounts: [source])
+        XCTAssertEqual(results.map(\.id), [show.id])
+    }
+
+    func testSiriEntitiesAreBoundToViewerCopyAndLiveLibraryScope() async throws {
+        final class Source: SiriVideoCatalogSource {
+            var siriVideoSession: SiriVideoCatalog.Session?
+        }
+        let film = MediaItem(id: "10", title: "Dune", kind: .movie, libraryID: "films")
+        let a = resolved("a", movies: [film], omitItemLibrary: true), b = resolved("b", kind: .plex, movies: [film])
+        let model = makeModel(accounts: { [a, b] }).0
+        let source = Source(), catalog = SiriVideoCatalog(), inbox = VideoActionInbox()
+        catalog.source = source
+        func session(_ viewer: String, disabled: Set<String> = []) -> SiriVideoCatalog.Session {
+            .init(profile: viewer, authorization: "accounts", accounts: [a, b], disabledLibraries: disabled, index: model)
+        }
+        source.siriVideoSession = session("A", disabled: ["a:hidden"])
+        let choices = try await catalog.matches("Dune", kind: .movie)
+        XCTAssertEqual(Set(choices.map(\.id)).count, 2)
+        let sparseID = try XCTUnwrap(choices.first { $0.item.sourceAccountID == "a" }?.id)
+        try await catalog.perform(.play, id: sparseID, kind: .movie, inbox: inbox)
+        let play = try XCTUnwrap(inbox.take(try XCTUnwrap(inbox.pendingID), for: "A"))
+        let currentScope = try XCTUnwrap(source.siriVideoSession?.scope)
+        let playable = try await model.resolveMediaLink(play, accounts: [a, b], scope: currentScope)
+        XCTAssertEqual(playable.map(\.libraryID), ["films"])
+        source.siriVideoSession = session("A", disabled: ["a:films"])
+        let removed = try await catalog.resolve([sparseID], kind: .movie)
+        XCTAssertTrue(removed.isEmpty)
+        let id = try XCTUnwrap(choices.last?.id)
+        let wrongKind = try await catalog.resolve([id], kind: .series)
+        XCTAssertTrue(wrongKind.isEmpty)
+        try await catalog.perform(.trailer, id: id, kind: .movie, inbox: inbox)
+        let pending = try XCTUnwrap(inbox.pendingID)
+        let selected = try XCTUnwrap(inbox.take(pending, for: "A"))
+        XCTAssertTrue(selected.isExact)
+        XCTAssertEqual(selected.videoAction, .trailer)
+        let selectedCopy = try await model.resolveMediaLink(selected, accounts: [a, b])
+        XCTAssertEqual(selectedCopy.map(\.sourceAccountID), ["b"])
+        try await catalog.perform(.removeFromWatchlist, id: id, kind: .movie, inbox: inbox)
+        let mutation = try XCTUnwrap(inbox.pendingID)
+        source.siriVideoSession = session("A", disabled: ["b:films"])
+        XCTAssertNil(inbox.take(mutation, for: "A"))
+        let hidden = try await catalog.resolve([id], kind: .movie)
+        XCTAssertTrue(hidden.isEmpty)
+        source.siriVideoSession = session("B")
+        let stale = try await catalog.resolve([id], kind: .movie)
+        XCTAssertTrue(stale.isEmpty)
+        source.siriVideoSession = nil
+        do {
+            _ = try await catalog.matches("Dune", kind: .movie)
+            XCTFail("A locked viewer must not disclose titles to Siri")
+        } catch AppError.accessRestricted {}
+    }
+
     func testMediaLinkMatchesBothCatalogKindsButTypedPlayOnlyReturnsTheRequestedKind() async throws {
         var show = movie("series", account: "b", tmdb: "42")
         show.kind = .series
@@ -352,6 +440,7 @@ final class IdentityIndexModelTests: XCTestCase {
         gate: IdentityWarmGate? = nil,
         librariesUnavailable: Bool = false,
         itemError: AppError? = nil,
+        omitItemLibrary: Bool = false,
         children: [String: [MediaItem]] = [:]
     ) -> ResolvedAccount {
         let userSession = session(accountID, kind: kind)
@@ -366,7 +455,7 @@ final class IdentityIndexModelTests: XCTestCase {
             account: account,
             provider: FakeIndexProvider(
                 kind: kind, session: userSession, libraryKind: libraryKind, movies: movies, gate: gate,
-                librariesUnavailable: librariesUnavailable, itemError: itemError, children: children
+                librariesUnavailable: librariesUnavailable, itemError: itemError, children: children, omitItemLibrary: omitItemLibrary
             )
         )
     }
@@ -781,11 +870,12 @@ private final class FakeIndexProvider: MediaProvider, @unchecked Sendable {
     private let librariesUnavailable: Bool
     private let itemError: AppError?
     private let children: [String: [MediaItem]]
+    private let omitItemLibrary: Bool
     var catalogIdentityRequiresEnrichment: Bool { kind == .silo }
 
     init(
         kind: ProviderKind, session: UserSession, libraryKind: MediaItemKind, movies: [MediaItem],
-        gate: IdentityWarmGate?, librariesUnavailable: Bool, itemError: AppError?, children: [String: [MediaItem]]
+        gate: IdentityWarmGate?, librariesUnavailable: Bool, itemError: AppError?, children: [String: [MediaItem]], omitItemLibrary: Bool = false
     ) {
         self.kind = kind
         self.session = session
@@ -795,6 +885,7 @@ private final class FakeIndexProvider: MediaProvider, @unchecked Sendable {
         self.librariesUnavailable = librariesUnavailable
         self.itemError = itemError
         self.children = children
+        self.omitItemLibrary = omitItemLibrary
     }
 
     func libraries() async throws -> [MediaLibrary] {
@@ -815,14 +906,15 @@ private final class FakeIndexProvider: MediaProvider, @unchecked Sendable {
     func item(id: String) async throws -> MediaItem {
         await gate?.recordScope()
         if let itemError { throw itemError }
-        guard let match = movies.first(where: { $0.id == id }) else { throw AppError.notFound }
+        guard var match = movies.first(where: { $0.id == id }) else { throw AppError.notFound }
+        if omitItemLibrary { match.libraryID = nil }
         return match
     }
 
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] { [] }
     func children(of itemID: String) async throws -> [MediaItem] { children[itemID] ?? [] }
-    func search(query: String, limit: Int) async throws -> [MediaItem] { [] }
+    func search(query: String, limit: Int) async throws -> [MediaItem] { Array(movies.prefix(limit)) }
     func playbackInfo(for itemID: String) async throws -> PlaybackRequest { throw AppError.notFound }
     func reportPlayback(_ progress: PlaybackProgress, event: PlaybackEvent) async throws {}
     func imageURL(itemID: String, kind: ImageKind, maxWidth: Int?) -> URL? { nil }

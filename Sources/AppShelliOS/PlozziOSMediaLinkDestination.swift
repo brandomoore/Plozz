@@ -7,6 +7,7 @@ import SwiftUI
 
 extension EnvironmentValues {
     @Entry var plozziOSMediaLinkIsCurrent: @MainActor () -> Bool = { true }
+    @Entry var plozziOSInitialSeasonRequest: MediaItemSourceIdentity?
 }
 
 struct PlozziOSMediaLinkInbox {
@@ -23,7 +24,7 @@ struct PlozziOSMediaLinkInbox {
         pending = (link, context)
     }
 
-    mutating func take(in context: Context) -> PlozziOSMediaLinkRequest? {
+    @MainActor mutating func take(in context: Context) -> PlozziOSMediaLinkRequest? {
         guard let pending else { return nil }
         if pending.received.viewer.map({ $0 != context.viewer }) == true ||
             pending.received.scope.map({ $0 != context.scope }) == true {
@@ -36,7 +37,8 @@ struct PlozziOSMediaLinkInbox {
     }
 }
 
-struct PlozziOSMediaLinkRequest: Identifiable {
+@MainActor @Observable
+final class PlozziOSMediaLinkRequest: Identifiable {
     struct Scope: Equatable {
         let authorization: String
         let identity: String
@@ -46,6 +48,12 @@ struct PlozziOSMediaLinkRequest: Identifiable {
     let id = UUID()
     let link: MediaDeepLink
     let scope: Scope
+    var resolvedItem: MediaItem?
+
+    init(link: MediaDeepLink, scope: Scope) {
+        self.link = link
+        self.scope = scope
+    }
 }
 
 /// Owns its navigation above the current tab, including Music and native More,
@@ -57,26 +65,31 @@ struct PlozziOSMediaLinkDestination: View {
     let isCurrent: @MainActor () -> Bool
     @State private var choices: [MediaItem] = []
     @State private var selection: MediaItemSourceIdentity?
-    @State private var detail: MediaItem?
     @State private var playback: PlozziOSPlaybackRequest?
     @State private var resumeRequest: PlozziOSPlaybackRequest?
     @State private var externalOpening = ExternalMediaOpening()
+    @State private var trailerOpening = YouTubeTrailerOpening()
     @State private var failed = false
+    @State private var requestFailure: LocalizedStringResource?
 
     var body: some View {
         NavigationStack {
             Group {
                 if !isCurrent() {
                     Color.clear
+                } else if let requestFailure {
+                    ContentUnavailableView("Requests Unavailable", systemImage: "plus.circle",
+                                           description: Text(requestFailure))
                 } else if failed {
                     ContentUnavailableView("Title unavailable", systemImage: "film")
-                } else if let detail, let provider = account(for: detail)?.provider {
+                } else if let detail = request.resolvedItem, let provider = account(for: detail)?.provider {
                     PlozziOSItemDetailView(
                         appModel: appModel, provider: provider, item: detail,
                         originSourceAccountID: detail.sourceAccountID,
                         presentsEpisodeAsSubject: detail.kind == .episode,
                         linkedItem: detail
                     )
+                    .environment(\.plozziOSInitialSeasonRequest, initialSeasonRequest(for: detail))
                 } else if !choices.isEmpty {
                     List(choices, id: \.stablePresentationID) { item in
                         Button {
@@ -103,16 +116,19 @@ struct PlozziOSMediaLinkDestination: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Close") { dismiss() }
+                    Button("Close", systemImage: "xmark") { dismiss() }
+                        .labelStyle(.iconOnly)
                 }
             }
         }
         .task(id: selection) { await resolve(selection: selection) }
         .externalMediaOpeningFailures(externalOpening)
+        .youTubeTrailerOpeningFailures(trailerOpening)
         .resumePrompt(request: $resumeRequest, mediaItem: { $0.item }) { request, position in
             guard isCurrent() else { return }
             var request = request
             request.startPosition = position
+            resumeRequest = nil
             playback = request
         }
         .plozziOSPlayerCover(item: $playback, orientation: appModel.settings.playback.settings.orientation) { request, orientation in
@@ -127,8 +143,16 @@ struct PlozziOSMediaLinkDestination: View {
         appModel.accountsProviders.resolvedActiveAccounts.first { $0.account.id == item.sourceAccountID }
     }
 
+    private func initialSeasonRequest(for item: MediaItem) -> MediaItemSourceIdentity? {
+        guard request.link.videoAction == .reviewMissingSeasons,
+              item.kind == .series, let account = item.sourceAccountID else { return nil }
+        return .init(accountID: account, itemID: item.id)
+    }
+
     private func resolve(selection: MediaItemSourceIdentity?) async {
-        guard isCurrent() else { return }
+        // A full-screen player hides this view. Its task runs again on return,
+        // but only a new request or an explicit choice may resolve another title.
+        guard isCurrent(), request.resolvedItem == nil, choices.isEmpty, !failed, requestFailure == nil else { return }
         let accounts = appModel.accountsProviders.resolvedActiveAccounts
         let libraries = LibraryMatchScope(accountIDs: Set(accounts.map(\.account.id)), disabledKeys: request.scope.hiddenLibraries)
         do {
@@ -143,12 +167,24 @@ struct PlozziOSMediaLinkDestination: View {
             guard let match = matches.first(where: { selection?.matches($0) ?? true }),
                   let owner = account(for: match) else { failed = true; return }
             let item = match.pinningMediaLinkSource(owner.account.id)
-            if request.link.play {
-                let target = try await HeroPlayTargetResolver.linkedPlaybackTarget(
-                    for: item, provider: owner.provider, scope: libraries
-                )
+            if request.link.play || request.link.videoAction == .trailer {
+                let target: MediaItem
+                if request.link.videoAction == .trailer {
+                    target = try await VideoIntentAction.trailer(
+                        for: item, provider: owner.provider, scope: libraries,
+                        policy: { appModel.settings.heroBackground.settings.trailerSources }, isCurrent: isCurrent
+                    )
+                } else {
+                    target = try await HeroPlayTargetResolver.linkedPlaybackTarget(
+                        for: item, provider: owner.provider, scope: libraries
+                    )
+                }
                 guard !Task.isCancelled, isCurrent() else { return }
-                if target.opensExternalSource {
+                request.resolvedItem = item
+                if target.isYouTubeTrailer {
+                    await trailerOpening.open(target)
+                    guard !Task.isCancelled, isCurrent() else { return }
+                } else if target.opensExternalSource {
                     await externalOpening.open(target, provider: owner.provider, isAuthorized: isCurrent)
                     guard !Task.isCancelled, isCurrent() else { return }
                 } else {
@@ -161,8 +197,23 @@ struct PlozziOSMediaLinkDestination: View {
                         playback = request
                     }
                 }
+                return
+            } else if request.link.videoAction == .addToWatchlist || request.link.videoAction == .removeFromWatchlist {
+                try VideoIntentAction.setWatchlist(request.link.videoAction == .addToWatchlist, item: item,
+                                                  handler: appModel.mediaItemActionHandler)
             }
-            detail = item
+            if request.link.videoAction == .reviewMissingSeasons {
+                guard item.kind == .series, !appModel.profiles.activeProfile.isKids else { throw AppError.accessRestricted }
+                guard appModel.seerService.isConfigured else {
+                    requestFailure = "Connect Seerr in Settings to request titles."
+                    return
+                }
+                guard item.requestTMDbID != nil else {
+                    requestFailure = "This title has no matching TMDb ID."
+                    return
+                }
+            }
+            request.resolvedItem = item
         } catch {
             if !Task.isCancelled, isCurrent() { failed = true }
         }

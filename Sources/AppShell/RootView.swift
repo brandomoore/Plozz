@@ -19,13 +19,27 @@ import FeatureSettings
 import FeatureSyncCloud
 import MetadataKit
 
-private struct DismissSettingsForMediaLink: ViewModifier {
+extension AppState: SiriVideoCatalogSource {
+    public var siriVideoSession: SiriVideoCatalog.Session? {
+        guard let scope = mediaLinkScope, let viewer = topShelfViewer else { return nil }
+        return .init(profile: profilesModel.activeProfileID, authorization: viewer.homeScope + "|" + scope.authorization,
+                     accounts: accountsProviders.resolvedActiveAccounts, disabledLibraries: scope.hiddenLibraries,
+                     index: identityIndex)
+    }
+}
+
+private struct DismissSettingsForExternalNavigation: ViewModifier {
     let pending: PendingPlayRequest
+    let canOpenSearch: Bool
+    @Environment(TVSearchIntentInbox.self) private var searchInbox: TVSearchIntentInbox?
     @Environment(\.dismiss) private var dismiss
 
     func body(content: Content) -> some View {
         content.onChange(of: pending.request, initial: true) { _, request in
             if request?.isMediaLink == true { dismiss() }
+        }
+        .onChange(of: canOpenSearch ? searchInbox?.pending?.id : nil, initial: true) { _, id in
+            if id != nil { dismiss() }
         }
     }
 }
@@ -100,6 +114,7 @@ enum HomeRuntimeScope {
 
 /// Top-level view that renders one screen per `SessionState`.
 public struct RootView: View {
+    @Environment(TVSearchIntentInbox.self) private var searchInbox: TVSearchIntentInbox?
     @State private var appState: AppState
     @State private var providerSetupRouter = ManagedProviderSetupRouter()
     @State private var showSyncReceive = false
@@ -617,6 +632,13 @@ public struct RootView: View {
                     }
             }
         }
+        .onChange(of: appState.profilesModel.activeProfileID, initial: true) { _, id in searchInbox?.bind(to: id) }
+        .onAppear { SiriVideoCatalog.shared.source = appState }
+        .receiveVideoActions(profile: appState.profilesModel.activeProfileID,
+                             ready: appState.mediaLinkScope != nil && !showsStartupLogo && !needsDiagnosticConsent) { link in
+            guard let scope = appState.mediaLinkScope else { return }
+            appState.pendingPlay.enqueue(link, scope: scope)
+        }
         .seerRequestDestination(appState.seerService)
         .environment(\.episodeRailDiagnostics, episodeDiagnosticStore)
         .environment(\.diagnosticSubmissionForm, IssueDiagnosticSubmissionForm(
@@ -885,6 +907,7 @@ public struct RootView: View {
                         onSetSeerrUser: { appState.setSeerrUserForProfile(profileID: $0, user: $1) },
                         metadataSettings: appState.makeMetadataSettingsDependencies(),
                         identitySources: appState.identityIndex.identitySourcesProvider,
+                        searchTitleIndex: appState.identityIndex.identitySnapshotStore,
                         identityRevision: appState.identityIndex.identityRevisionProvider,
                         onWarmIdentityIndex: { appState.identityIndex.warmIdentityIndex() },
                         onSetUpAnotherDevice: { showSyncSend = true },
@@ -949,7 +972,10 @@ public struct RootView: View {
             // Sidebar settings live above the root in a native cover, so that
             // cover must own account setup while retaining its navigation path.
             AnyView(content
-                .modifier(DismissSettingsForMediaLink(pending: appState.pendingPlay))
+                .modifier(DismissSettingsForExternalNavigation(
+                    pending: appState.pendingPlay,
+                    canOpenSearch: allowsStartupContentFocus && appState.isActiveProfileAuthorized
+                ))
                 .modifier(AccountSetupOverlay(
                     appState: appState, deviceColorScheme: systemColorScheme,
                     onAppearanceSelected: completeAppearanceIntroductions

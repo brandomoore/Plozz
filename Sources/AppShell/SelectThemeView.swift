@@ -46,15 +46,11 @@ struct SelectThemeView: View {
         ThemePalette.palette(for: selectedTheme, systemColorScheme: deviceColorScheme)
     }
 
-    private var title: LocalizedStringResource {
-        "Choose theme for this profile"
-    }
-
     var body: some View {
         VStack(spacing: 40) {
             Spacer(minLength: 0)
 
-            Text(title)
+            Text("Theme for this profile")
                 .font(.largeTitle.weight(.bold))
                 .multilineTextAlignment(.center)
 

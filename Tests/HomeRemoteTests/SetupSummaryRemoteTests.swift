@@ -90,7 +90,7 @@ final class SetupSummaryRemoteTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Create a PIN"].waitForExistence(timeout: 5), app.debugDescription)
         XCUIRemote.shared.press(.menu)
         XCTAssertTrue(noPIN.waitForExistence(timeout: 5), app.debugDescription)
-        for title in ["Choose navigation for this profile", "Choose theme for this profile", "Seerr", "Add Source"] {
+        for title in ["Choose navigation for this profile", "Theme for this profile", "Seerr", "Add Source"] {
             XCUIRemote.shared.press(.menu)
             XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 5), "\(title): \(app.debugDescription)")
             let back = app.buttons["Back"]

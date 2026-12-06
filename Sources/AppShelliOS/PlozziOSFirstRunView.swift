@@ -115,7 +115,7 @@ struct PlozziOSFirstRunView: View {
         case .theme:
             NavigationStack {
                 PlozziOSThemeWelcomeView(
-                    appModel: appModel,
+                    theme: appModel.settings.theme,
                     onContinue: appModel.finishFirstRunThemeSelection
                 )
             }
@@ -202,53 +202,40 @@ private struct PlozziOSFirstProfileView: View {
 /// theme is a per-profile setting, so every new profile gets asked, not just the
 /// first one. Only what happens on Continue differs, so only that is injected.
 struct PlozziOSThemeWelcomeView: View {
-    let appModel: PlozziOSAppModel
+    @Bindable var theme: ThemeSettingsModel
+    @Environment(\.colorScheme) private var colorScheme
     let onContinue: () -> Void
 
     var body: some View {
+        let palette = ThemePalette.palette(for: theme.theme, systemColorScheme: colorScheme)
         GeometryReader { proxy in
             ScrollView {
                 VStack(spacing: 28) {
-                    VStack(spacing: 10) {
-                        Text("Choose Your Look")
-                            .font(.largeTitle.bold())
-                        Text("Pick a theme for this profile. You can change it any time.")
-                            .plozzForeground(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
+                    Text("Theme for this profile")
+                        .font(.largeTitle.bold())
+                        .multilineTextAlignment(.center)
 
                     LazyVGrid(
                         columns: [GridItem(.adaptive(minimum: 150), spacing: 14)],
                         spacing: 14
                     ) {
-                        ForEach(AppTheme.pickerOrder) { theme in
-                            Button {
-                                appModel.settings.theme.theme = theme
-                            } label: {
-                                VStack(spacing: 14) {
-                                    Image(systemName: theme.symbolName)
-                                        .font(.system(size: 32, weight: .semibold))
-                                    Text(theme.displayName)
-                                        .font(.headline)
-                                }
-                                .frame(maxWidth: .infinity, minHeight: 120)
-                                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 18))
-                                .overlay {
-                                    RoundedRectangle(cornerRadius: 18)
-                                        .stroke(
-                                            appModel.settings.theme.theme == theme
-                                                ? Color.accentColor
-                                                : Color.secondary.opacity(0.2),
-                                            lineWidth: appModel.settings.theme.theme == theme ? 3 : 1
-                                        )
-                                }
+                        ForEach(AppTheme.pickerOrder) { option in
+                            PreviewCard(
+                                title: option.displayName, isSelected: theme.theme == option,
+                                accent: palette.accent, compact: true, swatchHeight: 62,
+                                titleLineLimit: nil, cornerRadius: MobileSettingsMetrics.previewCardCornerRadius,
+                                contentInset: MobileSettingsMetrics.previewCardInset,
+                                action: { theme.theme = option }
+                            ) {
+                                ThemeSwatch(theme: option, cornerRadius: MobileSettingsMetrics.previewContentCornerRadius, compact: true)
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(
-                                appModel.settings.theme.theme == theme ? .isSelected : []
-                            )
+                            .accessibilityLabel(Text(option.displayName))
+                            .accessibilityAddTraits(theme.theme == option ? .isSelected : [])
                         }
                     }
+
+                    Toggle("Gradient Backgrounds", isOn: $theme.gradientEnabled)
+                        .toggleStyle(SettingsSwitchToggleStyle())
 
                     Button(action: onContinue) {
                         Text("Continue").plozzPageActionLabel()
@@ -260,9 +247,12 @@ struct PlozziOSThemeWelcomeView: View {
                 .padding(.vertical, 48)
                 .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
-            .navigationTitle("Appearance")
             .navigationBarTitleDisplayMode(.inline)
         }
+        .background { AppBackground(palette: palette) }
+        .environment(\.gradientBackgroundsEnabled, theme.gradientEnabled)
+        .environment(\.themePalette, palette)
+        .toolbarBackground(.hidden, for: .navigationBar)
     }
 }
 

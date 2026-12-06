@@ -127,19 +127,21 @@ public struct PlozzGlassCardModifier: ViewModifier {
 /// can show past rounded corners.
 public struct PlozzMediaEdgeModifier: ViewModifier {
     private let cornerRadius: CGFloat
+    private let cornerStyle: RoundedCornerStyle
     private let isEnabled: Bool
     @Environment(\.themePalette) private var palette
     @Environment(\.plozzNativeFocusSurface) private var nativeSurface
 
-    public init(cornerRadius: CGFloat, isEnabled: Bool = true) {
+    public init(cornerRadius: CGFloat, cornerStyle: RoundedCornerStyle = .continuous, isEnabled: Bool = true) {
         self.cornerRadius = cornerRadius
+        self.cornerStyle = cornerStyle
         self.isEnabled = isEnabled
     }
 
     public func body(content: Content) -> some View {
         content.overlay {
             if isEnabled && !nativeSurface {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                RoundedRectangle(cornerRadius: cornerRadius, style: cornerStyle)
                     .inset(by: -0.5)
                     .stroke(palette.mediaEdgeColor, lineWidth: 1.5)
             }
@@ -216,8 +218,8 @@ public extension View {
     /// point outside the artwork's rounded rect. Apply it **after** the artwork's
     /// `.clipShape`, passing the same corner radius, so every card shares the same
     /// clean edge and the stroke covers any sub-pixel bleed past the corners.
-    func plozzMediaEdge(cornerRadius: CGFloat, isEnabled: Bool = true) -> some View {
-        modifier(PlozzMediaEdgeModifier(cornerRadius: cornerRadius, isEnabled: isEnabled))
+    func plozzMediaEdge(cornerRadius: CGFloat, cornerStyle: RoundedCornerStyle = .continuous, isEnabled: Bool = true) -> some View {
+        modifier(PlozzMediaEdgeModifier(cornerRadius: cornerRadius, cornerStyle: cornerStyle, isEnabled: isEnabled))
     }
 
     /// Styles a `Button` as a Plozz browsing card: the Strozz-ported liquid-glass

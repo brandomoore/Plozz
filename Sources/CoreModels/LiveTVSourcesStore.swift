@@ -26,6 +26,7 @@ public final class LiveTVSourcesStore: LiveTVSourcesStoring, @unchecked Sendable
     private let namespace: String?
     private let diagnostics: LiveTVSourceDiagnostics
     private let lock = NSLock()
+    private var cachedDecoded: (raw: String, configuration: LiveTVSourcesConfiguration)?
 
     public init(
         secureStore: any SecureStoring, namespace: String? = nil,
@@ -70,9 +71,11 @@ public final class LiveTVSourcesStore: LiveTVSourcesStoring, @unchecked Sendable
         _ = try loadLocked()
         do {
             try secureStore.setString(value, for: key)
+            cachedDecoded = (value, configuration)
             diagnostics.configuration(configuration, namespace: namespace, event: .sourceSave)
             completed = true
         } catch {
+            cachedDecoded = nil
             failure = error
             throw LiveTVSourcesStoreError.saveFailed
         }
@@ -83,6 +86,7 @@ public final class LiveTVSourcesStore: LiveTVSourcesStoring, @unchecked Sendable
         do {
             value = try secureStore.readString(for: key)
         } catch {
+            cachedDecoded = nil
             diagnostics.record(
                 .sourceReadFailed, identities: [.namespace: namespace ?? "default"],
                 reason: .storage, error: error, deduplicate: true
@@ -90,26 +94,34 @@ public final class LiveTVSourcesStore: LiveTVSourcesStoring, @unchecked Sendable
             throw LiveTVSourcesStoreError.loadFailed
         }
         guard let value else {
+            cachedDecoded = nil
             diagnostics.record(
                 .sourceMissing, identities: [.namespace: namespace ?? "default"],
                 flags: [.defaultNamespace: namespace == nil], deduplicate: true
             )
             return .empty
         }
+        if let cachedDecoded, cachedDecoded.raw == value {
+            diagnostics.configuration(cachedDecoded.configuration, namespace: namespace)
+            return cachedDecoded.configuration
+        }
         do {
             let configuration = try JSONDecoder().decode(
                 LiveTVSourcesConfiguration.self, from: Data(value.utf8)
             )
             try configuration.validate()
+            cachedDecoded = (value, configuration)
             diagnostics.configuration(configuration, namespace: namespace)
             return configuration
         } catch LiveTVSourcesStoreError.unsupportedVersion {
+            cachedDecoded = nil
             diagnostics.record(
                 .sourceReadFailed, identities: [.namespace: namespace ?? "default"],
                 reason: .invalidConfiguration, deduplicate: true
             )
             throw LiveTVSourcesStoreError.unsupportedVersion
         } catch {
+            cachedDecoded = nil
             diagnostics.record(
                 .sourceReadFailed, identities: [.namespace: namespace ?? "default"],
                 reason: .invalidConfiguration, error: error, deduplicate: true

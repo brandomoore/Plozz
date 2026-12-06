@@ -233,6 +233,39 @@ final class IPTVCatalog {
         return result
     }
 
+    func searchVOD(_ query: String, libraries: [String], limit: Int) throws -> [MediaItem] {
+        let scopes = libraries.compactMap { library -> [String]? in
+            switch library {
+            case "movies": [library, MediaItemKind.movie.rawValue]
+            case "series": [library, MediaItemKind.series.rawValue]
+            default: nil
+            }
+        }
+        let budget = min(limit, 2_000)
+        guard budget > 0, !scopes.isEmpty, !query.isEmpty else { return [] }
+
+        func matches(_ predicate: String, value: String, count: Int) throws -> [MediaItem] {
+            // Merge ordered (library, kind, NOCASE title, id) index ranges, then
+            // read and decrypt only the selected payloads, not every candidate.
+            let branch = "SELECT id, title COLLATE NOCASE AS name FROM entries WHERE library = ? AND kind = ? AND \(predicate)"
+            let branches = Array(repeating: branch, count: scopes.count).joined(separator: " UNION ALL ")
+            return try records(
+                where: "id IN (SELECT id FROM (\(branches) ORDER BY name, id LIMIT ?))",
+                values: scopes.flatMap { $0 + [value] } + [String(count)], limit: count
+            ).map(\.item)
+        }
+
+        let prefix = query.replacingOccurrences(of: "!", with: "!!")
+            .replacingOccurrences(of: "%", with: "!%").replacingOccurrences(of: "_", with: "!_") + "%"
+        // Under NOCASE an exact title sorts before every proper extension of
+        // that title, even when the exact title belongs to the second library.
+        var items = try matches("title LIKE ? ESCAPE '!'", value: prefix, count: budget)
+        if items.count < budget {
+            items += try matches("instr(lower(title), lower(?)) > 1", value: query, count: budget - items.count)
+        }
+        return items
+    }
+
     func records(
         where predicate: String, values: [String], order: String = "title COLLATE NOCASE, id",
         start: Int = 0, limit: Int = 200

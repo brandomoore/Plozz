@@ -127,6 +127,7 @@ final class ShareProviderCapabilityTests: XCTestCase {
     private final class FakeCatalogCoordinator: ShareCatalogCoordinating, @unchecked Sendable {
         let reader: FakeCatalogReader
         private(set) var catalogReaderRequests: [String] = []
+        private(set) var catalogScanRequests: [Bool] = []
         private(set) var rescans: [String] = []
         private(set) var enrichCalls: [String] = []
         private(set) var activityCalls: [String] = []
@@ -138,9 +139,11 @@ final class ShareProviderCapabilityTests: XCTestCase {
             displayName: String,
             credentialRevision: CredentialRevision,
             libraryConfiguration: MediaShareLibraryConfiguration?,
+            scheduleScan: Bool,
             sessionFactory: @escaping ShareTransportSessionFactory
         ) async -> any ShareCatalogReading {
             catalogReaderRequests.append(accountKey)
+            catalogScanRequests.append(scheduleScan)
             return reader
         }
         func rescan(accountKey: String) async { rescans.append(accountKey) }
@@ -1165,6 +1168,8 @@ final class ShareProviderCapabilityTests: XCTestCase {
         let hits = try await provider.search(query: "gam", limit: 5)
 
         XCTAssertEqual(hits.map(\.title), ["Gamma"])
+        XCTAssertFalse(coordinator.catalogScanRequests.isEmpty)
+        XCTAssertFalse(coordinator.catalogScanRequests.contains(true), "Typing must not schedule a share scan.")
     }
 
     /// `rescan()` touches the catalog (registering the reader) and then routes to

@@ -225,8 +225,9 @@ public struct MediaCardPlaybackIndicators: View {
         switch status {
         case .library(let mark):
             if nativeIndicatorLayer != .background {
-                MediaLibraryMarkView(mark: mark, size: metrics.watchedBadgeSize)
-                    .padding(floatingBadgeInset)
+                let layout = metrics.posterLibraryMarkLayout(badgeInset: badgeInset)
+                MediaLibraryMarkView(mark: mark, size: layout.diameter)
+                    .padding(layout.inset)
             }
         case .episodeCount(let count):
             episodeCountBadge(count)
@@ -252,7 +253,7 @@ public struct MediaCardPlaybackIndicators: View {
     }
 
     private var floatingBadgeInset: CGFloat {
-        max(badgeInset, MediaWatchIndicatorStyle.floatingInset(for: metrics.watchedBadgeSize))
+        metrics.floatingBadgeInset(minimum: badgeInset)
     }
 
     /// Offline indicator, pinned to ONE fixed spot in the bottom-trailing corner.
@@ -534,6 +535,14 @@ public struct MediaPlaybackIndicatorState: Equatable, Sendable {
             for: self, enabled: enabled, hidesStatus: hidesStatus
         ) else { return nil }
         return LocalizedStringResource("Unwatched episodes: \(count)")
+    }
+
+    public func visibleLibraryMark(hidesStatus: Bool, seerConnected: Bool) -> MediaLibraryMark? {
+        switch MediaPlaybackIndicatorPresentation.status(for: self, hidesStatus: hidesStatus, indicator: .hidden,
+                                                        showsEpisodeCount: false, seerConnected: seerConnected) {
+        case let .library(mark): mark
+        default: nil
+        }
     }
 
     /// The corner mark this card should wear, if any. Shares

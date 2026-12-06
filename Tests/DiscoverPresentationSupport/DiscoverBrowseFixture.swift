@@ -13,6 +13,9 @@ struct DiscoverBrowseFixture: View {
     private let sparse: Bool
     #if os(iOS)
     private let appModel: PlozziOSAppModel
+    private let embeddedInSearch = true
+    #else
+    private let embeddedInSearch = ProcessInfo.processInfo.arguments.contains("--embedded-discover")
     #endif
 
     init() {
@@ -54,12 +57,7 @@ struct DiscoverBrowseFixture: View {
 
     var body: some View {
         NavigationStack {
-            DiscoverBrowseView(model: model, pageActions: {
-                #if os(iOS)
-                PlozziOSSettingsAvatarButton(action: {})
-                    .accessibilityIdentifier("discover-settings-avatar")
-                #endif
-            }) { feed, items, loading, loadMore in
+            DiscoverBrowseView(model: model, embeddedInSearch: embeddedInSearch) { feed, items, loading, loadMore in
                 #if os(iOS)
                 PlozziOSHomeMediaRail(
                     title: Text(feed.title), items: items, style: .poster, appModel: appModel,

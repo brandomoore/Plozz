@@ -6,6 +6,7 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
     public let session: UserSession
     public var kind: ProviderKind { session.server.provider }
     public var connectionLocality: SourceLocality { .local }
+    public var searchesOnDevice: Bool { true }
     public var sharesLibraryInventoryAcrossProfiles: Bool { false }
     private let accountID: String
     private let sourceUserID: String?
@@ -221,11 +222,12 @@ public struct OfflineMediaProvider: MediaProvider, MediaSortFieldProviding {
     }
 
     public func search(query: String, limit: Int, excludingLibraries disabledLibraryIDs: [String]) async throws -> [MediaItem] {
-        try await catalog().items.values.filter {
-            $0.kind != .season && !disabledLibraryIDs.contains($0.libraryID ?? "")
-                && ($0.title.localizedStandardContains(query) || $0.parentTitle?.localizedStandardContains(query) == true)
+        let matches = try await catalog().items.values.filter {
+            $0.kind != .season && (disabledLibraryIDs.isEmpty || $0.libraryID.map { !disabledLibraryIDs.contains($0) } == true)
+                && ($0.title.localizedStandardContains(query) || $0.originalTitle?.localizedStandardContains(query) == true
+                    || $0.parentTitle?.localizedStandardContains(query) == true)
         }.sorted { MediaItemSortOrder.isOrderedBefore($0, $1, sort: .default) }
-            .prefix(max(0, limit)).map { $0 }
+        return Array(LibrarySearchQuery(query).ranked(matches).prefix(max(0, limit)))
     }
 
     public func playbackInfo(for itemID: String) async throws -> PlaybackRequest {

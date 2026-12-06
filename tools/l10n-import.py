@@ -514,7 +514,7 @@ def validate_info_plist(
     return values
 
 
-def dump_catalog(catalog: dict[str, Any]) -> str:
+def dump_catalog(catalog: dict[str, Any], *, sort_keys: bool = False) -> str:
     """Serialize a String Catalog the way Xcode itself writes one.
 
     Xcode uses `"key" : value` — a space on BOTH sides of the colon — and no
@@ -524,7 +524,7 @@ def dump_catalog(catalog: dict[str, Any]) -> str:
     means a round trip through this tool is a no-op, so opening the catalog in
     Xcode afterwards doesn't churn it straight back.
     """
-    return json.dumps(catalog, ensure_ascii=False, indent=2, separators=(",", " : "))
+    return json.dumps(catalog, ensure_ascii=False, sort_keys=sort_keys, indent=2, separators=(",", " : "))
 
 
 def compile_catalog(catalog: dict[str, Any]) -> None:
@@ -621,7 +621,8 @@ def main() -> int:
         print("✓ xcstringstool compiled both permission-prompt catalogs.")
 
     if args.apply:
-        catalog_path.write_text(dump_catalog(merged), encoding="utf-8")
+        # Xcode versions disagree on collation. Keep the app catalog in repository order.
+        catalog_path.write_text(dump_catalog(merged, sort_keys=True), encoding="utf-8")
         if args.require_info_plist:
             for path, info_catalog in merged_info_catalogs.items():
                 path.write_text(dump_catalog(info_catalog), encoding="utf-8")

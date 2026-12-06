@@ -236,8 +236,8 @@ private final class LiveTVPrototypeGuideState {
 }
 
 private struct LiveTVCatalogIndex<Entry: Identifiable> {
-    let entries: [Entry]
-    let ordinals: [Entry.ID: Int]
+    var entries: [Entry]
+    var ordinals: [Entry.ID: Int]
 
     init(_ entries: [Entry] = []) {
         self.entries = entries
@@ -248,6 +248,18 @@ private struct LiveTVCatalogIndex<Entry: Identifiable> {
         guard let ordinal = ordinals[id] else { return nil }
         return entries[ordinal - 1]
     }
+
+    mutating func replacePrefix(_ replacement: [Entry]) -> Bool {
+        guard replacement.count <= entries.count else { return false }
+        for index in replacement.indices {
+            ordinals.removeValue(forKey: entries[index].id)
+        }
+        for index in replacement.indices {
+            entries[index] = replacement[index]
+            ordinals[replacement[index].id] = index + 1
+        }
+        return true
+    }
 }
 
 extension LiveTVCatalogIndex: Sendable where Entry: Sendable, Entry.ID: Sendable {}
@@ -256,6 +268,14 @@ public struct LiveTVBrowseCategory: Identifiable, Equatable, Sendable {
     public let name: String
     public let channelCount: Int
     public var id: String { name }
+}
+
+@MainActor
+@Observable
+private final class LiveTVLineupRevisionState {
+    var channelsRevision = 0
+    var guideChannelsRevision = 0
+    var includesLibraryChannels = false
 }
 
 @MainActor
@@ -417,7 +437,14 @@ public final class LiveTVPrototypeModel {
         let summary = provisionalBrowse ?? browseSummary
         return category.map { summary.categoryCounts[$0, default: 0] } ?? summary.totalCount
     }
-    public private(set) var guideChannels: [LiveTVGuideChannel] = []
+    @ObservationIgnored private let lineupRevisions = LiveTVLineupRevisionState()
+
+    public private(set) var guideChannels: [LiveTVGuideChannel] = [] {
+        didSet { lineupRevisions.guideChannelsRevision &+= 1 }
+    }
+    /// Monotonic token incremented whenever `guideChannels` is replaced so SwiftUI observers can
+    /// react without deep-diffing tens of thousands of guide rows on every body pass.
+    public var guideChannelsRevision: Int { lineupRevisions.guideChannelsRevision }
     @ObservationIgnored private var orderedGuideRowIDs: [LiveTVGuideRowID] = []
     @ObservationIgnored private var guideEntries = LiveTVCatalogIndex<LiveTVGuideChannel>()
     public var guideRowIDs: [LiveTVGuideRowID] {
@@ -447,7 +474,17 @@ public final class LiveTVPrototypeModel {
         get { preferences.recentChannelIDs }
         set { preferences.recentChannelIDs = newValue }
     }
-    public private(set) var channels: [LiveTVPrototypeChannel] = []
+    public private(set) var channels: [LiveTVPrototypeChannel] = [] {
+        didSet {
+            lineupRevisions.channelsRevision &+= 1
+            lineupRevisions.includesLibraryChannels = channels.contains { $0.source == .plozz }
+        }
+    }
+    /// Monotonic token incremented whenever `channels` is replaced so SwiftUI observers can
+    /// react without deep-diffing tens of thousands of channel structs on every body pass.
+    public var channelsRevision: Int { lineupRevisions.channelsRevision }
+    /// Precomputed flag so sidebar views never scan tens of thousands of channels on every redraw.
+    public var includesLibraryChannels: Bool { lineupRevisions.includesLibraryChannels }
     public private(set) var catalogRevision = 0
     public private(set) var favoriteIDs: Set<String> {
         get { organizationState.effectiveFavoriteIDs }
@@ -500,11 +537,13 @@ public final class LiveTVPrototypeModel {
         let hidden = effectiveHiddenChannelIDs
         let explicit = favoriteOrder.filter { !hidden.contains($0) }
         let limit = HomeLiveTVSnapshot.maximumCandidateCount
+        if explicit.count >= limit { return Array(explicit.prefix(limit)) }
         let categoryFavoriteIDs = categoryFavoriteIDs
+        if categoryFavoriteIDs.isEmpty { return explicit }
         let explicitFavoriteIDs = preferences.favoriteIDs
-        return Array((explicit.prefix(limit) + channels.lazy
+        return Array((explicit + channels.lazy
             .filter { categoryFavoriteIDs.contains($0.id) && !hidden.contains($0.id) && !explicitFavoriteIDs.contains($0.id) }
-            .prefix(max(0, limit - explicit.count)).map(\.id)).prefix(limit))
+            .prefix(limit - explicit.count).map(\.id)).prefix(limit))
     }
     public private(set) var channelOverrides: [String: LiveTVChannelMetadataOverride] {
         get { preferences.channelOverrides }
@@ -761,7 +800,7 @@ public final class LiveTVPrototypeModel {
             channelOverrides: channelOverrides, browse: browsePreferences, favoriteMultiviews: favoriteMultiviews,
             organization: organization
         )) else { return false }
-        refreshGuideChannels()
+        refreshRecentGuideRows()
         return true
     }
 
@@ -1601,6 +1640,40 @@ public final class LiveTVPrototypeModel {
             visible: visibleChannels, recentIDs: showsRecentChannels ? recentChannelIDs : [],
             favoriteOrder: favoriteOrder, favoriteIDs: favoriteIDs
         ))
+    }
+
+    /// Reordering the recent prefix does not require rebuilding every channel's ordinal.
+    private func refreshRecentGuideRows() {
+        guard showsRecentChannels else { return }
+        let newRecentChannels = recentChannelIDs.compactMap {
+            guideEntries[LiveTVGuideRowID(channelID: $0, section: .channels)]?.channel
+        }
+        var oldRecentCount = 0
+        while oldRecentCount < guideChannels.count, guideChannels[oldRecentCount].section == .recent {
+            oldRecentCount += 1
+        }
+        guard oldRecentCount == newRecentChannels.count else {
+            refreshGuideChannels()
+            return
+        }
+        guard oldRecentCount > 0 else { return }
+        var unchanged = true
+        for index in 0..<oldRecentCount where guideChannels[index].channel.id != newRecentChannels[index].id {
+            unchanged = false
+            break
+        }
+        guard !unchanged else { return }
+        let replacement = newRecentChannels.enumerated().map { index, channel in
+            LiveTVGuideChannel(channel: channel, section: .recent, startsSection: index == 0)
+        }
+        guard guideEntries.replacePrefix(replacement) else {
+            refreshGuideChannels()
+            return
+        }
+        for index in replacement.indices {
+            orderedGuideRowIDs[index] = replacement[index].id
+        }
+        guideChannels = guideEntries.entries
     }
 
     private func install(_ result: GuideRows) {

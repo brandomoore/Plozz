@@ -1,6 +1,5 @@
 import XCTest
 import UIKit
-import Vision
 
 @MainActor
 final class SearchKeyboardInteractionTests: XCTestCase {
@@ -8,7 +7,11 @@ final class SearchKeyboardInteractionTests: XCTestCase {
     private let noMatches = "No results. Try a different search."
 
     private var results: XCUIElement {
-        app.scrollViews.containing(.staticText, identifier: "Keyboard result 01").firstMatch
+        app.scrollViews["search-matches"]
+    }
+
+    private func result(_ id: String) -> XCUIElement {
+        app.buttons["search-result-account:search-keyboard:\(id)"]
     }
 
     override func setUp() {
@@ -40,59 +43,139 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         XCTAssertEqual(field.value as? String, "empty")
     }
 
-    func testSearchArtworkCaptionsAndHeadingsAlignWithInput() throws {
-        for arguments in [[], ["--search-framed"]] {
-            let field = launch(arguments: arguments)
-            focus(field)
-            field.typeText("alignment")
-            XCTAssertTrue(app.staticTexts["Alpha"].firstMatch.waitForExistence(timeout: 8))
-            app.staticTexts["Movies"].tap()
-            assertKeyboardDismissed()
-            XCTAssertTrue(field.exists)
-            XCTAssertFalse(app.buttons["Play"].exists)
-            let screenshot = app.screenshot()
-            let image = try XCTUnwrap(screenshot.image.cgImage)
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            try VNImageRequestHandler(cgImage: image).perform([request])
-            for title in ["Movies", "Alpha"] {
-                let observation = try XCTUnwrap(request.results?.first {
-                    $0.topCandidates(1).first?.string == title
-                }, "Missing rendered \(title)")
-                XCTAssertEqual(try renderedLeadingEdge(of: observation, in: image), 20, accuracy: 3, title)
+    func testMixedResultsShowTypeYearAndEpisodeAndKeepQueryWhenFiltered() throws {
+        let field = launch(arguments: ["--search-with-discover"])
+        focus(field)
+        field.typeText("war")
+        let top = app.buttons["search-scope-topResults"]
+        XCTAssertTrue(top.waitForExistence(timeout: 8))
+        top.tap()
+        assertKeyboardDismissed()
+        let series = result("series"), movie = result("movie"), episode = result("episode")
+        XCTAssertTrue(series.label.contains("TV Show · 2020"), series.label)
+        XCTAssertTrue(movie.label.contains("Movie · 2019"), movie.label)
+        XCTAssertTrue(episode.label.contains("The Show · S3 E2"), episode.label)
+        XCTAssertEqual(series.frame.minX, 20, accuracy: 2)
+        let screenshot = app.screenshot()
+        if app.frame.width >= 768 {
+            XCTAssertGreaterThanOrEqual(series.frame.height, 144, "Regular iPad results should not use phone-sized thumbnails.")
+            XCTAssertEqual(movie.frame.minY, series.frame.minY, accuracy: 2)
+            XCTAssertGreaterThan(movie.frame.minX, series.frame.minX)
+            if app.frame.width < 1024 {
+                XCTAssertGreaterThan(episode.frame.minY, series.frame.minY, "Fit two readable results across an 11-inch iPad.")
             }
-            let artwork = app.images["play.rectangle"].firstMatch
-            XCTAssertEqual(artwork.frame.minX, 20, accuracy: 1)
-            let attachment = XCTAttachment(screenshot: screenshot)
-            attachment.name = "search-leading-alignment-\(arguments.isEmpty ? "borderless" : "framed")"
-            attachment.lifetime = .keepAlways
-            add(attachment)
-            app.terminate()
+            // The fixture poster is dark teal under its white unwatched flag.
+            let posterWidth = series.frame.height * 2 / 3
+            let corner = CGPoint(x: series.frame.minX + posterWidth, y: series.frame.minY)
+            func pixel(atInset fraction: CGFloat) throws -> [UInt8] {
+                try sampleColor(screenshot, in: CGRect(
+                    x: corner.x - fraction * posterWidth, y: corner.y + 0.06 * posterWidth, width: 1, height: 1
+                ))
+            }
+            XCTAssertTrue(try pixel(atInset: 0.08).allSatisfy { $0 > 190 }, "The watch preference must remain visible.")
+            XCTAssertTrue(try pixel(atInset: 0.25).allSatisfy { $0 < 150 }, "The flag must not cover the poster.")
+        } else if app.frame.width < 500 {
+            XCTAssertEqual(movie.frame.minX, series.frame.minX, accuracy: 2)
+            XCTAssertGreaterThan(movie.frame.minY, series.frame.minY)
+            // Just inside the enlarged flag's diagonal, outside the old 20 pt flag.
+            let flag = try sampleColor(screenshot, in: CGRect(
+                x: series.frame.minX + 44, y: series.frame.midY - 32, width: 1, height: 1
+            ))
+            XCTAssertTrue(flag.allSatisfy { $0 > 190 }, "The compact unwatched flag must stand out on the artwork.")
         }
+        let capture = XCTAttachment(screenshot: screenshot)
+        capture.name = "Unified Search - Top Results"
+        capture.lifetime = .keepAlways
+        add(capture)
+        app.buttons["search-scope-movies"].tap()
+        XCTAssertTrue(movie.isHittable)
+        XCTAssertFalse(series.exists)
+        XCTAssertFalse(episode.exists)
+        let outside = app.buttons["search-result-seer:movie:91"]
+        XCTAssertTrue(outside.waitForExistence(timeout: 8))
+        XCTAssertTrue(outside.label.contains("Available to request"), outside.label)
+        XCTAssertFalse(app.buttons["search-scope-notInLibrary"].exists)
+        XCTAssertEqual(field.value as? String, "war")
     }
 
-    private func renderedLeadingEdge(of observation: VNRecognizedTextObservation, in image: CGImage) throws -> CGFloat {
-        // Vision's line boxes include variable whitespace; measure the visible glyphs inside them.
-        let bounds = observation.boundingBox
-        let rect = CGRect(
-            x: bounds.minX * CGFloat(image.width), y: (1 - bounds.maxY) * CGFloat(image.height),
-            width: bounds.width * CGFloat(image.width), height: bounds.height * CGFloat(image.height)
-        ).integral
-        let crop = try XCTUnwrap(image.cropping(to: rect))
-        var pixels = [UInt8](repeating: 0, count: crop.width * crop.height * 4)
-        let context = try XCTUnwrap(CGContext(
-            data: &pixels, width: crop.width, height: crop.height, bitsPerComponent: 8,
-            bytesPerRow: crop.width * 4, space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ))
-        context.draw(crop, in: CGRect(x: 0, y: 0, width: crop.width, height: crop.height))
-        let leading = try XCTUnwrap((0..<crop.width).first { x in
-            (0..<crop.height).contains { y in
-                let offset = (y * crop.width + x) * 4
-                return pixels[offset] > 192 && pixels[offset + 1] > 192 && pixels[offset + 2] > 192
-            }
-        })
-        return (rect.minX + CGFloat(leading)) * app.frame.width / CGFloat(image.width)
+    func testCompactSearchUsesPosterCornerForUnwatchedCountAndRequestMark() throws {
+        let field = launch(arguments: ["--search-with-discover"])
+        try XCTSkipUnless(app.frame.width < 500, "Compact portrait layout")
+        focus(field)
+        field.typeText("indicators")
+        let counted = result("counted")
+        XCTAssertTrue(counted.waitForExistence(timeout: 8))
+        XCTAssertFalse(counted.label.contains("12 unwatched"), counted.label)
+        XCTAssertEqual(counted.value as? String, "Unwatched episodes: 12")
+        let pending = app.buttons["search-result-seer:movie:92"]
+        XCTAssertTrue(pending.waitForExistence(timeout: 8))
+        XCTAssertTrue(pending.label.contains("Requested"), pending.label)
+        let outside = app.buttons["search-result-seer:movie:91"]
+        XCTAssertTrue(outside.label.contains("Available to request"), outside.label)
+        XCTAssertFalse(outside.label.contains("Not in Your Library"), outside.label)
+        XCTAssertFalse(app.buttons["search-scope-notInLibrary"].exists)
+        app.buttons["search-scope-topResults"].tap()
+        assertKeyboardDismissed()
+
+        // Both discovery rows have no poster bitmap in this fixture. The plus
+        // and the requested clock should both paint the top-trailing corner.
+        let shot = app.screenshot()
+        @MainActor func cornerContrast(_ row: XCUIElement) throws -> Int {
+            let center = CGPoint(x: row.frame.minX + 42, y: row.frame.midY - 28)
+            let background = try sampleColor(shot, in: CGRect(x: center.x - 18, y: center.y, width: 2, height: 2))
+            return try [-5, 0, 5].map { offset in
+                let pixel = try sampleColor(shot, in: CGRect(x: center.x + CGFloat(offset) - 1, y: center.y - 1, width: 2, height: 2))
+                return colorDistance(background, pixel)
+            }.max() ?? 0
+        }
+        XCTAssertGreaterThan(try cornerContrast(outside), 90)
+        XCTAssertGreaterThan(try cornerContrast(pending), 90)
+        // Compare the upper-left face on identical placeholders, clear of both glyphs.
+        @MainActor func backing(_ row: XCUIElement) throws -> [UInt8] {
+            try sampleColor(shot, in: CGRect(x: row.frame.minX + 35, y: row.frame.midY - 35.5, width: 2, height: 1))
+        }
+        XCTAssertLessThan(try colorDistance(backing(pending), backing(outside)), 15)
+    }
+
+    func testClearingRestoresBrowseFiltersWithoutDuplicateChrome() {
+        let field = launch(arguments: ["--search-with-discover"])
+        let filters = app.buttons["discover-filter-menu"]
+        XCTAssertTrue(filters.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.staticTexts["Discover"].exists)
+        XCTAssertFalse(app.buttons["discover-settings-avatar"].exists)
+        XCTAssertTrue(app.buttons["search-settings-avatar"].isHittable)
+        filters.tap()
+        app.descendants(matching: .any)["Hide watched"].firstMatch.tap()
+        focus(field)
+        let cancel = app.buttons["Cancel search"]
+        XCTAssertTrue(cancel.isHittable)
+        XCTAssertFalse(filters.exists)
+        field.typeText("war")
+        XCTAssertTrue(result("series").waitForExistence(timeout: 8))
+        XCTAssertFalse(filters.exists)
+        app.buttons["Clear search"].tap()
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        XCTAssertFalse(filters.exists)
+        cancel.tap()
+        XCTAssertTrue(filters.waitForExistence(timeout: 5))
+        filters.tap()
+        XCTAssertTrue(app.buttons["Clear Filters"].waitForExistence(timeout: 5))
+    }
+
+    func testHiddenAndKidsProfilesStayLibraryOnly() {
+        for arguments in [[], ["--search-with-discover", "--search-kids"]] {
+            let field = launch(arguments: arguments)
+            XCTAssertTrue(app.staticTexts["Find movies, TV shows, and episodes across your servers."].exists)
+            XCTAssertFalse(app.buttons["discover-filter-menu"].exists)
+            focus(field)
+            field.typeText("empty")
+            XCTAssertTrue(app.staticTexts[noMatches].waitForExistence(timeout: 8))
+            app.buttons["Clear search"].tap()
+            field.typeText("war")
+            XCTAssertTrue(result("movie").waitForExistence(timeout: 8))
+            XCTAssertFalse(app.buttons["search-scope-notInLibrary"].exists)
+            app.terminate()
+        }
     }
 
     func testContentTapPreservesQueryAcrossSearchStates() {
@@ -103,12 +186,13 @@ final class SearchKeyboardInteractionTests: XCTestCase {
             let field = launch()
             focus(field)
             field.typeText(query)
-            XCTAssertTrue(app.staticTexts.matching(
-                NSPredicate(format: "label BEGINSWITH %@", marker)
-            ).firstMatch.waitForExistence(timeout: 8), app.debugDescription)
             if query == "result" {
-                app.staticTexts["Movies"].tap()
+                XCTAssertTrue(result("01").waitForExistence(timeout: 8), app.debugDescription)
+                app.buttons["search-scope-movies"].tap()
             } else {
+                XCTAssertTrue(app.staticTexts.matching(
+                    NSPredicate(format: "label BEGINSWITH %@", marker)
+                ).firstMatch.waitForExistence(timeout: 8), app.debugDescription)
                 tapBelowHeader(field)
             }
             assertKeyboardDismissed()
@@ -170,7 +254,7 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         let retry = app.buttons["Try Again"]
         XCTAssertTrue(retry.waitForExistence(timeout: 8))
         retry.tap()
-        XCTAssertTrue(app.staticTexts["Keyboard result 01"].waitForExistence(timeout: 8))
+        XCTAssertTrue(result("01").waitForExistence(timeout: 8))
         assertKeyboardDismissed()
         XCTAssertEqual(field.value as? String, "retry")
     }
@@ -179,7 +263,7 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         let field = launch()
         focus(field)
         field.typeText("result")
-        let result = app.staticTexts["Keyboard result 01"].firstMatch
+        let result = self.result("01")
         XCTAssertTrue(result.waitForExistence(timeout: 8))
         result.tap()
         XCTAssertTrue(app.buttons["Play"].firstMatch.waitForExistence(timeout: 8), app.debugDescription)
@@ -191,7 +275,7 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         let field = launch()
         focus(field)
         field.typeText("many")
-        XCTAssertTrue(app.staticTexts["Keyboard result 01"].waitForExistence(timeout: 8))
+        XCTAssertTrue(result("01").waitForExistence(timeout: 8))
         results.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
             .press(forDuration: 0.05, thenDragTo: app.coordinate(
                 withNormalizedOffset: CGVector(dx: 0.5, dy: 0.97)
@@ -204,8 +288,9 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         let field = launch()
         focus(field)
         field.typeText("result")
-        let result = app.staticTexts["Keyboard result 01"].firstMatch
+        let result = self.result("01")
         XCTAssertTrue(result.waitForExistence(timeout: 8))
+        app.buttons["search-scope-movies"].tap()
         result.tap()
         XCTAssertTrue(app.buttons["Play"].firstMatch.waitForExistence(timeout: 8))
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
@@ -214,6 +299,7 @@ final class SearchKeyboardInteractionTests: XCTestCase {
             ))
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, "result")
+        XCTAssertTrue(app.buttons["search-scope-movies"].isSelected)
         XCTAssertTrue(result.isHittable)
         assertKeyboardDismissed()
     }
@@ -222,9 +308,9 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         let field = launch()
         focus(field)
         field.typeText("many")
-        let first = app.staticTexts["Keyboard result 01"].firstMatch
+        let first = result("01")
         XCTAssertTrue(first.waitForExistence(timeout: 8))
-        app.staticTexts["Movies"].tap()
+        app.buttons["search-scope-movies"].tap()
         assertKeyboardDismissed()
         let headerFrame = field.frame
         results.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))

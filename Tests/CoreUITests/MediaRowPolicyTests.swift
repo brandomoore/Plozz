@@ -17,6 +17,12 @@ final class MediaRowPolicyTests: XCTestCase {
         spoilers.isEnabled = true
         XCTAssertEqual(episode.posterCaptionSubtitle(showsRuntime: false, continueWatchingSpoilers: spoilers), "S1 E2")
         XCTAssertEqual(episode.posterCaptionSubtitle(showsRuntime: false), "S1 · E2")
+        episode.seasonNumber = nil
+        XCTAssertNil(episode.episodeCaptionDetail(spoilers: spoilers))
+        spoilers.isEnabled = false
+        XCTAssertEqual(episode.episodeCaptionDetail(spoilers: spoilers), "The Letter")
+        episode.parentTitle = nil
+        XCTAssertNil(episode.episodeCaptionDetail(spoilers: spoilers))
     }
 
     func testQueuedPreviewDoesNotRepeatURLComparison() {

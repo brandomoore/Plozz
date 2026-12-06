@@ -1346,6 +1346,79 @@ final class ShareCatalogStoreTests: XCTestCase {
         XCTAssertEqual(fullTitleHits.map(\.title), ["The Matrix"])
     }
 
+    func testSearchKeepsExactAndLeadingTitlesAcrossKindsBeforeCapping() async throws {
+        let directory = tempDir()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = ShareCatalogStore(accountKey: "search", directory: directory)
+        var assets = (0..<60).flatMap { i in [
+            movie("Movies/A\(i).mkv", title: "Around Time \(i)", year: 2000),
+            episode("TV/A\(i)/E01.mkv", series: "Around Time Again \(i)", season: 1, episode: 1)
+        ] }
+        assets += [
+            movie("Movies/Z1.mkv", title: "Time", year: 1999),
+            movie("Movies/Z2.mkv", title: "Time II", year: 2002),
+            episode("TV/Z/E01.mkv", series: "Time", season: 1, episode: 1),
+            episode("Anime/Z/E01.mkv", series: "Time After Time", season: 1, episode: 1, library: .anime),
+            movie("Movies/Z3.mkv", title: "100%_Real", year: 2002)
+        ]
+        // Differently named editions are one logical hit, not one slot per
+        // title in the leading range (or another slot in the contains pass).
+        for (i, title) in ["%_Real", "%_Real Extended", "An %_Real Cut"].enumerated() {
+            var version = movie("Movies/Edition\(i).mkv", title: title, year: 2001)
+            version.movieKey = "literal-editions"
+            assets.append(version)
+        }
+        await store.upsert(assets, scanID: 1)
+        let session = UserSession(
+            server: MediaServer(id: "share-search-fixture", name: "Fixture",
+                                baseURL: try XCTUnwrap(URL(string: "smb://nas.invalid/media")), provider: .mediaShare),
+            userID: "viewer", userName: "Viewer", deviceID: "device", accessToken: ""
+        )
+        let provider = ShareProvider(session: session, catalogStore: store)
+
+        let hits = try await provider.search(query: "tIME", limit: 4)
+        XCTAssertEqual(hits.count, 4)
+        XCTAssertEqual(Set(hits.filter { $0.kind == .movie }.map(\.title)), ["Time", "Time II"])
+        XCTAssertEqual(Set(hits.filter { $0.kind == .series }.map(\.title)), ["Time", "Time After Time"])
+        let tied = try await provider.search(query: "Around", limit: 2)
+        XCTAssertEqual(Set(tied.map(\.kind)), [.series, .movie])
+        let scoped = try await provider.search(query: "time", limit: 1,
+                                               excludingLibraries: [ShareCatalogID.moviesLibrary, ShareCatalogID.tvLibrary])
+        XCTAssertEqual(scoped.map(\.title), ["Time After Time"])
+        let literal = try await provider.search(query: "%_", limit: 2)
+        XCTAssertEqual(literal.map(\.title), ["%_Real", "100%_Real"])
+    }
+
+    @MainActor
+    func testSearchReadInterruptsLongScanBeforeItsFirstResultAndReusesConnection() async {
+        let directory = tempDir()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let connection = CatalogConnection(url: directory.appendingPathComponent("search.sqlite"))
+        XCTAssertTrue(connection.ensureOpen { _ in true })
+        XCTAssertEqual(sqlite3_create_function_v2(connection.db, "cancel_search", 0, SQLITE_UTF8, nil, {
+            context, _, _ in
+            withUnsafeCurrentTask { $0?.cancel() }
+            sqlite3_result_int(context, 1)
+        }, nil, nil, nil), SQLITE_OK)
+        let completed = await Task { @MainActor in
+            connection.cancellableRead("""
+                WITH RECURSIVE walk(n) AS (
+                  SELECT cancel_search() UNION ALL SELECT n+1 FROM walk WHERE n<1000000
+                ) SELECT MAX(n) FROM walk;
+                """, bind: { _ in }) { _ in
+                    XCTFail("Cancelled before the first aggregate result")
+                    return false
+                }
+        }.value
+        XCTAssertFalse(completed)
+        var value: Int32?
+        XCTAssertTrue(connection.cancellableRead("SELECT 17", bind: { _ in }) {
+            value = sqlite3_column_int($0, 0)
+            return false
+        })
+        XCTAssertEqual(value, 17)
+    }
+
     func testItemResolvesEveryIdShape() async {
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         let key = ShareCatalogID.seriesKey(fromTitle: "The Show")

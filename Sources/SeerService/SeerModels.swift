@@ -30,12 +30,13 @@ struct SeerDiscoverResult: Decodable {
     var backdropPath: String?
     var releaseDate: String?
     var firstAirDate: String?
+    var popularity: Double?
     var mediaInfo: SeerMediaInfo?
     var adult: Bool?
 
     enum CodingKeys: String, CodingKey {
         case id, mediaType, title, name, originalTitle, originalName
-        case overview, posterPath, backdropPath, releaseDate, firstAirDate, mediaInfo, adult
+        case overview, posterPath, backdropPath, releaseDate, firstAirDate, mediaInfo, adult, popularity
     }
 
     init(from decoder: Decoder) throws {
@@ -53,6 +54,7 @@ struct SeerDiscoverResult: Decodable {
         backdropPath = try c.decodeIfPresent(String.self, forKey: .backdropPath)
         releaseDate = try c.decodeIfPresent(String.self, forKey: .releaseDate)
         firstAirDate = try c.decodeIfPresent(String.self, forKey: .firstAirDate)
+        popularity = try c.decodeIfPresent(Double.self, forKey: .popularity)
         mediaInfo = try c.decodeIfPresent(SeerMediaInfo.self, forKey: .mediaInfo)
         adult = try c.decodeIfPresent(Bool.self, forKey: .adult)
     }

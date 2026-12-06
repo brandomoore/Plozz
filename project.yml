@@ -75,6 +75,7 @@ targets:
     deploymentTarget: "18.0"
     sources:
       - path: App/Plozz
+      - path: App/Shared
       - path: App/Privacy/tvOS/PrivacyInfo.xcprivacy
         buildPhase: resources
       - path: App/Resources/Assets.xcassets
@@ -358,6 +359,7 @@ targets:
     deploymentTarget: "18.0"
     sources:
       - path: App/PlozziOS
+      - path: App/Shared
       - path: App/Privacy/iOS/PrivacyInfo.xcprivacy
         buildPhase: resources
       - path: App/Resources/CommunityAssets.xcassets
@@ -511,6 +513,7 @@ targets:
       - path: Tests/HomePresentationSupport/ContentRefreshReturnFixture.swift
       - path: Tests/iOSPresentationHost/DetailInformationFixture.swift
       - path: Tests/DiscoverPresentationSupport/DiscoverBrowseFixture.swift
+      - path: Tests/DiscoverPresentationSupport/SearchFixtureCatalog.swift
       - path: Tests/PlaybackPresentationSupport/PlaybackFailureFixture.swift
       - path: Tests/PlaybackPresentationSupport/DiscReviewFixture.swift
       - path: Tests/LiveTVPresentationSupport/IPTVOrganizationFixture.swift
@@ -555,6 +558,7 @@ targets:
       - path: Tests/HomePresentationSupport/ContentRefreshReturnFixture.swift
       - path: Tests/DiscoverPresentationSupport/DiscoverBrowseFixture.swift
       - path: Tests/AuthPresentationSupport/MobileServerOnboardingFixture.swift
+      - path: Tests/DiscoverPresentationSupport/SearchFixtureCatalog.swift
       - path: Tests/AuthPresentationSupport/OnboardingPreviewHTTP.swift
       - path: Tests/FeatureLiveTVRemoteTests/SourceOnboardingFixture.swift
       - path: Tests/PlaybackPresentationSupport/PlaybackFailureFixture.swift
