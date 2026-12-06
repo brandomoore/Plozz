@@ -42,8 +42,11 @@ saved entities don't authorize playback or watchlist writes after a profile
 switch. The watchlist confirmation names Plozz's list. Plozz doesn't donate
 the household catalog or signed artwork URLs to Spotlight.
 
-The iPhone/iPad **Review Missing Seasons** tool opens the existing season
-picker for an authorized show; it never submits a Seerr request on its own.
+On iPhone/iPad, closing a Siri-launched player returns to the previous tab
+without running the request again. Ordinary detail links still open the title.
+**Review Missing Seasons** takes the show name as text, resolves exact series
+matches after profile admission, and opens the existing season picker.
+It never submits a Seerr request on its own.
 Natural-language custom tools are subject to Apple's Siri AI Developer
 Preview availability. tvOS does not expose that preview API.
 

@@ -487,12 +487,14 @@ extension View {
     func plozziOSPlayerCover<Content: View>(
         item: Binding<PlozziOSPlaybackRequest?>,
         orientation: PlaybackOrientation,
+        onDismiss: (() -> Void)? = nil,
         @ViewBuilder content: @escaping (PlozziOSPlaybackRequest, PlozziOSPlayerOrientation) -> Content
     ) -> some View {
         background {
             PlozziOSPlayerPresentation(
                 item: item,
                 preference: UIDevice.current.userInterfaceIdiom == .phone ? orientation : .auto,
+                onDismiss: onDismiss,
                 content: content
             )
                 .frame(width: 0, height: 0)
@@ -641,6 +643,7 @@ struct PlozziOSPlayerPresentation<Content: View>: UIViewControllerRepresentable 
     @Environment(\.self) private var environment
     @Binding var item: PlozziOSPlaybackRequest?
     let preference: PlaybackOrientation
+    var onDismiss: (() -> Void)? = nil
     let content: (PlozziOSPlaybackRequest, PlozziOSPlayerOrientation) -> Content
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -656,6 +659,7 @@ struct PlozziOSPlayerPresentation<Content: View>: UIViewControllerRepresentable 
         let coordinator = context.coordinator
         coordinator.request = item
         coordinator.preference = preference
+        coordinator.onDismiss = onDismiss
         coordinator.makeContent = { request, orientation in
             AnyView(PresentationContent(request: request, orientation: orientation, content: content)
                 .environment(\.self, environment))
@@ -704,6 +708,7 @@ struct PlozziOSPlayerPresentation<Content: View>: UIViewControllerRepresentable 
         var preference: PlaybackOrientation = .auto
         var makeContent: ((PlozziOSPlaybackRequest, PlozziOSPlayerOrientation) -> AnyView)?
         var clearRequest: ((UUID) -> Void)?
+        var onDismiss: (() -> Void)?
         private var transitioning = false
 
         func close(_ id: UUID) {
@@ -735,6 +740,7 @@ struct PlozziOSPlayerPresentation<Content: View>: UIViewControllerRepresentable 
                         self.presentedID = nil
                         self.transitioning = false
                         PlozziOSWindowOrientation.restoreOrientation(for: window)
+                        if self.request == nil { self.onDismiss?() }
                         self.reconcile()
                     }
                     return

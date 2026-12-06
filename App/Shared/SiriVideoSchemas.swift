@@ -219,11 +219,12 @@ struct ReviewMissingSeasons: AppIntent {
     static let supportedModes: IntentModes = .foreground
     static let authenticationPolicy: IntentAuthenticationPolicy = .requiresAuthentication
 
-    @Parameter(title: "TV Show")
-    var show: PlozzShowEntity
+    @Parameter(title: "TV Show", description: "The name of the show whose missing seasons you want to review.")
+    var show: String
 
+    @MainActor
     func perform() async throws -> some IntentResult {
-        try await SiriVideoCatalog.shared.perform(.reviewMissingSeasons, id: show.id, kind: .series)
+        try VideoActionInbox.shared.submit(show, action: .reviewMissingSeasons)
         return .result()
     }
 }

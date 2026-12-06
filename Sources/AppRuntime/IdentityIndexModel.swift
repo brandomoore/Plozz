@@ -469,6 +469,11 @@ public final class IdentityIndexModel {
         switch link.target {
         case let .spokenTitle(term, action):
             let query = LibrarySearchQuery(term)
+            let kinds: Set<MediaItemKind> = switch action {
+            case .play: [.movie, .series, .episode]
+            case .reviewMissingSeasons: [.series]
+            case .trailer, .addToWatchlist, .removeFromWatchlist: [.movie, .series]
+            }
             var matches: [MediaItem] = []
             for source in accounts where scope.includesAccount(source.account.id) && source.provider.kind != .subsonic {
                 try checkScope()
@@ -481,7 +486,7 @@ public final class IdentityIndexModel {
                 }
                 var seen = Set<String>()
                 for hit in hits where query.matchesSpokenTitle(hit)
-                    && (hit.kind == .movie || hit.kind == .series || (action == .play && hit.kind == .episode))
+                    && kinds.contains(hit.kind)
                     && !hit.isTrailer && !hit.isExtra && !hit.isUpcomingUnaired && hit.locallyValidatedPlayableSource
                     && hit.sourceAccountID.map({ $0 == source.account.id }) != false
                     && scope.allows(accountID: source.account.id, libraryID: hit.libraryID) && seen.insert(hit.id).inserted {

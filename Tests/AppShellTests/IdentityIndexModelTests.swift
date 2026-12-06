@@ -55,6 +55,20 @@ final class IdentityIndexModelTests: XCTestCase {
         XCTAssertEqual(specific.map(\.id), ["62"])
     }
 
+    func testSpokenMissingSeasonsOnlyOffersExactSeriesCopies() async throws {
+        let show = MediaItem(id: "s", title: "South Park", kind: .series)
+        let film = MediaItem(id: "f", title: "South Park", kind: .movie)
+        let episode = MediaItem(id: "e", title: "South Park", kind: .episode)
+        let other = MediaItem(id: "other", title: "South Park Specials", kind: .series)
+        let source = resolved("viewer", movies: [film, episode, other, show])
+        let model = makeModel(accounts: { [source] }).0
+        let inbox = VideoActionInbox()
+        try inbox.submit(" South Park ", action: .reviewMissingSeasons)
+        let request = try XCTUnwrap(inbox.take(XCTUnwrap(inbox.pendingID), for: "viewer"))
+        let results = try await model.resolveMediaLink(request, accounts: [source])
+        XCTAssertEqual(results.map(\.id), [show.id])
+    }
+
     func testSiriEntitiesAreBoundToViewerCopyAndLiveLibraryScope() async throws {
         final class Source: SiriVideoCatalogSource {
             var siriVideoSession: SiriVideoCatalog.Session?
