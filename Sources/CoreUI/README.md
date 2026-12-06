@@ -1205,10 +1205,11 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
   keeps the summary/source concise and wraps native recovery actions at narrow
   widths. Detailed explanations stay behind Details. Inline Settings warnings
   reuse the status content without adopting Home's full rail header.
-- **Mobile media corners** — posters and Continue Watching share a 12pt artwork
+- **Mobile media corners** — posters, Continue Watching, Featured and release cards share a 12pt artwork
   radius at every display size and responsive width. Borderless cards use that
   radius directly; glass frames add their inset to remain concentric. Loaded
-  artwork, missing-art placeholders, and skeletons agree. TV rounding is unchanged.
+  artwork, missing-art placeholders, and skeletons agree. Apple TV keeps its
+  native focus clipping and uses the TV media radius for custom clips.
   Regular artwork progress bars use the shared Detailed bar metric described
   above, including its density and Dynamic Type scaling.
   Mobile library, episode, and download artwork uses the same metric, keeping

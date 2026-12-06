@@ -622,6 +622,12 @@ final class HomeLoadingLayoutTests: XCTestCase {
                         let available = width - inset
                         let slotInset = cardStyle == .framed ? metrics.cardInset : metrics.borderlessCardSideMargin
                         let spacing = PlozziOSMediaRailLayout.stackSpacing(metrics: metrics, cardStyle: cardStyle)
+                        let releases = FeaturedCardLayout.releaseRail(
+                            viewportWidth: width, leadingInset: inset, metrics: metrics, cardStyle: cardStyle,
+                            isPhone: UIDevice.current.userInterfaceIdiom == .phone
+                        )
+                        XCTAssertEqual(releases.size, fitted.artworkSize(for: .landscape, showsSeriesArtwork: true))
+                        XCTAssertEqual(releases.spacing, spacing + 2 * slotInset)
                         for artwork in [posters.posterWidth, posters.landscapeWidth, fitted.continueWatchingWidth] {
                             let stride = artwork + 2 * slotInset + spacing
                             let count = floor(available / stride)
@@ -679,6 +685,7 @@ final class HomeLoadingLayoutTests: XCTestCase {
     }
 
     func testRenderedTouchContinueWatchingKeepsWholeCardsAndQuarterPeek() async throws {
+        enum Rail { case poster, episode, series, release }
         let fixture = try Fixture()
         defer { fixture.close() }
         let url = try XCTUnwrap(URL(string: "https://ipad-rail.invalid/\(UUID()).png"))
@@ -700,17 +707,31 @@ final class HomeLoadingLayoutTests: XCTestCase {
             MediaItem(id: "ipad-peek-\($0)", title: "Movie", kind: .movie,
                       posterURL: url, backdropURL: url, allowsTitleBasedMetadataMatching: false)
         }
-        for (width, rtl): (CGFloat, Bool) in [(390, false), (600, false), (768, false), (1194, false), (390, true)] {
+        let releases = items.map {
+            UpcomingRelease(id: $0.id, titleKey: $0.id, item: $0, date: .now, datePrecision: .dateOnly,
+                            kind: .digital, interests: [.watchlist])
+        }
+        for (width, rtl, density): (CGFloat, Bool, UIDensity) in [
+            (390, false, .micro), (390, false, .standard), (600, false, .standard),
+            (768, false, .standard), (1194, false, .standard), (390, true, .standard)
+        ] {
             for cardStyle in [CardStyle.borderless, .framed] {
-                for mode in 0..<3 {
+                var continueWatchingWidth: CGFloat?
+                let rails: [Rail] = density == .micro ? [.series, .release] : [.poster, .episode, .series]
+                for rail in rails {
                     fixture.mount(
                         ScrollView {
-                            PlozziOSHomeMediaRail(
-                                title: Text(verbatim: "Collection"), items: items,
-                                style: mode == 0 ? .poster : .landscape, appModel: fixture.app,
-                                showsResumeChip: mode != 0, showsSeriesArtwork: mode == 2
-                            )
+                            if rail == .release {
+                                UpcomingHomeRow(releases: releases, onSeeAll: {})
+                            } else {
+                                PlozziOSHomeMediaRail(
+                                    title: Text(verbatim: "Collection"), items: items,
+                                    style: rail == .poster ? .poster : .landscape, appModel: fixture.app,
+                                    showsResumeChip: rail != .poster, showsSeriesArtwork: rail == .series
+                                )
+                            }
                         }
+                        .environment(\.plozzMetrics, .touch(density: density))
                         .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight)
                         .environment(\.plozzCardStyle, cardStyle)
                         .environment(\.plozzArtworkSettings, ArtworkSettings(preference: .library))
@@ -719,24 +740,37 @@ final class HomeLoadingLayoutTests: XCTestCase {
                     )
                     try await fixture.settle()
                     var image = renderedImage(fixture.window)
-                    var runs = try blueArtworkRuns(in: image, y: 100)
+                    // Stay below the rounded corners and above the date on narrow iPad cards.
+                    let sampleY: CGFloat = density == .micro ? 57 : 100
+                    var runs = try blueArtworkRuns(in: image, y: sampleY)
                     let deadline = ContinuousClock.now + .seconds(3)
                     while runs.isEmpty, ContinuousClock.now < deadline {
                         try await fixture.settle()
                         image = renderedImage(fixture.window)
-                        runs = try blueArtworkRuns(in: image, y: 100)
+                        runs = try blueArtworkRuns(in: image, y: sampleY)
                     }
                     let attachment = XCTAttachment(image: image)
-                    attachment.name = "touch-peek-\(Int(width))-\(cardStyle)-mode-\(mode)-rtl-\(rtl)"
+                    attachment.name = "touch-peek-\(Int(width))-\(density)-\(cardStyle)-\(rail)-rtl-\(rtl)"
                     attachment.lifetime = .keepAlways
                     add(attachment)
                     let logical = rtl ? runs.reversed().map { (width - $0.upperBound)..<(width - $0.lowerBound) } : runs
                     let first = try XCTUnwrap(logical.first)
                     let last = try XCTUnwrap(logical.last)
+                    let paintedWidth = first.upperBound - first.lowerBound
+                    if rail == .series { continueWatchingWidth = paintedWidth }
+                    if rail == .release {
+                        XCTAssertEqual(paintedWidth, try XCTUnwrap(continueWatchingWidth), accuracy: 1)
+                        if UIDevice.current.userInterfaceIdiom == .phone {
+                            XCTAssertGreaterThanOrEqual(paintedWidth, 132, "Micro should no longer squeeze three cards onto this phone.")
+                            XCTAssertEqual(logical.count - 1, 2)
+                        } else {
+                            XCTAssertEqual(logical.count - 1, 3, "Narrow iPad windows keep their original density.")
+                        }
+                    }
                     XCTAssertEqual(first.lowerBound, width < 600 ? 22 : 36, accuracy: 1.5)
                     XCTAssertEqual(last.upperBound, width, accuracy: 1)
                     let peek = last.upperBound - last.lowerBound
-                    print("RAIL_INK viewport=\(width) rtl=\(rtl) style=\(cardStyle) mode=\(mode) n=\(logical.count-1) full=\(first.upperBound-first.lowerBound) peek=\(peek)")
+                    print("RAIL_INK viewport=\(width) rtl=\(rtl) style=\(cardStyle) rail=\(rail) density=\(density) n=\(logical.count-1) full=\(paintedWidth) peek=\(peek)")
                     XCTAssertGreaterThanOrEqual(runs.count, 2)
                     XCTAssertEqual(peek, (first.upperBound - first.lowerBound) / 4, accuracy: 1.5)
                     for run in logical.dropLast() {

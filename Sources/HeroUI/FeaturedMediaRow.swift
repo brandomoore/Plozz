@@ -36,6 +36,7 @@ public struct FeaturedMediaRow: View {
     @State private var focusedID: String?
     @State private var isSettled = true
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.plozzMetrics) private var metrics
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private var onBrowse: (() -> Void)?
     private var usesRowBrowsing = false
@@ -156,7 +157,7 @@ public struct FeaturedMediaRow: View {
             )
             .overlay {
                 if pendingRemovalIDs.contains(item.stablePresentationID) {
-                    WatchlistRemovalOverlay().clipShape(RoundedRectangle(cornerRadius: 20))
+                    WatchlistRemovalOverlay().clipShape(RoundedRectangle(cornerRadius: metrics.borderlessLandscapeCornerRadius, style: .continuous))
                 }
             }
             .id(item.stablePresentationID)

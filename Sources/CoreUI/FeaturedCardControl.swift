@@ -12,6 +12,7 @@ public struct FeaturedCardControl<Video: View>: View {
     private let onSelect: () -> Void
     private let video: Video
     @PlozzCardFocus private var focused: Bool
+    @Environment(\.plozzMetrics) private var metrics
     @Environment(\.plozzCardFocusStyle) private var focusStyle
     #if os(iOS)
     private var onArtworkSelect: ((MediaArtworkZoomSource) -> Void)?
@@ -53,8 +54,8 @@ public struct FeaturedCardControl<Video: View>: View {
             else { onSelect() }
         } label: {
             artwork
-                .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                .mediaArtworkZoomSource(cornerRadius: 20)
+                .contentShape(RoundedRectangle(cornerRadius: metrics.borderlessLandscapeCornerRadius, style: .continuous))
+                .mediaArtworkZoomSource(cornerRadius: metrics.borderlessLandscapeCornerRadius)
                 .mediaItemContextMenu(for: item)
         }
         .buttonStyle(.plain)
@@ -67,8 +68,8 @@ public struct FeaturedCardControl<Video: View>: View {
             artwork.nativeButton(focus: $focused, action: onSelect)
         } else {
             artwork
-                .plozzFocusHalo(cornerRadius: 20, focusScale: 1.04, isFocused: focused)
-                .focusableCard(isFocused: $focused, cornerRadius: 20, action: onSelect)
+                .plozzFocusHalo(cornerRadius: metrics.borderlessLandscapeCornerRadius, focusScale: 1.04, isFocused: focused)
+                .focusableCard(isFocused: $focused, cornerRadius: metrics.borderlessLandscapeCornerRadius, action: onSelect)
                 .accessibilityLabel(spoilers.shouldHideText(for: item) ? Text(spoilers.maskedTitle(for: item)) : Text(verbatim: item.title))
                 .accessibilityValue(Text(verbatim: subtitle ?? ""), isEnabled: subtitle != nil)
                 .plozzCardFocusTransition(isFocused: focused)

@@ -17,6 +17,30 @@ public enum FeaturedCardLayout {
         return scrimStops.last!.opacity
     }
 
+    public static func releaseRail(
+        viewportWidth: CGFloat, leadingInset: CGFloat, metrics: PlozzMetrics, cardStyle: CardStyle, isPhone: Bool
+    ) -> (size: CGSize, spacing: CGFloat) {
+        #if os(iOS)
+        if !metrics.usesDesktopSizing {
+            let rail = PlozziOSMediaRailLayout.continueWatchingRail(
+                in: viewportWidth, inset: leadingInset, metrics: metrics, cardStyle: cardStyle, isPhone: isPhone
+            )
+            return (rail.metrics.artworkSize(for: .landscape, showsSeriesArtwork: true), rail.artworkGap)
+        }
+        #endif
+        #if os(tvOS)
+        let television = true
+        #else
+        let television = false
+        #endif
+        return rail(
+            viewportWidth: viewportWidth, television: television,
+            textWidthScale: max(metrics.scale, metrics.cardTitleFontSize / (television ? 30 : 15)),
+            maximumArtworkWidth: metrics.maximumRailArtworkWidth(aspect: 4 / 3, cardStyle: .borderless, showsCaption: false),
+            releaseCards: true, desktop: metrics.usesDesktopSizing, leadingInset: leadingInset
+        )
+    }
+
     public static func rail(
         viewportWidth: CGFloat, television: Bool, textWidthScale: CGFloat = 1, maximumArtworkWidth: CGFloat? = nil,
         releaseCards: Bool = false, desktop: Bool = false, leadingInset: CGFloat? = nil
@@ -123,7 +147,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
             if usesNativeClipping || nativeFocusSurface {
                 layers { artwork }
             } else {
-                layers { artwork }.clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                layers { artwork }.clipShape(RoundedRectangle(cornerRadius: metrics.borderlessLandscapeCornerRadius, style: .continuous))
             }
         }
         .accessibilityElement(children: .ignore)

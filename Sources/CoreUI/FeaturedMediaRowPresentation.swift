@@ -7,6 +7,7 @@ public struct HomeFeaturedLibraryArtwork: View {
     let library: AggregatedLibrary
     let source: LibraryArtworkSource?
     let size: CGSize
+    @Environment(\.plozzMetrics) private var metrics
 
     public init(library: AggregatedLibrary, source: LibraryArtworkSource?, size: CGSize) {
         self.library = library
@@ -31,7 +32,7 @@ public struct HomeFeaturedLibraryArtwork: View {
                 .foregroundStyle(.white)
                 .padding()
             }
-            .clipShape(RoundedRectangle(cornerRadius: 20))
+            .clipShape(RoundedRectangle(cornerRadius: metrics.borderlessLandscapeCornerRadius, style: .continuous))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(library.library.displayName)
             .accessibilityValue(Text(verbatim: library.serverName))
@@ -55,7 +56,9 @@ public struct FeaturedMediaRowPresentation<Cards: View>: View {
     @Environment(\.mediaRowSizingViewportWidth) private var sizingViewportWidth
     #else
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.plozziOSHomeViewportWidth) private var homeViewportWidth
     #endif
+    @Environment(\.plozzCardStyle) private var cardStyle
     @Environment(\.plozzNavigationContentInset) private var navigationInset
     @Environment(\.plozzPinnedSidebarActive) private var pinnedSidebarActive
     @Environment(\.plozzMetrics) private var metrics
@@ -106,16 +109,22 @@ public struct FeaturedMediaRowPresentation<Cards: View>: View {
         #if os(tvOS)
         sizingViewportWidth ?? viewportWidth
         #else
-        viewportWidth
+        releaseCards && homeViewportWidth > 0 ? homeViewportWidth : viewportWidth
         #endif
     }
 
     private var featuredGeometry: (size: CGSize, spacing: CGFloat) {
-        FeaturedCardLayout.rail(
+        if releaseCards {
+            return FeaturedCardLayout.releaseRail(
+                viewportWidth: fittedViewportWidth, leadingInset: inset, metrics: metrics,
+                cardStyle: cardStyle, isPhone: UIDevice.current.userInterfaceIdiom == .phone
+            )
+        }
+        return FeaturedCardLayout.rail(
             viewportWidth: fittedViewportWidth, television: television,
-            textWidthScale: releaseCards ? max(metrics.scale, metrics.cardTitleFontSize / (television ? 30 : 15)) : metrics.railTextWidthScale,
-            maximumArtworkWidth: metrics.maximumRailArtworkWidth(aspect: releaseCards ? 4 / 3 : 4 / 5, cardStyle: .borderless, showsCaption: false),
-            releaseCards: releaseCards, desktop: metrics.usesDesktopSizing, leadingInset: inset
+            textWidthScale: metrics.railTextWidthScale,
+            maximumArtworkWidth: metrics.maximumRailArtworkWidth(aspect: 4 / 5, cardStyle: .borderless, showsCaption: false),
+            desktop: metrics.usesDesktopSizing, leadingInset: inset
         )
     }
 
@@ -166,7 +175,7 @@ public struct FeaturedMediaRowPresentation<Cards: View>: View {
             ScrollView(.horizontal) {
                 HStack(spacing: cardSpacing) {
                     ForEach(0..<max(2, Int(ceil(fittedViewportWidth / (size.width + cardSpacing))) + 1), id: \.self) { _ in
-                        RoundedRectangle(cornerRadius: 24)
+                        RoundedRectangle(cornerRadius: metrics.borderlessLandscapeCornerRadius, style: .continuous)
                             .fill(palette.fill)
                             .frame(width: size.width, height: size.height)
                     }

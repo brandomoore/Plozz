@@ -119,6 +119,19 @@ public enum PlozziOSMediaRailLayout {
         pageInset - (cardStyle == .framed ? metrics.cardInset : metrics.borderlessCardSideMargin)
     }
 
+    /// Release cards have no frame or invisible side margins; use the same painted gap as Continue Watching.
+    public static func continueWatchingRail(
+        in width: CGFloat, inset: CGFloat, metrics: PlozzMetrics, cardStyle: CardStyle, isPhone: Bool
+    ) -> (metrics: PlozzMetrics, artworkGap: CGFloat) {
+        let spacing = stackSpacing(metrics: metrics, cardStyle: cardStyle)
+        let margin = cardStyle == .framed ? metrics.cardInset : metrics.borderlessCardSideMargin
+        let fitted = metrics.fittingContinueWatchingRail(
+            in: width, leadingInset: inset, spacing: spacing, cardStyle: cardStyle,
+            minimumArtworkWidth: isPhone ? 132 : 0
+        )
+        return (fitted, spacing + 2 * margin)
+    }
+
     /// Exclude the card's invisible side margins from the visible artwork gap.
     public static func stackSpacing(
         metrics: PlozzMetrics, cardStyle: CardStyle,
@@ -330,9 +343,10 @@ public struct PlozziOSHomeRailLayout<Content: View>: View {
         let resolved = metrics.sizingPosters(width: artworkWidth(for: count))
             .sizingLandscape(width: artworkWidth(for: landscapeCount))
         guard isContinueWatching else { return resolved }
-        return resolved.fittingContinueWatchingRail(
-            in: width, leadingInset: inset, spacing: spacing, cardStyle: cardStyle
-        )
+        return PlozziOSMediaRailLayout.continueWatchingRail(
+            in: width, inset: inset, metrics: resolved, cardStyle: cardStyle,
+            isPhone: UIDevice.current.userInterfaceIdiom == .phone
+        ).metrics
     }
 }
 

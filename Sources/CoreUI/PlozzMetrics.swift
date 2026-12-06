@@ -450,7 +450,7 @@ public struct PlozzMetrics: Equatable, Sendable {
 
     public func fittingContinueWatchingRail(
         in viewportWidth: CGFloat, leadingInset: CGFloat,
-        spacing: CGFloat, cardStyle: CardStyle
+        spacing: CGFloat, cardStyle: CardStyle, minimumArtworkWidth: CGFloat = 0
     ) -> Self {
         guard !usesDesktopSizing, viewportWidth.isFinite, viewportWidth > 0 else { return self }
         let margin = cardStyle == .framed ? cardInset : borderlessCardSideMargin
@@ -462,9 +462,15 @@ public struct PlozzMetrics: Equatable, Sendable {
         let standardLandscapeWidth = (PlozzTheme.Metrics.landscapeWidth * geometryScale).rounded()
         let standardWidth = (standardLandscapeWidth * ContinueWatchingCardShape.widthScale).rounded()
         let sizeScale = continueWatchingTargetWidth / standardWidth
-        let columns = max(1, floor(standardColumns / sizeScale))
+        var columns = max(1, Int(floor(standardColumns / sizeScale)))
+        if minimumArtworkWidth > 0 {
+            columns = min(columns, MediaRailLayout.wholeCards(
+                available: available, preferredSlot: minimumArtworkWidth + 2 * margin,
+                spacing: spacing, sideMargin: margin, rounding: .down
+            ))
+        }
         let artworkWidth = max(1, MediaRailLayout.slotWidth(
-            available: available, count: Int(columns), spacing: spacing, sideMargin: margin
+            available: available, count: columns, spacing: spacing, sideMargin: margin
         ) - 2 * margin)
         var result = self
         result.continueWatchingWidth = artworkWidth

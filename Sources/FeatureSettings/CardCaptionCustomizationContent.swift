@@ -410,7 +410,7 @@ struct HomeRowLayoutDiagram: View {
         CardLabelPreviewRow(
             row: .init(view: .home, showsLabels: !releaseCards && style != .featured, highlighted: false),
             preview: .init(page: .home, rows: [], layout: .landscape),
-            style: releaseCards ? .borderless : surface, title: title, layout: style,
+            style: surface, title: title, layout: style,
             showsLogo: releaseCards || (style == .landscape && logo == .on), releaseCards: releaseCards
         )
         #if os(tvOS)
@@ -449,7 +449,8 @@ private struct CardLabelPreviewRow: View {
     var body: some View {
         let geometry = SettingsIllustrationCardGeometry(
             row: row, preview: preview, style: style, metrics: metrics,
-            playbackDetails: playbackDetails, viewportWidth: viewportWidth, layout: layout, releaseCards: releaseCards
+            playbackDetails: playbackDetails, viewportWidth: viewportWidth, layout: layout, releaseCards: releaseCards,
+            isPhone: UIDevice.current.userInterfaceIdiom == .phone
         )
         VStack(alignment: .leading, spacing: 8) {
             if !preview.isGrid {
@@ -466,7 +467,7 @@ private struct CardLabelPreviewRow: View {
                     context.scaleBy(x: -1, y: 1)
                 }
                 for card in geometry.cards {
-                    if style == .framed {
+                    if style == .framed && !releaseCards {
                         context.fill(Path(roundedRect: card.surface, cornerRadius: 4), with: .color(palette.fill))
                     }
                     let artwork = Path(roundedRect: card.artwork, cornerRadius: 3)
@@ -544,7 +545,7 @@ struct SettingsIllustrationCardGeometry {
     init(
         row: CardLabelScopePreview.Row, preview: CardLabelScopePreview.Snapshot,
         style: CardStyle, metrics: PlozzMetrics, playbackDetails: ContinueWatchingPlaybackDetails,
-        viewportWidth: CGFloat, layout: CollectionSection.CardStyle? = nil, releaseCards: Bool = false
+        viewportWidth: CGFloat, layout: CollectionSection.CardStyle? = nil, releaseCards: Bool = false, isPhone: Bool = false
     ) {
         let landscape = layout.map { $0 == .landscape } ?? (row.isContinueWatching ? preview.layout == .landscape
             : row.view == .episodes || row.view == .extras || row.view == .homeLibraries)
@@ -562,16 +563,28 @@ struct SettingsIllustrationCardGeometry {
         #else
         let isEpisode = false
         #endif
-        if releaseCards || layout == .featured {
+        var artworkGap = Self.visibleGap(metrics: metrics, style: style)
+        var illustrationViewport = viewportWidth
+        if releaseCards {
             #if os(tvOS)
-            size = FeaturedCardLayout.rail(viewportWidth: viewportWidth, television: true, releaseCards: releaseCards).size
+            let leading = PlozzTheme.Metrics.screenPadding
             #else
-            size = FeaturedCardLayout.rail(viewportWidth: viewportWidth, television: false, releaseCards: releaseCards).size
+            let leading = PlozziOSMediaRailLayout.pageInset(for: viewportWidth < 600 ? .compact : .regular,
+                                                            usesDesktopSizing: metrics.usesDesktopSizing)
+            #endif
+            (size, artworkGap) = FeaturedCardLayout.releaseRail(viewportWidth: viewportWidth, leadingInset: leading,
+                                                                metrics: metrics, cardStyle: style, isPhone: isPhone)
+            illustrationViewport -= leading
+        } else if layout == .featured {
+            #if os(tvOS)
+            size = FeaturedCardLayout.size(viewportWidth: viewportWidth, television: true)
+            #else
+            size = FeaturedCardLayout.size(viewportWidth: viewportWidth, television: false)
             #endif
         }
-        let scale = Self.width / viewportWidth
-        let inset = style == .framed ? metrics.cardInset * scale : 0
-        let spacing = Self.visibleGap(metrics: metrics, style: style) * scale
+        let scale = Self.width / illustrationViewport
+        let inset = style == .framed && !releaseCards ? metrics.cardInset * scale : 0
+        let spacing = artworkGap * scale
         let captionGap = max(3, (landscape ? metrics.landscapeCaptionTopSpacing : metrics.posterCaptionTopSpacing) * scale)
         let captionHeight = max(2, metrics.cardTitleFontSize * scale * 0.65)
         let captionLineGap = max(2, captionHeight * 0.6)
@@ -580,7 +593,7 @@ struct SettingsIllustrationCardGeometry {
         if preview.isGrid {
             columns = max(2, Int(viewportWidth / (metrics.posterWidth + metrics.gridSpacing)))
             artworkWidth = (Self.width - CGFloat(columns - 1) * spacing) / CGFloat(columns) - inset * 2
-        } else if layout != nil {
+        } else if layout != nil && !releaseCards {
             let available = Self.width - inset
             let gap = spacing + inset * 2
             let whole = MediaRailLayout.wholeCards(available: available, preferredSlot: size.width * scale, spacing: gap)

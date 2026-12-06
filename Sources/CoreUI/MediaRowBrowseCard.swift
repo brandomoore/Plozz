@@ -48,7 +48,7 @@ public struct MediaRowBrowseCard: View {
     }
 
     private var radius: CGFloat {
-        if featuredSize != nil { return 20 }
+        if featuredSize != nil { return metrics.borderlessLandscapeCornerRadius }
         return style == .poster ? metrics.posterArtworkCornerRadius : metrics.landscapeArtworkCornerRadius
     }
 

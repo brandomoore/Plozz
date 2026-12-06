@@ -322,15 +322,16 @@ a known air time drops out at that time; a date-only episode stays eligible thro
 its local air date unless the viewer's episode history rules it out. A batch shows
 only its remaining episodes and stays in Coming Soon while it includes the premiere.
 The full calendar keeps the original release dates and complete batches.
-Both Home release rows default to 4:3 artwork cards. Like Continue Watching,
+Both Home release rows default to artwork cards. On iPhone and iPad their
+artwork matches landscape Continue Watching's series-artwork width, height,
+and gaps at the same density and text size. Apple TV retains its 4:3 layout. Like Continue Watching,
 they mirror the bottom edge of the picture beneath the logo (or text title),
 release cue, and date. Only the reflection softens; Reduce
 Transparency keeps it sharp. A subtle gradient replaces a solid text background.
 The date has two lines: an abbreviated weekday for the viewer’s current calendar
 week, or an abbreviated month otherwise, above the day number. The number always
 shares its baseline with the release cue. These are part of the card,
-not optional captions. At standard density an iPhone shows two cards and a quarter
-of the next. Editing either row can restore Posters or Landscape independently,
+not optional captions. Editing either row can restore Posters or Landscape independently,
 or select Featured; saved overrides are not migrated. Poster and Landscape keep
 their usual caption policy. Showcase still reports the focused release to the hero.
 The calendar keeps its date headings
@@ -415,13 +416,16 @@ read the active profile's selected-version download index; mounting a card does
 not start a registry task or scan unrelated downloads for a source ID. Detail-art prewarming validates the current viewer
 once and uses that same scope for both the snapshot cache and bitmap replay.
 
+On iPhone, landscape Continue Watching and the default release cards fit fewer
+whole cards rather than shrinking the artwork below 132 points wide. They still
+show a quarter of the next picture when more content is available.
 On iPad, landscape Continue Watching fits complete cards and matches the next
 poster card's visible peek at the same viewport width. Standard density uses
 four cards in wide windows, three at intermediate widths, and two in narrow
 windows. Density and larger text can change that count to retain readable cards.
 Series-artwork and episode-thumbnail modes share this width policy, including
 their loading and reserved footprints. Poster-layout Continue Watching, other
-poster and landscape rails, iPhone sizing, and Mac's existing fitting policy are
+poster and landscape rails, and Mac's existing fitting policy are
 unchanged.
 
 Mobile landscape playback chips give up the play glyph before compressing their
