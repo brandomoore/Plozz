@@ -669,6 +669,59 @@ final class ShowcaseNavigationTests: XCTestCase {
         try checkProgressiveRows(layout: "--immersive-home", libraryRows: false)
     }
 
+    func testFeaturedShowcaseDownEntersReadyRowBeforeResume() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        let notification = "com.thatcube.Plozz.HomeFixtureRows.\(UUID().uuidString)"
+        app.launchArguments = ["--production-home-fixture", "--pinned-home", "--progressive-home-load",
+                               "--hero-showcase-home", "--cached-home-hero"]
+        app.launchEnvironment["PLOZZ_HOME_ROWS_RELEASE_NOTIFICATION"] = notification
+        app.launch()
+        defer {
+            notify_post(notification)
+            app.terminate()
+        }
+
+        let hero = app.buttons["home-hero-action-row"]
+        let recent = app.staticTexts["home-fixture-latest-state"]
+        let resume = app.staticTexts["home-fixture-resume-state"]
+        let ready = NSPredicate { _, _ in recent.exists && recent.label == "ready" && hero.hasFocus }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)],
+                                      timeout: 30), .completed)
+        XCTAssertEqual(resume.label, "pending")
+        let card = app.buttons.matching(NSPredicate(format: "hasFocus == true AND label MATCHES %@",
+                                                    "Fixture movie [0-9]+")).firstMatch
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(card.waitForExistence(timeout: 10), "One Down must reach a real card, not the loading slot.")
+        let first = try XCTUnwrap(Int(card.label.split(separator: " ").last ?? ""))
+        XCTAssertTrue((24..<43).contains(first), "Expected the ready Recently Added shelf.")
+        XCUIRemote.shared.press(.up)
+        let returned = NSPredicate { _, _ in hero.hasFocus }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: returned, object: nil)],
+                                      timeout: 10), .completed)
+        XCUIRemote.shared.press(.down)
+        XCTAssertTrue(card.waitForExistence(timeout: 10))
+        XCUIRemote.shared.press(.right)
+        let nextTitle = "Fixture movie \(first + 1)"
+        var anchor = CGRect.null
+        let focused = NSPredicate { _, _ in
+            guard let match = try? card.snapshot(), match.label == nextTitle else { return false }
+            defer { anchor = match.frame }
+            return match.frame == anchor
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: focused, object: nil)],
+                                      timeout: 10), .completed)
+        XCTAssertEqual(resume.label, "pending")
+        XCTAssertEqual(notify_post(notification), UInt32(NOTIFY_STATUS_OK))
+        let loaded = NSPredicate { _, _ in
+            guard resume.label == "ready", let match = try? card.snapshot() else { return false }
+            return match.label == nextTitle && abs(match.frame.minX - anchor.minX) < 0.5
+                && abs(match.frame.minY - anchor.minY) < 0.5
+        }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: loaded, object: nil)],
+                                      timeout: 15), .completed, "Late resume data must preserve the card and its position.")
+    }
+
     func testLoadingFocusRespectsEveryStyleAndContinueWatchingCardVariation() throws {
         for focusStyle in ["system", "highlight", "outlined"] {
             for framed in [false, true] {
