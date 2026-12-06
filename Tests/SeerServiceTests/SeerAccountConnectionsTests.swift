@@ -280,9 +280,11 @@ final class SeerAccountConnectionsTests: XCTestCase {
         let service = configuredService(profile: profile, http: http)
         service.refusesAdminRequests = { true }
         try service.saveAccount(account(), expectedProfileID: profile.id, expectedRevision: service.connectionRevision)
+        let revision = service.personalRequestsRevision
         let result = await service.request(MediaItem(id: "seer:movie:17", title: "Fixture", kind: .movie))
         XCTAssertEqual(result, .failure(.noPermission))
         XCTAssertEqual(http.sentPaths, ["/api/v1/auth/me"])
+        XCTAssertEqual(service.personalRequestsRevision, revision)
     }
 
     @MainActor
@@ -293,9 +295,11 @@ final class SeerAccountConnectionsTests: XCTestCase {
         http.stub(pathSuffix: "/request", json: #"{"message":"Already requested"}"#, status: 409)
         let service = configuredService(profile: profile, http: http)
         try service.saveAccount(account(), expectedProfileID: profile.id, expectedRevision: service.connectionRevision)
+        let revision = service.personalRequestsRevision
         let result = await service.request(MediaItem(id: "seer:movie:17", title: "Fixture", kind: .movie))
         XCTAssertEqual(result, .failure(.alreadyRequested))
         XCTAssertEqual(http.sentPaths, ["/api/v1/auth/me", "/api/v1/request"])
+        XCTAssertEqual(service.personalRequestsRevision, revision)
         XCTAssertNil(service.profileConnections.lastSuccessfulID)
     }
 

@@ -216,18 +216,30 @@ public final class SeerService {
             offset += page.results.count
             if offset >= total { break }
         }
-        var items: [MediaItem] = []
-        for mediaType in ["movie", "tv"] {
-            for id in titles[mediaType, default: []].sorted() {
-                try Task.checkCancellation()
-                let result = try await client.requestedTitle(mediaType: mediaType, tmdbID: id, language: language)
-                guard revision == connectionRevision else { throw CancellationError() }
-                guard result.id == id, result.mediaType == mediaType,
-                      let item = SeerMapper.mediaItem(from: result) else { throw AppError.invalidResponse }
-                items.append(item)
-            }
+        let ordered = ["movie", "tv"].flatMap { type in
+            titles[type, default: []].sorted().map { (type, $0) }
         }
-        return items
+        return try await withThrowingTaskGroup(of: (Int, MediaItem).self) { group in
+            var items: [(Int, MediaItem)] = []
+            for (index, title) in ordered.enumerated() {
+                if index >= 4, let item = try await group.next() { items.append(item) }
+                group.addTask { @MainActor in
+                    try Task.checkCancellation()
+                    guard revision == self.connectionRevision else { throw CancellationError() }
+                    let (mediaType, id) = title
+                    let result = try await client.requestedTitle(mediaType: mediaType, tmdbID: id, language: language)
+                    try Task.checkCancellation()
+                    guard revision == self.connectionRevision else { throw CancellationError() }
+                    guard result.id == id, result.mediaType == mediaType,
+                          let item = SeerMapper.mediaItem(from: result) else { throw AppError.invalidResponse }
+                    return (index, item)
+                }
+            }
+            for try await item in group { items.append(item) }
+            try Task.checkCancellation()
+            guard revision == connectionRevision else { throw CancellationError() }
+            return items.sorted { $0.0 < $1.0 }.map(\.1)
+        }
     }
 
     private static func loadConfig(from store: SeerConnectionStoring) -> SeerConfig {
@@ -1013,12 +1025,6 @@ public final class SeerService {
             languageProfileId: isTV ? server?.activeLanguageProfileId : nil
         )
 
-        defer {
-            if activeRevision == connectionRevision {
-                personalRequestsRevision &+= 1
-                NotificationCenter.default.post(name: .personalRequestsDidChange, object: nil)
-            }
-        }
         do {
             var verifiedPermissions: Int?
             if profileSource != nil, let baseURL = activeConfig.baseURL {
@@ -1050,6 +1056,14 @@ public final class SeerService {
                profileSource != nil ? (verifiedPermissions.map { $0 & 2 != 0 } ?? true) : identity == .admin {
                 return .failure(.noPermission)
             }
+            // A transport or server failure after the POST can conceal a committed request.
+            var mayHaveChanged = true
+            defer {
+                if mayHaveChanged, activeRevision == connectionRevision {
+                    personalRequestsRevision &+= 1
+                    NotificationCenter.default.post(name: .personalRequestsDidChange, object: nil)
+                }
+            }
             let result = try await activeClient.createRequest(body, actingUserID: actingUserID)
             synchronizeProfile()
             if profileSource != nil,
@@ -1072,6 +1086,7 @@ public final class SeerService {
                 }
                 return outcome
             case let .failed(status, message):
+                mayHaveChanged = ![400, 401, 403, 404, 409, 422, 429].contains(status)
                 // A 409 means Overseerr already has a request for this title. If
                 // that existing request is FAILED or DECLINED it's a dead artifact
                 // that blocks re-requesting — clear it and recreate a fresh one so
@@ -1082,7 +1097,8 @@ public final class SeerService {
                         tmdbID: tmdbID,
                         body: body,
                         client: activeClient,
-                        actingUserID: actingUserID
+                        actingUserID: actingUserID,
+                        willMutate: { mayHaveChanged = true }
                     )
                 }
                 if status == 401, activeConfig.session != nil { return .failure(.signInRequired) }
@@ -1133,7 +1149,8 @@ public final class SeerService {
         tmdbID: Int,
         body: SeerRequestBody,
         client: SeerClient,
-        actingUserID: Int?
+        actingUserID: Int?,
+        willMutate: () -> Void
     ) async -> SeerRequestOutcome {
         // MediaRequestStatus: pending=1, approved=2, declined=3, failed=4,
         // completed=5. Non-4k only — Plozz never requests 4k.
@@ -1153,6 +1170,7 @@ public final class SeerService {
         }
         switch request.status {
         case 4: // FAILED — try Overseerr's retry first (reuses the existing row).
+            willMutate()
             if let retry = try? await client.retryRequest(id: requestID, actingUserID: actingUserID) {
                 switch retry {
                 case let .created(response, status, rawBody):
@@ -1165,6 +1183,7 @@ public final class SeerService {
             // Retry unavailable/ineffective — delete the dead request and recreate.
             return await deleteAndRecreate(requestID: requestID, body: body, client: client, actingUserID: actingUserID)
         case 3: // DECLINED — recreate fresh (retry doesn't apply to declined).
+            willMutate()
             return await deleteAndRecreate(requestID: requestID, body: body, client: client, actingUserID: actingUserID)
         default: // pending / approved / completed — a live request already exists.
             return .failure(.alreadyRequested)

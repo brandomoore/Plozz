@@ -721,6 +721,20 @@ layout, including glass layout; it does not isolate a particular control as
 the cause. A row sizing/focus experiment did not materially improve p95 and
 was discarded.
 
+### Upcoming: loading personal Seerr requests
+
+On the same tvOS 26.2 simulator, `SeerPersonalRequestsTests` loaded one personal
+request page and all 12 movie details. The test transport delayed one detail
+by 100 ms and the others by 50 ms. With serial reads the load took 696 ms;
+with up to four reads in flight it took 220 ms. Both runs made 13 HTTP calls
+and returned the same ordered titles. The change overlaps network waits; it
+does not reduce the number of calls for a refresh that needs to run.
+
+The baseline also invalidated Upcoming after a denied permission check or an
+unchanged request conflict. Neither triggers a refresh now. A write that may
+have reached the server still does. These measurements cover the personal
+request lookup only, not live server latency or end-to-end Home startup.
+
 ### Custom Home rows with multiple sources
 
 Select `home-single-collection-row`, `home-multi-source-row`,
