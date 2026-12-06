@@ -94,7 +94,9 @@ catalog query. Recheck the public SDK before claiming full Siri AI support.
   query returns to browsing. A nonempty query with no matches never shows
   unrelated recommendations.
   The browse filter sits beside the first feed heading on Apple TV and in the
-  top-trailing Search actions on mobile. It does not reserve a separate row.
+  top-trailing Search actions on mobile. Focusing the mobile field replaces
+  the browse filter with Cancel; clearing text while editing does not restore
+  the filter until editing ends. It does not reserve a separate row.
 - **Local results need not wait for the slowest server.** Device-only searches
   skip the network debounce. The first nonempty account result can publish
   while the other sources finish. Late requests cannot overwrite a new query.

@@ -121,7 +121,7 @@ final class ProfilePickerInteractionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Emby"].exists)
     }
 
-    func testRevisitingConnectedProfileKeepsItsSourceAndResumesAtAppearance() {
+    func testRevisitingConnectedProfileKeepsItsSourceAndResumesAtAppearance() throws {
         app.launchArguments = ["--profile-selection-fixture", "--root-profile-selection", "--connected-profile-setup"]
         app.launch()
         let profile = app.buttons["Connected viewer"]
@@ -141,12 +141,43 @@ final class ProfilePickerInteractionTests: XCTestCase {
         skip.tap()
         let appearance = app.staticTexts["Choose Your Look"]
         XCTAssertTrue(appearance.waitForExistence(timeout: 5))
+        let gradient = app.switches["Gradient Backgrounds"].firstMatch
+        XCTAssertEqual(gradient.value as? String, "1")
+        gradient.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertEqual(gradient.value as? String, "0")
+        app.buttons["Black"].tap()
+        let black = try appearanceBackground("Black without gradients")
+        app.buttons["Dark"].tap()
+        let dark = try appearanceBackground("Dark without gradients")
+        XCTAssertGreaterThan(dark - black, 10, "Dark and Black must change the page, not just the selected card.")
+        gradient.coordinate(withNormalizedOffset: CGVector(dx: 0.93, dy: 0.5)).tap()
+        XCTAssertGreaterThan(abs(try appearanceBackground("Dark with gradients") - dark), 3)
         back.tap()
         XCTAssertTrue(skip.waitForExistence(timeout: 5))
         app.navigationBars.buttons["Close"].tap()
         XCTAssertTrue(profile.wait(for: \.isHittable, toEqual: true, timeout: 5))
         profile.tap()
         XCTAssertTrue(appearance.waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(app.buttons["Dark"].isSelected)
+        XCTAssertEqual(gradient.value as? String, "1")
+    }
+
+    private func appearanceBackground(_ name: String) throws -> Int {
+        let screenshot = app.screenshot()
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let image = try XCTUnwrap(screenshot.image.cgImage)
+        // The side gutter near the heading contains only the live page background.
+        let crop = try XCTUnwrap(image.cropping(to: CGRect(
+            x: CGFloat(image.width) * 0.02, y: CGFloat(image.height) * 0.2, width: 8, height: 8
+        )))
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let context = try XCTUnwrap(CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8,
+            bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(crop, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return pixel.prefix(3).map(Int.init).reduce(0, +) / 3
     }
 
     func testPlexPINStaysInsidePickerAndCancelReturnsToProfiles() throws {

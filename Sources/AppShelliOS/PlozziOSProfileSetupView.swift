@@ -283,7 +283,7 @@ struct PlozziOSProfileOnboardingCover: View {
             case .theme, .navigation:
                 NavigationStack {
                     PlozziOSThemeWelcomeView(
-                        appModel: appModel,
+                        theme: appModel.settings.theme,
                         onContinue: next
                     )
                     .modifier(ProfileSetupControls(appModel: appModel, step: .theme, generation: generation))
