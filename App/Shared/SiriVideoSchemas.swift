@@ -8,7 +8,12 @@ import Foundation
 @available(iOS 27.3, tvOS 27.3, *)
 private func representation(_ entry: SiriVideoCatalog.Entry) -> DisplayRepresentation {
     let subtitle = [entry.item.productionYear.map(String.init), entry.serverName].compactMap { $0 }.joined(separator: " · ")
-    return .init(title: "\(entry.item.title)", subtitle: "\(subtitle)")
+    return .init(title: mediaValue(entry.item.title), subtitle: mediaValue(subtitle))
+}
+
+private func mediaValue(_ value: String) -> LocalizedStringResource {
+    LocalizedStringResource("siri.media.providerValue", defaultValue: "\(value)",
+                            comment: "Verbatim media title, person name, or server metadata from the viewer's library. Keep the placeholder as is.")
 }
 
 // The video schema requires artwork and credits types, even when the app doesn't
@@ -57,7 +62,7 @@ struct PlozzVideoPerson {
     var url: URL?
     var description: String?
     var characterNames: [String]
-    var displayRepresentation: DisplayRepresentation { .init(title: "\(name)") }
+    var displayRepresentation: DisplayRepresentation { .init(title: mediaValue(name)) }
     static let defaultQuery = PlozzVideoPersonQuery()
     struct PlozzVideoPersonQuery: EntityQuery {
         func entities(for identifiers: [String]) async throws -> [PlozzVideoPerson] { [] }

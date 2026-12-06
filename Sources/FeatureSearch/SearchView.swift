@@ -299,10 +299,16 @@ private struct SearchCards: View {
     private func subtitle(for item: MediaItem) -> LocalizedStringResource? {
         guard let kind = item.kind.mediaLinkChoiceLabel else { return nil }
         if item.kind == .episode {
-            if let detail = item.episodeCaptionDetail(spoilers: spoilerSettings) { return "\(detail)" }
+            if let detail = item.episodeCaptionDetail(spoilers: spoilerSettings) {
+                return LocalizedStringResource("search.episode.caption", defaultValue: "\(detail)",
+                    comment: "A provider episode title or season/episode code. Keep the placeholder as is.")
+            }
             return kind
         }
-        if let year = item.productionYear { return "\(kind) · \(String(year))" }
+        if let year = item.productionYear {
+            return LocalizedStringResource("search.result.kindAndYear", defaultValue: "\(kind) · \(String(year))",
+                comment: "Search result caption: localized media type followed by the release year.")
+        }
         return kind
     }
 }

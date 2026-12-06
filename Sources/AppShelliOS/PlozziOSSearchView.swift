@@ -453,7 +453,7 @@ private struct PlozziOSSearchResultRow: View {
             }
         }
         .mediaItemContextMenu(for: item)
-        .accessibilityValue(Text(countLabel ?? ""), isEnabled: countLabel != nil)
+        .accessibilityValue(countLabel.map { Text($0) } ?? Text(verbatim: ""), isEnabled: countLabel != nil)
         .accessibilityIdentifier("search-result-\(item.stablePresentationID)")
     }
 
@@ -463,23 +463,27 @@ private struct PlozziOSSearchResultRow: View {
             switch libraryMark {
             case .requestable, .requested:
                 let status = libraryMark == .requested ? Text("Requested") : Text("Available to request")
-                return line.accessibilityLabel(Text("\(line) · \(status)"))
+                return line.accessibilityLabel(Self.join(line, status))
             case .notInLibrary:
                 let status = Self.inlineMark(libraryMark.systemImage, title: Text(SearchSection.Kind.notInLibrary.title))
-                line = Text("\(line) · \(status)")
+                line = Self.join(line, status)
             }
         } else if outsideLibrary {
-            line = Text("\(line) · \(Text(SearchSection.Kind.notInLibrary.title))")
+            line = Self.join(line, Text(SearchSection.Kind.notInLibrary.title))
         }
         if !regular, !outsideLibrary, let cue = SearchSection.availabilityCue(for: item) {
             let status = Self.inlineMark("rectangle.stack.badge.plus", title: Text(cue))
-            line = Text("\(line) · \(status)")
+            line = Self.join(line, status)
         }
         return line
     }
 
     private static func inlineMark(_ symbol: String, title: Text) -> Text {
-        Text("\(Image(systemName: symbol)) \(title)")
+        Text(Image(systemName: symbol)) + Text(verbatim: " ") + title
+    }
+
+    private static func join(_ lhs: Text, _ rhs: Text) -> Text {
+        lhs + Text(verbatim: " · ") + rhs
     }
 
     private var metadata: Text {
@@ -487,14 +491,14 @@ private struct PlozziOSSearchResultRow: View {
             if let code = item.seasonEpisodeLabel {
                 Text(verbatim: "\(series) · \(code)")
             } else if let episode = item.episodeNumber {
-                Text("\(series) · Episode \(episode)")
+                Self.join(Text(verbatim: series), Text("Episode \(episode)"))
             } else {
-                Text("\(series) · \(Text(kindTitle))")
+                Self.join(Text(verbatim: series), Text(kindTitle))
             }
         } else if item.kind == .episode, let code = item.seasonEpisodeLabel {
-            Text("\(Text(kindTitle)) · \(code)")
+            Self.join(Text(kindTitle), Text(verbatim: code))
         } else if let year = item.productionYear {
-            Text("\(Text(kindTitle)) · \(year, format: .number.grouping(.never))")
+            Self.join(Text(kindTitle), Text(year, format: .number.grouping(.never)))
         } else {
             Text(kindTitle)
         }
