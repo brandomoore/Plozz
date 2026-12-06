@@ -326,7 +326,9 @@ struct PlayerPresentation: View {
         outgoing.controls.versions.options = []
         outgoing.controls.versions.onSelect = nil
         let incomingRequest = request
+        let previousCancellation = versionChoice.lastPromptCancelledByViewer
         handoffTask = Task { @MainActor in
+            let handoffStart = Date()
             let request: PlayRequest
             do {
                 // An in-player version change or source failover is already a
@@ -335,6 +337,13 @@ struct PlayerPresentation: View {
                     ? try await preparedRequest(incomingRequest) : incomingRequest
             } catch is CancellationError {
                 handoffTask = nil
+                if preparesEpisodeHandoff, versionChoice.lastPromptCancelledByViewer != previousCancellation,
+                   !Task.isCancelled, isPresented, externalContext?().isAuthorized != false,
+                   activeRequest.linkAuthorization?() != false, viewModel === outgoing,
+                   outgoing.restoreUpNextAfterCancelledChoice() {
+                    updateVersionMenu()
+                    return
+                }
                 if isPresented { dismiss() }
                 return
             } catch {
@@ -343,23 +352,46 @@ struct PlayerPresentation: View {
                 showVersionChoiceFailure(error)
                 return
             }
+            let versionDone = Date()
             let prepared = preparesEpisodeHandoff
                 ? await outgoing.prepareEpisodeHandoff(to: request.item) : nil
+            let prefetchDone = Date()
             guard !Task.isCancelled, isPresented, externalContext?().isAuthorized != false,
-                  viewModel === outgoing else {
+                  !outgoing.isDismissingForDisplayTransition, viewModel === outgoing else {
                 await outgoing.discardEpisodeHandoff(prepared)
                 handoffTask = nil
                 return
             }
             let preserveDisplayMode = preparesEpisodeHandoff
                 && outgoing.shouldPreserveDisplayMode(forNext: prepared)
-            let prefetched = prepared?.inheritingPreservedDisplayMode(preserveDisplayMode)
+            let unchanged = preserveDisplayMode && outgoing.expectsUnchangedDisplayMode(forNext: prepared)
+            let prefetched = prepared?.inheritingPreservedDisplayMode(unchanged, keepingRange: preserveDisplayMode)
+            defer {
+                if preparesEpisodeHandoff, !unchanged, viewModel === outgoing {
+                    outgoing.cancelEpisodeHandoffFade()
+                }
+            }
+            if preparesEpisodeHandoff, !unchanged {
+                await outgoing.fadeBeforeEpisodeHandoff(keepingRange: preserveDisplayMode)
+                guard !Task.isCancelled, isPresented, externalContext?().isAuthorized != false,
+                      !outgoing.isDismissingForDisplayTransition, viewModel === outgoing else {
+                    await outgoing.discardEpisodeHandoff(prefetched)
+                    handoffTask = nil
+                    return
+                }
+            }
             await outgoing.stop(
                 preserveDisplayMode: preserveDisplayMode,
                 advancingTo: preparesEpisodeHandoff ? incomingRequest.item : nil
             )
+            HandoffDiagnostics.emit(
+                "handoff GAP episode=\(preparesEpisodeHandoff) prefetched=\(prepared != nil)"
+                    + " version=\(HandoffDiagnostics.ms(handoffStart, versionDone))"
+                    + " prefetch=\(HandoffDiagnostics.ms(versionDone, prefetchDone))"
+                    + " stop=\(HandoffDiagnostics.ms(prefetchDone)) total=\(HandoffDiagnostics.ms(handoffStart))"
+            )
             guard !Task.isCancelled, isPresented, externalContext?().isAuthorized != false,
-                  viewModel === outgoing else {
+                  !outgoing.isDismissingForDisplayTransition, viewModel === outgoing else {
                 await outgoing.discardEpisodeHandoff(prefetched)
                 handoffTask = nil
                 return

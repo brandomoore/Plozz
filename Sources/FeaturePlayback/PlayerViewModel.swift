@@ -70,18 +70,21 @@ public final class PlayerViewModel {
         /// only to decide whether identical criteria can survive the handoff.
         public let prefetchedDynamicRange: SourceDynamicRange?
         public let inheritedPreservedDynamicRange: SourceDynamicRange?
+        public let keptDisplayRange: SourceDynamicRange?
         public init(
             itemID: String,
             request: PlaybackRequest,
             engineKind: PlaybackEngineKind,
             prefetchedDynamicRange: SourceDynamicRange? = nil,
-            inheritedPreservedDynamicRange: SourceDynamicRange? = nil
+            inheritedPreservedDynamicRange: SourceDynamicRange? = nil,
+            keptDisplayRange: SourceDynamicRange? = nil
         ) {
             self.itemID = itemID
             self.request = request
             self.engineKind = engineKind
             self.prefetchedDynamicRange = prefetchedDynamicRange
             self.inheritedPreservedDynamicRange = inheritedPreservedDynamicRange
+            self.keptDisplayRange = keptDisplayRange
         }
 
         public func withPrefetchedDynamicRange(
@@ -92,17 +95,19 @@ public final class PlayerViewModel {
                 request: request,
                 engineKind: engineKind,
                 prefetchedDynamicRange: range,
-                inheritedPreservedDynamicRange: inheritedPreservedDynamicRange
+                inheritedPreservedDynamicRange: inheritedPreservedDynamicRange,
+                keptDisplayRange: keptDisplayRange
             )
         }
 
-        public func inheritingPreservedDisplayMode(_ inherits: Bool) -> Self {
+        public func inheritingPreservedDisplayMode(_ inherits: Bool, keepingRange: Bool = false) -> Self {
             Self(
                 itemID: itemID,
                 request: request,
                 engineKind: engineKind,
                 prefetchedDynamicRange: prefetchedDynamicRange,
-                inheritedPreservedDynamicRange: inherits ? handoffRange : nil
+                inheritedPreservedDynamicRange: inherits ? handoffRange : nil,
+                keptDisplayRange: keepingRange || inherits ? handoffRange : nil
             )
         }
 
@@ -175,8 +180,36 @@ public final class PlayerViewModel {
     /// pending-range value, allowing the view to restart its pre-probe veil.
     public private(set) var dynamicRangeTransitionToken = UUID()
 
+    /// With both tvOS matching settings off, fade without waiting for a handshake.
+    @ObservationIgnored var displayMatchesContent = true
+    @ObservationIgnored var onDemandVeil: HDRTransitionModel?
+
+    public func enableOnDemandDisplayTransitions() {
+        #if os(tvOS)
+        displayMatchesContent = DisplayContentMatching.isEnabled
+        let veil = HDRTransitionModel()
+        veil.isDynamicRangeFadeEnabled = fadesOnDynamicRangeChange
+        veil.isFrameRateFadeEnabled = fadesOnFrameRateChange
+        onDemandVeil = veil
+        #endif
+    }
+
+    public func fadeBeforeEpisodeHandoff(keepingRange: Bool) async {
+        guard let onDemandVeil, !isDismissingForDisplayTransition else { return }
+        let kind: DisplayTransitionKind? = keepingRange
+            ? (fadesOnFrameRateChange ? .frameRate : nil) : exitVeilKind
+        onDemandVeil.beginOnDemandExit(kind: kind, destination: .episodeHandoff)
+        await onDemandVeil.awaitVeilOpaque()
+    }
+
+    public func cancelEpisodeHandoffFade() {
+        if onDemandVeil?.exitDestination == .episodeHandoff { onDemandVeil?.cancelTransition() }
+    }
+
+    public var isDismissingForDisplayTransition: Bool { onDemandVeil?.exitDestination == .dismissal }
+
     /// Which display handshake leaving this playback has to hide, or `nil` for
-    /// none (dismiss immediately, raising no needless black).
+    /// none (a quick on-demand fade without a display-settle wait).
     ///
     /// tvOS only. The veil exists to cover an HDMI mode switch, and only tvOS
     /// drives one — `makeDisplayCriteria` is `#if os(tvOS)`, and the
@@ -194,8 +227,8 @@ public final class PlayerViewModel {
         #if os(tvOS)
         let isDynamicRangeExit = effectiveDynamicRange.bestAvailable?.isHDR
             ?? effectiveDynamicRange.isAwaitingEngineProbe
-        if isDynamicRangeExit, playbackSettings.fadeOnDynamicRangeChange { return .dynamicRange }
-        if playbackSettings.fadeOnFrameRateChange { return .frameRate }
+        if isDynamicRangeExit, fadesOnDynamicRangeChange { return .dynamicRange }
+        if fadesOnFrameRateChange { return .frameRate }
         return nil
         #else
         return nil
@@ -206,7 +239,7 @@ public final class PlayerViewModel {
     /// tvOS only, for the same reason as ``exitVeilKind``.
     var fadesOnDynamicRangeChange: Bool {
         #if os(tvOS)
-        playbackSettings.fadeOnDynamicRangeChange
+        displayMatchesContent && playbackSettings.fadeOnDynamicRangeChange
         #else
         false
         #endif
@@ -214,7 +247,7 @@ public final class PlayerViewModel {
 
     var fadesOnFrameRateChange: Bool {
         #if os(tvOS)
-        playbackSettings.fadeOnFrameRateChange
+        displayMatchesContent && playbackSettings.fadeOnFrameRateChange
         #else
         false
         #endif
@@ -655,6 +688,7 @@ public final class PlayerViewModel {
     /// be adopted by ``startPlayback`` instead of re-resolving over the network.
     private var adoptedResolved: PrefetchedPlayback?
     private var pendingPreservedDynamicRange: SourceDynamicRange?
+    @ObservationIgnored private var pendingKeptDisplayRange: SourceDynamicRange?
 
     /// Resolves the surrounding episodes (previous, next) for the playing item,
     /// off the main actor. `nil` for non-episode playback.
@@ -901,6 +935,7 @@ public final class PlayerViewModel {
         self.adoptedResolved = adoptedResolved
         self.pendingPreservedDynamicRange =
             adoptedResolved?.inheritedPreservedDynamicRange
+        self.pendingKeptDisplayRange = adoptedResolved?.keptDisplayRange
         // The adopted-prefetch engine boot (skip the native→Plozzigen swap) lives
         // in ``EngineHandoffCoordinator``'s init, built at the end of this init.
         PlaybackInstrumentation.increment(.viewModel)
@@ -1154,7 +1189,12 @@ public final class PlayerViewModel {
     }
 
     private func applyEngineProbedSourceFacts(_ facts: EngineProbedSourceFacts) {
+        let previous = effectiveDynamicRange
         effectiveDynamicRange = effectiveDynamicRange.applyingEngineProbe(facts)
+        if previous != effectiveDynamicRange, let onDemandVeil, !onDemandVeil.isExiting {
+            onDemandVeil.reconcile(from: previous, to: effectiveDynamicRange,
+                                   inheritedPreservedRange: inheritedPreservedDynamicRange)
+        }
         let isHDR = effectiveDynamicRange.bestAvailable?.isHDR ?? false
         liveSubtitles.isHDR = isHDR
         controls.subtitlesRenderHDR = isHDR
@@ -1295,11 +1335,17 @@ public final class PlayerViewModel {
         if let prepared { await nextEpisodeCoordinator.releaseSession(prepared.request) }
     }
 
-    /// Whether the panel's HDR/Dolby-Vision mode should be kept across this
-    /// hand-off. Public: the advance path (AppShell) reads it to decide whether to
-    /// preserve the display mode across the VM swap.
+    /// Whether the panel's display mode should be kept across this hand-off.
+    /// Public: the advance path (AppShell) reads it to decide whether to preserve
+    /// the display mode across the VM swap.
     public func shouldPreserveDisplayMode(forNext next: PrefetchedPlayback?) -> Bool {
         nextEpisodeCoordinator.shouldPreserveDisplayMode(forNext: next)
+    }
+
+    /// Whether a kept display mode needs no further switch for `next`, so the
+    /// incoming player can inherit it instead of waiting out a frame-rate change.
+    public func expectsUnchangedDisplayMode(forNext next: PrefetchedPlayback?) -> Bool {
+        nextEpisodeCoordinator.expectsUnchangedDisplayMode(forNext: next)
     }
 
     /// Advances to the resolved next episode (Up Next card Play / auto-advance).
@@ -1313,6 +1359,15 @@ public final class PlayerViewModel {
     /// (card Menu / swipe-up), so it won't keep grabbing focus during credits.
     public func dismissUpNextCard() {
         controls.upNextCard.dismissed = true
+    }
+
+    /// Back from a version choice can return to the card until the outgoing episode ends.
+    public func restoreUpNextAfterCancelledChoice() -> Bool {
+        guard !didStop, !didReachNaturalEnd, pendingNextEpisode != nil,
+              controls.upNextCard.disposition == .advancing else { return false }
+        pendingNextEpisode = nil
+        controls.upNextCard.disposition = .manualRetry
+        return true
     }
 
     /// Fetches the playing episode's series-level ids and folds them into the
@@ -2213,8 +2268,12 @@ public final class PlayerViewModel {
             request.videoUpscaling = selection
         }
         controls.infoCard.chapters = MediaChapter.normalized(request.chapters, duration: request.item.runtime)
+        let previousDisplayMode = effectiveDynamicRange.bestAvailable.map(HDRDisplayMode.init) ?? .sdr
+        let canKeepCriteria = engineKind == .plozzigen && currentEngineKind == .plozzigen
+        let keptRange = canKeepCriteria ? pendingKeptDisplayRange ?? pendingPreservedDynamicRange : nil
+        pendingKeptDisplayRange = nil
         inheritedPreservedDynamicRange =
-            engineKind != .native ? pendingPreservedDynamicRange : nil
+            canKeepCriteria ? pendingPreservedDynamicRange : nil
         pendingPreservedDynamicRange = nil
         effectiveDynamicRange = engineKind == .native
             ? .native(metadata: request.streamingOptions != nil && request.isTranscoding ? nil : request.sourceMetadata)
@@ -2232,7 +2291,12 @@ public final class PlayerViewModel {
         // SwiftUI gets one run-loop turn to raise black before either criteria
         // owner clears or applies its display mode.
         await preEngineCommitYield()
-        guard !didStop,
+        guard !Task.isCancelled, !didStop, dynamicRangeLoadGeneration == rangeLoadGeneration else { return }
+        if let onDemandVeil {
+            await onDemandVeil.prepareOnDemandEntry(from: previousDisplayMode, to: effectiveDynamicRange,
+                                                    keptRange: keptRange, unchanged: inheritedPreservedDynamicRange != nil)
+        }
+        guard !Task.isCancelled, !didStop, onDemandVeil?.isExiting != true,
               dynamicRangeLoadGeneration == rangeLoadGeneration else {
             return
         }
@@ -2255,9 +2319,12 @@ public final class PlayerViewModel {
         if actualEngineKind != engineKind {
             recordPlayback(.engineUnavailable)
             inheritedPreservedDynamicRange = nil
+            let pending = effectiveDynamicRange
             effectiveDynamicRange = .native(metadata: request.sourceMetadata)
+            onDemandVeil?.reconcile(from: pending, to: effectiveDynamicRange)
             dynamicRangeTransitionToken = UUID()
         }
+        onDemandVeil?.didPrepareOnDemandEntry()
         configureSourceFactsCallback(loadGeneration: rangeLoadGeneration)
         configureChaptersCallback(for: request, loadGeneration: rangeLoadGeneration)
         // Arm the stall watchdog around load() so a hang that never reports an
@@ -3370,6 +3437,7 @@ extension PlayerViewModel: NextEpisodeCoordinatorHost {
         effectiveDynamicRange.authoritativeRange
     }
     var upNextCurrentEngineKind: PlaybackEngineKind { currentEngineKind }
+    var upNextSourceFrameRate: Double? { request?.sourceMetadata?.video?.frameRate }
     var upNextBringUpStartedAt: Date? { bringUpStartedAt }
     func upNextResolveAndRoute(
         item: MediaItem, forceTranscode: Bool

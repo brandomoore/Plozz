@@ -65,6 +65,7 @@ private struct PlaybackPresentationHost<Player: View>: ViewModifier {
     }
 
     private func didDismiss() {
+        HandoffDiagnostics.emit("presentation DISMISSED trace=\(presentedTraceID.map { String($0.uuidString.prefix(8)) } ?? "none")")
         // A dismissed cover owns only its request, never a newer queued link.
         if playRequest?.traceID == presentedTraceID { playRequest = nil }
         presentedTraceID = nil

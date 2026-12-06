@@ -1252,14 +1252,21 @@ full-player key delivery remains an unresolved interaction-test limitation.
 Mobile Up Next uses a tappable episode card with spoiler-aware artwork, the show
 name and episode metadata, plus a separate dismiss control. There is no separate
 Play button; selecting the card advances to the next episode. Its countdown still
-follows playback time. The card shares a bottom stack with the measured transport
-content and stays above that reserved band even while controls are hidden, so
-revealing the timeline cannot cover the card or move its tap target. While the
-card is present, play/pause and both skip buttons sit above it in the same stack,
-with the title and timeline below it, instead of overlapping the card at the
-center of a narrow or large-text player. The thumbnail fills its content row,
-preserving equal outer insets even when the adjacent title wraps. Open player
-menus, expanded information cards and scrubbing temporarily hide Up Next.
+follows playback time. With playback controls hidden, the card rests at the
+bottom trailing corner with equal space to both player edges, clear of the
+camera and home indicator. Revealing the controls lifts the same card
+above the title and timeline; hiding them lowers it again. Play/pause and both
+skip buttons sit above the card when visible. On Apple TV the card likewise
+lifts for the transport overlay; its focus effect grows inward to keep both
+resting margins equal. It still yields to menus that take remote
+focus. When Up Next opens a version picker on Apple TV, the preferred file
+receives remote focus. Back before the current episode ends returns to its
+paused player with Up Next focused and no automatic countdown; Select reopens
+the picker. Back from an initial version choice still closes the player.
+Both platforms change position without sliding when Reduce Motion is on.
+The mobile thumbnail fills its content row, preserving equal outer insets even
+when the adjacent title wraps. Open player menus, expanded information cards
+and scrubbing temporarily hide Up Next.
 
 Holding on-demand video for at least one second temporarily accelerates moving
 playback to at most 2x when the engine supports it; shorter presses do not boost
@@ -1480,6 +1487,16 @@ inactivity such as Control Center does not trigger restoration.
   AVPlayer text style — it all flows through `SubtitleStyleRules`.
 - **No secrets in URLs logged.** Stream URLs frequently embed tokens —
   `PlayerViewModel` redacts before logging.
+- **Fade before switching on tvOS.** For on-demand playback, a matching
+  dynamic-range or frame-rate change gets a 0.35-second fade to black before
+  teardown or engine commit. The separate black hold covers the display switch.
+  When neither matching preference applies, use a 0.15-second fade without
+  waiting for a display callback. tvOS can report that both matching settings
+  are off, but not which one is on; otherwise consult the two profile settings.
+  Between prepared episodes, keep a compatible display range to avoid resetting
+  through the menu's mode. Only known matching range **and** frame rates permit
+  an early reveal. Live TV keeps its own `LiveChannelDisplayTransition` rules.
+  `PLZXHAND DISPLAY` lines (opt-in) time each switch and veil.
 
 Plozzigen's Audio **Processing** row samples Aether's active audio pipeline
 label, independently of source-video probe availability. `TRUEHD → FLAC
@@ -2380,8 +2397,8 @@ reused; other selections from Plozzigen HDR playback resolve and probe before
 the outgoing engine stops. Silo is excluded from both speculative prefetch and
 pre-teardown HDR preparation: its inactive sessions can end before a signed
 URL expires. The incoming player negotiates a fresh session at playback time.
-Matching HDR display classes retain Aether's display
-criteria; unknown ranges, SDR, or native-engine transitions still reset normally.
+Matching known display classes, including SDR, retain Aether's display
+criteria; unknown ranges or native-engine transitions still reset normally.
 Cancelled handoffs release unadopted sessions and clear retained display criteria.
 The source-range decision does not establish HDMI output; physical-TV verification
 must check both initial Dolby Vision and forward/backward episode transitions.
@@ -2896,10 +2913,12 @@ including its embedded guide; standalone guide and library styling is unchanged.
 Channels change only on the remote's Channel Up / Down buttons (`.pageUp` /
 `.pageDown`, see `LiveChannelRemotePresses`), never on Left/Right.
 
-The tvOS transport declares the timeline as its default focus. If native
-navigation stalls on More, pressing toward the other toolbar buttons requests
-the nearest one, or the timeline if there are no others. Down requests the
-timeline. This recovery does not run inside the More menu.
+When the tvOS controls hide, the video takes remote input. Select, a light
+clickpad tap, a swipe or an arrow reveals the timeline without activating a
+button. Play/Pause, Back and the channel buttons keep their normal actions.
+Up from the timeline enters the first available toolbar action. Down from any
+toolbar action returns to the timeline even if native directional movement
+fails. Open menus keep their own focus.
 
 Guide opens `LiveChannelGuideOverlay`, the player's own lineup over the playing
 picture. It is modelled on the Multiview picker but is not the browse guide:

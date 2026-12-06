@@ -7,6 +7,61 @@ import XCTest
 
 @MainActor
 final class PlayerSkipMarkerHostedTests: XCTestCase {
+    func testFocusedUpNextCardRisesForTransportAndReturnsToItsRestingEdge() async throws {
+        try await withWindow { window in
+            let model = PlayerControlsModel()
+            model.title = "Northbound"
+            model.duration = 1_800
+            model.currentSeconds = 1_770
+            model.upNextCard.info = UpNextInfo(
+                episode: .init(id: "next", title: "After Dark", kind: .episode, allowsTitleBasedMetadataMatching: false),
+                showName: Text(verbatim: "Northbound"), metaLine: "S1 · E4",
+                thumbnailURLs: [], blurThumbnail: false
+            )
+            model.upNextCard.isPresenting = true
+            window.rootViewController = UIHostingController(rootView: ZStack {
+                Color.black
+                PlayerControls(model: model, palette: .dark, actions: .init(), onExitToSurface: {})
+                    .allowsHitTesting(false)
+                UpNextCardView(model: model, palette: .dark, onPlayNext: {}, onDismiss: {}, onPlayPause: {})
+            })
+            window.makeKeyAndVisible()
+            window.layoutIfNeeded()
+
+            let restingImage = try await render(in: window)
+            let system = try XCTUnwrap(UIFocusSystem.focusSystem(for: window))
+            let card = try XCTUnwrap(system.focusedItem)
+            let resting = try DetailTintFocusProbe.nativeFocusFrame(card, in: window)
+            XCTAssertTrue(window.bounds.contains(resting))
+            // Measure the visible focus ring, not just the button's layout frame.
+            let rightEdge = try XCTUnwrap((0..<Int(window.bounds.width)).last {
+                restingImage.color($0, Int(resting.midY)).allSatisfy { $0 > 150 }
+            })
+            let bottomEdge = try XCTUnwrap((0..<Int(window.bounds.height)).last {
+                restingImage.color(Int(resting.midX), $0).allSatisfy { $0 > 150 }
+            })
+            XCTAssertEqual(Int(window.bounds.width) - rightEdge, Int(window.bounds.height) - bottomEdge, accuracy: 1)
+            XCTAssertLessThan(Int(window.bounds.height) - bottomEdge, 90)
+            attach(restingImage.image, name: "Up Next - controls hidden")
+
+            model.controlsVisible = true
+            let raisedImage = try await render(in: window)
+            XCTAssertTrue(system.focusedItem === card)
+            let raised = try DetailTintFocusProbe.nativeFocusFrame(card, in: window)
+            let transport = try XCTUnwrap(model.subtitleLayout.frame(for: .transport))
+            XCTAssertLessThan(raised.maxY, transport.minY, "Card \(raised); transport \(transport)")
+            XCTAssertLessThan(raised.minY, resting.minY - 90)
+            XCTAssertEqual(raised.maxX, resting.maxX, accuracy: 1)
+            XCTAssertEqual(raised.size, resting.size)
+            attach(raisedImage.image, name: "Up Next - controls shown")
+
+            model.controlsVisible = false
+            _ = try await render(in: window)
+            XCTAssertTrue(system.focusedItem === card)
+            XCTAssertEqual(try DetailTintFocusProbe.nativeFocusFrame(card, in: window), resting)
+        }
+    }
+
     func testCapturePreservesKnownTransparentGaps() async throws {
         try await withWindow { window in
             let host = UIHostingController(rootView:

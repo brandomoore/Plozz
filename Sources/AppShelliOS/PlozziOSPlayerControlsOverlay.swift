@@ -800,18 +800,11 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
     var body: some View {
         VStack(alignment: .trailing, spacing: 16) {
             if showsUpNext, let info = viewModel.controls.upNextCard.info {
-                Group {
-                    if showsTransport && !timelineOnly {
-                        playbackControls
-                    } else {
-                        playbackControls.hidden()
-                    }
+                if showsTransport && !timelineOnly {
+                    playbackControls
+                        .reportSubtitleControlsFrame(in: viewModel.controls.subtitleLayout, region: .transport)
+                        .frame(maxWidth: .infinity)
                 }
-                .reportSubtitleControlsFrame(
-                    in: viewModel.controls.subtitleLayout, region: .transport,
-                    isVisible: showsTransport && !timelineOnly
-                )
-                .frame(maxWidth: .infinity)
 
                 PlozziOSUpNextCard(
                     info: info,
@@ -824,12 +817,12 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
                     onDismiss: { viewModel.dismissUpNextCard() }
                 )
                 .reportSubtitleControlsFrame(in: viewModel.controls.subtitleLayout, region: .card)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .playerUpNextCorner(resting: !showsTransport)
             }
 
             if showsTransport {
                 transportControls
-            } else {
-                transportControls.hidden()
             }
         }
         .frame(maxWidth: .infinity, alignment: .bottom)

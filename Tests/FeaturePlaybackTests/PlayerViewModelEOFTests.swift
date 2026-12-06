@@ -2718,7 +2718,7 @@ final class PlayerViewModelEOFTests: XCTestCase {
     }
 
     func testExitVeilKindFollowsTheProfilesFadeToggles() async throws {
-        // Both fades off: leaving any title dismisses immediately, no black.
+        // Both off: the player uses the fast fade without a handshake hold.
         let request = try makeNetworkFileRequest(
             metadata: MediaSourceMetadata(video: .init(videoRangeType: "HDR10"))
         )
@@ -2753,6 +2753,61 @@ final class PlayerViewModelEOFTests: XCTestCase {
         XCTAssertFalse(frameRateOnly.fadesOnDynamicRangeChange)
         await frameRateOnly.stop()
     }
+
+    #if os(tvOS)
+    func testEngineLoadWaitsForOnDemandFadeWithAndWithoutMatching() async throws {
+        let request = try makeNetworkFileRequest(metadata: .init(video: .init(videoRangeType: "HDR10")))
+        for match in [false, true] {
+            let engine = SpyVideoEngine()
+            let gate = PreCommitYieldGate()
+            let model = PlayerViewModel(
+                provider: RecordingPlaybackProvider(request: request), itemID: request.item.id,
+                engineFactory: EngineFactory(makeNative: { _ in SpyVideoEngine() }, makePlozzigen: { engine })
+            )
+            let config = HDRTransitionModel.Configuration()
+            let fade = match ? config.veilFade : config.fastFade
+            let veil = HDRTransitionModel(configuration: config, sleep: { duration in
+                if duration == fade { await gate.suspend() } else { try await Task.sleep(for: .seconds(duration)) }
+            })
+            veil.isDynamicRangeFadeEnabled = match
+            model.onDemandVeil = veil
+            let load = Task { await model.load() }
+            await waitForGate(gate, entries: 1)
+            XCTAssertTrue(veil.isVeiled)
+            XCTAssertEqual(engine.loadCount, 0)
+            gate.releaseNext()
+            await load.value
+            XCTAssertEqual(engine.loadCount, 1)
+            XCTAssertEqual(veil.isVeiled, match, "Only a matching switch needs the separate black hold")
+            veil.cancelTransition()
+            await model.stop()
+        }
+    }
+
+    func testDisplayWithoutContentMatchingRequestsNoHandshakeHold() async throws {
+        let request = try makeNetworkFileRequest(
+            metadata: MediaSourceMetadata(video: .init(videoRangeType: "HDR10"))
+        )
+        let model = PlayerViewModel(
+            provider: RecordingPlaybackProvider(request: request),
+            itemID: request.item.id,
+            playbackSettings: PlaybackSettings(fadeOnDynamicRangeChange: true, fadeOnFrameRateChange: true),
+            engineFactory: EngineFactory(
+                makeNative: { _ in SpyVideoEngine() },
+                makePlozzigen: { SpyVideoEngine() }
+            )
+        )
+        await model.load()
+        XCTAssertEqual(model.exitVeilKind, .dynamicRange)
+
+        model.displayMatchesContent = false
+
+        XCTAssertNil(model.exitVeilKind)
+        XCTAssertFalse(model.fadesOnDynamicRangeChange)
+        XCTAssertFalse(model.fadesOnFrameRateChange)
+        await model.stop()
+    }
+    #endif
 
     func testUnavailablePlozzigenFallsBackToNativeRangeTruth() async throws {
         let request = try makeNetworkFileRequest()

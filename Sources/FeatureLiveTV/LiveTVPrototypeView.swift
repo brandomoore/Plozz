@@ -509,8 +509,9 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                     #else
                     // The full-screen HUD's transparent middle otherwise occludes native card focus.
                     // Setup reserves control space; expanded pictures stay below their controls.
+                    // A standalone fullscreen player must sit above the guide for native focus.
                     .zIndex(showingMultiview && multiview.expandedPaneID == nil && pane.preparation.failure == nil
-                        ? (pane.id != multiview.primaryPaneID ? 4 : 3) : 0)
+                        ? (pane.id != multiview.primaryPaneID ? 4 : 3) : (expanded && !multiview.isEnabled ? 1 : 0))
                     #endif
                     .opacity(multiviewSelection != nil && !usesMultiviewLayout
                         ? (pane.id == multiview.audiblePaneID ? 1 : 0)

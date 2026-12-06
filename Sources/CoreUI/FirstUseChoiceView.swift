@@ -17,10 +17,10 @@ public struct FirstUseChoiceView: View {
 
     let symbol: String
     let title: LocalizedStringResource
-    let message: LocalizedStringResource
+    let message: LocalizedStringResource?
     let actions: [Action]
     let footer: LocalizedStringResource
-    let messageAccessory: AnyView?
+    let titleAccessory: AnyView?
     @Environment(\.themePalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -28,7 +28,6 @@ public struct FirstUseChoiceView: View {
         symbol: String, title: LocalizedStringResource, message: LocalizedStringResource,
         firstAction: LocalizedStringResource, secondAction: LocalizedStringResource,
         footer: LocalizedStringResource, firstIdentifier: String, secondIdentifier: String,
-        messageAccessory: AnyView? = nil,
         choose: @escaping (Bool) -> Void
     ) {
         self.init(
@@ -37,26 +36,26 @@ public struct FirstUseChoiceView: View {
                 Action(firstAction, identifier: firstIdentifier) { choose(true) },
                 Action(secondAction, identifier: secondIdentifier) { choose(false) }
             ],
-            footer: footer, messageAccessory: messageAccessory
+            footer: footer
         )
     }
 
     public init(
-        symbol: String, title: LocalizedStringResource, message: LocalizedStringResource,
-        actions: [Action], footer: LocalizedStringResource, messageAccessory: AnyView? = nil
+        symbol: String, title: LocalizedStringResource, message: LocalizedStringResource? = nil,
+        actions: [Action], footer: LocalizedStringResource, titleAccessory: AnyView? = nil
     ) {
         self.symbol = symbol
         self.title = title
         self.message = message
         self.actions = actions
         self.footer = footer
-        self.messageAccessory = messageAccessory
+        self.titleAccessory = titleAccessory
     }
 
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 36) {
-                FirstUseChoiceHeading(symbol: symbol, title: title, message: message, accessory: messageAccessory)
+                FirstUseChoiceHeading(symbol: symbol, title: title, message: message, accessory: titleAccessory)
                 FirstUseChoiceActions(actions: actions)
                 Text(footer)
                     .font(.callout)
@@ -82,7 +81,7 @@ public struct FirstUseChoiceView: View {
 private struct FirstUseChoiceHeading: View {
     let symbol: String
     let title: LocalizedStringResource
-    let message: LocalizedStringResource
+    let message: LocalizedStringResource?
     let accessory: AnyView?
     @Environment(\.themePalette) private var palette
     @ScaledMetric(relativeTo: .title) private var titleSize: CGFloat = 46
@@ -93,20 +92,23 @@ private struct FirstUseChoiceHeading: View {
                 .font(.system(size: 56, weight: .light))
                 .foregroundStyle(palette.primaryText)
                 .accessibilityHidden(true)
-            Text(title)
-                #if os(tvOS)
-                .font(.system(size: titleSize, weight: .bold, design: .rounded))
-                #else
-                .font(.title.bold())
-                #endif
-                .foregroundStyle(palette.primaryText)
-                .accessibilityAddTraits(.isHeader)
-            HStack(alignment: .center, spacing: 12) {
+            HStack(spacing: 12) {
+                Text(title)
+                    #if os(tvOS)
+                    .font(.system(size: titleSize, weight: .bold, design: .rounded))
+                    #else
+                    .font(.title.bold())
+                    #endif
+                    .foregroundStyle(palette.primaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                if let accessory { accessory.fixedSize() }
+            }
+            if let message {
                 Text(message)
                     .font(.body)
                     .foregroundStyle(palette.secondaryText)
                     .fixedSize(horizontal: false, vertical: true)
-                accessory
             }
         }
     }
@@ -135,6 +137,7 @@ private struct FirstUseChoiceActions: View {
         }
         #if os(tvOS)
         .defaultFocus($focused, actions.first?.id, priority: .userInitiated)
+        .onAppear { focused = actions.first?.id }
         #endif
     }
 }
