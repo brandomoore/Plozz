@@ -5,7 +5,8 @@ public enum PlayerVolumeBoost: Int, CaseIterable, Sendable {
     case off = 0, quarter = 25, half = 50, threeQuarters = 75, double = 100
     case extra150 = 150, extra200 = 200, extra250 = 250, extra300 = 300
 
-    public var gainDB: Double { 20 * log10(1 + Double(rawValue) / 100) }
+    public var amplitude: Float { 1 + Float(rawValue) / 100 }
+    public var gainDB: Double { 20 * log10(Double(amplitude)) }
 }
 
 /// Cross-session playback speed used by the transport controls.

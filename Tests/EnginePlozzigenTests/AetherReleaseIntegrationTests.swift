@@ -1,52 +1,27 @@
 @testable import AetherEngine
 import CoreModels
 import FeaturePlayback
+import AVFoundation
 import XCTest
 @testable import EnginePlozzigen
 
 final class AetherReleaseIntegrationTests: XCTestCase {
-    func testVolumeBoostAppliesLinearGainAndLeavesSpatialCopyAndNativePlaybackAlone() throws {
-        let plain = TrackInfo(id: 1, name: "Stereo", codec: "aac", language: "en", isDefault: true)
+    func testStreamingBoostRequiresAKnownConsistentNonObjectLayout() {
+        let plain = TrackInfo(id: 1, name: "Stereo", codec: "aac", language: "en", channels: 2,
+                              isDefault: true, sampleRate: 48_000, channelLayout: "stereo")
         let spatial = TrackInfo(id: 2, name: "Surround", codec: "eac3", language: "en",
                                 channels: 6, isDefault: false, isAtmos: true)
-        let supports = PlozzigenVideoEngine.supportsVolumeBoost
-        XCTAssertTrue(supports(.loopback, .streamCopy, [plain]))
-        XCTAssertFalse(supports(.loopback, .streamCopy, [plain, spatial]))
-        let unprobed = TrackInfo(id: 3, name: "Alternate", codec: "eac3", language: "de", isDefault: false)
-        XCTAssertFalse(supports(.loopback, .streamCopy, [unprobed]))
-        XCTAssertFalse(supports(.loopback, .bridged, [plain, unprobed]))
-        XCTAssertTrue(supports(.loopback, .bridged, [plain]))
-        XCTAssertTrue(supports(.software, .decoded, [spatial]))
-        XCTAssertFalse(supports(.remoteBypass, .playerManaged, [plain]))
-        XCTAssertFalse(supports(.software, .decoded, []))
-
-        XCTAssertNil(PlozzigenVideoEngine.volumeBoostCompressor(.off))
-        for (boost, expected) in [(PlayerVolumeBoost.quarter, 1.25), (.double, 2), (.extra300, 4)] {
-            let compressor = try XCTUnwrap(PlozzigenVideoEngine.volumeBoostCompressor(boost))
-            XCTAssertEqual(compressor.ratio, 1)
-            XCTAssertEqual(pow(10, compressor.makeupGainDB / 20), expected, accuracy: 0.00001)
-        }
-    }
-
-    func testDroppedBoostRestoresUnboostedAudioOnceAndOnlyAfterTheRebuild() throws {
-        var shaping = AudioShaping()
-        shaping.compressor = PlozzigenVideoEngine.volumeBoostCompressor(.double)
-        shaping.lfeMixDB = -6
-        let recover = PlozzigenVideoEngine.audioShapingRestoringDroppedAudio
-        XCTAssertNil(recover(shaping, .none, true, .playing))
-        XCTAssertNil(recover(shaping, .bridged, true, .playing))
-        XCTAssertNil(recover(shaping, .droppedNoPipeline, false, .paused))
-        XCTAssertNil(recover(shaping, .droppedNoPipeline, true, .loading))
-        for state in [PlaybackState.playing, .paused] {
-            let restored = try XCTUnwrap(recover(shaping, .droppedNoPipeline, true, state))
-            XCTAssertFalse(restored.isActive)
-            XCTAssertEqual(restored.lfeMixDB, shaping.lfeMixDB)
-            XCTAssertNil(recover(restored, .droppedNoPipeline, true, state))
-        }
+        let unprobed = TrackInfo(id: 3, name: "Alternate", codec: "eac3", language: "de", channels: 2,
+                                 isDefault: false, sampleRate: 48_000, channelLayout: "stereo")
+        XCTAssertNotNil(AetherEngine.videoMixLayout([plain]))
+        XCTAssertNil(AetherEngine.videoMixLayout([plain, spatial]))
+        XCTAssertNil(AetherEngine.videoMixLayout([plain, unprobed]))
+        XCTAssertNil(AetherEngine.videoMixLayout([]))
     }
 
     @MainActor
     func testVolumeBoostSurvivesNewPlayersAndUnsupportedVideosUntilTurnedOff() async throws {
+        guard #available(tvOS 27, iOS 27, macOS 27, *) else { throw XCTSkip("Streaming mix taps require OS 27") }
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -67,78 +42,114 @@ final class AetherReleaseIntegrationTests: XCTestCase {
 
         try await play("first") { engine in
             engine.setVolumeBoost(.half)
-            try await waitForAudio { engine.audioShapingState == .applied }
+            XCTAssertEqual(engine.volumeBoost, .half)
+            XCTAssertTrue(engine.isPaused)
             XCTAssertEqual(PlaybackPreferencesStore(defaults: defaults, namespace: "two").loadVolumeBoost(), .off)
         }
         try await play("shared", sharedAudio: true) { engine in
             XCTAssertFalse(engine.capabilities.contains(.volumeBoost))
             engine.setVolumeBoost(.off)
             XCTAssertEqual(engine.volumeBoost, .off)
-            XCTAssertEqual(engine.audioShapingState, .off)
             let preferences = PlaybackPreferencesStore(defaults: defaults, namespace: "one")
             XCTAssertEqual(preferences.loadVolumeBoost(), .half)
             // Another player changes the level while this preview is still ineligible.
             preferences.saveVolumeBoost(.quarter)
             engine.configureLiveOutput(.init(isAudible: false))
-            try await waitForAudio { engine.volumeBoost == .quarter && engine.audioShapingState == .applied }
+            try await waitForAudio { engine.volumeBoost == .quarter }
         }
         try await play("next") { engine in
-            try await waitForAudio { engine.volumeBoost == .quarter && engine.audioShapingState == .applied }
+            try await waitForAudio { engine.volumeBoost == .quarter }
             engine.setVolumeBoost(.off)
         }
         try await play("last") { engine in
             XCTAssertTrue(engine.capabilities.contains(.volumeBoost))
             XCTAssertEqual(engine.volumeBoost, .off)
-            XCTAssertEqual(engine.audioShapingState, .off)
             XCTAssertEqual(PlaybackPreferencesStore(defaults: defaults, namespace: "one").loadVolumeBoost(), .off)
         }
     }
 
     @MainActor
-    func testBoostedPipelineFailureRestoresOriginalAudioWhilePaused() async throws {
+    func testLiveBoostChangesKeepPresentingVideoOnTheSameItem() async throws {
+        guard #available(tvOS 27, iOS 27, macOS 27, *) else { throw XCTSkip("Streaming mix taps require OS 27") }
+        let url = try XCTUnwrap(Bundle.module.url(
+            forResource: "live-boost-51", withExtension: "mp4", subdirectory: "Fixtures"
+        ))
+        let engine = try PlozzigenVideoEngine()
+        engine.configureLiveOutput(.init(isAudible: false))
+        defer { engine.stop() }
+        // Live H.264 uses the real native remux even when the simulator's VOD
+        // hardware-decoder probe would select the software host.
+        await engine.loadLive(url: url, httpHeaders: [:])
+        try await waitForAudio { engine.capabilities.contains(.volumeBoost) }
+        let player = try XCTUnwrap(engine.nowPlayingPlayer)
+        let item = try XCTUnwrap(player.currentItem)
+        let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+        ])
+        item.add(output)
+        defer { item.remove(output) }
+        engine.play()
+        var previous = -1.0
+        func awaitFrame(line: UInt = #line) async throws {
+            try await waitForAudio(line: line) {
+                let time = output.itemTime(forHostTime: CACurrentMediaTime())
+                guard time.seconds > previous, output.hasNewPixelBuffer(forItemTime: time),
+                      let frame = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) else { return false }
+                // The fixture is gray throughout. An advancing clock or a new
+                // all-black pixel buffer alone would not rule out a blackout.
+                guard CVPixelBufferLockBaseAddress(frame, .readOnly) == kCVReturnSuccess else { return false }
+                defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
+                guard let pixels = CVPixelBufferGetBaseAddress(frame) else { return false }
+                let center = CVPixelBufferGetBytesPerRow(frame) * (CVPixelBufferGetHeight(frame) / 2)
+                    + 4 * (CVPixelBufferGetWidth(frame) / 2)
+                XCTAssertGreaterThan(pixels.load(fromByteOffset: center, as: UInt8.self), 32, line: line)
+                previous = time.seconds
+                return true
+            }
+        }
+        try await awaitFrame()
+        for level in [PlayerVolumeBoost.quarter, .double, .extra300, .off] {
+            engine.setVolumeBoost(level)
+            XCTAssertEqual(engine.volumeBoost, level)
+            try await awaitFrame()
+            XCTAssertTrue(player.currentItem === item)
+            XCTAssertTrue(engine.nowPlayingPlayer === player)
+            XCTAssertNotNil(item.audioMix?.inputParameters.first?.audioTapProcessor)
+        }
+    }
+
+    @MainActor
+    func testSoftwareBoostKeepsTheClockAndDecoderAcrossRapidChanges() async throws {
         let url = try XCTUnwrap(Bundle.module.url(
             forResource: "quiet-aac", withExtension: "mp4", subdirectory: "Fixtures"
         ))
-        let suite = UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let preferences = PlaybackPreferencesStore(defaults: defaults)
-        let engine = try PlozzigenVideoEngine(playbackPreferences: preferences)
-        engine.configureLiveOutput(.init(isAudible: false))
-        defer {
-            engine.onTracksChanged = nil
-            AetherEngine.setForceAudioPipelineFailureForTesting(false)
-            engine.stop()
+        let engine = try AetherEngine()
+        engine.volume = 0
+        defer { engine.stop() }
+        try await engine.load(url: url, options: LoadOptions(autoplay: true, preferredDecodePath: .software))
+        try await waitForAudio { engine.supportsVideoVolumeGain && engine.clock.currentTime > 0 }
+        let generation = engine.loadGeneration
+        let host = try XCTUnwrap(engine.softwareHost)
+        let start = engine.clock.currentTime
+        for gain: Float in [1.25, 4, 2, 1] {
+            XCTAssertTrue(engine.setVideoVolumeGain(gain))
         }
-        await engine.load(request: .init(item: .init(id: "quiet", title: "Quiet", kind: .movie), streamURL: url),
-                          startPosition: 0)
-        try await waitForAudio { engine.capabilities.contains(.volumeBoost) }
-        let original = try XCTUnwrap(engine.liveTelemetry?.audioDelivery)
-        engine.pause()
-        var sawDroppedAudio = false
-        engine.onTracksChanged = {
-            guard engine.liveTelemetry?.audioDelivery == .droppedNoPipeline else { return }
-            sawDroppedAudio = true
-            // Fail only the boosted build. The original track is still playable.
-            AetherEngine.setForceAudioPipelineFailureForTesting(false)
-        }
-        AetherEngine.setForceAudioPipelineFailureForTesting(true)
-        engine.setVolumeBoost(.double)
-        XCTAssertEqual(engine.volumeBoost, .double)
-        try await waitForAudio {
-            sawDroppedAudio && engine.volumeBoost == .off && engine.liveTelemetry?.audioDelivery == original
-        }
-        XCTAssertEqual(preferences.loadVolumeBoost(), .double)
-        engine.setVolumeBoost(.off)
-        XCTAssertEqual(preferences.loadVolumeBoost(), .off, "Explicit Off must stick even after a rollback to Off.")
-        XCTAssertTrue(engine.isPaused)
+        try await waitForAudio { engine.clock.currentTime > start + 0.5 }
+        XCTAssertEqual(engine.loadGeneration, generation)
+        XCTAssertTrue(engine.softwareHost === host)
+        XCTAssertEqual(engine.audioDelivery, .decoded)
     }
 
     @MainActor
     private func waitForAudio(file: StaticString = #filePath, line: UInt = #line, _ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(20)
-        while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(25)) }
-        _ = try XCTUnwrap(condition() ? true : nil, "Timed out waiting for audio delivery.", file: file, line: line)
+        while !condition() {
+            guard ContinuousClock.now < deadline else {
+                XCTFail("Timed out waiting for playback.", file: file, line: line)
+                throw CancellationError()
+            }
+            try await Task.sleep(for: .milliseconds(25))
+        }
     }
 
     func testMP4SubtitleNamesDoNotCollideWithGeneratedNativeRenditionSuffixes() throws {

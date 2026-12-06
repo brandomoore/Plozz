@@ -856,12 +856,15 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/c38fab9dcefdd6ce02070835240f6819a7305db3)
-at commit `c38fab9dcefdd6ce02070835240f6819a7305db3`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/181f9cc573d63d3af9f92f88fe757225c1c7c64f)
+at commit `181f9cc573d63d3af9f92f88fe757225c1c7c64f`, integrating upstream
 **7.78.0** (`be269bb8ce92bd983bb9210636accbbc88060b70`).
 Playback diagnostics show `AetherEngine v7.78.0`, read from the linked engine
 rather than a duplicated version constant. The exact fork commit remains in
 attributions because the upstream version does not identify Plozz's patches.
+This fork applies Volume Boost on decoded video audio, or on eligible local
+remuxes using the OS 27 streaming audio tap. Earlier systems do not offer Boost
+on remuxed audio: applying it there previously required restarting playback.
 Native audio readback and subtitle selection use bounded off-main media-selection
 reads, so an unresponsive media service does not block the UI actor. Plozz treats
 AVFoundation's media-services reset as one fresh same-engine recovery, not a

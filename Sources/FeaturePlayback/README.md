@@ -592,14 +592,15 @@ compatibility and App Review risk. This system-preference bridge is tvOS-only.
 including Off, for this profile on this device. On Apple TV, focus its Audio
 row and press left or right; on iPhone
 and iPad, choose a percentage in Audio. Percentages are added signal amplitude
-(100% doubles it), not device volume. Plozzigen applies gain before its peak
-limiter, and turns shaping off at Off. Rapid presses settle into one adjustment.
-Boost is offered only where the engine can rebuild at the playhead. It is
-hidden for player-managed audio and on remuxed titles with any E-AC-3 track:
-the track can carry spatial audio even when its metadata doesn't say so.
-Unsupported videos play unboosted without clearing the selection. If boosting
-drops audio, that video falls back to unboosted playback; the next eligible
-video, live channel, or disc clip uses the saved level.
+(100% doubles it), not device volume. Gain changes ramp in the running audio
+output without replacing the video, seeking, or switching decoders. Peak limiting
+uses the same gain for every speaker, including height channels; Off leaves the
+original samples alone. Decoded video audio can use boost even on non-seekable
+sources. On iOS/tvOS 27 the local remux player can also boost known channel-based
+mixes when every audio rendition has the same supported layout.
+Object passthrough, unverified mixes, player-managed bypass, and shared-audio
+previews stay on their original path without boost. Unsupported playback does
+not clear the saved level.
 
 On iPhone and iPad, VOD and Live TV share adaptive native `PlayerMoreMenuButton`
 controls. Portrait uses one ellipsis. Landscape shows Audio, Subtitles, the
