@@ -417,10 +417,11 @@ read the active profile's selected-version download index; mounting a card does
 not start a registry task or scan unrelated downloads for a source ID. Detail-art prewarming validates the current viewer
 once and uses that same scope for both the snapshot cache and bitmap replay.
 
-On iPhone, landscape Continue Watching and the default release cards size the
-artwork directly rather than snapping to whole columns. At a 390-point viewport
-with standard text, Default is about 192 points wide and Micro about 153.
-The visible fraction of the following card varies with density and viewport.
+On iPhone, landscape Continue Watching and the default release rows show one full
+picture and half the next at Default density and standard text size. The fit
+excludes the leading inset and the gap between pictures, including frame insets.
+Compact densities retain their smaller widths; larger density or text settings
+can show less of the next picture.
 On iPad, landscape Continue Watching fits complete cards and matches the next
 poster card's visible peek at the same viewport width. Standard density uses
 four cards in wide windows, three at intermediate widths, and two in narrow

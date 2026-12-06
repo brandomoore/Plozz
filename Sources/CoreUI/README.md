@@ -70,7 +70,8 @@ or falling back to the old header action. Browse actions carry no media identity
 or context-menu actions.
 Horizontal card rails normally fit a whole number of cards plus one quarter of the next
 visible card. On iPhone, landscape Continue Watching and the default release rows instead
-size artwork directly so Default stays larger than Micro. On Apple TV, Text Size scales row headings
+show one full card and half of the next at Default density and standard text size.
+On Apple TV, Text Size scales row headings
 and captions; portrait, Libraries, ordinary landscape and Featured rows make
 room for larger labels by fitting fewer cards. Two neighboring text settings
 can therefore have different type sizes but the same card width. Continue

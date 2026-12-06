@@ -764,11 +764,13 @@ final class HomeLoadingLayoutTests: XCTestCase {
                     if rail == .series { continueWatchingWidth = paintedWidth }
                     if rail == .release {
                         XCTAssertEqual(paintedWidth, try XCTUnwrap(continueWatchingWidth), accuracy: 1)
-                        if UIDevice.current.userInterfaceIdiom == .phone {
-                            XCTAssertEqual(paintedWidth, density == .micro ? 154 : 192, accuracy: 2)
-                            XCTAssertEqual(logical.count - 1, density == .micro ? 2 : 1)
-                        } else if density == .micro {
-                            XCTAssertEqual(logical.count - 1, 3, "Narrow iPad windows keep their original density.")
+                        if density == .micro {
+                            if UIDevice.current.userInterfaceIdiom == .phone {
+                                XCTAssertEqual(paintedWidth, 153, accuracy: 2)
+                                XCTAssertEqual(logical.count - 1, 2)
+                            } else {
+                                XCTAssertEqual(logical.count - 1, 3, "Narrow iPad windows keep their original density.")
+                            }
                         }
                     }
                     XCTAssertEqual(first.lowerBound, width < 600 ? 22 : 36, accuracy: 1.5)
@@ -778,6 +780,10 @@ final class HomeLoadingLayoutTests: XCTestCase {
                     if rail == .poster || UIDevice.current.userInterfaceIdiom != .phone {
                         XCTAssertEqual(last.upperBound, width, accuracy: 1)
                         XCTAssertEqual(peek, paintedWidth / 4, accuracy: 1.5)
+                    } else if density == .standard {
+                        XCTAssertEqual(logical.count, 2)
+                        XCTAssertEqual(last.upperBound, width, accuracy: 1)
+                        XCTAssertEqual(peek, paintedWidth / 2, accuracy: 1.5)
                     } else {
                         XCTAssertEqual(peek, min(width - last.lowerBound, paintedWidth), accuracy: 1.5)
                     }

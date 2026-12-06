@@ -456,18 +456,21 @@ public struct PlozzMetrics: Equatable, Sendable {
         let margin = cardStyle == .framed ? cardInset : borderlessCardSideMargin
         let available = viewportWidth - leadingInset
         let strideOverhead = spacing + 2 * margin
+        let standardLandscapeWidth = (PlozzTheme.Metrics.landscapeWidth * geometryScale).rounded()
+        let standardWidth = (standardLandscapeWidth * ContinueWatchingCardShape.widthScale).rounded()
+        let sizeScale = continueWatchingTargetWidth / standardWidth
         let artworkWidth: CGFloat
         if isPhone {
-            // Use the unfitted, text-scaled target. Half-strength reductions below Default
-            // preserve the readable Micro size without making adjacent densities identical.
-            let phoneScale = scale < 1 ? (1 + scale) / 2 : scale
-            artworkWidth = max(1, min(available - strideOverhead, continueWatchingTargetWidth / scale * phoneScale))
+            let span = available - strideOverhead
+            // Default shows one full picture and half the next, excluding the gap.
+            // Keep the compact densities at their existing readable widths.
+            let target = scale < 1
+                ? continueWatchingTargetWidth / scale * ((1 + scale) / 2)
+                : span / 1.5 * sizeScale
+            artworkWidth = max(1, min(span, target))
         } else {
             // iPad retains whole columns and a quarter of the next picture, including in Split View.
             let standardColumns = min(4, max(2, floor(available / (220 + strideOverhead))))
-            let standardLandscapeWidth = (PlozzTheme.Metrics.landscapeWidth * geometryScale).rounded()
-            let standardWidth = (standardLandscapeWidth * ContinueWatchingCardShape.widthScale).rounded()
-            let sizeScale = continueWatchingTargetWidth / standardWidth
             let columns = max(1, Int(floor(standardColumns / sizeScale)))
             artworkWidth = max(1, MediaRailLayout.slotWidth(
                 available: available, count: columns, spacing: spacing, sideMargin: margin

@@ -3904,8 +3904,8 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                                   kind: .digital, interests: [.watchlist]))
         }
         #if os(iOS)
-        // Show two complete dates even when iPhone Normal leaves a variable trailing peek.
-        let size: CGSize? = CGSize(width: 430, height: 600)
+        // Keep phone-sized cards but expose both complete dates for the rollover comparison.
+        let size: CGSize? = CGSize(width: 550, height: 600)
         #else
         let size: CGSize? = nil
         #endif
@@ -3918,6 +3918,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                     .environment(\.plozzArtworkSettings, settings)
                     .environment(\.plozzCardCaptionSettings, .init(showsLabels: false))
                     #if os(iOS)
+                    .environment(\.plozziOSHomeViewportWidth, 390)
                     .environment(\.plozzMetrics, .touch(density: .standard))
                     #elseif os(tvOS)
                     .disabled(true) // Compare resting cards, without native focus magnification.
