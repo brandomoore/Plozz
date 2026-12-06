@@ -211,13 +211,9 @@ struct PlozziOSThemeWelcomeView: View {
         GeometryReader { proxy in
             ScrollView {
                 VStack(spacing: 28) {
-                    VStack(spacing: 10) {
-                        Text("Choose Your Look")
-                            .font(.largeTitle.bold())
-                        Text("Pick a theme for this profile. You can change it any time.")
-                            .plozzForeground(.secondary)
-                            .multilineTextAlignment(.center)
-                    }
+                    Text("Theme for this profile")
+                        .font(.largeTitle.bold())
+                        .multilineTextAlignment(.center)
 
                     LazyVGrid(
                         columns: [GridItem(.adaptive(minimum: 150), spacing: 14)],
@@ -251,7 +247,6 @@ struct PlozziOSThemeWelcomeView: View {
                 .padding(.vertical, 48)
                 .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
-            .navigationTitle("Appearance")
             .navigationBarTitleDisplayMode(.inline)
         }
         .background { AppBackground(palette: palette) }

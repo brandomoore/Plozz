@@ -133,13 +133,13 @@ final class ProfilePickerInteractionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Family Jellyfin"].waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertFalse(app.textFields["add-server-address"].exists)
         app.buttons["Continue"].tap()
-        let next = app.navigationBars.buttons["Continue"]
+        let next = app.buttons["Continue"].firstMatch
         XCTAssertTrue(next.waitForExistence(timeout: 5))
         next.tap()
         let skip = app.buttons["Not now"]
         XCTAssertTrue(skip.waitForExistence(timeout: 5), app.debugDescription)
         skip.tap()
-        let appearance = app.staticTexts["Choose Your Look"]
+        let appearance = app.staticTexts["Theme for this profile"]
         XCTAssertTrue(appearance.waitForExistence(timeout: 5))
         let gradient = app.switches["Gradient Backgrounds"].firstMatch
         XCTAssertEqual(gradient.value as? String, "1")
@@ -205,6 +205,52 @@ final class ProfilePickerInteractionTests: XCTestCase {
         let result = app.staticTexts["fixture-selection-result"]
         XCTAssertTrue(result.wait(for: \.isHittable, toEqual: true, timeout: 8), app.debugDescription)
         XCTAssertEqual(result.label, "Selected")
+    }
+
+    func testImportedViewerFinishesPlexVerificationBeforeLibrariesCanAdvance() {
+        app.launchArguments = ["--profile-selection-fixture", "--root-profile-selection", "--imported-plex-setup",
+                               "--slow-plex-check", "--unprotected-plex-check"]
+        app.launch()
+        let viewer = app.buttons["Family"]
+        XCTAssertTrue(viewer.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        viewer.tap()
+        let verifying = app.buttons["profile-picker-cancel-verification"]
+        XCTAssertTrue(verifying.wait(for: \.isHittable, toEqual: true, timeout: 4), app.debugDescription)
+        XCTAssertFalse(app.buttons["Continue"].isHittable)
+        let next = app.buttons["Continue"].firstMatch
+        XCTAssertTrue(next.wait(for: \.isHittable, toEqual: true, timeout: 12), app.debugDescription)
+        XCTAssertTrue(app.navigationBars["Libraries for Family"].exists)
+        XCTAssertFalse(app.buttons["Add Another Plex Account"].exists)
+        XCTAssertGreaterThan(next.frame.minY, app.navigationBars.firstMatch.frame.maxY)
+        let movies = app.buttons["Movies"].firstMatch
+        XCTAssertTrue(movies.wait(for: \.isHittable, toEqual: true, timeout: 6), app.debugDescription)
+        let selected = movies.isSelected
+        movies.tap()
+        XCTAssertEqual(movies.isSelected, !selected)
+        let screenshot = XCTAttachment(screenshot: app.screenshot())
+        screenshot.name = "Imported viewer libraries"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        next.tap()
+        XCTAssertTrue(app.buttons["Not now"].wait(for: \.isHittable, toEqual: true, timeout: 6), app.debugDescription)
+        app.navigationBars.buttons["Back"].tap()
+        XCTAssertTrue(movies.waitForExistence(timeout: 5))
+        XCTAssertEqual(movies.isSelected, !selected)
+        app.navigationBars.buttons["Close"].tap()
+        XCTAssertTrue(viewer.wait(for: \.isHittable, toEqual: true, timeout: 6))
+    }
+
+    func testProtectedImportedViewerCannotEnterLibrariesUntilPlexAcceptsPIN() {
+        app.launchArguments = ["--profile-selection-fixture", "--root-profile-selection", "--imported-plex-setup"]
+        app.launch()
+        let viewer = app.buttons["Protected"]
+        XCTAssertTrue(viewer.waitForExistence(timeout: 10))
+        viewer.tap()
+        XCTAssertTrue(app.staticTexts["Plex PIN"].waitForExistence(timeout: 8))
+        XCTAssertFalse(app.navigationBars["Libraries for Protected"].exists)
+        enterPIN(["2", "4", "6", "8"])
+        XCTAssertTrue(app.navigationBars["Libraries for Protected"].waitForExistence(timeout: 8), app.debugDescription)
+        XCTAssertTrue(app.buttons["Continue"].isHittable)
     }
 
     func testProfilePINFlowsDirectlyIntoPlexPINBeforeCompletion() throws {

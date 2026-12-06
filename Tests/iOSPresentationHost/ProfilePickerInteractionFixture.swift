@@ -85,6 +85,10 @@ struct ProfileSelectionInteractionFixture: View {
             .init(homeUserID: "protected", name: protected.name, requiresPIN: isProtected, pinRequirementVerified: true),
             forPlexAccount: "plex"
         )
+        if arguments.contains("--imported-plex-setup") {
+            protected.plexHomeImportIdentity = .init(ownerUserID: "owner", homeUserID: "protected")
+            protected.needsSetup = true
+        }
         if ProcessInfo.processInfo.arguments.contains("--two-pins") {
             protected.lock = ProfileLock.make(pin: "1234", iterations: 1)
         }
@@ -137,6 +141,9 @@ struct ProfileSelectionInteractionFixture: View {
             incoming.saveGradientEnabled(arguments.contains("--incoming-gradient"))
         }
         let model = PlozziOSAppModel(accountStore: accounts, profileStore: store)
+        if arguments.contains("--imported-plex-setup") {
+            model.accountsProviders.registry.register(.plex) { _ in CollectionSettingsProvider() }
+        }
         if arguments.contains("--switch-profile-theme") {
             model.settings.theme.theme = .pureBlack
             model.settings.theme.gradientEnabled = false

@@ -36,13 +36,14 @@ struct PlozziOSProfileSetupView: View {
                     onAddUser: showAddUser(on:),
                     presentation: .profileSetup
                 )
-                .navigationTitle("Set Up \(appModel.profiles.activeProfile.name)")
                 .navigationBarTitleDisplayMode(.inline)
                 .modifier(ProfileSetupControls(appModel: appModel, step: .libraries, generation: generation))
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Continue", action: onDone)
+                .safeAreaInset(edge: .bottom) {
+                    Button(action: onDone) {
+                        Text("Continue").plozzPageActionLabel()
                     }
+                    .plozzPageActionButton()
+                    .padding()
                 }
             }
         }

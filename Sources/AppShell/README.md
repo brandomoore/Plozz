@@ -479,6 +479,9 @@ viewer's library list loads after PIN approval without reopening the page.
 On iPhone and iPad, first-run and new-profile setup preview the selected theme and
 Gradient Backgrounds setting directly on the Appearance page. Both choices are
 saved to the active profile and can be changed later in Settings.
+Imported Plex Home viewers still confirm their own libraries before watchlist import.
+Mobile setup waits for viewer verification and the profile picker to finish before
+showing Libraries; it does not ask an already mapped viewer to add another Plex login.
 
 Apple TV first-run and new-profile setup share Theme then Navigation. In added-profile
 setup, Menu goes back from Navigation to Theme; Continue advances to the PIN offer.

@@ -62,6 +62,7 @@ public struct PlozziOSRootView: View {
     /// Owned here rather than in the tab shell so `receivePairingURL` can see
     /// whether it is up before asking for another sheet.
     @State private var showingProfileSwitcher = false
+    @State private var profileSwitcherOnScreen = false
     @State private var isSelectingLaunchProfile = false
     @State private var homeEntrance: PlozziOSProfileHomeEntrance?
     @State private var pickerRevision = 0
@@ -317,22 +318,6 @@ public struct PlozziOSRootView: View {
                 appModel: appModel, onCancel: downloadNotifications.cancelPending
             )
         }
-        // Setup that was abandoned part-way — quit mid-flow, or arrived over sync
-        // from a device where it was never finished. The gate is persisted, so a
-        // profile left behind it never imports a watchlist at all; resuming asks
-        // the question that was never answered.
-        //
-        // Settings-origin creation dismisses Settings before activating the
-        // profile, so its rebuilt shell presents setup here. Resumed setup while
-        // Settings remains visible belongs to that sheet instead.
-        .plozzFullScreenCover(isPresented: Binding(
-            get: { appModel.isPresentingProfileOnboarding(from: .launch) },
-            set: { if !$0 { appModel.cancelProfileOnboarding() } }
-        )) {
-            PlozziOSProfileOnboardingCover(appModel: appModel)
-                .interactiveDismissDisabled(appModel.initialSetupRestoration.isManualSetupPending)
-        }
-        .task { appModel.resumeProfileOnboardingIfNeeded() }
         .liveChannelSystemOverlays()
         .onAppear { PlozziOSScreenshotSeed.applyIfRequested(to: appModel) }
         .background(PlozziOSCrashScreenObserver(controller: appModel.crashReportingController))
@@ -452,6 +437,7 @@ public struct PlozziOSRootView: View {
         // Outside the profile-scoped identity, inside its shared environment:
         // changing accounts must not tear down the surface collecting their PIN.
         .plozzFullScreenCover(isPresented: $showingProfileSwitcher, onDismiss: {
+            profileSwitcherOnScreen = false
             consumeDeferredPairingURL()
             notificationDismissals.remove(.profileSwitcher)
         }) {
@@ -467,6 +453,22 @@ public struct PlozziOSRootView: View {
             // Keep the normal Home attached under UIKit's cover; the picker
             // paints its own opaque background, including during PIN checks.
             .presentationBackground(.clear)
+            .onAppear { profileSwitcherOnScreen = true }
+        }
+        // Keep Libraries off the picker (and out of the re-keyed tab shell) until
+        // the picker has finished verifying this viewer and its cover has dismissed.
+        .plozzFullScreenCover(isPresented: Binding(
+            get: {
+                !showsLaunchProfilePicker && !showingProfileSwitcher && !profileSwitcherOnScreen
+                    && appModel.isPresentingProfileOnboarding(from: .launch)
+            },
+            set: { if !$0 && appModel.isPresentingProfileOnboarding(from: .launch) { appModel.cancelProfileOnboarding() } }
+        )) {
+            PlozziOSProfileOnboardingCover(appModel: appModel)
+                .interactiveDismissDisabled(appModel.initialSetupRestoration.isManualSetupPending)
+        }
+        .task(id: appModel.plexHomeUsers.pendingPlexPINRequest?.id) {
+            appModel.resumeProfileOnboardingIfNeeded()
         }
         .task(id: homeEntrance?.id) {
             guard let request = homeEntrance else { return }
