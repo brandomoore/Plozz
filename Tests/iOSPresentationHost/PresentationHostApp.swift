@@ -499,7 +499,7 @@ private struct CollectionSettingsInteractionFixture: View {
     }
 }
 
-private struct CollectionSettingsProvider: MediaProvider, CapabilityReporting, StreamingQualityProviding, MusicProvider {
+struct CollectionSettingsProvider: MediaProvider, CapabilityReporting, StreamingQualityProviding, MusicProvider {
     var includesAllLibrariesFixture = false
     var includesNavigationScrollFixture = false
     var includesMusic = false

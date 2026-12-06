@@ -110,7 +110,7 @@ private struct PlozziOSSearchPage: View {
             ? browseState.value(forKey: locale.identifier) {
                 PlozziOSDiscoverView.makeModel(appModel: appModel, audience: audience, language: locale.identifier)
             } : browseState.existingValue(forKey: locale.identifier)
-        let filterModel = isActive && !hasQuery ? browse : nil
+        let filterModel = isActive && !isSearchFocused && !hasQuery ? browse : nil
         VStack(spacing: 0) {
             PlozziOSSearchHeader(
                 query: $viewModel.query,
@@ -304,9 +304,6 @@ private struct PlozziOSSearchHeader: View {
             HStack(spacing: PlozziOSPageHeaderLayout.actionSpacing) {
                 searchField
                 if isActive {
-                    if let filterModel {
-                        SearchDiscoverFilter(model: filterModel).plozziOSPageAction()
-                    }
                     cancelButton
                         .transition(.opacity)
                 }

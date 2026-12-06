@@ -147,12 +147,17 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         filters.tap()
         app.descendants(matching: .any)["Hide watched"].firstMatch.tap()
         focus(field)
+        let cancel = app.buttons["Cancel search"]
+        XCTAssertTrue(cancel.isHittable)
+        XCTAssertFalse(filters.exists)
         field.typeText("war")
         XCTAssertTrue(result("series").waitForExistence(timeout: 8))
         XCTAssertFalse(filters.exists)
         app.buttons["Clear search"].tap()
-        XCTAssertTrue(filters.waitForExistence(timeout: 5))
         XCTAssertTrue(app.keyboards.firstMatch.exists)
+        XCTAssertFalse(filters.exists)
+        cancel.tap()
+        XCTAssertTrue(filters.waitForExistence(timeout: 5))
         filters.tap()
         XCTAssertTrue(app.buttons["Clear Filters"].waitForExistence(timeout: 5))
     }

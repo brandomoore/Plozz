@@ -36,13 +36,14 @@ struct PlozziOSProfileSetupView: View {
                     onAddUser: showAddUser(on:),
                     presentation: .profileSetup
                 )
-                .navigationTitle("Set Up \(appModel.profiles.activeProfile.name)")
                 .navigationBarTitleDisplayMode(.inline)
                 .modifier(ProfileSetupControls(appModel: appModel, step: .libraries, generation: generation))
-                .toolbar {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Continue", action: onDone)
+                .safeAreaInset(edge: .bottom) {
+                    Button(action: onDone) {
+                        Text("Continue").plozzPageActionLabel()
                     }
+                    .plozzPageActionButton()
+                    .padding()
                 }
             }
         }
@@ -283,7 +284,7 @@ struct PlozziOSProfileOnboardingCover: View {
             case .theme, .navigation:
                 NavigationStack {
                     PlozziOSThemeWelcomeView(
-                        appModel: appModel,
+                        theme: appModel.settings.theme,
                         onContinue: next
                     )
                     .modifier(ProfileSetupControls(appModel: appModel, step: .theme, generation: generation))
