@@ -128,6 +128,12 @@ for a covered page, another item's theme, or a settings preview.
   New profiles enable Continue Watching, Recently Added, Random from Library,
   and Watchlist; Collections is opt-in. They include Discovery in the carousel
   only while Seerr is configured.
+  On Apple TV, a cold hero waits for the Home feeds its sources use, not every
+  shelf. If Continue Watching is first and its merged live feed is ready before
+  the other selected feeds, Home can show one slide after the usual artwork,
+  watch-state and metadata checks. This opening slide is not saved to disk.
+  The full lineup keeps it in place if its resume feed is unchanged. A slow
+  higher-priority source is not replaced by a lower-priority title.
   Explicitly toggling Discovery saves that profile's choice, independent of later
   connections or disconnections. Other Hero edits retain the automatic default,
   and temporary Seerr reachability failures do not change it. Existing saved

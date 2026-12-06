@@ -191,6 +191,10 @@ They compare card positions rather than titles, since real episodes can share
 the same displayed series title.
 While featured content loads, its full-size skeleton remains a native focus
 target so Down can still enter already-loaded rows and Up can return.
+Once a shelf is usable, the navigation shell can hand focus to that skeleton;
+it does not wait for a featured title. The loaded hero's controls are focusable
+on their first frame: an idle viewer stays on the hero, but a viewer who moved
+down keeps focus on their card.
 The peeking rows are not eligible for focus while the featured hero is active,
 so first entry cannot collapse it. Boundary-only press and indirect-swipe
 recognizers request the other host even when its hidden content provides no

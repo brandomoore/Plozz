@@ -1668,6 +1668,22 @@ final class HomeHeroDisplayResolverTests: XCTestCase {
 
         XCTAssertEqual(resolved.map(\.id), ["a"])
     }
+
+    func testProvisionalResumeSlideRetiresIfItsLivePositionDisappears() {
+        let settings = settings(sources: [.continueWatching, .recentlyAdded], hideWatched: true)
+        let resume = item("resume")
+        let runtime = HomeHeroRuntimeState()
+        runtime.items = [resume]
+        runtime.completedKey = HeroRecomputeKey(
+            content: .init(continueWatching: [resume]), settings: settings,
+            randomLibraries: [], awaitingLiveHome: true
+        )
+        let current = key(settings, content: .init(latest: [item("other")]))
+        XCTAssertTrue(HomeHeroDisplayResolver.resolve(
+            runtime: runtime, key: current, settings: settings, continueWatching: [],
+            watchlist: [], curator: HeroCurator()
+        ).isEmpty)
+    }
 }
 
 final class HeroRandomLibrarySelectionTests: XCTestCase {

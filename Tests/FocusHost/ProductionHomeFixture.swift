@@ -395,6 +395,8 @@ struct ProductionHomeFixture: View {
                                 .accessibilityIdentifier("hero-trailer-state")
                         }
                         if ProcessInfo.processInfo.arguments.contains("--progressive-home-load") {
+                            Text(verbatim: "\(fixture.runtime.items.count)")
+                                .accessibilityIdentifier("home-fixture-hero-count")
                             Text(verbatim: fixture.model.loadingRows.contains(.continueWatching) ? "pending" : "ready")
                                 .accessibilityIdentifier("home-fixture-resume-state")
                             Text(verbatim: fixture.model.loadingRows.contains(.recentlyAdded) ? "pending" : "ready")
@@ -1191,7 +1193,14 @@ private struct ProductionHomeContent: View {
                         heroRuntime: fixture.runtime,
                         heroFeaturedProvider: { limit in await fixture.featuredContent(limit: limit) },
                         heroArtworkProvider: { $0.backdropURL },
-                        heroArtworkValidator: { _ in true },
+                        heroArtworkValidator: { urls in
+                            guard ProcessInfo.processInfo.arguments.contains("--reject-first-hero-art") else { return true }
+                            return urls.contains { url in
+                                URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains {
+                                    $0.name == "fixture-item" && $0.value != "0"
+                                } == true
+                            }
+                        },
                         heroTrailerResolver: { [url = fixture.trailerURL] item in
                             url.map {
                                 HeroTrailerSource(
@@ -1474,6 +1483,9 @@ private final class ProductionHomeState {
         var settings = heroSettings.settings
         settings.isEnabled = !ProcessInfo.processInfo.arguments.contains("--hero-disabled-home")
         settings.sources = [.continueWatching, .recentlyAdded]
+        if ProcessInfo.processInfo.arguments.contains("--resume-only-hero") {
+            settings.sources = [.continueWatching]
+        }
         if ProcessInfo.processInfo.arguments.contains("--pending-featured-hero") {
             settings.sources = [.featured]
             settings.setEnabled(.featured, enabled: true)
