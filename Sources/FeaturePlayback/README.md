@@ -1018,14 +1018,21 @@ unclaimed free volume capacity (normally a quarter, capped at 2 GiB; the
 software route retains a minimum playback budget). Its segment cache must
 also retain a working playback window. High bitrates and storage pressure
 shorten history. Controls follow the actual resident range, not the requested
-duration. The scrubber needs 60 seconds; managed-route thumbnails read
+duration. Seeking opens as soon as the range has a reachable point outside
+the live-edge tolerance and oldest-segment safety margin; there is no one-minute wait.
+Managed-route thumbnails read
 resident media and do not reopen the channel.
 
 The live timeline previews a pending seek without moving playback. On tvOS,
-horizontal Siri Remote swipes move the pending position; Select confirms it,
-while Back, focus loss, or five seconds without input cancels it. iPhone/iPad
-drags seek on release. Channel/source changes and overlay teardown cancel pending
-preview work and discard outgoing frames.
+horizontal Siri Remote swipes seek on release, without a Select press. Rapid
+flicks join into one seek. Turning off **Seek without pausing** requires pausing
+first; releasing a scrub while paused does not resume playback. Small swipes
+back from Live rewind from the picture, not from the playlist's newer edge.
+iPhone/iPad drags also seek on release. The timeline keeps the chosen position while the
+engine's playhead and live-delay readings catch up. After landing, the picture
+clock drives the bar; publishing a whole HLS segment changes the seek limit,
+not the picture position. Channel/source changes and overlay teardown cancel
+pending preview work and discard outgoing frames.
 
 On Apple TV the live timeline keeps the same number of seconds per point while
 the controls are open. New segments and programme changes update the rewind

@@ -26,6 +26,10 @@ final class IPTVContinuityHostedTests: XCTestCase {
         try await exercise(fragmented: false, observationSeconds: 10, localRewind: true, windowSegments: 915)
     }
 
+    func testShortNativeHLSWindowRewindsWhilePlayingBeforeOneMinute() async throws {
+        try await exercise(fragmented: true, observationSeconds: 12, localRewind: true, windowSegments: 8)
+    }
+
     func testExplicitLiveCushionRetainsRealMediaBehindThePublishedEdge() async throws {
         try await exercise(fragmented: true, buffer: .thirtySeconds)
     }
@@ -110,6 +114,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
         raw: Bool = false
     ) async throws {
         let verifiesLanding = fault == .evictHistory || (raw && localRewind && fault == .none)
+        let verifiesShortNativeSeek = windowSegments.map { Double($0 * 2) < 60 } ?? false
         let source = try RollingIPTVSource(
             bundle: Bundle(for: Self.self), fragmented: fragmented, fault: fault, raw: raw,
             windowSegments: windowSegments ?? buffer.seconds.map { Int($0 / 2) + 8 }
@@ -205,6 +210,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
         var rewindTarget: TimeInterval?
         var historicalFingerprints: Set<UInt64> = []
         var historicalUpperBound = 0
+        var couldRewindBeforeOneMinute = false
         var lastFingerprint: UInt64?
         var position = engine.liveSnapshot.position
         var advancement: TimeInterval = 0
@@ -225,6 +231,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
                 lastFrame = now
                 lastFingerprint = fingerprint
                 changedFrames += 1
+                if verifiesShortNativeSeek { historicalFingerprints.insert(fingerprint) }
                 if verifiesLanding, let firstFrame, now > firstFrame + .seconds(12), now < firstFrame + .seconds(16) {
                     if rewindTarget == nil { rewindTarget = engine.liveSnapshot.position }
                     historicalFingerprints.insert(fingerprint)
@@ -232,6 +239,10 @@ final class IPTVContinuityHostedTests: XCTestCase {
                 }
             }
             let nextPosition = engine.liveSnapshot.position
+            if let range = model.transportSeekRange, range.upperBound - range.lowerBound < 45,
+               min(nextPosition, range.upperBound) - range.lowerBound >= 5 {
+                couldRewindBeforeOneMinute = true
+            }
             if firstFrame != nil { advancement += max(0, nextPosition - position) }
             if firstFrame != nil, let player = engine.nowPlayingPlayer {
                 let distance = source.publishedEdgeSeconds - player.currentTime().seconds
@@ -324,6 +335,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
         if fault == .delayedSegment { XCTAssertTrue(counts.delayed) }
         if fault == .guide { XCTAssertNotNil(guideCheck) }
         if verifiesLanding {
+            XCTAssertTrue(couldRewindBeforeOneMinute, "Early playable history must not wait for a minute-long window.")
             XCTAssertEqual(engine.liveSnapshot.route, .localHLS)
             let target = try XCTUnwrap(rewindTarget)
             let upper = try XCTUnwrap(engine.liveSnapshot.seekableRange?.upperBound)
@@ -354,6 +366,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
             model.seek(to: target)
             let seekDeadline = ContinuousClock.now + .seconds(8)
             while abs(engine.liveSnapshot.position - target) > 2, ContinuousClock.now < seekDeadline {
+                XCTAssertEqual(model.seekPosition, target, accuracy: 2, "Do not repaint the departure during a seek.")
                 try await Task.sleep(for: .milliseconds(50))
             }
             XCTAssertEqual(engine.liveSnapshot.position, target, accuracy: 2)
@@ -381,8 +394,40 @@ final class IPTVContinuityHostedTests: XCTestCase {
             XCTAssertEqual(engine.liveSnapshot.route, .nativeHLS)
             if windowSegments != nil {
                 let range = try XCTUnwrap(engine.liveSnapshot.seekableRange)
-                XCTAssertGreaterThanOrEqual(range.upperBound - range.lowerBound, LiveChannelRewindPolicy.maximumLocalSeconds)
                 XCTAssertTrue(model.canSeekWindow)
+                if !verifiesShortNativeSeek {
+                    XCTAssertGreaterThanOrEqual(range.upperBound - range.lowerBound, LiveChannelRewindPolicy.maximumLocalSeconds)
+                } else {
+                    XCTAssertLessThan(range.upperBound - range.lowerBound, 60)
+                    let player = try XCTUnwrap(engine.nowPlayingPlayer)
+                    let target = range.lowerBound + 3
+                    let departure = player.currentTime().seconds
+                    XCTAssertGreaterThan(departure - target, 3)
+                    let oldest = try XCTUnwrap(model.transportSeekRange).lowerBound
+                    let lag = try XCTUnwrap(model.seekWindowSeconds) - (target - oldest)
+                    model.seek(behindLive: lag, coalescing: false)
+                    let deadline = ContinuousClock.now + .seconds(5)
+                    while abs(player.currentTime().seconds - target) > 1.5, ContinuousClock.now < deadline {
+                        XCTAssertEqual(model.seekPosition, target, accuracy: 1.5)
+                        try await Task.sleep(for: .milliseconds(30))
+                    }
+                    XCTAssertEqual(player.currentTime().seconds, target, accuracy: 1.5)
+                    let landed = player.currentTime().seconds
+                    var earlierFrames: Set<UInt64> = []
+                    let resumedDeadline = ContinuousClock.now + .seconds(6)
+                    while (engine.liveSnapshot.seekableRange?.upperBound ?? 0) < range.upperBound + 2
+                            || player.currentTime().seconds < landed + 2 || earlierFrames.count < 2 {
+                        guard ContinuousClock.now < resumedDeadline else { break }
+                        XCTAssertEqual(model.behindLiveSeconds, lag, accuracy: 1.25,
+                                       "Publishing another segment must not move the playing picture backward.")
+                        if let image = decodedFingerprint(), historicalFingerprints.contains(image) { earlierFrames.insert(image) }
+                        try await Task.sleep(for: .milliseconds(30))
+                    }
+                    XCTAssertGreaterThanOrEqual(player.currentTime().seconds, landed + 2)
+                    XCTAssertGreaterThanOrEqual(engine.liveSnapshot.seekableRange?.upperBound ?? 0, range.upperBound + 2)
+                    XCTAssertGreaterThanOrEqual(earlierFrames.count, 2)
+                    XCTAssertFalse(engine.isPaused)
+                }
             }
         } else if localRewind {
             XCTAssertEqual(engine.liveSnapshot.route, .localHLS)

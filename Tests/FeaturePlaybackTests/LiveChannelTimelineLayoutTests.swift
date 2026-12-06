@@ -46,6 +46,16 @@ final class LiveChannelTimelineLayoutTests: XCTestCase {
         XCTAssertEqual(rolled.boundaries.count, 1)
     }
 
+    func testShortRemoteWindowShowsOnlyReachableHistoryWithoutZoomingIn() throws {
+        let initial = LiveChannelTimelineLayout(now: ten, program: nil, seekWindowSeconds: 9,
+                                                behindLiveSeconds: 0, minimumViewportDuration: 60)
+        XCTAssertEqual(try XCTUnwrap(initial.seekableStart), 51.0 / 60, accuracy: 0.0001)
+        let next = LiveChannelTimelineLayout(now: ten.addingTimeInterval(10), program: nil,
+                                             seekWindowSeconds: 19, behindLiveSeconds: 5, preserving: initial.viewport)
+        XCTAssertEqual(next.end.timeIntervalSince(next.start), 60)
+        XCTAssertEqual(next.playing, 55.0 / 60, accuracy: 0.0001)
+    }
+
     private func program(_ startHour: Double, _ endHour: Double) -> LiveChannelProgramInfo {
         LiveChannelProgramInfo(
             title: "P", start: Date(timeIntervalSince1970: startHour * 3_600),
@@ -164,10 +174,11 @@ final class LiveChannelTimelineScrubTests: XCTestCase {
         var scrub = LiveChannelTimelineScrub()
         scrub.begin(behindLive: 60)
         scrub.change(translationX: -30, translationY: 0, speed: 100, windowSeconds: 3_600)
+        let locked = try XCTUnwrap(scrub.behindLive)
         scrub.change(translationX: -130, translationY: 0, speed: 100, windowSeconds: 3_600)
         let first = try XCTUnwrap(scrub.behindLive)
         scrub.change(translationX: -230, translationY: 0, speed: 100, windowSeconds: 7_200)
-        XCTAssertEqual(try XCTUnwrap(scrub.behindLive) - first, first - 60, accuracy: 0.0001)
+        XCTAssertEqual(try XCTUnwrap(scrub.behindLive) - first, first - locked, accuracy: 0.0001)
         scrub.change(translationX: -231, translationY: 0, speed: 100, windowSeconds: 65)
         XCTAssertEqual(scrub.end(), 65)
     }

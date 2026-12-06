@@ -1001,13 +1001,13 @@ final class LiveChannelPlayerModelTests: XCTestCase {
         engine.liveSnapshot.behindLiveSeconds = 2
         model.refreshFromEngine()
         XCTAssertTrue(model.canSeekWindow)
-        XCTAssertEqual(model.seekWindowSeconds, 594)
+        XCTAssertEqual(model.seekWindowSeconds, 592)
 
         model.seek(by: -10)
         model.seek(by: -10)
         model.seek(by: -10)
         // The timeline follows the presses before the engine is asked.
-        XCTAssertEqual(model.behindLiveSeconds, 32, accuracy: 0.001)
+        XCTAssertEqual(model.behindLiveSeconds, 30, accuracy: 0.001)
         XCTAssertFalse(model.isAtLiveEdge)
         XCTAssertEqual(engine.genericSeekCount, 0)
 
@@ -1067,7 +1067,7 @@ final class LiveChannelPlayerModelTests: XCTestCase {
                 by: -5, from: model.seekPosition, within: floor...window.upperBound
             ))
             XCTAssertEqual(target, expected)
-            model.seek(behindLive: window.upperBound - target)
+            model.seek(to: target)
             XCTAssertEqual(model.seekPosition, expected)
         }
         XCTAssertEqual(gestures.skip?.seconds, -10)
@@ -1176,16 +1176,123 @@ final class LiveChannelPlayerModelTests: XCTestCase {
         XCTAssertEqual(engine.genericSeekCount + engine.goLiveCount, count)
     }
 
-    func testPlaylistHoldbackIsNotASeekWindow() async {
+    func testShortNativeWindowRewindsOnlyInsideReachableHistory() async throws {
         let engine = LiveEngineSpy()
         let model = makeModel(engine: engine)
         defer { model.stop() }
         await model.start()
+        engine.liveSnapshot.seekableRange = 20...23
         model.refreshFromEngine()
         XCTAssertFalse(model.canSeekWindow)
         XCTAssertNil(model.seekWindowSeconds)
+        engine.liveSnapshot.seekableRange = 20...30
+        engine.liveSnapshot.position = 29.8
+        engine.liveSnapshot.behindLiveSeconds = 0.2
+        model.refreshFromEngine()
+        XCTAssertEqual(model.transportSeekRange, 21...30)
         model.seek(by: -10)
-        XCTAssertTrue(model.isAtLiveEdge)
+        try await waitForSeekCount(1, engine: engine)
+        XCTAssertEqual(engine.lastSeekTarget, 21)
+    }
+
+    func testSeekNeverHandsTimelineBackToAStalePositionOrLiveDistance() async throws {
+        let engine = LiveEngineSpy()
+        engine.liveSnapshot.seekableRange = 100...200
+        engine.liveSnapshot.position = 200
+        engine.liveSnapshot.behindLiveSeconds = 0
+        let model = makeModel(engine: engine)
+        defer { model.stop() }
+        await model.start()
+        for target in [150.0, 180.0] {
+            let previous = engine.liveSnapshot.position
+            model.seek(behindLive: 200 - target, coalescing: false)
+            try await waitForSeekCount(target == 150 ? 1 : 2, engine: engine)
+            for clock in [previous, target] {
+                engine.liveSnapshot.position = clock
+                model.refreshFromEngine()
+                XCTAssertEqual(model.seekPosition, target)
+                XCTAssertEqual(model.behindLiveSeconds, 200 - target)
+                XCTAssertFalse(model.isAtLiveEdge)
+            }
+            engine.liveSnapshot.position = target + 0.25
+            engine.liveSnapshot.behindLiveSeconds = 200 - target - 0.25
+            model.refreshFromEngine()
+            XCTAssertEqual(model.seekPosition, target + 0.25)
+            XCTAssertEqual(model.behindLiveSeconds, 200 - target - 0.25)
+        }
+    }
+
+    func testSmallSwipeFromLiveRewindsThePictureInsteadOfSeekingForwardIntoHoldback() async throws {
+        let engine = LiveEngineSpy()
+        engine.liveSnapshot.seekableRange = 20...30
+        engine.liveSnapshot.position = 21
+        engine.liveSnapshot.behindLiveSeconds = 9
+        let model = makeModel(engine: engine)
+        defer { model.stop() }
+        await model.start()
+        let changes = LiveChannelObservationChanges()
+        withObservationTracking {
+            XCTAssertNil(model.seekWindowSeconds)
+        } onChange: { changes.record() }
+        engine.liveSnapshot.position = 26
+        engine.liveSnapshot.behindLiveSeconds = 4
+        model.refreshFromEngine()
+        XCTAssertEqual(changes.count, 1, "Enable the control before another playlist refresh.")
+        XCTAssertEqual(model.seekWindowSeconds, 5)
+        model.seek(behindLive: 1.5, coalescing: false)
+        try await waitForSeekCount(1, engine: engine)
+        XCTAssertEqual(engine.lastSeekTarget, 24.5)
+        engine.liveSnapshot.position = 24.5
+        engine.liveSnapshot.behindLiveSeconds = 5.5
+        model.refreshFromEngine()
+        XCTAssertEqual(model.behindLiveSeconds, 1.5)
+        XCTAssertTrue(model.canGoLive)
+    }
+
+    func testPlayingRewindFollowsThePictureAcrossTenSecondPlaylistUpdates() async throws {
+        let engine = LiveEngineSpy()
+        let clock = LiveTestClock()
+        engine.liveSnapshot.seekableRange = 0...100
+        engine.liveSnapshot.position = 100
+        engine.liveSnapshot.behindLiveSeconds = 0
+        let model = makeModel(engine: engine, clock: clock)
+        defer { model.stop() }
+        await model.start()
+        model.seek(behindLive: 12, coalescing: false)
+        try await waitForSeekCount(1, engine: engine)
+        engine.liveSnapshot.position = 88
+        model.refreshFromEngine() // The published lag still describes the departure.
+        for second in 1...13 {
+            clock.now = Double(second)
+            let position = 88 + clock.now
+            let edge = second < 10 ? 100.0 : 110.0
+            engine.liveSnapshot.seekableRange = (edge - 100)...edge
+            engine.liveSnapshot.position = position
+            engine.liveSnapshot.behindLiveSeconds = edge - position
+            model.refreshFromEngine()
+            XCTAssertEqual(model.seekPosition, position)
+            XCTAssertEqual(model.behindLiveSeconds, 12, accuracy: 0.001)
+            XCTAssertTrue(model.canGoLive)
+        }
+        model.seek(behindLive: 17, coalescing: false)
+        try await waitForSeekCount(2, engine: engine)
+        XCTAssertEqual(engine.lastSeekTarget, 96, "Rewind another five seconds from the picture, not the last segment.")
+    }
+
+    func testUnconfirmedSeekEventuallyReturnsToRealPlaybackWithoutSeekingAgain() async throws {
+        let engine = LiveEngineSpy()
+        let clock = LiveTestClock()
+        engine.liveSnapshot.seekableRange = 0...100
+        let model = makeModel(engine: engine, clock: clock)
+        defer { model.stop() }
+        await model.start()
+        model.seek(behindLive: 30, coalescing: false)
+        try await waitForSeekCount(1, engine: engine)
+        XCTAssertEqual(model.seekPosition, 70)
+        clock.now += 10
+        model.refreshFromEngine()
+        XCTAssertEqual(model.seekPosition, 100)
+        XCTAssertEqual(engine.genericSeekCount, 1)
     }
 
     func testWindowSeekStaysClearOfTheOldestSegment() throws {

@@ -50,7 +50,7 @@ struct LiveChannelTimelineLayout: Equatable {
         earlierPrograms: [LiveChannelProgramInfo] = [],
         seekWindowSeconds: TimeInterval?,
         behindLiveSeconds: TimeInterval,
-        preserving viewport: Viewport? = nil
+        preserving viewport: Viewport? = nil, minimumViewportDuration: TimeInterval = 0
     ) {
         let behind = behindLiveSeconds.isFinite ? max(0, behindLiveSeconds) : 0
         let window = seekWindowSeconds.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
@@ -88,6 +88,7 @@ struct LiveChannelTimelineLayout: Equatable {
                 }
                 start = max(cursor, now.addingTimeInterval(-Self.maximumLookback))
             }
+            if window != nil { start = min(start, end.addingTimeInterval(-minimumViewportDuration)) }
             self.viewport = window != nil && end > start
                 ? Viewport(duration: end.timeIntervalSince(start), initialEnd: end) : nil
         }

@@ -8,6 +8,52 @@ import XCTest
 
 @MainActor
 final class LiveHLSDesignHostedTests: XCTestCase {
+    func testRemoteLiftSeeksOnceWithoutSelectAndPreservesPausePreference() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: AnyView(EmptyView()))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        let input = LiveChannelInput.stream(url: try XCTUnwrap(URL(string: "https://fixture.invalid/live.m3u8")), httpHeaders: [:])
+        let tracks = LiveChannelPlayerModel(engine: try PlozzigenVideoEngine(), input: input, isAudible: false)
+        defer { tracks.stop(); window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        func observer(in view: UIView) -> LiveChannelTimelineScrubPan.ObserverView? {
+            if let pan = view as? LiveChannelTimelineScrubPan.ObserverView, pan.isEnabled { return pan }
+            return view.subviews.lazy.compactMap { observer(in: $0) }.first
+        }
+        for (preference, phase, shouldSeek) in [(true, LiveChannelPlaybackPhase.playing, true),
+                                                (false, .playing, false), (false, .paused, true)] {
+            var targets: [Double] = []
+            host.rootView = AnyView(LiveHLSDesignFixture(input: input, tracks: tracks, showsDiagnostics: false,
+                phase: phase, seekWithoutPausing: preference, onSeek: { targets.append($0) }))
+            window.layoutIfNeeded()
+            let deadline = ContinuousClock.now + .seconds(3)
+            while observer(in: host.view) == nil, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            let remote = try XCTUnwrap(observer(in: host.view))
+            func swipe(_ speed: Double, release: Bool) {
+                remote.began?()
+                remote.changed?(CGPoint(x: -150, y: 0), speed)
+                remote.ended?(release)
+            }
+            swipe(100, release: false)
+            XCTAssertTrue(targets.isEmpty)
+            swipe(100, release: true)
+            XCTAssertEqual(targets.count, shouldSeek ? 1 : 0)
+            if shouldSeek {
+                XCTAssertGreaterThan(try XCTUnwrap(targets.first), 1200)
+                swipe(1500, release: true)
+                swipe(1500, release: true)
+                XCTAssertEqual(targets.count, 1, "Consecutive flicks do not issue intermediate decoder seeks.")
+                let deadline = ContinuousClock.now + .seconds(2)
+                while targets.count == 1, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+                XCTAssertEqual(targets.count, 2)
+            }
+        }
+    }
+
     func testLiveRewindStepDrawsIntermediatePlayheadPositions() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
@@ -264,6 +310,9 @@ private struct LiveHLSDesignFixture: View {
     var canGoLive = true
     var backdrop = Color(white: 0.08)
     var initialFocus: LiveChannelControl = .timeline
+    var phase = LiveChannelPlaybackPhase.playing
+    var seekWithoutPausing = true
+    var onSeek: (TimeInterval) -> Void = { _ in }
     private let now = Date()
     @FocusState private var focus: LiveChannelControl?
 
@@ -278,9 +327,10 @@ private struct LiveHLSDesignFixture: View {
                     .init(title: "World Report", start: now.addingTimeInterval(-3600), end: now.addingTimeInterval(-1800)),
                     .init(title: "Weather", start: now.addingTimeInterval(-1800), end: now.addingTimeInterval(-900))
                 ],
-                libraryItem: nil, openLibraryItem: nil, phase: .playing,
+                libraryItem: nil, openLibraryItem: nil, phase: phase,
                 isAtLiveEdge: false, behindLiveSeconds: 1200, canPause: true, canGoLive: canGoLive,
-                seekWindowSeconds: 3600, onSeekBy: { _ in }, onSeekBehindLive: { _ in },
+                seekWindowSeconds: 3600, seekWithoutPausing: seekWithoutPausing,
+                onSeekBy: { _ in }, onSeekBehindLive: onSeek,
                 focus: $focus, onClose: {}, onPrevious: {}, onPlayPause: {}, onGoLive: {}, onNext: {},
                 onMultiview: {}, guideContent: nil, pendingGuideOpen: false, consumeGuideOpen: {},
                 onGuideCardChange: { _ in }, loadOnNow: { [] }, onTuneChannel: nil,

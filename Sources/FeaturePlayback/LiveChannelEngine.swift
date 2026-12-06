@@ -80,7 +80,6 @@ public struct LiveChannelEngineSnapshot: Equatable, Sendable {
 
 public enum LiveChannelRewindPolicy {
     public static let maximumLocalSeconds: TimeInterval = 30 * 60
-    static let minimumScrubSeconds: TimeInterval = 60
 
     static func usesLocalRewind(
         for input: LiveChannelInput, expanded: Bool, multiview: Bool, preference: Bool

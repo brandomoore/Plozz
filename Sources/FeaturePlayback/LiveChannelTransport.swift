@@ -68,6 +68,7 @@ struct LiveChannelOverlay: View {
     let canGoLive: Bool
     /// How far back the stream's own window reaches, when it can be seeked through.
     let seekWindowSeconds: TimeInterval?
+    var seekWithoutPausing = true
     /// Step through the window by a signed number of seconds (remote left/right).
     let onSeekBy: (TimeInterval) -> Void
     /// Land a set distance behind live (a drag along the touch timeline).
@@ -171,10 +172,7 @@ struct LiveChannelOverlay: View {
     /// A finger is on the remote's touch surface: its move commands are the
     /// swipe, which drags the playhead, never a 10 s step.
     @State private var scrubPanActive = false
-    /// tvOS: a scrub left pending by a lifted finger, as Apple's player does:
-    /// Select confirms it, and running out of time or Back cancels it.
-    @State private var scrubConfirmTask: Task<Void, Never>?
-    @State private var scrubPending = false
+    @State private var flickCommitTask: Task<Void, Never>?
     /// The timeline's own native focus, from its button style. `focus` can lag
     /// it (the shared state follows the pills; see `tabFocused`).
     @State private var timelineFocused = false
@@ -911,16 +909,8 @@ struct LiveChannelOverlay: View {
             .background(timelineScrubPan)
             // VOD's left/right skip, through the stream's own rewind window.
             .onMoveCommand { direction in
-                guard let window = seekWindowSeconds, !scrubPanActive,
+                guard seekWindowSeconds != nil, !scrubPanActive,
                       scrubEndedAt.map({ Date().timeIntervalSince($0) > 0.5 }) ?? true else { return }
-                // A click while a scrub waits moves the pending position, as VOD's skip does mid-scrub.
-                if scrubPending, let pending = scrubBehind {
-                    let step = direction == .left ? Self.seekStep : direction == .right ? -Self.seekStep : 0
-                    guard step != 0 else { return }
-                    scrubBehind = min(max(pending + step, 0), window)
-                    awaitScrubConfirmation()
-                    return
-                }
                 guard scrubBehind == nil else { return }
                 switch direction {
                 case .left: onSeekBy(-Self.seekStep)
@@ -1003,18 +993,18 @@ struct LiveChannelOverlay: View {
         LiveChannelTimelineScrubPan(
             isEnabled: timelineFocused && seekWindowSeconds != nil && openMenu == nil && !cardOpen,
             began: {
+                flickCommitTask?.cancel()
+                flickCommitTask = nil
                 scrubPanActive = true
-                scrubConfirmTask?.cancel()
-                scrubConfirmTask = nil
-                // A swipe after a lift carries on from the pending position.
                 let remaining = input.isArchive ? max(0, tracks.archiveDuration - tracks.archiveDisplayTime) : behindLiveSeconds
-                scrub.begin(behindLive: scrubBehind ?? remaining)
+                scrub.begin(behindLive: scrubBehind ?? remaining, continuingFlick: scrubBehind != nil)
             },
             changed: { translation, speed in
                 guard scrubPanActive, let window = seekWindowSeconds else { return }
                 scrub.change(
                     translationX: Double(translation.x), translationY: Double(translation.y),
-                    speed: speed, windowSeconds: window
+                    speed: speed, windowSeconds: window, canScrub: seekWithoutPausing || phase == .paused,
+                    sampleTime: CACurrentMediaTime()
                 )
                 // Undecided or vertical leaves any pending position where it is.
                 if let behind = scrub.behindLive {
@@ -1023,20 +1013,21 @@ struct LiveChannelOverlay: View {
                 }
             },
             ended: { committed in
+                guard scrubPanActive else { return }
+                let bridge = scrub.bridgesOnLift
+                if scrub.handledHorizontalPan { scrubEndedAt = Date() }
                 scrubPanActive = false
-                let landing = committed ? scrub.end() : nil
-                if !committed { scrub.cancel() }
-                if landing != nil || scrubBehind != nil { scrubEndedAt = Date() }
-                // Lifting is not a choice on the remote: hold the position for
-                // Select to confirm.
-                if let landing {
-                    scrubBehind = landing
-                    scrubPending = true
-                    awaitScrubConfirmation()
-                } else if scrubPending {
-                    awaitScrubConfirmation()
+                scrub.cancel()
+                if !committed {
+                    resetScrub()
+                } else if bridge, scrubBehind != nil {
+                    flickCommitTask = Task { @MainActor in
+                        try? await Task.sleep(for: ScrubGestureInterpreter.flickBridgeWindow)
+                        guard !Task.isCancelled else { return }
+                        commitScrub()
+                    }
                 } else {
-                    scrubBehind = nil
+                    commitScrub()
                 }
             }
         )
@@ -1046,55 +1037,27 @@ struct LiveChannelOverlay: View {
     /// One remote press through the rewind window.
     static let seekStep: TimeInterval = 10
 
-    /// How long a lifted scrub waits for Select before playback carries on.
-    static let scrubConfirmTimeout: Duration = .seconds(5)
-
-    private func awaitScrubConfirmation() {
-        scrubConfirmTask?.cancel()
-        scrubConfirmTask = Task { @MainActor in
-            try? await Task.sleep(for: Self.scrubConfirmTimeout)
-            guard !Task.isCancelled else { return }
-            cancelPendingScrub()
-        }
-    }
-
-    /// Select on the timeline: confirms a scrub (pending, or still under the
-    /// finger), else plays/pauses.
     private func timelineSelected() {
-        let landing = scrubPanActive ? scrub.end() ?? scrubBehind : scrubPending ? scrubBehind : nil
-        guard let landing else {
+        if scrubBehind != nil {
+            scrubEndedAt = Date()
+            commitScrub()
+        } else {
             onPlayPause()
-            return
         }
-        scrubConfirmTask?.cancel()
-        scrubConfirmTask = nil
-        scrubPanActive = false
-        scrub.cancel()
-        scrubPending = false
-        scrubBehind = nil
-        scrubEndedAt = Date()
-        onSeekBehindLive(landing)
     }
 
-    /// Back, or the timeout: forget the scrub; playback never moved.
-    @discardableResult
-    private func cancelPendingScrub() -> Bool {
-        guard scrubPending else { return false }
-        scrubConfirmTask?.cancel()
-        scrubConfirmTask = nil
-        scrubPending = false
-        scrubBehind = nil
-        return true
+    private func commitScrub() {
+        if let landing = scrubBehind { onSeekBehindLive(landing) }
+        resetScrub()
     }
 
     private func resetScrub() {
-        scrubConfirmTask?.cancel()
-        scrubConfirmTask = nil
+        flickCommitTask?.cancel()
+        flickCommitTask = nil
         scrubThumbnailTask?.cancel()
         scrubThumbnailTask = nil
         scrubThumbnailWanted = nil
         scrubThumbnail = nil
-        scrubPending = false
         scrubPanActive = false
         scrub.cancel()
         scrubBehind = nil
@@ -1439,7 +1402,10 @@ struct LiveChannelOverlay: View {
     }
 
     private func handleExit() {
-        if cancelPendingScrub() { return }
+        if scrubBehind != nil {
+            resetScrub()
+            return
+        }
         if (openMenu == .subtitles && subtitleScreen != .tracks)
             || (openMenu == .playback && playbackScreen != .options)
             || (openMenu == .audio && audioScreen != .options) {
@@ -2397,13 +2363,16 @@ struct LiveChannelTimeline: View {
         #if os(iOS)
         let clockNow = now
         let viewport: LiveChannelTimelineLayout.Viewport? = nil
+        let minimumViewportDuration: TimeInterval = 0
         #else
         let clockNow = scrubBehind == nil ? now : scrubClock ?? now
+        let minimumViewportDuration: TimeInterval = 60
         #endif
         let onScreen = clockNow.addingTimeInterval(-behind)
         let layout = LiveChannelTimelineLayout(
             now: clockNow, program: program, earlierPrograms: earlierPrograms,
-            seekWindowSeconds: seekWindowSeconds, behindLiveSeconds: behind, preserving: viewport
+            seekWindowSeconds: seekWindowSeconds, behindLiveSeconds: behind, preserving: viewport,
+            minimumViewportDuration: minimumViewportDuration
         )
         #if os(iOS)
         let samples = PlayerClockTimes.clockWidthSamples(locale: locale)

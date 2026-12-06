@@ -659,6 +659,7 @@ public struct LiveChannelPlayerView: View {
             behindLiveSeconds: sourceMatches ? model.behindLiveSeconds : 0,
             canPause: sourceMatches && model.canPause, canGoLive: sourceMatches && model.canGoLive,
             seekWindowSeconds: sourceMatches ? seekSpan : nil,
+            seekWithoutPausing: playbackSettingsModel?.settings.seekWithoutPausing ?? displayTransitionSettings().seekWithoutPausing,
             onSeekBy: seek(by:), onSeekBehindLive: seek(behindLive:), focus: $focusedControl,
             onClose: dismissPlayer, onPrevious: channelPrevious, onPlayPause: togglePlayPause,
             onGoLive: goLive, onNext: channelNext,
@@ -1336,8 +1337,8 @@ public struct LiveChannelPlayerView: View {
     private func seek(behindLive seconds: TimeInterval) {
         guard let model else { return }
         noteInteraction()
-        if input.isArchive { model.seek(to: model.archiveDuration - seconds) }
-        else { model.seek(behindLive: seconds) }
+        if input.isArchive { model.seek(to: model.archiveDuration - seconds, coalescing: false) }
+        else { model.seek(behindLive: seconds, coalescing: false) }
     }
 
     #if os(iOS)
@@ -1725,6 +1726,7 @@ private final class LiveChannelPlayerPlaybackState {
     var hasPresentedFrame = false
     var videoAspectRatio: Double?
     var seekableWindow: LiveSeekableWindow?
+    var seekablePicturePosition: TimeInterval = 0
     var isAtLiveEdge = true
     var behindLiveSeconds: TimeInterval = 0
     var localRewind = false
@@ -1736,6 +1738,7 @@ private final class LiveChannelPlayerPlaybackState {
     /// A window seek still being stepped through: drawn at once, sent to the
     /// engine once the presses settle.
     var pendingSeekRequest: LiveChannelSeekRequest?
+    var settlingSeek: (request: LiveChannelSeekRequest, startedAt: TimeInterval, sawTarget: Bool)?
     var manualRetryCount = 0
     var isLoading = false
     var userPaused = false
@@ -1934,7 +1937,7 @@ final class LiveChannelPlayerModel {
         set { playbackState.pendingSeekRequest = newValue }
     }
     private var pendingSeekTarget: TimeInterval? {
-        switch pendingSeekRequest {
+        switch pendingSeekRequest ?? playbackState.settlingSeek?.request {
         case .position(let target): target
         case .liveEdge: seekableWindow?.upperBound
         case nil: nil
@@ -1942,6 +1945,9 @@ final class LiveChannelPlayerModel {
     }
     /// The engine's last playhead, on the same axis as `seekableWindow`.
     @ObservationIgnored private var lastPosition: TimeInterval = 0
+    /// A rolling playlist publishes whole segments; its frontier is a seek
+    /// limit, not the clock for a picture already playing behind live.
+    @ObservationIgnored private var rewindClock: (edge: TimeInterval, playlistEdge: TimeInterval, uptime: TimeInterval)?
     /// Unlike the live badge's delay, this retains normal HLS holdback.
     var seekPosition: TimeInterval { pendingSeekTarget ?? lastPosition }
     var archiveDuration: TimeInterval { playbackState.archiveDuration }
@@ -2127,6 +2133,7 @@ final class LiveChannelPlayerModel {
 
     /// Within this of the newest segment is the live edge itself.
     static let liveEdgeTolerance: TimeInterval = 3
+    private static let maximumNormalLiveDelay: TimeInterval = 30
 
     /// Whether the viewer is behind live, as Go Live and the status pill show it.
     ///
@@ -2137,7 +2144,7 @@ final class LiveChannelPlayerModel {
     /// (their own time shift), or when the stream has fallen well past any
     /// live delay on its own.
     static func isBehindLive(_ behind: TimeInterval, timeShifted: Bool) -> Bool {
-        timeShifted ? behind > liveEdgeTolerance : behind >= 30
+        timeShifted ? behind > liveEdgeTolerance : behind >= maximumNormalLiveDelay
     }
 
     var canGoLive: Bool {
@@ -2154,13 +2161,15 @@ final class LiveChannelPlayerModel {
     var canSeekWindow: Bool {
         guard !source.input.isArchive, !isScheduledSource, networkBlock == nil, !phase.isTerminal, !isLoading,
               !isSuspended, hasPresentedFrame, let seekableWindow else { return false }
-        return seekableWindow.duration >= Self.minimumSeekWindow
+        return seekableWindow.upperBound - Self.windowSeekTarget(seekableWindow.lowerBound, window: seekableWindow)
+            > Self.liveEdgeTolerance
     }
 
     /// Reachable history, excluding the oldest segment's eviction margin.
     var seekWindowSeconds: TimeInterval? {
-        guard !source.input.isArchive, let range = transportSeekRange else { return nil }
-        return range.upperBound - range.lowerBound
+        guard !source.input.isArchive, let window = seekableWindow, let range = transportSeekRange else { return nil }
+        let available = timelineEdge(in: window) - range.lowerBound
+        return available > 0 ? available : nil
     }
 
     /// A preview that already supplies the full DVR window can expand without reopening the stream.
@@ -2181,9 +2190,6 @@ final class LiveChannelPlayerModel {
         return Self.windowSeekTarget(window.lowerBound, window: window)...window.upperBound
     }
 
-    /// Shorter than this is the playlist's live holdback, not a window worth a scrubber.
-    static let minimumSeekWindow = LiveChannelRewindPolicy.minimumScrubSeconds
-
     /// How long presses must settle before the stacked seek goes to the engine.
     static let seekCommitDelay: Duration = .milliseconds(450)
 
@@ -2200,13 +2206,13 @@ final class LiveChannelPlayerModel {
         seek(to: seekPosition + delta)
     }
 
-    func seek(to position: TimeInterval) {
+    func seek(to position: TimeInterval, coalescing: Bool = true) {
         guard position.isFinite else { return }
         if let range = archiveSeekRange {
             pendingSeekRequest = .position(min(max(range.lowerBound, position), range.upperBound))
-            scheduleSeek()
+            scheduleSeek(coalescing: coalescing)
         } else if canSeekWindow, let seekableWindow {
-            stageSeek(to: position, window: seekableWindow)
+            stageSeek(to: position, window: seekableWindow, coalescing: coalescing)
         }
     }
 
@@ -2224,34 +2230,52 @@ final class LiveChannelPlayerModel {
     func scrubThumbnail(behindLive seconds: TimeInterval, maxWidth: Int) async -> CGImage? {
         guard canSeekWindow, let seekableWindow else { return nil }
         let generation = attemptGeneration
-        let offset = seekableWindow.upperBound - max(0, seconds) - seekableWindow.lowerBound
+        let offset = min(seekableWindow.upperBound, timelineEdge(in: seekableWindow) - max(0, seconds))
+            - seekableWindow.lowerBound
         let image = await engine.liveScrubThumbnail(secondsIntoWindow: max(0, offset), maxWidth: maxWidth)
         guard !Task.isCancelled, generation == attemptGeneration, canSeekWindow else { return nil }
         return image
     }
 
     /// Land `seconds` behind the live edge.
-    func seek(behindLive seconds: TimeInterval) {
-        guard canSeekWindow, let seekableWindow else { return }
-        stageSeek(to: seekableWindow.upperBound - max(0, seconds), window: seekableWindow)
+    func seek(behindLive seconds: TimeInterval, coalescing: Bool = true) {
+        guard seconds.isFinite, canSeekWindow, let seekableWindow else { return }
+        let position: TimeInterval
+        if seconds <= 0 {
+            position = seekableWindow.upperBound
+        } else {
+            position = timelineEdge(in: seekableWindow) - seconds
+        }
+        stageSeek(to: position, window: seekableWindow, coalescing: coalescing,
+                  goLive: seconds <= 0)
     }
 
-    private func stageSeek(to requested: TimeInterval, window: LiveSeekableWindow) {
+    private func timelineEdge(in window: LiveSeekableWindow) -> TimeInterval {
+        if timeShifted, let target = pendingSeekTarget { return target + behindLiveSeconds }
+        if let rewindClock { return rewindClock.edge + (uptime() - rewindClock.uptime) }
+        // Normal HLS holdback isn't part of the rail. A short left swipe from
+        // LIVE must go back from the picture, not forward into that holdback.
+        return isAtLiveEdge ? playbackState.seekablePicturePosition : window.upperBound
+    }
+
+    private func stageSeek(to requested: TimeInterval, window: LiveSeekableWindow, coalescing: Bool, goLive: Bool? = nil) {
         retuneBudget.interruptHealthyPlayback()
         let target = Self.windowSeekTarget(requested, window: window)
-        pendingSeekRequest = window.upperBound - target <= Self.liveEdgeTolerance ? .liveEdge : .position(target)
-        let behind = max(0, window.upperBound - target)
-        timeShifted = behind > Self.liveEdgeTolerance
+        let behind = max(0, timelineEdge(in: window) - target)
+        timeShifted = !(goLive ?? (window.upperBound - target <= Self.liveEdgeTolerance))
+        pendingSeekRequest = timeShifted ? .position(target) : .liveEdge
         isAtLiveEdge = !timeShifted
         behindLiveSeconds = timeShifted ? behind : 0
-        scheduleSeek()
+        if !timeShifted { rewindClock = nil }
+        scheduleSeek(coalescing: coalescing)
     }
 
-    private func scheduleSeek() {
+    private func scheduleSeek(coalescing: Bool) {
+        playbackState.settlingSeek = nil
         seekCommitTask?.cancel()
         let generation = attemptGeneration
         seekCommitTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(for: Self.seekCommitDelay)
+            if coalescing { try? await Task.sleep(for: Self.seekCommitDelay) }
             guard let self, !Task.isCancelled, generation == self.attemptGeneration else { return }
             self.seekCommitTask = nil
             await self.commitSeek(generation: generation)
@@ -2272,17 +2296,24 @@ final class LiveChannelPlayerModel {
             diagnostics.event(.seek, attempt: attemptCount)
             phase = .seeking
             bufferingStartedAt = uptime()
+            let issued: LiveChannelSeekRequest
             switch request {
             case .liveEdge:
+                issued = .liveEdge
                 await engine.seekToLiveEdge()
             case .position(let target):
                 guard let range = transportSeekRange else { pendingSeekRequest = nil; return }
-                await engine.seek(to: min(max(range.lowerBound, target), range.upperBound))
+                let reachable = min(max(range.lowerBound, target), range.upperBound)
+                issued = .position(reachable)
+                await engine.seek(to: reachable)
             }
             guard generation == attemptGeneration, activeSeekID == owner else { return }
             diagnostics.event(.seekCompleted, attempt: attemptCount)
             guard !stopped, !isSuspended, !phase.isTerminal else { return }
-            if pendingSeekRequest == request { pendingSeekRequest = nil }
+            if pendingSeekRequest == request {
+                playbackState.settlingSeek = (issued, uptime(), false)
+                pendingSeekRequest = nil
+            }
             if !userPaused { engine.play() }
             refreshFromEngine()
             // A newer intent whose debounce already elapsed is drained by this worker.
@@ -2294,6 +2325,8 @@ final class LiveChannelPlayerModel {
         seekCommitTask?.cancel()
         seekCommitTask = nil
         pendingSeekRequest = nil
+        playbackState.settlingSeek = nil
+        rewindClock = nil
         if retiringAttempt { activeSeekID = nil }
     }
 
@@ -2546,8 +2579,12 @@ final class LiveChannelPlayerModel {
         seekCommitTask?.cancel()
         seekCommitTask = nil
         pendingSeekRequest = .liveEdge
+        playbackState.settlingSeek = nil
+        rewindClock = nil
         userPaused = false
         timeShifted = false
+        isAtLiveEdge = true
+        behindLiveSeconds = 0
         await commitSeek(generation: attemptGeneration)
     }
 
@@ -2808,6 +2845,7 @@ final class LiveChannelPlayerModel {
             return
         }
         if snapshot.position.isFinite { lastPosition = snapshot.position }
+        reconcileSeekLanding(snapshot)
         if source.input.isArchive {
             playbackState.archiveElapsed = max(0, lastPosition)
             let duration = engine.duration
@@ -2860,7 +2898,7 @@ final class LiveChannelPlayerModel {
         idleSleepGuard.keepAwake(phase == .playing && isVisible && sceneIsActive && !continuesExternally)
         reportSessionActivity(position: snapshot.position)
         if phase == .playing, snapshot.firstFrameReady,
-           activeSeekID == nil, pendingSeekRequest == nil {
+           activeSeekID == nil, pendingSeekTarget == nil {
             healthyPosition = snapshot.position
         }
     }
@@ -2870,19 +2908,74 @@ final class LiveChannelPlayerModel {
         return false
     }
 
+    /// Aether can publish the landed position before it republishes behindLiveSeconds.
+    /// Hand the bar back only when the readings that will actually draw it agree.
+    private func reconcileSeekLanding(_ snapshot: LiveChannelEngineSnapshot) {
+        guard let settling = playbackState.settlingSeek else { return }
+        let tolerance = PlaybackClockReconciler.pendingSeekReleaseTolerance
+        let elapsed = max(0, uptime() - settling.startedAt)
+        let arrived: Bool
+        switch settling.request {
+        case .position(let target):
+            let advance = snapshot.position - target
+            let near = abs(advance) < tolerance
+            if near && !settling.sawTarget { playbackState.settlingSeek?.sawTarget = true }
+            let atTarget = near || (settling.sawTarget && !userPaused && advance >= 0 && advance < tolerance + elapsed)
+            if let range = snapshot.seekableRange, let behind = snapshot.behindLiveSeconds, !source.input.isArchive {
+                arrived = atTarget && abs(max(0, range.upperBound - snapshot.position) - behind) < tolerance
+            } else {
+                arrived = atTarget
+            }
+        case .liveEdge:
+            if engine.liveStartupBuffer != .automatic, let atEdge = snapshot.isAtLiveEdge {
+                arrived = atEdge
+            } else {
+                let behind = snapshot.behindLiveSeconds ?? snapshot.seekableRange.map { $0.upperBound - snapshot.position }
+                let clocksAgree = snapshot.seekableRange.map { range in
+                    behind.map { abs(max(0, range.upperBound - snapshot.position) - $0) < tolerance } == true
+                } ?? true
+                arrived = clocksAgree && behind.map { $0.isFinite && !Self.isBehindLive($0, timeShifted: false) } == true
+            }
+        }
+        if engine.isPlaybackPositionReady && arrived {
+            if case .position(let target) = settling.request, !source.input.isArchive, timeShifted,
+               let range = snapshot.seekableRange {
+                rewindClock = (target + behindLiveSeconds, range.upperBound, settling.startedAt)
+            }
+            playbackState.settlingSeek = nil
+        } else if elapsed >= 8 {
+            // An evicted target or a refused seek must not leave a fictional playhead.
+            diagnostics.event(.seekNotConfirmed, attempt: attemptCount)
+            playbackState.settlingSeek = nil
+            rewindClock = nil
+        }
+    }
+
     private func refreshLiveWindow(_ snapshot: LiveChannelEngineSnapshot) {
         seekableWindow = snapshot.seekableRange.flatMap {
             LiveSeekableWindow(ranges: [(start: $0.lowerBound, duration: $0.upperBound - $0.lowerBound)])
         }
-        let behind: TimeInterval? = if let target = pendingSeekTarget, let seekableWindow {
-            // The timeline follows the press, not the playhead still on its way there.
-            seekableWindow.upperBound - target
-        } else if let behind = snapshot.behindLiveSeconds, behind.isFinite {
+        if let window = seekableWindow {
+            playbackState.seekablePicturePosition = min(max(window.lowerBound, lastPosition), window.upperBound)
+        }
+        guard pendingSeekTarget == nil else { return }
+        if let window = seekableWindow, let rewindClock, snapshot.position.isFinite {
+            let edge = timelineEdge(in: window)
+            let lag = max(0, edge - snapshot.position)
+            let expectedFrontier = rewindClock.playlistEdge + (uptime() - rewindClock.uptime)
+            if abs(expectedFrontier - window.upperBound) < Self.maximumNormalLiveDelay, lag > 0 {
+                behindLiveSeconds = min(lag, max(0, edge - Self.windowSeekTarget(window.lowerBound, window: window)))
+                isAtLiveEdge = false
+                return
+            }
+        }
+        rewindClock = nil
+        let behind: TimeInterval? = if let behind = snapshot.behindLiveSeconds, behind.isFinite {
             behind
         } else {
             seekableWindow.map { $0.upperBound - snapshot.position }
         }
-        if pendingSeekTarget == nil, engine.liveStartupBuffer != .automatic,
+        if engine.liveStartupBuffer != .automatic,
            let atLiveEdge = snapshot.isAtLiveEdge, let behind, behind.isFinite {
             // The intentional cushion is part of the engine's safe live edge, not a user rewind.
             isAtLiveEdge = atLiveEdge
@@ -3072,6 +3165,7 @@ final class LiveChannelPlayerModel {
             diagnostics.event(.retuneExhausted, attempt: attemptCount)
         }
         phase = .failed(failure)
+        cancelPendingSeek()
         isRecoveringProgramme = false
         attemptGeneration += 1
         isLoading = false
