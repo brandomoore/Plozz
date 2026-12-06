@@ -64,7 +64,7 @@ final class IPTVPlaybackRedirectTests: XCTestCase {
     }
 
     func testExpiredLiveRedirectRenewsOnceAndDoesNotHideAnActualRefusal() async throws {
-        for status in [401, 403, 404, 410, 503] {
+        for status in [401, 403, 404, 407, 410, 503] {
             for allowsRenewal in [true, false] {
                 let expired = OSAllocatedUnfairLock(initialState: false)
                 let opens = OSAllocatedUnfairLock(initialState: 0)
@@ -353,5 +353,84 @@ final class IPTVPlaybackRedirectTests: XCTestCase {
         } catch { XCTAssertEqual(error as? LiveTVSourceImportError, .redirectBlocked) }
         let received = await delivery.requestCount
         XCTAssertEqual(received, 0)
+    }
+
+    func testRedirectedEdge407RetriesOriginOnceWithoutRetryingDirectOrigin407() async throws {
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+
+        // Edge returns 407 on the first 302 target, then 200 on the retry target.
+        let badEdge = try IPTVTestHTTPServer { _ in .init(status: 407) }
+        let badEdgeURL = try await badEdge.start()
+        addTeardownBlock { await badEdge.stop() }
+        let goodEdge = try IPTVTestHTTPServer { _ in
+            .init(data: Data([0x47, 0x40, 0x00, 0x10]), headers: ["Content-Type": "video/mp2t"])
+        }
+        let goodEdgeURL = try await goodEdge.start()
+        addTeardownBlock { await goodEdge.stop() }
+        let sourceOpens = OSAllocatedUnfairLock(initialState: 0)
+        let source = try IPTVTestHTTPServer { _ in
+            let count = sourceOpens.withLock { $0 += 1; return $0 }
+            let target = count == 1 ? badEdgeURL : goodEdgeURL
+            return .init(status: 302, headers: ["Location": target.appendingPathComponent("live.ts").absoluteString])
+        }
+        let origin = try await source.start().appendingPathComponent("live.ts")
+        addTeardownBlock { await source.stop() }
+        let proxy = try IPTVPlaybackProxy(origin: origin, headers: [:], content: .live)
+        addTeardownBlock { await proxy.stop() }
+        let url = try await proxy.start()
+        let (data, response) = try await session.data(from: url)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(data, Data([0x47, 0x40, 0x00, 0x10]))
+        XCTAssertEqual(sourceOpens.withLock { $0 }, 2)
+        await proxy.stop()
+
+        // A 407 from the origin itself (no redirect) must not retry.
+        let directOpens = OSAllocatedUnfairLock(initialState: 0)
+        let direct407 = try IPTVTestHTTPServer { _ in
+            directOpens.withLock { $0 += 1 }
+            return .init(status: 407)
+        }
+        let directOrigin = try await direct407.start().appendingPathComponent("live.ts")
+        addTeardownBlock { await direct407.stop() }
+        let directProxy = try IPTVPlaybackProxy(origin: directOrigin, headers: [:], content: .live)
+        addTeardownBlock { await directProxy.stop() }
+        let directURL = try await directProxy.start()
+        let (_, directResponse) = try await session.data(from: directURL)
+        XCTAssertEqual((directResponse as? HTTPURLResponse)?.statusCode, 407)
+        XCTAssertEqual(directOpens.withLock { $0 }, 1)
+        await directProxy.stop()
+
+        // A second consecutive redirected 407 stops after one retry and surfaces 407.
+        let repeatedOpens = OSAllocatedUnfairLock(initialState: 0)
+        let repeatedSource = try IPTVTestHTTPServer { _ in
+            repeatedOpens.withLock { $0 += 1 }
+            return .init(status: 302, headers: ["Location": badEdgeURL.appendingPathComponent("live.ts").absoluteString])
+        }
+        let repeatedOrigin = try await repeatedSource.start().appendingPathComponent("live.ts")
+        addTeardownBlock { await repeatedSource.stop() }
+        let repeatedProxy = try IPTVPlaybackProxy(origin: repeatedOrigin, headers: [:], content: .live)
+        addTeardownBlock { await repeatedProxy.stop() }
+        let repeatedURL = try await repeatedProxy.start()
+        let (_, repeatedResponse) = try await session.data(from: repeatedURL)
+        XCTAssertEqual((repeatedResponse as? HTTPURLResponse)?.statusCode, 407)
+        XCTAssertEqual(repeatedOpens.withLock { $0 }, 2)
+        await repeatedProxy.stop()
+
+        // VOD must not retry a redirected 407.
+        let vodOpens = OSAllocatedUnfairLock(initialState: 0)
+        let vodSource = try IPTVTestHTTPServer { _ in
+            vodOpens.withLock { $0 += 1 }
+            return .init(status: 302, headers: ["Location": badEdgeURL.appendingPathComponent("movie.mp4").absoluteString])
+        }
+        let vodOrigin = try await vodSource.start().appendingPathComponent("movie.mp4")
+        addTeardownBlock { await vodSource.stop() }
+        let vodProxy = try IPTVPlaybackProxy(origin: vodOrigin, headers: [:], content: .onDemand)
+        addTeardownBlock { await vodProxy.stop() }
+        let vodURL = try await vodProxy.start()
+        let (_, vodResponse) = try await session.data(from: vodURL)
+        XCTAssertEqual((vodResponse as? HTTPURLResponse)?.statusCode, 407)
+        XCTAssertEqual(vodOpens.withLock { $0 }, 1)
+        await vodProxy.stop()
     }
 }
