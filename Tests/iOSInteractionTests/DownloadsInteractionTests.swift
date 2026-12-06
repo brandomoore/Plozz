@@ -460,15 +460,16 @@ final class DownloadsInteractionTests: XCTestCase {
         let filter = app.buttons["discover-filter-menu"]
         XCTAssertTrue(filter.waitForExistence(timeout: 8))
         XCTAssertEqual(heading.frame.midY, settings.frame.midY, accuracy: 3)
-        XCTAssertGreaterThan(filter.frame.minY, field.frame.maxY)
-        XCTAssertEqual(filter.frame.midX, settings.frame.midX, accuracy: 2)
+        XCTAssertEqual(filter.frame.midY, settings.frame.midY, accuracy: 3)
+        XCTAssertLessThan(filter.frame.maxX, settings.frame.minX)
+        XCTAssertLessThan(filter.frame.maxY, field.frame.minY)
         XCTAssertFalse(app.buttons["discover-settings-avatar"].exists)
         XCTAssertFalse(app.staticTexts["Discover"].exists)
         let initialY = heading.frame.minY
         app.swipeUp()
         XCTAssertEqual(heading.frame.minY, initialY, accuracy: 2)
         XCTAssertTrue(settings.isHittable)
-        XCTAssertFalse(filter.isHittable)
+        XCTAssertTrue(filter.isHittable)
         let retained = try XCTUnwrap(["Popular Movies", "Upcoming Movies", "Popular Series", "Upcoming Series"]
             .map { app.staticTexts[$0].firstMatch }.first { $0.isHittable })
         let retainedY = retained.frame.minY

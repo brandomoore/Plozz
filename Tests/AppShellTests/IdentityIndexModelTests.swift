@@ -74,16 +74,25 @@ final class IdentityIndexModelTests: XCTestCase {
             var siriVideoSession: SiriVideoCatalog.Session?
         }
         let film = MediaItem(id: "10", title: "Dune", kind: .movie, libraryID: "films")
-        let a = resolved("a", movies: [film]), b = resolved("b", kind: .plex, movies: [film])
+        let a = resolved("a", movies: [film], omitItemLibrary: true), b = resolved("b", kind: .plex, movies: [film])
         let model = makeModel(accounts: { [a, b] }).0
         let source = Source(), catalog = SiriVideoCatalog(), inbox = VideoActionInbox()
         catalog.source = source
         func session(_ viewer: String, disabled: Set<String> = []) -> SiriVideoCatalog.Session {
             .init(profile: viewer, authorization: "accounts", accounts: [a, b], disabledLibraries: disabled, index: model)
         }
-        source.siriVideoSession = session("A")
+        source.siriVideoSession = session("A", disabled: ["a:hidden"])
         let choices = try await catalog.matches("Dune", kind: .movie)
         XCTAssertEqual(Set(choices.map(\.id)).count, 2)
+        let sparseID = try XCTUnwrap(choices.first { $0.item.sourceAccountID == "a" }?.id)
+        try await catalog.perform(.play, id: sparseID, kind: .movie, inbox: inbox)
+        let play = try XCTUnwrap(inbox.take(try XCTUnwrap(inbox.pendingID), for: "A"))
+        let currentScope = try XCTUnwrap(source.siriVideoSession?.scope)
+        let playable = try await model.resolveMediaLink(play, accounts: [a, b], scope: currentScope)
+        XCTAssertEqual(playable.map(\.libraryID), ["films"])
+        source.siriVideoSession = session("A", disabled: ["a:films"])
+        let removed = try await catalog.resolve([sparseID], kind: .movie)
+        XCTAssertTrue(removed.isEmpty)
         let id = try XCTUnwrap(choices.last?.id)
         let wrongKind = try await catalog.resolve([id], kind: .series)
         XCTAssertTrue(wrongKind.isEmpty)
@@ -431,6 +440,7 @@ final class IdentityIndexModelTests: XCTestCase {
         gate: IdentityWarmGate? = nil,
         librariesUnavailable: Bool = false,
         itemError: AppError? = nil,
+        omitItemLibrary: Bool = false,
         children: [String: [MediaItem]] = [:]
     ) -> ResolvedAccount {
         let userSession = session(accountID, kind: kind)
@@ -445,7 +455,7 @@ final class IdentityIndexModelTests: XCTestCase {
             account: account,
             provider: FakeIndexProvider(
                 kind: kind, session: userSession, libraryKind: libraryKind, movies: movies, gate: gate,
-                librariesUnavailable: librariesUnavailable, itemError: itemError, children: children
+                librariesUnavailable: librariesUnavailable, itemError: itemError, children: children, omitItemLibrary: omitItemLibrary
             )
         )
     }
@@ -860,11 +870,12 @@ private final class FakeIndexProvider: MediaProvider, @unchecked Sendable {
     private let librariesUnavailable: Bool
     private let itemError: AppError?
     private let children: [String: [MediaItem]]
+    private let omitItemLibrary: Bool
     var catalogIdentityRequiresEnrichment: Bool { kind == .silo }
 
     init(
         kind: ProviderKind, session: UserSession, libraryKind: MediaItemKind, movies: [MediaItem],
-        gate: IdentityWarmGate?, librariesUnavailable: Bool, itemError: AppError?, children: [String: [MediaItem]]
+        gate: IdentityWarmGate?, librariesUnavailable: Bool, itemError: AppError?, children: [String: [MediaItem]], omitItemLibrary: Bool = false
     ) {
         self.kind = kind
         self.session = session
@@ -874,6 +885,7 @@ private final class FakeIndexProvider: MediaProvider, @unchecked Sendable {
         self.librariesUnavailable = librariesUnavailable
         self.itemError = itemError
         self.children = children
+        self.omitItemLibrary = omitItemLibrary
     }
 
     func libraries() async throws -> [MediaLibrary] {
@@ -894,7 +906,8 @@ private final class FakeIndexProvider: MediaProvider, @unchecked Sendable {
     func item(id: String) async throws -> MediaItem {
         await gate?.recordScope()
         if let itemError { throw itemError }
-        guard let match = movies.first(where: { $0.id == id }) else { throw AppError.notFound }
+        guard var match = movies.first(where: { $0.id == id }) else { throw AppError.notFound }
+        if omitItemLibrary { match.libraryID = nil }
         return match
     }
 

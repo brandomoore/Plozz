@@ -1,12 +1,12 @@
 diff --git a/Sources/AetherEngine/AetherEngine+Loading.swift b/Sources/AetherEngine/AetherEngine+Loading.swift
-index 40e34543..728c9eeb 100644
+index 40e34543..efe0bae6 100644
 --- a/Sources/AetherEngine/AetherEngine+Loading.swift
 +++ b/Sources/AetherEngine/AetherEngine+Loading.swift
 @@ -2246,6 +2246,7 @@ extension AetherEngine {
          isLive: Bool = false,
          dvrWindowSeconds: Double? = nil,
          preopenedDemuxer: Demuxer?,
-+        frameIndexTrack: TrackInfo?,
++        frameIndexTrack: TrackInfo? = nil,
          requiresDeinterlaceWarmup: Bool,
          inverseTelecine: Bool = false,
          autostarts: Bool,
@@ -45,7 +45,7 @@ index 40e34543..728c9eeb 100644
                      inverseTelecine: reopenedInverseTelecine,
                      autostarts: transportIntentUnderReconstruction ?? resumesPlaying,
 diff --git a/Sources/AetherEngine/AetherEngine+Subtitles.swift b/Sources/AetherEngine/AetherEngine+Subtitles.swift
-index 48275a43..9d456dac 100644
+index 48275a43..0014188e 100644
 --- a/Sources/AetherEngine/AetherEngine+Subtitles.swift
 +++ b/Sources/AetherEngine/AetherEngine+Subtitles.swift
 @@ -364,8 +364,8 @@ extension AetherEngine {
@@ -126,8 +126,8 @@ index 48275a43..9d456dac 100644
 +            // A dense ASS backscan can fill many batches before reaching the landing.
 +            // Keep the worker serial and capped, but don't sleep between already-due
 +            // batches. Retain normal pacing for distant lookahead and unread gaps.
-+            if gapHold == nil, decodeEnd > 0, decodeEnd == batchEnd, batchEnd < entries.count,
-+               entries[batchEnd].ptsSeconds <= playhead + Double(Self.subtitleDrainTickNanoseconds) / 1e9,
++            if gapHold == nil, decodeEnd > 0, decodeEnd < entries.count,
++               entries[decodeEnd].ptsSeconds <= playhead + Double(Self.subtitleDrainTickNanoseconds) / 1e9,
 +               sidecarBitmapSources[channel] == nil,
 +               subtitleTracks.contains(where: { $0.id == Int(streamIndex) && $0.assHeader != nil }) {
 +                needsCatchUp = true
@@ -1260,7 +1260,7 @@ index e5717e12..c3e3f70c 100644
      var scalesUpOnly: Bool { targetWidth >= sourceWidth && targetHeight >= sourceHeight }
 diff --git a/Tests/AetherEngineTests/SoftwareArtworkGateTests.swift b/Tests/AetherEngineTests/SoftwareArtworkGateTests.swift
 new file mode 100644
-index 00000000..f653bd8d
+index 00000000..ff9c39b5
 --- /dev/null
 +++ b/Tests/AetherEngineTests/SoftwareArtworkGateTests.swift
 @@ -0,0 +1,287 @@
@@ -1474,7 +1474,7 @@ index 00000000..f653bd8d
 +    }
 +
 +    func testReadThroughDoesNotForgeCoverageAndCannotOutliveANewerSeek() {
-+        let reader = SubtitleForwardPrefetcher.SideReaderReanchor(anchorStreamIndex: 3, fallbackDuration: 160, seekTimeout: 1)
++        let reader = SubtitleForwardPrefetcher.SideReaderReanchor(anchorCandidates: [3], fallbackDuration: 160, seekTimeout: 1)
 +        let store = SubtitlePacketStore()
 +        store.noteHarvestAnchor(.prefetch, at: 0)
 +        store.noteHarvestProgress(.prefetch, through: 10)

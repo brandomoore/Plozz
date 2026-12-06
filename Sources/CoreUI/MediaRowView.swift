@@ -47,6 +47,7 @@ public struct MediaRowHeader: View {
     @Environment(\.themePalette) private var palette
     @Environment(\.plozzNavigationContentInset) private var navigationContentInset
     @Environment(\.mediaRowHeaderTrailingInset) private var trailingInset
+    @Environment(\.mediaRowHeaderAccessory) private var accessory
 
     public init(
         title: Text, leadingInset: CGFloat = PlozzTheme.Metrics.screenPadding,
@@ -72,12 +73,19 @@ public struct MediaRowHeader: View {
                             if focused { onFocusEntered?() }
                         }
                 }
+                .accessibilityIdentifier("media-row-title")
+                .padding(.trailing, leadingInset + trailingInset)
+            } else if let accessory {
+                HStack {
+                    headingWithStatus.accessibilityIdentifier("media-row-title")
+                    Spacer()
+                    accessory
+                }
                 .padding(.trailing, leadingInset + trailingInset)
             } else {
-                headingWithStatus
+                headingWithStatus.accessibilityIdentifier("media-row-title")
             }
         }
-        .accessibilityIdentifier("media-row-title")
         .padding(.leading, leadingInset + navigationContentInset)
         .modifier(PlozzRowTitlePosition())
     }
@@ -114,6 +122,7 @@ public struct MediaRowHeader: View {
 }
 
 extension EnvironmentValues {
+    @Entry public var mediaRowHeaderAccessory: AnyView?
     @Entry public var plozzStagedPosterShelf: StagedPosterShelf? = nil
 }
 

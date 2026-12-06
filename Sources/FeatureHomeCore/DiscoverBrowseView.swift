@@ -36,26 +36,18 @@ public struct DiscoverBrowseView<RowContent: View, PageActions: View>: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: metrics.rowSpacing) {
                 #if os(tvOS)
-                HStack {
-                    if !embeddedInSearch { Text("Discover").font(.largeTitle.bold()) }
-                    Spacer()
-                    BrowseQueryControls { DiscoverFilterMenu(filters: $browse.filters) }
+                if !embeddedInSearch {
+                    HStack {
+                        Text("Discover").font(.largeTitle.bold())
+                        Spacer()
+                        BrowseQueryControls { DiscoverFilterMenu(filters: $browse.filters) }
+                    }
+                    .padding(.leading, PlozzTheme.Metrics.screenPadding + navigationInset)
+                    .padding(.trailing, PlozzTheme.Metrics.screenPadding)
+                    .focusSection()
                 }
-                .padding(.leading, PlozzTheme.Metrics.screenPadding + navigationInset)
-                .padding(.trailing, PlozzTheme.Metrics.screenPadding)
-                .focusSection()
                 #elseif os(iOS)
-                if embeddedInSearch {
-                    // A bridged Menu can remain in the accessibility tree of a
-                    // retained hidden scroll view. Keep its slot, not the control.
-                    Color.clear.frame(height: PlozziOSPageHeaderLayout.actionDiameter)
-                        .overlay(alignment: .trailing) {
-                            if isActive {
-                                DiscoverFilterMenu(filters: $browse.filters).plozziOSPageAction()
-                            }
-                        }
-                        .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
-                } else {
+                if !embeddedInSearch {
                     PlozziOSPageHeader(navigationTitles(NavigationLibraryLayout.discoverKey, default: Text("Discover"))) {
                         DiscoverFilterMenu(filters: $browse.filters)
                             .plozziOSPageAction()
@@ -87,6 +79,11 @@ public struct DiscoverBrowseView<RowContent: View, PageActions: View>: View {
                         .padding(.leading, horizontalInset + navigationInset)
                         .padding(.trailing, horizontalInset)
                     }
+                    #if os(tvOS)
+                    .environment(\.mediaRowHeaderAccessory,
+                        embeddedInSearch && isActive && row.id == model.visibleRows.first?.id
+                            ? AnyView(BrowseQueryControls { DiscoverFilterMenu(filters: $browse.filters) }) : nil)
+                    #endif
                     .modifier(EmptyDiscoverPagination(
                         nextPage: isActive && items.isEmpty && row.error == nil && row.nextPage != 1 ? row.nextPage : nil,
                         load: { await model.loadMore(row.feed) }

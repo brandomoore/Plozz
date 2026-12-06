@@ -1,6 +1,7 @@
 #if os(iOS)
 import CoreModels
 import CoreUI
+import FeatureHomeCore
 import FeatureSearchCore
 import SwiftUI
 
@@ -56,7 +57,9 @@ private struct PlozziOSSearchPage: View {
     @Environment(\.plozziOSSearchIsFrontmost) private var isFrontmost
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var isSearchFocused: Bool
+    @State private var restingTitleHeight: CGFloat = 0
     @State private var viewModel: SearchViewModel
+    @State private var browseState = LazyViewState<DiscoverBrowseModel>()
     @State private var selection = SearchSection.Kind.topResults
     @State private var isVisible = false
     @State private var revision = 0
@@ -103,17 +106,28 @@ private struct PlozziOSSearchPage: View {
     var body: some View {
         let hasQuery = !SearchPolicy.normalized(viewModel.query).isEmpty
         let isActive = isFrontmost && isVisible && scenePhase == .active && !appModel.isSettingsPresented
+        let browse = audience.allowsDiscovery && isActive && !hasQuery
+            ? browseState.value(forKey: locale.identifier) {
+                PlozziOSDiscoverView.makeModel(appModel: appModel, audience: audience, language: locale.identifier)
+            } : browseState.existingValue(forKey: locale.identifier)
+        let filterModel = isActive && !hasQuery ? browse : nil
         VStack(spacing: 0) {
             PlozziOSSearchHeader(
                 query: $viewModel.query,
                 isFocused: $isSearchFocused,
+                restingTitleHeight: $restingTitleHeight,
+                filterModel: usesVerticalToolbar || isOverflowDestination || horizontalSizeClass == .regular ? nil : filterModel,
                 onShowSettings: onShowSettings
             )
             .zIndex(1)
             ZStack {
-                if audience.allowsDiscovery {
-                    PlozziOSDiscoverView(appModel: appModel, audience: audience, isActive: isActive && !hasQuery)
+                if audience.allowsDiscovery, let browse {
+                    PlozziOSDiscoverView(appModel: appModel, browseModel: browse, isActive: isActive && !hasQuery)
                         .id(locale.identifier)
+                        // The results follow the collapsing header and keyboard; the retained
+                        // browse scroll view keeps its resting viewport and scroll position.
+                        .padding(.top, !isOverflowDestination && (isSearchFocused || hasQuery) ? restingTitleHeight : 0)
+                        .ignoresSafeArea(.keyboard, edges: .bottom)
                         .opacity(hasQuery ? 0 : 1)
                         .scrollDisabled(hasQuery)
                         .allowsHitTesting(!hasQuery)
@@ -143,6 +157,11 @@ private struct PlozziOSSearchPage: View {
         .toolbar {
             if usesVerticalToolbar || isOverflowDestination {
                 PlozziOSSettingsToolbarItem(action: onShowSettings)
+            }
+            if usesVerticalToolbar || isOverflowDestination || horizontalSizeClass == .regular, let filterModel {
+                ToolbarItem(placement: .topBarTrailing) {
+                    SearchDiscoverFilter(model: filterModel)
+                }
             }
         }
         .navigationTitle(isOverflowDestination
@@ -244,6 +263,12 @@ private struct PlozziOSSearchResults: View {
 }
 
 /// Keep a local Settings entry only when native navigation does not expose it.
+private struct SearchDiscoverFilter: View {
+    @Bindable var model: DiscoverBrowseModel
+
+    var body: some View { DiscoverFilterMenu(filters: $model.filters) }
+}
+
 private struct PlozziOSSearchHeader: View {
     private var navigationTitles = NavigationTitles()
     @Environment(\.themePalette) private var palette
@@ -254,17 +279,23 @@ private struct PlozziOSSearchHeader: View {
     @Environment(\.plozziOSIsOverflowDestination) private var isOverflowDestination
     @Binding var query: String
     @FocusState.Binding var isFocused: Bool
+    @Binding var restingTitleHeight: CGFloat
+    let filterModel: DiscoverBrowseModel?
     let onShowSettings: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
             PlozziOSPageHeader(navigationTitles(NavigationLibraryLayout.searchKey, default: Text("Search"))) {
+                if !hidesTitle, let filterModel {
+                    SearchDiscoverFilter(model: filterModel).plozziOSPageAction()
+                }
                 if !hasVisibleSettingsNavigationEntry && !usesVerticalToolbar && !isOverflowDestination {
                     PlozziOSSettingsAvatarButton(action: onShowSettings)
                         .accessibilityIdentifier("search-settings-avatar")
                 }
             }
-            .padding(.bottom, hidesTitle ? 0 : 12)
+            .padding(.bottom, 12)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { restingTitleHeight = $0 }
             .frame(height: hidesTitle ? 0 : nil, alignment: .top)
             .opacity(hidesTitle ? 0 : 1)
             .allowsHitTesting(!hidesTitle)
@@ -273,6 +304,9 @@ private struct PlozziOSSearchHeader: View {
             HStack(spacing: PlozziOSPageHeaderLayout.actionSpacing) {
                 searchField
                 if isActive {
+                    if let filterModel {
+                        SearchDiscoverFilter(model: filterModel).plozziOSPageAction()
+                    }
                     cancelButton
                         .transition(.opacity)
                 }

@@ -15,7 +15,7 @@ struct DiscoverBrowseFixture: View {
     private let appModel: PlozziOSAppModel
     private let embeddedInSearch = true
     #else
-    private let embeddedInSearch = false
+    private let embeddedInSearch = ProcessInfo.processInfo.arguments.contains("--embedded-discover")
     #endif
 
     init() {

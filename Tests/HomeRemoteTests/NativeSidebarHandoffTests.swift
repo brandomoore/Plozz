@@ -3,6 +3,19 @@ import notify
 
 @MainActor
 final class NativeSidebarHandoffTests: XCTestCase {
+    func testEmptySearchBrowsePlacesFilterBesideFirstRailTitle() {
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--discover-fixture", "--embedded-discover", "-AppleLanguages", "(en)"]
+        app.launch()
+        defer { app.terminate() }
+        let filter = app.buttons.containing(.staticText, identifier: "Filter: All").firstMatch
+        let heading = app.staticTexts.matching(NSPredicate(format: "label == 'Trending'")).firstMatch
+        XCTAssertTrue(filter.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertTrue(heading.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(filter.frame.midY, heading.frame.midY, accuracy: 6)
+        XCTAssertGreaterThan(filter.frame.minX, heading.frame.maxX)
+    }
+
     func testDictatedSearchOpensNativeResultsFromPushedHomeDetail() throws {
         try verifyDictatedSearch(fromPlayer: false)
     }

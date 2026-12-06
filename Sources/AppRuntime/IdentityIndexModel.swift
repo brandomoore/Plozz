@@ -530,6 +530,19 @@ public final class IdentityIndexModel {
                 item = try await browser.linkedFile(components: components, owner: owner)
             }
             try checkScope()
+            if let kind = link.entityKind, item.kind == kind, item.libraryID == nil,
+               !scope.disabledLibraryIDs(for: source.account.id).isEmpty {
+                // A MediaBrowser item lookup omits its library. Only a fresh scoped hit
+                // for this exact copy can establish membership, not the saved Siri ID.
+                let hits = try await source.provider.search(
+                    query: item.title, limit: 50, excludingLibraries: scope.disabledLibraryIDs(for: source.account.id)
+                )
+                try checkScope()
+                item.libraryID = hits.first {
+                    $0.id == item.id && $0.kind == kind && $0.sourceAccountID.map { $0 == source.account.id } != false
+                        && scope.allows(accountID: source.account.id, libraryID: $0.libraryID)
+                }?.libraryID
+            }
             guard scope.allows(accountID: source.account.id, libraryID: item.libraryID), item.locallyValidatedPlayableSource,
                   [.movie, .series, .season, .episode, .video].contains(item.kind) else { throw AppError.notFound }
             if let kind = link.entityKind {

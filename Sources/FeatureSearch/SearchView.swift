@@ -167,7 +167,7 @@ private struct NativeSearchScopes: UIViewControllerRepresentable {
         controller.titles = scopes.map {
             var title = $0.title
             title.locale = locale
-            return String(localized: title)
+            return String(localized: title) // l10n:content - UIKit scope titles are rebuilt with the current app locale.
         }
         controller.selected = scopes.firstIndex(of: selection) ?? 0
         controller.select = { index in
