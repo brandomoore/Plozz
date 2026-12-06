@@ -85,7 +85,9 @@ private struct PlozziOSPageActionLabelStyle: LabelStyle {
 public enum PlozziOSMediaRailLayout {
     public static let headingFont: Font = .title3.weight(.semibold)
     public static let sectionSpacing: CGFloat = 32
-    public static let headingSpacing: CGFloat = 12
+    public static func headingSpacing(metrics: PlozzMetrics) -> CGFloat {
+        metrics.usesDesktopSizing ? 12 : 10
+    }
     public static let visibleSpacing: CGFloat = 12
     public static let shadowClearance: CGFloat = 10
     public static let desktopBrowseThreshold = 10
@@ -212,11 +214,12 @@ public struct PlozziOSMediaSection<Content: View>: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: PlozziOSMediaRailLayout.headingSpacing) {
-            HStack(spacing: refreshStatus == nil ? nil : MediaRowRefreshIndicator.headingSpacing) {
+        let hasStatusSlot = refreshStatus != nil || reservesRefreshStatusSpace
+        VStack(alignment: .leading, spacing: PlozziOSMediaRailLayout.headingSpacing(metrics: metrics)) {
+            HStack {
                 Group {
                     if onBrowse != nil || reservesBrowseSpace || editAction != nil {
-                        BrowseRowHeading(title: title, action: onBrowse, reservesChevronSpace: refreshStatus == nil)
+                        BrowseRowHeading(title: title, action: onBrowse, reservesChevronSpace: !hasStatusSlot)
                     }
                     else if let onHeadingTap { title.onTapGesture(perform: onHeadingTap) }
                     else { title }
@@ -231,14 +234,16 @@ public struct PlozziOSMediaSection<Content: View>: View {
                     .truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
-                MediaRowRefreshIndicator()
+                    // Reserve the control's width, not its tap-target height, in the title line.
+                    .padding(.trailing, hasStatusSlot ? MediaRowRefreshIndicator.size + MediaRowRefreshIndicator.headingSpacing : 0)
+                    .overlay(alignment: .trailing) { MediaRowRefreshIndicator(compact: !metrics.usesDesktopSizing) }
                 if onBrowse == nil, let onSeeAll {
                     Spacer()
                     Button("See all", action: onSeeAll)
                         .font(.subheadline)
                 }
             }
-                .frame(minHeight: reservesRefreshStatusSpace ? MediaRowRefreshIndicator.size : nil)
+                .frame(minHeight: metrics.usesDesktopSizing && hasStatusSlot ? MediaRowRefreshIndicator.size : nil)
                 .padding(.horizontal, horizontalInset ?? PlozziOSMediaRailLayout.pageInset(
                     for: sizeClass, usesDesktopSizing: metrics.usesDesktopSizing
                 ))

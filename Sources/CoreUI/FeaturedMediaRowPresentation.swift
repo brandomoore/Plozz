@@ -147,8 +147,16 @@ public struct FeaturedMediaRowPresentation<Cards: View>: View {
         #endif
     }
 
+    private var headingSpacing: CGFloat {
+        #if os(iOS)
+        PlozziOSMediaRailLayout.headingSpacing(metrics: metrics)
+        #else
+        metrics.sectionTitleSpacing - titleTightening
+        #endif
+    }
+
     private var featuredSection: some View {
-        VStack(alignment: .leading, spacing: television ? metrics.sectionTitleSpacing - titleTightening : 12) {
+        VStack(alignment: .leading, spacing: headingSpacing) {
             #if os(tvOS)
             MediaRowHeader(title: title, onSeeAll: usesRowBrowsing ? nil : onSeeAll)
             #else
@@ -180,7 +188,7 @@ public struct FeaturedMediaRowPresentation<Cards: View>: View {
                             .frame(width: size.width, height: size.height)
                     }
                 }
-                .padding(.vertical, television ? metrics.railShadowClearance : 4)
+                .padding(television || metrics.usesDesktopSizing ? .vertical : .bottom, television ? metrics.railShadowClearance : 4)
             }
             .contentMargins(.horizontal, inset, for: .scrollContent)
             #if os(tvOS)
@@ -215,7 +223,7 @@ public struct FeaturedMediaRowPresentation<Cards: View>: View {
                 .padding(.leading, inset)
                 .padding(.trailing, max(inset + pageTrailingInset, metrics.railShadowClearance))
                 #endif
-                .padding(.vertical, television ? metrics.railShadowClearance : 4)
+                .padding(television || metrics.usesDesktopSizing ? .vertical : .bottom, television ? metrics.railShadowClearance : 4)
         }
         #if os(iOS)
         .contentMargins(.horizontal, inset, for: .scrollContent)

@@ -106,14 +106,14 @@ private struct PlozziOSHomeRowFootprint: View {
         if usesReleaseCards {
             FeaturedMediaRowPresentation(title: title, isLoading: true, releaseCards: true) { _ in EmptyView() }
         } else if isFeatured {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: PlozziOSMediaRailLayout.headingSpacing(metrics: metrics)) {
                 BrowseRowHeading(title: title, action: nil)
                     .font(metrics.usesDesktopSizing ? .title3.weight(.semibold) : .title2.bold())
                     .padding(.horizontal, metrics.usesDesktopSizing ? DesktopMediaRailLayout.pageInset : 20)
                 Color.clear.frame(height: (metrics.usesDesktopSizing
                     ? DesktopMediaRailLayout.featuredSize(in: viewportWidth, metrics: metrics)
                     : FeaturedCardLayout.size(viewportWidth: viewportWidth > 0 ? viewportWidth : 390, television: false)
-                ).height + 8)
+                ).height + (metrics.usesDesktopSizing ? 8 : 4))
             }
         } else {
             PlozziOSMediaSection(

@@ -126,9 +126,11 @@ Shared typography and future app-wide scale composition are owned by
 
 - **Shared mobile row rhythm** — Home, library recommendations, search groups,
   related titles, extras (including loading/failure), and cast use
-  `PlozziOSMediaSection`: native Dynamic Type `title3` semibold headings, a 12pt
-  heading-to-artwork layout gap, and 32pt between sections. Mobile media surfaces
-  sit 12pt apart; framed cards retain their interior artwork insets. Scroll shadow
+  `PlozziOSMediaSection`: native Dynamic Type `title3` semibold headings, a 10pt
+  heading-to-artwork layout gap, and 32pt between sections. Continue Watching
+  shows a small spinner or error-details icon beside its title. The icon keeps a
+  44pt tap target without pushing the artwork down. Mobile media surfaces sit
+  12pt apart; framed cards retain their interior artwork insets. Scroll shadow
   clearance does not add invisible vertical padding, and framed artwork shares
   the same vertical keylines as borderless posters. Normal-size headings truncate
   at the tail; accessibility sizes wrap. Card sizing, caption preferences, native

@@ -80,6 +80,9 @@ extension HomeRowArrangementHostedTests {
     func testContinueWatchingStatusDoesNotMoveTheHeadingOrCards() async throws {
         var headingY: CGFloat?
         var cardY: CGFloat?
+        #if os(iOS)
+        var titleEnd: CGFloat?
+        #endif
         let cases: [(String, Bool, AppError?)] = [
             ("Ready", false, nil),
             ("Refreshing", true, nil),
@@ -113,12 +116,26 @@ extension HomeRowArrangementHostedTests {
                 let labels = text.map(\.0).joined(separator: " | ")
                 var headingBox = try XCTUnwrap(text.first { $0.0.localizedCaseInsensitiveContains("Continue") }?.1, labels)
                 let cardBox = try XCTUnwrap(text.first { $0.0.localizedCaseInsensitiveContains("Playable") }?.1, labels)
+                #if os(iOS)
+                if !refreshing && failure == nil { titleEnd = headingBox.maxX }
+                #endif
                 // Vision can group the status glyph with the heading; compare title ink only.
                 headingBox.size.width *= 0.4
                 let bitmap = try XCTUnwrap(image.cgImage)
                 let pixels = try rgba(bitmap)
                 let heading = try textInkBounds(headingBox, bitmap: bitmap, pixels: pixels)
                 let card = try textInkBounds(cardBox, bitmap: bitmap, pixels: pixels)
+                #if os(iOS)
+                if failure != nil {
+                    let start = try XCTUnwrap(titleEnd) + 2 / CGFloat(bitmap.width)
+                    let slot = CGRect(x: start, y: headingBox.minY, width: 1 - start, height: headingBox.height)
+                    let icon = try textInkBounds(slot, bitmap: bitmap, pixels: pixels, horizontalPadding: 0)
+                    XCTAssertGreaterThan(icon.width, 0)
+                    XCTAssertLessThanOrEqual(icon.height, heading.height + image.scale,
+                                             "The error action should look like a heading glyph, not a page button.")
+                    XCTAssertLessThan(icon.maxY, card.minY)
+                }
+                #endif
                 if let headingY, let cardY {
                     XCTAssertEqual(heading.minY, headingY, accuracy: 1)
                     XCTAssertEqual(card.minY, cardY, accuracy: 1)

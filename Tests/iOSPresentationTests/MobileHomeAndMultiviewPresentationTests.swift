@@ -1588,7 +1588,7 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                             XCTAssertEqual(heading.height, ink.height, accuracy: 1.5)
                             XCTAssertEqual(heading.minX, inset + ink.minX, accuracy: 1.5)
                             XCTAssertEqual(CGFloat(second.lowerBound) - heading.maxY,
-                                           12 + font.lineHeight - font.ascender + ink.minY, accuracy: 3,
+                                           10 + font.lineHeight - font.ascender + ink.minY, accuracy: 3,
                                            "Visible heading clearance accounts for the actual title's descenders.")
                             XCTAssertEqual(heading.minY - CGFloat(first.upperBound),
                                            32 + font.ascender - font.capHeight, accuracy: 3)
@@ -1626,6 +1626,9 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                         host.rootView = AnyView(
                             PlozziOSHomeScrollView(heroActive: false) { EmptyView() } rows: {
                                 PlozziOSHomeMediaRail(title: Text("Featured"), items: items, style: .poster, appModel: app)
+                                    .environment(\.mediaRowRefreshStatus, .init(
+                                        isRefreshing: false, failure: nil, report: nil, onRetry: {}
+                                    ))
                                 PlozziOSHomeMediaRail(title: Text("Popular"), items: items, style: .poster, appModel: app)
                                 PlozziOSHomeSkeletonRail(title: Text("Loading"), style: .poster)
                             }
@@ -1669,8 +1672,8 @@ final class MobileHomeAndMultiviewPresentationTests: XCTestCase {
                             XCTAssertEqual(frame.minX, inset + ink.minX, accuracy: 1.5)
                         }
                         XCTAssertEqual(CGFloat(first.lowerBound) - featured.maxY,
-                                       12 + font.lineHeight - font.ascender, accuracy: 3,
-                                       "Scroll shadow clearance must not inflate the heading-to-artwork gap.")
+                                       10 + font.lineHeight - font.ascender, accuracy: 2,
+                                       "Neither the refresh target nor scroll shadow clearance should push the artwork down.")
                         XCTAssertEqual(popular.minY - CGFloat(first.upperBound),
                                        32 + font.ascender - font.capHeight, accuracy: 3,
                                        "Section spacing is measured from visible artwork, not hidden scroll padding.")
