@@ -1187,12 +1187,12 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         .onChange(of: playback.acceptedWatchID) { _, _ in
             handleWatchAcceptance()
         }
-        .onChange(of: model.channels) { _, _ in
+        .onChange(of: model.channelsRevision) { _, _ in
             playback.validateAuthorization()
             multiview.validateAuthorization()
             updatePlaybackAvailability()
         }
-        .onChange(of: imports.serverChannelReferences) { _, _ in
+        .onChange(of: imports.serverChannelReferencesRevision) { _, _ in
             playback.validateAuthorization()
             multiview.validateAuthorization()
             updatePlaybackAvailability()
