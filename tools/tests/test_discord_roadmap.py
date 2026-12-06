@@ -137,6 +137,23 @@ class StageTests(unittest.TestCase):
             self.assertFalse(ROAD.includes_fix("fix", "source"))
         ROAD.includes_fix.cache_clear()
 
+    def test_release_branch_fix_requires_verified_source_for_each_platform_not_main(self):
+        fix = receipt()
+        beta = [{"platforms": {"TV_OS"}, "source": "release-branch"}]
+        ios = {"platforms": {"IOS"}, "source": "release-branch"}
+        with patch.dict(ROAD.RES, {
+            "commit_declarations": lambda *_: [fix],
+            "git": lambda *_: "2026-11-30T20:55:35+00:00",
+            "ancestor": lambda commit, source: commit == fix["commit"] and source == "release-branch",
+            "reverted": lambda *_: False,
+        }):
+            ROAD.includes_fix.cache_clear()
+            self.addCleanup(ROAD.includes_fix.cache_clear)
+            self.assertIsNone(ROAD.delivery_stage(fix, [], beta, []))
+            self.assertEqual(ROAD.delivery_stage(fix, [], beta, [ios]), "In beta")
+            self.assertEqual(ROAD.delivery_stage(fix, [], [], [*beta, ios]), "Released")
+            self.assertIsNone(ROAD.delivery_stage(fix, [], [], [{**ios, "source": "main"}]))
+
 
 class AppleAvailabilityTests(unittest.TestCase):
     def versions(self, state="READY_FOR_SALE"):

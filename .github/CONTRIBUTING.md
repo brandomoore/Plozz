@@ -88,7 +88,10 @@ and discussions before [filing a report](https://github.com/brandomoore/Plozz/is
 Reuse matching issues; distinguish related problems and post-release regressions.
 
 - **Bug report:** describe expected and actual behavior, reproduction steps when
-  known, affected media source, app version/build, and device/OS.
+  known, affected media source, app version/build, and device/OS. If you sent
+  diagnostics from **Settings → Help & Diagnostics → Send Diagnostics**, include
+  the five-character **Report code** in your GitHub issue or Discord bug post.
+  Sending diagnostics is optional.
 - **Feature request:** explain the problem and intended outcome.
 - **Translation correction:** include the language, screen, current wording, and
   suggested correction.

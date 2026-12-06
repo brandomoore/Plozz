@@ -139,7 +139,8 @@ out of text, screenshots, and diagnostics. Each forum has a pinned "Start here"
 post with a copyable template. Both pinned guides start with the bold automatic
 GitHub-sync notice, a link to the public issue tracker, and privacy precautions
 before any posting instructions or template. Bug reports ask for version/build, device/OS,
-source, expected/actual behavior, and reproduction steps. Feature requests ask
+source, expected/actual behavior, reproduction steps, and the optional **Report
+code** shown after sending diagnostics in Plozz. Feature requests ask
 for the goal, benefit, current workaround, and example behavior.
 
 The canonical pinned copy is `POSTING_GUIDES` in `tools/discord-bridge.py`. To
@@ -307,7 +308,9 @@ never establish App Store delivery. Apple can retain the distribution state on
 superseded versions; only the highest distributed marketing version per platform
 is used, not a newer pending version or response order. Builds without a published
 source tag or whose tagged source predates the release catalog are reported as
-unverifiable and excluded, not guessed. Missing referenced tags or invalid existing
+unverifiable and excluded, not guessed. Tagged releases can ship from a branch:
+the verified build's source must contain the fix, not necessarily `main`.
+Missing referenced tags or invalid existing
 catalogs still fail visibly. A reopened issue cannot reuse an older
 fix declaration. Expired beta builds alone do not keep an issue In beta.
 Closed reports without verified delivery and issues labeled `duplicate` are

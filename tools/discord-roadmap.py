@@ -132,8 +132,6 @@ def delivery_stage(receipt, events, beta, store):
     if not any(d["issue"] == receipt["issue"] and set(d["platforms"]) == set(receipt["platforms"])
                for d in declarations):
         raise Error("A roadmap delivery receipt does not match its fixing commit.")
-    if not RES["ancestor"](commit, "HEAD"):
-        raise Error("A roadmap fixing commit is not in the checked-out main history.")
     declared = datetime.fromisoformat(RES["git"]("show", "-s", "--format=%cI", commit))
     if any(e.get("event") == "reopened" and datetime.fromisoformat(
             e["created_at"].replace("Z", "+00:00")) >= declared for e in events):

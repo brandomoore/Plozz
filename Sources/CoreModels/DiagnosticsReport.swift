@@ -12,7 +12,7 @@ public struct DiagnosticReference: Equatable, Sendable {
     public var issueDraftURL: URL {
         AppLinks.repository.appending(path: "issues/new").appending(queryItems: [
             URLQueryItem(name: "template", value: "bug_report.yml"),
-            URLQueryItem(name: "logs", value: "Diagnostic reference: \(code)")
+            URLQueryItem(name: "report-code", value: code)
         ])
     }
 }
@@ -109,6 +109,9 @@ public struct DiagnosticsReport {
         1.\u{0020}
 
         **What did you expect?**
+
+
+        **Report code (if you sent diagnostics)**
 
 
         ---
