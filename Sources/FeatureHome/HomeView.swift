@@ -517,6 +517,11 @@ public struct HomeView: View {
                 settings: curationSettings,
                 isVisible: { visibility.isVisible($0) }
             )
+            let awaitingHeroFeeds = viewModel.isShowingCachedSnapshot
+                ? !viewModel.loadingRows.isEmpty
+                : curationSettings.map {
+                    HomeHeroLaunchPolicy.isAwaitingSources(settings: $0, loadingRows: viewModel.loadingRows)
+                } ?? false
             let heroRecomputeKey = HeroRecomputeKey(
                 content: heroContent,
                 settings: curationSettings,
@@ -528,14 +533,9 @@ public struct HomeView: View {
                 watchlistMembershipRevision: watchlistIntentRevision,
                 disabledLibraryKeys: visibility.visibility.disabledKeys,
                 discoveryUsesWatchlist: heroDiscoveryProvider != nil,
-                awaitingLiveHome: !viewModel.loadingRows.isEmpty,
+                awaitingLiveHome: awaitingHeroFeeds,
                 language: locale.identifier
             )
-            // Seed the hero synchronously from the already-loaded sources
-            // (Continue Watching + Watchlist) so it renders in the *same frame* as
-            // the rows — no pop-in. Once `recomputeHero` finishes, the retained
-            // runtime items (which also include the async Featured/Random sources)
-            // take over. See `HomeHeroDisplayResolver` for the full priority order.
             let displayEligibility = heroSourceEligibility(
                 content: heroContent,
                 randomLibraries: randomLibraries,
@@ -555,7 +555,7 @@ public struct HomeView: View {
             let heroSlotState = HomeHeroSlotState.resolve(
                 isConfigured: carouselSettings?.isActive ?? false,
                 hasItems: !displayHeroItems.isEmpty,
-                recomputeComplete: heroRuntime.completedKey == heroRecomputeKey
+                recomputeComplete: !heroRecomputeKey.awaitingLiveHome && heroRuntime.completedKey == heroRecomputeKey
             )
             let heroActive = heroSlotState == .content
             let heroLayoutActive = heroSlotState != .hidden
@@ -692,7 +692,8 @@ public struct HomeView: View {
                                         .prefersDefaultFocus(true, in: heroFocusScope)
                                         .focusEffectDisabled()
                                         .accessibilityLabel("Loading Home content")
-                                        .navigationEntryFocus(.pending)
+                                        .navigationEntryFocus(presentationRows.contains(where: \.showsHomeMedia)
+                                            ? .content : .pending)
                                 }
                                 LazyVStack(alignment: .leading, spacing: metrics.rowSpacing) {
                                     // Shown ABOVE the rows, not instead of them. A
@@ -1123,24 +1124,44 @@ public struct HomeView: View {
             PlozzLog.boot("HomeHero.curate SKIP unchanged input")
             return
         }
-        let started = Date()
-        guard let settings = curationSettings, settings.isActive else {
+        let sourceScope = heroRuntime.scopeRevision
+        guard let configured = curationSettings, configured.isActive else {
             heroRuntime.items = []
             heroRuntime.completedKey = key
             return
         }
-        if key.awaitingLiveHome, settings.sources != [.featured],
-           heroRuntime.items.isEmpty {
-            // Nothing curated yet this session and Home is still painting last
-            // launch's cached rows. Any hero that includes a local source must be
-            // composed from the fresh multi-server aggregate, so wait: curating
-            // from cached rows would spend a full pass on an answer the live
-            // aggregate is about to replace. The viewer sees last session's hero
-            // meanwhile (see `HomeHeroDisplayResolver`), not a skeleton, and the
-            // curation folds into it when it lands. Once a curation *has* completed
-            // there is nothing left to wait for.
-            return
+        let seedMatchesConfiguration = heroRuntime.cachedKey == key.configuration
+            && heroRuntime.cachedDisabledLibraryKeys == key.disabledLibraryKeys
+        let replacesOpener = heroRuntime.completedKey.map {
+            $0.isResumeOpener && !$0.canRetainLineup(for: key)
+        } ?? false
+        if configured.sources.first == .continueWatching, !content.continueWatching.isEmpty,
+           heroRuntime.items.isEmpty || replacesOpener,
+           !seedMatchesConfiguration || heroRuntime.cachedItems.isEmpty,
+           key.awaitingLiveHome || configured.sources.contains(where: {
+               $0 == .randomFromLibrary || $0 == .featured || $0 == .collection
+           }) {
+            var opening = configured
+            opening.sources = [.continueWatching]
+            opening.maxItems = 1
+            await curateHero(content: content, randomLibraries: randomLibraries, settings: opening,
+                             key: key.resumeOpenerKey, seedMatchesConfiguration: seedMatchesConfiguration)
+            guard !Task.isCancelled, sourceScope == heroRuntime.scopeRevision else { return }
         }
+        // A slow hero provider need not change any Home row. Continue in this task
+        // when the local feeds are ready, even if no opener survived validation.
+        guard !key.awaitingLiveHome else { return }
+        await curateHero(content: content, randomLibraries: randomLibraries, settings: configured,
+                         key: key, seedMatchesConfiguration: seedMatchesConfiguration)
+    }
+
+    @MainActor
+    private func curateHero(
+        content: HomeViewModel.Content, randomLibraries: [HeroRandomLibrary], settings: HeroSettings,
+        key: HeroRecomputeKey, seedMatchesConfiguration: Bool
+    ) async {
+        let started = Date()
+        let sourceScope = heroRuntime.scopeRevision
 
         // External-refresh-only fast path. When the candidate structure is unchanged
         // and only watch history may have moved (a watch mutation / warmed identity
@@ -1160,6 +1181,7 @@ public struct HomeView: View {
             }
             guard !Task.isCancelled else { return }
             let durable = await viewModel.pendingHeroWatchMutations()
+            guard !Task.isCancelled, sourceScope == heroRuntime.scopeRevision else { return }
             heroRuntime.durableWatchMutations = durable
             heroRuntime.hasHydratedDurableMutations = true
             let sourceEligibility = heroSourceEligibility(
@@ -1187,17 +1209,14 @@ public struct HomeView: View {
         PlozzLog.boot(
             "HomeHero.curate START max=\(settings.maxItems) sources=\(settings.sources.count)"
         )
-        heroRuntime.freshnessRefresh.beganCuration()
+        if !key.isResumeOpener { heroRuntime.freshnessRefresh.beganCuration() }
         let durableWatchMutations = await viewModel.pendingHeroWatchMutations()
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, sourceScope == heroRuntime.scopeRevision else { return }
         heroRuntime.durableWatchMutations = durableWatchMutations
         heroRuntime.hasHydratedDurableMutations = true
         // The seed's own slides stand in for Seerr while it is unreachable. Only
         // the ones it actually supplied: a watchlist title handed to the Featured
         // source would arrive with no availability and render the wrong CTA.
-        let seedMatchesConfiguration =
-            heroRuntime.cachedKey == HeroConfigurationKey(settings: settings, language: locale.identifier)
-            && heroRuntime.cachedDisabledLibraryKeys == key.disabledLibraryKeys
         let cachedFeatured = seedMatchesConfiguration
             ? HeroDiscoveryStatus.attributedFeaturedCandidates(
                 heroRuntime.cachedItems, sources: settings.discoverySources
@@ -1265,7 +1284,7 @@ public struct HomeView: View {
                 artworkValidator: heroArtworkValidator
             )
         }
-        guard !Task.isCancelled else {
+        guard !Task.isCancelled, sourceScope == heroRuntime.scopeRevision else {
             let elapsedMS = Int(Date().timeIntervalSince(started) * 1_000)
             PlozzLog.boot("HomeHero.curate CANCEL ms=\(elapsedMS)")
             return
@@ -1301,9 +1320,7 @@ public struct HomeView: View {
             PlozzLog.boot("HomeHero.curate KEEP-CACHED ms=\(elapsedMS)")
             return
         }
-        // Mixed/local heroes stay on their fixed placeholder until presentation
-        // metadata—including shared cached ratings—is complete, then publish once.
-        // This prevents badges and labels changing underneath the viewer.
+        // Finish presentation metadata, including ratings, before revealing a slide.
         let enrichMetadata = heroMetadataEnricher
         let runtime = heroRuntime
         let enriched = await HeroMetadataEnricher.withPinnedSeries({
@@ -1313,12 +1330,19 @@ public struct HomeView: View {
         }) {
             await heroCurator.enrichingLineup(result, enrich: enrichMetadata)
         }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, sourceScope == heroRuntime.scopeRevision else { return }
         let stableItems = heroCurator.reconcile(
             heroCurator.deduplicating(enriched), settings: settings,
             watchMutations: durableWatchMutations + heroRuntime.watchMutations,
             preservesLineup: settings.style == .followsFocus
         )
+        if key.isResumeOpener {
+            // An empty opening pass cannot settle the slot or erase the launch cache.
+            guard !stableItems.isEmpty else { return }
+            heroRuntime.items = stableItems
+            heroRuntime.completedKey = key
+            return
+        }
         // Fold the fresh curation into whatever is already on screen instead of
         // replacing it, so a background refresh the viewer never asked for cannot
         // reshuffle the carousel, wipe the backdrop or move what they were looking
@@ -1335,7 +1359,7 @@ public struct HomeView: View {
         // retired the old set (see `HomeHeroDisplayResolver`), and the answer is
         // the fresh curation rather than a reshaped old one.
         let foldsIntoLoadedSet =
-            heroRuntime.completedKey?.matchesConfiguration(key) ?? false
+            heroRuntime.completedKey?.canRetainLineup(for: key) ?? false
         let onScreen = foldsIntoLoadedSet && !heroRuntime.items.isEmpty
             ? heroRuntime.items
             : (seedMatchesConfiguration ? heroRuntime.cachedItems : [])
@@ -1350,7 +1374,7 @@ public struct HomeView: View {
         let current: [MediaItem]
         if settings.style == .followsFocus, !onScreen.isEmpty {
             let refreshed = await heroWatchStateRefresher(onScreen)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, sourceScope == heroRuntime.scopeRevision else { return }
             current = HeroLiveMerge.merge(
                 showing: onScreen, fresh: refreshed, limit: settings.maxItems,
                 preservesLineup: true, sourceEligibility: sourceEligibility
@@ -1766,7 +1790,8 @@ public struct HomeView: View {
                 ? { suspended, onActionFocused in
                     AnyView(showcaseFeaturedHero(
                         items: discoverItems, settings: settings, suspended: suspended,
-                        content: content, onActionFocused: onActionFocused
+                        content: content, canEnterRows: entries.contains { $0.row.hasUsableContent },
+                        onActionFocused: onActionFocused
                     ))
                 } : nil
         ) { row, reporter in
@@ -1784,7 +1809,7 @@ public struct HomeView: View {
     #if os(tvOS)
     @ViewBuilder
     private func showcaseFeaturedHero(
-        items: [MediaItem], settings: HeroSettings, suspended: Bool, content: HomeViewModel.Content,
+        items: [MediaItem], settings: HeroSettings, suspended: Bool, content: HomeViewModel.Content, canEnterRows: Bool,
         onActionFocused: @escaping () -> Void
     ) -> some View {
         if items.isEmpty {
@@ -1794,7 +1819,7 @@ public struct HomeView: View {
                 .prefersDefaultFocus(true, in: heroFocusScope)
                 .focusEffectDisabled()
                 .accessibilityLabel("Loading Home content")
-                .navigationEntryFocus(.pending)
+                .navigationEntryFocus(canEnterRows ? .content : .pending)
                 .focusScope(heroFocusScope)
         } else {
             HomeHeroView(
@@ -2138,6 +2163,13 @@ struct HeroRecomputeKey: Equatable {
     let disabledLibraryKeys: Set<String>
     let discoverySeeds: [HeroDiscoveryRequest.SeedIdentity]
     let awaitingLiveHome: Bool
+    private(set) var isResumeOpener = false
+
+    var resumeOpenerKey: Self {
+        var key = self
+        key.isResumeOpener = true
+        return key
+    }
 
     init(
         content: HomeViewModel.Content,
@@ -2218,6 +2250,7 @@ struct HeroRecomputeKey: Equatable {
             && disabledLibraryKeys == other.disabledLibraryKeys
             && discoverySeeds == other.discoverySeeds
             && awaitingLiveHome == other.awaitingLiveHome
+            && isResumeOpener == other.isResumeOpener
     }
 
     /// Whether both keys describe the same hero *configuration* — see
@@ -2225,6 +2258,12 @@ struct HeroRecomputeKey: Equatable {
     /// keeps the loaded hero on screen; a configuration change retires it at once.
     func matchesConfiguration(_ other: HeroRecomputeKey) -> Bool {
         configuration == other.configuration && disabledLibraryKeys == other.disabledLibraryKeys
+    }
+
+    /// A provisional slide has only the live resume feed as evidence. Do not
+    /// carry it into a new lineup if that feed or its playback positions changed.
+    func canRetainLineup(for other: HeroRecomputeKey) -> Bool {
+        matchesConfiguration(other) && (!isResumeOpener || continueWatching == other.continueWatching)
     }
 }
 
@@ -2301,7 +2340,7 @@ enum HomeHeroDisplayResolver {
         sourceEligibility: HeroSourceEligibility = .unrestricted
     ) -> [MediaItem] {
         let watchMutations = runtime.durableWatchMutations + runtime.watchMutations
-        let canReuseLoadedItems = runtime.completedKey?.matchesConfiguration(key) == true
+        let canReuseLoadedItems = runtime.completedKey?.canRetainLineup(for: key) == true
             && !runtime.items.isEmpty
         if canReuseLoadedItems {
             let reconciled = curator.reconcile(

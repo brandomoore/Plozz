@@ -809,10 +809,17 @@ private struct FocusHeroRowStack<RowContent: View>: View {
     @Environment(\.resetFocus) private var resetFocus
 
     var body: some View {
-        // Default-focus preference cannot stop an already-ready lower row
-        // from winning while the first native target is still being realized.
-        let awaitsFirstEntry = !hasEnteredContent && model.activeRowID == nil
-            && rows.first.map { $0.isPlaceholder || !$0.itemIDs.isEmpty || !$0.liveChannels.isEmpty } == true
+        // From the featured hero, Down targets a usable shelf, not an earlier
+        // loading slot. A rows-only Home still reserves its first loading target.
+        let reservedEntry: Int? = if backReturnsToHero {
+            rows.firstIndex(where: \.hasUsableContent)
+        } else if let first = rows.first, first.isPlaceholder || !first.itemIDs.isEmpty || !first.liveChannels.isEmpty {
+            0
+        } else {
+            nil
+        }
+        let entryIndex = reservedEntry ?? 0
+        let awaitsFirstEntry = !hasEnteredContent && model.activeRowID == nil && reservedEntry != nil
         let stages = stagesRowViews && rows.count > FocusHeroRow.initialShelfCount
         let nearby = stages ? FocusHeroRow.nearbyShelves(in: rows, active: model.activeIndex(in: rows)) : []
         let idleRows = stages && allowsIdlePreparation && model.hasFocusedUsableContent
@@ -825,14 +832,14 @@ private struct FocusHeroRowStack<RowContent: View>: View {
                     mount: !stages || index < FocusHeroRow.initialShelfCount
                         || nearby.contains(row.id) || prepared.contains(row.id),
                     stagesPosterPrefetch: stages, entryGate: stagesRowViews ? featuredEntry : nil,
-                    waitsForEntry: awaitsFirstEntry && index > 0
+                    waitsForEntry: awaitsFirstEntry && index != entryIndex
                 )
-                    .navigationEntryFocus(index == 0 ? (row.isPlaceholder ? .pending : .content) : nil)
-                    .disabled(!stagesRowViews && awaitsFirstEntry && index > 0)
+                    .navigationEntryFocus(index == entryIndex ? (row.isPlaceholder ? .pending : .content) : nil)
+                    .disabled(!stagesRowViews && awaitsFirstEntry && index != entryIndex)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
                         model.record(height: height, for: row.id)
                     }
-                    .prefersDefaultFocus(index == 0, in: focusScope)
+                    .prefersDefaultFocus(index == entryIndex, in: focusScope)
             }
         }
         .focusScope(focusScope)

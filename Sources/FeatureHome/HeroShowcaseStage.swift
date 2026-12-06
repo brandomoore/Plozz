@@ -393,8 +393,9 @@ struct HeroShowcaseStage: UIViewControllerRepresentable {
         controller.updateContent(
             hero: hosted(hero, context), showcase: hosted(showcase, context), rows: hosted(rowContent, context)
         )
-        controller.canReturn = { model.activeIndex(in: rows) == 0 }
-        controller.canEnterRows = { rows.first.map { !$0.isPlaceholder } ?? false }
+        let firstUsable = rows.firstIndex(where: \.hasUsableContent)
+        controller.canReturn = { model.activeIndex(in: rows) <= (firstUsable ?? 0) }
+        controller.canEnterRows = { firstUsable != nil }
         controller.updatePeek(firstRowHeight: model.scrollOrigin(in: rows))
         state.returnToHero = { [weak controller] focus in controller?.resetToFeatured(focus: focus) }
     }

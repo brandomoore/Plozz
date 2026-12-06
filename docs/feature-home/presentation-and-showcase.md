@@ -139,8 +139,10 @@ Shared typography and future app-wide scale composition are owned by
 The default **Hero + Showcase** Home presentation keeps the featured carousel above
 the same Showcase rows. Its native stage preserves the three hosting trees:
 the featured hero, Showcase details/artwork, and the row viewport. Down admits
-the first row before animating its viewport into place; Up from that row restores
-the existing hero action and slide, without a separate arrow-button focus stop.
+the first row with a usable card or control, even while Continue Watching is
+still loading. If no row is usable, focus stays on the hero. Up from the first
+usable row restores the existing hero action and slide, without a separate
+arrow-button focus stop. A row loading above the focused card does not select it.
 For long featured pages, Home measures every row but attaches the first shelves
 and upcoming focus targets first. Once a featured action or usable shelf control
 receives focus, more shelves join while Home remains active, even without scrolling.
@@ -189,6 +191,10 @@ They compare card positions rather than titles, since real episodes can share
 the same displayed series title.
 While featured content loads, its full-size skeleton remains a native focus
 target so Down can still enter already-loaded rows and Up can return.
+Once a shelf is usable, the navigation shell can hand focus to that skeleton;
+it does not wait for a featured title. The loaded hero's controls are focusable
+on their first frame: an idle viewer stays on the hero, but a viewer who moved
+down keeps focus on their card.
 The peeking rows are not eligible for focus while the featured hero is active,
 so first entry cannot collapse it. Boundary-only press and indirect-swipe
 recognizers request the other host even when its hidden content provides no

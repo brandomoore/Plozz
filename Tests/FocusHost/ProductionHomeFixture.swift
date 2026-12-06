@@ -402,7 +402,10 @@ struct ProductionHomeFixture: View {
                             Text(verbatim: fixture.trailer.isPlaying ? "playing" : "waiting")
                                 .accessibilityIdentifier("hero-trailer-state")
                         }
-                        if ProcessInfo.processInfo.arguments.contains("--progressive-home-load") {
+                        if ProcessInfo.processInfo.arguments.contains("--progressive-home-load")
+                            || ProcessInfo.processInfo.arguments.contains("--held-random-hero") {
+                            Text(verbatim: "\(fixture.runtime.items.count)")
+                                .accessibilityIdentifier("home-fixture-hero-count")
                             Text(verbatim: fixture.model.loadingRows.contains(.continueWatching) ? "pending" : "ready")
                                 .accessibilityIdentifier("home-fixture-resume-state")
                             Text(verbatim: fixture.model.loadingRows.contains(.recentlyAdded) ? "pending" : "ready")
@@ -1198,8 +1201,16 @@ private struct ProductionHomeContent: View {
                         heroIsFrontmost: isActive && path.isEmpty,
                         heroRuntime: fixture.runtime,
                         heroFeaturedProvider: { limit in await fixture.featuredContent(limit: limit) },
+                        heroRandomProvider: { _, _ in await fixture.randomHeroContent() },
                         heroArtworkProvider: { $0.backdropURL },
-                        heroArtworkValidator: { _ in true },
+                        heroArtworkValidator: { urls in
+                            guard ProcessInfo.processInfo.arguments.contains("--reject-first-hero-art") else { return true }
+                            return urls.contains { url in
+                                URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains {
+                                    $0.name == "fixture-item" && $0.value != "0"
+                                } == true
+                            }
+                        },
                         heroTrailerResolver: { [url = fixture.trailerURL] item in
                             url.map {
                                 HeroTrailerSource(
@@ -1377,6 +1388,7 @@ private final class ProductionHomeState {
     let actions = ProductionHomeActions()
     let discoveryLoad = ProductionDiscoveryLoadState()
     let resumePublication = ProductionResumePublicationState()
+    private let randomGate = FixtureLoadGate(notificationKey: "PLOZZ_HOME_RANDOM_RELEASE_NOTIFICATION")
     private let provider: ProductionHomeProvider
     private var details: [String: ItemDetailViewModel] = [:]
 
@@ -1482,6 +1494,12 @@ private final class ProductionHomeState {
         var settings = heroSettings.settings
         settings.isEnabled = !ProcessInfo.processInfo.arguments.contains("--hero-disabled-home")
         settings.sources = [.continueWatching, .recentlyAdded]
+        if ProcessInfo.processInfo.arguments.contains("--resume-only-hero") {
+            settings.sources = [.continueWatching]
+        }
+        if ProcessInfo.processInfo.arguments.contains("--held-random-hero") {
+            settings.sources = [.continueWatching, .randomFromLibrary]
+        }
         if ProcessInfo.processInfo.arguments.contains("--pending-featured-hero") {
             settings.sources = [.featured]
             settings.setEnabled(.featured, enabled: true)
@@ -1514,6 +1532,12 @@ private final class ProductionHomeState {
         let model = ItemDetailViewModel(provider: provider, itemID: subject.id, initialItem: subject)
         details[key] = model
         return model
+    }
+
+    func randomHeroContent() async -> [MediaItem] {
+        guard ProcessInfo.processInfo.arguments.contains("--held-random-hero") else { return [] }
+        await randomGate.wait()
+        return Task.isCancelled ? [] : [provider.heroSeed]
     }
 
     func featuredContent(limit: Int) async -> [MediaItem] {
