@@ -25,7 +25,9 @@ public struct LiveTVGuideChannelOption: Codable, Identifiable, Equatable, Sendab
     public let name: String
     public var displayID: String? {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_.@+"))
-        return id.utf8.count <= 512 && id.unicodeScalars.allSatisfy(allowed.contains) ? id : nil
+        guard id.utf8.count <= 512 else { return nil }
+        for scalar in id.unicodeScalars where !allowed.contains(scalar) { return nil }
+        return id
     }
 }
 
@@ -573,9 +575,10 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
             }
             for (ordinal, channel) in playlist.channels.enumerated() {
                 if ordinal.isMultiple(of: 128) { try Task.checkCancellation() }
+                let saved = SavedPlaylistChannel(channel: channel, replay: playlist.replayTemplates[channel.id])
                 try db.execute(
                     "INSERT INTO channels(source,id,ordinal,payload) VALUES(?,?,?,?)",
-                    [.text(sourceID), .text(channel.id), .integer(ordinal), .blob(try seal(channel, binding: binding))]
+                    [.text(sourceID), .text(channel.id), .integer(ordinal), .blob(try seal(saved, binding: binding))]
                 )
             }
             guard let totals = try db.rows("SELECT count(*),coalesce(sum(length(payload)),0) FROM channels").first,
@@ -614,14 +617,42 @@ public actor LiveTVIndexedCache: ApplicationStorageParticipant {
             "SELECT payload FROM documents WHERE kind='playlist' AND source=?", [.text(sourceID)]
         ).first?.blob(0) else { return nil }
         let metadata = try open(payload, as: LiveTVPlaylistImport.self, binding: binding)
+        var templates: [String: M3UReplayTemplate] = [:]
         let channels = try db.rows(
             "SELECT payload FROM channels WHERE source=? ORDER BY ordinal LIMIT ?",
             [.text(sourceID), .integer(LiveTVPlaylistParser.maximumEntries)]
-        ).map { try open($0.blob(0), as: LiveTVPrototypeChannel.self, binding: binding) }
-        return LiveTVPlaylistImport(
+        ).map {
+            let saved = try open($0.blob(0), as: SavedPlaylistChannel.self, binding: binding)
+            if let template = saved.replay { templates[saved.channel.id] = template }
+            return saved.channel
+        }
+        var result = LiveTVPlaylistImport(
             channels: channels, entryCount: metadata.entryCount, skippedEntryCount: metadata.skippedEntryCount,
             declaredGuideURLs: metadata.declaredGuideURLs, originURL: metadata.originURL
         )
+        result.replayTemplates = templates
+        return result
+    }
+
+    /// The additional field is read and written only inside the source-bound sealed channel row.
+    /// Flat encoding leaves old rows readable without guessing playback metadata.
+    private struct SavedPlaylistChannel: Codable {
+        let channel: LiveTVPrototypeChannel
+        let replay: M3UReplayTemplate?
+        private enum Keys: String, CodingKey { case replay }
+        init(channel: LiveTVPrototypeChannel, replay: M3UReplayTemplate?) {
+            self.channel = channel
+            self.replay = replay
+        }
+        init(from decoder: any Decoder) throws {
+            channel = try LiveTVPrototypeChannel(from: decoder)
+            replay = try decoder.container(keyedBy: Keys.self).decodeIfPresent(M3UReplayTemplate.self, forKey: .replay)
+        }
+        func encode(to encoder: any Encoder) throws {
+            try channel.encode(to: encoder)
+            var values = encoder.container(keyedBy: Keys.self)
+            try values.encodeIfPresent(replay, forKey: .replay)
+        }
     }
 
     public func guide(

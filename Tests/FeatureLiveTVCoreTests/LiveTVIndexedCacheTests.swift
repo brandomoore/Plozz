@@ -6,6 +6,41 @@ import XCTest
 
 final class LiveTVIndexedCacheTests: XCTestCase {
     @MainActor
+    func testReplayTemplateFollowsReconciledIdentityOnlyInTheAuthorizedSealedSource() async throws {
+        let fixture = try CacheFixture()
+        defer { fixture.removeOwnedFiles() }
+        let source = LiveTVPlaylistSource(
+            id: "station-source", name: "Station", playlistURL: try XCTUnwrap(URL(string: "https://example.test/list"))
+        )
+        let imported = try LiveTVPlaylistParser().parse("""
+        #EXTM3U
+        #EXTINF:-1 tvg-id="station" catchup="default" catchup-days="1" catchup-source="/archive/{utc}/{duration}?grant=replay-only-secret",Station
+        https://example.test/live.ts
+        """)
+        let scoped = LiveTVConfiguredSources.scope(imported, to: source.id)
+        XCTAssertNotNil(scoped.replayTemplates[try XCTUnwrap(scoped.channels.first?.id)])
+        let resolved = try await fixture.cache.reconcile(imported, sourceID: source.id)
+        try await fixture.cache.storePlaylist(resolved.playlist, source: source, now: now)
+        var authorized = true
+        let imports = LiveTVPrototypeImportModel(
+            configuration: .init(playlists: [source]), cache: fixture.reopen(), catalogIsAuthorized: { authorized }
+        )
+        let model = LiveTVPrototypeModel(now: now, channels: [])
+        await imports.restoreCachedCatalog(into: model, now: now)
+        let row = try XCTUnwrap(model.channels.first)
+        XCTAssertFalse(String(decoding: try JSONEncoder().encode(row), as: UTF8.self).contains("replay-only-secret"))
+        let program = LiveTVPrototypeProgram(id: "airing", channelID: row.id, title: "News", subtitle: "",
+                                             start: now.addingTimeInterval(-20), end: now.addingTimeInterval(80))
+        guard case .archive(let url, _) = try imports.playlistReplayInput(channel: row, program: program, at: now) else {
+            return XCTFail("Replay must never resolve to live input.")
+        }
+        XCTAssertEqual(url.path, "/archive/\(Int(program.start.timeIntervalSince1970))/20")
+        XCTAssertEqual(url.query, "grant=replay-only-secret")
+        authorized = false
+        XCTAssertThrowsError(try imports.playlistReplayInput(channel: row, program: program, at: now))
+    }
+
+    @MainActor
     func testLateWeekBrowsingKeepsRequestedListingsAndSeparatePlaybackLookback() async throws {
         let fixture = try CacheFixture()
         defer { fixture.removeOwnedFiles() }

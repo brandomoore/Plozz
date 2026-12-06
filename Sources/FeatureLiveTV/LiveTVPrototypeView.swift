@@ -44,7 +44,7 @@ public struct LiveTVPrototypePlayback {
     public let restorePlayer: @MainActor () async -> Bool
     public let stopPlayback: @MainActor () -> Void
     public let openLibraryItem: ((LibraryChannelItem) -> Void)?
-    /// What the guide says is airing on this channel now.
+    /// The selected archive programme, or what is airing on the live channel now.
     public let program: LiveChannelProgramInfo?
     /// What aired before it, for a stream whose rewind window reaches back past its start.
     public let earlierPrograms: [LiveChannelProgramInfo]
@@ -124,7 +124,11 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     @State private var guideOffset: TimeInterval = 0
     @State private var timelineOffset: CGFloat = 0
     @State private var timeAnchor = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 1_800) * 1_800)
-    @State private var pendingTuneID: String?
+    @State private var pendingSheetWatch: SheetWatch?
+    private enum SheetWatch {
+        case live(String)
+        case archive(LiveTVPrototypeProgram)
+    }
     @State private var pendingServerConnection = false
     @State private var pendingIPTVConnection = false
     @State private var pendingIPTVPlaylist: LiveTVPlaylistSource?
@@ -344,6 +348,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         }
         let preparation = LiveTVPlaybackPreparation(
             serverProviderResolver: currentResolver, authenticatedHTTPResolver: resolverContext,
+            playlistReplayResolver: { try imports.playlistReplayInput(channel: $0, program: $1, at: $2) },
             libraryChannelResolver: libraryResolver
         )
         let authorizes: @MainActor @Sendable (
@@ -781,13 +786,13 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             isMultiview: multiview.isEnabled,
             isAudible: pane.id == multiview.audiblePaneID,
             openMultiview: {
-                guard !hasAuthorizedExternalPlayback, activity.acceptsInteraction,
+                guard prepared.archiveProgram == nil, !hasAuthorizedExternalPlayback, activity.acceptsInteraction,
                       multiview.begin() else { return false }
                 beginMultiviewSelection(.add)
                 updatePlaybackAvailability()
                 return true
             },
-            canOpenMultiview: !multiview.isEnabled && !hasAuthorizedExternalPlayback,
+            canOpenMultiview: prepared.archiveProgram == nil && !multiview.isEnabled && !hasAuthorizedExternalPlayback,
             isPlaybackActive: activity.isPlaybackActive,
             isAuthorized: !sourceApplicationFailed
                 && authorizesPlayback(prepared),
@@ -798,15 +803,17 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             restorePlayer: { await restorePlayer(paneID: pane.id, preparedID: prepared.id) },
             stopPlayback: { stopPlayer(paneID: pane.id, preparedID: prepared.id) },
             openLibraryItem: onOpenTitle == nil ? nil : openLibraryItem,
-            program: model.currentProgram(for: prepared.channel.id)?.playerInfo,
-            earlierPrograms: model.earlierPrograms(for: prepared.channel.id).map(\.playerInfo),
+            program: (prepared.archiveProgram ?? model.currentProgram(for: prepared.channel.id))?.playerInfo,
+            earlierPrograms: prepared.archiveProgram == nil ? model.earlierPrograms(for: prepared.channel.id).map(\.playerInfo) : [],
             onNow: { onNowItems(around: prepared.channel.id) },
             tuneChannel: { tune($0) },
             guideOverlay: { embedding in
                 AnyView(LiveTVPlayerGuideOverlay(
                     model: model, imports: imports, playingChannelID: prepared.channel.id,
                     libraryCatalog: libraryCatalogRevision, loadLibraryGuide: publishLibraryGuide,
-                    embedding: embedding, tune: { tune($0) }
+                    embedding: embedding, tune: { tune($0) },
+                    isPlayingArchive: prepared.archiveProgram != nil,
+                    replay: multiview.isEnabled ? nil : { tune($0.channelID, archiveProgram: $0) }
                 ))
             }
         )
@@ -861,7 +868,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             libraryNavigationIssue = .authorizationChanged
             return
         }
-        pendingTuneID = nil
+        pendingSheetWatch = nil
         externalPlayback = nil
         multiviewSelection = nil
         preview.stop()
@@ -916,12 +923,22 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             } else if pendingServerConnection {
                 pendingServerConnection = false
                 connectServer?()
-            } else if let id = pendingTuneID {
-                pendingTuneID = nil
+            } else if let request = pendingSheetWatch {
+                pendingSheetWatch = nil
+                let id: String
+                let archive: LiveTVPrototypeProgram?
+                switch request {
+                case .live(let channelID):
+                    id = channelID
+                    archive = nil
+                case .archive(let program):
+                    id = program.channelID
+                    archive = program
+                }
                 #if os(iOS)
                 leaveSearchForChannel(id)
                 #endif
-                tune(id)
+                tune(id, archiveProgram: archive)
             }
         }) { destination in
             PrototypeSheetContent(
@@ -937,7 +954,8 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 ),
                 goToNow: { nowRequest += 1 },
                 guideStart: timeAnchor.addingTimeInterval(guideOffset),
-                tune: { pendingTuneID = $0 },
+                tune: { pendingSheetWatch = .live($0) },
+                replay: multiviewSelection == nil && !multiview.isEnabled ? { pendingSheetWatch = .archive($0) } : nil,
                 openMultiview: { pendingMultiviewFavorite = $0; sheet = nil },
                 isPortrait: isPortraitCanvas,
                 channelActionTitle: multiviewSelection?.title,
@@ -1303,7 +1321,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 pendingServerConnection = false
                 pendingIPTVConnection = false
                 pendingIPTVPlaylist = nil
-                pendingTuneID = nil
+                pendingSheetWatch = nil
                 pendingMultiviewFavorite = nil
                 sheet = nil
                 cancelChannelSequenceTask()
@@ -1566,7 +1584,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     }
 
     private func requestServerConnection() {
-        pendingTuneID = nil
+        pendingSheetWatch = nil
         pendingServerConnection = true
         sheet = nil
     }
@@ -1950,7 +1968,8 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 preview.completeGuideFocusRestore($0, focusedChannelID: selectedChannelID)
             },
             tune: { tune($0.channelID, origin: $0) },
-            details: { sheet = .program($0) }, openControls: openSearch,
+            details: { sheet = .program($0) },
+            replay: { tune($0.channelID, archiveProgram: $0) }, openControls: openSearch,
             openSources: { sheet = .sources }, openGuideTime: { sheet = .guideTime },
             openToolbar: usesNativeFullscreen && !isSearching && multiviewSelection == nil
                 && playback.pendingWatchChannelID == nil ? nil : {
@@ -2302,9 +2321,11 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     /// channel stops rather than carrying on behind the guide, and auto-preview
     /// leaves it alone until focus moves to another channel.
     private func leavePlaybackForGuide() {
-        let leaving = (playback.preparation.current ?? playback.preparation.retainedForReplacement)?.channel.id
+        let prepared = playback.preparation.current ?? playback.preparation.retainedForReplacement
+        let leaving = prepared?.channel.id
         returnToGuide()
-        guard !previewAfterWatching, !multiview.isEnabled, !hasAuthorizedExternalPlayback else { return }
+        guard (!previewAfterWatching || prepared?.archiveProgram != nil),
+              !multiview.isEnabled, !hasAuthorizedExternalPlayback else { return }
         playback.stop(suppressingPreviewOf: leaving)
         multiview.stop()
         updatePlaybackAvailability()
@@ -2530,7 +2551,8 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         if settings != current { viewSettingsStore.save(settings) }
     }
 
-    private func tune(_ id: String, origin: LiveTVGuideRowID? = nil, expandsPlayer: Bool = true) {
+    private func tune(_ id: String, origin: LiveTVGuideRowID? = nil, expandsPlayer: Bool = true,
+                      archiveProgram: LiveTVPrototypeProgram? = nil) {
         guard activity.acceptsInteraction else {
             let phase = scenePhase == .active ? "active" : scenePhase == .background ? "background" : "inactive"
             HandoffDiagnostics.emit(
@@ -2543,6 +2565,10 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             return
         }
         showsCategoryDirectory = false
+        if let archiveProgram {
+            guard multiviewSelection == nil, !multiview.isEnabled, id == archiveProgram.channelID,
+                  imports.isProgramSearchResultAvailable(archiveProgram, catalog: model) else { return }
+        }
         if let selection = multiviewSelection {
             guard let channel = model.channel(id: id) else {
                 multiviewFavoriteIssue = "This channel is no longer available."
@@ -2556,7 +2582,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         let shouldUpdateSequence = !preview.isExpanded
         // Kick off playback preparation immediately; compute large channel-up/down sequences off
         // @MainActor so scanning thousands of channels never delays player launch or load.
-        playback.watch(id, origin: origin ?? selectedOrigin, expandsPlayer: expandsPlayer)
+        playback.watch(id, origin: origin ?? selectedOrigin, expandsPlayer: expandsPlayer, archiveProgram: archiveProgram)
         if shouldUpdateSequence {
             cancelChannelSequenceTask()
             let revision = channelSequenceRevision

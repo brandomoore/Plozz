@@ -492,60 +492,10 @@ public struct LiveChannelPlayerView: View {
 
                     if controlsVisible || touchGestures.skip != nil,
                        hasInlineControls || !sourceMatches || model.interruption == nil {
-                        LiveChannelOverlay(
-                            title: title,
-                            logoURL: logoURL,
-                            plozzChannelID: plozzChannelID,
-                            plozzChannelMood: plozzChannelMood,
-                            channelID: channelID,
-                            input: input,
-                            program: program,
-                            earlierPrograms: earlierPrograms,
-                            libraryItem: sourceMatches ? model.engine.currentLibraryItem : nil,
-                            openLibraryItem: onOpenLibraryItem,
-                            phase: sourceMatches ? model.phase : .loading,
-                            isAtLiveEdge: sourceMatches ? model.isAtLiveEdge : true,
-                            behindLiveSeconds: sourceMatches ? model.behindLiveSeconds : 0,
-                            canPause: sourceMatches && model.canPause,
-                            canGoLive: sourceMatches && model.canGoLive,
-                            seekWindowSeconds: sourceMatches ? model.seekWindowSeconds : nil,
-                            onSeekBy: seek(by:),
-                            onSeekBehindLive: seek(behindLive:),
-                            focus: $focusedControl,
-                            onClose: dismissPlayer,
-                            onPrevious: channelPrevious,
-                            onPlayPause: togglePlayPause,
-                            onGoLive: goLive,
-                            onNext: channelNext,
-                            onMultiview: model.engine.supportsConcurrentPlayback && onMultiview != nil
-                                ? openMultiview : nil,
-                            guideContent: guideOverlay,
-                            pendingGuideOpen: pendingGuideOpen,
-                            consumeGuideOpen: { pendingGuideOpen = false },
-                            onGuideCardChange: { guidePresented = $0 },
-                            loadOnNow: loadOnNow,
-                            onTuneChannel: onTuneChannel.map { tune in { (id: String) in noteInteraction(); tune(id) } },
-                            tracks: model,
-                            diagnosticsEnabled: diagnosticsEnabled,
-                            toggleDiagnostics: { diagnosticsEnabled.toggle() },
-                            onTracksPresentationChange: { tracksArePresented = $0 },
-                            onControlActivity: noteControlNavigation,
-                            onDismissControls: dismissControls,
-                            hasTouchGestureSurface: !hasInlineControls,
-                            touchBackgroundTapRevision: touchBackgroundTapRevision,
-                            touchTimelineOnly: !controlsVisible,
-                            onTouchScrubbingChanged: {
-                                touchScrubbing = $0
-                                if $0 { touchGestures.cancel() }
-                            },
-                            onExpandPreview: hasInlineControls ? onExpandPreview : nil,
-                            onCollapsePreview: isExpanded && !isMultiview && onExpandPreview != nil
-                                ? dismissPlayer : nil,
-                            previewStatus: sourceMatches ? model.interruption?.title : nil
-                        )
-                        .opacity(displayTransition.hidesControls ? 0 : 1)
-                        .onAppear(perform: focusPlaybackControlIfNeeded)
-                        .transition(.opacity)
+                        transportOverlay(model, sourceMatches: sourceMatches)
+                            .opacity(displayTransition.hidesControls ? 0 : 1)
+                            .onAppear(perform: focusPlaybackControlIfNeeded)
+                            .transition(.opacity)
                     }
 
                     if isExpanded, sourceMatches, let interruption = model.interruption {
@@ -698,6 +648,40 @@ public struct LiveChannelPlayerView: View {
         }
     }
 
+    private func transportOverlay(_ model: LiveChannelPlayerModel, sourceMatches: Bool) -> LiveChannelOverlay {
+        let seekSpan = model.archiveSeekRange?.upperBound ?? model.seekWindowSeconds
+        return LiveChannelOverlay(
+            title: title, logoURL: logoURL, plozzChannelID: plozzChannelID, plozzChannelMood: plozzChannelMood,
+            channelID: channelID, input: input, program: program, earlierPrograms: earlierPrograms,
+            libraryItem: sourceMatches ? model.engine.currentLibraryItem : nil, openLibraryItem: onOpenLibraryItem,
+            phase: sourceMatches ? model.phase : .loading,
+            isAtLiveEdge: sourceMatches ? model.isAtLiveEdge : true,
+            behindLiveSeconds: sourceMatches ? model.behindLiveSeconds : 0,
+            canPause: sourceMatches && model.canPause, canGoLive: sourceMatches && model.canGoLive,
+            seekWindowSeconds: sourceMatches ? seekSpan : nil,
+            onSeekBy: seek(by:), onSeekBehindLive: seek(behindLive:), focus: $focusedControl,
+            onClose: dismissPlayer, onPrevious: channelPrevious, onPlayPause: togglePlayPause,
+            onGoLive: goLive, onNext: channelNext,
+            onMultiview: model.engine.supportsConcurrentPlayback && onMultiview != nil ? openMultiview : nil,
+            guideContent: guideOverlay, pendingGuideOpen: pendingGuideOpen,
+            consumeGuideOpen: { pendingGuideOpen = false }, onGuideCardChange: { guidePresented = $0 },
+            loadOnNow: loadOnNow,
+            onTuneChannel: onTuneChannel.map { tune in { (id: String) in noteInteraction(); tune(id) } },
+            tracks: model, diagnosticsEnabled: diagnosticsEnabled, toggleDiagnostics: { diagnosticsEnabled.toggle() },
+            onTracksPresentationChange: { tracksArePresented = $0 }, onControlActivity: noteControlNavigation,
+            onDismissControls: dismissControls, archiveSkipIntervals: touchSkipIntervals,
+            hasTouchGestureSurface: !hasInlineControls, touchBackgroundTapRevision: touchBackgroundTapRevision,
+            touchTimelineOnly: !controlsVisible,
+            onTouchScrubbingChanged: {
+                touchScrubbing = $0
+                if $0 { touchGestures.cancel() }
+            },
+            onExpandPreview: hasInlineControls ? onExpandPreview : nil,
+            onCollapsePreview: isExpanded && !isMultiview && onExpandPreview != nil ? dismissPlayer : nil,
+            previewStatus: sourceMatches ? model.interruption?.title : nil
+        )
+    }
+
     // Split in two so the modifier chain type-checks in reasonable time.
     @ViewBuilder private func previewActivity(_ label: LocalizedStringResource) -> some View {
         if showsActivityInHeader {
@@ -827,6 +811,12 @@ public struct LiveChannelPlayerView: View {
     private func playbackPhaseChanged(_ phase: LiveChannelPlaybackPhase?) {
         autoHideRevision &+= 1
         guard let phase else { return }
+        if phase == .completed {
+            if isActive, isAuthorized, sourceMatchesCurrentModel, model?.sessionReportingID == reportingID {
+                dismissPlayer()
+            }
+            return
+        }
         if phase.isInterrupted { touchGestures.cancel() }
         if phase != .playing, !touchGestures.isActive { controlsVisible = true }
         if isExpanded, phase.isInterrupted { focusInterruptionAction() }
@@ -957,16 +947,20 @@ public struct LiveChannelPlayerView: View {
 
     private func updateSource() {
         guard isActive, isAuthorized else { return }
+        let localRewind = playbackRequest.localRewind
         model?.onExternalContinuationChanged = onExternalContinuationChanged
         model?.setPermitsExternalPresentation(permitsExternalPresentation)
         if sourceMatchesCurrentModel, model?.sessionReportingID == reportingID {
             model?.setSessionReporting(sessionReporting)
             if displayTransition.isExiting
-                || (!sourceLoadNeeded && model?.allowsDisplayMatching == allowsDisplayMatching) { return }
+                || (!sourceLoadNeeded && model?.allowsDisplayMatching == allowsDisplayMatching
+                    && model?.localRewind == localRewind) { return }
         }
         let changesSource = !sourceMatchesCurrentModel || model?.sessionReportingID != reportingID
         if changesSource {
             playbackStartPolicy.resetViewing()
+        }
+        if changesSource || model?.localRewind != localRewind {
             sourceTask?.cancel()
             sourceLoadNeeded = true
         }
@@ -984,11 +978,13 @@ public struct LiveChannelPlayerView: View {
                     sourceLoadNeeded = false
                     sourceTask = Task {
                         guard !Task.isCancelled else { return }
-                        if sourceMatchesCurrentModel, model.sessionReportingID == reportingID {
+                        if sourceMatchesCurrentModel, model.sessionReportingID == reportingID,
+                           model.localRewind == localRewind {
                             await model.start()
                         } else {
                             await model.changeSource(
-                                channelID: channelID, input: input, reporting: sessionReporting
+                                channelID: channelID, input: input, reporting: sessionReporting,
+                                localRewind: localRewind
                             )
                         }
                         if !Task.isCancelled { updateDisplayTransition() }
@@ -1015,6 +1011,7 @@ public struct LiveChannelPlayerView: View {
         }
         let playerModel = LiveChannelPlayerModel(
             engine: engine, channelID: channelID, input: input,
+            localRewind: localRewind,
             outputGroup: outputGroup, outputID: outputID ?? UUID(), isAudible: isAudible,
             allowsDisplayMatching: allowsDisplayMatching,
             trackPreferences: trackPreferences,
@@ -1077,7 +1074,11 @@ public struct LiveChannelPlayerView: View {
     }
 
     private var playbackRequest: LiveChannelPresentationRequest {
-        .init(source: source, reportingID: reportingID, allowsDisplayMatching: allowsDisplayMatching)
+        .init(source: source, reportingID: reportingID, allowsDisplayMatching: allowsDisplayMatching,
+              localRewind: LiveChannelRewindPolicy.usesLocalRewind(
+                  for: input, expanded: isExpanded, multiview: isMultiview,
+                  preference: playbackSettingsModel?.settings.localLiveRewind ?? displayTransitionSettings().localLiveRewind
+              ))
     }
 
     private var liveDisplayFadesEnabled: Bool {
@@ -1282,6 +1283,14 @@ public struct LiveChannelPlayerView: View {
             return
         }
         let engine = model.engine
+        if input.isArchive {
+            diagnosticsSampler.start(
+                player: engine.nowPlayingPlayer, playerProvider: { engine.nowPlayingPlayer },
+                mode: .plozzigen, engineName: engine.displayName,
+                engineTelemetry: { engine.liveTelemetry }, probedFacts: { engine.probedSourceFacts }
+            )
+            return
+        }
         let streamURL: URL? = if case .stream(let url, _) = input { url } else { nil }
         diagnosticsSampler.start(
             player: engine.nowPlayingPlayer,
@@ -1327,7 +1336,8 @@ public struct LiveChannelPlayerView: View {
     private func seek(behindLive seconds: TimeInterval) {
         guard let model else { return }
         noteInteraction()
-        model.seek(behindLive: seconds)
+        if input.isArchive { model.seek(to: model.archiveDuration - seconds) }
+        else { model.seek(behindLive: seconds) }
     }
 
     #if os(iOS)
@@ -1345,7 +1355,7 @@ public struct LiveChannelPlayerView: View {
                     && !tracksArePresented && !guidePresented && !diagnosticsEnabled && !touchScrubbing,
                 isActive: isActive && isAuthorized && isExpanded && !isMultiview
                     && !model.continuesExternally && scenePhase == .active,
-                canSeek: model.canSeekWindow,
+                canSeek: model.transportSeekRange != nil,
                 canBoost: false,
                 canZoom: model.engine.capabilities.contains(.videoZoom),
                 onTap: {
@@ -1354,16 +1364,14 @@ public struct LiveChannelPlayerView: View {
                     else { revealControls() }
                 },
                 onSkip: { direction in
-                    guard model.canSeekWindow, let window = model.seekableWindow else { return }
+                    guard let range = model.transportSeekRange else { return }
                     let intervals = touchSkipIntervals()
                     let interval = direction == .forward ? intervals.forward.seconds : -intervals.backward.seconds
-                    let floor = LiveChannelPlayerModel.windowSeekTarget(window.lowerBound, window: window)
                     guard let target = touchGestures.seek(
-                        by: interval, from: model.seekPosition,
-                        within: floor...window.upperBound
+                        by: interval, from: model.seekPosition, within: range
                     ) else { return }
                     dismissControls()
-                    model.seek(behindLive: window.upperBound - target)
+                    model.seek(to: target)
                     TouchFeedback.shared.emit(.selection)
                 },
                 onBoostChanged: { _ in },
@@ -1448,6 +1456,7 @@ private struct LiveChannelPresentationRequest: Equatable {
     let source: LiveChannelSource
     let reportingID: UUID?
     let allowsDisplayMatching: Bool
+    let localRewind: Bool
 }
 
 struct LiveChannelPlaybackStartPolicy<Source: Equatable> {
@@ -1718,6 +1727,9 @@ private final class LiveChannelPlayerPlaybackState {
     var seekableWindow: LiveSeekableWindow?
     var isAtLiveEdge = true
     var behindLiveSeconds: TimeInterval = 0
+    var localRewind = false
+    var archiveDuration: TimeInterval = 0
+    var archiveElapsed: TimeInterval = 0
     /// The viewer paused, so being behind the live edge is their doing until
     /// they go back to live.
     var timeShifted = false
@@ -1932,6 +1944,8 @@ final class LiveChannelPlayerModel {
     @ObservationIgnored private var lastPosition: TimeInterval = 0
     /// Unlike the live badge's delay, this retains normal HLS holdback.
     var seekPosition: TimeInterval { pendingSeekTarget ?? lastPosition }
+    var archiveDuration: TimeInterval { playbackState.archiveDuration }
+    var archiveDisplayTime: TimeInterval { pendingSeekTarget ?? playbackState.archiveElapsed }
     @ObservationIgnored private var seekCommitTask: Task<Void, Never>?
     /// One engine seek at a time: a held button keeps moving the target, and
     /// AVPlayer cancelling its segment loads for every superseded seek is
@@ -1961,6 +1975,7 @@ final class LiveChannelPlayerModel {
     }
 
     private var source: Source
+    var localRewind: Bool { playbackState.localRewind }
     private let defaultVideoZoom: @MainActor () -> VideoZoomPreference
     private let uptime: @MainActor () -> TimeInterval
     private let idleSleepGuard = DisplayWakeLease()
@@ -1994,12 +2009,13 @@ final class LiveChannelPlayerModel {
     private static let maximumManualRetries = 2
 
     var sessionReportingID: UUID? { sessionReporting?.id }
-    var intendsPlayback: Bool { !userPaused && hasPresentedFrame && !phase.isInterrupted }
+    var intendsPlayback: Bool { !userPaused && hasPresentedFrame && !phase.isTerminal }
 
     init(
         engine: any LiveChannelEngine,
         channelID: String = "",
         input: LiveChannelInput,
+        localRewind: Bool = false,
         uptime: @escaping @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
         outputGroup: LiveChannelOutputGroup? = nil,
         outputID: UUID = UUID(),
@@ -2025,6 +2041,7 @@ final class LiveChannelPlayerModel {
             input: input
         )
         self.uptime = uptime
+        playbackState.localRewind = localRewind
         if let outputGroup {
             outputGroup.register(
                 engine, id: outputID, audible: isAudible, allowsDisplayMatching: allowsDisplayMatching
@@ -2104,8 +2121,8 @@ final class LiveChannelPlayerModel {
     var canPause: Bool {
         // Resuming a deliberately paused replacement must not require the
         // first frame or seekable range that playback itself will produce.
-        networkBlock == nil && !phase.isInterrupted && (userPaused || phase == .paused
-            || (hasPresentedFrame && supportsTimeShift))
+        networkBlock == nil && !phase.isTerminal && (userPaused || phase == .paused
+            || (hasPresentedFrame && (source.input.isArchive || supportsTimeShift)))
     }
 
     /// Within this of the newest segment is the live edge itself.
@@ -2124,7 +2141,7 @@ final class LiveChannelPlayerModel {
     }
 
     var canGoLive: Bool {
-        canPause && hasPresentedFrame && supportsTimeShift && !isAtLiveEdge
+        !source.input.isArchive && canPause && hasPresentedFrame && supportsTimeShift && !isAtLiveEdge
     }
 
     private var supportsTimeShift: Bool {
@@ -2133,10 +2150,9 @@ final class LiveChannelPlayerModel {
         return seekableWindow?.supportsTimeShift == true
     }
 
-    /// The stream's own rewind window can be seeked through: a live HLS
-    /// playlist that keeps more than its last few segments.
+    /// Both the provider's playlist and a local recording use the actual seekable range.
     var canSeekWindow: Bool {
-        guard !isScheduledSource, networkBlock == nil, !phase.isInterrupted, !isLoading,
+        guard !source.input.isArchive, !isScheduledSource, networkBlock == nil, !phase.isTerminal, !isLoading,
               !isSuspended, hasPresentedFrame, let seekableWindow else { return false }
         return seekableWindow.duration >= Self.minimumSeekWindow
     }
@@ -2146,8 +2162,20 @@ final class LiveChannelPlayerModel {
         canSeekWindow ? seekableWindow?.duration : nil
     }
 
+    var archiveSeekRange: ClosedRange<TimeInterval>? {
+        guard source.input.isArchive, hasPresentedFrame, archiveDuration > 0, !isLoading,
+              !isSuspended, !phase.isTerminal, networkBlock == nil else { return nil }
+        return 0...archiveDuration
+    }
+
+    var transportSeekRange: ClosedRange<TimeInterval>? {
+        if source.input.isArchive { return archiveSeekRange }
+        guard canSeekWindow, let window = seekableWindow else { return nil }
+        return Self.windowSeekTarget(window.lowerBound, window: window)...window.upperBound
+    }
+
     /// Shorter than this is the playlist's live holdback, not a window worth a scrubber.
-    static let minimumSeekWindow: TimeInterval = 60
+    static let minimumSeekWindow = LiveChannelRewindPolicy.minimumScrubSeconds
 
     /// How long presses must settle before the stacked seek goes to the engine.
     static let seekCommitDelay: Duration = .milliseconds(450)
@@ -2162,13 +2190,27 @@ final class LiveChannelPlayerModel {
     /// Step through the window from the last requested place, so repeated
     /// presses stack rather than each measuring from a playhead still moving.
     func seek(by delta: TimeInterval) {
-        guard canSeekWindow, let seekableWindow else { return }
-        stageSeek(to: seekPosition + delta, window: seekableWindow)
+        seek(to: seekPosition + delta)
     }
 
-    /// Whether scrubbing shows a preview box: the native HLS route can fetch one.
+    func seek(to position: TimeInterval) {
+        guard position.isFinite else { return }
+        if let range = archiveSeekRange {
+            pendingSeekRequest = .position(min(max(range.lowerBound, position), range.upperBound))
+            scheduleSeek()
+        } else if canSeekWindow, let seekableWindow {
+            stageSeek(to: position, window: seekableWindow)
+        }
+    }
+
+    /// The bypass reads the provider's playlist; managed routes read the resident session.
     var offersScrubThumbnails: Bool {
-        canSeekWindow && engine.liveSnapshot.route == .nativeHLS
+        guard canSeekWindow else { return false }
+        switch engine.liveSnapshot.route {
+        case .nativeHLS: return true
+        case .localHLS, .software: return localRewind
+        case .none, .audio: return false
+        }
     }
 
     /// A scrub preview for the frame `seconds` behind the live edge.
@@ -2195,6 +2237,10 @@ final class LiveChannelPlayerModel {
         timeShifted = behind > Self.liveEdgeTolerance
         isAtLiveEdge = !timeShifted
         behindLiveSeconds = timeShifted ? behind : 0
+        scheduleSeek()
+    }
+
+    private func scheduleSeek() {
         seekCommitTask?.cancel()
         let generation = attemptGeneration
         seekCommitTask = Task { @MainActor [weak self] in
@@ -2212,7 +2258,7 @@ final class LiveChannelPlayerModel {
         activeSeekID = owner
         defer { if activeSeekID == owner { activeSeekID = nil } }
         while let request = pendingSeekRequest {
-            guard !stopped, !isSuspended, !phase.isInterrupted else {
+            guard !stopped, !isSuspended, !phase.isTerminal else {
                 pendingSeekRequest = nil
                 return
             }
@@ -2223,12 +2269,12 @@ final class LiveChannelPlayerModel {
             case .liveEdge:
                 await engine.seekToLiveEdge()
             case .position(let target):
-                guard let seekableWindow else { pendingSeekRequest = nil; return }
-                await engine.seek(to: Self.windowSeekTarget(target, window: seekableWindow))
+                guard let range = transportSeekRange else { pendingSeekRequest = nil; return }
+                await engine.seek(to: min(max(range.lowerBound, target), range.upperBound))
             }
             guard generation == attemptGeneration, activeSeekID == owner else { return }
             diagnostics.event(.seekCompleted, attempt: attemptCount)
-            guard !stopped, !isSuspended, !phase.isInterrupted else { return }
+            guard !stopped, !isSuspended, !phase.isTerminal else { return }
             if pendingSeekRequest == request { pendingSeekRequest = nil }
             if !userPaused { engine.play() }
             refreshFromEngine()
@@ -2356,7 +2402,7 @@ final class LiveChannelPlayerModel {
             )
         case .ended:
             return .ended
-        case .loading, .buffering, .seeking, .reconnecting, .playing, .paused:
+        case .loading, .buffering, .seeking, .reconnecting, .playing, .paused, .completed:
             return nil
         }
     }
@@ -2378,7 +2424,8 @@ final class LiveChannelPlayerModel {
     func changeSource(
         channelID: String,
         input: LiveChannelInput,
-        reporting: LiveChannelSessionReporting? = nil
+        reporting: LiveChannelSessionReporting? = nil,
+        localRewind: Bool? = nil
     ) async {
         let nextSource = Source(
             channelID: channelID,
@@ -2387,7 +2434,10 @@ final class LiveChannelPlayerModel {
         guard !stopped else { return }
         let changed = nextSource != source || sessionReporting?.id != reporting?.id
         setSessionReporting(reporting, reset: changed)
-        guard changed else { return }
+        let rewind = localRewind ?? self.localRewind
+        let changesRewind = rewind != self.localRewind
+        guard changed || changesRewind else { return }
+        playbackState.localRewind = rewind
 
         if nextSource != source {
             videoZoom.restoreForPlayback(nil, defaultPreference: defaultVideoZoom(),
@@ -2418,7 +2468,12 @@ final class LiveChannelPlayerModel {
         idleSleepGuard.allowSleep()
 
         guard !isSuspended, networkBlock == nil else {
-            engine.pause()
+            if changesRewind {
+                needsForegroundLoad = true
+                engine.stop(preserveDisplayMode: true)
+            } else {
+                engine.pause()
+            }
             return
         }
         await loadAttempt()
@@ -2460,7 +2515,7 @@ final class LiveChannelPlayerModel {
     }
 
     func togglePlayPause() {
-        guard !phase.isInterrupted else { return }
+        guard !phase.isTerminal else { return }
         if userPaused || phase == .paused {
             userPaused = false
             diagnostics.event(.resume, attempt: attemptCount)
@@ -2507,7 +2562,7 @@ final class LiveChannelPlayerModel {
             guard isSuspended, !stopped else { return }
             diagnostics.event(.foreground, attempt: attemptCount)
             isSuspended = false
-            guard !userPaused, !phase.isInterrupted || isRecoveringProgramme else { return }
+            guard !userPaused, !phase.isTerminal || isRecoveringProgramme else { return }
             resumeActivePlayback()
         case .inactive, .background:
             guard !stopped else { return }
@@ -2584,6 +2639,9 @@ final class LiveChannelPlayerModel {
         let generation = attemptGeneration
         let source = source
         attemptCount += 1
+        playbackState.archiveElapsed = 0
+        playbackState.archiveDuration = 0
+        lastPosition = 0
         installEngineCallbacks(for: generation)
         diagnostics.event(.load, attempt: attemptCount)
         failureReport = nil
@@ -2603,7 +2661,7 @@ final class LiveChannelPlayerModel {
         bufferingStartedAt = nil
         needsForegroundLoad = false
         do {
-            try await engine.loadChannel(source.input)
+            try await engine.loadChannel(source.input, localRewind: localRewind)
         } catch is CancellationError {
             return
         } catch {
@@ -2619,7 +2677,7 @@ final class LiveChannelPlayerModel {
             }
             return
         }
-        guard generation == attemptGeneration, !stopped, !phase.isInterrupted else { return }
+        guard generation == attemptGeneration, !stopped, !phase.isTerminal else { return }
         recordPlaybackDiagnostic(.loaded)
         isLoading = false
         if isSuspended || userPaused {
@@ -2697,7 +2755,7 @@ final class LiveChannelPlayerModel {
         refreshExternalContinuation()
         trackState.refreshStyle(engine: engine)
         guard networkBlock == nil else { return }
-        guard !stopped, !phase.isInterrupted || isRecoveringProgramme else {
+        guard !stopped, !phase.isTerminal || isRecoveringProgramme else {
             idleSleepGuard.allowSleep()
             return
         }
@@ -2742,32 +2800,13 @@ final class LiveChannelPlayerModel {
             streamEnded()
             return
         }
-        seekableWindow = snapshot.seekableRange.flatMap {
-            LiveSeekableWindow(ranges: [(start: $0.lowerBound, duration: $0.upperBound - $0.lowerBound)])
-        }
         if snapshot.position.isFinite { lastPosition = snapshot.position }
-        let behind: TimeInterval? = if let target = pendingSeekTarget, let seekableWindow {
-            // The timeline follows the press, not the playhead still on its way there.
-            seekableWindow.upperBound - target
-        } else if let behind = snapshot.behindLiveSeconds, behind.isFinite {
-            behind
+        if source.input.isArchive {
+            playbackState.archiveElapsed = max(0, lastPosition)
+            let duration = engine.duration
+            playbackState.archiveDuration = duration.isFinite ? max(0, duration) : 0
         } else {
-            seekableWindow.map { $0.upperBound - snapshot.position }
-        }
-        if pendingSeekTarget == nil, engine.liveStartupBuffer != .automatic,
-           let atLiveEdge = snapshot.isAtLiveEdge, let behind, behind.isFinite {
-            // The intentional cushion is part of the engine's safe live edge, not a user rewind.
-            isAtLiveEdge = atLiveEdge
-            if atLiveEdge, !userPaused { timeShifted = false }
-            behindLiveSeconds = atLiveEdge ? 0 : max(0, behind)
-        } else if let behind, behind.isFinite {
-            // Back at the edge by any route ends the time shift.
-            if !userPaused, behind <= Self.liveEdgeTolerance { timeShifted = false }
-            isAtLiveEdge = !Self.isBehindLive(behind, timeShifted: timeShifted)
-            behindLiveSeconds = isAtLiveEdge ? 0 : max(0, behind)
-        } else {
-            isAtLiveEdge = true
-            behindLiveSeconds = 0
+            refreshLiveWindow(snapshot)
         }
         let hadPresentedFrame = hasPresentedFrame
         hasPresentedFrame = hasPresentedFrame || snapshot.firstFrameReady
@@ -2824,6 +2863,35 @@ final class LiveChannelPlayerModel {
         return false
     }
 
+    private func refreshLiveWindow(_ snapshot: LiveChannelEngineSnapshot) {
+        seekableWindow = snapshot.seekableRange.flatMap {
+            LiveSeekableWindow(ranges: [(start: $0.lowerBound, duration: $0.upperBound - $0.lowerBound)])
+        }
+        let behind: TimeInterval? = if let target = pendingSeekTarget, let seekableWindow {
+            // The timeline follows the press, not the playhead still on its way there.
+            seekableWindow.upperBound - target
+        } else if let behind = snapshot.behindLiveSeconds, behind.isFinite {
+            behind
+        } else {
+            seekableWindow.map { $0.upperBound - snapshot.position }
+        }
+        if pendingSeekTarget == nil, engine.liveStartupBuffer != .automatic,
+           let atLiveEdge = snapshot.isAtLiveEdge, let behind, behind.isFinite {
+            // The intentional cushion is part of the engine's safe live edge, not a user rewind.
+            isAtLiveEdge = atLiveEdge
+            if atLiveEdge, !userPaused { timeShifted = false }
+            behindLiveSeconds = atLiveEdge ? 0 : max(0, behind)
+        } else if let behind, behind.isFinite {
+            // Back at the edge by any route ends the time shift.
+            if !userPaused, behind <= Self.liveEdgeTolerance { timeShifted = false }
+            isAtLiveEdge = !Self.isBehindLive(behind, timeShifted: timeShifted)
+            behindLiveSeconds = isAtLiveEdge ? 0 : max(0, behind)
+        } else {
+            isAtLiveEdge = true
+            behindLiveSeconds = 0
+        }
+    }
+
     private func resetProgrammeTracks() {
         volumeBoost = .off
         trackState.resetProgramme()
@@ -2877,12 +2945,12 @@ final class LiveChannelPlayerModel {
         let shape: PlaybackDiagnosticJournal.Source
         switch source.input {
         case .libraryChannel: shape = .libraryChannel
-        case .stream(let url, _):
+        case .stream(let url, _), .archive(let url, _):
             shape = url.pathExtension.lowercased() == "m3u8" ? .serverHLS : .serverFile
         }
         playbackJournal.record(
             event, session: diagnosticSession, attempt: diagnosticAttempt,
-            facts: .init(provider: nil, engine: .plozzigen, content: .live, source: shape),
+            facts: .init(provider: nil, engine: .plozzigen, content: source.input.isArchive ? .onDemand : .live, source: shape),
             elapsed: max(0, uptime() - attemptStartedAt), liveFailure: failure,
             pipeline: pipeline
         )
@@ -2909,7 +2977,7 @@ final class LiveChannelPlayerModel {
 
     private func sourceNeedsRetune(generation: Int? = nil) {
         guard generation.map({ $0 == attemptGeneration }) ?? true,
-              !stopped, !phase.isInterrupted else { return }
+              !source.input.isArchive, !stopped, !phase.isTerminal else { return }
         retuneBudget.interruptHealthyPlayback()
         if !pendingSourceReset {
             diagnostics.event(.sourceReset, attempt: attemptCount)
@@ -2982,7 +3050,7 @@ final class LiveChannelPlayerModel {
         generation: Int? = nil
     ) {
         guard generation.map({ $0 == attemptGeneration }) ?? true,
-              !stopped, !phase.isInterrupted || isRecoveringProgramme else { return }
+              !stopped, !phase.isTerminal || isRecoveringProgramme else { return }
         if showRecoverableProgrammeIssue() { return }
         switch failure {
         case .input, .library, .ended, .initializationFailed:
@@ -3013,15 +3081,24 @@ final class LiveChannelPlayerModel {
 
     private func streamEnded(generation: Int? = nil) {
         guard generation.map({ $0 == attemptGeneration }) ?? true,
-              !stopped, !phase.isInterrupted || isRecoveringProgramme else { return }
+              !stopped, !phase.isTerminal || isRecoveringProgramme else { return }
         isRecoveringProgramme = false
         diagnostics.event(.ended, attempt: attemptCount)
-        phase = .ended
+        phase = source.input.isArchive ? .completed : .ended
         attemptGeneration += 1
         isLoading = false
         cancelRecovery()
         foregroundTask?.cancel()
         foregroundTask = nil
+        cancelPendingSeek()
+        if source.input.isArchive {
+            recordPlaybackDiagnostic(.ended)
+            engine.stop()
+            onPresentationInvalidated?()
+            setPermitsExternalPresentation(false)
+            idleSleepGuard.allowSleep()
+            return
+        }
         let report = LiveChannelFailureReport(failure: .ended, diagnostic: engine.livePlaybackFailureDiagnostic)
         let pipeline = PlaybackPipelineSnapshot(engine.liveTelemetry)
         failureReport = report
@@ -3040,12 +3117,15 @@ enum LiveChannelPlaybackPhase: Equatable {
     case paused
     case failed(LiveChannelPlaybackFailure)
     case ended
+    case completed
+
+    var isTerminal: Bool { self == .completed || isInterrupted }
 
     var isInterrupted: Bool {
         switch self {
         case .failed, .ended:
             return true
-        case .loading, .buffering, .seeking, .reconnecting, .playing, .paused:
+        case .loading, .buffering, .seeking, .reconnecting, .playing, .paused, .completed:
             return false
         }
     }
@@ -3067,7 +3147,7 @@ enum LiveChannelPlaybackPhase: Equatable {
             return "PAUSED"
         case .failed:
             return "PLAYBACK ERROR"
-        case .ended:
+        case .ended, .completed:
             return "PLAYBACK ENDED"
         }
     }
@@ -3080,7 +3160,7 @@ enum LiveChannelPlaybackPhase: Equatable {
             return .red
         case .paused:
             return .yellow
-        case .loading, .buffering, .seeking, .reconnecting, .playing:
+        case .loading, .buffering, .seeking, .reconnecting, .playing, .completed:
             return .white.opacity(0.82)
         }
     }

@@ -109,12 +109,16 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
     #endif
 
     public func loadChannel(_ input: LiveChannelInput) async throws {
-        let result = await loadChannelResult(input, initialErrorsAreThrown: true)
+        try await loadChannel(input, localRewind: false)
+    }
+
+    public func loadChannel(_ input: LiveChannelInput, localRewind: Bool) async throws {
+        let result = await loadChannelResult(input, initialErrorsAreThrown: true, localRewind: localRewind)
         try result.get()
     }
 
     private func loadChannelResult(
-        _ input: LiveChannelInput, initialErrorsAreThrown: Bool = false
+        _ input: LiveChannelInput, initialErrorsAreThrown: Bool = false, localRewind: Bool = false
     ) async -> Result<Void, Error> {
         if currentInput == input, operation == nil, let session = librarySession {
             isLoading = true
@@ -129,9 +133,12 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
         }
         return await replaceSource(input: input, initialErrorsAreThrown: initialErrorsAreThrown) { [self] stamp in
             switch input {
-            case .stream(let url, let headers):
+            case .stream:
                 installCallbacks(stamp: stamp, scheduled: false)
-                await underlyingEngine.loadLive(url: url, httpHeaders: headers)
+                try await underlyingEngine.loadChannel(input, localRewind: localRewind)
+            case .archive(let url, let headers):
+                installCallbacks(stamp: stamp, scheduled: false)
+                try await underlyingEngine.loadArchive(url: url, httpHeaders: headers)
             case .libraryChannel(let id, let authorizationID):
                 guard !authorizationID.isEmpty else { throw LibraryChannelError.authorizationChanged }
                 guard let librarySessionFactory else { throw LiveChannelInputError.unsupportedSource }
@@ -170,6 +177,10 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
 
     public func loadLive(url: URL, httpHeaders: [String: String]) async {
         _ = await loadChannelResult(.stream(url: url, httpHeaders: httpHeaders))
+    }
+
+    public func loadArchive(url: URL, httpHeaders: [String: String]) async throws {
+        try await loadChannel(.archive(url: url, httpHeaders: httpHeaders))
     }
 
     public func load(request: PlaybackRequest, startPosition: TimeInterval) async {

@@ -1371,6 +1371,8 @@ watch history and planning-list behavior are documented in
   the engine defaults; 10, 20, 30 and 45 seconds trade live delay and potentially
   slower channel changes for buffering resilience. This device-local preference
   is excluded from profile transfer and does not change scheduled library channels.
+- **Local live rewind** in the same group is a profile playback setting, not a
+  device buffer preset. See [Live rewind scrubbing](../FeaturePlayback/README.md#live-rewind-scrubbing).
 - `HeroSettingsControls` — Hero keeps content selection, watched filtering, item
   count, and automatic changes together, shared by TV and mobile. **Ratings** and
   **Trailers** each show their current On/Off state and open their detailed

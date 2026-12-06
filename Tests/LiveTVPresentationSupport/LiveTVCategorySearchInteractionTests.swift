@@ -7,6 +7,22 @@ import UIKit
 @MainActor
 final class LiveTVCategorySearchInteractionTests: XCTestCase {
     #if os(tvOS)
+    func testNativeGuideProgramMenuStartsTheSelectedArchive() {
+        let app = launch(guideFirst: true)
+        defer { app.terminate() }
+        let current = app.buttons["Matchday Live"].firstMatch
+        XCTAssertTrue(current.waitForExistence(timeout: 15))
+        focus(current, in: app)
+        XCUIRemote.shared.press(.select, forDuration: 1)
+        let restart = app.cells.containing(.other, identifier: "Watch from Start").firstMatch
+        XCTAssertTrue(restart.waitForExistence(timeout: 5), app.debugDescription)
+        activate(restart, in: app)
+        let player = app.descendants(matching: .any).matching(identifier: "category-search-playback").firstMatch
+        XCTAssertEqual(XCTWaiter.wait(for: [
+            XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Replay"), object: player)
+        ], timeout: 10), .completed, app.debugDescription)
+    }
+
     func testCategoryFocusHasCapsuleEndsWithoutChangingSelection() throws {
         let app = launch()
         defer { app.terminate() }
@@ -537,8 +553,44 @@ final class LiveTVCategorySearchInteractionTests: XCTestCase {
         program.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
         XCTAssertTrue(app.staticTexts["Program details"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Stadium Live"].exists)
+        XCTAssertFalse(app.buttons["live-tv-replay-program"].exists)
         XCTAssertFalse(app.otherElements["category-search-playback"].exists)
         capture("live-tv-search-program-details", in: app)
+    }
+
+    func testWatchFromStartOpensArchiveRatherThanTheLiveFeed() {
+        let app = launchSearch()
+        defer { app.terminate() }
+        searchField(in: app).typeText("Matchday\n")
+        let program = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Matchday Live")).firstMatch
+        XCTAssertTrue(program.waitForExistence(timeout: 10))
+        program.tap()
+        let restart = app.buttons["live-tv-replay-program"]
+        XCTAssertTrue(restart.waitForExistence(timeout: 5))
+        XCTAssertEqual(restart.label, "Watch from Start")
+        restart.tap()
+        let player = app.otherElements["category-search-playback"]
+        XCTAssertEqual(XCTWaiter.wait(for: [
+            XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Replay"), object: player)
+        ], timeout: 10), .completed)
+        XCTAssertEqual(player.label, "Arena One")
+        XCTAssertEqual(app.staticTexts["category-archive-title"].label, "Matchday Live")
+    }
+
+    func testEarlierGuideCellPlaysTheFinishedProgrammeInsteadOfTuningLive() {
+        let app = launch(guideFirst: true)
+        defer { app.terminate() }
+        let current = app.buttons["Matchday Live"].firstMatch
+        XCTAssertTrue(current.waitForExistence(timeout: 15))
+        current.press(forDuration: 1)
+        app.buttons["Guide time"].tap()
+        app.buttons["Earlier"].tap()
+        let earlier = app.buttons["Morning Warmup"].firstMatch
+        XCTAssertTrue(earlier.waitForExistence(timeout: 10), app.debugDescription)
+        earlier.tap()
+        let title = app.staticTexts["category-archive-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(title.label, "Morning Warmup")
     }
 
     func testUnifiedSearchKeepsTheSelectedSourceBoundary() {

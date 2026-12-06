@@ -4,6 +4,38 @@ import XCTest
 @testable import EnginePlozzigen
 
 final class PlozzigenLiveSourceProbeTests: XCTestCase {
+    func testOnlyShortLiveTransportStreamPlaylistsMoveOffNativeHLS() throws {
+        let base = try XCTUnwrap(URL(string: "https://example.test/live.m3u8"))
+        let header = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n"
+        let segment = "#EXTINF:4,\nsegment.ts\n"
+        let short = header + String(repeating: segment, count: 4)
+        let fullWindow = header + String(repeating: segment, count: 453) // 30 minutes + 12s holdback
+        for local in [
+            short, header + String(repeating: segment, count: 18), // scrubbable, but not 30 minutes
+            header + String(repeating: segment, count: 452),
+            fullWindow + "#EXT-X-SERVER-CONTROL:HOLD-BACK=16"
+        ] {
+            XCTAssertEqual(PlozzigenLiveSourceProbe.playlistRoute(local, base: base), .local)
+        }
+        for native in [
+            fullWindow, fullWindow + segment,
+            short + "#EXT-X-ENDLIST", short + "#EXT-X-PLAYLIST-TYPE:EVENT",
+            header + "#EXT-X-MAP:URI=\"init.mp4\"\n" + segment,
+            header + "#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"key\"\n" + segment,
+            header + "#EXT-X-KEY:METHOD=AES-128,URI=\"key\"\n" + segment,
+            short.replacingOccurrences(of: "segment.ts", with: "audio.aac"),
+            header + "#EXTINF:nan,\nsegment.ts"
+        ] {
+            XCTAssertEqual(PlozzigenLiveSourceProbe.playlistRoute(native, base: base), .native)
+        }
+        let master = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=200\nhigh.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=100\nlow.m3u8"
+        XCTAssertEqual(PlozzigenLiveSourceProbe.playlistRoute(master, base: base),
+                       .variant(base.deletingLastPathComponent().appendingPathComponent("high.m3u8")))
+        XCTAssertEqual(PlozzigenLiveSourceProbe.playlistRoute(
+            master + "\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",URI=\"other.m3u8\"", base: base
+        ), .native)
+    }
+
     func testOpaqueHTTPAddressesRequireContentInspection() throws {
         for address in ["https://example.test/channel", "http://example.test/live.php?id=1"] {
             XCTAssertTrue(PlozzigenLiveSourceProbe.isRequired(for: try XCTUnwrap(URL(string: address))))

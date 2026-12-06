@@ -16,6 +16,19 @@ struct IPTVRecord: Codable, Sendable {
     var guideCountry: String?
     var channelNumber: Int?
     var isLive = false
+    var replay: IPTVReplaySource?
+}
+
+enum IPTVReplaySource: Codable, Sendable {
+    case xtream(LiveTVReplayAvailability, hls: Bool)
+    case playlist(M3UReplayTemplate)
+
+    var availability: LiveTVReplayAvailability {
+        switch self {
+        case .xtream(let availability, _): availability
+        case .playlist(let template): template.availability
+        }
+    }
 }
 
 /// Confined to IPTVClient. Pages are decoded on demand; credential-bearing

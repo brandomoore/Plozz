@@ -216,6 +216,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
     public var identifySongs: Bool
     public var dolbyVisionFELConversion: Bool
     public var videoUpscaling: VideoUpscaling
+    public var localLiveRewind: Bool
 
     /// Optional player tabs, per profile. Availability still depends on content.
     public var chaptersInPlayer: Bool
@@ -265,6 +266,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         identifySongs: Bool = true,
         dolbyVisionFELConversion: Bool = true,
         videoUpscaling: VideoUpscaling = .default,
+        localLiveRewind: Bool = true,
         chaptersInPlayer: Bool = true,
         castInPlayer: Bool = true,
         episodesInPlayer: Bool = true,
@@ -312,6 +314,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         self.identifySongs = identifySongs
         self.dolbyVisionFELConversion = dolbyVisionFELConversion
         self.videoUpscaling = videoUpscaling
+        self.localLiveRewind = localLiveRewind
         self.chaptersInPlayer = chaptersInPlayer
         self.castInPlayer = castInPlayer
         self.episodesInPlayer = episodesInPlayer
@@ -501,6 +504,7 @@ public extension PlaybackSettings {
         case identifySongs
         case dolbyVisionFELConversion
         case videoUpscaling
+        case localLiveRewind
         case chaptersInPlayer
         case castInPlayer
         case episodesInPlayer
@@ -650,6 +654,8 @@ public extension PlaybackSettings {
             .flatMap { $0 } ?? defaults.dolbyVisionFELConversion
         self.videoUpscaling = try container.decodeIfPresent(VideoUpscaling.self, forKey: .videoUpscaling)
             ?? defaults.videoUpscaling
+        self.localLiveRewind = try container.decodeIfPresent(Bool.self, forKey: .localLiveRewind)
+            ?? defaults.localLiveRewind
         self.chaptersInPlayer =
             (try? container.decodeIfPresent(Bool.self, forKey: .chaptersInPlayer))
             .flatMap { $0 } ?? defaults.chaptersInPlayer
@@ -725,6 +731,7 @@ public extension PlaybackSettings {
         try container.encode(identifySongs, forKey: .identifySongs)
         try container.encode(dolbyVisionFELConversion, forKey: .dolbyVisionFELConversion)
         try container.encode(videoUpscaling, forKey: .videoUpscaling)
+        try container.encode(localLiveRewind, forKey: .localLiveRewind)
         try container.encode(chaptersInPlayer, forKey: .chaptersInPlayer)
         try container.encode(castInPlayer, forKey: .castInPlayer)
         try container.encode(episodesInPlayer, forKey: .episodesInPlayer)

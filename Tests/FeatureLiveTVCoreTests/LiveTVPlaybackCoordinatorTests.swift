@@ -5,6 +5,81 @@ import XCTest
 
 @MainActor
 final class LiveTVPlaybackCoordinatorTests: XCTestCase {
+    func testReplayReplacesPreviewAndSameChannelCanReturnToLive() async throws {
+        let live = try CoordinatorFixtureLease("one", iptv: true)
+        let archive = try CoordinatorFixtureLease("one", iptv: true)
+        let fixture = CoordinatorFixture(kind: .iptv, replies: [
+            "one": [.init(lease: live), .init(lease: try CoordinatorFixtureLease("one", iptv: true))],
+            "archive-one": [.init(lease: archive)]
+        ])
+        fixture.coordinator.focus("one")
+        let preview = await fixture.coordinator.preparePreview(try XCTUnwrap(fixture.preview.pendingRequest))
+        XCTAssertTrue(preview)
+        let liveID = try XCTUnwrap(fixture.preparation.current?.id)
+        let end = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 60) * 60)
+        let program = LiveTVPrototypeProgram(id: "earlier", channelID: "one", title: "Earlier broadcast",
+                                             subtitle: "", start: end.addingTimeInterval(-1800), end: end)
+        let replay = await fixture.coordinator.watch("one", expandsPlayer: false, archiveProgram: program).value
+        XCTAssertTrue(replay)
+        let prepared = try XCTUnwrap(fixture.preparation.current)
+        XCTAssertNotEqual(prepared.id, liveID)
+        XCTAssertEqual(prepared.archiveProgram, program)
+        guard case .archive = prepared.input else { return XCTFail("Expected finite archive input") }
+        XCTAssertTrue(fixture.preview.isExpanded)
+        let returned = await fixture.coordinator.watch("one").value
+        XCTAssertTrue(returned)
+        let returnedStream = try XCTUnwrap(fixture.preparation.current)
+        XCTAssertNotEqual(returnedStream.id, prepared.id)
+        XCTAssertNil(returnedStream.archiveProgram)
+        guard case .stream = returnedStream.input else { return XCTFail("Expected live input") }
+        let calls = await fixture.provider.opens
+        let ranges = await fixture.provider.replayRequests
+        XCTAssertEqual(calls, ["one", "archive-one", "one"])
+        XCTAssertEqual(ranges, [DateInterval(start: program.start, end: program.end)])
+        await fixture.preparation.close()
+        let liveCloses = await live.closeCalls
+        let archiveCloses = await archive.closeCalls
+        XCTAssertEqual(liveCloses, 1)
+        XCTAssertEqual(archiveCloses, 1)
+    }
+
+    func testReplayRejectsMismatchedFutureAndExpiredProgramWithoutTuningLive() async {
+        let fixture = CoordinatorFixture(kind: .iptv)
+        let now = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 60) * 60)
+        for (channelID, offset) in [("two", -3600), ("one", 3600), ("one", -3 * 86_400)] {
+            let start = now.addingTimeInterval(Double(offset))
+            let program = LiveTVPrototypeProgram(id: "programme", channelID: channelID, title: "", subtitle: "",
+                                                 start: start, end: start.addingTimeInterval(1800))
+            let accepted = await fixture.coordinator.watch("one", archiveProgram: program).value
+            XCTAssertFalse(accepted)
+            XCTAssertEqual(fixture.coordinator.watchFailure?.error, .archiveUnavailable)
+        }
+        let calls = await fixture.provider.opens
+        XCTAssertTrue(calls.isEmpty)
+        XCTAssertNil(fixture.preparation.current)
+    }
+
+    func testReplayDropsDelayedLeaseWhenProfileChanges() async throws {
+        let gate = CoordinatorFixtureGate()
+        let entered = expectation(description: "Archive lease requested")
+        let lease = try CoordinatorFixtureLease("one", iptv: true)
+        let fixture = CoordinatorFixture(kind: .iptv, replies: [
+            "archive-one": [.init(lease: lease, entered: entered, gate: gate)]
+        ])
+        let end = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 60) * 60)
+        let program = LiveTVPrototypeProgram(id: "airing", channelID: "one", title: "", subtitle: "",
+                                             start: end.addingTimeInterval(-900), end: end.addingTimeInterval(900))
+        let request = fixture.coordinator.watch("one", archiveProgram: program)
+        await fulfillment(of: [entered], timeout: 2)
+        fixture.scope.profileID = "other"
+        await gate.release()
+        let accepted = await request.value
+        XCTAssertFalse(accepted)
+        XCTAssertNil(fixture.preparation.current)
+        let closes = await lease.closeCalls
+        XCTAssertEqual(closes, 1)
+    }
+
     func testExplicitInlineWatchStartsWithoutAutoPreviewAndExpandsWithoutReplacingPlayback() async throws {
         let fixture = CoordinatorFixture()
         fixture.preview.setFollowsFocus(false)
@@ -1070,7 +1145,8 @@ private final class CoordinatorFixture {
                 id: id, number: index + 1, name: id, category: "Fixture", symbol: "tv",
                 accent: 0, source: id == "iptv" ? .iptv : kind, tagline: "",
                 streamURL: id == "iptv" ? URL(string: "https://fixture.invalid/public.m3u8") : nil,
-                configuredSourceID: id == "iptv" ? "playlist" : "server"
+                configuredSourceID: id == "iptv" ? "playlist" : "server",
+                replayAvailability: id != "iptv" && kind == .iptv ? .init(retentionDays: 2) : nil
             )
         }
         model = LiveTVPrototypeModel(channels: channels)
@@ -1194,6 +1270,7 @@ private actor CoordinatorFixtureProvider: ServerLiveTVProviding {
 
     private var replies: [String: [Reply]]
     private(set) var opens: [String] = []
+    private(set) var replayRequests: [DateInterval] = []
 
     init(_ replies: [String: [Reply]]) { self.replies = replies }
     func liveTVAvailability() -> ServerLiveTVAvailability {
@@ -1203,6 +1280,15 @@ private actor CoordinatorFixtureProvider: ServerLiveTVProviding {
     func liveTVGuide(channelIDs: [String], from: Date, to: Date) -> [ServerLiveTVProgramme] { [] }
 
     func openLiveTVChannel(id: String) async throws -> any LiveTVStreamLease {
+        try await open(id)
+    }
+
+    func openLiveTVReplay(id: String, start: Date, end: Date) async throws -> any LiveTVStreamLease {
+        replayRequests.append(DateInterval(start: start, end: end))
+        return try await open("archive-\(id)")
+    }
+
+    private func open(_ id: String) async throws -> any LiveTVStreamLease {
         opens.append(id)
         guard var responses = replies[id], !responses.isEmpty else {
             XCTFail("Unexpected fixture open")

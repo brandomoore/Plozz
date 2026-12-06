@@ -163,9 +163,11 @@ public struct LiveTVPortableChannelIdentityHint: Codable, Equatable, Sendable {
 
     public var isSafe: Bool {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-_.:+"))
-        return [sourceID, nativeID].allSatisfy {
-            !$0.isEmpty && $0.utf8.count <= 512 && $0.unicodeScalars.allSatisfy(allowed.contains)
+        for id in [sourceID, nativeID] {
+            guard !id.isEmpty, id.utf8.count <= 512 else { return false }
+            for scalar in id.unicodeScalars where !allowed.contains(scalar) { return false }
         }
+        return true
     }
 }
 

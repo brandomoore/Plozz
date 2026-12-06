@@ -476,6 +476,43 @@ identity have remote regressions; hosted rendered-pixel tests cover synchronized
 Search/Multiviews/category movement, mixed-source guide rows, guide travel, and
 rapid reversal.
 
+### IPTV programme archives
+
+Guide replay uses the channel provider's recording, not a local buffer. It can
+start an airing that began before the viewer tuned in. An in-progress airing
+plays a **finite recording through tune time**, not a growing live stream.
+Availability requires the original programme start to be inside the advertised
+retention period (inclusive, in 24-hour days). Future starts, zero playable
+duration and malformed airings are rejected. The supported bounds are 1–365
+retention days and at most 48 hours per programme. A longer provider archive does
+not imply the guide contains that much history.
+
+- **Xtream accounts:** A live channel must declare `tv_archive=1` and a positive
+  integer `tv_archive_duration` in days. The standard `/timeshift/` request uses
+  the panel's `server_info.timezone`, a `yyyy-MM-dd:HH-mm` start, and duration
+  rounded down to whole minutes. Seconds within a start minute or an ambiguous
+  repeated local minute cannot be represented; no device-time-zone guess is made.
+  Output is TS, or HLS when only HLS is advertised among supported formats.
+- **M3U files, URLs and playlist accounts:** An individual `#EXTINF` must specify
+  `catchup-days`, `catchup-source` (up to 4,096 ASCII bytes), and either
+  `catchup="default"` (absolute or root-relative URL) or `catchup="append"`
+  (query parameters starting with `?` or `&`). Both require the live stream's
+  exact origin. Templates must identify the start **and** end or duration:
+  `{utc}`, `{start}`, `${start}` are Unix start seconds; `{utcend}`, `{end}`,
+  `${end}` are exclusive Unix end seconds; `{duration}`, `${duration}` are
+  elapsed seconds. For example, `catchup-source="/archive/{utc}/{duration}.ts"`
+  or `catchup-source="&start=${start}&end=${end}"`. Append preserves existing
+  query parameters. A nonzero `catchup-correction`, unknown substitution,
+  mode-only declaration, or other dialect (e.g. `shift`, Flussonic, or
+  programme-ID VOD) does not enable replay.
+
+Only availability travels with a guide row. A raw source's private template is
+resolved from its authorized import and saved only inside the source-bound
+encrypted channel record. Account playback retains the existing credentialed
+provider and loopback lease. Old catalogs without archive declarations stay
+live-only until refreshed (re-import older account-backed local files). Replay
+never tries a guessed URL or falls back to the live channel.
+
 ### IPTV accounts and large catalogues
 
 **Sources > IPTV provider** and **Add Server > IPTV** use the same account
@@ -732,8 +769,9 @@ within its reuse limit, and not awaiting an explicit refresh. Otherwise the requ
 tries the whole-guide `xmltv.php` endpoint before native listings. Channels whose
 listings cover the complete requested window need no native request. Missing or
 partly covered channels use `get_simple_data_table`, including streams without
-XMLTV guide IDs. Nonempty native listings replace that channel's incomplete batch
-listings; empty, malformed or unavailable native answers retain the batch listings.
+XMLTV guide IDs. Native listings take precedence on overlap; non-overlapping
+XMLTV airings remain available, including earlier history missing from the native
+table. Empty, malformed or unavailable native answers retain the batch listings.
 A transient native failure stops further requests and preserves retrieved listings
 as an explicitly incomplete result; authentication and cancellation remain terminal.
 An unavailable batch endpoint (HTTP 404, 405 or 501) is remembered in memory until
@@ -1580,12 +1618,23 @@ is no prior in-memory history to migrate on the first updated launch.
   offset, with day labels after midnight. Its leading label identifies the
   visible channel group instead of showing a date and buttons.
   Guide time in the context menu retains the date and Earlier/Now/Later controls.
-  Earlier/Later shifts the
-  window from one day back through seven days ahead, subject to source coverage.
+  Earlier/Later shifts the window in two-hour steps. The default is one day
+  back; playlist guide retention or an account's replay window can extend that
+  to seven days. Listings are only available when supplied by the source.
+  The forward limit is seven days.
   The time anchor does not jump at the half hour while browsing; **Now** recenters
   it on the current wall clock. The header pointer tracks that same clock.
   Focused programme details above the grid show the full title and broadcast times,
   including for very narrow cells.
+- **Replay** opens a past programme on an IPTV channel that advertises a
+  compatible archive. **Watch from Start** opens the recorded portion of a
+  programme still airing, up to the time requested. Neither requires that
+  Plozz was playing the channel earlier. Open programme details or the guide
+  cell's context menu; selecting a replayable past cell also starts replay.
+  **Watch channel** still tunes live. Archive playback ends at the end of
+  the recording and does not record the channel or fall back to live.
+  Programme search covers current and upcoming listings; browse earlier guide
+  times for past programmes. Replay is not available in Multiview.
 - Wide-guide stations, programme cells and horizontal scrollers share one scaled
   row height. Short programmes and clipped edge intervals cannot enlarge an
   entire row through timestamp wrapping, including cells outside the viewport.
@@ -2670,14 +2719,13 @@ has no top-right Close control. The connecting indicator does not intercept inpu
 must include video rendering and Back/Close while a channel is still connecting;
 the headless package test runner has no window scene to exercise TV focus.
 
-Live loads use `isLive: true`, the stable `.standard` join profile and native
-remote HLS with Aether's compatibility fallback. A native HLS route still uses
-AVPlayer internally; Aether owns route selection, engine state and recovery.
-The host uses actual live seekable ranges and Aether's Go Live API, never a
-fabricated movie timeline or a guessed seek target.
-Native HLS uses the origin's actual sliding window; no local DVR duration is
-invented. If compatibility recovery switches to ingest without a DVR window,
-timeshift controls disable rather than promising unavailable rewind.
+Live loads use `isLive: true`. The expanded single-channel player requests
+bounded local retention on compatible feeds unless the profile turns it off.
+Native HLS uses the origin's sliding window; Aether owns route selection,
+engine state and recovery. The host uses actual seekable ranges and Aether's
+Go Live API, never a fabricated timeline or a guessed seek target. See
+[Live rewind scrubbing](../Sources/FeaturePlayback/README.md#live-rewind-scrubbing)
+for route selection, disk limits, and preview/Multiview behavior.
 
 The host subscribes to `liveSourceReset` before loading. A fixed public channel
 reopens the same URL, with one automatic retune in flight, at least 20 seconds

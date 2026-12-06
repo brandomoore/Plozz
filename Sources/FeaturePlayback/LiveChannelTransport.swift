@@ -99,6 +99,9 @@ struct LiveChannelOverlay: View {
     let onControlActivity: () -> Void
     /// Touch only: a tap on the bare video with nothing open to put away.
     let onDismissControls: () -> Void
+    var archiveSkipIntervals: @MainActor () -> (backward: SkipInterval, forward: SkipInterval) = {
+        (PlaybackSettings.default.skipBackwardInterval, PlaybackSettings.default.skipForwardInterval)
+    }
     var hasTouchGestureSurface = false
     var touchBackgroundTapRevision = 0
     var touchTimelineOnly = false
@@ -381,7 +384,8 @@ struct LiveChannelOverlay: View {
     }
 
     private var status: LocalizedStringResource {
-        phase.statusLabel(isAtLiveEdge: isAtLiveEdge, isScheduledChannel: plozzChannelID != nil)
+        if input.isArchive, phase == .playing { return "REPLAY" }
+        return phase.statusLabel(isAtLiveEdge: isAtLiveEdge, isScheduledChannel: plozzChannelID != nil)
     }
 
     // MARK: Chrome
@@ -507,7 +511,7 @@ struct LiveChannelOverlay: View {
                         .foregroundStyle(.white.opacity(0.85))
                         .lineLimit(1)
                 }
-                LiveChannelStatusPill(status: status, isLive: isAtLiveEdge && phase == .playing)
+                LiveChannelStatusPill(status: status, isLive: !input.isArchive && isAtLiveEdge && phase == .playing)
             }
             Text(program?.title ?? title)
                 .font(.largeTitle.weight(.bold))
@@ -933,7 +937,15 @@ struct LiveChannelOverlay: View {
         #endif
     }
 
-    private var timeline: some View {
+    @ViewBuilder private var timeline: some View {
+        if input.isArchive {
+            GuideArchiveTimeline(model: tracks, scrubRemaining: $scrubBehind, canSeek: seekWindowSeconds != nil)
+        } else {
+            liveTimeline
+        }
+    }
+
+    private var liveTimeline: some View {
         LiveChannelTimeline(
             program: program,
             earlierPrograms: earlierPrograms,
@@ -968,7 +980,8 @@ struct LiveChannelOverlay: View {
                 scrubConfirmTask?.cancel()
                 scrubConfirmTask = nil
                 // A swipe after a lift carries on from the pending position.
-                scrub.begin(behindLive: scrubBehind ?? behindLiveSeconds)
+                let remaining = input.isArchive ? max(0, tracks.archiveDuration - tracks.archiveDisplayTime) : behindLiveSeconds
+                scrub.begin(behindLive: scrubBehind ?? remaining)
             },
             changed: { translation, speed in
                 guard scrubPanActive, let window = seekWindowSeconds else { return }
@@ -1569,25 +1582,37 @@ extension LiveChannelOverlay {
     /// VOD's skip · play · skip, as channel down · play / pause · channel up.
     private var centerTransport: some View {
         HStack(spacing: compactTransport ? 20 : PlayerTouchLayout.transportSpacing(in: touchViewportSize)) {
-            Button(action: onPrevious) {
-                Label("Previous Channel", systemImage: "backward.end.fill")
-                    .labelStyle(.iconOnly)
-                    .font(.system(size: compactTransport ? 24 : 34))
-            }
-            .buttonStyle(PlayerGlassCircleButtonStyle(diameter: compactTransport ? 44 : PlayerTouchLayout.skipDiameter))
-            .accessibilityIdentifier("live-channel-previous")
+            touchStepButton(forward: false)
 
             playPauseButton
 
-            Button(action: onNext) {
-                Label("Next Channel", systemImage: "forward.end.fill")
-                    .labelStyle(.iconOnly)
-                    .font(.system(size: compactTransport ? 24 : 34))
-            }
-            .buttonStyle(PlayerGlassCircleButtonStyle(diameter: compactTransport ? 44 : PlayerTouchLayout.skipDiameter))
-            .accessibilityIdentifier("live-channel-next")
+            touchStepButton(forward: true)
         }
         .shadow(color: .black.opacity(0.4), radius: 8, y: 2)
+    }
+
+    private func touchStepButton(forward: Bool) -> some View {
+        Button {
+            if input.isArchive {
+                let intervals = archiveSkipIntervals()
+                onSeekBy(forward ? intervals.forward.seconds : -intervals.backward.seconds)
+            } else if forward { onNext() } else { onPrevious() }
+        } label: {
+            Group {
+                if input.isArchive {
+                    if forward { Label("Skip forward", systemImage: "goforward") }
+                    else { Label("Skip backward", systemImage: "gobackward") }
+                } else {
+                    if forward { Label("Next Channel", systemImage: "forward.end.fill") }
+                    else { Label("Previous Channel", systemImage: "backward.end.fill") }
+                }
+            }
+            .labelStyle(.iconOnly)
+            .font(.system(size: compactTransport ? 24 : 34))
+        }
+        .disabled(input.isArchive && seekWindowSeconds == nil)
+        .buttonStyle(PlayerGlassCircleButtonStyle(diameter: compactTransport ? 44 : PlayerTouchLayout.skipDiameter))
+        .accessibilityIdentifier(forward ? "live-channel-next" : "live-channel-previous")
     }
 
     private var compactTransport: Bool {
@@ -1710,7 +1735,7 @@ extension LiveChannelOverlay {
                         .foregroundStyle(.white.opacity(0.85))
                         .lineLimit(1)
                         .accessibilityIdentifier("live-channel-name")
-                    touchPositionBadge
+                    positionBadge
                 }
             }
             HStack(spacing: 8) {
@@ -1721,7 +1746,7 @@ extension LiveChannelOverlay {
                     .minimumScaleFactor(0.7)
                     .accessibilityIdentifier("live-channel-program-title")
                 if program == nil || compact {
-                    touchPositionBadge
+                    positionBadge
                 }
             }
         }
@@ -1734,6 +1759,14 @@ extension LiveChannelOverlay {
         .frame(maxWidth: .infinity, alignment: .leading)
         .opacity(openMenu == nil ? 1 : 0)
         .animation(.easeInOut(duration: 0.28), value: openMenu == nil)
+    }
+
+    @ViewBuilder private var positionBadge: some View {
+        if input.isArchive {
+            LiveChannelStatusPill(status: status, isLive: false, compact: true)
+        } else {
+            touchPositionBadge
+        }
     }
 
     private var touchPositionBadge: some View {
@@ -2231,6 +2264,57 @@ private struct LiveChannelProgramTiming: View {
 }
 
 // MARK: - Timeline
+
+private struct GuideArchiveTimeline: View {
+    let model: LiveChannelPlayerModel
+    @Binding var scrubRemaining: TimeInterval?
+    let canSeek: Bool
+    @Environment(\.isFocused) private var isFocused
+
+    var body: some View {
+        let duration = model.archiveDuration
+        let position = scrubRemaining.map { max(0, duration - $0) } ?? model.archiveDisplayTime
+        let elapsed = PlayerControls.timeLabel(position)
+        let total = duration > 0 ? PlayerControls.timeLabel(duration) : "--:--"
+        HStack {
+            Text(verbatim: elapsed)
+                .accessibilityIdentifier("archive-elapsed")
+            #if os(iOS)
+            PlayerTouchScrubBar(
+                currentSeconds: position, duration: duration,
+                bufferedFraction: duration > 0 ? min(1, max(0, model.engine.bufferedPosition / duration)) : 0,
+                onScrub: { scrubRemaining = max(0, duration - $0) },
+                onScrubbingChanged: { active in
+                    if !active, let remaining = scrubRemaining {
+                        model.seek(to: duration - remaining)
+                        scrubRemaining = nil
+                    }
+                }
+            )
+            .disabled(!canSeek)
+            .accessibilityLabel("Playback position")
+            .accessibilityValue(Text(verbatim: elapsed))
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: model.seek(by: LiveChannelOverlay.seekStep)
+                case .decrement: model.seek(by: -LiveChannelOverlay.seekStep)
+                @unknown default: break
+                }
+            }
+            #else
+            ProgressView(value: duration > 0 ? min(1, max(0, position / duration)) : 0)
+                .progressViewStyle(.linear)
+                .tint(.white)
+                .scaleEffect(x: 1, y: isFocused ? 2 : 1)
+            #endif
+            Text(verbatim: total)
+                .accessibilityIdentifier("archive-duration")
+        }
+        .font(.subheadline.monospacedDigit())
+        .foregroundStyle(.white)
+        .frame(minHeight: 44)
+    }
+}
 
 /// The live stand-in for VOD's scrub bar, measuring the programme instead of a
 /// file. Mobile uses fill-only progress; tvOS retains its playhead.

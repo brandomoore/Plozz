@@ -449,6 +449,7 @@ struct PrototypeSheetContent: View {
     let goToNow: () -> Void
     let guideStart: Date
     let tune: (String) -> Void
+    var replay: ((LiveTVPrototypeProgram) -> Void)? = nil
     let openMultiview: (LiveTVMultiviewFavorite) -> Void
     var isPortrait = false
     var channelActionTitle: LocalizedStringResource?
@@ -457,6 +458,19 @@ struct PrototypeSheetContent: View {
     var canMutate: () -> Bool = { true }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.themePalette) private var palette
+
+    private var guideLookbackDays: Int {
+        let playlists = imports.configuration.playlists.lazy.filter(\.isEnabled)
+        var days = max(1, playlists.map(\.guideLookbackDays).max() ?? 1)
+        for channel in model.channels {
+            if days >= 7 { break }
+            if let retention = channel.replayAvailability?.retentionDays,
+               imports.serverChannelReferences[channel.id] != nil {
+                days = max(days, min(7, retention))
+            }
+        }
+        return days
+    }
 
     var body: some View {
         #if os(tvOS)
@@ -492,7 +506,8 @@ struct PrototypeSheetContent: View {
                         .navigationTitle("Categories")
                         #endif
                 case .guideTime:
-                    PrototypeGuideTimeForm(guideOffset: $guideOffset, goToNow: goToNow, guideStart: guideStart)
+                    PrototypeGuideTimeForm(guideOffset: $guideOffset, goToNow: goToNow, guideStart: guideStart,
+                                           lookbackDays: guideLookbackDays)
                         .navigationTitle("Guide time")
                 case .sources, .addSource, .addPlaylist, .serverSetup:
                     if let sourceManagement {
@@ -515,7 +530,15 @@ struct PrototypeSheetContent: View {
                             isFavorite: model.favoriteIDs.contains(program.channelID),
                             toggleFavorite: { model.toggleFavoriteWithFeedback(program.channelID) },
                             watchTitle: channelActionTitle ?? "Watch channel",
-                            openLibraryItem: channel.source == .plozz ? openLibraryItem : nil
+                            openLibraryItem: channel.source == .plozz ? openLibraryItem : nil,
+                            replay: channel.canReplay(program, at: model.now) ? replay.map { action in
+                                {
+                                    guard canMutate(), imports.isProgramSearchResultAvailable(program, catalog: model)
+                                    else { return }
+                                    action(program)
+                                    dismiss()
+                                }
+                            } : nil
                         ) {
                             guard imports.isProgramSearchResultAvailable(program, catalog: model) else { return }
                             tune(program.channelID)
@@ -554,18 +577,20 @@ private struct PrototypeGuideTimeForm: View {
     @Binding var guideOffset: TimeInterval
     let goToNow: () -> Void
     let guideStart: Date
+    let lookbackDays: Int
     @Environment(\.dismiss) private var dismiss
+    private var earliestOffset: TimeInterval { -Double(min(7, lookbackDays)) * 86_400 }
 
     var body: some View {
         LiveTVSettingsPage(title: "Guide time") {
             SettingsSectionGroup {
                 Text(guideStart, format: .dateTime.weekday(.wide).month(.abbreviated).day())
                 Button("Earlier", systemImage: "chevron.backward") {
-                    guideOffset = max(-86_400, guideOffset - 7_200)
+                    guideOffset = max(earliestOffset, guideOffset - 7_200)
                     dismiss()
                 }
                 .buttonStyle(SettingsFormButtonStyle())
-                .disabled(guideOffset <= -86_400)
+                .disabled(guideOffset <= earliestOffset)
                 Button("Now", systemImage: "clock") {
                     goToNow()
                     dismiss()

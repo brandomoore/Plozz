@@ -49,11 +49,13 @@ public actor LiveTVSourceLoader: LiveTVIndexedSourceLoading {
         )
         try Task.checkCancellation()
         guard let parsed = response.playlist else { throw LiveTVSourceImportError.invalidPlaylist }
-        return LiveTVPlaylistImport(
+        var result = LiveTVPlaylistImport(
             channels: parsed.channels, entryCount: parsed.entryCount, skippedEntryCount: parsed.skippedEntryCount,
             declaredGuideURLs: parsed.declaredGuideURLs, permitsPersistence: response.permitsPersistence,
             originURL: parsed.originURL
         )
+        result.replayTemplates = parsed.replayTemplates
+        return result
     }
 
     public func loadGuide(

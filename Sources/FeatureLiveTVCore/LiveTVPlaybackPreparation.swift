@@ -19,15 +19,20 @@ public struct LiveTVPreparedStream: Identifiable, Equatable, Sendable {
     public let input: LiveChannelInput
     public let authorizationID: String?
     public let serverReference: LiveTVServerChannelReference?
+    public var archiveProgram: LiveTVPrototypeProgram? = nil
 
     public var resolvedURL: URL? {
-        guard case .stream(let url, _) = input else { return nil }
-        return url
+        switch input {
+        case .stream(let url, _), .archive(let url, _): url
+        case .libraryChannel: nil
+        }
     }
 
     public var httpHeaders: [String: String] {
-        guard case .stream(_, let headers) = input else { return [:] }
-        return headers
+        switch input {
+        case .stream(_, let headers), .archive(_, let headers): headers
+        case .libraryChannel: [:]
+        }
     }
 
     /// The account whose tuner lease this stream owns; nil for IPTV and library channels.
@@ -61,6 +66,7 @@ public enum LiveTVPlaybackPreparationError: Error, Equatable, Sendable {
     case networkUnavailable
     case rateLimited
     case channelUnavailable
+    case archiveUnavailable
     case invalidResponse
     case preparationFailed
     case playbackFailed
@@ -98,6 +104,8 @@ public enum LiveTVPlaybackPreparationError: Error, Equatable, Sendable {
             "The server is asking us to slow down. Try again in a moment."
         case .channelUnavailable:
             "This channel is no longer available."
+        case .archiveUnavailable:
+            "This program is no longer available to replay."
         case .invalidResponse:
             "The server returned an invalid stream response."
         case .preparationFailed:
@@ -165,6 +173,9 @@ public final class LiveTVPlaybackPreparation {
 
     @ObservationIgnored private var serverProviderResolver: LiveTVServerProviderResolver
     @ObservationIgnored private var authenticatedHTTPResolver: (any AuthenticatedHTTPResourceResolving)?
+    @ObservationIgnored private let playlistReplayResolver: (@MainActor @Sendable (
+        LiveTVPrototypeChannel, LiveTVPrototypeProgram, Date
+    ) throws -> LiveChannelInput)?
     @ObservationIgnored private let libraryChannelResolver: @MainActor @Sendable (
         LiveTVPrototypeChannel
     ) throws -> LiveTVLibraryChannelReference?
@@ -181,12 +192,16 @@ public final class LiveTVPlaybackPreparation {
     public init(
         serverProviderResolver: @escaping LiveTVServerProviderResolver = { _ in nil },
         authenticatedHTTPResolver: (any AuthenticatedHTTPResourceResolving)? = nil,
+        playlistReplayResolver: (@MainActor @Sendable (
+            LiveTVPrototypeChannel, LiveTVPrototypeProgram, Date
+        ) throws -> LiveChannelInput)? = nil,
         libraryChannelResolver: @escaping @MainActor @Sendable (
             LiveTVPrototypeChannel
         ) throws -> LiveTVLibraryChannelReference? = { _ in nil }
     ) {
         self.serverProviderResolver = serverProviderResolver
         self.authenticatedHTTPResolver = authenticatedHTTPResolver
+        self.playlistReplayResolver = playlistReplayResolver
         self.libraryChannelResolver = libraryChannelResolver
     }
 
@@ -222,6 +237,7 @@ public final class LiveTVPlaybackPreparation {
     public func prepare(
         _ channel: LiveTVPrototypeChannel,
         serverReference: LiveTVServerChannelReference? = nil,
+        archiveProgram: LiveTVPrototypeProgram? = nil,
         isAuthorized: @escaping @MainActor @Sendable () -> Bool,
         commit: @MainActor () -> Bool = { true },
         accept: @MainActor () -> Bool
@@ -237,7 +253,7 @@ public final class LiveTVPlaybackPreparation {
         }
         return await withTaskCancellationHandler {
             await prepareCandidate(
-                channel, serverReference: serverReference, requestID: requestID,
+                channel, serverReference: serverReference, archiveProgram: archiveProgram, requestID: requestID,
                 isAuthorized: isAuthorized, commit: commit, accept: accept
             )
         } onCancel: { [weak self] in
@@ -250,6 +266,7 @@ public final class LiveTVPlaybackPreparation {
     private func prepareCandidate(
         _ channel: LiveTVPrototypeChannel,
         serverReference: LiveTVServerChannelReference?,
+        archiveProgram: LiveTVPrototypeProgram?,
         requestID: UUID,
         isAuthorized: @escaping @MainActor @Sendable () -> Bool,
         commit: @MainActor () -> Bool,
@@ -269,7 +286,11 @@ public final class LiveTVPlaybackPreparation {
             )
             try requireCurrent(requestID, binding: binding)
             preparingBinding = binding
-            if let existing = current, canReuse(existing, binding: binding) {
+            if let archiveProgram, !channel.canReplay(archiveProgram, at: Date()) {
+                throw LiveTVPlaybackPreparationError.archiveUnavailable
+            }
+            if archiveProgram == nil, let existing = current, existing.archiveProgram == nil,
+               canReuse(existing, binding: binding) {
                 guard accept() else {
                     finishPreparation(requestID)
                     discardUnauthorizedCurrent()
@@ -296,7 +317,14 @@ public final class LiveTVPlaybackPreparation {
                 input = .libraryChannel(id: library.channelID, authorizationID: library.authorizationID)
             } else if let reference = serverReference, let context = binding.context {
                 let url: URL
-                let opened = try await context.provider.openLiveTVChannel(id: reference.channelID)
+                let opened: any LiveTVStreamLease
+                if let archiveProgram {
+                    opened = try await context.provider.openLiveTVReplay(
+                        id: reference.channelID, start: archiveProgram.start, end: archiveProgram.end
+                    )
+                } else {
+                    opened = try await context.provider.openLiveTVChannel(id: reference.channelID)
+                }
                 let owned = PreparedLiveTVLeaseOwner(opened)
                 candidate = owned
                 try requireCurrent(requestID, binding: binding)
@@ -319,15 +347,23 @@ public final class LiveTVPlaybackPreparation {
                 case .networkFile, .networkDisc, .dlnaResource:
                     throw LiveTVPlaybackPreparationError.unsupportedPlaybackMode
                 }
-                input = .stream(url: url, httpHeaders: [:])
+                input = archiveProgram == nil ? .stream(url: url, httpHeaders: [:]) : .archive(url: url, httpHeaders: [:])
+            } else if let archiveProgram {
+                guard let playlistReplayResolver,
+                      case .archive(let url, let headers) = try playlistReplayResolver(channel, archiveProgram, Date()) else {
+                    throw LiveTVPlaybackPreparationError.archiveUnavailable
+                }
+                input = .archive(url: url, httpHeaders: headers)
             } else {
                 guard let streamURL = channel.streamURL else {
                     throw LiveTVPlaybackPreparationError.channelUnavailable
                 }
                 input = .stream(url: streamURL, httpHeaders: channel.httpHeaders)
             }
-            if case .stream(let url, let headers) = input {
+            switch input {
+            case .stream(let url, let headers), .archive(let url, let headers):
                 try Self.validate(url: url, headers: headers)
+            case .libraryChannel: break
             }
             try requireCurrent(requestID, binding: binding)
             guard accept() else {
@@ -366,7 +402,7 @@ public final class LiveTVPlaybackPreparation {
             currentBinding = binding
             current = LiveTVPreparedStream(
                 id: requestID, channel: channel, input: input, authorizationID: binding.authorizationID,
-                serverReference: serverReference
+                serverReference: serverReference, archiveProgram: archiveProgram
             )
             finishPreparation(requestID)
             if let previous { release(previous) }
@@ -699,10 +735,14 @@ public final class LiveTVPlaybackPreparation {
             charactersIn: "!#$%&'*+-.^_`|~0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
         )
         // CRLF is one Swift Character; HTTP control-byte checks must not use graphemes.
-        guard headers.allSatisfy({ name, value in
-            !name.isEmpty && name.unicodeScalars.allSatisfy(tokenCharacters.contains)
-                && !value.utf8.contains(where: { $0 == 0 || $0 == 10 || $0 == 13 })
-        }) else { throw LiveTVPlaybackPreparationError.invalidResponse }
+        for (name, value) in headers {
+            guard !name.isEmpty, !value.utf8.contains(where: { $0 == 0 || $0 == 10 || $0 == 13 }) else {
+                throw LiveTVPlaybackPreparationError.invalidResponse
+            }
+            for scalar in name.unicodeScalars where !tokenCharacters.contains(scalar) {
+                throw LiveTVPlaybackPreparationError.invalidResponse
+            }
+        }
     }
 }
 

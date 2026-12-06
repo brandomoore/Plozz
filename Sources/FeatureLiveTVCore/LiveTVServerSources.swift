@@ -225,7 +225,8 @@ struct LiveTVServerCatalog: Sendable {
                 number: Int(channel.number ?? "") ?? index + 1,
                 name: channel.name, category: channel.groups.first ?? (channel.isRadio ? "Radio" : "Live TV"),
                 symbol: channel.isRadio ? "radio" : "tv", accent: index % 6, source: context.kind,
-                tagline: "", logoURL: channel.imageURL, configuredSourceID: source.id, groups: channel.groups
+                tagline: "", logoURL: channel.imageURL, configuredSourceID: source.id, groups: channel.groups,
+                replayAvailability: context.kind == .iptv ? channel.replayAvailability : nil
             )
         }
         self.references = references

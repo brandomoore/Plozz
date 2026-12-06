@@ -92,6 +92,24 @@ final class PlozzigenLiveOutputTests: XCTestCase {
         XCTAssertEqual(detected.liveJoinProfile, .standard)
     }
 
+    func testOnlyOwnedLocalRewindRequestsRetentionAndShortHLSIngest() {
+        for format in [PlozzigenLiveSourceProbe.Format.transportStream, .hls] {
+            for local in [false, true] {
+                for short in [false, true] {
+                    let options = PlozzigenVideoEngine.liveLoadOptions(
+                        httpHeaders: [:], sourceFormat: format, localRewind: local, ingestHLS: short,
+                        buffer: .twentySeconds
+                    )
+                    XCTAssertEqual(options.nativeRemoteHLS, format == .hls && !(local && short))
+                    XCTAssertEqual(options.dvrWindowSeconds, local ? 1_800 : nil)
+                    XCTAssertEqual(options.softwareDVRRetention != nil, local)
+                    XCTAssertNil(options.sessionCacheByteBudget, "Keep the engine's shared volume-limited budget.")
+                    XCTAssertEqual(options.liveEdgeCushionSeconds, 20)
+                }
+            }
+        }
+    }
+
     func testOutputPoliciesLeavePanelModeInferenceToAether() {
         for var options in [
             LoadOptions(matchContentEnabled: true),

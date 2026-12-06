@@ -59,6 +59,12 @@ public struct LiveTVPrototypeChannel: Codable, Identifiable, Equatable, Sendable
     public let country: String?
     public let groups: [String]?
     public let plozzChannelMood: LibraryChannelArtworkMood?
+    public let replayAvailability: LiveTVReplayAvailability?
+
+    public func canReplay(_ program: LiveTVPrototypeProgram, at now: Date) -> Bool {
+        source == .iptv && program.channelID == id && program.libraryItem == nil
+            && replayAvailability?.playableInterval(start: program.start, end: program.end, at: now) != nil
+    }
     public var languages: [String] { Self.metadataValues(language) }
     public var countries: [String] { Self.metadataValues(country) }
     public var categories: [String] { groups?.isEmpty == false ? (groups ?? []) : [category] }
@@ -88,7 +94,8 @@ public struct LiveTVPrototypeChannel: Codable, Identifiable, Equatable, Sendable
         language: String? = nil,
         country: String? = nil,
         groups: [String]? = nil,
-        plozzChannelMood: LibraryChannelArtworkMood? = nil
+        plozzChannelMood: LibraryChannelArtworkMood? = nil,
+        replayAvailability: LiveTVReplayAvailability? = nil
     ) {
         precondition((0...5).contains(accent), "Live TV fixture accent must be between 0 and 5.")
         self.id = id
@@ -110,6 +117,7 @@ public struct LiveTVPrototypeChannel: Codable, Identifiable, Equatable, Sendable
         self.country = country
         self.groups = groups
         self.plozzChannelMood = plozzChannelMood
+        self.replayAvailability = replayAvailability
     }
 
     fileprivate static func metadataValues(_ value: String?) -> [String] {
@@ -1207,7 +1215,8 @@ public final class LiveTVPrototypeModel {
                         guideID: channel.guideID, guideName: channel.guideName,
                         httpHeaders: channel.httpHeaders,
                         playlistSourceID: channel.playlistSourceID, language: channel.language, country: channel.country,
-                        groups: channel.groups, plozzChannelMood: channel.plozzChannelMood
+                        groups: channel.groups, plozzChannelMood: channel.plozzChannelMood,
+                        replayAvailability: channel.replayAvailability
                     )
                 }
             } else {
@@ -1362,7 +1371,7 @@ public final class LiveTVPrototypeModel {
                 guideID: channel.guideID, guideName: channel.guideName, httpHeaders: channel.httpHeaders,
                 playlistSourceID: channel.playlistSourceID, language: value?.language ?? channel.language,
                 country: value?.country ?? channel.country, groups: value?.category.map { [$0] } ?? channel.groups,
-                plozzChannelMood: channel.plozzChannelMood
+                plozzChannelMood: channel.plozzChannelMood, replayAvailability: channel.replayAvailability
             )
         }
     }

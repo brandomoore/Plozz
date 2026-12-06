@@ -657,7 +657,21 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     public private(set) var streamingFailure: StreamingPlaybackFailure?
 
+    public func loadArchive(url: URL, httpHeaders: [String: String]) async throws {
+        // Decoder metadata only: a guide replay is not a library item.
+        var request = PlaybackRequest(
+            item: .init(id: "guide-archive", title: "", kind: .video),
+            streamURL: url, sourceProvider: .iptv
+        )
+        request.suppressOrdinaryWatchReporting = true
+        await load(request: request, startPosition: 0, archiveHeaders: httpHeaders)
+    }
+
     public func load(request: PlaybackRequest, startPosition: TimeInterval) async {
+        await load(request: request, startPosition: startPosition, archiveHeaders: nil)
+    }
+
+    private func load(request: PlaybackRequest, startPosition: TimeInterval, archiveHeaders: [String: String]?) async {
         guard let outputGeneration = await beginOutputLoad() else { return }
         #if PLOZZ_FRAME_ASS
         resetFrameArtwork()
@@ -719,6 +733,10 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         furthestObservedPosition = startPosition
 
         var options = onDemandLoadOptions(for: request, outputPolicy: outputPolicy)
+        if let archiveHeaders {
+            options.httpHeaders = archiveHeaders
+            options.maxConcurrentSourceRequests = 1
+        }
         // Build the native WebVTT renditions so subtitles can travel into a
         // Picture in Picture window, where our own overlay cannot follow: it is a
         // view in this app's hierarchy and the window only carries what is in the
@@ -1016,6 +1034,15 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     public func loadLive(url: URL, httpHeaders: [String: String]) async {
+        await loadLive(url: url, httpHeaders: httpHeaders, localRewind: false)
+    }
+
+    public func loadChannel(_ input: LiveChannelInput, localRewind: Bool) async throws {
+        guard case .stream(let url, let headers) = input else { return try await loadChannel(input) }
+        await loadLive(url: url, httpHeaders: headers, localRewind: localRewind)
+    }
+
+    private func loadLive(url: URL, httpHeaders: [String: String], localRewind: Bool) async {
         guard let outputGeneration = await beginOutputLoad() else { return }
         #if PLOZZ_FRAME_ASS
         resetFrameArtwork()
@@ -1044,8 +1071,10 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
         var stage: PlaybackFailureDiagnostic.Stage = .load
         do {
-            var sourceFormat: PlozzigenLiveSourceProbe.Format?
-            if PlozzigenLiveSourceProbe.isRequired(for: url) {
+            var inspection: PlozzigenLiveSourceProbe.Inspection?
+            let declaredHLS = url.pathExtension.lowercased() == "m3u8"
+                && LiveTVPlaylistSource.isSupportedURL(url)
+            if PlozzigenLiveSourceProbe.isRequired(for: url) || (localRewind && declaredHLS) {
                 engine.stop(resetDisplayCriteria: false)
                 stage = .response
                 let probe = PlozzigenLiveSourceProbe()
@@ -1054,11 +1083,19 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     probe.cancel()
                     if liveAttemptGate.accepts(liveGeneration) { liveSourceProbe = nil }
                 }
-                sourceFormat = try await probe.format(url: url, headers: httpHeaders)
+                do {
+                    inspection = try await probe.inspect(url: url, headers: httpHeaders, forLocalRewind: localRewind)
+                    if declaredHLS, inspection?.format == .other { inspection = .init(format: .hls) }
+                } catch where declaredHLS && !Task.isCancelled && liveDeliveryFailure?.error == nil {
+                    // Optional window inspection is not playback admission. AVPlayer may have
+                    // native delivery/session capabilities that the manifest probe does not.
+                    inspection = .init(format: .hls)
+                }
                 guard liveAttemptGate.accepts(liveGeneration), !Task.isCancelled else { return }
                 stage = .load
             }
-            var options = liveLoadOptions(httpHeaders: httpHeaders, url: url, sourceFormat: sourceFormat)
+            var options = liveLoadOptions(httpHeaders: httpHeaders, url: url, sourceFormat: inspection?.format,
+                                          localRewind: localRewind, ingestHLS: inspection?.localHLS == true)
             Self.applyLiveOutputPolicy(outputPolicy, to: &options)
             try await engine.load(url: url, options: options)
             guard liveAttemptGate.accepts(liveGeneration),
@@ -1117,7 +1154,11 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     private var liveScrubThumbnails: LiveHLSScrubThumbnails?
 
     public func liveScrubThumbnail(secondsIntoWindow seconds: TimeInterval, maxWidth: Int) async -> CGImage? {
-        guard engine.videoRoute == .remoteBypass, let source = liveScrubThumbnailSource else { return nil }
+        if engine.videoRoute != .remoteBypass {
+            guard let range = engine.clock.seekableLiveRange else { return nil }
+            return await engine.liveScrubThumbnail(atSessionSeconds: range.lowerBound + seconds, maxWidth: maxWidth)
+        }
+        guard let source = liveScrubThumbnailSource else { return nil }
         let thumbnails = liveScrubThumbnails ?? {
             let created = LiveHLSScrubThumbnails(playlistURL: source.url, headers: source.headers) { [weak self] in
                 (self?.engine.currentAVPlayer?.currentItem?.accessLog()?.events.last?.uri).flatMap(URL.init(string:))
@@ -1304,12 +1345,14 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     func liveLoadOptions(
         httpHeaders: [String: String], url: URL? = nil,
-        sourceFormat: PlozzigenLiveSourceProbe.Format? = nil
+        sourceFormat: PlozzigenLiveSourceProbe.Format? = nil,
+        localRewind: Bool = false, ingestHLS: Bool = false
     ) -> LoadOptions {
         let buffer = liveBufferPreference()
         liveStartupBuffer = buffer
         return Self.liveLoadOptions(
             httpHeaders: httpHeaders, url: url, sourceFormat: sourceFormat,
+            localRewind: localRewind, ingestHLS: ingestHLS,
             buffer: buffer, losslessAudioEnabled: losslessAudioPreference(),
             videoUpscaling: videoUpscalingPreference()
         )
@@ -1318,6 +1361,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     nonisolated static func liveLoadOptions(
         httpHeaders: [String: String], url: URL? = nil,
         sourceFormat: PlozzigenLiveSourceProbe.Format? = nil,
+        localRewind: Bool = false, ingestHLS: Bool = false,
         buffer: LivePlaybackBuffer = .default,
         losslessAudioEnabled: Bool = LosslessAudioSettingsStore.defaultEnabled,
         videoUpscaling: VideoUpscaling = .default
@@ -1325,21 +1369,26 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         let suffix = url?.pathExtension.lowercased() ?? ""
         let format = sourceFormat ?? (["ts", "m2ts", "mts"].contains(suffix)
             ? .transportStream : suffix == "m3u8" ? .hls : .other)
-        // Aether 6.66 gives nativeRemoteHLS its AVPlayer-backed live window
-        // without a host-selected DVR duration. Keep nil so an ingest reroute
-        // does not silently opt the app into an arbitrary disk timeshift policy.
+        // A bypass does not spool. Keep the duration in its options so an engine-initiated
+        // reroute onto ingest still honors the watched pane's policy.
         var options = LoadOptions(
             httpHeaders: httpHeaders,
             audioBridgeMode: losslessAudioEnabled ? .lossless : .surroundCompat,
             isLive: true,
-            dvrWindowSeconds: nil,
+            dvrWindowSeconds: localRewind ? LiveChannelRewindPolicy.maximumLocalSeconds : nil,
             // Raw live sources have no existing HLS window to fill the initial
             // holdback; long GOPs can otherwise outlast AVPlayer's playlist timeout.
-            liveJoinProfile: format == .transportStream ? .fastZap : .standard,
+            liveJoinProfile: format == .transportStream || (localRewind && ingestHLS) ? .fastZap : .standard,
             liveEdgeCushionSeconds: buffer.seconds,
-            nativeRemoteHLS: format == .hls,
+            nativeRemoteHLS: format == .hls && !(localRewind && ingestHLS),
             nativeRemoteHLSIngestFallback: true
         )
+        if localRewind {
+            // The shared engine ledger further limits this to available volume capacity.
+            // Strict software retention drops an oversized GOP instead of overrunning the cap.
+            options.softwareDVRRetention = .init(startupMaximumBytes: 2 << 30,
+                                                 playbackCushionBytes: 0, playbackCushionSeconds: 0)
+        }
         options.progressiveSegmentDelivery = false
         options.foldsDolbyVisionFEL = false
         options.readsContainerAttachmentsAtOpen = true

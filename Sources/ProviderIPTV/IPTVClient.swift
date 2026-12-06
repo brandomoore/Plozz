@@ -36,6 +36,7 @@ actor IPTVClient: ApplicationStorageParticipant {
     private var guideDiscoveryResult: Result<Void, Error>?
     private var authenticatedAt: Date?
     private var liveFormats: Set<String> = []
+    private var archiveTimeZone: String?
     private let liveFormatPreference: XtreamLiveFormatPreference?
     private var accountAuthTask: Task<Void, Never>?
     private var accountAuthID: UUID?
@@ -224,6 +225,7 @@ actor IPTVClient: ApplicationStorageParticipant {
         }
         let formats = user.array("allowed_output_formats").compactMap(\.text)
         liveFormats = Set(formats.map { $0.lowercased() })
+        archiveTimeZone = response.object("server_info").text("timezone").flatMap { TimeZone(identifier: $0)?.identifier }
         authenticatedAt = Date()
         backgroundAuthRetryAfter = nil
     }
@@ -521,7 +523,10 @@ actor IPTVClient: ApplicationStorageParticipant {
                     try self.catalog.checkImport(importID)
                     try parser.append(data) { bytes in
                         let value = try JSONDecoder().decode(IPTVObject.self, from: bytes)
-                        try self.store(IPTVMapping.listEntry(value, library: library, categories: categories), into: .incoming)
+                        try self.store(IPTVMapping.listEntry(
+                            value, library: library, categories: categories,
+                            archiveTimeZone: self.archiveTimeZone, outputFormats: self.liveFormats
+                        ), into: .incoming)
                         if value.text("name") == nil { unnamedCount += 1 }
                         count += 1
                         if count.isMultiple(of: 1_000) { self.progress(IPTVImportProgress(stage: stage, entries: count)) }
@@ -1028,7 +1033,7 @@ actor IPTVClient: ApplicationStorageParticipant {
             ServerLiveTVChannel(
                 id: entry.id, name: entry.title,
                 number: entry.channelNumber.map(String.init) ?? String(index + 1),
-                imageURL: entry.posterURL, groups: entry.tags
+                imageURL: entry.posterURL, groups: entry.tags, replayAvailability: entry.replayAvailability
             )
         }
     }
@@ -1182,6 +1187,56 @@ actor IPTVClient: ApplicationStorageParticipant {
         try await delivery(for: try await record(id))
     }
 
+    func replayDelivery(id: String, interval: DateInterval) async throws -> IPTVStreamDelivery {
+        if credential.mode == .xtream { try await ensureDeliveryAuthentication(isLive: false) }
+        var record = try await record(id)
+        let now = Date()
+        guard record.isLive, let source = record.replay,
+              source.availability.playableInterval(start: interval.start, end: interval.end, at: now) == interval
+        else { throw ServerLiveTVError.noCompatibleStream }
+        let archive: URL
+        switch source {
+        case .playlist(let template):
+            guard credential.mode != .xtream, let live = record.streamURL,
+                  let url = template.url(liveURL: live, start: interval.start, end: interval.end, at: now)
+            else { throw ServerLiveTVError.noCompatibleStream }
+            archive = url
+        case .xtream(let availability, let hls):
+            let suffix = hls ? "m3u8" : "ts"
+            guard credential.mode == .xtream, let nativeID = record.streamID, !nativeID.isEmpty,
+                  nativeID.utf8.allSatisfy({ (48...57).contains($0) }),
+                  liveFormats.isEmpty || liveFormats.contains(suffix),
+                  let zoneID = archiveTimeZone, zoneID == availability.xtreamTimeZoneID,
+                  let zone = TimeZone(identifier: zoneID) else { throw ServerLiveTVError.noCompatibleStream }
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.calendar = Calendar(identifier: .gregorian)
+            formatter.timeZone = zone
+            formatter.dateFormat = "yyyy-MM-dd:HH-mm"
+            archive = try Self.streamURL(on: credential.address, segments: ["timeshift", credential.username, credential.password])
+                .appendingPathComponent(String(Int(interval.duration / 60)))
+                .appendingPathComponent(formatter.string(from: interval.start))
+                .appendingPathComponent(nativeID + "." + suffix)
+        }
+        // Only this in-memory delivery record is converted to a finite stream. No archive
+        // address is sent back through a locator or written to the catalog.
+        record.streamURL = archive
+        record.isLive = false
+        return try await delivery(for: record)
+    }
+
+    private static func streamURL(on portal: URL, segments: [String]) throws -> URL {
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
+        let encoded = segments.compactMap { $0.addingPercentEncoding(withAllowedCharacters: allowed) }
+        guard encoded.count == segments.count,
+              var components = URLComponents(url: try cleanBaseURL(portal), resolvingAgainstBaseURL: false)
+        else { throw IPTVError.malformed }
+        let basePath = components.percentEncodedPath.split(separator: "/").joined(separator: "/")
+        components.percentEncodedPath = "/" + (basePath.isEmpty ? "" : basePath + "/") + encoded.joined(separator: "/")
+        guard let result = components.url else { throw IPTVError.malformed }
+        return result
+    }
+
     func delivery(for record: IPTVRecord) async throws -> IPTVStreamDelivery {
         let url: URL
         var originPortal: URL?
@@ -1208,26 +1263,13 @@ actor IPTVClient: ApplicationStorageParticipant {
             let fileExtension = record.isLive
                 ? try (liveFormatPreference?.load() ?? .transportStream).fileExtension(allowed: liveFormats)
                 : record.container ?? "mp4"
-            let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
             let parts = [group, credential.username, credential.password, nativeID + "." + fileExtension]
-            let encoded = parts.compactMap { $0.addingPercentEncoding(withAllowedCharacters: allowed) }
-            guard encoded.count == parts.count else { throw IPTVError.malformed }
-            let streamPath = encoded.joined(separator: "/")
-            func buildStreamURL(on portal: URL) throws -> URL {
-                guard var components = URLComponents(url: try Self.cleanBaseURL(portal), resolvingAgainstBaseURL: false) else {
-                    throw IPTVError.malformed
-                }
-                let basePath = components.percentEncodedPath.split(separator: "/").joined(separator: "/")
-                components.percentEncodedPath = basePath.isEmpty ? "/\(streamPath)" : "/\(basePath)/\(streamPath)"
-                guard let result = components.url else { throw IPTVError.malformed }
-                return result
-            }
             let ordered = await portalPool.orderedPortals()
             let primaryPortal = ordered[0]
             originPortal = primaryPortal
-            url = try buildStreamURL(on: primaryPortal)
+            url = try Self.streamURL(on: primaryPortal, segments: parts)
             for backup in ordered.dropFirst() {
-                if let backupURL = try? buildStreamURL(on: backup) {
+                if let backupURL = try? Self.streamURL(on: backup, segments: parts) {
                     alternateOrigins.append(.init(portal: backup, url: backupURL))
                 }
             }

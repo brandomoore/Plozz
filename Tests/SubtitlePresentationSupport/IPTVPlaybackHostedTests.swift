@@ -3,12 +3,74 @@ import CoreModels
 import EnginePlozzigen
 import FeaturePlayback
 import Foundation
+import SwiftUI
 import UIKit
 import XCTest
 @testable import ProviderIPTV
 
 @MainActor
 final class IPTVPlaybackHostedTests: XCTestCase {
+    func testMutedFiniteArchiveSeeksAndReturnsToGuideAtEOF() async throws {
+        let file = try XCTUnwrap(Bundle(for: Self.self).url(
+            forResource: "iptv", withExtension: "ts", subdirectory: "Fixtures"
+        ))
+        let size = try XCTUnwrap(file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        let server = try IPTVTestHTTPServer { request in
+            guard request.lowercased().contains("\r\nx-archive-ticket: fixture\r\n") else {
+                return .init(status: 403)
+            }
+            return .rangedFile(file, size: size, type: "video/mp2t", request: request)
+        }
+        addTeardownBlock { await server.stop() }
+        let url = try await server.start().appendingPathComponent("program.ts")
+        let decoder = try PlozzigenVideoEngine()
+        let engine = LibraryLiveChannelEngine(engine: decoder)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        var returns = 0
+        var failures: [LiveChannelFailureReport] = []
+        let programStart = Date(timeIntervalSince1970: 100)
+        window.rootViewController = UIHostingController(rootView: LiveChannelPlayerView(
+            channelID: "fixture", title: "Fixture",
+            input: .archive(url: url, httpHeaders: ["X-Archive-Ticket": "fixture"]), logoURL: nil,
+            makeEngine: { engine }, onPreviousChannel: {}, onNextChannel: {},
+            isFavorite: false, canToggleFavorite: false, onToggleFavorite: {},
+            onReturnToGuide: { returns += 1 }, reportingID: UUID(),
+            onPlaybackFailed: { failures.append($0) }, isAudible: false,
+            program: .init(title: "Recorded program", start: programStart, end: programStart.addingTimeInterval(12))
+        ).environment(\.scenePhase, .active))
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            engine.stop()
+            previous?.makeKeyAndVisible()
+        }
+        let deadline = ContinuousClock.now + .seconds(40)
+        while !(engine.hasPresentedVideoFrame && engine.currentTime > 0.1),
+              failures.isEmpty, returns == 0, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        guard engine.hasPresentedVideoFrame, failures.isEmpty else {
+            return XCTFail("The header-protected archive must render a video frame.")
+        }
+        XCTAssertLessThan(engine.currentTime, 3, "Open at the start, not at programme wall time or a live edge.")
+        XCTAssertEqual(engine.duration, 12, accuracy: 1)
+        XCTAssertNil(engine.librarySession)
+        engine.pause()
+        await engine.seek(to: 7)
+        XCTAssertTrue(engine.isPaused)
+        XCTAssertEqual(engine.currentTime, 7, accuracy: 1)
+        engine.play()
+        while returns == 0, failures.isEmpty, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        XCTAssertEqual(returns, 1)
+        XCTAssertTrue(failures.isEmpty)
+    }
+
     func testRepeatedNativeMovieReopensReleaseItemsAndStillAllowIPTVPlayback() async throws {
         throw XCTSkip(
             "Repeated native playback and IPTV reopen do not settle deterministically "

@@ -26,6 +26,7 @@ struct PrototypeBrowser: View {
     let focusRestored: (Int) -> Void
     let tune: (LiveTVGuideRowID) -> Void
     let details: (LiveTVPrototypeProgram) -> Void
+    var replay: ((LiveTVPrototypeProgram) -> Void)? = nil
     let openControls: () -> Void
     let openSources: () -> Void
     let openGuideTime: () -> Void
@@ -183,6 +184,7 @@ struct PrototypeBrowser: View {
                                     selectionAction: selectionAction,
                                     selectionMarked: selectedChannelIDs.contains(row.channelID),
                                     canHide: hideChannel != nil,
+                                    canOfferReplay: replay != nil,
                                     focusPolicy: rowFocusPolicy(for: row))
                             }
                         },
@@ -440,6 +442,7 @@ struct PrototypeBrowser: View {
         let selectionAction: LocalizedStringResource?
         let selectionMarked: Bool
         let canHide: Bool
+        let canOfferReplay: Bool
         let focusPolicy: LiveTVGuideRowFocusPolicy
     }
 
@@ -488,7 +491,8 @@ struct PrototypeBrowser: View {
                 favorite: model.favoriteIDs.contains(channel.id),
                 playing: model.playingChannelID == channel.id,
                 toggleFavorite: { model.toggleFavoriteWithFeedback(channel.id) },
-                tune: { tune(entry.id) }, details: details, controls: openControls,
+                tune: { tune(entry.id) }, details: details, replay: selectionAction == nil ? replay : nil,
+                controls: openControls,
                 top: { goToTop(scrollTo: scrollTo) }, goToNow: goToNow,
                 focusChanged: confirmFocus, sources: openSources, guideTime: openGuideTime,
                 hide: hideChannel.map { action in { action(channel, entry.id) } },
@@ -989,6 +993,7 @@ struct PrototypeGuideRow: View {
     let toggleFavorite: () -> Void
     let tune: () -> Void
     let details: (LiveTVPrototypeProgram) -> Void
+    var replay: ((LiveTVPrototypeProgram) -> Void)? = nil
     let controls: () -> Void
     let top: () -> Void
     let goToNow: () -> Void
@@ -1101,6 +1106,13 @@ struct PrototypeGuideRow: View {
                                     .zIndex(focus.wrappedValue == programFocus(program.id) ? 1 : 0)
                                     .prototypeFocusGate(isFocusDisabled(programFocus(program.id)))
                                     .contextMenu {
+                                        if let replay, channel.canReplay(program, at: now) {
+                                            if program.end <= now {
+                                                Button("Replay", systemImage: "play") { replay(program) }
+                                            } else {
+                                                Button("Watch from Start", systemImage: "backward.end") { replay(program) }
+                                            }
+                                        }
                                         Button("Program details", systemImage: "info.circle") { details(program) }
                                         PrototypeChannelActions(
                                             favorite: favorite, play: tune, toggleFavorite: toggleFavorite, hide: hide,
@@ -1281,6 +1293,10 @@ struct PrototypeGuideRow: View {
     /// Touch selects the info bar and starts the channel's inline preview.
     /// Explicit Watch and the remote's Select still open fullscreen.
     private func activate(_ program: LiveTVPrototypeProgram) {
+        if program.end <= now, let replay, channel.canReplay(program, at: now) {
+            replay(program)
+            return
+        }
         #if os(iOS)
         if selectionAction == nil {
             focusChanged(programFocus(program.id), true)

@@ -385,7 +385,9 @@ public final class IPTVProvider: MediaProvider, CapabilityReporting, MediaSortFi
                     try await client.guide(channelID: id, from: from, to: to)
                 }
                 diagnostics.record(request, endpoint: .xtream, rows: rows.count)
-                if !rows.isEmpty { byChannel[id] = rows }
+                if !rows.isEmpty {
+                    byChannel[id] = Self.fillingGuideGaps(in: rows, with: byChannel[id] ?? [])
+                }
             } catch {
                 diagnostics.record(request, endpoint: .xtream, error: error)
                 try Task.checkCancellation()
@@ -413,6 +415,24 @@ public final class IPTVProvider: MediaProvider, CapabilityReporting, MediaSortFi
             if answered >= to { return true }
         }
         return answered >= to
+    }
+
+    /// Some native tables begin at "now" even when XMLTV still contains earlier airings.
+    /// Prefer the native airing on overlaps, without discarding the other source's history.
+    private static func fillingGuideGaps(
+        in native: [ServerLiveTVProgramme], with other: [ServerLiveTVProgramme]
+    ) -> [ServerLiveTVProgramme] {
+        guard !other.isEmpty else { return native }
+        let ordered = native.sorted { $0.startDate < $1.startDate }
+        var ids = Set(ordered.map(\.id))
+        var result = ordered
+        var index = 0
+        for programme in other.sorted(by: { $0.startDate < $1.startDate }) {
+            while index < ordered.count, ordered[index].endDate <= programme.startDate { index += 1 }
+            if (index == ordered.count || ordered[index].startDate >= programme.endDate),
+               ids.insert(programme.id).inserted { result.append(programme) }
+        }
+        return result.sorted { $0.startDate < $1.startDate }
     }
 
     private func indexedGuide(
@@ -615,6 +635,14 @@ public final class IPTVProvider: MediaProvider, CapabilityReporting, MediaSortFi
         return IPTVLiveLease(locator: locator, sessions: playback)
     }
 
+    public func openLiveTVReplay(id: String, start: Date, end: Date) async throws -> any LiveTVStreamLease {
+        let record = try await client.record(id)
+        guard record.isLive, let interval = record.replay?.availability.playableInterval(start: start, end: end, at: Date())
+        else { throw ServerLiveTVError.noCompatibleStream }
+        let locator = try await open(id, record: record, replay: interval)
+        return IPTVLiveLease(locator: locator, sessions: playback)
+    }
+
     public func warmLiveTVConnection() async {
         await playback.warmConnection()
     }
@@ -631,15 +659,25 @@ public final class IPTVProvider: MediaProvider, CapabilityReporting, MediaSortFi
         await playback.closeAll()
     }
 
-    private func open(_ id: String, record: IPTVRecord) async throws -> AuthenticatedHTTPPlaybackLocator {
+    private func open(_ id: String, record: IPTVRecord, replay: DateInterval? = nil) async throws -> AuthenticatedHTTPPlaybackLocator {
         let session = UUID().uuidString
+        let hls: Bool
+        if let replay {
+            if case .playlist(let template) = record.replay, let liveURL = record.streamURL {
+                guard let url = template.url(liveURL: liveURL, start: replay.start, end: replay.end, at: Date())
+                else { throw ServerLiveTVError.noCompatibleStream }
+                hls = url.pathExtension.lowercased() == "m3u8"
+            } else if case .xtream(_, let usesHLS) = record.replay {
+                hls = usesHLS
+            } else { throw ServerLiveTVError.noCompatibleStream }
+        } else { hls = record.streamURL?.pathExtension.lowercased() == "m3u8" }
         let locator = try AuthenticatedHTTPPlaybackLocator(
             provider: .iptv, accountID: context.accountID, credentialRevision: context.credentialRevision,
-            itemID: id, deliveryMode: record.streamURL?.pathExtension.lowercased() == "m3u8" ? .hls : .directFile,
+            itemID: id, deliveryMode: hls ? .hls : .directFile,
             resource: AuthenticatedHTTPResource(pathBase: .configuredBaseURL, path: "iptv/" + session),
             playSessionID: session
         )
-        try await playback.register(locator, isLive: record.isLive, record: record)
+        try await playback.register(locator, isLive: record.isLive && replay == nil, record: record, replay: replay)
         return locator
     }
 
@@ -706,6 +744,7 @@ private actor IPTVPlaybackSessions {
     private struct Entry {
         let locator: AuthenticatedHTTPPlaybackLocator
         let isLive: Bool
+        let replay: DateInterval?
         var record: IPTVRecord?
         var pending: Task<Delivery, Error>?
         var delivery: Delivery?
@@ -817,10 +856,10 @@ private actor IPTVPlaybackSessions {
         }
     }
 
-    func register(_ locator: AuthenticatedHTTPPlaybackLocator, isLive: Bool, record: IPTVRecord? = nil) throws {
+    func register(_ locator: AuthenticatedHTTPPlaybackLocator, isLive: Bool, record: IPTVRecord, replay: DateInterval?) throws {
         guard !isClosed else { throw CancellationError() }
         guard let id = locator.playSessionID, entries.count < 32 else { throw AppError.invalidResponse }
-        entries[id] = Entry(locator: locator, isLive: isLive, record: record)
+        entries[id] = Entry(locator: locator, isLive: isLive, replay: replay, record: replay == nil ? record : nil)
     }
 
     func resolve(_ locator: AuthenticatedHTTPPlaybackLocator) async throws -> URL {
@@ -836,9 +875,11 @@ private actor IPTVPlaybackSessions {
             entries[id]?.record = nil
             let credential = client.credential
             let pooledHTTP = playbackHTTP(sensitiveValues: [credential.password])
-            task = Task { [client, pooledHTTP, cachedRecord, isLive = entry.isLive] in
+            task = Task { [client, pooledHTTP, cachedRecord, isLive = entry.isLive, replay = entry.replay] in
                 let delivery: IPTVStreamDelivery
-                if let cachedRecord {
+                if let replay {
+                    delivery = try await client.replayDelivery(id: locator.itemID, interval: replay)
+                } else if let cachedRecord {
                     delivery = try await client.delivery(for: cachedRecord)
                 } else {
                     delivery = try await client.delivery(locator.itemID)

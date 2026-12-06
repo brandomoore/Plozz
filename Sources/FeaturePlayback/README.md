@@ -991,6 +991,35 @@ and its paused/live-edge indicators. tvOS retains its playhead and segmentation.
 
 ## Live rewind scrubbing
 
+**Local live rewind** is on by default in each profile's Playback settings.
+On Apple TV, iPhone, and iPad, the expanded single-channel player asks Aether
+for up to 30 minutes of footage received since tuning. It uses the playback
+connection, not a second recorder. Guide previews and all Multiview panes
+(including the audible or enlarged pane) do not request local history. Moving
+a retained player into or out of those roles reloads it with the new policy.
+Changing channels, stopping, or tearing down playback on backgrounding releases
+the session; there is no recent-channel recording or persistent archive.
+
+Raw transport streams use Aether's local segment cache or software packet ring.
+For watched HLS, a bounded manifest read checks the media playlist (the highest
+bandwidth variant for a master). A clear rolling TS playlist uses local retention
+unless it offers at least **30 minutes of history before its live holdback**.
+A provider that meets or exceeds that horizon stays native, preserving footage
+from before tune-in, even beyond 30 minutes. Fragmented MP4, encrypted media, EVENT
+playlists, masters with separate audio playlists, and unknown carriage stay
+native rather than sacrificing playback.
+These native routes offer only the provider's actual seekable range; turning
+local rewind off does not disable provider rewind. Scheduled library channels
+use their schedule cursor, and guide replay opens a separate finite asset.
+
+The duration is a ceiling, not reserved space. Aether sizes retention against
+unclaimed free volume capacity (normally a quarter, capped at 2 GiB; the
+software route retains a minimum playback budget). Its segment cache must
+also retain a working playback window. High bitrates and storage pressure
+shorten history. Controls follow the actual resident range, not the requested
+duration. The scrubber needs 60 seconds; managed-route thumbnails read
+resident media and do not reopen the channel.
+
 The live timeline previews a pending seek without moving playback. On tvOS,
 horizontal Siri Remote swipes move the pending position; Select confirms it,
 while Back, focus loss, or five seconds without input cancels it. iPhone/iPad
@@ -1094,7 +1123,7 @@ The separate device-local `LivePlaybackBuffer` defaults to Automatic and offers
 `liveEdgeCushionSeconds` requests a minimum safe distance behind live; it never
 moves playback closer than the source's normal holdback. Automatic preserves
 the existing route policy. The option works across native HLS, loopback and
-software routes without enabling DVR or changing on-demand read-ahead.
+software routes independently of local rewind and on-demand read-ahead.
 
 A raw transport stream can take real time to fill the cushion. HLS with retained
 segments can fill at source speed. More buffering therefore trades broadcast
@@ -2882,6 +2911,14 @@ kept out of the focus order unless its card is open, and an entry narrows the or
 the single control the pressed direction targets.
 
 ## Live channel transport
+
+Guide replay uses the selected programme's finite IPTV resource, not the live
+channel or its local rewind buffer. It starts at zero, uses the decoder's elapsed
+time and duration, and returns to the guide at natural EOF without recording
+library watch history or retrying the broadcast. Opening an archive preserves
+its request headers. Seeking requires a seekable recording (valid HTTP ranges
+or finite HLS); the player does not invent a duration from the guide schedule
+or shift the provider's archive URL to emulate byte-range support.
 
 `LiveChannelTransport.swift` is the expanded live player's chrome, assembled from
 the VOD transport's parts rather than drawn separately: the title block and

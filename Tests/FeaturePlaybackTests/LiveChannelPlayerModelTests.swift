@@ -19,6 +19,33 @@ private final class LiveChannelObservationChanges: @unchecked Sendable {
 
 @MainActor
 final class LiveChannelPlayerModelTests: XCTestCase {
+    func testRetainedPaneRetunesOnlyWhenItsLocalRewindRoleChanges() async throws {
+        let engine = LiveEngineSpy()
+        let channel = LibraryLiveChannelEngine(engine: engine)
+        let url = try XCTUnwrap(URL(string: "https://example.invalid/live.ts"))
+        let input = LiveChannelInput.stream(url: url, httpHeaders: [:])
+        let model = LiveChannelPlayerModel(engine: channel, channelID: "one", input: input, isAudible: false)
+        defer { model.stop() }
+        await model.start()
+        for (expanded, multiview, preference) in [
+            (true, false, true), (true, false, true), (true, true, true), (false, true, true),
+            (true, false, true), (true, false, false), (false, false, true)
+        ] {
+            let local = LiveChannelRewindPolicy.usesLocalRewind(
+                for: input, expanded: expanded, multiview: multiview, preference: preference
+            )
+            await model.changeSource(channelID: "one", input: input, localRewind: local)
+        }
+        XCTAssertEqual(engine.localRewindLoads, [false, true, false, true, false])
+        XCTAssertFalse(engine.outputPolicy.isAudible)
+        for nonStream: LiveChannelInput in [.libraryChannel(id: UUID(), authorizationID: "valid"),
+                                            .archive(url: url, httpHeaders: [:])] {
+            XCTAssertFalse(LiveChannelRewindPolicy.usesLocalRewind(
+                for: nonStream, expanded: true, multiview: false, preference: true
+            ))
+        }
+    }
+
     func testVolumeBoostRollbackRefreshesLiveControlsWithoutChangingTracks() async {
         let engine = LiveEngineSpy()
         let model = LiveChannelPlayerModel(
@@ -366,6 +393,32 @@ final class LiveChannelPlayerModelTests: XCTestCase {
         XCTAssertEqual(model.phase, .paused)
         XCTAssertEqual(phaseChanges.count, 1)
         XCTAssertEqual(trackChanges.count, 0)
+    }
+
+    func testArchiveTimelineObservesElapsedTimeAndLateDuration() async {
+        let engine = LiveEngineSpy()
+        let model = LiveChannelPlayerModel(engine: engine, input: .archive(
+            url: URL(string: "https://example.invalid/archive")!, httpHeaders: [:]
+        ))
+        defer { model.stop() }
+        await model.start()
+        let elapsedChanges = LiveChannelObservationChanges()
+        let durationChanges = LiveChannelObservationChanges()
+        withObservationTracking {
+            _ = model.archiveDisplayTime
+        } onChange: { elapsedChanges.record() }
+        withObservationTracking {
+            _ = model.archiveDuration
+        } onChange: { durationChanges.record() }
+
+        engine.liveSnapshot.position = 4
+        engine.duration = 12
+        model.refreshFromEngine()
+
+        XCTAssertEqual(model.archiveDisplayTime, 4)
+        XCTAssertEqual(model.archiveDuration, 12)
+        XCTAssertEqual(elapsedChanges.count, 1)
+        XCTAssertEqual(durationChanges.count, 1)
     }
 
     func testTrackFacetInvalidatesListsSelectionsAndProgrammeResetWithoutUnrelatedPhaseChanges() async {
@@ -2004,7 +2057,7 @@ final class LiveEngineSpy: LiveChannelEngine {
     var currentTime: TimeInterval { liveSnapshot.position }
     var presentedSubtitleTime: TimeInterval?
     var subtitlePresentationTime: TimeInterval { presentedSubtitleTime ?? currentTime }
-    var duration: TimeInterval { 0 }
+    var duration: TimeInterval = 0
     var furthestObservedPosition: TimeInterval { 0 }
     var audioTracks: [MediaTrack] = []
     var subtitleTracks: [MediaTrack] = []
@@ -2062,6 +2115,13 @@ final class LiveEngineSpy: LiveChannelEngine {
     }
 
     func setWatching(_ isWatching: Bool) { watching = isWatching }
+
+    private(set) var localRewindLoads: [Bool] = []
+
+    func loadChannel(_ input: LiveChannelInput, localRewind: Bool) async throws {
+        localRewindLoads.append(localRewind)
+        try await loadChannel(input)
+    }
 
     func loadChannel(_ input: LiveChannelInput) async throws {
         loadedInputs.append(input)

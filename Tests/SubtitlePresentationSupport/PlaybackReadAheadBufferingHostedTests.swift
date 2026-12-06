@@ -35,7 +35,7 @@ final class PlaybackReadAheadBufferingHostedTests: XCTestCase {
     private func exercise(url: URL, size: Int, preference: PlaybackReadAhead) async throws -> Result {
         let gate = SourceGate()
         let server = try IPTVTestHTTPServer(beforeBodyChunk: { try await gate.wait() }) { request in
-            Self.response(for: request, file: url, size: size)
+            .rangedFile(url, size: size, type: "video/mp4", request: request)
         }
         addTeardownBlock { await server.stop() }
         let origin = try await server.start()
@@ -155,28 +155,6 @@ final class PlaybackReadAheadBufferingHostedTests: XCTestCase {
 
     private func check(_ engine: PlozzigenVideoEngine) throws {
         if case .failed(let error) = engine.status { throw error }
-    }
-
-    private nonisolated static func response(
-        for request: String, file: URL, size: Int
-    ) -> IPTVTestHTTPServer.Response {
-        let header = request.components(separatedBy: "\r\n").first {
-            $0.lowercased().hasPrefix("range: bytes=")
-        }
-        guard let header else {
-            return .init(file: file, headers: ["Content-Type": "video/mp4", "Accept-Ranges": "bytes"])
-        }
-        let bounds = header.dropFirst("range: bytes=".count).split(separator: "-", omittingEmptySubsequences: false)
-        guard bounds.count == 2,
-              let first = Int(bounds[0]), first >= 0, first < size else { return .init(status: 416) }
-        let last = min(Int(bounds[1]) ?? (size - 1), size - 1)
-        guard last >= first else { return .init(status: 416) }
-        return .init(
-            file: file, status: 206,
-            headers: ["Content-Type": "video/mp4", "Accept-Ranges": "bytes",
-                      "Content-Range": "bytes \(first)-\(last)/\(size)"],
-            range: first..<(last + 1)
-        )
     }
 
     private func makeVideo() async throws -> URL {
