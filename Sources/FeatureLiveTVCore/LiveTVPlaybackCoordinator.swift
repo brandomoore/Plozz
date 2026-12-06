@@ -112,7 +112,7 @@ public final class LiveTVPlaybackCoordinator {
         let id = UUID()
         previewTaskID = id
         previewTaskChannelID = request.channelID
-        let task = Task { @MainActor [weak self] in
+        let task = Task(priority: .userInitiated) { @MainActor [weak self] in
             guard let self, self.canAutoPreview, self.previewTaskID == id,
                   self.interactionRevision == interaction, !Task.isCancelled else { return false }
             let accepts = { [weak self] in
@@ -310,7 +310,7 @@ public final class LiveTVPlaybackCoordinator {
             reportID = id
         }
         let previous = reportTail
-        let task = Task { @MainActor [weak self] in
+        let task = Task(priority: .userInitiated) { @MainActor [weak self] in
             await previous?.value
             guard let self, self.isActive, self.preparation.current?.id == id else { return }
             await self.preparation.report(update, for: id)
@@ -341,7 +341,7 @@ public final class LiveTVPlaybackCoordinator {
     }
 
     public func synchronizePlayerState() {
-        guard preparation.current == nil else {
+        guard preparation.current == nil && preparation.retainedForReplacement == nil else {
             hasPlayerPresentation = true
             return
         }
@@ -371,7 +371,7 @@ public final class LiveTVPlaybackCoordinator {
         watchID = id
         pendingWatchChannelID = target.channel.id
         pendingTarget = target
-        let task = Task { @MainActor [weak self] in
+        let runWatch: @MainActor @Sendable () async -> Bool = { [weak self] in
             guard let self else { return false }
             defer {
                 self.finishWatch(id)
@@ -437,7 +437,19 @@ public final class LiveTVPlaybackCoordinator {
             self.synchronizePlayerState()
             return committed
         }
-        watchTask = task
+        let task: Task<Bool, Never>
+        if #available(iOS 26.0, tvOS 26.0, macOS 26.0, *) {
+            // Start opening the channel immediately on @MainActor before SwiftUI flushes its
+            // runloop observers so listener creation and proxy cleanup don't wait behind a view pass.
+            task = Task.immediate(priority: .userInitiated) { @MainActor in
+                await runWatch()
+            }
+        } else {
+            task = Task(priority: .userInitiated) { @MainActor in
+                await runWatch()
+            }
+        }
+        if watchID == id { watchTask = task }
         return task
     }
 
