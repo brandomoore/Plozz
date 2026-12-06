@@ -190,7 +190,7 @@ final class CrashDiagnosticsTests: XCTestCase {
         XCTAssertEqual(reference.code.count, 5)
         XCTAssertEqual(URLComponents(url: reference.issueDraftURL, resolvingAgainstBaseURL: false)?.queryItems, [
             URLQueryItem(name: "template", value: "bug_report.yml"),
-            URLQueryItem(name: "logs", value: "Diagnostic reference: \(reference.code)")
+            URLQueryItem(name: "report-code", value: reference.code)
         ])
         XCTAssertTrue(didCaptureEvent)
         XCTAssertTrue(didCaptureFeedback)

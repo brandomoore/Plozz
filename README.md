@@ -199,7 +199,9 @@ for development/TestFlight builds, but aren't in the App Store version yet.
 [Build and contribute](.github/CONTRIBUTING.md) ·
 [Release notes](https://github.com/brandomoore/Plozz/releases)
 
-Keep passwords, tokens and private server URLs out of public issues.
+If you send diagnostics from **Settings → Help & Diagnostics → Send Diagnostics**,
+include the **Report code** in your GitHub or Discord bug report. Keep passwords,
+tokens and private server URLs out of public posts.
 If Plozz is useful to you, [donations are welcome](https://github.com/sponsors/brandomoore).
 It's free either way.
 

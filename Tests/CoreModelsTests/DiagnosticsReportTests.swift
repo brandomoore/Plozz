@@ -39,6 +39,7 @@ final class DiagnosticsReportTests: XCTestCase {
         XCTAssertEqual(url.path, "/thatcube/Plozz/issues/new")
         XCTAssertEqual(values["labels"], "bug")
         XCTAssertEqual(values["title"], "[Bug] ")
+        XCTAssertTrue(values["body"]?.contains("Report code (if you sent diagnostics)") == true)
         XCTAssertTrue(values["body"]?.contains("Plozz: 1.2 (build 34)") == true)
         XCTAssertTrue(values["body"]?.contains("Provider(s): Jellyfin, Plex") == true)
         XCTAssertTrue(values["body"]?.contains("safe recent activity") == true)
