@@ -6,7 +6,7 @@ public struct FeaturedCardControl<Video: View>: View {
     private let item: MediaItem
     private let size: CGSize
     private let spoilers: SpoilerSettings
-    private let subtitle: String?
+    private let subtitle: LocalizedStringResource?
     private let release: UpcomingRelease?
     private let onFocus: (Bool) -> Void
     private let onSelect: () -> Void
@@ -25,7 +25,7 @@ public struct FeaturedCardControl<Video: View>: View {
     #endif
 
     public init(
-        item: MediaItem, size: CGSize, spoilers: SpoilerSettings, subtitle: String? = nil, release: UpcomingRelease? = nil,
+        item: MediaItem, size: CGSize, spoilers: SpoilerSettings, subtitle: LocalizedStringResource? = nil, release: UpcomingRelease? = nil,
         onFocus: @escaping (Bool) -> Void = { _ in }, onSelect: @escaping () -> Void,
         @ViewBuilder video: () -> Video
     ) {
@@ -71,7 +71,7 @@ public struct FeaturedCardControl<Video: View>: View {
                 .plozzFocusHalo(cornerRadius: metrics.borderlessLandscapeCornerRadius, focusScale: 1.04, isFocused: focused)
                 .focusableCard(isFocused: $focused, cornerRadius: metrics.borderlessLandscapeCornerRadius, action: onSelect)
                 .accessibilityLabel(spoilers.shouldHideText(for: item) ? Text(spoilers.maskedTitle(for: item)) : Text(verbatim: item.title))
-                .accessibilityValue(Text(verbatim: subtitle ?? ""), isEnabled: subtitle != nil)
+                .accessibilityValue(subtitle.map { Text($0) } ?? Text(verbatim: ""), isEnabled: subtitle != nil)
                 .plozzCardFocusTransition(isFocused: focused)
         }
     }

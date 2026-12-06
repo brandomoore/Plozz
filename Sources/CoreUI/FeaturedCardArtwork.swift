@@ -76,7 +76,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
     private let size: CGSize
     private let spoilerSettings: SpoilerSettings
     private let usesNativeClipping: Bool
-    private let subtitle: String?
+    private let subtitle: LocalizedStringResource?
     private let release: UpcomingRelease?
     private let video: Video
     @State private var resolvedArtwork: ArtworkReference?
@@ -85,6 +85,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
     @Environment(\.plozzMetrics) private var metrics
     #if os(tvOS)
+    @Environment(\.locale) private var locale
     private struct NativeControl {
         let focus: PlozzCardFocus.Binding
         let action: () -> Void
@@ -100,7 +101,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
 
     public init(
         item: MediaItem, size: CGSize, spoilerSettings: SpoilerSettings = .default,
-        usesNativeClipping: Bool = false, subtitle: String? = nil, release: UpcomingRelease? = nil,
+        usesNativeClipping: Bool = false, subtitle: LocalizedStringResource? = nil, release: UpcomingRelease? = nil,
         @ViewBuilder video: () -> Video
     ) {
         self.item = item
@@ -117,12 +118,10 @@ public struct FeaturedCardArtwork<Video: View>: View {
             ? Text(spoilerSettings.maskedTitle(for: item)) : Text(verbatim: item.title)
     }
 
-    private var metadata: String {
-        subtitle ?? metadata(rating: item.ratingBadge.map { ContentRatingPresentation($0.label).text })
-    }
-
-    private var accessibilityMetadata: String {
-        subtitle ?? metadata(rating: item.officialRating)
+    private var metadata: Text? {
+        if let subtitle { return Text(subtitle) }
+        let value = metadata(rating: item.ratingBadge.map { ContentRatingPresentation($0.label).text })
+        return value.isEmpty ? nil : Text(verbatim: value)
     }
 
     private func metadata(rating: String?) -> String {
@@ -152,7 +151,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue(Text(verbatim: accessibilityMetadata))
+        .accessibilityValue(subtitle.map { Text($0) } ?? Text(verbatim: metadata(rating: item.officialRating)))
     }
 
     private var releasePictureHeight: CGFloat? {
@@ -202,7 +201,8 @@ public struct FeaturedCardArtwork<Video: View>: View {
                 fallbackWidth: size.width,
                 title: spoilerSettings.shouldHideText(for: item)
                     ? .localized(spoilerSettings.maskedTitle(for: item)) : .content(item.title),
-                subtitle: accessibilityMetadata,
+                subtitle: subtitle.map { NativePosterText.localized($0).resolve(locale: locale) }
+                    ?? metadata(rating: item.officialRating),
                 overlay: layers(scrimOutset: 40) {
                     if let image {
                         picture(Image(uiImage: image))
@@ -252,8 +252,8 @@ public struct FeaturedCardArtwork<Video: View>: View {
                 } else {
                     VStack(alignment: .leading, spacing: 12) {
                         FeaturedCardLogo(item: item, title: title, size: size, artwork: resolvedArtwork)
-                        if !metadata.isEmpty {
-                            FeaturedCardCaptionText(text: Text(verbatim: metadata), role: .metadata)
+                        if let metadata {
+                            FeaturedCardCaptionText(text: metadata, role: .metadata)
                         }
                     }
                     .padding(size.width * 0.065)

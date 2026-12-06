@@ -699,7 +699,6 @@
         private let layout: CollectionSection.CardStyle?
         private let spoilers: SpoilerSettings
         private var posterStyle: PosterCardView.Style { layout == .landscape ? .landscape : .poster }
-        @Environment(\.locale) private var locale
         #if os(tvOS)
         @State private var focusedRelease: UpcomingRelease.ID?
         #endif
@@ -742,7 +741,7 @@
                 FeaturedMediaRowPresentation(title: title, releaseCards: layout == nil, onBrowse: onSeeAll) { size in
                     ForEach(releases) { release in
                         let control = FeaturedCardControl(
-                            item: release.item, size: size, spoilers: spoilers, subtitle: localizedReleaseLine(release),
+                            item: release.item, size: size, spoilers: spoilers, subtitle: SeriesUpcoming.releaseLine(for: release),
                             release: layout == nil ? release : nil,
                             onFocus: { reportFocus($0, release: release) },
                             onSelect: { navigate?(release.item) }
@@ -773,12 +772,6 @@
             } else {
                 standardRail
             }
-        }
-
-        private func localizedReleaseLine(_ release: UpcomingRelease) -> String {
-            var line = SeriesUpcoming.releaseLine(for: release)
-            line.locale = locale
-            return String(localized: line)
         }
 
         private func reportFocus(_ focused: Bool, release: UpcomingRelease) {
