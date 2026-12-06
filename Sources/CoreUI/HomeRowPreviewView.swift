@@ -36,6 +36,7 @@ struct HomeRowPreviewScrollViewport: ViewModifier {
 public struct HomeRowPreviewView: View {
     private let title: Text
     private let items: [MediaItem]
+    private let releases: [UpcomingRelease]
     private let style: CollectionSection.CardStyle
     private let spoilers: SpoilerSettings
     private let hasMore: Bool
@@ -55,10 +56,21 @@ public struct HomeRowPreviewView: View {
     ) {
         self.title = title
         self.items = items
+        self.releases = []
         self.style = style
         self.spoilers = spoilers
         self.hasMore = hasMore
         self.isShowcase = isShowcase
+    }
+
+    public init(title: Text, releases: [UpcomingRelease], spoilers: SpoilerSettings) {
+        self.title = title
+        self.items = []
+        self.releases = releases
+        self.style = .featured
+        self.spoilers = spoilers
+        self.hasMore = false
+        self.isShowcase = false
     }
 
     public var body: some View {
@@ -89,7 +101,18 @@ public struct HomeRowPreviewView: View {
     #endif
 
     @ViewBuilder private var row: some View {
-        if style == .featured {
+        if !releases.isEmpty {
+            FeaturedMediaRowPresentation(title: title, releaseCards: true) { size in
+                ForEach(releases) { release in
+                    FeaturedCardControl(item: release.item, size: size, spoilers: spoilers, release: release, onSelect: {}) {
+                        EmptyView()
+                    }
+                    #if os(iOS)
+                    .allowsHitTesting(false)
+                    #endif
+                }
+            }
+        } else if style == .featured {
             FeaturedMediaRowPresentation(title: title, isEmpty: items.isEmpty, onBrowse: browseAction) { size in
                 ForEach(items, id: \.stablePresentationID) { item in
                     FeaturedCardControl(item: item, size: size, spoilers: spoilers, onSelect: {}) {

@@ -43,6 +43,7 @@ public struct FeaturedMediaRowPresentation<Cards: View>: View {
     private let title: Text
     private let isEmpty: Bool
     private let isLoading: Bool
+    private let releaseCards: Bool
     private let usesRowBrowsing: Bool
     private let onBrowse: (() -> Void)?
     private let onSeeAll: (() -> Void)?
@@ -52,6 +53,8 @@ public struct FeaturedMediaRowPresentation<Cards: View>: View {
     @State private var viewportWidth: CGFloat = 390
     #if os(tvOS)
     @Environment(\.mediaRowSizingViewportWidth) private var sizingViewportWidth
+    #else
+    @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
     @Environment(\.plozzNavigationContentInset) private var navigationInset
     @Environment(\.plozzPinnedSidebarActive) private var pinnedSidebarActive
@@ -61,7 +64,7 @@ public struct FeaturedMediaRowPresentation<Cards: View>: View {
     @Environment(\.themePalette) private var palette
 
     public init(
-        title: Text, isEmpty: Bool = false, isLoading: Bool = false,
+        title: Text, isEmpty: Bool = false, isLoading: Bool = false, releaseCards: Bool = false,
         usesRowBrowsing: Bool = true, onBrowse: (() -> Void)? = nil,
         onSeeAll: (() -> Void)? = nil, selectedID: Binding<String?> = .constant(nil),
         onSettled: @escaping (Bool) -> Void = { _ in },
@@ -70,6 +73,7 @@ public struct FeaturedMediaRowPresentation<Cards: View>: View {
         self.title = title
         self.isEmpty = isEmpty
         self.isLoading = isLoading
+        self.releaseCards = releaseCards
         self.usesRowBrowsing = usesRowBrowsing
         self.onBrowse = onBrowse
         self.onSeeAll = onSeeAll
@@ -87,12 +91,15 @@ public struct FeaturedMediaRowPresentation<Cards: View>: View {
     }
 
     private var inset: CGFloat {
-        metrics.usesDesktopSizing ? DesktopMediaRailLayout.pageInset
+        #if os(iOS)
+        if releaseCards { return PlozziOSMediaRailLayout.pageInset(for: sizeClass, usesDesktopSizing: metrics.usesDesktopSizing) }
+        #endif
+        return metrics.usesDesktopSizing ? DesktopMediaRailLayout.pageInset
             : (television ? PlozzTheme.Metrics.screenPadding : 20)
     }
 
     private var cardSpacing: CGFloat {
-        metrics.usesDesktopSizing ? metrics.cardSpacing : featuredGeometry.spacing
+        metrics.usesDesktopSizing && !releaseCards ? metrics.cardSpacing : featuredGeometry.spacing
     }
 
     private var fittedViewportWidth: CGFloat {
@@ -105,19 +112,33 @@ public struct FeaturedMediaRowPresentation<Cards: View>: View {
 
     private var featuredGeometry: (size: CGSize, spacing: CGFloat) {
         FeaturedCardLayout.rail(
-            viewportWidth: fittedViewportWidth, television: television, textWidthScale: metrics.railTextWidthScale,
-            maximumArtworkWidth: metrics.maximumRailArtworkWidth(aspect: 4 / 5, cardStyle: .borderless, showsCaption: false)
+            viewportWidth: fittedViewportWidth, television: television,
+            textWidthScale: releaseCards ? max(metrics.scale, metrics.cardTitleFontSize / (television ? 30 : 15)) : metrics.railTextWidthScale,
+            maximumArtworkWidth: metrics.maximumRailArtworkWidth(aspect: releaseCards ? 4 / 3 : 4 / 5, cardStyle: .borderless, showsCaption: false),
+            releaseCards: releaseCards, desktop: metrics.usesDesktopSizing, leadingInset: inset
         )
     }
 
     private var size: CGSize {
-        if metrics.usesDesktopSizing {
+        if metrics.usesDesktopSizing && !releaseCards {
             return DesktopMediaRailLayout.featuredSize(in: fittedViewportWidth, metrics: metrics)
         }
         return featuredGeometry.size
     }
 
     public var body: some View {
+        #if os(iOS)
+        if releaseCards {
+            PlozziOSMediaSection(title: title, reservesBrowseSpace: true, onBrowse: onBrowse) { railContent }
+        } else {
+            featuredSection
+        }
+        #else
+        featuredSection
+        #endif
+    }
+
+    private var featuredSection: some View {
         VStack(alignment: .leading, spacing: television ? metrics.sectionTitleSpacing - titleTightening : 12) {
             #if os(tvOS)
             MediaRowHeader(title: title, onSeeAll: usesRowBrowsing ? nil : onSeeAll)
@@ -130,35 +151,39 @@ public struct FeaturedMediaRowPresentation<Cards: View>: View {
             }
             .padding(.horizontal, inset)
             #endif
-            if isEmpty && !isLoading {
-                Text("No titles in this collection.")
-                    .plozzForeground(.secondary)
-                    .padding(.leading, inset + (television ? navigationInset : 0))
-                    .padding(.trailing, inset)
-            }
-            if isLoading {
-                ScrollView(.horizontal) {
-                    HStack(spacing: cardSpacing) {
-                        ForEach(0..<max(2, Int(ceil(fittedViewportWidth / (size.width + cardSpacing))) + 1), id: \.self) { _ in
-                            RoundedRectangle(cornerRadius: 24)
-                                .fill(palette.fill)
-                                .frame(width: size.width, height: size.height)
-                        }
+            railContent
+        }
+    }
+
+    @ViewBuilder private var railContent: some View {
+        if isEmpty && !isLoading {
+            Text("No titles in this collection.")
+                .plozzForeground(.secondary)
+                .padding(.leading, inset + (television ? navigationInset : 0))
+                .padding(.trailing, inset)
+        }
+        if isLoading {
+            ScrollView(.horizontal) {
+                HStack(spacing: cardSpacing) {
+                    ForEach(0..<max(2, Int(ceil(fittedViewportWidth / (size.width + cardSpacing))) + 1), id: \.self) { _ in
+                        RoundedRectangle(cornerRadius: 24)
+                            .fill(palette.fill)
+                            .frame(width: size.width, height: size.height)
                     }
-                    .padding(.vertical, television ? metrics.railShadowClearance : 4)
                 }
-                .contentMargins(.horizontal, inset, for: .scrollContent)
-                #if os(tvOS)
-                .safeAreaPadding(.leading, navigationInset)
-                .ignoresSafeArea(.container, edges: .trailing)
-                #endif
-                .mediaRailViewportWidth($viewportWidth, horizontalContentMargins: 2 * inset)
-                .scrollDisabled(true)
-                .shimmering()
-                .accessibilityHidden(true)
-            } else if !isEmpty || onBrowse != nil {
-                rail.environment(\.homeRowEditAction, nil)
+                .padding(.vertical, television ? metrics.railShadowClearance : 4)
             }
+            .contentMargins(.horizontal, inset, for: .scrollContent)
+            #if os(tvOS)
+            .safeAreaPadding(.leading, navigationInset)
+            .ignoresSafeArea(.container, edges: .trailing)
+            #endif
+            .mediaRailViewportWidth($viewportWidth, horizontalContentMargins: 2 * inset)
+            .scrollDisabled(true)
+            .shimmering()
+            .accessibilityHidden(true)
+        } else if !isEmpty || onBrowse != nil {
+            rail.environment(\.homeRowEditAction, nil)
         }
     }
 

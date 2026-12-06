@@ -363,13 +363,17 @@ struct HomeRowFieldsEditor: View {
             let selected = appearance.style ?? sample?.nativeStyle ?? (nativeLandscape ? .landscape : .poster)
             let style = isShowcase ? selected.showcaseStyle : selected
             let title = trimmedName.isEmpty ? choice.homeEditorTitle : Text(verbatim: trimmedName)
-            if let items = sample?.items, !items.isEmpty {
+            let releaseCards = appearance.style == nil && (choice.id == .global(.comingSoon) || choice.id == .global(.upcoming))
+            if releaseCards, let releases = sample?.releases, !releases.isEmpty {
+                HomeRowPreviewView(title: title, releases: releases, spoilers: spoilers)
+                    .environment(\.plozzArtworkSettings, cards.artwork)
+            } else if let items = sample?.items, !items.isEmpty {
                 HomeRowPreviewView(title: title, items: items, style: style, spoilers: spoilers, isShowcase: isShowcase)
                     .environment(\.plozzLandscapeTitleLogo, appearance.titleLogo)
                     .environment(\.plozzArtworkSettings, cards.artwork)
                     .environment(\.plozzCardCaptionSettings, cards.captions)
             } else {
-                HomeRowLayoutDiagram(title: title, style: style, logo: appearance.titleLogo)
+                HomeRowLayoutDiagram(title: title, style: style, logo: appearance.titleLogo, releaseCards: releaseCards)
             }
         }
     }

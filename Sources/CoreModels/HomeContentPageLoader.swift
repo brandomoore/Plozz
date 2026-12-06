@@ -3,10 +3,18 @@ import Foundation
 public struct HomeRowLayoutSample: Sendable {
     public let items: [MediaItem]
     public let nativeStyle: CollectionSection.CardStyle
+    public let releases: [UpcomingRelease]
 
     public init(items: [MediaItem], nativeStyle: CollectionSection.CardStyle) {
         self.items = items
         self.nativeStyle = nativeStyle
+        self.releases = []
+    }
+
+    public init(releases: [UpcomingRelease]) {
+        self.items = releases.map(\.item)
+        self.nativeStyle = .poster
+        self.releases = releases
     }
 }
 

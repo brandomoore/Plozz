@@ -403,13 +403,15 @@ struct HomeRowLayoutDiagram: View {
     let title: Text
     let style: CollectionSection.CardStyle
     let logo: LandscapeTitleLogo
+    var releaseCards = false
     @Environment(\.plozzCardStyle) private var surface
 
     var body: some View {
         CardLabelPreviewRow(
-            row: .init(view: .home, showsLabels: style != .featured, highlighted: false),
+            row: .init(view: .home, showsLabels: !releaseCards && style != .featured, highlighted: false),
             preview: .init(page: .home, rows: [], layout: .landscape),
-            style: surface, title: title, layout: style, showsLogo: style == .landscape && logo == .on
+            style: releaseCards ? .borderless : surface, title: title, layout: style,
+            showsLogo: releaseCards || (style == .landscape && logo == .on), releaseCards: releaseCards
         )
         #if os(tvOS)
         .frame(maxWidth: CardLabelScopePreview.illustrationWidth, alignment: .leading)
@@ -427,6 +429,7 @@ private struct CardLabelPreviewRow: View {
     var title: Text?
     var layout: CollectionSection.CardStyle?
     var showsLogo = false
+    var releaseCards = false
     @Environment(\.themePalette) private var palette
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.plozzMetrics) private var metrics
@@ -446,7 +449,7 @@ private struct CardLabelPreviewRow: View {
     var body: some View {
         let geometry = SettingsIllustrationCardGeometry(
             row: row, preview: preview, style: style, metrics: metrics,
-            playbackDetails: playbackDetails, viewportWidth: viewportWidth, layout: layout
+            playbackDetails: playbackDetails, viewportWidth: viewportWidth, layout: layout, releaseCards: releaseCards
         )
         VStack(alignment: .leading, spacing: 8) {
             if !preview.isGrid {
@@ -486,6 +489,11 @@ private struct CardLabelPreviewRow: View {
                         let mark = CGRect(x: card.artwork.minX + card.artwork.width * 0.12, y: card.artwork.maxY - 10,
                                           width: card.artwork.width * 0.5, height: 4)
                         context.fill(Path(roundedRect: mark, cornerRadius: 1), with: .color(palette.secondaryText))
+                        if releaseCards {
+                            let date = CGRect(x: card.artwork.maxX - 14, y: mark.maxY - 7, width: 8, height: 7)
+                            context.fill(Path(roundedRect: date, cornerRadius: 1), with: .color(palette.secondaryText))
+                            context.fill(Path(CGRect(x: date.minX, y: date.minY - 3, width: 8, height: 1)), with: .color(palette.secondaryText))
+                        }
                     }
                     if row.isContinueWatching {
                         if preview.seriesArtwork && preview.layout == .landscape {
@@ -536,7 +544,7 @@ struct SettingsIllustrationCardGeometry {
     init(
         row: CardLabelScopePreview.Row, preview: CardLabelScopePreview.Snapshot,
         style: CardStyle, metrics: PlozzMetrics, playbackDetails: ContinueWatchingPlaybackDetails,
-        viewportWidth: CGFloat, layout: CollectionSection.CardStyle? = nil
+        viewportWidth: CGFloat, layout: CollectionSection.CardStyle? = nil, releaseCards: Bool = false
     ) {
         let landscape = layout.map { $0 == .landscape } ?? (row.isContinueWatching ? preview.layout == .landscape
             : row.view == .episodes || row.view == .extras || row.view == .homeLibraries)
@@ -554,11 +562,11 @@ struct SettingsIllustrationCardGeometry {
         #else
         let isEpisode = false
         #endif
-        if layout == .featured {
+        if releaseCards || layout == .featured {
             #if os(tvOS)
-            size = FeaturedCardLayout.size(viewportWidth: viewportWidth, television: true)
+            size = FeaturedCardLayout.rail(viewportWidth: viewportWidth, television: true, releaseCards: releaseCards).size
             #else
-            size = FeaturedCardLayout.size(viewportWidth: viewportWidth, television: false)
+            size = FeaturedCardLayout.rail(viewportWidth: viewportWidth, television: false, releaseCards: releaseCards).size
             #endif
         }
         let scale = Self.width / viewportWidth

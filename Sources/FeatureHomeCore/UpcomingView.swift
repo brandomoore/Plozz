@@ -678,7 +678,6 @@
     }
 
     public struct UpcomingHomeRow: View {
-        public static let artworkStyle: PosterCardView.Style = .poster
         public let title: Text
         public let releases: [UpcomingRelease]
         public let onSeeAll: () -> Void
@@ -689,7 +688,11 @@
         private let isShowcase: Bool
         private let layout: CollectionSection.CardStyle?
         private let spoilers: SpoilerSettings
-        private var posterStyle: PosterCardView.Style { layout == .landscape ? .landscape : Self.artworkStyle }
+        private var posterStyle: PosterCardView.Style { layout == .landscape ? .landscape : .poster }
+        @Environment(\.locale) private var locale
+        #if os(tvOS)
+        @State private var focusedRelease: UpcomingRelease.ID?
+        #endif
 
         #if os(iOS)
             @Environment(\.plozzCardStyle) private var cardStyle
@@ -725,12 +728,13 @@
         }
 
         @ViewBuilder private var rail: some View {
-            if layout == .featured, !isShowcase {
-                FeaturedMediaRowPresentation(title: title, onBrowse: onSeeAll) { size in
+            if layout == nil || (layout == .featured && !isShowcase) {
+                FeaturedMediaRowPresentation(title: title, releaseCards: layout == nil, onBrowse: onSeeAll) { size in
                     ForEach(releases) { release in
-                        let subtitle = String(localized: SeriesUpcoming.releaseLine(for: release))
                         let control = FeaturedCardControl(
-                            item: release.item, size: size, spoilers: spoilers, subtitle: subtitle,
+                            item: release.item, size: size, spoilers: spoilers, subtitle: localizedReleaseLine(release),
+                            release: layout == nil ? release : nil,
+                            onFocus: { reportFocus($0, release: release) },
                             onSelect: { navigate?(release.item) }
                         ) { EmptyView() }
                         #if os(iOS)
@@ -743,12 +747,38 @@
                         #endif
                     }
                     #if os(tvOS)
-                    MediaRowBrowseCard(width: size.width, featuredSize: size, onFocus: {}, action: onSeeAll)
+                    MediaRowBrowseCard(width: size.width, featuredSize: size, onFocus: { onFocusEntered?() }, action: onSeeAll)
                     #endif
                 }
+                #if os(tvOS)
+                .task(id: focusedRelease) {
+                    guard let focusedRelease, let onFocusChange else { return }
+                    do { try await Task.sleep(for: .milliseconds(80)) } catch { return }
+                    onFocusChange(releases.first { $0.id == focusedRelease }?.item)
+                }
+                #endif
             } else {
                 standardRail
             }
+        }
+
+        private func localizedReleaseLine(_ release: UpcomingRelease) -> String {
+            var line = SeriesUpcoming.releaseLine(for: release)
+            line.locale = locale
+            return String(localized: line)
+        }
+
+        private func reportFocus(_ focused: Bool, release: UpcomingRelease) {
+            #if os(tvOS)
+            guard isShowcase else { return }
+            if focused {
+                onCardFocused?(release.item)
+                onFocusEntered?()
+                focusedRelease = release.id
+            } else if focusedRelease == release.id {
+                focusedRelease = nil
+            }
+            #endif
         }
 
         @ViewBuilder private var standardRail: some View {

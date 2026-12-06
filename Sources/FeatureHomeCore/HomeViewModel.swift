@@ -2375,7 +2375,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         case let .library(library):
             return .init(items: Array(library.section.items.prefix(8)), nativeStyle: library.cardStyle == .landscape ? .landscape : .poster)
         case let .releases(releases):
-            return .init(items: releases.prefix(8).map(\.item), nativeStyle: .poster)
+            return .init(releases: Array(releases.prefix(8)))
         case .liveTV:
             return nil
         }

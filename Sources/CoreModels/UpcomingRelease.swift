@@ -132,6 +132,17 @@ public struct UpcomingRelease: Identifiable, Equatable, Codable, Sendable {
         return subtitle
     }
 
+    public var isOpeningBatch: Bool {
+        episodes.count > 1 && episodes.compactMap { $0.episodeNumber ?? $0.absoluteEpisodeNumber }.sorted() == Array(1...episodes.count)
+    }
+
+    public var cardCue: LocalizedStringResource {
+        if isOpeningBatch {
+            return "First \(episodes.count) episodes"
+        }
+        return posterSubtitle ?? "Digital"
+    }
+
     public static func titleKey(for item: MediaItem) -> String {
         for case .external(let source, let value) in MediaItemIdentity.identities(for: item) {
             return "\(item.kind.rawValue)|\(source)|\(value)"

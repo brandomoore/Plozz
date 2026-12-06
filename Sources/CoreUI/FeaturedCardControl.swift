@@ -7,6 +7,7 @@ public struct FeaturedCardControl<Video: View>: View {
     private let size: CGSize
     private let spoilers: SpoilerSettings
     private let subtitle: String?
+    private let release: UpcomingRelease?
     private let onFocus: (Bool) -> Void
     private let onSelect: () -> Void
     private let video: Video
@@ -23,7 +24,7 @@ public struct FeaturedCardControl<Video: View>: View {
     #endif
 
     public init(
-        item: MediaItem, size: CGSize, spoilers: SpoilerSettings, subtitle: String? = nil,
+        item: MediaItem, size: CGSize, spoilers: SpoilerSettings, subtitle: String? = nil, release: UpcomingRelease? = nil,
         onFocus: @escaping (Bool) -> Void = { _ in }, onSelect: @escaping () -> Void,
         @ViewBuilder video: () -> Video
     ) {
@@ -31,13 +32,14 @@ public struct FeaturedCardControl<Video: View>: View {
         self.size = size
         self.spoilers = spoilers
         self.subtitle = subtitle
+        self.release = release
         self.onFocus = onFocus
         self.onSelect = onSelect
         self.video = video()
     }
 
-    private var artwork: some View {
-        FeaturedCardArtwork(item: item, size: size, spoilerSettings: spoilers, subtitle: subtitle) { video }
+    private var artwork: FeaturedCardArtwork<Video> {
+        FeaturedCardArtwork(item: item, size: size, spoilerSettings: spoilers, subtitle: subtitle, release: release) { video }
     }
 
     public var body: some View {
@@ -62,13 +64,13 @@ public struct FeaturedCardControl<Video: View>: View {
     #if os(tvOS)
     @ViewBuilder private var televisionControl: some View {
         if focusStyle.usesSystemEffect {
-            FeaturedCardArtwork(item: item, size: size, spoilerSettings: spoilers, subtitle: subtitle) { video }
-                .nativeButton(focus: $focused, action: onSelect)
+            artwork.nativeButton(focus: $focused, action: onSelect)
         } else {
             artwork
                 .plozzFocusHalo(cornerRadius: 20, focusScale: 1.04, isFocused: focused)
                 .focusableCard(isFocused: $focused, cornerRadius: 20, action: onSelect)
-                .accessibilityLabel(Text(verbatim: item.title))
+                .accessibilityLabel(spoilers.shouldHideText(for: item) ? Text(spoilers.maskedTitle(for: item)) : Text(verbatim: item.title))
+                .accessibilityValue(Text(verbatim: subtitle ?? ""), isEnabled: subtitle != nil)
                 .plozzCardFocusTransition(isFocused: focused)
         }
     }

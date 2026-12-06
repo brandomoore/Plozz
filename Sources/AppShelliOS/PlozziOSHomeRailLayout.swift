@@ -17,6 +17,10 @@ struct PlozziOSHomeRowSlot<Content: View>: View {
     private var isContinueWatching: Bool { presentation.id == .global(.continueWatching) }
     private var showsSeriesArtwork: Bool { isContinueWatching && continueWatchingUsesSeriesArtwork }
     private var isFeatured: Bool { presentation.appearance.style == .featured }
+    private var usesReleaseCards: Bool {
+        if case .releases = presentation.source { return presentation.appearance.style == nil }
+        return false
+    }
     private var style: PosterCardView.Style {
         if isContinueWatching { return continueWatchingLayout.cardStyle }
         if let override = presentation.appearance.style { return override == .landscape ? .landscape : .poster }
@@ -25,7 +29,7 @@ struct PlozziOSHomeRowSlot<Content: View>: View {
         case let .home(row): return row.style == .landscape ? .landscape : .poster
         case let .library(row): return row.cardStyle == .landscape ? .landscape : .poster
         case .liveTV: return .landscape
-        case .releases: return UpcomingHomeRow.artworkStyle
+        case .releases: return .poster
         }
     }
 
@@ -50,7 +54,7 @@ struct PlozziOSHomeRowSlot<Content: View>: View {
             PlozziOSHomeRowFootprint(
                 metrics: metrics, title: title, style: style, captions: captions,
                 isLibraryRow: isLibraryRow, isLiveTV: isLiveTV, isFeatured: isFeatured,
-                isContinueWatching: isContinueWatching, showsSeriesArtwork: showsSeriesArtwork
+                isContinueWatching: isContinueWatching, showsSeriesArtwork: showsSeriesArtwork, usesReleaseCards: usesReleaseCards
             )
             .environment(\.plozzShimmerEnabled, false)
             .hidden()
@@ -91,6 +95,7 @@ private struct PlozziOSHomeRowFootprint: View {
     let isFeatured: Bool
     let isContinueWatching: Bool
     let showsSeriesArtwork: Bool
+    let usesReleaseCards: Bool
 
     var body: some View {
         sizing(metrics: metrics)
@@ -98,7 +103,9 @@ private struct PlozziOSHomeRowFootprint: View {
 
     @ViewBuilder
     private func sizing(metrics: PlozzMetrics) -> some View {
-        if isFeatured {
+        if usesReleaseCards {
+            FeaturedMediaRowPresentation(title: title, isLoading: true, releaseCards: true) { _ in EmptyView() }
+        } else if isFeatured {
             VStack(alignment: .leading, spacing: 12) {
                 BrowseRowHeading(title: title, action: nil)
                     .font(metrics.usesDesktopSizing ? .title3.weight(.semibold) : .title2.bold())

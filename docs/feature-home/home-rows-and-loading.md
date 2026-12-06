@@ -206,11 +206,9 @@ shared `MediaRowScroll` layout and focus-lift clearance. Date rails live in a la
 vertical stack, matching Home's scrolling structure. Release IDs remain the card
 identity, preserving separate releases of the same title, episode captions, and
 Hide title actions. Episode numbers or grouped episode counts appear in the
-poster's subtitle, without extra containers
-or changes to the underlying detail-navigation item. Both Home release rows use full-size landscape
-media cards on both platforms, with the shared Home headings, spacing, captions
-and mobile row footprint. Dates and episode information use the shared artwork
-status cue rather than a separate compact-row design.
+poster's subtitle, without extra containers or changes to the underlying
+detail-navigation item. The separate Home release rows use the artwork cards
+described below.
 
 On TV, a seven-day calendar sits above the date rails and scrolls away with them.
 Initial entry focuses the selected day so the strip remains visible.
@@ -324,11 +322,16 @@ a known air time drops out at that time; a date-only episode stays eligible thro
 its local air date unless the viewer's episode history rules it out. A batch shows
 only its remaining episodes and stays in Coming Soon while it includes the premiere.
 The full calendar keeps the original release dates and complete batches.
-Both Home release rows use portrait posters. On Classic
-and mobile Home, the caption names the title and what is arriving when. Hiding
-labels leaves the artwork clean. Narrow mobile cards shorten the wording before
-dropping anything about the date; VoiceOver keeps the full line. In Showcase the
-release line appears above the focused title, not on or below the card.
+Both Home release rows default to 4:3 artwork cards. Like Continue Watching,
+they mirror the bottom edge of the picture beneath the logo (or text title),
+release cue, and stacked weekday and day. Only the reflection softens; Reduce
+Transparency keeps it sharp. A subtle gradient replaces a solid text background.
+The release cue shares its last text baseline with the bottom line of the date.
+Dates outside the current month also show the month. These are part of the card,
+not optional captions. At standard density an iPhone shows two cards and a quarter
+of the next. Editing either row can restore Posters or Landscape independently,
+or select Featured; saved overrides are not migrated. Poster and Landscape keep
+their usual caption policy. Showcase still reports the focused release to the hero.
 The calendar keeps its date headings
 even with labels off; its poster captions describe the episode or premiere without
 repeating the heading date.

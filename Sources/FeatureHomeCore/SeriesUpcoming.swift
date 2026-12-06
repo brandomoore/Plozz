@@ -235,8 +235,7 @@ public enum SeriesUpcoming {
             line = "Digital release \(release.date, format: format)"
         } else if release.episodes.count > 1 {
             let count = release.episodes.count
-            let numbers = release.episodes.compactMap { $0.episodeNumber ?? $0.absoluteEpisodeNumber }.sorted()
-            line = numbers == Array(1...count)
+            line = release.isOpeningBatch
                 ? firstEpisodesLine(count, date: release.date, now: now, calendar: calendar)
                 : "\(count) episodes \(release.date, format: format)"
         } else if let episode = release.episodes.first,
