@@ -1206,7 +1206,7 @@ actor IPTVClient: ApplicationStorageParticipant {
             try await ensureDeliveryAuthentication(isLive: record.isLive)
             let group = record.isLive ? "live" : record.item.kind == .episode ? "series" : "movie"
             let fileExtension = record.isLive
-                ? try (liveFormatPreference?.load() ?? .hls).fileExtension(allowed: liveFormats)
+                ? try (liveFormatPreference?.load() ?? .transportStream).fileExtension(allowed: liveFormats)
                 : record.container ?? "mp4"
             let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~")
             let parts = [group, credential.username, credential.password, nativeID + "." + fileExtension]

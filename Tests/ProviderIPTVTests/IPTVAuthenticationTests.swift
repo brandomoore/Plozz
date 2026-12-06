@@ -492,15 +492,18 @@ final class IPTVAuthenticationTests: XCTestCase {
         let first = try client(owner)
         _ = try await first.liveChannels()
         let defaultURL = try await first.delivery("live:10").url
-        XCTAssertEqual(defaultURL.pathExtension, "m3u8")
-        try owner.save(.transportStream)
+        XCTAssertEqual(defaultURL.pathExtension, "ts")
+        try owner.save(.hls)
         let changedURL = try await first.delivery("live:10").url
-        XCTAssertEqual(changedURL.pathExtension, "ts")
+        XCTAssertEqual(changedURL.pathExtension, "m3u8")
         let otherURL = try await client(guest).delivery("live:10").url
-        XCTAssertEqual(otherURL.pathExtension, "m3u8")
+        XCTAssertEqual(otherURL.pathExtension, "ts")
+        serve(["ts"])
+        let tsOnlyFallbackURL = try await client(owner).delivery("live:10").url
+        XCTAssertEqual(tsOnlyFallbackURL.pathExtension, "ts")
         serve(["m3u8"])
-        let fallbackURL = try await client(owner).delivery("live:10").url
-        XCTAssertEqual(fallbackURL.pathExtension, "m3u8")
+        let hlsOnlyFallbackURL = try await client(guest).delivery("live:10").url
+        XCTAssertEqual(hlsOnlyFallbackURL.pathExtension, "m3u8")
     }
 
     func testWarmLiveTVConnectionWarmsXtreamOriginOnlyAndSkipsPlaylistAndFileModes() async throws {
