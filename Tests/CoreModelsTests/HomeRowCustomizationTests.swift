@@ -2,15 +2,14 @@ import XCTest
 @testable import CoreModels
 
 final class HomeRowCustomizationTests: XCTestCase {
-    func testComingSoonDefaultsOnWithoutReplacingSavedOrderOrExplicitHide() {
+    func testUpcomingDefaultsOnWithoutReplacingSavedOrderOrExplicitHide() {
         let order: [HomeRowID] = [.global(.watchlist), .global(.continueWatching)]
         for preset: HomeRowCustomization.Defaults in [.combined, .provider, .legacy, .custom, .matchServer] {
             var layout = HomeRowCustomization(defaults: preset, order: order)
-            XCTAssertTrue(layout.isVisible(.global(.comingSoon), providerDefault: true))
+            XCTAssertTrue(layout.isVisible(.global(.upcoming), providerDefault: true))
             XCTAssertEqual(layout.order, order)
-            layout.hidden.insert(.global(.comingSoon))
-            XCTAssertFalse(layout.isVisible(.global(.comingSoon), providerDefault: true))
-            XCTAssertTrue(layout.isVisible(.global(.upcoming), providerDefault: false))
+            layout.hidden.insert(.global(.upcoming))
+            XCTAssertFalse(layout.isVisible(.global(.upcoming), providerDefault: true))
             XCTAssertEqual(layout.order, order)
         }
     }
@@ -166,15 +165,15 @@ final class HomeRowCustomizationTests: XCTestCase {
         var unsupported = HomeRowCustomization(defaults: .matchServer)
         unsupported.resolvedDefaults = .init(mode: .providerFallback)
         let common: [HomeRowID] = [
-            .global(.continueWatching), .global(.comingSoon), .global(.upcoming), .global(.watchlist), .global(.recentlyAdded), .liveTV
+            .global(.continueWatching), .global(.upcoming), .global(.watchlist), .global(.recentlyAdded), .liveTV
         ]
         let cases: [(HomeRowCustomization, [HomeRowID])] = [
             (.init(defaults: .combined), common + [.libraries]),
-            (single, [.global(.continueWatching), .liveTV, .global(.comingSoon), .global(.upcoming), .libraries]),
+            (single, [.global(.continueWatching), .liveTV, .global(.upcoming), .libraries]),
             (multiple, common + [fallbackID, .libraries]),
-            (unsupported, [.global(.continueWatching), .global(.comingSoon), .global(.upcoming), .global(.watchlist), fallbackID, .libraries]),
+            (unsupported, [.global(.continueWatching), .global(.upcoming), .global(.watchlist), fallbackID, .libraries]),
             (.init(defaults: .matchServer),
-             [.global(.continueWatching), .global(.comingSoon), .global(.upcoming), .global(.watchlist), fallbackID, .libraries])
+             [.global(.continueWatching), .global(.upcoming), .global(.watchlist), fallbackID, .libraries])
         ]
         for (customization, expected) in cases {
             let visibility = HomeLibraryVisibility(rowCustomization: customization)
@@ -211,13 +210,13 @@ final class HomeRowCustomizationTests: XCTestCase {
         )
         customization.setVisible(false, for: .global(.continueWatching))
         XCTAssertEqual(customization.defaults, .custom)
-        XCTAssertEqual(customization.sections(choices: HomeRowChoice.shared).enabled, [.liveTV, .global(.comingSoon), .global(.upcoming), .libraries])
+        XCTAssertEqual(customization.sections(choices: HomeRowChoice.shared).enabled, [.liveTV, .global(.upcoming), .libraries])
     }
 
     func testDefaultLibraryPositionDoesNotEnableAServerHiddenLibraryRowOrRewriteOldOrders() {
         var matched = HomeRowCustomization(defaults: .matchServer)
         matched.resolvedDefaults = .init(mode: .server, order: [.global(.continueWatching)])
-        XCTAssertEqual(matched.sections(choices: HomeRowChoice.shared).enabled, [.global(.continueWatching), .global(.comingSoon), .global(.upcoming)])
+        XCTAssertEqual(matched.sections(choices: HomeRowChoice.shared).enabled, [.global(.continueWatching), .global(.upcoming)])
         for preset: HomeRowCustomization.Defaults in [.custom, .combined, .legacy, .provider] {
             let saved = HomeRowCustomization(
                 defaults: preset, order: [.libraries, .global(.continueWatching)],

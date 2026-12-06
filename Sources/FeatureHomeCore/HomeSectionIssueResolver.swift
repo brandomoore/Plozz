@@ -38,7 +38,7 @@ enum HomeSectionIssueResolver {
                 reason = rowKind.flatMap { failures[$0] }.flatMap(failure)
             case .libraries:
                 reason = failures[.libraries].flatMap(failure)
-            case .liveTV, .discovery:
+            case .liveTV, .discovery, .upcomingCopy:
                 return nil
             case let .server(id, _):
                 accountID = id

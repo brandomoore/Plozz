@@ -112,7 +112,7 @@ final class UpcomingEpisodeTests: XCTestCase {
         let day = try XCTUnwrap(calendar.dateInterval(of: .day, for: episode.airDate))
         func boundary(_ now: Date, visible: Bool = true) -> Date? {
             UpcomingHomeReleases(releases, now: now, calendar: calendar)
-                .nextEpisodeBoundary(after: now, includeUpcoming: visible, includePremieres: false, calendar: calendar)
+                .nextEpisodeBoundary(after: now, including: visible ? [.otherEpisodes] : [], calendar: calendar)
         }
         XCTAssertEqual(boundary(day.start.addingTimeInterval(-1)), day.start)
         XCTAssertEqual(boundary(day.start), day.end)
@@ -120,7 +120,7 @@ final class UpcomingEpisodeTests: XCTestCase {
         XCTAssertNil(boundary(day.end))
     }
 
-    func testWeeklyShowsCannotCrowdOutMovieAndSeriesPremieres() {
+    func testRowFiltersBeforeApplyingItsLimitAndKeepsOneMatchingEventPerTitle() {
         let now = sample().airDate
         func series(_ id: String) -> MediaItem { MediaItem(id: id, title: id, kind: .series) }
         func episode(_ number: Int, after days: Int) -> UpcomingEpisode {
@@ -136,7 +136,11 @@ final class UpcomingEpisodeTests: XCTestCase {
         let premiere = UpcomingReleaseBuilder.episodes(
             [episode(1, after: 1), episode(2, after: 1), episode(3, after: 8)], for: series("new")
         )
-        let nextSeason = UpcomingReleaseBuilder.episodes([episode(1, after: 3)], for: series("ongoing-0"))
+        var seasonOpener = episode(1, after: 3)
+        seasonOpener.seasonNumber = 2
+        seasonOpener.episodeNumber = 1
+        seasonOpener.absoluteEpisodeNumber = nil
+        let nextSeason = UpcomingReleaseBuilder.episodes([seasonOpener], for: series("ongoing-0"))
         let movie = UpcomingReleaseBuilder.movies(
             [.init(kind: .digital, date: now.addingTimeInterval(2 * 86_400), regionCode: "US")],
             for: MediaItem(id: "film", title: "Film", kind: .movie), interests: [.requested], regionCode: "US"
@@ -146,6 +150,11 @@ final class UpcomingEpisodeTests: XCTestCase {
         XCTAssertTrue(rows.upcoming.allSatisfy { $0.item.id.hasPrefix("ongoing-") && $0.interests == [.requested] })
         XCTAssertEqual(rows.comingSoon.map(\.item.id), ["new", "film", "ongoing-0"])
         XCTAssertEqual(rows.comingSoon.first?.episodes.map(\.absoluteEpisodeNumber), [1, 2])
+        XCTAssertEqual(rows.releases(including: [.movies]).map(\.item.id), ["film"])
+        XCTAssertEqual(rows.releases(including: [.seriesPremieres]).map(\.item.id), ["new"])
+        XCTAssertEqual(rows.releases(including: [.seasonPremieres]).map(\.item.id), ["ongoing-0"])
+        XCTAssertTrue(UpcomingHomeReleases(premiere, now: now).releases(including: [.otherEpisodes]).isEmpty)
+        XCTAssertTrue(rows.releases(including: []).isEmpty)
     }
 
     func testHomeFiltersIndividualBatchMembersAtTheirAirTimeAndKeepsTheNextCardIdentity() throws {

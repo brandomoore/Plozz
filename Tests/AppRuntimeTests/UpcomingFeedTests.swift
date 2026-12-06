@@ -368,7 +368,7 @@ final class UpcomingFeedTests: XCTestCase {
             XCTAssertEqual(model.releases.flatMap(\.episodes), schedule)
             let home = UpcomingHomeReleases(model.releases, now: first.airDate)
             XCTAssertEqual(home.comingSoon.flatMap(\.episodes), step == 2 ? [first] : [])
-            XCTAssertEqual(home.upcoming.flatMap(\.episodes), step == 0 ? [later] : [])
+            XCTAssertEqual(home.upcoming.flatMap(\.episodes), step == 0 ? [later] : step == 2 ? [first] : [])
         }
     }
 
@@ -378,7 +378,7 @@ final class UpcomingFeedTests: XCTestCase {
         let state = HomePresentationRow.displayState(
             .empty, liveTV: .empty, visibility: visibility, upcoming: .init([release], now: release.date))
         guard case .loaded = state else { return XCTFail("Upcoming alone is usable Home content") }
-        visibility.rowCustomization = .init(defaults: .combined, hidden: [.global(.comingSoon)])
+        visibility.rowCustomization = .init(defaults: .combined, hidden: [.global(.upcoming)])
         let hidden = HomePresentationRow.displayState(
             .empty, liveTV: .empty, visibility: visibility, upcoming: .init([release], now: release.date))
         guard case .empty = hidden else { return XCTFail("A hidden Upcoming row does not replace the empty state") }

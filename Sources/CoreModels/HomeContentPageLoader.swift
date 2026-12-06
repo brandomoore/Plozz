@@ -4,6 +4,12 @@ public struct HomeRowLayoutSample: Sendable {
     public let items: [MediaItem]
     public let nativeStyle: CollectionSection.CardStyle
     public let releases: [UpcomingRelease]
+    public private(set) var upcoming: UpcomingHomeReleases?
+
+    public init(upcoming: UpcomingHomeReleases, including categories: Set<UpcomingHomeCategory>) {
+        self.init(releases: Array(upcoming.releases(including: categories).prefix(8)))
+        self.upcoming = upcoming
+    }
 
     public init(items: [MediaItem], nativeStyle: CollectionSection.CardStyle) {
         self.items = items

@@ -377,7 +377,7 @@ extension HomeRowArrangementHostedTests {
             for: MediaItem(id: "saved-movie", title: "Saved movie", kind: .movie),
             interests: [.watchlist], regionCode: "US"
         ).first)
-        let choice = HomeRowChoice(id: .global(.comingSoon), title: "Coming Soon", isProviderDefault: false)
+        let choice = HomeRowChoice(id: .global(.upcoming), title: "Upcoming", isProviderDefault: true)
         var upcomingHeight: CGFloat = 0
         var renderedHeight: CGFloat = 0
         try await withWindow(size: CGSize(width: 390, height: 844)) {
@@ -415,9 +415,9 @@ extension HomeRowArrangementHostedTests {
             .environment(\.horizontalSizeClass, .compact)
             .environment(\.plozzMetrics, .touch(density: .standard))
         } inspect: { window in
-            let text = try await self.capture(window, name: "Coming Soon between ordinary Home rows")
+            let text = try await self.capture(window, name: "Upcoming between ordinary Home rows")
             let before = try XCTUnwrap(text.first { $0.0 == "Before" }).1
-            let upcoming = try XCTUnwrap(text.first { $0.0.hasPrefix("Coming Soon") }).1
+            let upcoming = try XCTUnwrap(text.first { $0.0.hasPrefix("Upcoming") }).1
             let after = try XCTUnwrap(text.first { $0.0 == "After" }).1
             XCTAssertEqual(upcoming.minX, before.minX, accuracy: 0.01)
             XCTAssertEqual(upcoming.minX, after.minX, accuracy: 0.01)
@@ -448,8 +448,8 @@ extension HomeRowArrangementHostedTests {
                 .environment(\.plozzCardCaptionSettings, .init(showsLabels: false))
                 .environment(\.plozzMetrics, .touch(density: .standard))
         } inspect: { window in
-            let text = try await self.capture(window, name: "Coming Soon with labels off").map(\.0).joined(separator: " ")
-            XCTAssertTrue(text.contains("Coming Soon"), text)
+            let text = try await self.capture(window, name: "Upcoming with labels off").map(\.0).joined(separator: " ")
+            XCTAssertTrue(text.contains("Upcoming"), text)
             XCTAssertFalse(text.contains("Hidden caption"), text)
             XCTAssertFalse(text.contains("Digital release"), text)
         }
@@ -1275,18 +1275,19 @@ final class HomeRowsFocusHost: UIHostingController<AnyView> {
 @MainActor
 final class HomeRowArrangementHostedTests: XCTestCase {
     #if os(tvOS)
-    func testHomeSeparatesWeeklyEpisodesAndPremieresInClassicAndShowcase() async throws {
+    func testHomeFiltersWeeklyEpisodesAndPremieresInClassicAndShowcase() async throws {
         let fixture = UpcomingCaptureState()
         await fixture.load()
-        for (style, row, expected, excluded, badge) in [
-            (HeroStyle.carousel, HomeGlobalRow.comingSoon, "Severance", "The Simpsons", "First 3 episodes"),
-            (.followsFocus, .upcoming, "The Simpsons", "Severance", "New episode today")
+        for (style, categories, expected, excluded, badge) in [
+            (HeroStyle.carousel, Set([UpcomingHomeCategory.seasonPremieres, .seriesPremieres]), "Severance", "The Simpsons", "First 3 episodes"),
+            (.followsFocus, [.otherEpisodes], "The Simpsons", "Severance", "New episode today")
         ] {
             fixture.hero.settings.style = style
             fixture.visibility.applyRows(
-                .init(enabled: [.global(row)], disabled: HomeRowChoice.shared.map(\.id).filter { $0 != .global(row) }),
+                .init(enabled: [.global(.upcoming)], disabled: HomeRowChoice.shared.map(\.id).filter { $0 != .global(.upcoming) }),
                 choices: HomeRowChoice.shared
             )
+            fixture.visibility.setUpcomingCategories(categories, for: .global(.upcoming))
             try await withWindow {
                 HomeView(
                     viewModel: fixture.home, visibility: fixture.visibility, heroSettings: fixture.hero,
@@ -1773,6 +1774,9 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         XCTAssertEqual(PlozziOSHomeRowSettingsDestination.choice(
             for: .global(.watchlist), content: content, visibility: visibility
         )?.id, .global(.watchlist))
+        let copy = HomeRowID.upcomingCopy(UUID())
+        visibility.setUpcomingCategories([.movies], for: copy)
+        XCTAssertEqual(PlozziOSHomeRowSettingsDestination.choice(for: copy, content: content, visibility: visibility)?.id, copy)
         let collection = CollectionSection(
             source: .init(accountID: "one", collectionID: "weekend", title: "Weekend")
         )
@@ -3161,7 +3165,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         }
     }
 
-    func testAddRowShowsAnEmptyStateWithoutAnEmptyHeading() async throws {
+    func testAddRowOffersUpcomingEvenWhenAllBuiltInRowsAreEnabled() async throws {
         let suite = "HomeAddEmpty.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -3178,7 +3182,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             let lines = try await self.capture(window, name: "Home Add row empty state")
             let text = lines.map(\.0).joined(separator: " ")
             XCTAssertTrue(text.contains("Custom row"), text)
-            XCTAssertTrue(text.contains("No additional rows available."), text)
+            XCTAssertTrue(text.contains("Upcoming row"), text)
             XCTAssertFalse(text.contains("Available rows"), text)
             XCTAssertTrue(text.contains("Next Up is included in Continue Watching."), text)
         }
@@ -3432,12 +3436,12 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 predicate: NSPredicate { _, _ in
                     !inventory.isLoading && inventory.serverFailures.isEmpty
                         && inventory.catalog.sections(in: visibility.visibility).enabled
-                            == [native, .global(.comingSoon), .global(.upcoming)]
+                            == [native, .global(.upcoming)]
                 }, object: nil
             )
             await self.fulfillment(of: [recovered], timeout: 5)
             try visibility.setHomeSectionVisible(true, id: .libraries, catalog: inventory.catalog)
-            XCTAssertEqual(inventory.catalog.sections(in: visibility.visibility).enabled, [native, .global(.comingSoon), .global(.upcoming), .libraries])
+            XCTAssertEqual(inventory.catalog.sections(in: visibility.visibility).enabled, [native, .global(.upcoming), .libraries])
             _ = try await self.capture(window, name: "Preset after server recovery")
         }
     }
@@ -3832,7 +3836,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         }
     }
 
-    func testUpcomingUsesSharedLayoutPickerWithoutOfferingFeedEdits() async throws {
+    func testUpcomingOffersCategoryFiltersAlongsideTheSharedLayoutPicker() async throws {
         let suite = "UpcomingRowEditor.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -3848,6 +3852,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 XCTAssertTrue(lines.contains { $0.contains(style == nil ? "Default" : "Landscape") }, lines.joined(separator: " | "))
                 XCTAssertEqual(lines.contains { $0.contains("Logo") }, style == .landscape)
                 XCTAssertFalse(lines.contains { $0 == "Sort" || $0 == "Filter" })
+                XCTAssertTrue(lines.contains { $0.contains("Series premieres") }, lines.joined(separator: " | "))
             }
         }
     }

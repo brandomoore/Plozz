@@ -726,7 +726,7 @@ public struct HomeAggregator: Sendable {
                         let items: [HomeGlobalRow: [MediaItem]] = [
                             .continueWatching: content.continueWatching,
                             .comingSoon: releaseRows.comingSoon.map(\.item),
-                            .upcoming: releaseRows.upcoming.map(\.item),
+                            .upcoming: releaseRows.releases(including: visibility.upcomingCategories(for: .global(.upcoming))).map(\.item),
                             .watchlist: content.watchlist,
                             .recentlyAdded: HomeRecentlyAddedPolicy.items(
                                 content.recentlyAddedCandidates ?? content.latest,

@@ -87,9 +87,11 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
             return Self(choice: choice, source: .home(row))
         }
         var available = rows.filter { $0.kind != .libraries }.compactMap(entry)
-        let releaseRows = [(HomeGlobalRow.comingSoon, upcoming.comingSoon), (.upcoming, upcoming.upcoming)]
-        let previews = releaseRows.compactMap { kind, releases -> Self? in
-            guard !releases.isEmpty, let choice = shared.first(where: { $0.id == .global(kind) }) else { return nil }
+        let releaseRows = shared.filter(\.id.isUpcoming) + visibility.upcomingCopies
+        let previews = releaseRows.compactMap { choice -> Self? in
+            guard visibility.isHomeRowVisible(choice) else { return nil }
+            let releases = upcoming.releases(including: visibility.upcomingCategories(for: choice.id))
+            guard !releases.isEmpty else { return nil }
             return Self(choice: choice, source: .releases(releases))
         }
         let afterContinueWatching = available.firstIndex { $0.id == .global(.continueWatching) }.map { $0 + 1 } ?? 0
@@ -171,7 +173,7 @@ public struct HomePresentationRow: Identifiable, Equatable, Sendable {
             row = row.resolving(home: [
                 .continueWatching: content.continueWatching,
                 .comingSoon: upcoming.comingSoon.map(\.item),
-                .upcoming: upcoming.upcoming.map(\.item),
+                .upcoming: upcoming.releases(including: visibility.upcomingCategories(for: .global(.upcoming))).map(\.item),
                 .watchlist: content.watchlist,
                 .recentlyAdded: HomeRecentlyAddedPolicy.items(
                     content.recentlyAddedCandidates ?? content.latest,

@@ -224,6 +224,7 @@ extension HomeRowChoice {
             return collectionSection.localizedContentTitle.map(Text.init) ?? Text(verbatim: collectionSection.contentTitle)
         }
         if id == .discovery { return Text("Discovery") }
+        if id.isUpcoming { return Text("Personal releases") }
         return id == .liveTV ? Text("All live sources") : Text("All libraries")
     }
 }
@@ -304,11 +305,31 @@ struct HomeRowLayoutFields: View {
     }
 }
 
+private struct UpcomingRowFilters: View {
+    @Binding var included: Set<UpcomingHomeCategory>
+
+    var body: some View {
+        SettingsSectionGroup("Include") {
+            ForEach(UpcomingHomeCategory.allCases, id: \.self) { category in
+                Toggle(isOn: Binding(
+                    get: { included.contains(category) },
+                    set: { enabled in
+                        if enabled { included.insert(category) } else { included.remove(category) }
+                    }
+                )) { Text(category.title) }
+                .disabled(included == [category])
+                .accessibilityIdentifier("upcoming-include-\(category.rawValue)")
+            }
+        }
+    }
+}
+
 struct HomeRowFieldsEditor: View {
     let choice: HomeRowChoice
     let visibility: HomeLibraryVisibilityModel
     @State private var name: String
     @State private var appearance: HomeRowAppearance
+    @State private var included: Set<UpcomingHomeCategory>
     let isShowcase: Bool
     let sample: HomeRowLayoutSample?
     let spoilers: SpoilerSettings
@@ -320,6 +341,7 @@ struct HomeRowFieldsEditor: View {
         self.visibility = visibility
         _name = State(initialValue: visibility.visibility.homeRowName(for: choice.id) ?? "")
         _appearance = State(initialValue: visibility.visibility.homeRowAppearance(for: choice.id))
+        _included = State(initialValue: visibility.visibility.upcomingCategories(for: choice.id))
         self.isShowcase = isShowcase
         self.sample = sample
         self.spoilers = spoilers
@@ -348,26 +370,33 @@ struct HomeRowFieldsEditor: View {
         #if os(iOS)
         fields.modifier(HomeEditorSaveAction(
             isEnabled: trimmedName != (visibility.visibility.homeRowName(for: choice.id) ?? "")
-                || appearance != visibility.visibility.homeRowAppearance(for: choice.id),
+                || appearance != visibility.visibility.homeRowAppearance(for: choice.id)
+                || (choice.id.isUpcoming && included != visibility.visibility.upcomingCategories(for: choice.id)),
             identifier: "home-section-name-save", action: save
         ))
         #elseif os(tvOS)
         fields.onChange(of: appearance) { _, value in visibility.setHomeRowAppearance(value, for: choice.id) }
+            .onChange(of: included) { _, value in visibility.setUpcomingCategories(value, for: choice.id) }
         #else
         fields
         Button("Save changes", action: save)
         #endif
+        if choice.id.isUpcoming {
+            UpcomingRowFilters(included: $included)
+        }
         if choice.id != .global(.continueWatching) {
             let nativeLandscape = choice.id == .libraries || choice.id == .liveTV || choice.id.libraryKind == .nextUp
                 || choice.serverRow?.section.kind == .nextUp
             let selected = appearance.style ?? sample?.nativeStyle ?? (nativeLandscape ? .landscape : .poster)
             let style = isShowcase ? selected.showcaseStyle : selected
             let title = trimmedName.isEmpty ? choice.homeEditorTitle : Text(verbatim: trimmedName)
-            let releaseCards = appearance.style == nil && (choice.id == .global(.comingSoon) || choice.id == .global(.upcoming))
-            if releaseCards, let releases = sample?.releases, !releases.isEmpty {
+            let releaseCards = appearance.style == nil && choice.id.isUpcoming
+            let releases = sample?.upcoming.map { Array($0.releases(including: included).prefix(8)) } ?? sample?.releases ?? []
+            let items = choice.id.isUpcoming ? releases.map(\.item) : sample?.items ?? []
+            if releaseCards, !releases.isEmpty {
                 HomeRowPreviewView(title: title, releases: releases, spoilers: spoilers)
                     .environment(\.plozzArtworkSettings, cards.artwork)
-            } else if let items = sample?.items, !items.isEmpty {
+            } else if !items.isEmpty {
                 HomeRowPreviewView(title: title, items: items, style: style, spoilers: spoilers, isShowcase: isShowcase)
                     .environment(\.plozzLandscapeTitleLogo, appearance.titleLogo)
                     .environment(\.plozzArtworkSettings, cards.artwork)
@@ -381,6 +410,7 @@ struct HomeRowFieldsEditor: View {
     private func save() {
         visibility.setHomeRowName(name, for: choice.id)
         visibility.setHomeRowAppearance(appearance, for: choice.id)
+        if choice.id.isUpcoming { visibility.setUpcomingCategories(included, for: choice.id) }
         name = visibility.visibility.homeRowName(for: choice.id) ?? ""
     }
 }
@@ -644,6 +674,12 @@ struct HomeAddSectionView: View {
             }
             .accessibilityIdentifier("home-add-collection")
             let catalog = inventory.currentCatalog(libraries: libraries, accounts: accounts, visibility: visibility)
+            HomeEditorLink {
+                AddUpcomingRowView(visibility: visibility, catalog: catalog)
+            } label: {
+                HomeEditorRowLabel(title: Text("Upcoming row"))
+            }
+            .accessibilityIdentifier("home-add-upcoming-copy")
             let disabled = Set(catalog.sections(in: visibility.visibility).disabled)
             let choices = catalog.editableChoices(in: visibility.visibility).filter { disabled.contains($0.id) }
             if !choices.isEmpty {
@@ -651,10 +687,6 @@ struct HomeAddSectionView: View {
                     .font(.headline)
                     .padding(.top, 12)
                     .accessibilityAddTraits(.isHeader)
-            } else if !inventory.isLoading && inventory.serverFailures.isEmpty && inventory.libraryFailures.isEmpty {
-                Text("No additional rows available.")
-                    .plozzForeground(.secondary)
-                    .accessibilityIdentifier("home-add-empty")
             }
             ForEach(choices) { choice in
                 Button {
@@ -686,6 +718,42 @@ struct HomeAddSectionView: View {
                 recommendationScope: homeSnapshot?.recommendationScope, refreshRecommendations: reloadRevision > 0
             )
         }
+    }
+}
+
+private struct AddUpcomingRowView: View {
+    let visibility: HomeLibraryVisibilityModel
+    let catalog: HomeSectionCatalog
+    @State private var name = ""
+    @State private var included = UpcomingHomeCategory.all
+    @State private var failed = false
+    @SettingsPageDismiss private var dismiss
+
+    var body: some View {
+        HomeEditorPage(title: Text("Upcoming row"), showsHeader: true) {
+            SettingsSectionGroup {
+                HomeRowNameField(name: $name, prompt: Text("Upcoming"), identifier: "home-section-name")
+            }
+            UpcomingRowFilters(included: $included)
+            #if !os(iOS)
+            Button("Add row") {
+                do {
+                    try add()
+                    dismiss()
+                } catch { failed = true }
+            }
+            .plozzActionButton(role: .primary)
+            .disabled(included.isEmpty)
+            if failed { InlineErrorMessage(Text("Couldn't update this row. Try again.")) }
+            #endif
+        }
+        #if os(iOS)
+        .modifier(HomeEditorSaveAction(title: Text("Add row"), isEnabled: !included.isEmpty, identifier: "home-upcoming-add", action: add))
+        #endif
+    }
+
+    private func add() throws {
+        try visibility.addUpcomingRow(name: name, categories: included, catalog: catalog)
     }
 }
 

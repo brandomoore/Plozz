@@ -3174,6 +3174,38 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertTrue(thumbnail.isSelected, app.debugDescription)
     }
 
+    func testCreatingANamedUpcomingRowKeepsItsFiltersSeparateFromTheOriginal() {
+        app.launchArguments = ["--collection-settings-fixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        openHomeSections()
+        app.buttons["home-section-add"].tap()
+        app.buttons["home-add-upcoming-copy"].tap()
+        let otherEpisodes = app.switches["upcoming-include-otherEpisodes"]
+        let name = app.textFields["home-section-name"]
+        XCTAssertTrue(name.waitForExistence(timeout: 5), app.debugDescription)
+        reveal(otherEpisodes)
+        tapNativeSwitch(otherEpisodes)
+        XCTAssertEqual(otherEpisodes.value as? String, "0")
+        reveal(name)
+        name.tap()
+        name.typeText("Movie nights")
+        app.buttons["home-upcoming-add"].tap()
+        XCTAssertTrue(app.navigationBars["Add row"].waitForExistence(timeout: 5))
+        app.navigationBars.buttons["BackButton"].tap()
+        let original = app.buttons["home-section-home-upcoming"]
+        reveal(original)
+        original.tap()
+        reveal(otherEpisodes)
+        XCTAssertEqual(otherEpisodes.value as? String, "1")
+        app.navigationBars.buttons["BackButton"].tap()
+        let copy = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "home-section-home-upcoming-")).firstMatch
+        reveal(copy)
+        XCTAssertTrue(copy.label.contains("Movie nights"), copy.label)
+        copy.tap()
+        reveal(otherEpisodes)
+        XCTAssertEqual(otherEpisodes.value as? String, "0")
+    }
+
     func testUpcomingLayoutCanBeSavedAndReset() {
         app.launchArguments = ["--collection-settings-fixture", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()

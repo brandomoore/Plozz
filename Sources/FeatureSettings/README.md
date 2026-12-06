@@ -1104,7 +1104,11 @@ watch history and planning-list behavior are documented in
   the action from the editable rows. Edit/Done switches to native movement controls
   with no Hidden drop zone. Hero and Row style remain separate Home settings.
   Mobile uses the shared page inset without extra gutters.
-  Add row separates **Custom row** from **Available rows** not already
+  **Upcoming** includes movies, series premieres, season premieres, and other
+  episodes by default. Each Upcoming row has its own **Include** choices.
+  **Add row → Upcoming row** creates another copy with its own name and filters;
+  hiding or reordering one doesn't affect another or the full calendar.
+  Add row separates **Custom row** and **Upcoming row** from **Available rows** not already
   shown. Empty results omit the empty heading; discovery failures show source
   errors and Retry instead of claiming no rows are available. A custom row's
   **Content** picker can combine collections, video playlists, video libraries,

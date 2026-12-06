@@ -420,7 +420,7 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
         func perform(_ action: MediaItemAction, on item: MediaItem, context: MediaItemActionContext) {}
     }
 
-    func testVisibleHomeFetchesThePlayableEpisodeAtItsAirTimeWithoutNavigation() async throws {
+    func testVisibleUpcomingCopyFetchesThePlayableEpisodeWhenTheOriginalRowIsHidden() async throws {
         let suite = "HomeEpisodeRelease.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -438,6 +438,9 @@ final class HomeHeroVisibilityPresentationTests: XCTestCase {
         app.selectProfile(profile.id)
         app.settings.hero.settings.isEnabled = false
         let visibility = app.settings.homeVisibility
+        let catalog = HomeSectionCatalog(libraries: [])
+        try visibility.addUpcomingRow(name: "Weekly episodes", categories: [.otherEpisodes], catalog: catalog)
+        try visibility.setHomeSectionVisible(false, id: .global(.upcoming), catalog: catalog)
         let model = HomeViewModel(accounts: [.init(account: provider.account, provider: provider)],
                                   layoutStore: InMemoryHomeLayoutStore(), currentVisibility: { visibility.visibility })
         defer { model.invalidate() }

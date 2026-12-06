@@ -17,7 +17,7 @@ and clears for its own profile. Both shells seed the hero from the prepared
 lineup before live curation. If the first refresh fails, restored discovery rows
 remain visible; Continue Watching still waits for live data.
 
-## Upcoming and Coming Soon
+## Upcoming
 
 `UpcomingFeedLoader` builds the personal release agenda from the active profile's
 authorized accounts, resolved universal watchlist and own Seerr requests. It reads
@@ -169,7 +169,7 @@ date rails; native focus brings the header back into view. On mobile, Calendar
 and Filters remain in the native navigation toolbar while the agenda scrolls,
 without a duplicate page title. The shared
 active-profile Settings control sits separately to their right, both in the
-Upcoming tab and when opened from Coming Soon.
+Upcoming tab and when opened from a Home row.
 The partial-refresh footer applies to the entire feed, not the final date:
 it preserves Retry when history, requests, or release-date lookups fail, even
 when other sources supplied usable releases.
@@ -207,7 +207,7 @@ vertical stack, matching Home's scrolling structure. Release IDs remain the card
 identity, preserving separate releases of the same title, episode captions, and
 Hide title actions. Episode numbers or grouped episode counts appear in the
 poster's subtitle, without extra containers or changes to the underlying
-detail-navigation item. The separate Home release rows use the artwork cards
+detail-navigation item. The Upcoming Home row uses the artwork cards
 described below.
 
 On TV, a seven-day calendar sits above the date rails and scrolls away with them.
@@ -231,7 +231,7 @@ actual focus retains the much stronger native highlight and contrasting text.
 
 The presentation hosts support `--upcoming-capture-fixture` (Upcoming) and
 `--upcoming-capture-fixture --capture-home` (the production Home screen with
-Continue Watching, Coming Soon, Upcoming and Recently Added). These previews use sample
+Continue Watching, Upcoming and Recently Added). These previews use sample
 dates/history and public artwork, not a signed-in account; Home's hero is disabled.
 Mobile previews mount the production `PlozziOSTabShell`, including its navigation
 and appearance bridges, with a seeded feed loader rather than live release lookup.
@@ -307,10 +307,14 @@ fallback failures remain distinguishable from that result.
 Unavailable listings are not cached as authoritative negatives, so Retry
 can recover subject to the provider's existing outage cooldown.
 
-Coming Soon shows upcoming digital movie releases and series or season premieres.
-Upcoming shows the next episode of each ongoing show. Both Home rows skip episodes
-the active viewer has watched. While a playable episode is in the viewer's visible
-Continue Watching row, neither release row advertises the same show's next date.
+Home has one Upcoming row by default. It shows the next matching event for each
+title, ordered by date: digital movie releases, series premieres, season premieres,
+and other episodes. In Home rows, edit Upcoming to choose which categories it
+includes. **Add row → Upcoming row** creates another independently named and
+positioned row; for example, keep movies and premieres together and put weekly
+episodes in their own row. Each row filters before taking its first 20 titles.
+All copies skip episodes the active viewer has watched. While a playable episode
+is in the viewer's visible Continue Watching row, Home omits that show's next date.
 Home uses the current history row for that decision, even if the calendar was
 loaded earlier. Once the viewer catches up, the next announced release can return.
 A visible Home rechecks provider history at a listed episode's air time, or at the
@@ -320,9 +324,9 @@ A release date alone never creates a
 playable card or overrides the viewer's Next Up settings. An episode with
 a known air time drops out at that time; a date-only episode stays eligible through
 its local air date unless the viewer's episode history rules it out. A batch shows
-only its remaining episodes and stays in Coming Soon while it includes the premiere.
+only its remaining episodes and counts as a premiere while it includes the opener.
 The full calendar keeps the original release dates and complete batches.
-Both Home release rows default to artwork cards. On iPhone and iPad their
+Upcoming rows default to artwork cards. On iPhone and iPad their
 artwork matches landscape Continue Watching's series-artwork width, height,
 and gaps at the same density and text size. Apple TV retains its 4:3 layout. Like Continue Watching,
 they mirror the bottom edge of the picture beneath the logo (or text title),
@@ -332,16 +336,15 @@ The date has two lines: an abbreviated weekday for the viewer’s current calend
 week, or an abbreviated month otherwise, above the day number. The number always
 shares its baseline with the release cue. The footer places that baseline and
 both side edges at the Continue Watching content inset. These are part of the card,
-not optional captions. Editing either row can restore Posters or Landscape independently,
+not optional captions. Editing a row can restore Posters or Landscape independently,
 or select Featured; saved overrides are not migrated. Poster and Landscape keep
 their usual caption policy. Showcase still reports the focused release to the hero.
 The calendar keeps its date headings
 even with labels off; its poster captions describe the episode or premiere without
 repeating the heading date.
-Both rows use the personal agenda, sort by date, and allow up to 20 titles **each**.
-They respect hidden titles but not agenda filters. Both are enabled by default and
-can be hidden, renamed or reordered independently. A profile that hid the old
-mixed row starts with both hidden. See All on either row opens the full Upcoming
+Each row respects hidden titles but not agenda filters. Removing the built-in
+Coming Soon row doesn't combine saved preferences or change the calendar.
+See All on any Upcoming row opens the full Upcoming
 agenda even when that destination is hidden from primary navigation.
 The destination participates in all TV navigation styles and mobile's existing
 tab/More/sidebar arrangement. The TV Home row uses the shared native media rail,

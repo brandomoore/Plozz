@@ -1027,7 +1027,7 @@ public struct HomeView: View {
         if configuredServerCount == 0 { return .noServersConfigured }
         if enabledServerCount == 0 { return .allServersSwitchedOff }
         if visibility.visibility.rowCustomization != nil, let content = viewModel.state.value {
-            let choices = HomeRowChoice.shared
+            let choices = HomeRowChoice.shared + visibility.visibility.upcomingCopies
                 + content.libraries.filter { visibility.isEnabled($0.key) }.flatMap(HomeRowChoice.baseRows)
                 + content.librarySections.flatMap { group in
                     group.sections.map { HomeRowChoice(section: $0, library: group.library) }

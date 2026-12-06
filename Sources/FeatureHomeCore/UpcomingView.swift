@@ -700,7 +700,7 @@
         #endif
 
         public init(
-            title: Text = Text("Coming Soon"),
+            title: Text = Text("Upcoming"),
             releases: [UpcomingRelease],
             layout: CollectionSection.CardStyle? = nil, spoilers: SpoilerSettings = .default,
             isShowcase: Bool = false,

@@ -37,7 +37,7 @@ public struct HomeSectionCatalog: Equatable, Sendable {
                     ? choices.compactMap(\.library).first { $0.key == section.sources.first?.libraryKey } : nil
             )
         }
-        return (choices + collectionChoices).filter { choice in
+        return (choices + visibility.upcomingCopies + collectionChoices).filter { choice in
             if let section = choice.collectionSection,
                section.sources.allSatisfy({ $0.libraryKey.map(visibility.isEnabled) == false }) { return false }
             if let key = choice.library?.key, !visibility.isEnabled(key) { return false }
