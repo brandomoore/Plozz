@@ -54,7 +54,7 @@ no focus effect may cover a neighboring logo, programme or row. Custom focus
 preferences retain the existing fallback. Row heights and font sizes are unchanged.
 Guide labels read native focus directly to switch their neutral highlight and
 contrasting text together, without glass or a focus animation. Resting controls
-retain their lightweight tile fills. Sidebar controls keep native Liquid Glass.
+retain their lightweight tile fills.
 Focused elapsed time keeps the highlight brightness; a translucent dark
 shading behind the label dims only the remaining time. It follows the time
 direction in RTL, clamps to the cell, and does not invent progress for future
@@ -277,9 +277,9 @@ Other pages' profile shortcuts are unchanged. Category tiles use
 shorter minimum heights while retaining channel counts and Dynamic Type growth.
 On Apple TV, the categories sidebar places the same source menu above
 **Search**, with icon-only **Multiviews** and **Manage channels** buttons beside
-Search. These use the same native Liquid Glass treatment as detail-page actions,
-with native regular sizing and the detail actions' 30-point icons in 38-point
-labels. Both control rows span the same width as the categories. The viewport
+Search. These use native bordered buttons. On tvOS 26, leave the system fill
+untinted so idle controls stay subdued and the whole focused button stands out.
+Both control rows span the same width as the categories. The viewport
 leaves room outside those bounds for native shadows while the leading fade
 still ends before pinned navigation icons. There is no second custom background or focus outline,
 and accessible names and help text are retained.

@@ -305,10 +305,16 @@ private struct PrototypeSidebarNativeControl: ViewModifier {
 
     func body(content: Content) -> some View {
         sized(content)
-            .plozzActionButton(role: .secondary)
+            .buttonStyle(.bordered)
             .buttonBorderShape(iconOnly ? .circle : .capsule)
             .controlSize(.regular)
-            .tint(palette.accent)
+            .tint(sidebarTint)
+    }
+
+    private var sidebarTint: Color? {
+        // On tvOS 26 a bordered button uses the tint as its entire resting fill.
+        if #available(tvOS 26.0, *) { return nil }
+        return palette.accent
     }
 
     @ViewBuilder private func sized(_ content: Content) -> some View {
