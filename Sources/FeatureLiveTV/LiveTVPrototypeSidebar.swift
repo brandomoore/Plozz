@@ -147,7 +147,7 @@ struct PrototypeBrowseSidebar: View {
                                 .contentShape(Rectangle())
                             }
                             #if os(tvOS)
-                            .buttonStyle(PrototypeButtonStyle(padded: false, surface: .control))
+                            .buttonStyle(PrototypeButtonStyle(padded: false, surface: .category))
                             .focusEffectDisabled()
                             .onMoveCommand { move(from: .category(category), direction: $0) }
                             #else

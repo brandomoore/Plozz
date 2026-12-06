@@ -384,7 +384,7 @@ struct PrototypeGuideStationStyle: ViewModifier {
 }
 
 enum PrototypeButtonSurface: Equatable {
-    case standard, guide, station, program, control
+    case standard, guide, station, program, control, category
 }
 
 private struct PrototypeButtonBody: View {
@@ -408,7 +408,7 @@ private struct PrototypeButtonBody: View {
         case .standard: PrototypeLayout.radius
         case .guide, .station: PrototypeLayout.rowRadius
         case .program: PrototypeLayout.programRadius
-        case .control: PrototypeLayout.controlRadius
+        case .control, .category: PrototypeLayout.controlRadius
         }
     }
 
@@ -420,7 +420,7 @@ private struct PrototypeButtonBody: View {
         case .guide, .station: return .clear
         case .program:
             return palette.fillSubtle.opacity(reduceTransparency || contrast == .increased ? 1 : 0.45)
-        case .control: return .clear
+        case .control, .category: return .clear
         }
     }
 
@@ -438,9 +438,13 @@ private struct PrototypeButtonBody: View {
         configuration.label
             .foregroundStyle(solidFocus ? palette.onAccent : palette.primaryText)
             .padding(padded ? PrototypeLayout.gap : 0)
-            .background(
-                fill, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            )
+            .background {
+                if surface == .category {
+                    Capsule(style: .continuous).fill(fill)
+                } else {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).fill(fill)
+                }
+            }
             .overlay {
                 if (focused || showsTouchSelection) && !solidFocus {
                     PrototypeFocusOutline(

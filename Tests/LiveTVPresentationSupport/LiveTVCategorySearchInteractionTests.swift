@@ -6,6 +6,42 @@ import UIKit
 
 @MainActor
 final class LiveTVCategorySearchInteractionTests: XCTestCase {
+    #if os(tvOS)
+    func testCategoryFocusHasCapsuleEndsWithoutChangingSelection() throws {
+        let app = launch()
+        defer { app.terminate() }
+        let all = app.buttons["live-tv-sidebar-category-all"]
+        XCTAssertTrue(all.waitForExistence(timeout: 15))
+        focus(all, in: app)
+        XCUIRemote.shared.press(.down)
+        let next = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND identifier != %@ AND hasFocus == true",
+            "live-tv-sidebar-category-", all.identifier
+        )).firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertTrue(all.isSelected)
+        XCTAssertFalse(next.isSelected)
+
+        let image = try XCTUnwrap(next.screenshot().image.cgImage)
+        // Near the top of a capsule, both ends still show the dark sidebar.
+        let strip = try XCTUnwrap(image.cropping(to: CGRect(
+            x: 0, y: image.height / 12, width: image.width, height: 1
+        )))
+        var gray = [UInt8](repeating: 0, count: strip.width)
+        try gray.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(
+                data: bytes.baseAddress, width: strip.width, height: 1, bitsPerComponent: 8,
+                bytesPerRow: strip.width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0
+            ))
+            context.draw(strip, in: CGRect(x: 0, y: 0, width: strip.width, height: 1))
+        }
+        let inset = image.height / 6
+        let middle = Int(gray[strip.width / 2])
+        XCTAssertGreaterThan(middle - Int(gray[inset]), 100)
+        XCTAssertGreaterThan(middle - Int(gray[strip.width - 1 - inset]), 100)
+    }
+    #endif
+
     func testSingleSourceMenuShowsItsNameAndAddSourceWithoutAll() {
         let app = launch(managedSourceSetup: true, disabledSource: true)
         defer { app.terminate() }
