@@ -2339,6 +2339,19 @@ encrypted fields in an isolated zone; old clients cannot erase them.
 Parental approvals, history grants and channel health remain device-local.
 Server sign-in credentials retain their existing authorization flow.
 
+**Sync Channel Schedules** is a device-local choice under iCloud Sync. Turning it
+off keeps the current Plozz Channels guide usable and stops this installation from
+publishing or applying generated schedules. It does not stop source, favorite, or
+channel-organization sync. The transport still mirrors the shared Live TV zone.
+
+On rejoin, each profile keeps its local guide until a complete, verified shared
+lineup is available. The device checks the zone inventory, reuses unchanged record
+payloads and stages every referenced snapshot before replacing the timetable.
+Offline edits are not merged into the shared guide. A manual channel absent from
+the shared lineup stays local; an explicit shared channel tombstone is respected.
+A verified empty profile can seed from local schedules only without evidence of
+a previous shared guide. A failed fetch is not an empty profile.
+
 Server-source enablement and enrollment suppression travel through the
 non-secret portable channel. Incoming state cannot overwrite a local re-add,
 removal, or enablement change that has not been captured. A captured server

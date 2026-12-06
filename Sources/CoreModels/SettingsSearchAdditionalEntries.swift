@@ -261,7 +261,7 @@ extension SettingsSearchCatalog {
         .init("top-shelf-recent", page: .topShelf, title: "Recently Added",
               keywords: "Apple TV top shelf launcher home screen preview", platform: .television),
         .init("icloud-sync", page: .sync, title: "iCloud Sync",
-              keywords: "iCloud sync synchronize backup settings devices household"),
+              keywords: "iCloud sync synchronize backup settings devices household Plozz Channels Live TV guide schedules"),
         .init("metadata-order-mode", page: .metadata, title: "Order",
               keywords: "metadata providers priority information artwork source"),
         .init("metadata-provider-priority-enabled", page: .metadata, title: "Provider priority",

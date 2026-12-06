@@ -1249,6 +1249,14 @@ public struct SettingsView: View {
                     }
                 }
 
+                if syncEnabled, onSetSyncEnabled != nil {
+                    SettingsPanel(title: "Sync on This Device",
+                                  footer: "Turning this on uses each profile’s shared Plozz Channels guide on this device.") {
+                        ChannelScheduleSyncToggle { onSyncNow?() }
+                            .modifier(SyncRecoveryDisabled(provider: syncStatusSummary))
+                    }
+                }
+
                 if let onSetUpAnotherDevice {
                     SettingsPanel(contentPadding: .settingsPanelRowContent) {
                         setUpAnotherDeviceRow(onSetUpAnotherDevice)

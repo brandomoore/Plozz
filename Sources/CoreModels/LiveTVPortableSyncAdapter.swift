@@ -215,12 +215,14 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
     }
 
     private enum JournalWrite: Sendable {
+        case remove
         case bytes(Data)
         case record(StoredRecord, packed: Bool, size: Int, oldSize: Int, oldCharge: Int)
 
         enum Order: CaseIterable { case releasesBudget, shrinksLegacyFile, growsFile }
 
         var writeOrder: Order {
+            if case .remove = self { return .releasesBudget }
             guard case let .record(_, _, size, oldSize, oldCharge) = self else { return .growsFile }
             // A legacy file can shrink on disk while its compacted payload grows.
             if size <= oldCharge { return .releasesBudget }
@@ -229,6 +231,7 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
 
         func encoded() throws -> Data {
             switch self {
+            case .remove: throw LiveTVPortableStateError.invalidRecord
             case .bytes(let bytes): return bytes
             case .record(let record, let packed, _, _, _): return try record.encoded(packed: packed)
             }
@@ -246,6 +249,7 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         var clearedIdentityHintFingerprints: [String: String]?
         var libraryReviewIDs: Set<String>?
         var snapshotRetirementCandidates: Set<UUID>?
+        var localOnlyLibraryIDs: Set<UUID>?
         var hydratedConsentRevision: String?
     }
 
@@ -484,7 +488,11 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
                 for (url, write) in writes where url.lastPathComponent != "observed-local.json"
                     && write.writeOrder == order {
                     try Task.checkCancellation()
-                    try autoreleasepool { try writeFile(write.encoded(), url) }
+                    if case .remove = write {
+                        try FileManager.default.removeItem(at: url)
+                    } else {
+                        try autoreleasepool { try writeFile(write.encoded(), url) }
+                    }
                 }
             }
             if let write = writes[directory.appendingPathComponent("observed-local.json")] {
@@ -790,7 +798,7 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
                   (try? validatedRecord(value, key: key)) != nil else { continue }
             records[name] = try validatedRecord(value, key: key).bytes
         }
-        let previousSnapshotIDs = try referencedSnapshotIDs(in: records)
+        let previousSnapshotIDs = libraryDefinitions == nil ? [] : try referencedSnapshotIDs(in: records)
         var observed = try readObserved()
         let configuration = try sourceConfiguration(sourceStore)
         let localPreferences = try preferences.load()
@@ -979,11 +987,49 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         return records
     }
 
+    public func localOnlyLibraryIDs() throws -> Set<UUID> {
+        try readObserved().localOnlyLibraryIDs ?? []
+    }
+
+    /// Replace only this profile's schedule journal after a complete, verified
+    /// fetch. Absence here removes a local receipt, never a CloudKit record.
+    @MainActor public func adoptScheduleBaseline(
+        _ baseline: [SyncRecordID: Data], sharedIDs: Set<UUID>, localOnly: Set<UUID>
+    ) throws {
+        guard stagedWrites != nil else { throw PreparationError.preparationRequired }
+        var journal = try readJournal()
+        var observed = try readObserved()
+        for (name, bytes) in baseline {
+            guard let key = LiveTVPortableRecordKey.parse(name), key.isSchedule, key.profileID == profileID else {
+                throw LiveTVPortableStateError.wrongProfile
+            }
+            _ = try validatedRecord(bytes, key: key)
+        }
+        for name in journal.records.keys where baseline[name] == nil
+            && LiveTVPortableRecordKey.parse(name)?.isSchedule == true {
+            let url = directory.appendingPathComponent(Self.digest(name)).appendingPathExtension("record")
+            stagedWrites?[url] = .remove
+            journal.records[name] = nil
+            journal.decoded[name] = nil
+            journal.stored[name] = nil
+            journal.storedCharges[name] = nil
+            journal.legacySizes[name] = nil
+        }
+        preparedJournal?.journal = journal
+        try write(journal.records.merging(baseline) { _, cloud in cloud }, appliedNames: Set(baseline.keys))
+        observed.libraryIDs = Set(sharedIDs.map(\.uuidString))
+        observed.pendingLibraryIDs = []
+        observed.libraryReviewIDs = nil
+        observed.snapshotRetirementCandidates = nil
+        observed.localOnlyLibraryIDs = localOnly.isEmpty ? nil : localOnly
+        try writeObserved(observed)
+    }
+
     /// Applies only this profile's explicit records. Playlist descriptors without
     /// local secure setup remain pending; no URL or parent grant is synthesized.
     public func apply(
         _ changes: SyncLocalChanges, sourceStore: any LiveTVSourcesStoring,
-        includeLibrarySnapshots: Bool = true, localCaptureDigests: [SyncRecordID: Data]? = nil
+        includeLibrarySnapshots: Bool = true, includeLibraries: Bool = true, localCaptureDigests: [SyncRecordID: Data]? = nil
     ) throws -> LiveTVPortableImport {
         guard isEnabled else { return LiveTVPortableImport() }
         coordinator.operationLock.lock()
@@ -1271,7 +1317,7 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         let reportRevision = try preparedJournalRevision()
         try populatePending(
             records, configuration: configuration, report: &report,
-            includeLibrarySnapshots: includeLibrarySnapshots
+            includeLibrarySnapshots: includeLibrarySnapshots, includeLibraries: includeLibraries
         )
         guard isCurrentJournalRevision(reportRevision) else { throw PreparationError.journalChanged }
         report.journalRevision = reportRevision
@@ -1286,7 +1332,7 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
     }
 
     public func pending(
-        sourceStore: any LiveTVSourcesStoring, includeLibrarySnapshots: Bool = true
+        sourceStore: any LiveTVSourcesStoring, includeLibrarySnapshots: Bool = true, includeLibraries: Bool = true
     ) throws -> LiveTVPortableImport {
         coordinator.operationLock.lock()
         defer { coordinator.operationLock.unlock() }
@@ -1298,7 +1344,7 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
         var report = LiveTVPortableImport()
         try populatePending(
             records, configuration: configuration, report: &report,
-            includeLibrarySnapshots: includeLibrarySnapshots
+            includeLibrarySnapshots: includeLibrarySnapshots, includeLibraries: includeLibraries
         )
         guard isCurrentJournalRevision(reportRevision) else { throw PreparationError.journalChanged }
         report.journalRevision = reportRevision
@@ -1493,12 +1539,12 @@ public final class LiveTVPortableSyncAdapter: @unchecked Sendable {
 
     private func populatePending(
         _ records: [String: Data], configuration: LiveTVSourcesConfiguration,
-        report: inout LiveTVPortableImport, includeLibrarySnapshots: Bool
+        report: inout LiveTVPortableImport, includeLibrarySnapshots: Bool, includeLibraries: Bool
     ) throws {
         var parts: [UUID: [(LiveTVPortableRecordKey, Data)]] = [:]
         var definitions: [LibraryChannelDefinition] = []
         let observed = try readObserved()
-        let pendingLibraryIDs = observed.pendingLibraryIDs
+        let pendingLibraryIDs = includeLibraries ? observed.pendingLibraryIDs : []
         report.libraryReviewIDs = Set((observed.libraryReviewIDs ?? [])
             .intersection(pendingLibraryIDs).compactMap(UUID.init(uuidString:)))
         let localPlaylists = Set(configuration.playlists.map(\.id))

@@ -1551,6 +1551,9 @@ watch history and planning-list behavior are documented in
   without a subtitle-download provider. TV uses the shared whole-row menu in Subtitles;
   mobile includes it in Subtitles > Behavior. Prefer SDH permits regular-subtitle
   fallback; Only SDH does not. The same saved preference also filters searches.
+- **iCloud Sync > Sync Channel Schedules** controls the generated Plozz Channels guide for
+  every profile on this device, not other devices. It defaults on under existing iCloud consent.
+  Re-enabling adopts each profile's shared guide; other Live TV preferences continue syncing.
 - **iCloud Sync > Troubleshooting** remains reachable with sync off. The grouped
   breakdown is an on-demand local-ledger snapshot of encoded payload bytes and
   record counts, not an iCloud quota or network-usage measurement. Pending uploads

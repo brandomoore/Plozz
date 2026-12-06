@@ -14,6 +14,7 @@ public struct SyncSetupFeatureFlag: Sendable {
     private static let manualSetupKey = "com.plozz.syncSetup.manualSetupPending"
     private static let manualSetupCompletionKey = "com.plozz.syncSetup.manualSetupCompletedProfile"
     private static let restorationKey = "com.plozz.syncSetup.initialRestorationPending"
+    private static let participationEpochKey = "com.plozz.syncSetup.participationEpoch"
 
     private let defaults: UserDefaults
     public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
@@ -47,6 +48,7 @@ public struct SyncSetupFeatureFlag: Sendable {
     }
 
     public var allowsAutomaticSync: Bool { isEnabled && !isManualSetupPending }
+    var participationEpoch: String { defaults.string(forKey: Self.participationEpochKey) ?? "initial" }
 
     public var needsLaunchPreparation: Bool {
         defaults.object(forKey: Self.storageKey) == nil
@@ -73,6 +75,9 @@ public struct SyncSetupFeatureFlag: Sendable {
             return defaults.bool(forKey: Self.storageKey)
         }
         nonmutating set {
+            if !newValue, isEnabled {
+                defaults.set(UUID().uuidString, forKey: Self.participationEpochKey)
+            }
             defaults.set(newValue, forKey: Self.storageKey)
             if !newValue {
                 isManualSetupPending = false

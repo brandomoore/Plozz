@@ -190,6 +190,15 @@ struct PlozziOSSyncSetupSettingsView: View {
                 Text("Keep profiles, settings, watchlist, and supported sign-ins in sync across your devices.")
             }
 
+            if appModel.syncSetup.isEnabled {
+                SettingsSectionGroup("Sync on This Device") {
+                    ChannelScheduleSyncToggle { appModel.syncCloudNow() }
+                        .disabled(appModel.cloudSyncStatus.isRecovering)
+                } footer: {
+                    Text("Turning this on uses each profile’s shared Plozz Channels guide on this device.")
+                }
+            }
+
             SettingsSectionGroup("Set Up Another Device") {
                 if model.nearbyDevices.isEmpty {
                     HStack(spacing: 12) {
