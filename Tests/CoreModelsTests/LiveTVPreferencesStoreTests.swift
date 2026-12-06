@@ -282,4 +282,28 @@ final class LiveTVPreferencesStoreTests: XCTestCase {
             XCTAssertEqual(error as? LiveTVPreferencesStoreError, .invalidStoredValue)
         }
     }
+
+    func testPreferencesStoreReadCacheTracksExternalMutationsDeletionAndCorruption() throws {
+        let defaults = makeDefaults()
+        let store = LiveTVPreferencesStore(defaults: defaults, namespace: "profile-cache")
+        let first = LiveTVPreferences(favoriteIDs: ["ch-1"], recentChannelIDs: ["ch-1"])
+        try store.save(first)
+        XCTAssertEqual(try store.load(), first)
+
+        // Fresh store instance hits cache and still observes external UserDefaults writes.
+        let second = LiveTVPreferences(favoriteIDs: ["ch-2"], recentChannelIDs: ["ch-2", "ch-1"])
+        let key = SettingsKey.scoped(LiveTVPreferencesStore.baseKey, namespace: "profile-cache")
+        defaults.set(try JSONEncoder().encode(second), forKey: key)
+        XCTAssertEqual(try LiveTVPreferencesStore(defaults: defaults, namespace: "profile-cache").load(), second)
+
+        // External corruption is still reported and never masked by cached value.
+        defaults.set(Data("broken".utf8), forKey: key)
+        XCTAssertThrowsError(try store.load()) { error in
+            XCTAssertEqual(error as? LiveTVPreferencesStoreError, .decodingFailed)
+        }
+
+        // External removal returns .empty.
+        defaults.removeObject(forKey: key)
+        XCTAssertEqual(try store.load(), .empty)
+    }
 }

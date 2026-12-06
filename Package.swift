@@ -1042,6 +1042,10 @@ let package = Package(
             dependencies: ["CoreModels", "CoreUI", "TestSupportPerformance"]
         ),
         .testTarget(
+            name: "CoreSecureStoreTests",
+            dependencies: ["CoreSecureStore", "CoreModels"]
+        ),
+        .testTarget(
             name: "CrashReportingTests",
             dependencies: ["CrashReporting", "TestSupportNetworking"]
         ),

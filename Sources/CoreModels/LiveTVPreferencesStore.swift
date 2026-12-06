@@ -227,8 +227,23 @@ public enum LiveTVPreferencesStoreError: Error, Equatable, Sendable {
 public final class LiveTVPreferencesStore: LiveTVPreferencesStoring, @unchecked Sendable {
     static let baseKey = "com.plozz.liveTV.preferences"
 
+    private struct CacheKey: Hashable, Sendable {
+        let defaultsID: ObjectIdentifier
+        let key: String
+    }
+
+    private struct CachedEntry: Sendable {
+        let rawData: Data
+        let preferences: LiveTVPreferences
+    }
+
+    private static let cacheLock = NSLock()
+    private static var cache: [CacheKey: CachedEntry] = [:]
+    private static let maxCacheEntries = 64
+
     private let defaults: UserDefaults
     private let key: String
+    private let cacheKey: CacheKey
     private let lock = NSLock()
 
     /// - Parameter namespace: per-profile scope. `nil` (the default/primary
@@ -236,7 +251,9 @@ public final class LiveTVPreferencesStore: LiveTVPreferencesStoring, @unchecked 
     ///   `Profile.id`.
     public init(defaults: UserDefaults = .standard, namespace: String? = nil) {
         self.defaults = defaults
-        self.key = SettingsKey.scoped(Self.baseKey, namespace: namespace)
+        let scopedKey = SettingsKey.scoped(Self.baseKey, namespace: namespace)
+        self.key = scopedKey
+        self.cacheKey = CacheKey(defaultsID: ObjectIdentifier(defaults), key: scopedKey)
     }
 
     public func load() throws -> LiveTVPreferences {
@@ -270,20 +287,50 @@ public final class LiveTVPreferencesStore: LiveTVPreferencesStoring, @unchecked 
             _ = try loadLocked()
         }
         defaults.set(encoded, forKey: key)
+        Self.storeCached(CachedEntry(rawData: encoded, preferences: preferences), for: cacheKey)
         didSave = true
     }
 
     private func loadLocked() throws -> LiveTVPreferences {
         guard let stored = defaults.object(forKey: key) else {
+            Self.evictCached(for: cacheKey)
             return .empty
         }
         guard let data = stored as? Data else {
+            Self.evictCached(for: cacheKey)
             throw LiveTVPreferencesStoreError.invalidStoredValue
         }
+        if let cached = Self.cachedEntry(for: cacheKey), cached.rawData == data {
+            return cached.preferences
+        }
         do {
-            return try JSONDecoder().decode(LiveTVPreferences.self, from: data)
+            let decoded = try JSONDecoder().decode(LiveTVPreferences.self, from: data)
+            Self.storeCached(CachedEntry(rawData: data, preferences: decoded), for: cacheKey)
+            return decoded
         } catch {
+            Self.evictCached(for: cacheKey)
             throw LiveTVPreferencesStoreError.decodingFailed
         }
+    }
+
+    private static func cachedEntry(for key: CacheKey) -> CachedEntry? {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        return cache[key]
+    }
+
+    private static func storeCached(_ entry: CachedEntry, for key: CacheKey) {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        if cache.count >= maxCacheEntries, cache[key] == nil {
+            cache.removeAll(keepingCapacity: true)
+        }
+        cache[key] = entry
+    }
+
+    private static func evictCached(for key: CacheKey) {
+        cacheLock.lock()
+        defer { cacheLock.unlock() }
+        cache.removeValue(forKey: key)
     }
 }

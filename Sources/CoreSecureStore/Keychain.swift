@@ -42,6 +42,75 @@ public enum KeychainError: Error, Equatable {
 /// entitlement is unavailable so sign-in does not hard-break. Non-recreatable
 /// durable local state disables that fallback through
 /// `DurableLocalStateStoreFactory` and surfaces the storage failure instead.
+/// In-process read-through cache for local (`!synchronizable`) Keychain items.
+///
+/// Keychain XPC calls (`SecItemCopyMatching`) are synchronous and cost ~5-15 ms
+/// each on tvOS/iOS, which adds up to hundreds of milliseconds on the main actor
+/// when authorization/settings stores query the same local keys repeatedly during
+/// a channel switch. Synchronizable (iCloud Keychain) items are never cached
+/// because they can change externally; errors are never cached; and every
+/// mutation bumps `generation` and invalidates matching keys so concurrent reads
+/// cannot store stale values.
+final class KeychainReadCache: @unchecked Sendable {
+    struct Key: Hashable {
+        let service: String
+        let userIndependent: Bool
+        let fallbackToPerUser: Bool
+        let account: String
+    }
+
+    static let defaultMaxEntries = 128
+    static let shared = KeychainReadCache()
+
+    private let lock = NSLock()
+    private let maxEntries: Int
+    private var values: [Key: String?] = [:]
+    private var generation: UInt64 = 0
+
+    init(maxEntries: Int = defaultMaxEntries) {
+        self.maxEntries = max(1, maxEntries)
+    }
+
+    var count: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return values.count
+    }
+
+    func lookup(_ key: Key) -> (hit: Bool, value: String?, generation: UInt64) {
+        lock.lock()
+        defer { lock.unlock() }
+        if let value = values[key] {
+            return (true, value, generation)
+        }
+        return (false, nil, generation)
+    }
+
+    func store(_ value: String?, for key: Key, ifGeneration expectedGeneration: UInt64) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard generation == expectedGeneration else { return }
+        if values.count >= maxEntries, values[key] == nil {
+            values.removeAll(keepingCapacity: true)
+        }
+        values[key] = value
+    }
+
+    func invalidate(service: String, account: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        generation &+= 1
+        values = values.filter { !($0.key.service == service && $0.key.account == account) }
+    }
+
+    func invalidate(service: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        generation &+= 1
+        values = values.filter { $0.key.service != service }
+    }
+}
+
 public struct KeychainStore: SecureStore {
     private let service: String
     private let userIndependent: Bool
@@ -94,8 +163,25 @@ public struct KeychainStore: SecureStore {
             && (status == errSecMissingEntitlement || status == errSecParam)
     }
 
+    private func cacheKey(for key: String) -> KeychainReadCache.Key {
+        KeychainReadCache.Key(
+            service: service,
+            userIndependent: userIndependent,
+            fallbackToPerUser: fallbackToPerUser,
+            account: key
+        )
+    }
+
     public func setString(_ value: String, for key: String) throws {
         guard let data = value.data(using: .utf8) else { throw KeychainError.encodingFailed }
+        if !synchronizable {
+            KeychainReadCache.shared.invalidate(service: service, account: key)
+        }
+        defer {
+            if !synchronizable {
+                KeychainReadCache.shared.invalidate(service: service, account: key)
+            }
+        }
 
         func upsert(useUserIndependent: Bool) -> OSStatus {
             let query = baseQuery(for: key, userIndependent: useUserIndependent)
@@ -126,6 +212,14 @@ public struct KeychainStore: SecureStore {
 
     public func insertStringIfAbsent(_ value: String, for key: String) throws -> Bool {
         guard let data = value.data(using: .utf8) else { throw KeychainError.encodingFailed }
+        if !synchronizable {
+            KeychainReadCache.shared.invalidate(service: service, account: key)
+        }
+        defer {
+            if !synchronizable {
+                KeychainReadCache.shared.invalidate(service: service, account: key)
+            }
+        }
 
         func add(useUserIndependent: Bool) -> OSStatus {
             var query = baseQuery(for: key, userIndependent: useUserIndependent)
@@ -147,6 +241,16 @@ public struct KeychainStore: SecureStore {
     }
 
     public func readString(for key: String) throws -> String? {
+        let keyForCache = cacheKey(for: key)
+        var cacheGeneration: UInt64?
+        if !synchronizable {
+            let cached = KeychainReadCache.shared.lookup(keyForCache)
+            if cached.hit {
+                return cached.value
+            }
+            cacheGeneration = cached.generation
+        }
+
         func copy(useUserIndependent: Bool) -> (OSStatus, AnyObject?) {
             var query = baseQuery(for: key, userIndependent: useUserIndependent)
             query[kSecReturnData as String] = true
@@ -165,6 +269,9 @@ public struct KeychainStore: SecureStore {
             guard let value = String(data: data, encoding: .utf8) else {
                 throw KeychainError.encodingFailed
             }
+            if let cacheGeneration {
+                KeychainReadCache.shared.store(value, for: keyForCache, ifGeneration: cacheGeneration)
+            }
             return value
         }
 
@@ -176,7 +283,12 @@ public struct KeychainStore: SecureStore {
         // Read per-user and, when the shared store is usable, promote the value
         // so every Apple TV system user sees it from then on.
         guard userIndependent, fallbackToPerUser else {
-            if status == errSecItemNotFound { return nil }
+            if status == errSecItemNotFound {
+                if let cacheGeneration {
+                    KeychainReadCache.shared.store(nil, for: keyForCache, ifGeneration: cacheGeneration)
+                }
+                return nil
+            }
             throw KeychainError.unexpectedStatus(status)
         }
         guard status == errSecItemNotFound
@@ -185,14 +297,23 @@ public struct KeychainStore: SecureStore {
             throw KeychainError.unexpectedStatus(status)
         }
         let (fallbackStatus, fallbackResult) = copy(useUserIndependent: false)
-        if fallbackStatus == errSecItemNotFound { return nil }
+        if fallbackStatus == errSecItemNotFound {
+            if let cacheGeneration {
+                KeychainReadCache.shared.store(nil, for: keyForCache, ifGeneration: cacheGeneration)
+            }
+            return nil
+        }
         guard fallbackStatus == errSecSuccess, let data = fallbackResult as? Data else {
             throw KeychainError.unexpectedStatus(fallbackStatus)
         }
         guard let value = String(data: data, encoding: .utf8) else {
             throw KeychainError.encodingFailed
         }
-        try? setString(value, for: key) // best-effort self-heal into the shared partition
+        if status == errSecItemNotFound {
+            try? setString(value, for: key) // best-effort self-heal into the shared partition
+        } else if let cacheGeneration {
+            KeychainReadCache.shared.store(value, for: keyForCache, ifGeneration: cacheGeneration)
+        }
         return value
     }
 
@@ -201,6 +322,14 @@ public struct KeychainStore: SecureStore {
     }
 
     public func removeValue(for key: String) throws {
+        if !synchronizable {
+            KeychainReadCache.shared.invalidate(service: service, account: key)
+        }
+        defer {
+            if !synchronizable {
+                KeychainReadCache.shared.invalidate(service: service, account: key)
+            }
+        }
         let status = SecItemDelete(
             baseQuery(for: key, userIndependent: userIndependent) as CFDictionary
         )
@@ -233,6 +362,14 @@ public struct KeychainStore: SecureStore {
     /// never knew). For a synchronizable store this also removes the items from
     /// iCloud Keychain, propagating the deletion to the household's other devices.
     public func removeAll() throws {
+        if !synchronizable {
+            KeychainReadCache.shared.invalidate(service: service)
+        }
+        defer {
+            if !synchronizable {
+                KeychainReadCache.shared.invalidate(service: service)
+            }
+        }
         func serviceQuery(useUserIndependent: Bool) -> [String: Any] {
             var query: [String: Any] = [
                 kSecClass as String: kSecClassGenericPassword,
