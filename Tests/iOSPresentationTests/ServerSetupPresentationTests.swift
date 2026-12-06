@@ -165,7 +165,8 @@ final class ServerSetupPresentationTests: XCTestCase {
             let text = try recognize(image)
             XCTAssertTrue(text.contains("Rename source"), "\(text)")
             XCTAssertEqual(text.contains("Live stream format"), mode == .xtream, "\(text)")
-            XCTAssertEqual(text.contains("MPEG-TS"), mode == .xtream, "\(text)")
+            let showsTransportStream = text.contains { $0.split(separator: " ").first == "MPEG-TS" }
+            XCTAssertEqual(showsTransportStream, mode == .xtream, "\(text)")
         }
     }
 
