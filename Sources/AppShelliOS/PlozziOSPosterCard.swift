@@ -26,24 +26,25 @@ enum PlozziOSMediaLayout {
     }
 
     static func libraryWidth(
-        in viewport: CGFloat, metrics: PlozzMetrics, sizeClass: UserInterfaceSizeClass?, cardStyle: CardStyle
+        in viewport: CGFloat, metrics: PlozzMetrics, sizeClass: UserInterfaceSizeClass?, cardStyle: CardStyle,
+        isPoster: Bool = false
     ) -> CGFloat {
-        framedTileArtworkWidth(
+        return framedTileArtworkWidth(
             viewport: viewport, metrics: metrics, sizeClass: sizeClass, cardStyle: cardStyle,
             preferred: metrics.density.iOSHomeLibraryWidth(
                 horizontalSizeClass: sizeClass, isRunningOnMac: metrics.usesDesktopSizing
-            )
+            ), isPoster: isPoster
         )
     }
 
     private static func framedTileArtworkWidth(
         viewport: CGFloat, metrics: PlozzMetrics, sizeClass: UserInterfaceSizeClass?, cardStyle: CardStyle,
-        preferred: CGFloat
+        preferred: CGFloat, isPoster: Bool = false
     ) -> CGFloat {
         let frame = cardStyle == .framed ? metrics.cardInset : 0
         let inset = PlozziOSMediaRailLayout.pageInset(for: sizeClass, usesDesktopSizing: metrics.usesDesktopSizing)
             + (metrics.usesDesktopSizing ? 0 : frame)
-        let target = max(preferred, 14 * metrics.cardTitleFontSize)
+        let target = isPoster ? metrics.posterWidth : max(preferred, 14 * metrics.cardTitleFontSize)
         let gap = PlozziOSMediaRailLayout.visibleGap(metrics: metrics) + 2 * frame
         // Desktop tiles retain the same maximum as other landscape cards.
         return metrics.usesDesktopSizing

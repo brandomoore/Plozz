@@ -223,6 +223,7 @@ extension HomeRowChoice {
         if let collectionSection {
             return collectionSection.localizedContentTitle.map(Text.init) ?? Text(verbatim: collectionSection.contentTitle)
         }
+        if id == .discovery { return Text("Discovery") }
         return id == .liveTV ? Text("All live sources") : Text("All libraries")
     }
 }
@@ -243,65 +244,140 @@ struct HomeSectionChoiceLabel: View {
     }
 }
 
-struct HomeRowNameEditor: View {
+struct HomeRowNameField: View {
+    @Binding var name: String
+    let prompt: Text
+    let identifier: String
+    var autosave: ((String) throws -> Void)?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        #if os(tvOS)
+        if let autosave {
+            HomeEditorAutosavingNameInput(
+                "Name", name: name, prompt: prompt, identifier: identifier, axis: .horizontal, save: autosave
+            )
+        } else { field }
+        #else
+        field
+        #endif
+    }
+
+    private var field: some View {
+        SettingsInputRow("Name", axis: .horizontal) {
+            TextField("Name", text: $name, prompt: prompt)
+                .focused($focused)
+                .submitLabel(.done)
+                .onSubmit { focused = false }
+                .accessibilityIdentifier(identifier)
+        }
+    }
+}
+
+struct HomeRowLayoutFields: View {
+    @Binding var style: CollectionSection.CardStyle?
+    @Binding var titleLogo: LandscapeTitleLogo
+    let allowsDefault: Bool
+    let showsLogo: Bool
+    let isShowcase: Bool
+
+    private var displayed: CollectionSection.CardStyle? { isShowcase ? style?.showcaseStyle : style }
+
+    var body: some View {
+        SettingsMenuRow(title: "Layout", value: displayed.map { Text($0.title) } ?? Text("Default"), minimumContentHeight: 44) {
+            Picker("Layout", selection: Binding(get: { displayed }, set: { if $0 != displayed { style = $0 } })) {
+                if allowsDefault { Text("Default").tag(CollectionSection.CardStyle?.none) }
+                ForEach(CollectionSection.CardStyle.allCases.filter { $0 != .featured || !isShowcase }, id: \.self) { option in
+                    Text(option.title).tag(Optional(option))
+                }
+            }
+        }
+        .accessibilityIdentifier("collection-section-card-style")
+        if showsLogo, displayed == .landscape {
+            SettingsMenuRow(title: "Logo", value: Text(titleLogo.title), minimumContentHeight: 44) {
+                Picker("Logo", selection: $titleLogo) {
+                    ForEach(LandscapeTitleLogo.allCases, id: \.self) { mode in Text(mode.title).tag(mode) }
+                }
+            }
+            .accessibilityIdentifier("collection-section-title-logo")
+        }
+    }
+}
+
+struct HomeRowFieldsEditor: View {
     let choice: HomeRowChoice
     let visibility: HomeLibraryVisibilityModel
     @State private var name: String
-    @FocusState private var isNameFocused: Bool
+    @State private var appearance: HomeRowAppearance
+    let isShowcase: Bool
+    let sample: HomeRowLayoutSample?
+    let spoilers: SpoilerSettings
+    @Environment(CardStyleSettingsModel.self) private var cards
 
-    init(choice: HomeRowChoice, visibility: HomeLibraryVisibilityModel) {
+    init(choice: HomeRowChoice, visibility: HomeLibraryVisibilityModel, isShowcase: Bool,
+         sample: HomeRowLayoutSample?, spoilers: SpoilerSettings) {
         self.choice = choice
         self.visibility = visibility
         _name = State(initialValue: visibility.visibility.homeRowName(for: choice.id) ?? "")
+        _appearance = State(initialValue: visibility.visibility.homeRowAppearance(for: choice.id))
+        self.isShowcase = isShowcase
+        self.sample = sample
+        self.spoilers = spoilers
     }
 
     private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
 
+    private var fields: some View {
+        SettingsSectionGroup {
+            HomeRowNameField(name: $name, prompt: choice.homeEditorTitle, identifier: "home-section-name") {
+                visibility.setHomeRowName($0, for: choice.id)
+                name = $0
+            }
+            if choice.id != .global(.continueWatching) {
+                HomeRowLayoutFields(
+                    style: Binding(get: { appearance.style }, set: { value in
+                        if let value { appearance.style = value } else { appearance = .init() }
+                    }), titleLogo: $appearance.titleLogo, allowsDefault: true,
+                    showsLogo: choice.id != .libraries && choice.id != .liveTV, isShowcase: isShowcase
+                )
+            }
+        }
+    }
+
     var body: some View {
         #if os(iOS)
-        SettingsSectionGroup {
-            SettingsInputRow("Row name") { nameField }
-        }
-        .modifier(HomeEditorSaveAction(
-            isEnabled: trimmedName != (visibility.visibility.homeRowName(for: choice.id) ?? ""),
+        fields.modifier(HomeEditorSaveAction(
+            isEnabled: trimmedName != (visibility.visibility.homeRowName(for: choice.id) ?? "")
+                || appearance != visibility.visibility.homeRowAppearance(for: choice.id),
             identifier: "home-section-name-save", action: save
         ))
         #elseif os(tvOS)
-        SettingsSectionGroup {
-            HomeEditorAutosavingNameInput(
-                "Row name", name: name, prompt: choice.homeEditorTitle,
-                identifier: "home-section-name"
-            ) { value in
-                visibility.setHomeRowName(value, for: choice.id)
+        fields.onChange(of: appearance) { _, value in visibility.setHomeRowAppearance(value, for: choice.id) }
+        #else
+        fields
+        Button("Save changes", action: save)
+        #endif
+        if choice.id != .global(.continueWatching) {
+            let nativeLandscape = choice.id == .libraries || choice.id == .liveTV || choice.id.libraryKind == .nextUp
+                || choice.serverRow?.section.kind == .nextUp
+            let selected = appearance.style ?? sample?.nativeStyle ?? (nativeLandscape ? .landscape : .poster)
+            let style = isShowcase ? selected.showcaseStyle : selected
+            let title = trimmedName.isEmpty ? choice.homeEditorTitle : Text(verbatim: trimmedName)
+            if let items = sample?.items, !items.isEmpty {
+                HomeRowPreviewView(title: title, items: items, style: style, spoilers: spoilers, isShowcase: isShowcase)
+                    .environment(\.plozzLandscapeTitleLogo, appearance.titleLogo)
+                    .environment(\.plozzArtworkSettings, cards.artwork)
+                    .environment(\.plozzCardCaptionSettings, cards.captions)
+            } else {
+                HomeRowLayoutDiagram(title: title, style: style, logo: appearance.titleLogo)
             }
         }
-        #else
-        SettingsSectionGroup {
-            SettingsInputRow("Row name") { nameField }
-            Button("Save changes", action: save)
-                .buttonStyle(SettingsFormButtonStyle())
-                .disabled(trimmedName == (visibility.visibility.homeRowName(for: choice.id) ?? ""))
-                .accessibilityIdentifier("home-section-name-save")
-        }
-        #endif
-    }
-
-    private var nameField: some View {
-        TextField("Row name", text: $name, prompt: choice.homeEditorTitle)
-            .focused($isNameFocused)
-            .submitLabel(.done)
-            .accessibilityIdentifier("home-section-name")
-            #if os(iOS)
-            .onSubmit { isNameFocused = false }
-            #else
-            .onSubmit(save)
-            #endif
     }
 
     private func save() {
         visibility.setHomeRowName(name, for: choice.id)
+        visibility.setHomeRowAppearance(appearance, for: choice.id)
         name = visibility.visibility.homeRowName(for: choice.id) ?? ""
-        isNameFocused = false
     }
 }
 
@@ -332,6 +408,7 @@ struct HomeSectionSettingsView: View {
     let visibility: HomeLibraryVisibilityModel
     let libraries: [AggregatedLibrary]
     let accounts: [ResolvedAccount]
+    var spoilerSettings: SpoilerSettings = .default
     @Environment(\.homeContentSnapshot) private var homeSnapshot
     var showsRemoveAction = true
     @Environment(\.themePalette) private var palette
@@ -349,7 +426,12 @@ struct HomeSectionSettingsView: View {
                 choice.homeEditorProviderMark
                 choice.homeEditorSource.font(.subheadline).plozzForeground(.secondary)
             }
-            HomeRowNameEditor(choice: choice, visibility: visibility)
+            HomeRowFieldsEditor(
+                choice: choice, visibility: visibility, isShowcase: previewsShowcase,
+                sample: choice.id == .global(.continueWatching) ? nil : homeSnapshot?.layoutSample(for: choice.id, visibility: visibility.visibility),
+                spoilers: spoilerSettings
+            )
+                .id(choice.id)
                 .id(ObjectIdentifier(visibility))
             if hasCollectionCovers, let libraryPresentation {
                 SettingsSectionGroup {

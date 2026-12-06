@@ -636,6 +636,9 @@ final class HomeLoadingLayoutTests: XCTestCase {
                             ),
                             PlozziOSMediaLayout.libraryWidth(
                                 in: width, metrics: metrics, sizeClass: sizeClass, cardStyle: cardStyle
+                            ),
+                            PlozziOSMediaLayout.libraryWidth(
+                                in: width, metrics: metrics, sizeClass: sizeClass, cardStyle: cardStyle, isPoster: true
                             )
                         ] {
                             // These tiles have no borderless side margin. A touch

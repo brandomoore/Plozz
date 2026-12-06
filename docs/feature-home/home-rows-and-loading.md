@@ -802,7 +802,11 @@ server addresses, credentials, media IDs/titles or response bodies.
   These are observed conventions, not a prevalence survey or an exhaustive
   multilingual dictionary. Names do not establish that a collection is a watchlist,
   and this does not add support for third-party plugins with separate watchlist storage.
-  Featured is available only for authored collection rows. Large artwork cards
+  Except for Continue Watching, each row can override its native layout with
+  Posters, Landscape, or Featured. Select Default on a built-in row to restore
+  its native presentation without changing its name, feed, or position.
+  Libraries still open libraries, Live TV tunes channels without video previews,
+  and Upcoming retains its release dates. Large media artwork cards
   place the title logo (or text fallback) and real metadata at the lower left.
   On tvOS, Classic rows retain these large cards with or without the Home hero.
   Showcase and Hero + Showcase instead render standard poster cards, leaving

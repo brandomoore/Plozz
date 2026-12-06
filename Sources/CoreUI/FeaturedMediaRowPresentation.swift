@@ -2,6 +2,42 @@
 import CoreModels
 import SwiftUI
 
+/// Featured library tiles keep library artwork and navigation; they are not playable titles.
+public struct HomeFeaturedLibraryArtwork: View {
+    let library: AggregatedLibrary
+    let source: LibraryArtworkSource?
+    let size: CGSize
+
+    public init(library: AggregatedLibrary, source: LibraryArtworkSource?, size: CGSize) {
+        self.library = library
+        self.source = source
+        self.size = size
+    }
+
+    public var body: some View {
+        LibraryCardArtwork(library: library, source: source)
+            .frame(width: size.width, height: size.height)
+            .overlay {
+                LinearGradient(colors: [.clear, .black.opacity(0.8)], startPoint: .center, endPoint: .bottom)
+            }
+            .overlay(alignment: .bottomLeading) {
+                HStack {
+                    ProviderBrandMark(provider: library.providerKind, size: 24, mediaShareTransport: library.transportKind)
+                    VStack(alignment: .leading) {
+                        library.library.displayName.font(.headline)
+                        Text(verbatim: library.serverName).font(.caption)
+                    }
+                }
+                .foregroundStyle(.white)
+                .padding()
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 20))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(library.library.displayName)
+            .accessibilityValue(Text(verbatim: library.serverName))
+    }
+}
+
 /// Shared featured-row chrome; playback and selection remain with the caller.
 public struct FeaturedMediaRowPresentation<Cards: View>: View {
     private let title: Text

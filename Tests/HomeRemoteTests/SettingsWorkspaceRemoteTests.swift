@@ -449,6 +449,35 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         #endif
     }
 
+    func testBuiltInRowLayoutCanBeChangedAndRestoredWithRemote() throws {
+        #if targetEnvironment(simulator)
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--home-section-editor-fixture", "-AppleLanguages", "(en)"]
+        app.launch()
+        defer { app.terminate() }
+        try openHomeSections(in: app)
+        let row = "home-section-home-upcoming"
+        let layout = "collection-section-card-style"
+        for selection in ["Landscape", "Default"] {
+            try activateCollectionEditorButton(row, in: app)
+            try activateCollectionEditorButton(layout, in: app)
+            try focus(app.cells.containing(.any, identifier: selection).firstMatch, in: app)
+            XCUIRemote.shared.press(.select)
+            let changed = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                app.buttons[layout].value as? String == selection
+            }, object: nil)
+            XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 5), .completed)
+            XCTAssertEqual(app.buttons["collection-section-title-logo"].exists, selection == "Landscape")
+            XCUIRemote.shared.press(.menu)
+        }
+        try activateCollectionEditorButton(row, in: app)
+        XCTAssertEqual(app.buttons[layout].value as? String, "Default")
+        #else
+        throw XCTSkip("Simulator-only Home editor fixture.")
+        #endif
+    }
+
     func testHomeRowNameAutosavesWithKeyboardBackAndDone() throws {
         #if targetEnvironment(simulator)
         continueAfterFailure = false

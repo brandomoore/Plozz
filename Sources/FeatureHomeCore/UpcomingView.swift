@@ -687,6 +687,9 @@
         private let onCardFocused: ((MediaItem) -> Void)?
         @Environment(\.mediaItemNavigator) private var navigate
         private let isShowcase: Bool
+        private let layout: CollectionSection.CardStyle?
+        private let spoilers: SpoilerSettings
+        private var posterStyle: PosterCardView.Style { layout == .landscape ? .landscape : Self.artworkStyle }
 
         #if os(iOS)
             @Environment(\.plozzCardStyle) private var cardStyle
@@ -696,6 +699,7 @@
         public init(
             title: Text = Text("Coming Soon"),
             releases: [UpcomingRelease],
+            layout: CollectionSection.CardStyle? = nil, spoilers: SpoilerSettings = .default,
             isShowcase: Bool = false,
             onFocusEntered: (() -> Void)? = nil,
             onFocusChange: ((MediaItem?) -> Void)? = nil,
@@ -704,6 +708,8 @@
         ) {
             self.title = title
             self.releases = releases
+            self.layout = layout
+            self.spoilers = spoilers
             self.isShowcase = isShowcase
             self.onSeeAll = onSeeAll
             self.onFocusEntered = onFocusEntered
@@ -719,9 +725,36 @@
         }
 
         @ViewBuilder private var rail: some View {
+            if layout == .featured, !isShowcase {
+                FeaturedMediaRowPresentation(title: title, onBrowse: onSeeAll) { size in
+                    ForEach(releases) { release in
+                        let subtitle = String(localized: SeriesUpcoming.releaseLine(for: release))
+                        let control = FeaturedCardControl(
+                            item: release.item, size: size, spoilers: spoilers, subtitle: subtitle,
+                            onSelect: { navigate?(release.item) }
+                        ) { EmptyView() }
+                        #if os(iOS)
+                        control.artworkNavigation { source in
+                            if let navigateArtwork { navigateArtwork(release.item, source) }
+                            else { navigate?(release.item) }
+                        }
+                        #else
+                        control
+                        #endif
+                    }
+                    #if os(tvOS)
+                    MediaRowBrowseCard(width: size.width, featuredSize: size, onFocus: {}, action: onSeeAll)
+                    #endif
+                }
+            } else {
+                standardRail
+            }
+        }
+
+        @ViewBuilder private var standardRail: some View {
             #if os(tvOS)
                 MediaRowView(
-                    title: title, items: releases.map(\.item), style: Self.artworkStyle,
+                    title: title, items: releases.map(\.item), style: posterStyle,
                     leadingInset: 0, onFocusEntered: onFocusEntered,
                     onFocusChange: onFocusChange, onCardFocused: onCardFocused,
                     onSelect: { navigate?($0) }
@@ -745,7 +778,7 @@
                                     else { navigate?(release.item) }
                                 } label: {
                                     PosterCardView(
-                                        item: release.item, style: Self.artworkStyle,
+                                        item: release.item, style: posterStyle,
                                         captionSubtitle: SeriesUpcoming.releaseLine(for: release),
                                         compactCaptionSubtitle: release.compactCaption
                                     ) {}
@@ -753,7 +786,7 @@
                                 .buttonStyle(.plain)
                                 .accessibilityLabel(Text(verbatim: release.item.title))
                                 .accessibilityValue(Text(SeriesUpcoming.releaseLine(for: release)))
-                                .frame(width: metrics.cardSlotWidth(for: Self.artworkStyle, cardStyle: cardStyle))
+                                .frame(width: metrics.cardSlotWidth(for: posterStyle, cardStyle: cardStyle))
                             }
                         }
                     }

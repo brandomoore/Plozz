@@ -26,6 +26,9 @@ public extension EnvironmentValues {
 public struct HomeLiveTVCard: View {
     public let channel: HomeLiveTVChannel
     public let width: CGFloat
+    private let isPoster: Bool
+    private let featuredHeight: CGFloat?
+    private var height: CGFloat { featuredHeight ?? width * (isPoster ? 1.5 : 9 / 16) }
     private let onFocused: ((HomeLiveTVChannel) -> Void)?
     @Environment(\.themePalette) private var palette
     @Environment(\.plozzMetrics) private var metrics
@@ -35,11 +38,13 @@ public struct HomeLiveTVCard: View {
     @FocusState private var isFocused: Bool
 
     public init(
-        channel: HomeLiveTVChannel, width: CGFloat,
+        channel: HomeLiveTVChannel, width: CGFloat, isPoster: Bool = false, featuredHeight: CGFloat? = nil,
         onFocused: ((HomeLiveTVChannel) -> Void)? = nil
     ) {
         self.channel = channel
         self.width = width
+        self.isPoster = isPoster
+        self.featuredHeight = featuredHeight
         self.onFocused = onFocused
     }
 
@@ -61,7 +66,7 @@ public struct HomeLiveTVCard: View {
             Button { open(channel.route) } label: { label }
                 .buttonStyle(.card)
                 .focused($isFocused)
-                .frame(width: width, height: width * 9 / 16)
+                .frame(width: width, height: height)
         } else {
             label
                 .plozzFocusHalo(
@@ -73,7 +78,7 @@ public struct HomeLiveTVCard: View {
                     isFocused: $isFocused, cornerRadius: metrics.landscapeCardCornerRadius,
                     action: { open(channel.route) }
                 )
-                .frame(width: width, height: width * 9 / 16)
+                .frame(width: width, height: height)
                 .zIndex(isFocused ? 1 : 0)
                 .plozzCardFocusTransition(isFocused: isFocused, animates: !reduceMotion)
         }
@@ -93,11 +98,13 @@ public struct HomeLiveTVCard: View {
                 }
             }
             .font(.caption.weight(.semibold))
-            HStack(spacing: width * 0.04) {
+            let layout = isPoster ? AnyLayout(VStackLayout(alignment: .leading, spacing: width * 0.06))
+                : AnyLayout(HStackLayout(spacing: width * 0.04))
+            layout {
                 #if canImport(UIKit)
                 ChannelLogoArtwork(
                     name: channel.name, logoURL: channel.logoURL,
-                    size: CGSize(width: width * 0.30, height: width * 0.24),
+                    size: CGSize(width: width * (isPoster ? 0.76 : 0.30), height: width * (isPoster ? 0.60 : 0.24)),
                     cornerRadius: metrics.landscapeCardCornerRadius * 0.5
                 )
                 #endif
@@ -115,7 +122,7 @@ public struct HomeLiveTVCard: View {
             .frame(maxHeight: .infinity)
         }
         .padding(width * 0.055)
-        .frame(width: width, height: width * 9 / 16, alignment: .leading)
+        .frame(width: width, height: height, alignment: .leading)
         .foregroundStyle(palette.primaryText)
         .background {
             #if os(tvOS)
@@ -137,4 +144,24 @@ public struct HomeLiveTVCard: View {
             }
     }
 }
+
+#if canImport(UIKit)
+public struct HomeFeaturedLiveTVRow: View {
+    let title: Text
+    let channels: [HomeLiveTVChannel]
+
+    public init(title: Text, channels: [HomeLiveTVChannel]) {
+        self.title = title
+        self.channels = channels
+    }
+
+    public var body: some View {
+        FeaturedMediaRowPresentation(title: title) { size in
+            ForEach(channels) { channel in
+                HomeLiveTVCard(channel: channel, width: size.width, isPoster: true, featuredHeight: size.height)
+            }
+        }
+    }
+}
+#endif
 #endif

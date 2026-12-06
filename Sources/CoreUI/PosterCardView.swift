@@ -3,6 +3,27 @@ import SwiftUI
 import CoreModels
 import MetadataKit
 
+public struct WatchlistRemovalOverlay: View {
+    public init() {}
+
+    public var body: some View {
+        ZStack {
+            Color.black.opacity(0.76)
+            VStack(spacing: 10) {
+                ProgressView().controlSize(.large).tint(.white)
+                Text(LocalizedStringResource(
+                    "watchlist.status.removing", defaultValue: "Removing…",
+                    comment: "Status shown over dimmed artwork while a title is being removed from the Watchlist."
+                ))
+                .font(.headline.weight(.semibold))
+                .foregroundStyle(.white)
+            }
+        }
+        .allowsHitTesting(false)
+        .transition(.opacity)
+    }
+}
+
 /// A focusable poster/landscape card for a `MediaItem`, with artwork, a watched
 /// progress bar, and title/subtitle. The standard building block of Home rows
 /// and library grids.
@@ -713,25 +734,7 @@ public struct PosterCardView: View {
     @ViewBuilder
     private var pendingRemovalOverlay: some View {
         if isPendingRemoval {
-            ZStack {
-                Color.black.opacity(0.76)
-                VStack(spacing: 10) {
-                    ProgressView()
-                        .controlSize(.large)
-                        .tint(.white)
-                    Text(
-                        LocalizedStringResource(
-                            "watchlist.status.removing",
-                            defaultValue: "Removing…",
-                            comment: "Status shown over dimmed artwork while a title is being removed from the Watchlist."
-                        )
-                    )
-                    .font(.headline.weight(.semibold))
-                    .foregroundStyle(.white)
-                }
-            }
-            .allowsHitTesting(false)
-            .transition(.opacity)
+            WatchlistRemovalOverlay()
         }
     }
 

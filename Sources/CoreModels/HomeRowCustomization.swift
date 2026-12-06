@@ -1,10 +1,21 @@
 import Foundation
 
+public struct HomeRowAppearance: Codable, Equatable, Sendable {
+    public var style: CollectionSection.CardStyle?
+    public var titleLogo: LandscapeTitleLogo
+
+    public init(style: CollectionSection.CardStyle? = nil, titleLogo: LandscapeTitleLogo = .off) {
+        self.style = style
+        self.titleLogo = titleLogo
+    }
+}
+
 /// Stable row identity, never a localized heading or a changing recommendation subject.
 public enum HomeRowID: Hashable, Codable, Sendable {
     case global(HomeGlobalRow)
     case libraries
     case liveTV
+    case discovery
     case library(key: String, section: String)
     case server(accountID: String, section: String)
     case section(String)
@@ -28,6 +39,7 @@ public enum HomeRowID: Hashable, Codable, Sendable {
         case let .global(row): return "home-\(row.rawValue)"
         case .libraries: return "home-libraries"
         case .liveTV: return "home-live-tv"
+        case .discovery: return "home-discover"
         case let .section(id): return "home-section-\(id)"
         case let .library(key, section):
             return "home-library-\(key.utf8.count):\(key)-\(section)"
@@ -77,6 +89,12 @@ public struct HomeRowChoice: Identifiable, Equatable, Sendable {
                  isProviderDefault: false, isLegacyDefault: false)
         ]
     }
+
+    public static let discovery = Self(
+        id: .discovery, title: "Discovery",
+        localizedTitle: LocalizedStringResource("home.row.discovery", defaultValue: "Discovery"),
+        isProviderDefault: false
+    )
 
     public func renamed(to name: String) -> Self {
         Self(
@@ -202,7 +220,7 @@ public struct HomeRowCustomization: Codable, Equatable, Sendable {
     private static func isCombinedRow(_ id: HomeRowID) -> Bool {
         switch id {
         case .global, .libraries, .liveTV: return true
-        case .library, .server, .section: return false
+        case .library, .server, .section, .discovery: return false
         }
     }
 

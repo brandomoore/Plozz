@@ -16,9 +16,10 @@ struct PlozziOSHomeRowSlot<Content: View>: View {
     private var isLiveTV: Bool { presentation.id == .liveTV }
     private var isContinueWatching: Bool { presentation.id == .global(.continueWatching) }
     private var showsSeriesArtwork: Bool { isContinueWatching && continueWatchingUsesSeriesArtwork }
-    private var isFeatured: Bool { presentation.choice.collectionSection?.cardStyle == .featured }
+    private var isFeatured: Bool { presentation.appearance.style == .featured }
     private var style: PosterCardView.Style {
         if isContinueWatching { return continueWatchingLayout.cardStyle }
+        if let override = presentation.appearance.style { return override == .landscape ? .landscape : .poster }
         if isLibraryRow { return .landscape }
         switch presentation.source {
         case let .home(row): return row.style == .landscape ? .landscape : .poster
@@ -118,12 +119,13 @@ private struct PlozziOSHomeRowFootprint: View {
                         PlozziOSHomeLibraryCard(
                             library: nil, artworkSource: nil,
                             width: PlozziOSMediaLayout.libraryWidth(
-                                in: viewportWidth, metrics: metrics, sizeClass: sizeClass, cardStyle: cardStyle
-                            )
+                                in: viewportWidth, metrics: metrics, sizeClass: sizeClass, cardStyle: cardStyle,
+                                isPoster: style == .poster
+                            ), isPoster: style == .poster
                         )
                         .environment(\.plozzCardCaptionSettings, captions)
                     } else if isLiveTV {
-                        Color.clear.frame(height: metrics.landscapeWidth * 9 / 16)
+                        Color.clear.frame(height: style == .poster ? metrics.posterWidth * 1.5 : metrics.landscapeWidth * 9 / 16)
                     } else {
                         SkeletonCardView(
                             style: style == .landscape ? .landscape : .poster,

@@ -44,7 +44,6 @@ struct CollectionSectionSettingsView: View {
     @State private var exitConfirmation = SettingsPageBackConfirmation()
     @Environment(HeroSettingsModel.self) private var hero: HeroSettingsModel?
     #endif
-    @FocusState private var isNameFocused: Bool
     @Environment(CardStyleSettingsModel.self) private var cards
     @Environment(\.homeContentSnapshot) private var homeSnapshot
     @Environment(\.locale) private var locale
@@ -121,25 +120,16 @@ struct CollectionSectionSettingsView: View {
                 }
                 .buttonStyle(SettingsFormButtonStyle())
                 .accessibilityIdentifier("collection-section-source")
-                #if os(tvOS)
-                if !isNew {
-                    HomeEditorAutosavingNameInput(
-                        "Name", name: draft.name, prompt: draft.localizedContentTitle.map(Text.init) ?? Text(verbatim: draft.contentTitle),
-                        identifier: "collection-section-name", axis: .horizontal
-                    ) { value in
+                HomeRowNameField(
+                    name: $draft.name, prompt: draft.localizedContentTitle.map(Text.init) ?? Text(verbatim: draft.contentTitle),
+                    identifier: "collection-section-name", autosave: isNew ? nil : { value in
                         guard var saved = visibility.visibility.collectionSections.first(where: { $0.id == draft.id })
                         else { throw AppError.notFound }
                         saved.name = value
                         guard canSaveSources(saved) else { throw AppError.notFound }
                         try visibility.saveCollectionSection(saved, catalog: currentCatalog)
                         draft.name = value
-                    }
-                } else {
-                    nameInput
-                }
-                #else
-                nameInput
-                #endif
+                    })
                 SettingsMenuRow(title: "Sort", value: sortValue, minimumContentHeight: 44) {
                     HomeContentSortOptions(query: $draft.query)
                 }
@@ -148,27 +138,10 @@ struct CollectionSectionSettingsView: View {
                     HomeContentFilterOptions(query: $draft.query)
                 }
                 .accessibilityIdentifier("collection-section-filter")
-                SettingsMenuRow(title: "Layout", value: Text(presentedCardStyle.title), minimumContentHeight: 44) {
-                    Picker("Layout", selection: Binding(
-                        get: { presentedCardStyle },
-                        set: { if $0 != presentedCardStyle { draft.cardStyle = $0 } }
-                    )) {
-                        ForEach(CollectionSection.CardStyle.allCases.filter { !usesShowcase || $0 != .featured }, id: \.self) { style in
-                            Text(style.title).tag(style)
-                        }
-                    }
-                }
-                .accessibilityIdentifier("collection-section-card-style")
-                if draft.cardStyle == .landscape {
-                    SettingsMenuRow(title: "Logo", value: Text(draft.titleLogo.title), minimumContentHeight: 44) {
-                        Picker("Logo", selection: $draft.titleLogo) {
-                            ForEach(LandscapeTitleLogo.allCases, id: \.self) { mode in
-                                Text(mode.title).tag(mode)
-                            }
-                        }
-                    }
-                    .accessibilityIdentifier("collection-section-title-logo")
-                }
+                HomeRowLayoutFields(
+                    style: Binding(get: { draft.cardStyle }, set: { if let style = $0 { draft.cardStyle = style } }),
+                    titleLogo: $draft.titleLogo, allowsDefault: false, showsLogo: true, isShowcase: usesShowcase
+                )
             }
             if !draft.sources.isEmpty {
                 previewContent
@@ -249,16 +222,6 @@ struct CollectionSectionSettingsView: View {
         draft.query.activeFilterCount == 0 ? Text("All") : Text(verbatim: draft.query.filterSummary(in: locale))
     }
 
-    private var nameInput: some View {
-        SettingsInputRow("Name", axis: .horizontal) {
-            TextField("Name", text: $draft.name, prompt: draft.localizedContentTitle.map(Text.init) ?? Text(verbatim: draft.contentTitle))
-                .focused($isNameFocused)
-                .submitLabel(.done)
-                .onSubmit { isNameFocused = false }
-                .accessibilityIdentifier("collection-section-name")
-        }
-    }
-
     private var explicitSaveAction: some View {
         Button(action: saveAndDismiss) {
             Group {
@@ -313,7 +276,6 @@ struct CollectionSectionSettingsView: View {
     private func save() throws {
         guard canSaveSources(draft) else { throw AppError.notFound }
         try visibility.saveCollectionSection(draft, catalog: currentCatalog)
-        isNameFocused = false
     }
 
     private func canSaveSources(_ section: CollectionSection) -> Bool {

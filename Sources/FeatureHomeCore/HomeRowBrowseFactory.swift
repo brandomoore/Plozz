@@ -133,7 +133,8 @@ enum HomeRowBrowseFactory {
             // not the special presentation of a history or collection-member rail.
             if CollectionCoverLayout.isCollectionGroup(section.items) {
                 style = section.style
-            } else if libraryRow.usesPersonalVideoLayout {
+            } else if section.id != "continueWatching" {
+                // The Home rail's explicit shape does not change its destination grid.
                 style = .poster.forMediaGroup(section.items)
             }
             title = section.title

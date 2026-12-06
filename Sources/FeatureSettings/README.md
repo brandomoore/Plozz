@@ -1051,7 +1051,10 @@ watch history and planning-list behavior are documented in
   and Hero source selection uses the enabled library inventory. Discovering
   libraries for those controls must not restore a separate management list.
 - **Home rows** is one shared arrangement editor on TV, iPhone and iPad.
-  Normal rows open their own settings with a **Row name** field.
+  Rows share the custom editor's **Name**, **Layout**, and applicable landscape **Logo**
+  controls. **Default** restores a built-in row's native cards; Continue Watching
+  keeps its dedicated artwork and playback controls. Creating and editing a custom
+  row use the same full form, including content sources, sorting, and filtering.
   Saving applies a profile-specific heading,
   and clearing it restores the original heading. Names survive hiding, reordering,
   preset changes, and temporary source unavailability without renaming server content.

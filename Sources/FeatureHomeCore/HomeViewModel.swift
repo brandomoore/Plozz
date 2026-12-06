@@ -2355,6 +2355,32 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         }
     }
 
+    public func layoutSample(for id: HomeRowID, visibility: HomeLibraryVisibility) -> HomeRowLayoutSample? {
+        guard !isInvalidated, isSnapshotAccessAllowed(), currentVisibility() == visibility,
+              var content = state.value else { return nil }
+        // Only native media rows use this preview; don't evaluate unrelated custom feeds.
+        switch id {
+        case .global, .library, .server: break
+        default: return nil
+        }
+        content.collectionRows = []
+        var native = visibility
+        native.setHomeRowAppearance(.init(), for: id)
+        let rows = HomeRow.rows(for: content, isLibraryVisible: native.isEnabled)
+        guard let row = presentationRows(rows: rows, content: content, visibility: native).first(where: { $0.id == id })
+        else { return nil }
+        switch row.source {
+        case let .home(home):
+            return .init(items: Array(home.items.prefix(8)), nativeStyle: home.kind == .libraries || home.style == .landscape ? .landscape : .poster)
+        case let .library(library):
+            return .init(items: Array(library.section.items.prefix(8)), nativeStyle: library.cardStyle == .landscape ? .landscape : .poster)
+        case let .releases(releases):
+            return .init(items: releases.prefix(8).map(\.item), nativeStyle: .poster)
+        case .liveTV:
+            return nil
+        }
+    }
+
     public func contentSnapshot(
         for kind: HomeGlobalRow, visibility: HomeLibraryVisibility
     ) throws -> [MediaItem] {

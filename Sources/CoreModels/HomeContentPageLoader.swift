@@ -1,13 +1,25 @@
 import Foundation
 
+public struct HomeRowLayoutSample: Sendable {
+    public let items: [MediaItem]
+    public let nativeStyle: CollectionSection.CardStyle
+
+    public init(items: [MediaItem], nativeStyle: CollectionSection.CardStyle) {
+        self.items = items
+        self.nativeStyle = nativeStyle
+    }
+}
+
 @MainActor
 public protocol HomeContentSnapshotProviding: Sendable {
     var recommendationScope: HomeRecommendationScope? { get }
     func contentSnapshot(for kind: HomeGlobalRow, visibility: HomeLibraryVisibility) throws -> [MediaItem]
+    func layoutSample(for id: HomeRowID, visibility: HomeLibraryVisibility) -> HomeRowLayoutSample?
 }
 
 public extension HomeContentSnapshotProviding {
     var recommendationScope: HomeRecommendationScope? { nil }
+    func layoutSample(for id: HomeRowID, visibility: HomeLibraryVisibility) -> HomeRowLayoutSample? { nil }
 }
 
 public enum HomeContentPageLoader {

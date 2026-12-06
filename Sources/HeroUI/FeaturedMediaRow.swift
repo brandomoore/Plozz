@@ -27,6 +27,7 @@ public struct FeaturedMediaRow: View {
     private let resolver: HeroTrailerResolving
     private let isActive: Bool
     private let spoilers: SpoilerSettings
+    private let pendingRemovalIDs: Set<String>
     private let onFocus: ((MediaItem) -> Void)?
     private let onSeeAll: (() -> Void)?
     private let onSelect: (MediaItem) -> Void
@@ -69,7 +70,7 @@ public struct FeaturedMediaRow: View {
         title: Text, items: [MediaItem], scope: ObjectIdentifier,
         coordinator: FeaturedTrailerCoordinator, controller: HeroTrailerController,
         settings: HeroBackgroundSettings, resolver: @escaping HeroTrailerResolving,
-        isActive: Bool, spoilers: SpoilerSettings = .default,
+        isActive: Bool, spoilers: SpoilerSettings = .default, pendingRemovalIDs: Set<String> = [],
         onFocus: ((MediaItem) -> Void)? = nil, onSeeAll: (() -> Void)? = nil,
         onSelect: @escaping (MediaItem) -> Void
     ) {
@@ -82,6 +83,7 @@ public struct FeaturedMediaRow: View {
         self.resolver = resolver
         self.isActive = isActive
         self.spoilers = spoilers
+        self.pendingRemovalIDs = pendingRemovalIDs
         self.onFocus = onFocus
         self.onSeeAll = onSeeAll
         self.onSelect = onSelect
@@ -152,6 +154,11 @@ public struct FeaturedMediaRow: View {
                     onSelect(item)
                 }
             )
+            .overlay {
+                if pendingRemovalIDs.contains(item.stablePresentationID) {
+                    WatchlistRemovalOverlay().clipShape(RoundedRectangle(cornerRadius: 20))
+                }
+            }
             .id(item.stablePresentationID)
         }
         #if os(tvOS)

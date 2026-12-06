@@ -48,6 +48,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
     private let size: CGSize
     private let spoilerSettings: SpoilerSettings
     private let usesNativeClipping: Bool
+    private let subtitle: String?
     private let video: Video
     @State private var resolvedArtwork: ArtworkReference?
     @Environment(\.plozzArtworkPolicy) private var artworkPolicy
@@ -69,13 +70,14 @@ public struct FeaturedCardArtwork<Video: View>: View {
 
     public init(
         item: MediaItem, size: CGSize, spoilerSettings: SpoilerSettings = .default,
-        usesNativeClipping: Bool = false,
+        usesNativeClipping: Bool = false, subtitle: String? = nil,
         @ViewBuilder video: () -> Video
     ) {
         self.item = item
         self.size = size
         self.spoilerSettings = spoilerSettings
         self.usesNativeClipping = usesNativeClipping
+        self.subtitle = subtitle
         self.video = video()
     }
 
@@ -85,11 +87,11 @@ public struct FeaturedCardArtwork<Video: View>: View {
     }
 
     private var metadata: String {
-        metadata(rating: item.ratingBadge.map { ContentRatingPresentation($0.label).text })
+        subtitle ?? metadata(rating: item.ratingBadge.map { ContentRatingPresentation($0.label).text })
     }
 
     private var accessibilityMetadata: String {
-        metadata(rating: item.officialRating)
+        subtitle ?? metadata(rating: item.officialRating)
     }
 
     private func metadata(rating: String?) -> String {

@@ -61,8 +61,9 @@ struct PlozziOSHomeSkeletonRail: View {
                             PlozziOSHomeLibraryCard(
                                 library: nil, artworkSource: nil,
                                 width: PlozziOSMediaLayout.libraryWidth(
-                                    in: viewport, metrics: metrics, sizeClass: horizontalSizeClass, cardStyle: cardStyle
-                                )
+                                    in: viewport, metrics: metrics, sizeClass: horizontalSizeClass, cardStyle: cardStyle,
+                                    isPoster: style == .poster
+                                ), isPoster: style == .poster
                             )
                             .environment(\.plozzCardCaptionSettings, CardCaptionSettings(showsLabels: showsCaption))
                         } else {

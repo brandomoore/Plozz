@@ -26,15 +26,21 @@ public struct HomeRowSettingsView: View {
     }
 
     public var body: some View {
-        if let section = choice.collectionSection {
-            CollectionSectionSettingsView(
-                section: section, inventory: inventory, visibility: visibility,
-                libraries: libraries, accounts: accounts, spoilerSettings: spoilerSettings
-            )
+        if case let .section(id) = choice.id {
+            if let section = visibility.visibility.collectionSections.first(where: { $0.id == id }) {
+                CollectionSectionSettingsView(
+                    section: section, inventory: inventory, visibility: visibility,
+                    libraries: libraries, accounts: accounts, spoilerSettings: spoilerSettings
+                )
+                .id(section.id)
+                .id(ObjectIdentifier(visibility))
+            } else {
+                ContentUnavailableView("Setting unavailable", systemImage: "magnifyingglass")
+            }
         } else {
             HomeSectionSettingsView(
                 choice: choice, inventory: inventory, visibility: visibility,
-                libraries: libraries, accounts: accounts
+                libraries: libraries, accounts: accounts, spoilerSettings: spoilerSettings
             )
         }
     }
@@ -387,14 +393,18 @@ struct HomeSectionsSettingsView: View {
             #if os(tvOS)
             if hero.settings.style == .followsFocus {
                 HomeEditorLink {
-                    HomeRowStyleSettingsView(libraries: libraries, accounts: accounts)
-                        .environment(hero)
-                        .environment(heroBackground)
+                    if hero.effectiveSettings.showsDiscoverRow {
+                        HomeSectionSettingsView(
+                            choice: .discovery, inventory: inventory, visibility: visibility,
+                            libraries: libraries, accounts: accounts, spoilerSettings: spoilerSettings, showsRemoveAction: false
+                        )
+                    } else {
+                        HomeRowStyleSettingsView(libraries: libraries, accounts: accounts)
+                            .environment(hero)
+                            .environment(heroBackground)
+                    }
                 } label: {
-                    HomeEditorRowLabel(
-                        title: Text("Discovery"),
-                        subtitle: Text("Managed by Row style.")
-                    )
+                    HomeEditorRowLabel(title: HomeRowChoice.discovery.homeEditorTitle(in: visibility.visibility))
                 }
                 .disabled(isReordering)
                 .accessibilityIdentifier("home-layout-discovery")

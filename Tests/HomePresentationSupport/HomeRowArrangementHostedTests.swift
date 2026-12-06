@@ -3832,6 +3832,56 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         }
     }
 
+    func testUpcomingUsesSharedLayoutPickerWithoutOfferingFeedEdits() async throws {
+        let suite = "UpcomingRowEditor.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let visibility = HomeLibraryVisibilityModel(store: HomeLibraryVisibilityStore(defaults: defaults))
+        let choice = try XCTUnwrap(HomeRowChoice.shared.first { $0.id == .global(.upcoming) })
+        for style: CollectionSection.CardStyle? in [nil, .landscape] {
+            visibility.setHomeRowAppearance(.init(style: style), for: choice.id)
+            try await withWindow {
+                HomeRowSettingsView(choice: choice, libraries: [], accounts: [], visibility: visibility)
+            } inspect: { window in
+                let lines = try await self.capture(window, name: style == nil ? "Upcoming default layout" : "Upcoming landscape override").map(\.0)
+                XCTAssertTrue(lines.contains { $0.contains("Layout") }, lines.joined(separator: " | "))
+                XCTAssertTrue(lines.contains { $0.contains(style == nil ? "Default" : "Landscape") }, lines.joined(separator: " | "))
+                XCTAssertEqual(lines.contains { $0.contains("Logo") }, style == .landscape)
+                XCTAssertFalse(lines.contains { $0 == "Sort" || $0 == "Filter" })
+            }
+        }
+    }
+
+    func testUpcomingLayoutChangesRenderedRailWithoutLosingReleaseContent() async throws {
+        let movie = MediaItem(id: "release", title: "Orbit", kind: .movie,
+                              allowsTitleBasedMetadataMatching: false)
+        let release = try XCTUnwrap(UpcomingReleaseBuilder.movies(
+            [.init(kind: .digital, date: Date(), regionCode: "US")], for: movie,
+            interests: [.watchlist], regionCode: "US"
+        ).first)
+        var heights: [CollectionSection.CardStyle: CGFloat] = [:]
+        for style in CollectionSection.CardStyle.allCases {
+            try await withWindow {
+                ScrollView(.vertical) {
+                    UpcomingHomeRow(releases: [release], layout: style, onSeeAll: {})
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[style] = $0 }
+                }
+                #if os(iOS)
+                .environment(\.plozzMetrics, .touch(density: .standard))
+                #endif
+            } inspect: { window in
+                let lines = try await self.capture(window, name: "Upcoming \(style.rawValue) cards").map(\.0)
+                XCTAssertTrue(lines.contains { $0.contains("Orbit") }, lines.joined(separator: " | "))
+                let month = release.date.formatted(.dateTime.locale(Self.windowLocale).month(.abbreviated))
+                XCTAssertTrue(lines.contains { $0.contains(month) }, lines.joined(separator: " | "))
+            }
+        }
+        let landscape = try XCTUnwrap(heights[.landscape])
+        XCTAssertGreaterThan(landscape, 0)
+        XCTAssertNotEqual(try XCTUnwrap(heights[.poster]), landscape, accuracy: 1)
+        XCTAssertNotEqual(try XCTUnwrap(heights[.featured]), landscape, accuracy: 1)
+    }
+
     func testRowNameEditorShowsSavedNameAndProfileScopedHeading() async throws {
         let suite = "HomeRowNameEditor.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -3852,6 +3902,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             func fields(_ view: UIView) -> [UITextField] {
                 (view as? UITextField).map { [$0] } ?? view.subviews.flatMap(fields)
             }
+
             let lines = try await self.capture(window, name: "Home row name editor")
             XCTAssertTrue(lines.contains { $0.0.contains("Movie night") }, lines.map(\.0).joined(separator: " | "))
             #if os(iOS)

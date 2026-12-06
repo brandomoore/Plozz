@@ -257,6 +257,14 @@ public final class HomeLibraryVisibilityModel {
         store.save(visibility)
     }
 
+    public func setHomeRowAppearance(_ appearance: HomeRowAppearance, for id: HomeRowID) {
+        var updated = visibility
+        updated.setHomeRowAppearance(appearance, for: id)
+        guard updated != visibility else { return }
+        visibility = updated
+        store.save(visibility)
+    }
+
     public func setEmptyHomeRowDismissed(_ dismissed: Bool, id: HomeRowID) {
         guard visibility.dismissedEmptyHomeRows.contains(id) != dismissed else { return }
         if dismissed {
