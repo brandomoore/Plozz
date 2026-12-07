@@ -447,6 +447,7 @@ struct HomeTab: View {
                 configuredServerCount: configuredServerCount,
                 enabledServerCount: accounts.count
             )
+            .externalMediaOpeningFailures(externalOpening)
             .alert(
                 heroRequestConfirmation == nil ? Text("Request Failed") : Text(verbatim: "Seerr"),
                 isPresented: Binding(
@@ -621,8 +622,6 @@ struct HomeTab: View {
                 if phase == .active, isActiveTab { sharedHomeViewModel.upcoming.refreshIfStale() }
             }
             .youTubeTrailerOpeningFailures(trailerOpening)
-            .externalMediaOpeningFailures(externalOpening)
-            .onChange(of: accounts.map(\.account.id)) { _, _ in externalOpening.cancel() }
             .onChange(of: artworkPolicy.forArea(.topShelf).identity) { _, _ in
                 if case .home = root { sharedHomeViewModel.publishCurrentContent() }
             }
@@ -752,6 +751,7 @@ struct HomeTab: View {
                         requestActingName: requestActingName,
                         confirmAdminRequest: confirmAdminRequest
                     )
+                    .externalMediaOpeningFailures(externalOpening)
                 } else {
                     MediaSourceUnavailableView()
                 }
@@ -797,6 +797,7 @@ struct HomeTab: View {
                         requestActingName: requestActingName,
                         confirmAdminRequest: confirmAdminRequest
                     )
+                    .externalMediaOpeningFailures(externalOpening)
                 } else {
                     MediaSourceUnavailableView()
                 }
@@ -809,6 +810,9 @@ struct HomeTab: View {
             .environment(\.detailPlaybackPreparationAllowed, playbackPreparationAllowed && isActiveTab)
         }
         .cinematicDetailNavigation(path: $path)
+        .onChange(of: path) { _, _ in externalOpening.cancel() }
+        .onChange(of: accounts.map(\.account.id)) { _, _ in externalOpening.cancel() }
+        .onChange(of: isActiveTab) { _, active in if !active { externalOpening.cancel() } }
         // All pushed pages, including Home row browsers, share this path so
         // custom chrome and Back agree about whether Home is still the root.
         .reportsNavigationDepth(path.count, to: navigationChrome)
@@ -1526,6 +1530,7 @@ struct HomeTab: View {
                 requestActingName: requestActingName,
                 confirmAdminRequest: confirmAdminRequest
             )
+            .externalMediaOpeningFailures(externalOpening)
             .alert("Unable to Open Title", isPresented: Binding(
                 get: { linkedPlaybackError != nil }, set: { if !$0 { linkedPlaybackError = nil } }
             ), presenting: linkedPlaybackError) { _ in Button("OK", role: .cancel) {} } message: { Text($0.userMessage) }

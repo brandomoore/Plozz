@@ -203,8 +203,6 @@ struct SearchTab: View {
             searchRoot(access)
             .modifier(NavigationRailSearchRootInset())
             .youTubeTrailerOpeningFailures(trailerOpening)
-            .externalMediaOpeningFailures(externalOpening)
-            .onChange(of: accounts.map(\.account.id)) { _, _ in externalOpening.cancel() }
             .navigationDestination(for: MediaItem.self) { item in
                 let provider = try? resolveProvider(item.sourceAccountID, in: accounts)
                 if let provider, let route = CollectionBrowseRoute(
@@ -255,6 +253,7 @@ struct SearchTab: View {
                         requestActingName: requestActingName,
                         confirmAdminRequest: confirmAdminRequest
                     )
+                    .externalMediaOpeningFailures(externalOpening)
                 } else {
                     MediaSourceUnavailableView()
                 }
@@ -347,6 +346,7 @@ struct SearchTab: View {
                         requestActingName: requestActingName,
                         confirmAdminRequest: confirmAdminRequest
                     )
+                    .externalMediaOpeningFailures(externalOpening)
                 } else {
                     MediaSourceUnavailableView()
                 }
@@ -376,6 +376,7 @@ struct SearchTab: View {
                         requestActingName: requestActingName,
                         confirmAdminRequest: confirmAdminRequest
                     )
+                    .externalMediaOpeningFailures(externalOpening)
                 } else {
                     MediaSourceUnavailableView()
                 }
@@ -386,7 +387,12 @@ struct SearchTab: View {
             .environment(\.detailPlaybackPreparationAllowed, playbackPreparationAllowed && isActiveTab)
         }
         .cinematicDetailNavigation(path: $path)
-        .onChange(of: isActiveTab, initial: true) { _, active in tabIsPresented = active }
+        .onChange(of: path) { _, _ in externalOpening.cancel() }
+        .onChange(of: accounts.map(\.account.id)) { _, _ in externalOpening.cancel() }
+        .onChange(of: isActiveTab, initial: true) { _, active in
+            tabIsPresented = active
+            if !active { externalOpening.cancel() }
+        }
         .onChange(of: isActiveTab && dictatedTerm != nil, initial: true) { _, hasSubmission in
             if hasSubmission && !path.isEmpty { path = NavigationPath() }
         }

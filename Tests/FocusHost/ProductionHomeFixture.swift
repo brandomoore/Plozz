@@ -1789,6 +1789,10 @@ private struct ProductionHomeProvider: MediaProvider, WatchlistProviding {
             posterURL: poster, backdropURL: backdrop
         )
         item.sourceAccountID = "home-fixture"
+        if ProcessInfo.processInfo.arguments.contains("--unavailable-external-title") {
+            let link = try! ExternalMediaLink(contents: Data("https://tv.apple.com/movie/fixture/id".utf8))
+            item.versions = [.init(id: "Movie.strmlnk", container: "strmlnk", externalLink: link)]
+        }
         item.logoURL = reference(logo, index: index)
         item.heroBackdropURL = backdrop
         item.runtime = 7200
