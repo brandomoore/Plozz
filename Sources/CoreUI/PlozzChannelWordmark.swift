@@ -94,4 +94,14 @@ struct ChannelLogoNativeBackdrop: ViewModifier {
         content.opacity(enabled && isFocused ? 0.72 : 1)
     }
 }
+#if canImport(UIKit)
+import UIKit
+
+public extension LibraryChannelArtworkMood {
+    /// UIKit backing tint matching ``PlozzChannelWordmark``.
+    var uiKitTintColor: UIColor {
+        UIColor(tint)
+    }
+}
+#endif
 #endif

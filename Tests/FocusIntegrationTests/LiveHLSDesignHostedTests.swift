@@ -8,6 +8,122 @@ import XCTest
 
 @MainActor
 final class LiveHLSDesignHostedTests: XCTestCase {
+    func testRemoteLiftSeeksOnceWithoutSelectAndPreservesPausePreference() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let host = UIHostingController(rootView: AnyView(EmptyView()))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        let input = LiveChannelInput.stream(url: try XCTUnwrap(URL(string: "https://fixture.invalid/live.m3u8")), httpHeaders: [:])
+        let tracks = LiveChannelPlayerModel(engine: try PlozzigenVideoEngine(), input: input, isAudible: false)
+        defer { tracks.stop(); window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        func observer(in view: UIView) -> LiveChannelTimelineScrubPan.ObserverView? {
+            if let pan = view as? LiveChannelTimelineScrubPan.ObserverView, pan.isEnabled { return pan }
+            return view.subviews.lazy.compactMap { observer(in: $0) }.first
+        }
+        for (preference, phase, shouldSeek) in [(true, LiveChannelPlaybackPhase.playing, true),
+                                                (false, .playing, false), (false, .paused, true)] {
+            var targets: [Double] = []
+            host.rootView = AnyView(LiveHLSDesignFixture(input: input, tracks: tracks, showsDiagnostics: false,
+                phase: phase, seekWithoutPausing: preference, onSeek: { targets.append($0) }))
+            window.layoutIfNeeded()
+            let deadline = ContinuousClock.now + .seconds(3)
+            while observer(in: host.view) == nil, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            let remote = try XCTUnwrap(observer(in: host.view))
+            func swipe(_ speed: Double, release: Bool) {
+                remote.began?()
+                remote.changed?(CGPoint(x: -150, y: 0), speed)
+                remote.ended?(release)
+            }
+            swipe(100, release: false)
+            XCTAssertTrue(targets.isEmpty)
+            swipe(100, release: true)
+            XCTAssertEqual(targets.count, shouldSeek ? 1 : 0)
+            if shouldSeek {
+                XCTAssertGreaterThan(try XCTUnwrap(targets.first), 1200)
+                swipe(1500, release: true)
+                swipe(1500, release: true)
+                XCTAssertEqual(targets.count, 1, "Consecutive flicks do not issue intermediate decoder seeks.")
+                let deadline = ContinuousClock.now + .seconds(2)
+                while targets.count == 1, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+                XCTAssertEqual(targets.count, 2)
+            }
+        }
+    }
+
+    func testLiveRewindStepDrawsIntermediatePlayheadPositions() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        func timeline(behind: Double, history: Double = 60, preview: Double? = nil) -> some View {
+            LiveChannelTimeline(
+                program: nil, earlierPrograms: [], seekWindowSeconds: history,
+                behindLiveSeconds: behind, isAtLiveEdge: behind == 0, isPaused: false,
+                holdsFocusedShape: true, followsRemotePan: preview != nil, scrubBehind: .constant(preview)
+            )
+            .frame(width: 400, height: 82)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(.black)
+        }
+        let host = UIHostingController(rootView: timeline(behind: 0))
+        host.safeAreaRegions = []
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        window.layoutIfNeeded()
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.preferredRange = .standard
+        let strip = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 1), format: format)
+        func playheadX() throws -> Int {
+            // Above the fill, only the white tip of the focused playhead crosses this line.
+            let image = strip.image { context in
+                context.cgContext.translateBy(x: 0, y: -9)
+                window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
+            }
+            let pixels = try XCTUnwrap(image.cgImage)
+            var gray = [UInt8](repeating: 0, count: 400)
+            try gray.withUnsafeMutableBytes { bytes in
+                let bitmap = try XCTUnwrap(CGContext(
+                    data: bytes.baseAddress, width: 400, height: 1, bitsPerComponent: 8, bytesPerRow: 400,
+                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0
+                ))
+                bitmap.draw(pixels, in: CGRect(x: 0, y: 0, width: 400, height: 1))
+            }
+            return try XCTUnwrap(gray.firstIndex { $0 > 200 })
+        }
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertGreaterThan(try playheadX(), 390)
+        func samples(until target: Int) async throws -> [Int] {
+            var positions: [Int] = []
+            let deadline = ContinuousClock.now + .seconds(2)
+            repeat {
+                try await Task.sleep(for: .milliseconds(10))
+                positions.append(try playheadX())
+            } while abs(positions.last! - target) > 3 && ContinuousClock.now < deadline
+            XCTAssertEqual(try XCTUnwrap(positions.last), target, accuracy: 3)
+            return positions
+        }
+        host.rootView = timeline(behind: 30, history: 120)
+        let backward = try await samples(until: 196)
+        XCTAssertGreaterThan(Set(backward.filter { (205...385).contains($0) }).count, 1, "\(backward)")
+        host.rootView = timeline(behind: 10, history: 90)
+        let forward = try await samples(until: 329)
+        XCTAssertGreaterThan(Set(forward.filter { (205...320).contains($0) }).count, 1, "\(forward)")
+        host.rootView = timeline(behind: 10, history: 90, preview: 45)
+        _ = try await samples(until: 96)
+        host.rootView = timeline(behind: 45, history: 150)
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(try playheadX(), 96, accuracy: 3, "Confirming the preview must not reframe the bar.")
+    }
+
     func testLivePlaybackButtonMatchesOnDemandWithMenuOpen() async throws {
         try await comparePlaybackButtons(menuOpen: true)
     }
@@ -194,6 +310,9 @@ private struct LiveHLSDesignFixture: View {
     var canGoLive = true
     var backdrop = Color(white: 0.08)
     var initialFocus: LiveChannelControl = .timeline
+    var phase = LiveChannelPlaybackPhase.playing
+    var seekWithoutPausing = true
+    var onSeek: (TimeInterval) -> Void = { _ in }
     private let now = Date()
     @FocusState private var focus: LiveChannelControl?
 
@@ -208,9 +327,10 @@ private struct LiveHLSDesignFixture: View {
                     .init(title: "World Report", start: now.addingTimeInterval(-3600), end: now.addingTimeInterval(-1800)),
                     .init(title: "Weather", start: now.addingTimeInterval(-1800), end: now.addingTimeInterval(-900))
                 ],
-                libraryItem: nil, openLibraryItem: nil, phase: .playing,
+                libraryItem: nil, openLibraryItem: nil, phase: phase,
                 isAtLiveEdge: false, behindLiveSeconds: 1200, canPause: true, canGoLive: canGoLive,
-                seekWindowSeconds: 3600, onSeekBy: { _ in }, onSeekBehindLive: { _ in },
+                seekWindowSeconds: 3600, seekWithoutPausing: seekWithoutPausing,
+                onSeekBy: { _ in }, onSeekBehindLive: onSeek,
                 focus: $focus, onClose: {}, onPrevious: {}, onPlayPause: {}, onGoLive: {}, onNext: {},
                 onMultiview: {}, guideContent: nil, pendingGuideOpen: false, consumeGuideOpen: {},
                 onGuideCardChange: { _ in }, loadOnNow: { [] }, onTuneChannel: nil,

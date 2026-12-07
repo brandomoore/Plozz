@@ -6,6 +6,7 @@ import SwiftUI
 struct PrototypeBrowseSidebar: View {
     @Bindable var model: LiveTVPrototypeModel
     let configuration: LiveTVSourcesConfiguration
+    var serverChoices: [LiveTVServerChoice] = []
     @Binding var active: Bool
     @Binding var lastFocusedControl: Control?
     let focusRequest: Int
@@ -83,7 +84,7 @@ struct PrototypeBrowseSidebar: View {
         VStack(alignment: .leading, spacing: PrototypeLayout.gap) {
             #if os(tvOS)
             PrototypeBrowseSourceMenu(
-                configuration: configuration, selectedSourceID: model.configuredSourceID,
+                configuration: configuration, serverChoices: serverChoices, selectedSourceID: model.configuredSourceID,
                 includesLibraryChannels: model.includesLibraryChannels,
                 selectSource: selectSource, addSource: addSource
             )
@@ -92,7 +93,6 @@ struct PrototypeBrowseSidebar: View {
             .onMoveCommand { move(from: .source, direction: $0) }
             .background { nativeFocusRequest(for: .source) }
             .prototypeFocusGate(isFocusDisabled(.source))
-            .padding(.top, PrototypeLayout.gap)
 
             HStack(spacing: PrototypeLayout.gap) {
                 Button(action: search) {
@@ -147,7 +147,7 @@ struct PrototypeBrowseSidebar: View {
                                 .contentShape(Rectangle())
                             }
                             #if os(tvOS)
-                            .buttonStyle(PrototypeButtonStyle(padded: false, surface: .control))
+                            .buttonStyle(PrototypeButtonStyle(padded: false, surface: .category))
                             .focusEffectDisabled()
                             .onMoveCommand { move(from: .category(category), direction: $0) }
                             #else
@@ -210,6 +210,7 @@ struct PrototypeBrowseSidebar: View {
         #endif
         .onChange(of: focused) { _, target in
             guard let target else { return }
+            guard !isRestoringFocus || target == entryTarget else { return }
             hasFocusedControl = true
             if target == entryTarget {
                 completedCategoryFocusRequest = categoryFocusRequest
@@ -305,10 +306,16 @@ private struct PrototypeSidebarNativeControl: ViewModifier {
 
     func body(content: Content) -> some View {
         sized(content)
-            .plozzActionButton(role: .secondary)
+            .buttonStyle(.bordered)
             .buttonBorderShape(iconOnly ? .circle : .capsule)
             .controlSize(.regular)
-            .tint(palette.accent)
+            .tint(sidebarTint)
+    }
+
+    private var sidebarTint: Color? {
+        // On tvOS 26 a bordered button uses the tint as its entire resting fill.
+        if #available(tvOS 26.0, *) { return nil }
+        return palette.accent
     }
 
     @ViewBuilder private func sized(_ content: Content) -> some View {

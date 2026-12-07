@@ -227,8 +227,8 @@ final class LiveTVPlaybackPreparationTests: XCTestCase {
             XCTAssertNil(owner.current)
             return true
         }
+        XCTAssertTrue(accepted, "\(String(describing: owner.failure))")
         let current = try XCTUnwrap(owner.current)
-        XCTAssertTrue(accepted)
         XCTAssertEqual(accepts, 1)
         XCTAssertEqual(current.resolvedURL, source.streamURL)
         XCTAssertEqual(current.httpHeaders, source.httpHeaders)
@@ -1090,7 +1090,7 @@ final class LiveTVPlaybackPreparationTests: XCTestCase {
             scope: scope
         )
         XCTAssertTrue(accepted)
-        XCTAssertEqual(owner.current?.httpHeaders, headers)
+        XCTAssertEqual(owner.current?.httpHeaders, headers, "\(String(describing: owner.failure))")
         owner.stop()
     }
 

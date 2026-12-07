@@ -14,6 +14,7 @@ import Foundation
 /// (begin/commit scrub, reveal controls, seek) stay in the view controller,
 /// which just applies the outcomes this returns.
 struct ScrubGestureInterpreter {
+    static let flickBridgeWindow: Duration = .milliseconds(300)
     enum Axis: Equatable { case undecided, horizontal, verticalIgnored }
 
     /// What the host controller should do for one `.changed` pan sample.

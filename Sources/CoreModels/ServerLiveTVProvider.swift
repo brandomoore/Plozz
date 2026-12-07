@@ -30,6 +30,7 @@ public protocol ServerLiveTVProviding: Sendable {
     /// when there is nothing to keep up to date.
     func updateSavedLiveTVGuide() async throws -> Date?
     func openLiveTVChannel(id: String) async throws -> any LiveTVStreamLease
+    func openLiveTVReplay(id: String, start: Date, end: Date) async throws -> any LiveTVStreamLease
     /// Optional non-blocking warmup called when Live TV preloads or becomes active so providers
     /// can probe backup portals, pre-authenticate, and warm their pooled playback HTTP connection
     /// before the first tune. Must never open a media stream or consume a provider stream slot.
@@ -48,6 +49,10 @@ public extension ServerLiveTVProviding {
     }
 
     func warmLiveTVConnection() async {}
+
+    func openLiveTVReplay(id: String, start: Date, end: Date) async throws -> any LiveTVStreamLease {
+        throw ServerLiveTVError.unsupportedPlaybackMode
+    }
 }
 
 /// Identifies one refresh across channel/window batches without sharing failures
@@ -142,6 +147,7 @@ public struct ServerLiveTVChannel: Hashable, Identifiable, Sendable {
     public let isRadio: Bool
     public let groups: [String]
     public let currentProgramme: ServerLiveTVProgramme?
+    public let replayAvailability: LiveTVReplayAvailability?
 
     public init(
         id: String,
@@ -150,7 +156,8 @@ public struct ServerLiveTVChannel: Hashable, Identifiable, Sendable {
         imageURL: URL? = nil,
         isRadio: Bool = false,
         groups: [String] = [],
-        currentProgramme: ServerLiveTVProgramme? = nil
+        currentProgramme: ServerLiveTVProgramme? = nil,
+        replayAvailability: LiveTVReplayAvailability? = nil
     ) {
         self.id = id
         self.name = name
@@ -159,6 +166,7 @@ public struct ServerLiveTVChannel: Hashable, Identifiable, Sendable {
         self.isRadio = isRadio
         self.groups = groups
         self.currentProgramme = currentProgramme
+        self.replayAvailability = replayAvailability
     }
 }
 

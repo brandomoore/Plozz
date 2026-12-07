@@ -2644,8 +2644,10 @@ struct PlozziOSPlaybackSettingsView: View {
                     .settingsSearchAnchor("read-ahead")
                 LivePlaybackBufferControl()
                     .settingsSearchAnchor("live-buffer")
+                LocalLiveRewindControl(isOn: $model.settings.localLiveRewind)
+                    .settingsSearchAnchor("local-live-rewind")
             }
-            .settingsSearchGroup(["video-upscaling", "read-ahead", "live-buffer"])
+            .settingsSearchGroup(["video-upscaling", "read-ahead", "live-buffer", "local-live-rewind"])
         case .streaming:
             PlozziOSStreamingSettings(
                 settings: $model.settings.streaming, hasCompatibleServer: hasStreamingServer,

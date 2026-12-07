@@ -52,9 +52,11 @@ struct NavigationRailEdgeCatcher: UIViewRepresentable {
         view.recognizer.onOpenNavigation = onOpenNavigation
         view.recognizer.onLeaveNavigation = onLeaveNavigation
         view.recognizer.railHasFocus = railHasFocus
+        view.recognizer.isRightToLeft = context.environment.layoutDirection == .rightToLeft
         view.recognizer.isEnabled = isEnabled
         view.swipeRecognizer.isEnabled = isEnabled
         view.swipeRecognizer.railHasFocus = railHasFocus
+        view.swipeRecognizer.isRightToLeft = view.recognizer.isRightToLeft
         return view
     }
 
@@ -65,9 +67,11 @@ struct NavigationRailEdgeCatcher: UIViewRepresentable {
         uiView.recognizer.onOpenNavigation = onOpenNavigation
         uiView.recognizer.onLeaveNavigation = onLeaveNavigation
         uiView.recognizer.railHasFocus = railHasFocus
+        uiView.recognizer.isRightToLeft = context.environment.layoutDirection == .rightToLeft
         uiView.recognizer.isEnabled = isEnabled
         uiView.swipeRecognizer.isEnabled = isEnabled
         uiView.swipeRecognizer.railHasFocus = railHasFocus
+        uiView.swipeRecognizer.isRightToLeft = uiView.recognizer.isRightToLeft
     }
 
     /// Hosts the recognizer on the window.
@@ -109,6 +113,7 @@ struct NavigationRailEdgeCatcher: UIViewRepresentable {
     final class BoundarySwipeRecognizer: UIGestureRecognizer {
         var onSwipe: ((UIFocusItem?, Bool, UInt64) -> Void)?
         var railHasFocus = false
+        var isRightToLeft = false
         private var before: UIFocusItem?
         private var wasInRail = false
         private var allowsFallback = false
@@ -146,7 +151,7 @@ struct NavigationRailEdgeCatcher: UIViewRepresentable {
             if allowsFallback, let inputEpoch,
                DetailTransitionNavigation.navigationInputEpoch(in: view) == inputEpoch,
                NavigationRailEdgeCatcher.permitsNavigationFallback(from: before),
-               travel.direction == (wasInRail ? .right : .left) {
+               travel.direction == (wasInRail != isRightToLeft ? .right : .left) {
                 onSwipe?(before, wasInRail, inputEpoch)
             }
             state = .failed
@@ -193,6 +198,7 @@ struct NavigationRailEdgeCatcher: UIViewRepresentable {
         var onOpenNavigation: (() -> Void)?
         var onLeaveNavigation: (() -> Void)?
         var railHasFocus = false
+        var isRightToLeft = false
 
         /// How long to wait before deciding a press went nowhere.
         ///
@@ -224,8 +230,8 @@ struct NavigationRailEdgeCatcher: UIViewRepresentable {
 
         override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent) {
             // Only the direction that would cross the rail boundary is watched:
-            // Left while focus is on the page, Right while it is in the rail.
-            let watched: UIPress.PressType = railHasFocus ? .rightArrow : .leftArrow
+            // Leading while focus is on the page, trailing while it is in the rail.
+            let watched: UIPress.PressType = railHasFocus != isRightToLeft ? .rightArrow : .leftArrow
             guard isEnabled, presses.contains(where: { $0.type == watched }),
                   let epoch = DetailTransitionNavigation.navigationInputEpoch(in: view) else {
                 super.pressesBegan(presses, with: event)

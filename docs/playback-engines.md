@@ -781,15 +781,19 @@ precedence; the hint never applies to movies, episodes, or HLS child resources.
 
 When neither an extension nor a declaration identifies an HTTP live stream,
 `PlozzigenLiveSourceProbe` examines a bounded response prefix before choosing the
-route. HLS manifest bytes retain native playback, including fMP4; three framed
+route. HLS manifest bytes identify a playlist; three framed
 MPEG-TS sync bytes select ingest even with a generic MIME type. Undetermined
 non-playlist bytes use Aether's container probe, not its HLS bypass. This adds one
 sequential, cancelled-after-inspection GET for opaque addresses, with a 1,024-byte
-consumption cap and 15-second deadline. It never buffers an entire live stream.
+format-identification cap and 15-second deadline. A watched channel with local
+rewind on can also inspect up to 512 KiB per playlist, at most a master and one
+rendition. Clear rolling TS uses ingest unless the provider already offers
+the full 30-minute rewind horizon beyond holdback.
+It never buffers an entire live stream.
 The authenticated proxy serializes this request with subsequent root playback;
 redirected account headers remain origin-scoped. Stops and replacement loads
 cancel the inspection, and HTTP refusals remain typed rather than triggering
-decoder retries. Declared HLS/raw streams and on-demand playback are unchanged.
+decoder retries. Declared raw streams and on-demand playback skip this inspection.
 
 Authenticated IPTV relay refusals are retained by exact loopback URL for the
 current live attempt. This preserves HTTP 451 access restrictions, authentication
@@ -817,8 +821,9 @@ at least a minute, the live timeline seeks through it — remote left/right in
 commit together; a target at the edge becomes Go Live. The timeline reaches back
 past the current programme's start to cover the window (at most four hours),
 split at the guide's earlier programme boundaries, with the seekable part filled.
-The ingest and software routes still load with `dvrWindowSeconds: nil`, so they
-keep pause and Go Live only. Playback Info's LIVE section shows the route, delay
+The watched channel can also seek through Aether's bounded local history on
+ingest and software routes. See [local rewind policy](../Sources/FeaturePlayback/README.md#live-rewind-scrubbing)
+for role transitions, route selection and storage limits. Playback Info's LIVE section shows the route, delay
 behind the newest segment, window length, playlist clock, start-up cost (AVPlayer's
 own `startupTime` beside tune-to-first-frame) and segment delivery from the
 access and error logs.

@@ -90,6 +90,47 @@ final class PrototypeServerGuideRequestTests: XCTestCase {
         XCTAssertEqual(first.to.timeIntervalSince(first.from), 21_600)
     }
 
+    func testScrollingFinishesTheCurrentFetchThenLoadsOnlyTheLatestViewportWithoutTuning() throws {
+        let rows = rows(count: 100)
+        let refs = references(for: rows)
+        let requests = try [0, 20, 50, 90].map { anchor in
+            PrototypeServerGuideWork.Request(window: try XCTUnwrap(request(
+                rows: rows, anchorIndex: anchor, references: refs)), preparationRevision: 0)
+        }
+        var work = PrototypeServerGuideWork()
+        work.update(requests[0])
+        work.update(requests[1]) // Movement during debounce does not start an obsolete fetch.
+        XCTAssertFalse(work.begin(requests[0]))
+        XCTAssertTrue(work.begin(requests[1]))
+        work.update(requests[2])
+        work.update(requests[3])
+        XCTAssertEqual(work.scheduled, requests[1])
+        work.finish(requests[1])
+        XCTAssertEqual(work.scheduled, requests[3])
+        XCTAssertTrue(work.begin(requests[3]))
+        work.finish(requests[3])
+        XCTAssertNil(work.scheduled)
+    }
+
+    func testGuideDepartureAndAuthorizationChangesDoNotKeepObsoleteWorkAlive() throws {
+        let rows = rows(count: 12)
+        func scoped(_ authorization: String) throws -> PrototypeServerGuideWork.Request {
+            .init(window: try XCTUnwrap(request(rows: rows, references: references(
+                for: rows, authorizationID: authorization))), preparationRevision: 0)
+        }
+        let first = try scoped("first"), second = try scoped("second")
+        var work = PrototypeServerGuideWork()
+        work.update(first)
+        XCTAssertTrue(work.begin(first))
+        work.update(second)
+        work.finish(first)
+        XCTAssertEqual(work.scheduled, second)
+        XCTAssertTrue(work.begin(second))
+        work.update(nil)
+        work.finish(second)
+        XCTAssertNil(work.scheduled)
+    }
+
     func testDisabledServerSourcesAreExcludedWithinTheWindow() throws {
         let rows = rows(count: 100)
         var references = references(for: rows)

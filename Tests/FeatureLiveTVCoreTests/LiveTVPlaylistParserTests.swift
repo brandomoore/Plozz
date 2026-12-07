@@ -5,6 +5,38 @@ import XCTest
 @testable import FeatureLiveTVCore
 
 final class LiveTVPlaylistParserTests: XCTestCase {
+    func testReplayTemplatesRequireExplicitBoundedSameOriginRequests() throws {
+        let start = Date(timeIntervalSince1970: 1_700_000_000), now = start.addingTimeInterval(90)
+        let live = try XCTUnwrap(URL(string: "https://example.test/live.ts?key=live%2Bsignature"))
+        func channel(_ attrs: String) throws -> M3UPlaylistChannel {
+            let result = try M3UPlaylistParser().parse("#EXTM3U\n#EXTINF:-1 \(attrs),Test\n\(live.absoluteString)")
+            return try XCTUnwrap(result.channels.first)
+        }
+        for (mode, template, expected) in [
+            ("default", "/archive/{utc}/{duration}.ts?token=archive-secret",
+             "https://example.test/archive/1700000000/90.ts?token=archive-secret"),
+            ("append", "&start=${start}&end=${end}", "https://example.test/live.ts?key=live%2Bsignature&start=1700000000&end=1700000090")
+        ] {
+            let row = try channel("catchup=\"\(mode)\" catchup-days=\"2\" catchup-source=\"\(template)\"")
+            XCTAssertEqual(row.replayTemplate?.url(liveURL: live, start: start, end: now.addingTimeInterval(300), at: now)?.absoluteString, expected)
+            XCTAssertFalse(String(decoding: try JSONEncoder().encode(row), as: UTF8.self).contains("archive-secret"))
+        }
+        for attrs in [
+            #"catchup="shift" catchup-days="2" catchup-source="?utc={utc}&end={utcend}""#,
+            #"catchup="default" catchup-source="/{utc}/{duration}""#,
+            #"catchup="default" catchup-days="2" catchup-source="https://elsewhere.test/{utc}/{duration}""#,
+            #"catchup="default" catchup-days="2" catchup-source="http://example.test/{utc}/{duration}""#,
+            #"catchup="default" catchup-days="2" catchup-source="/{utc}/{duration}/{unknown}""#,
+            #"catchup="default" catchup-days="2" catchup-source="/{utc}/{duration}/%7Bother%7D""#,
+            #"catchup="default" catchup-days="2" catchup-source="/{utc}/" "#,
+            #"catchup="append" catchup-days="2" catchup-source="?key={utc}&duration={duration}""#,
+            #"catchup="append" catchup-days="2" catchup-correction="1" catchup-source="?s={utc}&d={duration}""#,
+            #"catchup="append" catchup-days="0" catchup-source="?s={utc}&d={duration}""#
+        ] {
+            XCTAssertNil(try channel(attrs).replayTemplate, attrs)
+        }
+    }
+
     func testProviderMetadataDoesNotTurnAChannelListIntoHLS() throws {
         for metadata in [
             "#EXT-X-SESSION-DATA:DATA-ID=\"com.xui.1_5_5r2\"",

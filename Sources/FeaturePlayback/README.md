@@ -777,7 +777,16 @@ programme boundaries and live-clock reconciliation close the same gate; decoder
 playback continues underneath it. Readiness changes are pushed immediately, not
 delayed until the watch-reporting timer. Readiness never overrides the requested mute,
 pause intent, or multiview audio owner. Confirmed audio-only output uses its own
-readiness signal; external playback retains the engine's receiver-readiness
+readiness signal. A playing radio station clears the startup indicator and
+fullscreen fade without emitting a video first-frame event. Native HLS also
+requires an enabled audio track on the current ready item, no video track and
+no variant advertising video. Retrying native HLS through the audio decoder does
+not turn missing video into radio; a video stream without a picture still times out.
+For confirmed local radio, the picture area shows a square cover over the music
+player's artwork gradient. Programme art takes precedence over the station logo;
+if neither loads, a radio symbol remains. When the transport hides, the programme
+and station names stay on screen. These are guide listings, not song metadata.
+External playback retains the engine's receiver-readiness
 contract rather than waiting for a local video layer.
 
 On tvOS, opening a fullscreen HDR channel uses the same probe-aware fade as
@@ -999,11 +1008,59 @@ and its paused/live-edge indicators. tvOS retains its playhead and segmentation.
 
 ## Live rewind scrubbing
 
+**Local live rewind** is on by default in each profile's Playback settings.
+On Apple TV, iPhone, and iPad, the expanded single-channel player asks Aether
+for up to 30 minutes of footage received since tuning. It uses the playback
+connection, not a second recorder. Guide previews and all Multiview panes
+(including the audible or enlarged pane) do not request local history. Moving
+a retained player into or out of those roles reloads it with the new policy.
+Changing channels, stopping, or tearing down playback on backgrounding releases
+the session; there is no recent-channel recording or persistent archive.
+
+Raw transport streams use Aether's local segment cache or software packet ring.
+For watched HLS, a bounded manifest read checks the media playlist (the highest
+bandwidth variant for a master). A clear rolling TS playlist uses local retention
+unless it offers at least **30 minutes of history before its live holdback**.
+A provider that meets or exceeds that horizon stays native, preserving footage
+from before tune-in, even beyond 30 minutes. Expanding a preview that already
+exposes the full window keeps the same stream open. Fragmented MP4, encrypted media, EVENT
+playlists, masters with separate audio playlists, and unknown carriage stay
+native rather than sacrificing playback.
+These native routes offer only the provider's actual seekable range; turning
+local rewind off does not disable provider rewind. Scheduled library channels
+use their schedule cursor, and guide replay opens a separate finite asset.
+
+The duration is a ceiling, not reserved space. Aether sizes retention against
+unclaimed free volume capacity (normally a quarter, capped at 2 GiB; the
+software route retains a minimum playback budget). Its segment cache must
+also retain a working playback window. High bitrates and storage pressure
+shorten history. Controls follow the actual resident range, not the requested
+duration. Seeking opens as soon as the range has a reachable point outside
+the live-edge tolerance and oldest-segment safety margin; there is no one-minute wait.
+Managed-route thumbnails read
+resident media and do not reopen the channel.
+
 The live timeline previews a pending seek without moving playback. On tvOS,
-horizontal Siri Remote swipes move the pending position; Select confirms it,
-while Back, focus loss, or five seconds without input cancels it. iPhone/iPad
-drags seek on release. Channel/source changes and overlay teardown cancel pending
-preview work and discard outgoing frames.
+horizontal Siri Remote swipes seek on release, without a Select press. Rapid
+flicks join into one seek. Turning off **Seek without pausing** requires pausing
+first; releasing a scrub while paused does not resume playback. Small swipes
+back from Live rewind from the picture, not from the playlist's newer edge.
+iPhone/iPad drags also seek on release. The timeline keeps the chosen position while the
+engine's playhead and live-delay readings catch up. After landing, the picture
+clock drives the bar; publishing a whole HLS segment changes the seek limit,
+not the picture position. Channel/source changes and overlay teardown cancel
+pending preview work and discard outgoing frames.
+
+On Apple TV the live timeline keeps the same number of seconds per point while
+the controls are open. New segments and programme changes update the rewind
+limit without zooming the bar. Seeking beyond either visible end scrolls it
+without changing scale. The playhead, fill and time label follow a swipe
+directly; discrete skips animate together unless Reduce Motion is enabled.
+Drawing intermediate positions does not send additional seeks. A short tick
+marks the earliest reachable point when it is in view.
+The duration beside the live status shows the available history, not the
+configured recording limit, and excludes the oldest segment's eviction margin.
+Live-only streams and finite guide replays do not show a rewind window.
 
 Native HLS previews use bounded segment prefixes, not a second persistent player.
 Relative playlist URLs resolve against the final serving URL after redirects.
@@ -1102,7 +1159,7 @@ The separate device-local `LivePlaybackBuffer` defaults to Automatic and offers
 `liveEdgeCushionSeconds` requests a minimum safe distance behind live; it never
 moves playback closer than the source's normal holdback. Automatic preserves
 the existing route policy. The option works across native HLS, loopback and
-software routes without enabling DVR or changing on-demand read-ahead.
+software routes independently of local rewind and on-demand read-ahead.
 
 A raw transport stream can take real time to fill the cushion. HLS with retained
 segments can fill at source speed. More buffering therefore trades broadcast
@@ -2890,6 +2947,18 @@ kept out of the focus order unless its card is open, and an entry narrows the or
 the single control the pressed direction targets.
 
 ## Live channel transport
+
+Guide replay uses the selected programme's finite IPTV resource, not the live
+channel or its local rewind buffer. It starts at zero, uses the decoder's elapsed
+time and duration, and returns to the guide at natural EOF without recording
+library watch history or retrying the broadcast. Opening an archive preserves
+its request headers. The decoder must confirm seeking is available before replay
+offers scrubbing or skipping; a forward-only recording can still show its
+duration and elapsed time. When an HTTP recording ignores a small byte range,
+the decoder reads recognized MP4 or transport-stream data sequentially, using the
+finite interval actually requested from the provider (not the full scheduled
+slot). Seekable recordings and HLS keep their own timelines. The player never
+shifts the provider's archive URL to emulate seeking.
 
 `LiveChannelTransport.swift` is the expanded live player's chrome, assembled from
 the VOD transport's parts rather than drawn separately: the title block and

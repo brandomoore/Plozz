@@ -195,6 +195,7 @@ public struct LiveTVProgramDetailsView: View {
     private let toggleFavorite: (() -> Void)?
     private let watchTitle: LocalizedStringResource
     private let openLibraryItem: ((LibraryChannelItem) -> Void)?
+    private let replay: (() -> Void)?
 
     public init(
         program: LiveTVPrototypeProgram, channelName: String, now: Date,
@@ -202,6 +203,7 @@ public struct LiveTVProgramDetailsView: View {
         toggleFavorite: (() -> Void)? = nil,
         watchTitle: LocalizedStringResource = "Watch channel",
         openLibraryItem: ((LibraryChannelItem) -> Void)? = nil,
+        replay: (() -> Void)? = nil,
         watch: @escaping () -> Void
     ) {
         self.program = program
@@ -213,6 +215,7 @@ public struct LiveTVProgramDetailsView: View {
         self.toggleFavorite = toggleFavorite
         self.watchTitle = watchTitle
         self.openLibraryItem = openLibraryItem
+        self.replay = replay
     }
 
     public var body: some View {
@@ -243,6 +246,14 @@ public struct LiveTVProgramDetailsView: View {
                         .plozzActionButton()
                 }
                 .accessibilityElement(children: .contain)
+                if let replay {
+                    Button(action: replay) {
+                        if now < program.end { Text("Watch from Start") }
+                        else { Text("Replay") }
+                    }
+                    .plozzActionButton()
+                    .accessibilityIdentifier("live-tv-replay-program")
+                }
                 if let item = program.libraryItem, let openLibraryItem {
                     LibraryChannelNavigationButton(item: item, action: openLibraryItem)
                         .buttonStyle(SettingsFormButtonStyle())
@@ -252,7 +263,9 @@ public struct LiveTVProgramDetailsView: View {
                         .buttonStyle(SettingsFormButtonStyle())
                 }
             } footer: {
-                Text("Watching tunes the channel live, not this program from the beginning.")
+                if replay == nil {
+                    Text("Watching tunes the channel live, not this program from the beginning.")
+                }
             }
         }
     }

@@ -53,6 +53,7 @@ public struct LiveChannelEngineSnapshot: Equatable, Sendable {
     public var position: TimeInterval
     public var bufferedPosition: TimeInterval
     public var seekableRange: ClosedRange<TimeInterval>?
+    public var canSeekArchive: Bool
     public var behindLiveSeconds: TimeInterval?
     public var route: LiveChannelEngineRoute
     public var isAtLiveEdge: Bool?
@@ -63,6 +64,7 @@ public struct LiveChannelEngineSnapshot: Equatable, Sendable {
         position: TimeInterval = 0,
         bufferedPosition: TimeInterval = 0,
         seekableRange: ClosedRange<TimeInterval>? = nil,
+        canSeekArchive: Bool = false,
         behindLiveSeconds: TimeInterval? = nil,
         route: LiveChannelEngineRoute = .none,
         isAtLiveEdge: Bool? = nil
@@ -72,9 +74,21 @@ public struct LiveChannelEngineSnapshot: Equatable, Sendable {
         self.position = position
         self.bufferedPosition = bufferedPosition
         self.seekableRange = seekableRange
+        self.canSeekArchive = canSeekArchive
         self.behindLiveSeconds = behindLiveSeconds
         self.route = route
         self.isAtLiveEdge = isAtLiveEdge
+    }
+}
+
+public enum LiveChannelRewindPolicy {
+    public static let maximumLocalSeconds: TimeInterval = 30 * 60
+
+    static func usesLocalRewind(
+        for input: LiveChannelInput, expanded: Bool, multiview: Bool, preference: Bool
+    ) -> Bool {
+        guard case .stream = input else { return false }
+        return expanded && !multiview && preference
     }
 }
 
@@ -116,7 +130,9 @@ public protocol LiveChannelEngine: VideoEngine {
     func configureLiveOutput(_ policy: LiveChannelOutputPolicy)
     func setWatching(_ isWatching: Bool)
     func loadChannel(_ input: LiveChannelInput) async throws
+    func loadChannel(_ input: LiveChannelInput, localRewind: Bool) async throws
     func loadLive(url: URL, httpHeaders: [String: String]) async
+    func loadArchive(url: URL, httpHeaders: [String: String], requestedDuration: TimeInterval?) async throws
     func seekToLiveEdge() async
     /// A scrub preview `seconds` into the seekable window (from its oldest end),
     /// or nil when the engine can't produce one.
@@ -142,10 +158,18 @@ public extension LiveChannelEngine {
     func configureLiveOutput(_ policy: LiveChannelOutputPolicy) {}
     func setWatching(_ isWatching: Bool) {}
     func liveScrubThumbnail(secondsIntoWindow seconds: TimeInterval, maxWidth: Int) async -> CGImage? { nil }
+    func loadChannel(_ input: LiveChannelInput, localRewind: Bool) async throws {
+        try await loadChannel(input)
+    }
+    func loadArchive(url: URL, httpHeaders: [String: String], requestedDuration: TimeInterval?) async throws {
+        throw LiveChannelInputError.unsupportedSource
+    }
     func loadChannel(_ input: LiveChannelInput) async throws {
         switch input {
         case .stream(let url, let headers):
             await loadLive(url: url, httpHeaders: headers)
+        case .archive(let url, let headers, let duration):
+            try await loadArchive(url: url, httpHeaders: headers, requestedDuration: duration)
         case .libraryChannel:
             throw LiveChannelInputError.unsupportedSource
         }
