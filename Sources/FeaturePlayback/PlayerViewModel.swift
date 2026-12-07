@@ -2844,9 +2844,9 @@ public final class PlayerViewModel {
         nowPlaying?.refresh()
     }
 
-    public func setVolumeBoost(_ boost: PlayerVolumeBoost) {
+    public func setVolumeBoost(_ boost: PlayerVolumeBoost, replacingSpatialAudio: Bool = false) {
         guard !didStop, engine.capabilities.contains(.volumeBoost) else { return }
-        engine.setVolumeBoost(boost)
+        engine.setVolumeBoost(boost, replacingSpatialAudio: replacingSpatialAudio)
         controls.volumeBoost = engine.volumeBoost
     }
 

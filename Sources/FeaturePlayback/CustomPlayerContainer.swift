@@ -23,7 +23,7 @@ struct PlayerActions {
     var setDolbyVisionFELConversion: (Bool) -> Void = { _ in }
     var setVideoUpscaling: (VideoUpscaling) -> Void = { _ in }
     var setAudioDelay: (TimeInterval) -> Void = { _ in }
-    var setVolumeBoost: (PlayerVolumeBoost) -> Void = { _ in }
+    var setVolumeBoost: (PlayerVolumeBoost, Bool) -> Void = { _, _ in }
     var setAudioDelayLive: (TimeInterval) -> Bool = { _ in false }
     var setSubtitleDelay: (TimeInterval) -> Void = { _ in }
     var setDialogEnhance: (Bool) -> Void = { _ in }
@@ -660,7 +660,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             setDolbyVisionFELConversion: { [weak self] in self?.actions.setDolbyVisionFELConversion($0) },
             setVideoUpscaling: { [weak self] in self?.actions.setVideoUpscaling($0) },
             setAudioDelay: { [weak self] in self?.actions.setAudioDelay($0) },
-            setVolumeBoost: { [weak self] in self?.actions.setVolumeBoost($0) },
+            setVolumeBoost: { [weak self] in self?.actions.setVolumeBoost($0, $1) },
             setAudioDelayLive: { [weak self] in self?.actions.setAudioDelayLive($0) ?? false },
             setSubtitleDelay: { [weak self] in self?.actions.setSubtitleDelay($0) },
             setDialogEnhance: { [weak self] in self?.actions.setDialogEnhance($0) },

@@ -54,6 +54,8 @@ public struct PlayerEngineCapabilities: OptionSet, Sendable {
     /// The shared host can proportionally resize the video-only surface.
     public static let videoZoom = PlayerEngineCapabilities(rawValue: 1 << 5)
     public static let volumeBoost = PlayerEngineCapabilities(rawValue: 1 << 6)
+    /// Volume Boost is offered only as an explicit alternative to native spatial audio.
+    public static let surroundVolumeBoost = PlayerEngineCapabilities(rawValue: 1 << 7)
 }
 
 public typealias PlayerVolumeBoost = CoreModels.PlayerVolumeBoost
@@ -211,7 +213,7 @@ public protocol VideoEngine: AnyObject {
     func setAudioDelayLive(_ seconds: TimeInterval) -> Bool
     var audioDelaySeconds: TimeInterval { get }
     var volumeBoost: PlayerVolumeBoost { get }
-    func setVolumeBoost(_ boost: PlayerVolumeBoost)
+    func setVolumeBoost(_ boost: PlayerVolumeBoost, replacingSpatialAudio: Bool)
 
     /// Shifts subtitles relative to video by `seconds` (positive = subs later,
     /// negative = subs earlier). No-op when the engine doesn't advertise
@@ -549,7 +551,7 @@ public extension VideoEngine {
     func setAudioDelayLive(_ seconds: TimeInterval) -> Bool { false }
     var audioDelaySeconds: TimeInterval { 0 }
     var volumeBoost: PlayerVolumeBoost { .off }
-    func setVolumeBoost(_ boost: PlayerVolumeBoost) {}
+    func setVolumeBoost(_ boost: PlayerVolumeBoost, replacingSpatialAudio: Bool) {}
     func setSubtitleDelay(_ seconds: TimeInterval) {}
     func updateSubtitleStyle(_ style: SubtitleStyle) {}
     func setDialogEnhanceEnabled(_ enabled: Bool) {}

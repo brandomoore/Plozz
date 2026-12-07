@@ -2323,8 +2323,8 @@ final class LiveChannelPlayerModel {
         trackState.setSubtitleStyle(style, engine: engine)
     }
 
-    func setVolumeBoost(_ boost: PlayerVolumeBoost) {
-        engine.setVolumeBoost(boost)
+    func setVolumeBoost(_ boost: PlayerVolumeBoost, replacingSpatialAudio: Bool = false) {
+        engine.setVolumeBoost(boost, replacingSpatialAudio: replacingSpatialAudio)
         volumeBoost = engine.volumeBoost
     }
 

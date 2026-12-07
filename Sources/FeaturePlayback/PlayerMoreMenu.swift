@@ -139,7 +139,7 @@ public struct PlayerMoreMenuActions {
     public var selectAudio: (Int) -> Void = { _ in }
     public var selectSubtitle: (Int) -> Void = { _ in }
     public var setDialogueEnhancement: (Bool) -> Void = { _ in }
-    public var setVolumeBoost: (PlayerVolumeBoost) -> Void = { _ in }
+    public var setVolumeBoost: (PlayerVolumeBoost, Bool) -> Void = { _, _ in }
     public var setSpeed: (Double) -> Void = { _ in }
     public var setQuality: (StreamingQuality) -> Void = { _ in }
     public var setDolbyVisionFELConversion: (Bool) -> Void = { _ in }
@@ -225,13 +225,19 @@ public enum PlayerMoreMenu {
             )
             var audio = menu.children
             if model.engineCapabilities.contains(.volumeBoost) {
+                let surround = model.engineCapabilities.contains(.surroundVolumeBoost)
+                let track = model.audioOptions.first(where: \.isSelected)?.id
                 let choices = PlayerVolumeBoost.allCases.map { boost in
-                    let title = boost == .off ? localized("Off") : (Double(boost.rawValue) / 100).formatted(.percent.locale(locale))
+                    let title = boost == .off ? localized(surround ? "Native Spatial Audio" : "Off")
+                        : (Double(boost.rawValue) / 100).formatted(.percent.locale(locale))
                     return UIAction(title: title, state: model.volumeBoost == boost ? .on : .off) { _ in
-                        actions.setVolumeBoost(boost)
+                        guard actions.isCurrent(), model.audioOptions.first(where: \.isSelected)?.id == track,
+                              model.engineCapabilities.contains(.surroundVolumeBoost) == surround else { return }
+                        actions.setVolumeBoost(boost, surround)
                     }
                 }
-                audio.append(UIMenu(title: localized("Volume Boost"), options: .singleSelection, children: choices))
+                audio.append(UIMenu(title: localized(surround ? "Surround with Volume Boost" : "Volume Boost"),
+                                    options: .singleSelection, children: choices))
             }
             if model.engineCapabilities.contains(.audioDelay) {
                 audio.append(UIMenu(options: .displayInline, children: [
@@ -423,7 +429,7 @@ private struct PlayerNativeSectionMenu: View {
                 guarded.selectAudio = { if isCurrent() { actions.selectAudio($0) } }
                 guarded.selectSubtitle = { if isCurrent() { actions.selectSubtitle($0) } }
                 guarded.setDialogueEnhancement = { if isCurrent() { actions.setDialogueEnhancement($0) } }
-                guarded.setVolumeBoost = { if isCurrent() { actions.setVolumeBoost($0) } }
+                guarded.setVolumeBoost = { if isCurrent() { actions.setVolumeBoost($0, $1) } }
                 guarded.setSpeed = { if isCurrent() { actions.setSpeed($0) } }
                 guarded.setQuality = { if isCurrent() { actions.setQuality($0) } }
                 guarded.setDolbyVisionFELConversion = { if isCurrent() { actions.setDolbyVisionFELConversion($0) } }

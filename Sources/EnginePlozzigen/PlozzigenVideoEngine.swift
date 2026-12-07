@@ -400,9 +400,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             canReanchor: engine.canSeek,
             canReload: engine.sessionReloadRefusal == nil
         ) { result.insert(.audioDelay) }
-        if supportsVolumeBoost {
-            result.insert(.volumeBoost)
-        }
+        result.formUnion(volumeBoostCapabilities)
         return result
     }
 
@@ -1752,31 +1750,43 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     public private(set) var volumeBoost: PlayerVolumeBoost = .off
     private var sessionVolumeBoost: PlayerVolumeBoost = .off
-    private var lastBoostAvailability = false
+    private var lastBoostAvailability: PlayerEngineCapabilities = []
 
     private func resetVolumeBoost() {
         engine.setVideoVolumeGain(1)
         volumeBoost = .off
         sessionVolumeBoost = .off
-        lastBoostAvailability = false
+        lastBoostAvailability = []
     }
 
-    private var supportsVolumeBoost: Bool {
-        !liveOutputPolicy.sharesAudioSession && engine.supportsVideoVolumeGain
+    private var volumeBoostCapabilities: PlayerEngineCapabilities {
+        guard !liveOutputPolicy.sharesAudioSession else { return [] }
+        if engine.supportsVideoVolumeGain { return .volumeBoost }
+        if engine.supportsSurroundVideoVolumeGain { return [.volumeBoost, .surroundVolumeBoost] }
+        return []
     }
 
-    public func setVolumeBoost(_ boost: PlayerVolumeBoost) {
-        guard !outputLoadInProgress, discMenu?.isOpening != true,
-              supportsVolumeBoost, applyVolumeBoost(boost) else { return }
+    public func setVolumeBoost(_ boost: PlayerVolumeBoost, replacingSpatialAudio: Bool = false) {
+        guard !outputLoadInProgress, discMenu?.isOpening != true else { return }
+        let available = volumeBoostCapabilities
+        guard available.contains(.volumeBoost), available.contains(.surroundVolumeBoost) == replacingSpatialAudio else { return }
+        if replacingSpatialAudio {
+            if engine.setSurroundVideoVolumeGain(boost.amplitude) { volumeBoost = appliedStreamingBoost }
+            return
+        }
+        guard applyVolumeBoost(boost) else { return }
         sessionVolumeBoost = boost
         playbackPreferences?.saveVolumeBoost(boost)
     }
 
     private func restoreVolumeBoostIfReady() {
         guard !outputLoadInProgress else { return }
-        let available = supportsVolumeBoost
+        let available = volumeBoostCapabilities
         let old = volumeBoost
-        if available {
+        if available.contains(.surroundVolumeBoost) {
+            // A remembered level is never consent to change this item's audio presentation.
+            volumeBoost = appliedStreamingBoost
+        } else if available.contains(.volumeBoost) {
             _ = applyVolumeBoost(playbackPreferences?.loadVolumeBoost() ?? sessionVolumeBoost)
         } else {
             engine.setVideoVolumeGain(1)
@@ -1793,8 +1803,12 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             volumeBoost = .off
             return false
         }
-        volumeBoost = boost
+        volumeBoost = engine.hasStreamingVideoGainOutput ? appliedStreamingBoost : boost
         return true
+    }
+
+    private var appliedStreamingBoost: PlayerVolumeBoost {
+        PlayerVolumeBoost.allCases.first { $0.amplitude == engine.appliedStreamingVideoGain } ?? .off
     }
 
     public func setAudioDelay(_ seconds: TimeInterval) {
@@ -2448,6 +2462,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     private func observeEngine() {
+        engine.onStreamingVideoGainChanged = { [weak self] in self?.restoreVolumeBoostIfReady() }
         engine.onVideoVolumeGainUnavailable = { [weak self] in self?.restoreVolumeBoostIfReady() }
         engine.$audioDelivery.combineLatest(engine.$isSessionReady, engine.$state)
             .receive(on: DispatchQueue.main)

@@ -423,7 +423,7 @@ public struct PlayerView: View {
                 setDolbyVisionFELConversion: { viewModel.setDolbyVisionFELConversion($0) },
                 setVideoUpscaling: { viewModel.setVideoUpscaling($0) },
                 setAudioDelay: { viewModel.setAudioDelay($0) },
-                setVolumeBoost: { viewModel.setVolumeBoost($0) },
+                setVolumeBoost: { viewModel.setVolumeBoost($0, replacingSpatialAudio: $1) },
                 setAudioDelayLive: { viewModel.setAudioDelayLive($0) },
                 setSubtitleDelay: { viewModel.setSubtitleDelay($0) },
                 setDialogEnhance: { viewModel.setDialogEnhanceEnabled($0) },

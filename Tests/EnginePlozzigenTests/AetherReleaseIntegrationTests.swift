@@ -21,7 +21,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
 
     @MainActor
     func testVolumeBoostSurvivesNewPlayersAndUnsupportedVideosUntilTurnedOff() async throws {
-        guard #available(tvOS 27, iOS 27, macOS 27, *) else { throw XCTSkip("Streaming mix taps require OS 27") }
+        guard #available(tvOS 27, iOS 27, macOS 27, *) else { throw XCTSkip("Decoded HLS output requires OS 27") }
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -70,19 +70,85 @@ final class AetherReleaseIntegrationTests: XCTestCase {
 
     @MainActor
     func testLiveBoostChangesKeepPresentingVideoOnTheSameItem() async throws {
-        guard #available(tvOS 27, iOS 27, macOS 27, *) else { throw XCTSkip("Streaming mix taps require OS 27") }
+        try await checkNativeBoostContinuity(spatial: false)
+    }
+
+    @MainActor
+    func testSpatialTrackRequiresExplicitSurroundBoostAndRestoresNativeOnTheSameItem() async throws {
+        try await checkNativeBoostContinuity(spatial: true)
+    }
+
+    @MainActor
+    func testStreamingRendererBoostsEverySpeakerAndPreservesPresentationTime() async throws {
+        guard #available(tvOS 27, iOS 27, macOS 27, *) else { throw XCTSkip("Decoded HLS output requires OS 27") }
+        for layout in [kAudioChannelLayoutTag_MPEG_5_1_A, kAudioChannelLayoutTag_MPEG_7_1_C] {
+            let speakers = try XCTUnwrap(AVAudioChannelLayout(layoutTag: layout))
+            let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000,
+                                       interleaved: true, channelLayout: speakers).formatDescription
+            let channels = Int(speakers.channelCount), frames = 512
+            let signal = (0..<channels).map { Float($0 + 1) * 0.01 }
+            let pcm = (0..<frames).flatMap { _ in signal }
+            let input = CMReadySampleBuffer(audioDataBuffer: CMReadOnlyDataBlockBuffer(pcm.withUnsafeBytes { Data($0) }),
+                                            formatDescription: format, sampleCount: frames,
+                                            presentationTimeStamp: CMTime(value: 48_000, timescale: 48_000))
+            let gain = VideoVolumeGain()
+            gain.set(2)
+            let result = await StreamingVideoGain.copyBoosted(.init(input), format: format, gain: gain, skip: 24)
+            let output = try XCTUnwrap(result)
+            XCTAssertEqual(output.outputPresentationTimeStamp.seconds, 1.0005, accuracy: 0.000001)
+            XCTAssertEqual(output.sampleCount, frames - 24)
+            let frameBytes = channels * MemoryLayout<Float>.size
+            var copied = [Float](repeating: 0, count: channels)
+            let status = copied.withUnsafeMutableBytes { dest in
+                output.content.withUnsafeBlockBuffer { block in
+                    CMBlockBufferCopyDataBytes(block, atOffset: (output.sampleCount - 1) * frameBytes,
+                                               dataLength: frameBytes, destination: dest.baseAddress!)
+                }
+            }
+            XCTAssertEqual(status, noErr)
+            for channel in 0..<channels {
+                XCTAssertEqual(copied[channel], signal[channel] * 2, accuracy: 0.00001)
+            }
+        }
+    }
+
+    @MainActor
+    private func checkNativeBoostContinuity(spatial: Bool) async throws {
+        guard #available(tvOS 27, iOS 27, macOS 27, *) else { throw XCTSkip("Decoded HLS output requires OS 27") }
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = PlaybackPreferencesStore(defaults: defaults, namespace: "native")
+        if spatial { preferences.saveVolumeBoost(.half) }
         let url = try XCTUnwrap(Bundle.module.url(
-            forResource: "live-boost-51", withExtension: "mp4", subdirectory: "Fixtures"
+            forResource: spatial ? "live-boost-joc" : "live-boost-51", withExtension: "mp4", subdirectory: "Fixtures"
         ))
-        let engine = try PlozzigenVideoEngine()
+        let engine = try PlozzigenVideoEngine(playbackPreferences: preferences)
         engine.configureLiveOutput(.init(isAudible: false))
         defer { engine.stop() }
         // Live H.264 uses the real native remux even when the simulator's VOD
         // hardware-decoder probe would select the software host.
-        await engine.loadLive(url: url, httpHeaders: [:])
+        // The bundled spatial fixture has a synthetic JOC flag and silent 5.1 core.
+        // A local spatial reference can additionally exercise a real object stream.
+        let source = spatial ? ProcessInfo.processInfo.environment["PLOZZ_TEST_JOC_VIDEO"].map {
+            URL(fileURLWithPath: $0)
+        } ?? url : url
+        await engine.loadLive(url: source, httpHeaders: [:])
         try await waitForAudio { engine.capabilities.contains(.volumeBoost) }
         let player = try XCTUnwrap(engine.nowPlayingPlayer)
         let item = try XCTUnwrap(player.currentItem)
+        player.isMuted = true
+        player.volume = 0.375
+        XCTAssertEqual(engine.capabilities.contains(.surroundVolumeBoost), spatial)
+        if spatial {
+            engine.setVolumeBoost(.extra300)
+            XCTAssertEqual(engine.volumeBoost, .off)
+            XCTAssertNil(item.audioMix, "Neither restored gain nor an ordinary boost action can replace spatial audio")
+        }
+        func audioOutputs() -> [AVPlayerItemSampleBufferOutput] {
+            item.outputs.compactMap { $0 as? AVPlayerItemSampleBufferOutput }
+        }
+        XCTAssertTrue(audioOutputs().isEmpty)
         let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
             kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
         ])
@@ -109,12 +175,42 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         }
         try await awaitFrame()
         for level in [PlayerVolumeBoost.quarter, .double, .extra300, .off] {
-            engine.setVolumeBoost(level)
-            XCTAssertEqual(engine.volumeBoost, level)
+            engine.setVolumeBoost(level, replacingSpatialAudio: spatial)
+            if level == .quarter {
+                XCTAssertEqual(engine.volumeBoost, .off, "Attaching a decoder is not evidence of applied gain")
+            }
+            try await waitForAudio { engine.volumeBoost == level }
             try await awaitFrame()
             XCTAssertTrue(player.currentItem === item)
             XCTAssertTrue(engine.nowPlayingPlayer === player)
-            XCTAssertNotNil(item.audioMix?.inputParameters.first?.audioTapProcessor)
+            XCTAssertEqual(audioOutputs().count, level == .off ? 0 : 1)
+            XCTAssertEqual(player.volume, level == .off ? 0.375 : 0)
+            XCTAssertTrue(player.isMuted)
+            if level == .double {
+                engine.pause()
+                XCTAssertEqual(engine.volumeBoost, level)
+                engine.play()
+                let start = previous
+                while previous < start + 1 { try await awaitFrame() }
+                XCTAssertEqual(engine.volumeBoost, level, "Gain must outlive the initial preroll buffer")
+                if spatial {
+                    let range = try XCTUnwrap(item.seekableTimeRanges.first?.timeRangeValue)
+                    let target = CMTimeAdd(range.start, CMTime(seconds: 1, preferredTimescale: 600))
+                    let sought = await player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+                    XCTAssertTrue(sought)
+                    previous = -1
+                    try await awaitFrame()
+                    try await waitForAudio { engine.volumeBoost == level }
+                }
+            }
+        }
+        if spatial {
+            engine.setVolumeBoost(.double, replacingSpatialAudio: true)
+            engine.configureLiveOutput(.init(isAudible: false, sharesAudioSession: true))
+            XCTAssertTrue(audioOutputs().isEmpty)
+            engine.configureLiveOutput(.init(isAudible: false))
+            XCTAssertEqual(engine.volumeBoost, .off)
+            XCTAssertEqual(preferences.loadVolumeBoost(), .half)
         }
     }
 

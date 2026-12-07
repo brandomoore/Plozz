@@ -598,9 +598,12 @@ uses the same gain for every speaker, including height channels; Off leaves the
 original samples alone. Decoded video audio can use boost even on non-seekable
 sources. On iOS/tvOS 27 the local remux player can also boost known channel-based
 mixes when every audio rendition has the same supported layout.
-Object passthrough, unverified mixes, player-managed bypass, and shared-audio
-previews stay on their original path without boost. Unsupported playback does
-not clear the saved level.
+Native spatial audio ignores the saved boost. For an eligible native E-AC-3/JOC
+track, **Surround with Volume Boost** explicitly exchanges object playback for
+the same track in multichannel surround. Choose **Native Spatial Audio** to
+restore it without replacing the video. This choice is only for the current
+track and item; it does not change the saved boost. Unverified mixes,
+player-managed bypass, and shared-audio previews stay on their original path.
 
 On iPhone and iPad, VOD and Live TV share adaptive native `PlayerMoreMenuButton`
 controls. Portrait uses one ellipsis. Landscape shows Audio, Subtitles, the

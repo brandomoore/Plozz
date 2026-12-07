@@ -1985,7 +1985,7 @@ private struct LiveFullscreenHarness: View {
 final class LiveEngineSpy: LiveChannelEngine {
     var onLiveOutputReadinessChanged: (@MainActor () -> Void)?
     var volumeBoost: PlayerVolumeBoost = .off
-    func setVolumeBoost(_ boost: PlayerVolumeBoost) { volumeBoost = boost }
+    func setVolumeBoost(_ boost: PlayerVolumeBoost, replacingSpatialAudio: Bool) { volumeBoost = boost }
     var supportsActivePictureAnalysis = false
     var probedSourceFacts: EngineProbedSourceFacts?
     var videoAspectRatio: Double?

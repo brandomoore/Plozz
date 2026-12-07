@@ -627,10 +627,10 @@ struct LiveChannelOverlay: View {
             )
         }
         actions.setSubtitleStyle = { tracks.setSubtitleStyle($0) }
-        actions.setVolumeBoost = { boost in
+        actions.setVolumeBoost = { boost, replacingSpatialAudio in
             guard tracks.matchesSource(channelID: channelID, input: input),
                   tracks.engine.capabilities.contains(.volumeBoost) else { return }
-            tracks.setVolumeBoost(boost)
+            tracks.setVolumeBoost(boost, replacingSpatialAudio: replacingSpatialAudio)
             trackOptions.volumeBoost = tracks.volumeBoost
         }
         actions.setAudioDelay = { value in
@@ -1836,8 +1836,8 @@ extension LiveChannelOverlay {
             trackOptions.dialogEnhanceEnabled = enabled
             onControlActivity()
         }
-        actions.setVolumeBoost = { boost in
-            trackActions.setVolumeBoost(boost)
+        actions.setVolumeBoost = { boost, replacingSpatialAudio in
+            trackActions.setVolumeBoost(boost, replacingSpatialAudio)
             onControlActivity()
         }
         return actions

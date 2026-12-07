@@ -9,6 +9,32 @@ import XCTest
 
 @MainActor
 final class PlayerMoreMenuPresentationTests: XCTestCase {
+    func testSurroundBoostMenuMakesTheNativeAlternativeExplicit() throws {
+        let model = controls()
+        model.engineCapabilities = [.volumeBoost, .surroundVolumeBoost]
+        var selection: PlayerVolumeBoost?
+        var current = true
+        var actions = PlayerMoreMenuActions()
+        actions.isCurrent = { current }
+        actions.setVolumeBoost = { boost, replacesSpatialAudio in
+            XCTAssertTrue(replacesSpatialAudio)
+            selection = boost
+        }
+        let audio = PlayerMoreMenu.make(model: model, availability: .init(video: false),
+                                       locale: .init(identifier: "en"), section: .audio, actions: actions)
+        let menu = try submenu("Surround with Volume Boost", in: audio)
+        let native = try XCTUnwrap(menu.children.first as? UIAction)
+        XCTAssertEqual(native.title, "Native Spatial Audio")
+        XCTAssertEqual(native.state, .on)
+        perform(try XCTUnwrap(menu.children.dropFirst().first as? UIAction))
+        XCTAssertEqual(selection, .quarter)
+        perform(native)
+        XCTAssertEqual(selection, .off)
+        current = false
+        perform(try XCTUnwrap(menu.children.last as? UIAction))
+        XCTAssertEqual(selection, .off)
+    }
+
     func testFELOverrideAppearsOnlyWhenAvailableAndHonorsStaleMenuGuard() throws {
         let model = controls()
         let availability = PlayerMoreMenuAvailability(video: false)
