@@ -193,14 +193,14 @@ final class PlaybackSettingsHostedTests: XCTestCase {
         let initial = try visibleText(in: window, attachment: "Video-upscaling-default-TV")
         XCTAssertTrue(initial.contains("Video upscaling"), initial)
         XCTAssertTrue(initial.contains("Automatic"), initial)
-        XCTAssertTrue(initial.contains("Uses Animation"), initial)
+        XCTAssertTrue(initial.contains("720p or below"), initial)
         XCTAssertEqual(profileFocusFrames(in: window).count, 1)
         XCTAssertNotNil(UIFocusSystem.focusSystem(for: window)?.focusedItem)
         playback.settings.videoUpscaling = .off
         try await Task.sleep(for: .milliseconds(250))
         let disabled = try visibleText(in: window, attachment: "Video-upscaling-off-TV")
         XCTAssertTrue(disabled.localizedCaseInsensitiveContains("Off"), disabled)
-        XCTAssertFalse(disabled.contains("Uses Animation"), disabled)
+        XCTAssertFalse(disabled.contains("720p or below"), disabled)
         XCTAssertNotNil(UIFocusSystem.focusSystem(for: window)?.focusedItem)
         XCTAssertEqual(store.load().videoUpscaling, .off)
     }

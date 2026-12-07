@@ -2204,10 +2204,10 @@ public final class PlayerViewModel {
     /// A cancelled metadata lookup returns nil rather than admitting another load.
     private func resolvedVideoUpscaling(
         for request: PlaybackRequest, preference: VideoUpscaling? = nil
-    ) async -> VideoUpscaling? {
+    ) async -> PlaybackVideoUpscaling? {
         let preference = preference ?? videoUpscalingOverride ?? playbackSettings.videoUpscaling
         let selection = ContentClassifier.videoUpscaling(preference, for: request.item)
-        guard preference == .automatic, selection == .standard,
+        guard selection == .automatic(isAnimation: false),
               request.discPlayback != .openMenu, request.externalAudioURL == nil,
               request.item.kind == .episode, let seriesID = request.item.seriesID,
               !seriesID.isEmpty else { return selection }
@@ -2226,8 +2226,8 @@ public final class PlayerViewModel {
             try Task.checkCancellation()
             guard series.kind == .series, series.id == seriesID,
                   series.sourceAccountID == request.item.sourceAccountID else {
-                PlozzLog.playback.error("Upscaling received unrelated series metadata; using Standard.")
-                return .standard
+                PlozzLog.playback.error("Upscaling received unrelated series metadata; using the general-purpose scaler in Automatic.")
+                return selection
             }
             return ContentClassifier.videoUpscaling(preference, for: request.item, series: series)
         } catch {
@@ -2236,8 +2236,8 @@ public final class PlayerViewModel {
                 || (error as? URLError)?.code == .cancelled {
                 return nil
             }
-            PlozzLog.playback.error("Upscaling series metadata unavailable; using Standard.")
-            return .standard
+            PlozzLog.playback.error("Upscaling series metadata unavailable; using the general-purpose scaler in Automatic.")
+            return selection
         }
     }
 
@@ -2256,7 +2256,7 @@ public final class PlayerViewModel {
         var request = request
         request.dolbyVisionFELConversion = dolbyVisionFELOverride ?? playbackSettings.dolbyVisionFELConversion
         cancelVideoUpscalingChange()
-        request.videoUpscaling = videoUpscalingOverride ?? playbackSettings.videoUpscaling
+        request.videoUpscaling = PlaybackVideoUpscaling(videoUpscalingOverride ?? playbackSettings.videoUpscaling)
         controls.felConversion.isEnabled = request.dolbyVisionFELConversion
         controls.felConversion.isAvailable = false
         dynamicRangeLoadGeneration &+= 1

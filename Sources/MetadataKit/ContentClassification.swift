@@ -68,15 +68,15 @@ public enum ContentClassifier {
     /// decoded format, dimensions, display, route and frame budget.
     public static func videoUpscaling(
         _ preference: VideoUpscaling, for item: MediaItem, series: MediaItem? = nil
-    ) -> VideoUpscaling {
-        guard preference == .automatic else { return preference }
-        if hasAnimationMetadata(item) { return .animation }
+    ) -> PlaybackVideoUpscaling {
+        guard preference == .automatic else { return PlaybackVideoUpscaling(preference) }
+        if hasAnimationMetadata(item) { return .automatic(isAnimation: true) }
         if let series, item.kind == .episode, series.kind == .series,
            item.seriesID == series.id, item.sourceAccountID == series.sourceAccountID,
            hasAnimationMetadata(series) {
-            return .animation
+            return .automatic(isAnimation: true)
         }
-        return .standard
+        return .automatic(isAnimation: false)
     }
 
     private static func hasAnimationMetadata(_ item: MediaItem) -> Bool {

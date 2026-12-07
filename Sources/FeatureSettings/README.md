@@ -354,8 +354,8 @@ visibility preferences are independent of autoplay and Up Next behavior.
 Playback's **Video upscaling** control is shared by TV and mobile and is
 profile-scoped. Automatic is the default, including profiles saved before the
 setting existed; Off, Standard and Animation are explicit alternatives.
-Only Automatic needs a hint: it chooses Animation for titles identified as anime
-or tagged as animation, otherwise Standard. Keep engine and format limits in the
+Only Automatic needs a hint: it enhances 720p and below, using Animation for
+titles identified as anime or tagged as animation. Keep other format limits in the
 [playback reference](../../docs/playback-engines.md), not in the row.
 
 Movie & show details → Trailers & music is the shared destination for trailer

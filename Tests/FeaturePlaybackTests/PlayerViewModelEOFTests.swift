@@ -37,7 +37,7 @@ final class PlayerViewModelEOFTests: XCTestCase {
                 XCTAssertEqual(model.controls.upscaling.selection, selection)
                 XCTAssertNil(model.controls.upscaling.error)
             }
-            XCTAssertEqual(engine.upscalingChanges, [.off, .animation, .animation])
+            XCTAssertEqual(engine.upscalingChanges, [.off, .animation, .automatic(isAnimation: true)])
             XCTAssertEqual(engine.loadCount, 1)
             XCTAssertEqual(engine.currentTime, 137)
             XCTAssertTrue(engine.isPaused)
@@ -327,7 +327,7 @@ final class PlayerViewModelEOFTests: XCTestCase {
                 XCTAssertEqual(model.phase, .ready)
                 XCTAssertEqual(
                     engine.lastLoadedRequest?.videoUpscaling,
-                    mode == .automatic ? .standard : mode
+                    PlaybackVideoUpscaling(mode)
                 )
                 await model.stop()
             }
@@ -354,7 +354,7 @@ final class PlayerViewModelEOFTests: XCTestCase {
                 )
                 await model.load()
                 XCTAssertEqual(model.phase, .ready)
-                XCTAssertEqual(engine.lastLoadedRequest?.videoUpscaling, mode == .automatic ? .animation : .standard)
+                XCTAssertEqual(engine.lastLoadedRequest?.videoUpscaling, mode == .automatic ? .automatic(isAnimation: true) : .standard)
                 await model.stop()
             }
         }
@@ -378,7 +378,7 @@ final class PlayerViewModelEOFTests: XCTestCase {
                 XCTAssertNil(engine.lastLoadedRequest)
             } else {
                 XCTAssertEqual(model.phase, .ready)
-                XCTAssertEqual(engine.lastLoadedRequest?.videoUpscaling, .standard)
+                XCTAssertEqual(engine.lastLoadedRequest?.videoUpscaling, .automatic(isAnimation: false))
             }
             await model.stop()
         }
@@ -3791,7 +3791,7 @@ private final class SpyVideoEngine: VideoEngine {
     var isSessionReloading = false
     var capabilities: PlayerEngineCapabilities = []
     var canChangeVideoUpscaling = false
-    var upscalingChanges: [VideoUpscaling] = []
+    var upscalingChanges: [PlaybackVideoUpscaling] = []
     var upscalingError: AppError?
     var upscalingGate: PreCommitYieldGate?
     var upscalingStarted: (() -> Void)?
@@ -3807,7 +3807,7 @@ private final class SpyVideoEngine: VideoEngine {
         audioDelaySeconds = seconds
         return true
     }
-    func setVideoUpscaling(_ selection: VideoUpscaling) async throws {
+    func setVideoUpscaling(_ selection: PlaybackVideoUpscaling) async throws {
         upscalingStarted?()
         await upscalingGate?.suspend()
         try Task.checkCancellation()

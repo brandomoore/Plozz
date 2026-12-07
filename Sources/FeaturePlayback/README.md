@@ -42,8 +42,10 @@ for the initial compatibility and track-selection limits.
 Automatic video upscaling uses the shared metadata classifier before engine
 load. An episode without animation hints may query its exact series through
 the current provider, with a two-second cooperative timeout and source-account validation.
-Unavailable or unrelated metadata is logged and selects Standard; cancellation
+Unavailable or unrelated metadata is logged and selects the general-purpose scaler; cancellation
 does not continue loading. Explicit Standard/Animation/Off skip this lookup.
+Automatic keeps a 1280x720 source ceiling even when series metadata selects the
+animation scaler. Only explicit Standard or Animation opts in through 1080p.
 Native playback is unchanged. The engine still owns decoded-format, resolution,
 display and route eligibility; metadata never enables HDR or 4K enhancement.
 

@@ -426,7 +426,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             && request.playbackSource?.requiresNetworkFileResolver != true
     }
 
-    public func setVideoUpscaling(_ selection: VideoUpscaling) async throws {
+    public func setVideoUpscaling(_ selection: PlaybackVideoUpscaling) async throws {
         guard canChangeVideoUpscaling else {
             throw AppError.unknown("This playback route cannot change upscaling.")
         }
@@ -1299,8 +1299,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             dolbyVisionFELConversion: request.dolbyVisionFELConversion
                 && Self.supportsFELConversion(for: request),
             videoUpscaling: request.discPlayback == .openMenu || request.externalAudioURL != nil
-                ? .off : ContentClassifier.videoUpscaling(
-                    request.videoUpscaling ?? videoUpscalingPreference(), for: request.item
+                ? .off : request.videoUpscaling ?? ContentClassifier.videoUpscaling(
+                    videoUpscalingPreference(), for: request.item
                 ),
             outputPolicy: outputPolicy,
             readAhead: isLocalFile || request.suppressOrdinaryWatchReporting
@@ -1312,7 +1312,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     nonisolated static func onDemandLoadOptions(
         losslessAudioEnabled: Bool = LosslessAudioSettingsStore.defaultEnabled,
         dolbyVisionFELConversion: Bool = false,
-        videoUpscaling: VideoUpscaling = .default,
+        videoUpscaling: PlaybackVideoUpscaling = .init(.default),
         outputPolicy: LiveChannelOutputPolicy = .init(),
         readAhead: PlaybackReadAhead = .default
     ) -> LoadOptions {
@@ -1398,14 +1398,21 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         options.foldsDolbyVisionFEL = false
         options.readsContainerAttachmentsAtOpen = true
         options.dolbyVisionHandling = .profile7MELOnly
-        applyVideoUpscaling(videoUpscaling, to: &options)
+        applyVideoUpscaling(PlaybackVideoUpscaling(videoUpscaling), to: &options)
         return options
     }
 
-    private nonisolated static func applyVideoUpscaling(_ selection: VideoUpscaling, to options: inout LoadOptions) {
+    private nonisolated static func applyVideoUpscaling(_ selection: PlaybackVideoUpscaling, to options: inout LoadOptions) {
         options.upscalesLowResolutionVideo = selection != .off
-        options.upscalesFullHDVideo = selection != .off
-        options.upscaleScaler = selection == .animation ? .lineArt : .automatic
+        options.upscalesFullHDVideo = selection == .standard || selection == .animation
+        switch selection {
+        case .automatic(let isAnimation):
+            options.limitsUpscalingTo720p = true
+            options.upscaleScaler = isAnimation ? .lineArt : .automatic
+        case .off, .standard, .animation:
+            options.limitsUpscalingTo720p = false
+            options.upscaleScaler = selection == .animation ? .lineArt : .automatic
+        }
     }
 
     nonisolated static func applyLiveOutputPolicy(_ policy: LiveChannelOutputPolicy, to options: inout LoadOptions) {
@@ -1665,7 +1672,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     private func reloadSession(
-        outputPolicy: LiveChannelOutputPolicy, videoUpscaling: VideoUpscaling? = nil
+        outputPolicy: LiveChannelOutputPolicy, videoUpscaling: PlaybackVideoUpscaling? = nil
     ) async throws {
         try Task.checkCancellation()
         let probeGeneration = probePublicationGate.currentGeneration

@@ -148,7 +148,7 @@ final class NativeSettingsToggleTests: XCTestCase {
                 let text = try captureText(window, name: "Video-upscaling-\(width)-\(mode.rawValue)")
                 XCTAssertTrue(text.contains("Video upscaling"), text)
                 XCTAssertTrue(text.contains(String(localized: mode.title)), text)
-                XCTAssertEqual(text.contains("Uses Animation"), mode == .automatic, text)
+                XCTAssertEqual(text.contains("720p or below"), mode == .automatic, text)
             }
         }
     }

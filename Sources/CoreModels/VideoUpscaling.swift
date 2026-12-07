@@ -34,3 +34,20 @@ public enum VideoUpscaling: String, CaseIterable, Codable, Sendable {
         self = .default
     }
 }
+
+/// Per-load policy. Metadata selects Automatic's scaler without opting into 1080p enhancement.
+public enum PlaybackVideoUpscaling: Hashable, Sendable {
+    case off
+    case automatic(isAnimation: Bool)
+    case standard
+    case animation
+
+    public init(_ preference: VideoUpscaling) {
+        switch preference {
+        case .off: self = .off
+        case .automatic: self = .automatic(isAnimation: false)
+        case .standard: self = .standard
+        case .animation: self = .animation
+        }
+    }
+}
