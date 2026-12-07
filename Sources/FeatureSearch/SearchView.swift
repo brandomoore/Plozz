@@ -83,7 +83,7 @@ public struct SearchView: View {
                 .accessibilityHidden(true)
         }
         #endif
-        .searchable(text: $viewModel.query, prompt: "Search titles or people")
+        .searchable(text: $viewModel.query, prompt: "Movies, shows, and people")
         #if !os(tvOS)
         .searchScopes($scope) {
             ForEach(scopes, id: \.self) { kind in Text(kind.title).tag(kind) }

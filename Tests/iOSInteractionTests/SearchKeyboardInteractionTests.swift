@@ -33,6 +33,7 @@ final class SearchKeyboardInteractionTests: XCTestCase {
 
     func testBlankSpaceDismissesKeyboardBeforeEnteringQuery() {
         let field = launch()
+        XCTAssertEqual(field.placeholderValue, "Movies, shows, and people")
         assertKeyboardDismissed()
         focus(field)
         tapBelowHeader(field)

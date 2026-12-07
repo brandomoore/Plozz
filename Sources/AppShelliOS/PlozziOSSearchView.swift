@@ -347,9 +347,9 @@ private struct PlozziOSSearchHeader: View {
             Image(systemName: "magnifyingglass")
                 .plozzForeground(.secondary)
             TextField(
-                "Titles or people",
+                "Movies, shows, and people",
                 text: $query,
-                prompt: Text("Titles or people").foregroundColor(palette.secondaryText)
+                prompt: Text("Movies, shows, and people").foregroundColor(palette.secondaryText)
             )
             .focused($isFocused)
             .textFieldStyle(.plain)
