@@ -31,9 +31,10 @@ struct NavigationRailShell<Content: View>: View {
     var onRequireHome: () -> Void = {}
     var destinationFocus = NavigationDestinationFocusHandoff()
     @Environment(\.navigationStartupFocusAllowed) private var startupFocusAllowed
+    @Environment(\.layoutDirection) private var layoutDirection
 
     var body: some View {
-        NavigationRailFocusHost { owner in
+        NavigationRailFocusHost(contentExitHeading: layoutDirection == .rightToLeft ? .left : .right) { owner in
             NavigationRailShellContent(
                 profile: profile, entries: entries, destinations: destinations,
                 selection: $selection, onOpenProfileSwitcher: onOpenProfileSwitcher,

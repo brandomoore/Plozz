@@ -79,6 +79,7 @@ public final class LiveTVPlaybackCoordinator {
         let reference: LiveTVServerChannelReference?
         let origin: LiveTVGuideRowID?
         let expandsPlayer: Bool
+        let archiveProgram: LiveTVPrototypeProgram?
     }
 
     public init(
@@ -152,7 +153,8 @@ public final class LiveTVPlaybackCoordinator {
     public func watch(
         _ channelID: String,
         origin: LiveTVGuideRowID? = nil,
-        expandsPlayer: Bool = true
+        expandsPlayer: Bool = true,
+        archiveProgram: LiveTVPrototypeProgram? = nil
     ) -> Task<Bool, Never> {
         cancelWatch()
         guard isActive, isInteractionActive, let channel = model.channel(id: channelID) else {
@@ -161,7 +163,9 @@ public final class LiveTVPlaybackCoordinator {
         cancelPreviewPreparation()
         suppressedPreviewChannelID = nil
         return beginWatch(Target(
-            channel: channel, reference: reference(channelID), origin: origin, expandsPlayer: expandsPlayer
+            channel: channel, reference: reference(channelID), origin: origin,
+            expandsPlayer: expandsPlayer || archiveProgram != nil,
+            archiveProgram: archiveProgram
         ))
     }
 
@@ -380,7 +384,8 @@ public final class LiveTVPlaybackCoordinator {
             guard self.watchID == id, self.isActive, self.isInteractionActive,
                   self.interactionRevision == interaction, !Task.isCancelled else { return false }
             let authorized = self.authorization(
-                for: target.channel, reference: target.reference, boundary: boundary
+                for: target.channel, reference: target.reference, boundary: boundary,
+                requiresReplay: target.archiveProgram != nil
             )
             if let currentID {
                 guard self.preparation.current?.id == currentID,
@@ -405,7 +410,8 @@ public final class LiveTVPlaybackCoordinator {
                     return true
                 }
                 committed = await self.preparation.prepare(
-                    target.channel, serverReference: target.reference, isAuthorized: authorized,
+                    target.channel, serverReference: target.reference, archiveProgram: target.archiveProgram,
+                    isAuthorized: authorized,
                     commit: { [weak self] in
                         guard accepts(), let self else { return false }
                         self.preview.watch(
@@ -472,10 +478,13 @@ public final class LiveTVPlaybackCoordinator {
     private func authorization(
         for channel: LiveTVPrototypeChannel,
         reference: LiveTVServerChannelReference?,
-        boundary: UUID
+        boundary: UUID, requiresReplay: Bool = false
     ) -> @MainActor @Sendable () -> Bool {
         { [weak self] in
             guard let self, self.isActive, self.lifecycle == boundary else { return false }
+            if requiresReplay, self.model.channel(id: channel.id)?.replayAvailability != channel.replayAvailability {
+                return false
+            }
             return self.authorizes(channel, reference)
         }
     }

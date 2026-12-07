@@ -15,7 +15,8 @@ final class PlayerOptionsPanelIntegrationTests: XCTestCase {
     func testVolumeBoostAdjustsInPlaceOnlyWhenSupported() throws {
         let model = PlayerControlsModel()
         var actions = PlayerOptionsActions()
-        actions.setVolumeBoost = { model.volumeBoost = $0 }
+        var replacesSpatialAudio = false
+        actions.setVolumeBoost = { model.volumeBoost = $0; replacesSpatialAudio = $1 }
         func boostRow() -> PlayerOptionsRowSpec? {
             PlayerOptionsPanel.audioRows(model: model, actions: actions)
                 .compactMap(\.submenu).first { if case .number = $0.kind { true } else { false } }
@@ -31,6 +32,14 @@ final class PlayerOptionsPanelIntegrationTests: XCTestCase {
         }
         for _ in 0..<9 { step(-1) }
         XCTAssertEqual(model.volumeBoost, .off)
+        XCTAssertFalse(replacesSpatialAudio)
+        model.engineCapabilities.insert(.surroundVolumeBoost)
+        let surround = try XCTUnwrap(boostRow())
+        XCTAssertEqual(surround.title.key, "Volume Boost")
+        guard case let .number(_, optIn) = surround.kind else { return XCTFail("Expected surround adjustment") }
+        optIn(1)
+        XCTAssertTrue(replacesSpatialAudio)
+        XCTAssertEqual(model.volumeBoost, .quarter)
     }
     #endif
 

@@ -80,4 +80,20 @@ public struct LivePlaybackBufferControl: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 }
+
+public struct LocalLiveRewindControl: View {
+    @Binding private var isOn: Bool
+
+    public init(isOn: Binding<Bool>) {
+        _isOn = isOn
+    }
+
+    public var body: some View {
+        SettingsDescribedControl {
+            Toggle("Local live rewind", isOn: $isOn)
+        } description: {
+            Text("Keep up to 30 minutes of the channel you’re watching in temporary storage.")
+        }
+    }
+}
 #endif

@@ -936,14 +936,22 @@ struct PlayerOptionsPanel: View {
         if model.engineCapabilities.contains(.volumeBoost) {
             let slot = -102
             let boost = model.volumeBoost
-            let value = boost == .off ? Text("Off") : Text(Double(boost.rawValue) / 100, format: .percent)
-            let option = PlayerOptionsRowSpec(slot: slot, title: "Volume Boost", kind: .number(value: value) {
-                actions.setVolumeBoost(model.volumeBoost.stepped($0))
-            })
+            let surround = model.engineCapabilities.contains(.surroundVolumeBoost)
+            let track = model.audioOptions.first(where: \.isSelected)?.id
+            let step: (Int) -> Void = { direction in
+                guard model.engineCapabilities.contains(.volumeBoost),
+                      model.engineCapabilities.contains(.surroundVolumeBoost) == surround,
+                      model.audioOptions.first(where: \.isSelected)?.id == track else { return }
+                actions.setVolumeBoost(model.volumeBoost.stepped(direction), surround)
+            }
+            let value = boost == .off ? Text("Off")
+                : Text(Double(boost.rawValue) / 100, format: .percent)
+            let option = PlayerOptionsRowSpec(slot: slot, title: "Volume Boost",
+                                              kind: .number(value: value, step: step))
             adjustments.append(TrackRow(
                 id: slot, header: nil, title: Text(option.title), subtitle: nil,
                 isSelected: false, isToggle: false, submenu: option,
-                action: { actions.setVolumeBoost(model.volumeBoost.stepped(1)) }
+                action: { step(1) }
             ))
         }
         if !adjustments.isEmpty, !rows.isEmpty { rows[0].startsSection = true }

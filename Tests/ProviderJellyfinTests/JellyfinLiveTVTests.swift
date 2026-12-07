@@ -400,6 +400,50 @@ final class JellyfinLiveTVTests: XCTestCase {
         XCTAssertFalse(requests.contains { $0.path.contains("/stream") })
     }
 
+    private func statelessChannelHTTP(container: String, gate: LiveTVFixtureGate? = nil) -> LiveTVFixtureHTTP {
+        LiveTVFixtureHTTP(["/Items/123/PlaybackInfo": [.init(json: """
+            {"PlaySessionId":"play-fixture","MediaSources":[{
+             "Id":"source-fixture","IsRemote":true,"IsInfiniteStream":true,"Protocol":"Http",
+             "SupportsDirectPlay":true,"SupportsDirectStream":true,"SupportsTranscoding":false,
+             "RequiresOpening":false,"RequiresClosing":false,"Container":"\(container)",
+             "RequiredHttpHeaders":{},"DirectStreamUrl":"https://edge.invalid/live"}]}
+            """, gate: gate)]])
+    }
+
+    func testCancelledStatelessNegotiationDoesNotStopAnEncoder() async throws {
+        let gate = LiveTVFixtureGate()
+        let http = statelessChannelHTTP(container: "ts", gate: gate)
+        let provider = provider(http)
+        let task = Task { try await provider.openLiveTVChannel(id: channelID) }
+        let requested = await http.expectationForRequest("/Items/123/PlaybackInfo")
+        await fulfillment(of: [requested], timeout: 2)
+        task.cancel()
+        await gate.release()
+        do {
+            _ = try await task.value
+            XCTFail("Cancelled negotiation returned a lease")
+        } catch is CancellationError {}
+        let requests = await http.requests
+        XCTAssertEqual(requests.map(\.path), ["/Items/123/PlaybackInfo"])
+    }
+
+    func testExplicitlyStatelessRemoteChannelsUseTheAccountStreamRouteWithoutTunerCleanup() async throws {
+        for container in ["ts", "m3u8"] {
+            let http = statelessChannelHTTP(container: container)
+            let lease = try await provider(http).openLiveTVChannel(id: channelID)
+            await lease.report(.init(state: .started))
+            await lease.close()
+            guard case .authenticatedHTTP(let locator) = lease.playbackSource else {
+                return XCTFail("The server must authorize playback, not a raw media URL")
+            }
+            XCTAssertEqual(locator.resource.path, "Videos/123/stream.\(container)")
+            XCTAssertEqual(locator.deliveryMode, container == "m3u8" ? .hls : .directFile)
+            XCTAssertEqual(locator.resource.queryItems.first { $0.name == "MediaSourceId" }?.value, "source-fixture")
+            let requests = await http.requests
+            XCTAssertEqual(requests.map(\.path), ["/Items/123/PlaybackInfo", "/Sessions/Playing", "/Sessions/Playing/Stopped"])
+        }
+    }
+
     func testOneCleanupFailureDoesNotSkipOtherOwnedCleanupOrRetry() async throws {
         let http = playbackHTTP()
         await http.set("/LiveStreams/Close", replies: [.init(status: 500)])

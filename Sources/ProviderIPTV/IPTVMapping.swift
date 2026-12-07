@@ -8,7 +8,10 @@ enum IPTVMapping {
         pattern: #"(?i)^(.+?)[ ._-]+S(\d{1,3})[ ._-]*E(\d{1,4})(?:\b|[ ._-])"#
     )
 
-    static func listEntry(_ value: IPTVObject, library: String, categories: [String: String] = [:]) throws -> IPTVRecord {
+    static func listEntry(
+        _ value: IPTVObject, library: String, categories: [String: String] = [:],
+        archiveTimeZone: String? = nil, outputFormats: Set<String> = []
+    ) throws -> IPTVRecord {
         let kind: MediaItemKind = library == "series" ? .series : library == "movies" ? .movie : .video
         guard let nativeID = value.text(kind == .series ? "series_id" : "stream_id"),
               nativeID.allSatisfy(\.isNumber) else {
@@ -29,8 +32,22 @@ enum IPTVMapping {
             streamID: nativeID, container: value.text("container_extension"),
             guideID: value.text("epg_channel_id"), isLive: library == "live"
         )
+        if record.isLive, nativeID.utf8.count <= 32, nativeID.utf8.allSatisfy({ (48...57).contains($0) }),
+           value.integer("tv_archive") == 1, let days = archiveDays(value["tv_archive_duration"]),
+           let archiveTimeZone, let availability = LiveTVReplayAvailability(retentionDays: days, xtreamTimeZoneID: archiveTimeZone),
+           outputFormats.isEmpty || !outputFormats.isDisjoint(with: ["ts", "m3u8"]) {
+            record.replay = .xtream(availability, hls: outputFormats.contains("m3u8") && !outputFormats.contains("ts"))
+        }
         record = enrich(record, with: value)
         return record
+    }
+
+    private static func archiveDays(_ field: IPTVValue?) -> Int? {
+        switch field {
+        case .text(let text): Int(text)
+        case .number(let number): Int(exactly: number)
+        default: nil
+        }
     }
 
     static func enrich(_ record: IPTVRecord, with value: IPTVObject) -> IPTVRecord {
@@ -140,7 +157,8 @@ enum IPTVMapping {
         )
         return [IPTVRecord(item: item, streamURL: url, headers: channel.httpHeaders,
                            guideID: channel.guideID, guideName: channel.guideName, guideCountry: channel.country,
-                           channelNumber: channel.number, isLive: live)]
+                           channelNumber: channel.number, isLive: live,
+                           replay: live ? channel.replayTemplate.map(IPTVReplaySource.playlist) : nil)]
     }
 
     private static func episodeIdentity(_ name: String, attributes: [String: String])
@@ -177,6 +195,7 @@ enum IPTVMapping {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               !(parts.queryItems ?? []).contains(where: { SensitiveQueryPolicy.isSensitive($0.name) }),
               !url.path.lowercased().contains("/live/"),
+              !url.path.lowercased().contains("/timeshift/"),
               !url.path.lowercased().contains("/movie/"),
               !url.path.lowercased().contains("/series/") else { return nil }
         return url

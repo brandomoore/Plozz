@@ -1506,17 +1506,13 @@ private struct LiveTVPlaylistSourceRow: View {
             title: Text(verbatim: source.name),
             contentInsets: liveTVSourceRowInsets,
             icon: {
-                ProviderSiteIcon(url: source.playlistURL, size: iconSize) {
+                LiveTVPlaylistSourceIcon(source: source, size: iconSize)
                     #if os(tvOS)
-                    Image(systemName: source.importedPlaylistID == nil ? "antenna.radiowaves.left.and.right" : "doc")
-                        .font(.body)
-                        .settingsRowIcon()
+                    .font(.body)
                     #else
-                    Image(systemName: source.importedPlaylistID == nil ? "list.bullet.rectangle" : "doc")
-                        .font(.system(size: 22))
-                        .settingsRowIcon()
+                    .font(.system(size: 22))
                     #endif
-                }
+                    .settingsRowIcon()
             },
             secondary: {
                 HStack(spacing: 6) {

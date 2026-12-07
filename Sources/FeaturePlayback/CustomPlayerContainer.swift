@@ -23,7 +23,7 @@ struct PlayerActions {
     var setDolbyVisionFELConversion: (Bool) -> Void = { _ in }
     var setVideoUpscaling: (VideoUpscaling) -> Void = { _ in }
     var setAudioDelay: (TimeInterval) -> Void = { _ in }
-    var setVolumeBoost: (PlayerVolumeBoost) -> Void = { _ in }
+    var setVolumeBoost: (PlayerVolumeBoost, Bool) -> Void = { _, _ in }
     var setAudioDelayLive: (TimeInterval) -> Bool = { _ in false }
     var setSubtitleDelay: (TimeInterval) -> Void = { _ in }
     var setDialogEnhance: (Bool) -> Void = { _ in }
@@ -302,10 +302,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     /// multi-swipe traversal into one fluid scrub that seeks (and resumes) only
     /// once, instead of fighting a seek + rebuffer + play/pause on every swipe.
     private var scrubCommitTask: Task<Void, Never>?
-    /// How long after a flick lift to wait for a follow-up swipe before
-    /// committing. Long enough to bridge the gap between rapid swipes, short
-    /// enough that a final flick still lands without a noticeable delay.
-    private let scrubFlickBridgeWindow: TimeInterval = 0.3
 
     /// Env-gated (`SCRUB_DIAG=1`) per-scrub smoothness probe — measures display
     /// hitches, pan-sample cadence, per-sample handler cost, and thumbnail cache
@@ -660,7 +656,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             setDolbyVisionFELConversion: { [weak self] in self?.actions.setDolbyVisionFELConversion($0) },
             setVideoUpscaling: { [weak self] in self?.actions.setVideoUpscaling($0) },
             setAudioDelay: { [weak self] in self?.actions.setAudioDelay($0) },
-            setVolumeBoost: { [weak self] in self?.actions.setVolumeBoost($0) },
+            setVolumeBoost: { [weak self] in self?.actions.setVolumeBoost($0, $1) },
             setAudioDelayLive: { [weak self] in self?.actions.setAudioDelayLive($0) ?? false },
             setSubtitleDelay: { [weak self] in self?.actions.setSubtitleDelay($0) },
             setDialogEnhance: { [weak self] in self?.actions.setDialogEnhance($0) },
@@ -1348,15 +1344,14 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         scheduleAutoHide()
     }
 
-    /// Defers a flick-ended scrub's commit by `scrubFlickBridgeWindow`. If a
+    /// Defers a flick-ended scrub's commit. If a
     /// follow-up swipe arrives first it cancels this (continuing the session);
     /// otherwise the timer fires and the scrub commits — seeking + resuming once
     /// the traversal has actually settled.
     private func scheduleScrubCommit() {
         scrubCommitTask?.cancel()
-        let window = scrubFlickBridgeWindow
         scrubCommitTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(window * 1_000_000_000))
+            try? await Task.sleep(for: ScrubGestureInterpreter.flickBridgeWindow)
             guard let self, !Task.isCancelled else { return }
             self.scrubCommitTask = nil
             self.commitScrub()

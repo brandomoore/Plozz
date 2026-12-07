@@ -812,6 +812,10 @@ struct PlaybackDetailView: View {
             SettingsSplitRow(id: "live-buffer", title: "Live TV buffer") {
                 LivePlaybackBufferControl()
                     .settingsSearchAnchor("live-buffer")
+            }.labeledControl(),
+            SettingsSplitRow(id: "local-live-rewind", title: "Local live rewind") {
+                LocalLiveRewindControl(isOn: $playback.settings.localLiveRewind)
+                    .settingsSearchAnchor("local-live-rewind")
             }.labeledControl()
         ]
     }

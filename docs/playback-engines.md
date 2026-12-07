@@ -781,15 +781,19 @@ precedence; the hint never applies to movies, episodes, or HLS child resources.
 
 When neither an extension nor a declaration identifies an HTTP live stream,
 `PlozzigenLiveSourceProbe` examines a bounded response prefix before choosing the
-route. HLS manifest bytes retain native playback, including fMP4; three framed
+route. HLS manifest bytes identify a playlist; three framed
 MPEG-TS sync bytes select ingest even with a generic MIME type. Undetermined
 non-playlist bytes use Aether's container probe, not its HLS bypass. This adds one
 sequential, cancelled-after-inspection GET for opaque addresses, with a 1,024-byte
-consumption cap and 15-second deadline. It never buffers an entire live stream.
+format-identification cap and 15-second deadline. A watched channel with local
+rewind on can also inspect up to 512 KiB per playlist, at most a master and one
+rendition. Clear rolling TS uses ingest unless the provider already offers
+the full 30-minute rewind horizon beyond holdback.
+It never buffers an entire live stream.
 The authenticated proxy serializes this request with subsequent root playback;
 redirected account headers remain origin-scoped. Stops and replacement loads
 cancel the inspection, and HTTP refusals remain typed rather than triggering
-decoder retries. Declared HLS/raw streams and on-demand playback are unchanged.
+decoder retries. Declared raw streams and on-demand playback skip this inspection.
 
 Authenticated IPTV relay refusals are retained by exact loopback URL for the
 current live attempt. This preserves HTTP 451 access restrictions, authentication
@@ -817,8 +821,9 @@ at least a minute, the live timeline seeks through it — remote left/right in
 commit together; a target at the edge becomes Go Live. The timeline reaches back
 past the current programme's start to cover the window (at most four hours),
 split at the guide's earlier programme boundaries, with the seekable part filled.
-The ingest and software routes still load with `dvrWindowSeconds: nil`, so they
-keep pause and Go Live only. Playback Info's LIVE section shows the route, delay
+The watched channel can also seek through Aether's bounded local history on
+ingest and software routes. See [local rewind policy](../Sources/FeaturePlayback/README.md#live-rewind-scrubbing)
+for role transitions, route selection and storage limits. Playback Info's LIVE section shows the route, delay
 behind the newest segment, window length, playlist clock, start-up cost (AVPlayer's
 own `startupTime` beside tune-to-first-frame) and segment delivery from the
 access and error logs.
@@ -856,12 +861,19 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/c38fab9dcefdd6ce02070835240f6819a7305db3)
-at commit `c38fab9dcefdd6ce02070835240f6819a7305db3`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/a2e2dcf8f217fbee10df3eda25b07ed53648b3ef)
+at commit `a2e2dcf8f217fbee10df3eda25b07ed53648b3ef`, integrating upstream
 **7.78.0** (`be269bb8ce92bd983bb9210636accbbc88060b70`).
 Playback diagnostics show `AetherEngine v7.78.0`, read from the linked engine
 rather than a duplicated version constant. The exact fork commit remains in
 attributions because the upstream version does not identify Plozz's patches.
+This fork applies Volume Boost on decoded video audio, or on eligible local
+remuxes using OS 27's decoded streaming audio output. Earlier systems do not offer Boost
+on remuxed audio: applying it there previously required restarting playback.
+Software playback reprocesses queued audio from the playhead, including while
+paused, without seeking the video. If a discontinuity or retention limit leaves
+part of the queue unrecoverable, turning Boost off restores original audio from
+the first available sample rather than continuing to play amplified audio.
 Native audio readback and subtitle selection use bounded off-main media-selection
 reads, so an unresponsive media service does not block the UI actor. Plozz treats
 AVFoundation's media-services reset as one fresh same-engine recovery, not a
@@ -1084,6 +1096,12 @@ channel PCM, including for E-AC-3/JOC sources; native E-AC-3/JOC stream-copy rem
 unaffected. Explicit track selections, language preferences, buffering and
 progressive segment delivery defaults are unchanged.
 
+Native E-AC-3/JOC stream-copy keeps spatial audio until the viewer chooses
+**Keep on** in the Volume Boost alert. On a compatible OS 27 local remux, the
+player reads 5.1 or 7.1 PCM from the same item. Native audio continues until
+the boosted surround renderer is ready. **Disable for spatial audio** keeps
+the original mix without changing boost on ordinary videos. The choice carries
+to other eligible tracks for the same profile on this device.
 Compatible native spatial audio remains system-owned. Plozz does not override
 the OS's Spatial Audio or head-tracking choices. Source format labels do not
 promise separate height-channel output. Diagnostic parsing retains recognized

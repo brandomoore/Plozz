@@ -6,6 +6,58 @@ import UIKit
 
 @MainActor
 final class LiveTVCategorySearchInteractionTests: XCTestCase {
+    #if os(tvOS)
+    func testNativeGuideProgramMenuStartsTheSelectedArchive() {
+        let app = launch(guideFirst: true)
+        defer { app.terminate() }
+        let current = app.buttons["Matchday Live"].firstMatch
+        XCTAssertTrue(current.waitForExistence(timeout: 15))
+        focus(current, in: app)
+        XCUIRemote.shared.press(.select, forDuration: 1)
+        let restart = app.cells.containing(.other, identifier: "Watch from Start").firstMatch
+        XCTAssertTrue(restart.waitForExistence(timeout: 5), app.debugDescription)
+        activate(restart, in: app)
+        let player = app.descendants(matching: .any).matching(identifier: "category-search-playback").firstMatch
+        XCTAssertEqual(XCTWaiter.wait(for: [
+            XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Replay"), object: player)
+        ], timeout: 10), .completed, app.debugDescription)
+    }
+
+    func testCategoryFocusHasCapsuleEndsWithoutChangingSelection() throws {
+        let app = launch()
+        defer { app.terminate() }
+        let all = app.buttons["live-tv-sidebar-category-all"]
+        XCTAssertTrue(all.waitForExistence(timeout: 15))
+        focus(all, in: app)
+        XCUIRemote.shared.press(.down)
+        let next = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@ AND identifier != %@ AND hasFocus == true",
+            "live-tv-sidebar-category-", all.identifier
+        )).firstMatch
+        XCTAssertTrue(next.waitForExistence(timeout: 5))
+        XCTAssertTrue(all.isSelected)
+        XCTAssertFalse(next.isSelected)
+
+        let image = try XCTUnwrap(next.screenshot().image.cgImage)
+        // Near the top of a capsule, both ends still show the dark sidebar.
+        let strip = try XCTUnwrap(image.cropping(to: CGRect(
+            x: 0, y: image.height / 12, width: image.width, height: 1
+        )))
+        var gray = [UInt8](repeating: 0, count: strip.width)
+        try gray.withUnsafeMutableBytes { bytes in
+            let context = try XCTUnwrap(CGContext(
+                data: bytes.baseAddress, width: strip.width, height: 1, bitsPerComponent: 8,
+                bytesPerRow: strip.width, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0
+            ))
+            context.draw(strip, in: CGRect(x: 0, y: 0, width: strip.width, height: 1))
+        }
+        let inset = image.height / 6
+        let middle = Int(gray[strip.width / 2])
+        XCTAssertGreaterThan(middle - Int(gray[inset]), 100)
+        XCTAssertGreaterThan(middle - Int(gray[strip.width - 1 - inset]), 100)
+    }
+    #endif
+
     func testSingleSourceMenuShowsItsNameAndAddSourceWithoutAll() {
         let app = launch(managedSourceSetup: true, disabledSource: true)
         defer { app.terminate() }
@@ -256,9 +308,16 @@ final class LiveTVCategorySearchInteractionTests: XCTestCase {
         defer { app.terminate() }
         let leading: XCUIRemote.Button = rightToLeft ? .right : .left
         let trailing: XCUIRemote.Button = rightToLeft ? .left : .right
-        XCTAssertTrue(app.buttons["live-tv-sidebar-category-all"].wait(for: \.hasFocus, toEqual: true, timeout: 15))
+        let all = app.buttons["live-tv-sidebar-category-all"]
+        XCTAssertTrue(all.wait(for: \.hasFocus, toEqual: true, timeout: 15), app.debugDescription)
+        let navigationFrame = app.buttons["Navigation"].frame
+        if rightToLeft {
+            XCTAssertLessThan(all.frame.maxX, navigationFrame.minX)
+        } else {
+            XCTAssertGreaterThan(all.frame.minX, navigationFrame.maxX)
+        }
         assertPinnedNavigationRoundTrip(
-            in: app, from: app.buttons["live-tv-sidebar-category-all"], opening: leading, returning: trailing
+            in: app, from: all, opening: leading, returning: trailing
         )
         for index in 1...20 {
             XCUIRemote.shared.press(.down)
@@ -266,23 +325,25 @@ final class LiveTVCategorySearchInteractionTests: XCTestCase {
             XCTAssertTrue(category.wait(for: \.hasFocus, toEqual: true, timeout: 5))
         }
         let category = app.buttons["live-tv-sidebar-category-Category 20"]
-        let stations = app.buttons.matching(NSPredicate(
-            format: "identifier BEGINSWITH %@ AND NOT identifier BEGINSWITH %@",
+        let focusedStation = app.buttons.matching(NSPredicate(
+            format: "hasFocus == true AND identifier BEGINSWITH %@ AND NOT identifier BEGINSWITH %@",
             "live-tv-channel-", "live-tv-channel-content-"
-        ))
-        let guideControls = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "live-tv-channel-"))
+        )).firstMatch
+        let focusedGuideControl = app.buttons.matching(NSPredicate(
+            format: "hasFocus == true AND (identifier BEGINSWITH %@ OR identifier BEGINSWITH %@)",
+            "live-tv-channel-", "live-tv-program-"
+        )).firstMatch
         for _ in 0..<3 {
             let before = category.frame
             XCUIRemote.shared.press(trailing)
             XCTAssertTrue(category.waitForNonExistence(timeout: 5))
-            let guideFocused = NSPredicate { _, _ in
-                guideControls.allElementsBoundByIndex.contains { self.containsFocus($0) }
-            }
-            XCTAssertEqual(XCTWaiter.wait(for: [
-                XCTNSPredicateExpectation(predicate: guideFocused, object: nil)
-            ], timeout: 5), .completed, app.debugDescription)
-            if !stations.allElementsBoundByIndex.contains(where: { containsFocus($0) }) {
+            XCTAssertTrue(focusedGuideControl.waitForExistence(timeout: 5), app.debugDescription)
+            if !focusedStation.exists {
+                let viewport = app.collectionViews.scrollViews.containing(.button, identifier: focusedGuideControl.identifier).firstMatch
+                XCTAssertTrue(viewport.frame.intersects(focusedGuideControl.frame),
+                              "The focused programme must remain visible when the sidebar collapses.")
                 XCUIRemote.shared.press(leading)
+                XCTAssertTrue(focusedStation.waitForExistence(timeout: 5), app.debugDescription)
             }
             XCUIRemote.shared.press(leading)
             XCTAssertTrue(category.wait(for: \.hasFocus, toEqual: true, timeout: 5),
@@ -304,12 +365,10 @@ final class LiveTVCategorySearchInteractionTests: XCTestCase {
         let before = control.frame
         XCUIRemote.shared.press(opening)
         func assertNavigationFocus(_ title: String) {
-            let focused = NSPredicate { _, _ in
-                app.buttons.allElementsBoundByIndex.contains { $0.label.hasPrefix(title) && $0.hasFocus }
-            }
-            XCTAssertEqual(XCTWaiter.wait(for: [
-                XCTNSPredicateExpectation(predicate: focused, object: nil)
-            ], timeout: 5), .completed, app.debugDescription)
+            let focused = app.buttons.matching(NSPredicate(
+                format: "label BEGINSWITH %@ AND hasFocus == true", title
+            )).firstMatch
+            XCTAssertTrue(focused.waitForExistence(timeout: 5), app.debugDescription)
         }
         assertNavigationFocus("Live TV")
         XCUIRemote.shared.press(.up)
@@ -501,8 +560,44 @@ final class LiveTVCategorySearchInteractionTests: XCTestCase {
         program.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).tap()
         XCTAssertTrue(app.staticTexts["Program details"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["Stadium Live"].exists)
+        XCTAssertFalse(app.buttons["live-tv-replay-program"].exists)
         XCTAssertFalse(app.otherElements["category-search-playback"].exists)
         capture("live-tv-search-program-details", in: app)
+    }
+
+    func testWatchFromStartOpensArchiveRatherThanTheLiveFeed() {
+        let app = launchSearch()
+        defer { app.terminate() }
+        searchField(in: app).typeText("Matchday\n")
+        let program = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Matchday Live")).firstMatch
+        XCTAssertTrue(program.waitForExistence(timeout: 10))
+        program.tap()
+        let restart = app.buttons["live-tv-replay-program"]
+        XCTAssertTrue(restart.waitForExistence(timeout: 5))
+        XCTAssertEqual(restart.label, "Watch from Start")
+        restart.tap()
+        let player = app.otherElements["category-search-playback"]
+        XCTAssertEqual(XCTWaiter.wait(for: [
+            XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", "Replay"), object: player)
+        ], timeout: 10), .completed)
+        XCTAssertEqual(player.label, "Arena One")
+        XCTAssertEqual(app.staticTexts["category-archive-title"].label, "Matchday Live")
+    }
+
+    func testEarlierGuideCellPlaysTheFinishedProgrammeInsteadOfTuningLive() {
+        let app = launch(guideFirst: true)
+        defer { app.terminate() }
+        let current = app.buttons["Matchday Live"].firstMatch
+        XCTAssertTrue(current.waitForExistence(timeout: 15))
+        current.press(forDuration: 1)
+        app.buttons["Guide time"].tap()
+        app.buttons["Earlier"].tap()
+        let earlier = app.buttons["Morning Warmup"].firstMatch
+        XCTAssertTrue(earlier.waitForExistence(timeout: 10), app.debugDescription)
+        earlier.tap()
+        let title = app.staticTexts["category-archive-title"]
+        XCTAssertTrue(title.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(title.label, "Morning Warmup")
     }
 
     func testUnifiedSearchKeepsTheSelectedSourceBoundary() {

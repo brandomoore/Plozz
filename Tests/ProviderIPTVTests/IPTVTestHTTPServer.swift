@@ -12,6 +12,26 @@ actor IPTVTestHTTPServer {
         var delay: Duration = .zero
         var range: Range<Int>?
         var chunkSize = 65_536
+
+        static func rangedFile(_ file: URL, size: Int, type: String, request: String) -> Self {
+            let header = request.components(separatedBy: "\r\n").first {
+                $0.lowercased().hasPrefix("range: bytes=")
+            }
+            guard let header else {
+                return .init(file: file, headers: ["Content-Type": type, "Accept-Ranges": "bytes"])
+            }
+            let bounds = header.dropFirst("range: bytes=".count).split(separator: "-", omittingEmptySubsequences: false)
+            guard bounds.count == 2,
+                  let first = Int(bounds[0]), first >= 0, first < size else { return .init(status: 416) }
+            let last = min(Int(bounds[1]) ?? (size - 1), size - 1)
+            guard last >= first else { return .init(status: 416) }
+            return .init(
+                file: file, status: 206,
+                headers: ["Content-Type": type, "Accept-Ranges": "bytes",
+                          "Content-Range": "bytes \(first)-\(last)/\(size)"],
+                range: first..<(last + 1)
+            )
+        }
     }
 
     private let listener: NWListener

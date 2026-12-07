@@ -463,6 +463,8 @@ public enum SettingsSearchCatalog {
               keywords: "picture resolution SDR automatic standard animation anime4k super resolution metalfx"),
         .init("live-buffer", page: .playback, title: "Live TV buffer",
               keywords: "live channel buffering cache ahead slow network memory"),
+        .init("local-live-rewind", page: .playback, title: "Local live rewind",
+              keywords: "iptv channel pause rewind timeshift dvr temporary storage"),
         .init("skip-intros", page: .playback, title: "Skip intros, credits & more",
               keywords: "opening ending credits recap automatically skip intro markers"),
         .init("seek-without-pausing", page: .playback, title: "Seek without pausing",

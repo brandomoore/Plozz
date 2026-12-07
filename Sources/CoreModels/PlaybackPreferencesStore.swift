@@ -5,7 +5,8 @@ public enum PlayerVolumeBoost: Int, CaseIterable, Sendable {
     case off = 0, quarter = 25, half = 50, threeQuarters = 75, double = 100
     case extra150 = 150, extra200 = 200, extra250 = 250, extra300 = 300
 
-    public var gainDB: Double { 20 * log10(1 + Double(rawValue) / 100) }
+    public var amplitude: Float { 1 + Float(rawValue) / 100 }
+    public var gainDB: Double { 20 * log10(Double(amplitude)) }
 }
 
 /// Cross-session playback speed used by the transport controls.
@@ -22,6 +23,7 @@ public final class PlaybackPreferencesStore: PlaybackPreferencesStoring, @unchec
     private let defaults: UserDefaults
     private let speedKey: String
     private let volumeBoostKey: String
+    private let spatialBoostKey: String
 
     /// - Parameter namespace: per-profile scope. `nil` (the default/primary
     ///   profile) uses the legacy un-suffixed key; other profiles pass their
@@ -30,6 +32,7 @@ public final class PlaybackPreferencesStore: PlaybackPreferencesStoring, @unchec
         self.defaults = defaults
         self.speedKey = SettingsKey.scoped("com.plozz.playback.speed", namespace: namespace)
         self.volumeBoostKey = SettingsKey.scoped("com.plozz.playback.volumeBoost", namespace: namespace)
+        self.spatialBoostKey = SettingsKey.scoped("com.plozz.playback.volumeBoostForSpatialAudio", namespace: namespace)
     }
 
     public func loadVolumeBoost() -> PlayerVolumeBoost {
@@ -38,6 +41,12 @@ public final class PlaybackPreferencesStore: PlaybackPreferencesStoring, @unchec
 
     public func saveVolumeBoost(_ boost: PlayerVolumeBoost) {
         defaults.set(boost.rawValue, forKey: volumeBoostKey)
+    }
+
+    /// An absent decision is not permission to replace spatial audio.
+    public var volumeBoostForSpatialAudio: Bool? {
+        get { defaults.object(forKey: spatialBoostKey) as? Bool }
+        set { defaults.set(newValue, forKey: spatialBoostKey) }
     }
 
     public func loadPlaybackSpeed() -> Double {

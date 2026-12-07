@@ -83,6 +83,20 @@ final class LiveChannelDisplayTransitionTests: XCTestCase {
         XCTAssertFalse(transition.hidesControls)
     }
 
+    func testConfirmedFullscreenRadioReleasesTheVeilWithoutAVideoRangeOrFrame() async {
+        let sleeper = DisplayTransitionSleeper()
+        let transition = makeTransition(sleeper)
+        let token = transition.beginPlayback(isFullscreen: true, changesSource: true, range: nil, settings: .default)
+        let task = Task { await transition.preparePlayback(token) }
+        await eventually { await sleeper.contains(0.1) }
+        await sleeper.release(0.1)
+        let prepared = await task.value
+        XCTAssertTrue(prepared)
+        XCTAssertTrue(transition.hidesControls)
+        transition.update(range: nil, hasPresentedFrame: false, audioOnly: true, failed: false)
+        XCTAssertFalse(transition.hidesControls)
+    }
+
     func testPreviewReadySDRAndDisabledFadesNeverWait() async {
         let transition = LiveChannelDisplayTransition()
         var disabled = PlaybackSettings.default

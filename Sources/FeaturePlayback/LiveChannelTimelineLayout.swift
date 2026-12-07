@@ -17,10 +17,28 @@ struct LiveChannelTimelineLayout: Equatable {
     let boundaries: [Double]
     /// Where the seekable window begins; nil without a rewind window.
     let seekableStart: Double?
+    let showsOldestPoint: Bool
     /// What has aired so far: the live edge.
     let aired: Double
     /// What is on screen.
     let playing: Double
+
+    /// Keep seconds per point fixed for one presentation of the remote controls.
+    /// Scroll only as far as necessary to keep a newly reachable target visible.
+    struct Viewport: Equatable {
+        let duration: TimeInterval
+        let initialEnd: Date
+        fileprivate var scrolledBack: TimeInterval = 0
+
+        fileprivate mutating func visibleRange(now: Date, onScreen: Date) -> DateInterval {
+            let liveEnd = max(initialEnd, now)
+            let distance = liveEnd.timeIntervalSince(onScreen)
+            scrolledBack = min(max(scrolledBack, distance - duration), distance)
+            let end = liveEnd.addingTimeInterval(-scrolledBack)
+            return DateInterval(start: end.addingTimeInterval(-duration), end: end)
+        }
+    }
+    let viewport: Viewport?
 
     /// The furthest back the bar reaches for earlier programmes, however deep
     /// the window: past this the current programme becomes a sliver.
@@ -31,7 +49,8 @@ struct LiveChannelTimelineLayout: Equatable {
         program: LiveChannelProgramInfo?,
         earlierPrograms: [LiveChannelProgramInfo] = [],
         seekWindowSeconds: TimeInterval?,
-        behindLiveSeconds: TimeInterval
+        behindLiveSeconds: TimeInterval,
+        preserving viewport: Viewport? = nil, minimumViewportDuration: TimeInterval = 0
     ) {
         let behind = behindLiveSeconds.isFinite ? max(0, behindLiveSeconds) : 0
         let window = seekWindowSeconds.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
@@ -41,10 +60,17 @@ struct LiveChannelTimelineLayout: Equatable {
         }
 
         var start = program?.start ?? windowStart ?? now
-        let end = program.map { max($0.end, now) } ?? now
+        var end = program.map { max($0.end, now) } ?? now
         var boundaries: [Date] = []
-        if let windowStart, windowStart < start {
-            if program != nil {
+        if window != nil, var viewport {
+            let range = viewport.visibleRange(now: now, onScreen: onScreen)
+            start = range.start
+            end = range.end
+            boundaries = earlierPrograms.compactMap { $0.duration > 0 ? $0.start : nil }
+            if let program { boundaries.append(program.start) }
+            self.viewport = viewport
+        } else {
+            if let windowStart, windowStart < start {
                 // Earlier programmes, newest first, until one covers the window's start.
                 let earlier = earlierPrograms
                     .filter { $0.end <= start && $0.end > windowStart && $0.duration > 0 }
@@ -61,9 +87,10 @@ struct LiveChannelTimelineLayout: Equatable {
                     cursor = windowStart
                 }
                 start = max(cursor, now.addingTimeInterval(-Self.maximumLookback))
-            } else {
-                start = windowStart
             }
+            if window != nil { start = min(start, end.addingTimeInterval(-minimumViewportDuration)) }
+            self.viewport = window != nil && end > start
+                ? Viewport(duration: end.timeIntervalSince(start), initialEnd: end) : nil
         }
 
         let span = end.timeIntervalSince(start)
@@ -74,7 +101,9 @@ struct LiveChannelTimelineLayout: Equatable {
         self.start = start
         self.end = end
         self.boundaries = boundaries.map(fraction).filter { $0 > 0 && $0 < 1 }.sorted()
-        self.seekableStart = windowStart.map(fraction)
+        let oldest = window.map { now.addingTimeInterval(-$0) }
+        self.seekableStart = oldest.map(fraction)
+        self.showsOldestPoint = oldest.map { $0 >= start && $0 <= end } ?? false
         self.aired = fraction(now)
         self.playing = fraction(onScreen)
     }

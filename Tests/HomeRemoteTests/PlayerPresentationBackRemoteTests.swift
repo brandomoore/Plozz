@@ -6,6 +6,26 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testSpatialBoostPromptResolvesBothChoicesWithoutReloadingThePlayer() {
+        for keepOn in [true, false] {
+            let app = launch(extra: ["--player-spatial-boost"])
+            defer { app.terminate() }
+            let alert = app.alerts["Keep Volume Boost on for videos with spatial audio?"]
+            XCTAssertTrue(alert.waitForExistence(timeout: 10))
+            let keep = alert.buttons.matching(identifier: "Keep on").firstMatch
+            let disable = alert.buttons.matching(identifier: "Disable for spatial audio").firstMatch
+            waitUntil("The native alert must own remote focus") { keep.exists && disable.exists && keep.hasFocus }
+            if !keepOn {
+                XCUIRemote.shared.press(.down)
+                waitUntil("Disable must be reachable with the remote") { disable.hasFocus }
+            }
+            XCUIRemote.shared.press(.select)
+            expect(app, "player-spatial-boost-decision", String(keepOn))
+            XCTAssertFalse(alert.exists)
+            expect(app, "player-back-load-count", "1")
+        }
+    }
+
     func testPlexSelectToFirstFrame() throws {
         guard let broker = ProcessInfo.processInfo.environment["PLOZZ_PLEX_STARTUP_BROKER"] else {
             throw XCTSkip("Requires the internal Plex startup broker.")

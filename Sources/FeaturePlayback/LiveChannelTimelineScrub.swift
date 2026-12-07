@@ -9,54 +9,59 @@ import Foundation
 struct LiveChannelTimelineScrub {
     /// Seconds behind live the scrub is showing; nil when not scrubbing.
     private(set) var behindLive: TimeInterval?
+    private(set) var handledHorizontalPan = false
     private var startBehind: TimeInterval = 0
-    private var lastTranslationX: Double = 0
-    private var axis: Axis = .undecided
+    private var gesture = ScrubGestureInterpreter()
+    private var lastSpeed: Double = 0
+    private var lastSampleTime: TimeInterval?
+    private var continuingFlick = false
+    private var gestureTuning = Self.tuning(windowSeconds: 0)
 
-    enum Axis { case undecided, horizontal, vertical }
+    var bridgesOnLift: Bool { behindLive != nil && lastSpeed >= gesture.flickCommitThreshold }
 
-    /// Travel before the swipe commits to an axis, so a vertical swipe to the
-    /// tabs never nudges the playhead on its way.
-    static let axisLockDistance: Double = 24
-
-    mutating func begin(behindLive current: TimeInterval) {
+    mutating func begin(behindLive current: TimeInterval, continuingFlick: Bool = false) {
         startBehind = max(0, current)
-        lastTranslationX = 0
-        axis = .undecided
+        self.continuingFlick = continuingFlick
+        handledHorizontalPan = false
+        gesture.begin()
+        lastSampleTime = nil
+        lastSpeed = 0
         behindLive = nil
     }
 
     /// One pan sample. Right moves toward live (less behind).
     mutating func change(
-        translationX: Double, translationY: Double, speed: Double, windowSeconds: TimeInterval
+        translationX: Double, translationY: Double, speed: Double, windowSeconds: TimeInterval,
+        canScrub: Bool = true, sampleTime: TimeInterval? = nil
     ) {
-        if axis == .undecided {
-            guard max(abs(translationX), abs(translationY)) >= Self.axisLockDistance else { return }
-            axis = abs(translationX) > abs(translationY) * 1.2 ? .horizontal : .vertical
-            if axis == .horizontal {
-                behindLive = startBehind
-                lastTranslationX = translationX
-            }
-        }
-        guard axis == .horizontal, let current = behindLive else { return }
-        let dx = translationX - lastTranslationX
-        lastTranslationX = translationX
-        let delta = ScrubGeometry.scrubDeltaSeconds(
-            translationDeltaPoints: dx, speedPointsPerSecond: speed,
-            tuning: Self.tuning(windowSeconds: windowSeconds)
+        lastSpeed = speed
+        let elapsed = sampleTime.flatMap { time in lastSampleTime.map { max(0, time - $0) } } ?? 1.0 / 60
+        lastSampleTime = sampleTime
+        let outcome = gesture.changed(
+            translationX: translationX, translationY: translationY, velocityX: speed,
+            isScrubbing: continuingFlick || behindLive != nil, seekWithoutPausing: canScrub, isPaused: false,
+            elapsed: elapsed
         )
-        behindLive = min(max(current - delta, 0), max(0, windowSeconds))
+        if case .flashAndSuppress = outcome { handledHorizontalPan = true }
+        guard case let .advance(dx, smoothedSpeed, _, _) = outcome else { return }
+        handledHorizontalPan = true
+        if behindLive == nil { gestureTuning = Self.tuning(windowSeconds: windowSeconds) }
+        let delta = ScrubGeometry.scrubDeltaSeconds(
+            translationDeltaPoints: dx, speedPointsPerSecond: smoothedSpeed,
+            tuning: gestureTuning
+        )
+        behindLive = min(max((behindLive ?? startBehind) - delta, 0), max(0, windowSeconds))
     }
 
     /// The scrub's landing, or nil if the swipe never became one.
     mutating func end() -> TimeInterval? {
-        defer { behindLive = nil; axis = .undecided }
+        defer { cancel() }
         return behindLive
     }
 
     mutating func cancel() {
         behindLive = nil
-        axis = .undecided
+        gesture.begin()
     }
 
     /// VOD's transfer function, scaled to the window rather than a runtime, so a
@@ -134,6 +139,7 @@ struct LiveChannelTimelineScrubPan: UIViewRepresentable {
             switch gesture.state {
             case .began:
                 began?()
+                changed?(gesture.translation(in: gesture.view), Double(abs(gesture.velocity(in: gesture.view).x)))
             case .changed:
                 changed?(gesture.translation(in: gesture.view), Double(abs(gesture.velocity(in: gesture.view).x)))
             case .ended:
