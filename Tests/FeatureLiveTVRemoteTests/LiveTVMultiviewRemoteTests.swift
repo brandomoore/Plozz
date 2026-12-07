@@ -4,6 +4,42 @@ import Vision
 
 final class LiveTVMultiviewRemoteTests: XCTestCase {
     @MainActor
+    func testOneBackFromWatchingRestoresProgramAndLeftReachesCategories() {
+        checkPlaybackReturn(rtl: false)
+    }
+
+    @MainActor
+    func testOneBackFromWatchingRestoresProgramAndRightReachesRTLCategories() {
+        checkPlaybackReturn(rtl: true)
+    }
+
+    @MainActor
+    private func checkPlaybackReturn(rtl: Bool) {
+        continueAfterFailure = false
+        let app = fixtureApplication()
+        app.launchArguments = ["--live-root-fixture", "--multiview-native-sidebar", "--long-airing-program"]
+        if rtl { app.launchArguments.append("--multiview-rtl") }
+        app.launch()
+        defer { app.terminate() }
+        let program = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@", "live-tv-program-channels-1-"
+        )).firstMatch
+        let categories = app.buttons["live-tv-sidebar-category-all"]
+        select(categories, in: app, activate: false)
+        XCUIRemote.shared.press(rtl ? .left : .right)
+        select(program, in: app)
+        let surface = app.buttons["live-channel-reveal-surface"]
+        XCTAssertTrue(surface.waitForExistence(timeout: 15))
+        assertNativeFocus(surface, in: app)
+        XCUIRemote.shared.press(.menu)
+        assertNativeFocus(program, in: app)
+        XCUIRemote.shared.press(rtl ? .right : .left)
+        assertNativeFocus(app.buttons["live-tv-channel-channels-1"], in: app)
+        XCUIRemote.shared.press(rtl ? .right : .left)
+        assertNativeFocus(categories, in: app)
+    }
+
+    @MainActor
     func testFullscreenTransportEntersTimelineAndUpStartsAtFirstTrack() {
         checkFullscreenTransport(nativeSidebar: true)
     }

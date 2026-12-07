@@ -1990,10 +1990,11 @@ The picture remains anchored while either guide axis scrolls. The backdrop
 extends through the safe-area margins; only text and controls receive the
 navigation rail's leading inset. Selecting a ready preview slides/fades the guide
 away and expands the existing surface to unobscured, aspect-fit playback.
-Back restores the guide's row, program, filters and time position; it does not
-stop, reload or replace the engine. Reduced Motion removes the spatial animation.
+Back returns to the guide without clearing its filters or restarting playback.
+Reduced Motion removes the spatial animation.
 On Apple TV, Search and surrounding navigation remain unavailable during the
-focus handoff. The playing channel's currently airing programme receives focus
+focus handoff. Back resets the timeline to the current half-hour so the channel
+column is reachable without a second Back. The currently airing programme receives focus
 in the same Recent, Favorite or main-list occurrence used to start watching;
 programme rollover selects the new programme, and missing listings fall back to
 the channel. If a shortcut no longer exists, the same channel's main-list entry

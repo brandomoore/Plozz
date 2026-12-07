@@ -15,7 +15,8 @@ struct GuideNavigationFixture: View {
     @State private var railActive = false
     @State private var restoring = true
     @State private var guideOffset: TimeInterval = 0
-    @State private var timeAnchor = Self.now
+    @State private var timeAnchor = ProcessInfo.processInfo.arguments.contains("--return-to-aged-guide")
+        ? Self.now.addingTimeInterval(-9_000) : Self.now
     @State private var timelineOffset: CGFloat = 0
     @State private var nowRequest = 0
 
@@ -62,7 +63,7 @@ struct GuideNavigationFixture: View {
             programs.append(
                 LiveTVPrototypeProgram(
                     id: "current-\(row)", channelID: channels[row].id, title: "Current \(row)", subtitle: "",
-                    start: now.addingTimeInterval(-300), end: now.addingTimeInterval(currentEnd)
+                    start: now.addingTimeInterval(row == 0 ? -10_800 : -300), end: now.addingTimeInterval(currentEnd)
                 )
             )
             for index in 0..<3 {
