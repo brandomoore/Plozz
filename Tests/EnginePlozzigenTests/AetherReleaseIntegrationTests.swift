@@ -2,6 +2,7 @@
 import CoreModels
 import FeaturePlayback
 import AVFoundation
+import os
 import XCTest
 @testable import EnginePlozzigen
 
@@ -45,6 +46,10 @@ final class AetherReleaseIntegrationTests: XCTestCase {
             XCTAssertEqual(engine.volumeBoost, .half)
             XCTAssertTrue(engine.isPaused)
             XCTAssertEqual(PlaybackPreferencesStore(defaults: defaults, namespace: "two").loadVolumeBoost(), .off)
+            engine.configureLiveOutput(.init(isAudible: false, sharesAudioSession: true))
+            XCTAssertFalse(engine.capabilities.contains(.volumeBoost))
+            XCTAssertEqual(engine.volumeBoost, .off)
+            XCTAssertEqual(PlaybackPreferencesStore(defaults: defaults, namespace: "one").loadVolumeBoost(), .half)
         }
         try await play("shared", sharedAudio: true) { engine in
             XCTAssertFalse(engine.capabilities.contains(.volumeBoost))
@@ -66,6 +71,54 @@ final class AetherReleaseIntegrationTests: XCTestCase {
             XCTAssertEqual(engine.volumeBoost, .off)
             XCTAssertEqual(PlaybackPreferencesStore(defaults: defaults, namespace: "one").loadVolumeBoost(), .off)
         }
+    }
+
+    func testSoftwareBoostRestoresUnityForHighRateSurroundAndEvictedPreroll() throws {
+        let output = AudioOutput(supportsVideoGain: true)
+        output.volume = 0
+        defer { output.stop() }
+        let rate = 192_000, channels = 8
+        let layout = try XCTUnwrap(AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_MPEG_7_1_C))
+        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(rate),
+                                   interleaved: true, channelLayout: layout).formatDescription
+        let pcm = [Float](repeating: 0.125, count: channels * rate)
+        func enqueue(_ second: Int) throws {
+            let sample = try XCTUnwrap(pcm.withUnsafeBytes {
+                AudioSampleBuffers.make(bytes: $0, seconds: Double(second), formatDescription: format,
+                                        sampleCount: rate, compressedPacket: false)
+            })
+            XCTAssertTrue(output.enqueue(sampleBuffer: sample))
+        }
+        output.seekClock(to: .zero, rate: 0)
+        output.setPlaybackEnabled(false)
+        XCTAssertTrue(output.setVideoGain(2))
+        for second in 0..<4 { try enqueue(second) }
+        let observed = OSAllocatedUnfairLock(initialState: [(Double, Float)]())
+        output.didEnqueueSampleBufferForTesting = { buffer in
+            guard let block = buffer.dataBuffer else { return }
+            var value: Float = 0
+            guard CMBlockBufferCopyDataBytes(block, atOffset: block.dataLength - 4,
+                                             dataLength: 4, destination: &value) == noErr else { return }
+            observed.withLock { $0.append((buffer.presentationTimeStamp.seconds, value)) }
+        }
+        func checkUnity(from start: Int, through end: Int) {
+            observed.withLock { $0.removeAll() }
+            XCTAssertTrue(output.setVideoGain(1))
+            XCTAssertEqual(output.appliedVideoGain, 1)
+            let replay = observed.withLock { $0 }
+            XCTAssertEqual(replay.map(\.0), (start...end).map(Double.init))
+            XCTAssertTrue(replay.allSatisfy { $0.1 == 0.125 })
+        }
+        // A normal four-second decode lead exceeds the historical 16 MiB byte budget.
+        checkUnity(from: 0, through: 3)
+        XCTAssertTrue(output.setVideoGain(2))
+        // A timestamp discontinuity discards the old history. A new gain cannot be
+        // applied faithfully, but a mandatory shared-output reset must still reach unity.
+        try enqueue(12)
+        XCTAssertFalse(output.setVideoGain(3))
+        XCTAssertEqual(output.appliedVideoGain, 2)
+        checkUnity(from: 12, through: 12)
+        XCTAssertEqual(output.currentTime.seconds, 0)
     }
 
     @MainActor
@@ -274,6 +327,45 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         XCTAssertEqual(engine.loadGeneration, generation)
         XCTAssertTrue(engine.softwareHost === host)
         XCTAssertEqual(engine.audioDelivery, .decoded)
+    }
+
+    func testSoftwareBoostChangesAlreadyQueuedAudioIncludingThePausedTail() throws {
+        let output = AudioOutput(supportsVideoGain: true)
+        output.volume = 0
+        defer { output.stop() }
+        let rate = 48_000
+        let format = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32,
+            sampleRate: Double(rate), channels: 2, interleaved: true)).formatDescription
+        let pcm = [Float](repeating: 0.125, count: rate * 2)
+        output.seekClock(to: CMTime(value: 3, timescale: 2), rate: 0)
+        output.setPlaybackEnabled(false)
+        for second in 0..<5 {
+            let sample = try XCTUnwrap(pcm.withUnsafeBytes {
+                AudioSampleBuffers.make(bytes: $0, seconds: Double(second), formatDescription: format,
+                                        sampleCount: rate, compressedPacket: false)
+            })
+            XCTAssertTrue(output.enqueue(sampleBuffer: sample))
+        }
+        let epoch = output.epoch, revision = output.clockCommandRevision
+        let observed = OSAllocatedUnfairLock(initialState: [(Double, Float)]())
+        output.didEnqueueSampleBufferForTesting = { buffer in
+            guard let block = CMSampleBufferGetDataBuffer(buffer) else { return }
+            var value: Float = 0
+            guard CMBlockBufferCopyDataBytes(block, atOffset: CMBlockBufferGetDataLength(block) - 4,
+                                             dataLength: 4, destination: &value) == noErr else { return }
+            observed.withLock { $0.append((buffer.presentationTimeStamp.seconds, value)) }
+        }
+        // No decoder feeds another sample. Both changes must reach the already queued tail.
+        for amplitude: Float in [2, 1] {
+            XCTAssertTrue(output.setVideoGain(amplitude))
+            let replay = observed.withLock { rows in defer { rows.removeAll() }; return rows }
+            XCTAssertEqual(replay.map(\.0), [1.5, 2, 3, 4])
+            for (_, sample) in replay { XCTAssertEqual(sample, 0.125 * amplitude, accuracy: 0.00001) }
+            XCTAssertEqual(output.epoch, epoch)
+            XCTAssertEqual(output.clockCommandRevision, revision)
+            XCTAssertEqual(output.currentTime.seconds, 1.5, accuracy: 0.0001)
+            XCTAssertEqual(output.rate, 0)
+        }
     }
 
     @MainActor

@@ -410978,6 +410978,238 @@
         }
       }
     },
+    "Disable for spatial audio" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "إيقاف التضخيم للفيديوهات ذات الصوت المكاني فقط"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Изключи усилването само за видеа с пространствено аудио"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "শুধু স্থানিক অডিওযুক্ত ভিডিওতে বুস্ট বন্ধ করুন"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Desactiva l’amplificació només per als vídeos amb àudio espacial"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vypnout zesílení jen u videí s prostorovým zvukem"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Slå kun lydforstærkning fra for videoer med rumlig lyd"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Für räumliches Audio deaktivieren"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Απενεργοποίηση για χωρικό ήχο"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Desactivar para el audio espacial"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "غیرفعال‌سازی برای صدای فضایی"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Poista käytöstä tilaäänivideoissa"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Désactiver pour l’audio spatial"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "כיבוי ההגברה רק לשמע מרחבי"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "सिर्फ़ स्थानिक ऑडियो के लिए बूस्ट बंद करें"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Isključi pojačanje samo za prostorni zvuk"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hangerősítés kikapcsolása csak térbeli hangnál"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nonaktifkan penguatan hanya untuk audio spasial"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Disattiva l’amplificazione solo per l’audio spaziale"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "空間オーディオでは音量増幅をオフにする"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "공간 음향 영상에서 음량 증폭 끄기"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Matikan penguatan audio untuk video dengan audio ruang"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Slå av volumforsterkning for videoer med romtilpasset lyd"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Schakel volumeversterking uit bij ruimtelijke audio"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wyłącz wzmocnienie głośności przy dźwięku przestrzennym"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Desativar a amplificação de volume só para áudio espacial"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dezactivează amplificarea volumului doar pentru sunet spațial"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Отключить усиление громкости только для пространственного аудио"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vypnúť zosilnenie hlasitosti len pre priestorový zvuk"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Izklopi ojačanje glasnosti le za prostorski zvok"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Isključi pojačavanje zvuka samo za prostorni zvuk"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Stäng av för rumsligt ljud"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ปิดสำหรับวิดีโอที่มีเสียงเชิงพื้นที่"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uzamsal ses için kapat"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Вимкнути для просторового аудіо"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "مکانی آڈیو کے لیے بند کریں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tắt khi có âm thanh không gian"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "播放空间音频时关闭音量放大"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "播放空間音訊時停用音量放大"
+          }
+        }
+      }
+    },
     "Disabled" : {
       "comment" : "Section divider label in metadata source priority settings below which providers are turned off.",
       "localizations" : {
@@ -565563,6 +565795,238 @@
         }
       }
     },
+    "Keep Volume Boost on for videos with spatial audio?" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "هل تريد إبقاء تضخيم الصوت مفعّلًا للفيديوهات ذات الصوت المكاني؟"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Да остане ли включено усилването на звука за видеа с пространствено аудио?"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "স্থানিক অডিওযুক্ত ভিডিওতে ভলিউম বুস্ট চালু রাখবেন?"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vols mantenir l’amplificació del volum activada per als vídeos amb àudio espacial?"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nechat zesílení hlasitosti zapnuté u videí s prostorovým zvukem?"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Skal lydforstærkning fortsat være slået til for videoer med rumlig lyd?"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lautstärkeverstärkung für Videos mit räumlichem Audio aktiviert lassen?"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Να παραμείνει ενεργή η ενίσχυση έντασης για βίντεο με χωρικό ήχο;"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "¿Mantener activada la amplificación de volumen para los vídeos con audio espacial?"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تقویت صدا برای ویدیوهای دارای صدای فضایی روشن بماند؟"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pidetäänkö äänenvoimakkuuden vahvistus käytössä tilaääntä sisältävissä videoissa?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Laisser l’amplification du volume activée pour les vidéos avec audio spatial ?"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "להשאיר את הגברת עוצמת השמע פעילה בסרטונים עם שמע מרחבי?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "स्थानिक ऑडियो वाले वीडियो के लिए वॉल्यूम बूस्ट चालू रखें?"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ostaviti pojačanje glasnoće uključeno za videozapise s prostornim zvukom?"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A térbeli hangú videóknál is maradjon bekapcsolva a hangerősítés?"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Biarkan penguatan volume tetap aktif untuk video dengan audio spasial?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vuoi mantenere attiva l’amplificazione del volume per i video con audio spaziale?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "空間オーディオの動画でも音量増幅をオンのままにしますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "공간 음향이 있는 영상에서도 음량 증폭을 켜 둘까요?"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Biarkan penguatan audio kekal aktif untuk video dengan audio ruang?"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La volumforsterkning være på for videoer med romtilpasset lyd?"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Volumeversterking aan laten staan voor video’s met ruimtelijke audio?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zostawić wzmocnienie głośności włączone dla filmów z dźwiękiem przestrzennym?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Manter a amplificação de volume ativada em vídeos com áudio espacial?"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lași amplificarea volumului activată pentru videoclipurile cu sunet spațial?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Оставить усиление громкости включённым для видео с пространственным аудио?"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nechať zosilnenie hlasitosti zapnuté pri videách s priestorovým zvukom?"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Naj ojačanje glasnosti ostane vklopljeno za videoposnetke s prostorskim zvokom?"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Da li da pojačavanje zvuka ostane uključeno za video-snimke s prostornim zvukom?"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vill du låta volymförstärkningen vara på för videor med rumsligt ljud?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เปิดการขยายเสียงไว้สำหรับวิดีโอที่มีเสียงเชิงพื้นที่หรือไม่"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uzamsal sesli videolarda Ses yükseltme açık kalsın mı?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Залишити підсилення гучності ввімкненим для відео з просторовим аудіо?"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "مکانی آڈیو والی ویڈیوز کے لیے والیوم بوسٹ آن رکھیں؟"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Giữ bật Khuếch đại âm lượng cho video có âm thanh không gian?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "播放带有空间音频的视频时，要保持音量放大功能开启吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "播放含有空間音訊的影片時，要讓音量放大保持開啟嗎？"
+          }
+        }
+      }
+    },
     "Keep both devices on the same Wi-Fi." : {
       "localizations" : {
         "ar" : {
@@ -566024,6 +566488,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "繼續走，我們快到了。\n火車 9:45 發車。"
+          }
+        }
+      }
+    },
+    "Keep on" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "إبقاء التضخيم مفعّلًا"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Остави включено"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "চালু রাখুন"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mantén-la activada"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nechat zapnuté"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lad den være slået til"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aktiviert lassen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Να μείνει ενεργή"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mantener activada"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "روشن بماند"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pidä käytössä"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Laisser activée"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "להשאיר פעילה"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "चालू रखें"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ostavi uključeno"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Maradjon bekapcsolva"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Biarkan aktif"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mantieni attiva"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "オンのままにする"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "켜 두기"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Biarkan aktif"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La stå på"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aan laten staan"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pozostaw włączone"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Manter ativada"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lasă activată"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Оставить включённым"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nechať zapnuté"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ohrani vklopljeno"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ostavi uključeno"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Låt vara på"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เปิดไว้"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Açık kalsın"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Залишити ввімкненим"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "آن رکھیں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Giữ bật"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "保持开启"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "保持開啟"
           }
         }
       }
@@ -1296185,6 +1296881,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "音量放大"
+          }
+        }
+      }
+    },
+    "Volume Boost and spatial audio can’t be used together. With Volume Boost on, this video and all others with spatial audio will play in surround sound instead." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "لا يمكن استخدام تضخيم الصوت والصوت المكاني معًا. إذا ظل تضخيم الصوت مفعّلًا، فسيُشغَّل هذا الفيديو وجميع الفيديوهات الأخرى ذات الصوت المكاني بصوت محيطي بدلًا من الصوت المكاني."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Усилването на звука и пространственото аудио не могат да се използват едновременно. Ако усилването остане включено, това видео и всички останали видеа с пространствено аудио ще се възпроизвеждат със съраунд звук вместо с пространствено аудио."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ভলিউম বুস্ট ও স্থানিক অডিও একসঙ্গে ব্যবহার করা যায় না। ভলিউম বুস্ট চালু থাকলে এই ভিডিওটি এবং স্থানিক অডিওযুক্ত অন্য সব ভিডিও স্থানিক অডিওর বদলে সারাউন্ড সাউন্ডে চলবে।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "L’amplificació del volum i l’àudio espacial no es poden fer servir alhora. Si mantens activada l’amplificació del volum, aquest vídeo i tots els altres vídeos amb àudio espacial es reproduiran amb so envoltant en lloc d’àudio espacial."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zesílení hlasitosti a prostorový zvuk nelze používat současně. Pokud zesílení hlasitosti necháte zapnuté, toto video i všechna ostatní videa s prostorovým zvukem se místo toho přehrají se surroundovým zvukem."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lydforstærkning og rumlig lyd kan ikke bruges samtidig. Hvis lydforstærkning er slået til, afspilles denne video og alle andre videoer med rumlig lyd i stedet med surroundlyd."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lautstärkeverstärkung und räumliches Audio lassen sich nicht gleichzeitig nutzen. Bleibt die Lautstärkeverstärkung aktiviert, werden dieses und alle anderen Videos mit räumlichem Audio stattdessen in Surround-Sound wiedergegeben."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Η ενίσχυση έντασης και ο χωρικός ήχος δεν μπορούν να χρησιμοποιηθούν ταυτόχρονα. Αν η ενίσχυση παραμείνει ενεργή, αυτό το βίντεο και όλα τα άλλα βίντεο με χωρικό ήχο θα αναπαράγονται με περιβάλλοντα ήχο αντί για χωρικό."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "La amplificación de volumen y el audio espacial no se pueden usar a la vez. Si la amplificación sigue activada, este vídeo y todos los demás con audio espacial se reproducirán con sonido envolvente en vez de audio espacial."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "نمی‌توان از تقویت صدا و صدای فضایی هم‌زمان استفاده کرد. اگر تقویت صدا روشن بماند، این ویدیو و همهٔ ویدیوهای دیگرِ دارای صدای فضایی به‌جای صدای فضایی با صدای فراگیر پخش می‌شوند."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Äänenvoimakkuuden vahvistusta ja tilaääntä ei voi käyttää samaan aikaan. Kun vahvistus on käytössä, tämä video ja kaikki muut tilaääntä sisältävät videot toistetaan tilaäänen sijaan surround-äänellä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "L’amplification du volume et l’audio spatial ne peuvent pas être utilisés en même temps. Si l’amplification reste activée, cette vidéo et toutes les autres vidéos avec audio spatial seront lues en son surround à la place."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "אי אפשר להשתמש בהגברת עוצמת השמע ובשמע מרחבי בו־זמנית. אם ההגברה תישאר פעילה, סרטון זה וכל שאר הסרטונים עם שמע מרחבי יתנגנו בצליל היקפי במקום בשמע מרחבי."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "वॉल्यूम बूस्ट और स्थानिक ऑडियो का एक साथ इस्तेमाल नहीं किया जा सकता। वॉल्यूम बूस्ट चालू रहने पर यह वीडियो और स्थानिक ऑडियो वाले बाकी सभी वीडियो स्थानिक ऑडियो के बजाय सराउंड साउंड में चलेंगे।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pojačanje glasnoće i prostorni zvuk ne mogu se koristiti istodobno. Ako pojačanje ostane uključeno, ovaj videozapis i svi ostali s prostornim zvukom reproducirat će se uz surround zvuk umjesto prostornog zvuka."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hangerősítés mellett nem használható térbeli hang. Ha a hangerősítés bekapcsolva marad, ez a videó és az összes többi térbeli hangú videó térbeli hang helyett térhatású hanggal szól majd."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Penguatan volume dan audio spasial tidak dapat digunakan bersamaan. Jika penguatan volume tetap aktif, video ini dan semua video lain dengan audio spasial akan diputar dengan suara surround, bukan audio spasial."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "L’amplificazione del volume e l’audio spaziale non si possono usare insieme. Se l’amplificazione resta attiva, questo video e tutti gli altri con audio spaziale verranno riprodotti con audio surround anziché spaziale."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "音量増幅と空間オーディオは同時に使えません。音量増幅がオンの場合、この動画と空間オーディオに対応するほかのすべての動画は、代わりにサラウンド音声で再生されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "음량 증폭과 공간 음향은 동시에 사용할 수 없습니다. 음량 증폭이 켜져 있으면 이 영상과 공간 음향을 지원하는 다른 모든 영상은 대신 서라운드 사운드로 재생됩니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Penguatan audio dan audio ruang tidak boleh digunakan serentak. Jika penguatan audio dihidupkan, video ini dan semua video lain yang mempunyai audio ruang akan dimainkan dengan bunyi keliling sebagai ganti."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Volumforsterkning og romtilpasset lyd kan ikke brukes samtidig. Når volumforsterkning er på, spilles denne videoen og alle andre videoer med romtilpasset lyd av med surroundlyd i stedet."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Volumeversterking en ruimtelijke audio kunnen niet tegelijk worden gebruikt. Als volumeversterking aanstaat, worden deze video en alle andere video’s met ruimtelijke audio in plaats daarvan met surroundgeluid afgespeeld."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nie można jednocześnie korzystać ze wzmocnienia głośności i dźwięku przestrzennego. Gdy wzmocnienie głośności jest włączone, ten film i wszystkie inne filmy z dźwiękiem przestrzennym będą odtwarzane z dźwiękiem surround zamiast dźwięku przestrzennego."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A amplificação de volume e o áudio espacial não podem ser usados ao mesmo tempo. Com a amplificação ativada, este vídeo e todos os outros com áudio espacial serão reproduzidos com som surround."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Amplificarea volumului și sunetul spațial nu pot fi folosite simultan. Cu amplificarea activată, acest videoclip și toate celelalte cu sunet spațial vor fi redate cu sunet surround."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Усиление громкости и пространственное аудио нельзя использовать одновременно. Если усиление включено, это видео и все остальные с пространственным аудио будут воспроизводиться с объёмным звуком."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zosilnenie hlasitosti a priestorový zvuk sa nedajú používať súčasne. Ak je zosilnenie zapnuté, toto video aj všetky ostatné videá s priestorovým zvukom sa prehrajú s viackanálovým zvukom."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ojačanja glasnosti in prostorskega zvoka ni mogoče uporabljati hkrati. Če je ojačanje vklopljeno, se bodo ta videoposnetek in vsi drugi s prostorskim zvokom predvajali z večkanalnim zvokom."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pojačavanje zvuka i prostorni zvuk ne mogu se koristiti istovremeno. Kada je pojačavanje uključeno, ovaj video i svi ostali s prostornim zvukom reprodukovaće se sa surround zvukom."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Volymförstärkning och rumsligt ljud kan inte användas samtidigt. Om volymförstärkningen är på spelas den här videon och alla andra videor med rumsligt ljud upp med surroundljud i stället."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ไม่สามารถใช้การขยายเสียงและเสียงเชิงพื้นที่พร้อมกันได้ หากเปิดการขยายเสียงไว้ วิดีโอนี้และวิดีโออื่นทั้งหมดที่มีเสียงเชิงพื้นที่จะเล่นด้วยเสียงเซอร์ราวด์แทน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ses yükseltme ve uzamsal ses aynı anda kullanılamaz. Ses yükseltme açıkken bu video ve uzamsal sesli diğer tüm videolar, uzamsal ses yerine çevresel sesle oynatılır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Підсилення гучності та просторове аудіо не можна використовувати одночасно. Якщо залишити підсилення гучності ввімкненим, це відео й усі інші відео з просторовим аудіо натомість відтворюватимуться з об’ємним звуком."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "والیوم بوسٹ اور مکانی آڈیو ایک ساتھ استعمال نہیں ہو سکتے۔ والیوم بوسٹ آن رکھنے پر یہ ویڈیو اور مکانی آڈیو والی باقی تمام ویڈیوز اس کے بجائے سُراؤنڈ ساؤنڈ میں چلیں گی۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Không thể dùng đồng thời Khuếch đại âm lượng và âm thanh không gian. Nếu vẫn bật Khuếch đại âm lượng, video này và mọi video khác có âm thanh không gian sẽ chuyển sang phát bằng âm thanh vòm."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "音量放大与空间音频无法同时使用。开启音量放大后，当前视频及其他所有带有空间音频的视频都将改用环绕声播放。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "音量放大與空間音訊無法同時使用。開啟音量放大後，目前這部影片及其他所有含有空間音訊的影片都會改用環繞音效播放。"
           }
         }
       }

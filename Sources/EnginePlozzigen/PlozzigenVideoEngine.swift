@@ -1943,7 +1943,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     private func applyVolumeBoost(_ boost: PlayerVolumeBoost) -> Bool {
         guard engine.setVideoVolumeGain(boost.amplitude) else {
-            volumeBoost = .off
+            volumeBoost = PlayerVolumeBoost.allCases.first { $0.amplitude == engine.appliedSoftwareVideoGain } ?? .off
             return false
         }
         volumeBoost = engine.hasStreamingVideoGainOutput ? appliedStreamingBoost : boost

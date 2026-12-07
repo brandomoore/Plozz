@@ -861,8 +861,8 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/c631bd4fc32eaaf05fe7d21a92a20d0fd3a6734b)
-at commit `c631bd4fc32eaaf05fe7d21a92a20d0fd3a6734b`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/a2e2dcf8f217fbee10df3eda25b07ed53648b3ef)
+at commit `a2e2dcf8f217fbee10df3eda25b07ed53648b3ef`, integrating upstream
 **7.78.0** (`be269bb8ce92bd983bb9210636accbbc88060b70`).
 Playback diagnostics show `AetherEngine v7.78.0`, read from the linked engine
 rather than a duplicated version constant. The exact fork commit remains in
@@ -870,6 +870,10 @@ attributions because the upstream version does not identify Plozz's patches.
 This fork applies Volume Boost on decoded video audio, or on eligible local
 remuxes using OS 27's decoded streaming audio output. Earlier systems do not offer Boost
 on remuxed audio: applying it there previously required restarting playback.
+Software playback reprocesses queued audio from the playhead, including while
+paused, without seeking the video. If a discontinuity or retention limit leaves
+part of the queue unrecoverable, turning Boost off restores original audio from
+the first available sample rather than continuing to play amplified audio.
 Native audio readback and subtitle selection use bounded off-main media-selection
 reads, so an unresponsive media service does not block the UI actor. Plozz treats
 AVFoundation's media-services reset as one fresh same-engine recovery, not a
@@ -1092,13 +1096,12 @@ channel PCM, including for E-AC-3/JOC sources; native E-AC-3/JOC stream-copy rem
 unaffected. Explicit track selections, language preferences, buffering and
 progressive segment delivery defaults are unchanged.
 
-Native E-AC-3/JOC stream-copy keeps spatial audio by default, even with a saved
-boost. On OS 27, viewers can explicitly choose **Surround with Volume Boost**
-on a compatible local remux. The player reads 5.1 or 7.1 PCM from the same
-item and applies gain before rendering it against the video's clock. Native
-audio continues until the surround renderer is ready. **Native Spatial Audio**
-removes that audio output without replacing the video. This choice does not
-carry to the next track.
+Native E-AC-3/JOC stream-copy keeps spatial audio until the viewer chooses
+**Keep on** in the Volume Boost alert. On a compatible OS 27 local remux, the
+player reads 5.1 or 7.1 PCM from the same item. Native audio continues until
+the boosted surround renderer is ready. **Disable for spatial audio** keeps
+the original mix without changing boost on ordinary videos. The choice carries
+to other eligible tracks for the same profile on this device.
 Compatible native spatial audio remains system-owned. Plozz does not override
 the OS's Spatial Audio or head-tracking choices. Source format labels do not
 promise separate height-channel output. Diagnostic parsing retains recognized
