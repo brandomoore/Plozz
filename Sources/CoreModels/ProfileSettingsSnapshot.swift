@@ -70,6 +70,7 @@ public enum ProfileSettingsTransfer {
         LibraryBrowsePreferencesStore.storageKey,
         WatchlistBrowsePreferencesStore.storageKey,
         DiscoverFiltersStore.storageKey,
+        NavigationStyleSettingsStore.discoverInSearchKey,
         LibraryPresentationSettingsStore.storageKey,
         "com.plozz.homeLayout.v2",
         "home-content",

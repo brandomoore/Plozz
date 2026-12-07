@@ -125,9 +125,9 @@ registry.
   configured; actual movie/show libraries retain the normal Home default.
 
 - **Discover is part of Search, not a separate tab.** A restored Discover
-  selection resolves to Search. The navigation settings' **Show Discover in Search**
-  toggle retains the profile's earlier Show/Hide choice; without an override,
-  feeds are on by default, even without Seerr. Child profiles
+  selection resolves to Search. Under **Screens & Navigation → Search**, adults
+  can turn off **Show Discover in Search** for their profile. Feeds default on
+  even without Seerr or if the retired Discover tab was hidden. Child profiles
   cannot expose them through navigation customization or a restored selection;
   a parental Settings unlock does not override this restriction.
   TV and mobile reuse their existing media rails and detail/request flows.

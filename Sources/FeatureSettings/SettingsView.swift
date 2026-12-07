@@ -932,6 +932,7 @@ public struct SettingsView: View {
         case .circadian: authorizedDestination(for: .nightShift)
         case .allScreens: authorizedDestination(for: .allScreens)
         case .navigation: authorizedDestination(for: .navigationLayout)
+        case .searchScreen: authorizedDestination(for: .searchScreen)
         case .heroTrailers:
             TrailersAndMusicSettingsView(background: heroBackground, themeMusic: themeMusic)
         case .home, .hero, .heroContent, .heroRatings, .heroDiscovery,
@@ -1005,6 +1006,8 @@ public struct SettingsView: View {
             )
         case .allScreens:
             AllScreensDetailView(spoilers: spoilers)
+        case .searchScreen:
+            SearchScreenSettingsView()
         case .about:
             ScrollView {
                 VStack(alignment: .leading, spacing: SettingsFormMetrics.controlSpacing) {

@@ -96,13 +96,16 @@ struct PlexHub: Decodable {
 
 struct PlexHubDirectory: Decodable {
     let show: PlexMetadata?
+    let personTag: PlexRole?
     private enum CodingKeys: String, CodingKey { case type }
 
     init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         // Home only needs the presence of directories. An incomplete show
         // shouldn't break other hubs; search can still use the flat endpoint.
-        if try fields.decodeIfPresent(String.self, forKey: .type) == "show" {
+        let type = try fields.decodeIfPresent(String.self, forKey: .type)
+        personTag = type == "tag" ? try PlexRole(from: decoder) : nil
+        if type == "show" {
             show = try? PlexMetadata(from: decoder)
         } else {
             show = nil

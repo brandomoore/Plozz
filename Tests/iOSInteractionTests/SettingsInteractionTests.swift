@@ -1055,7 +1055,7 @@ final class SettingsInteractionTests: XCTestCase {
             let clear = app.buttons["Clear search"]
             XCTAssertTrue(clear.isHittable)
             clear.tap()
-            XCTAssertEqual(field.value as? String, "Movies, shows, and episodes")
+            XCTAssertEqual(field.value as? String, "Movies, shows, and people")
             XCTAssertFalse(clear.exists)
         }
     }
@@ -1470,7 +1470,7 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertTrue(app.navigationBars["App navigation"].waitForExistence(timeout: 3))
         assertInlineTitle("App navigation")
         let rows = app.tables.firstMatch
-        let hidden = rows.staticTexts["Hidden"]
+        let hidden = rows.staticTexts["HIDDEN"]
         let search = rows.cells.containing(.staticText, identifier: "Search").firstMatch
         XCTAssertFalse(rows.staticTexts["Discover"].exists)
         XCTAssertGreaterThan(hidden.frame.minY, search.frame.maxY)
@@ -1482,14 +1482,26 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(reset.frame.height, 44)
         XCTAssertGreaterThanOrEqual(card.frame.maxY - reset.frame.maxY, 12)
         let discover = app.switches["Show Discover in Search"]
-        reveal(discover, fullyVisible: true)
+        XCTAssertFalse(discover.exists)
+        let back = app.navigationBars["App navigation"].buttons["BackButton"]
+        back.tap()
+        let searchSettings = app.buttons["screens-search"]
+        reveal(searchSettings, fullyVisible: true)
+        searchSettings.tap()
+        XCTAssertTrue(discover.waitForExistence(timeout: 3))
+        let previous = discover.value as? String
         tapNativeSwitch(discover)
         let choice = discover.value as? String
+        XCTAssertNotEqual(choice, previous)
+        app.navigationBars["Search"].buttons["BackButton"].tap()
+        navigation.tap()
         reveal(reset, fullyVisible: true)
         reset.tap()
-        reveal(discover, fullyVisible: true)
+        back.tap()
+        searchSettings.tap()
+        XCTAssertTrue(discover.waitForExistence(timeout: 3))
         XCTAssertEqual(discover.value as? String, choice)
-        app.navigationBars["App navigation"].buttons["BackButton"].tap()
+        app.navigationBars["Search"].buttons["BackButton"].tap()
         XCTAssertTrue(app.navigationBars["Screens & Navigation"].waitForExistence(timeout: 3))
         XCTAssertTrue(navigation.isHittable)
     }

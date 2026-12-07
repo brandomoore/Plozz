@@ -82,7 +82,7 @@ final class SearchRelevanceReferenceTests: XCTestCase {
                 guard term == probe.query || term == probe.spelling else {
                     XCTFail("No frozen response for \(term)"); throw AppError.notFound
                 }
-                return try await service.search(term)
+                return try await service.searchWithPeople(term)
             })
             model.query = probe.query
             await model.search()

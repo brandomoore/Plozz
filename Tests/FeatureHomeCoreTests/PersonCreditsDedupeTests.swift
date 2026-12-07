@@ -128,6 +128,19 @@ final class PersonCreditsDedupeTests: XCTestCase {
         XCTAssertEqual(model.libraryCredits.map(\.title), ["Juego de tronos"])
     }
 
+    func testSearchPageUsesSelectedIDAndOnlyThatPersonsDiscoveryCredits() async {
+        let model = PersonDetailViewModel(
+            person: MediaPerson(id: "tmdb:person:224290", name: "Brian Cox"),
+            owningSource: nil, otherSources: [],
+            searchSources: .init(nativeIDs: [:], tmdbID: 224290, knownFor: [
+                MediaItem(id: "seer:series:32374", title: "Wonders of the Solar System", kind: .series)
+            ]),
+            creditsProviders: [IdentifiedCredits(), TranslatedCredits { XCTFail("Do not query a namesake by name") }]
+        )
+        await model.load()
+        XCTAssertEqual(model.libraryCredits.map(\.title), ["Wonders of the Universe", "Wonders of the Solar System"])
+    }
+
     func testReappearingPersonPageResumesCancelledCreditsInTheSelectedLanguage() async {
         let (requests, started) = AsyncStream<Void>.makeStream()
         let (gate, release) = AsyncStream<Void>.makeStream()
@@ -136,6 +149,7 @@ final class PersonCreditsDedupeTests: XCTestCase {
             started.yield(())
             for await _ in gate {}
         }
+
         let model = PersonDetailViewModel(person: MediaPerson(id: "actor", name: "Peter Dinklage"),
                                           provider: nil, creditsProviders: [source])
         await model.updateMetadataLanguage("es")
@@ -149,6 +163,18 @@ final class PersonCreditsDedupeTests: XCTestCase {
         await model.load()
         XCTAssertTrue(model.creditsAreFinal)
         XCTAssertEqual(model.libraryCredits.map(\.title), ["Juego de tronos"])
+    }
+}
+
+private struct IdentifiedCredits: IdentifiedPersonCreditsProviding {
+    let attribution: String? = nil
+    func credits(for name: String, limit: Int) async -> [MediaItem] {
+        XCTFail("Do not resolve the most popular person by name")
+        return []
+    }
+    func localizedCredits(tmdbPersonID: Int, limit: Int, language: String) async -> [PersonCredit] {
+        XCTAssertEqual(tmdbPersonID, 224290)
+        return [.init(item: MediaItem(id: "tmdb:tv:37783", title: "Wonders of the Universe", kind: .series))]
     }
 }
 

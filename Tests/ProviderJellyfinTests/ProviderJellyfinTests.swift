@@ -1331,6 +1331,26 @@ final class JellyfinProviderMappingTests: XCTestCase {
         XCTAssertTrue(stub.sentPaths.isEmpty)
     }
 
+    func testPersonSearchConfirmsNativeCreditBeforeReturningTitles() async throws {
+        for kind in [ProviderKind.jellyfin, .emby] {
+            var session = makeSession()
+            session.server.provider = kind
+            let stub = StubHTTPClient()
+            stub.stub(pathSuffix: "/Persons", json: #"{"Items":[{"Id":"person","Name":"Alex Rivera","Type":"Person","ProviderIds":{"Tmdb":"42"},"ImageTags":{"Primary":"photo"}}]}"#)
+            stub.stub(pathSuffix: "/Users/u1/Items", requiring: [.init(name: "searchTerm", value: "Alex Riv")], json: #"{"Items":[]}"#)
+            stub.stub(pathSuffix: "/Users/u1/Items", requiring: [.init(name: "PersonIds", value: "person")], json: """
+            {"Items":[{"Id":"movie","Name":"Sleep Dealer","Type":"Movie","People":[{"Id":"person","Name":"Alex Rivera","Type":"Director"}]},
+                      {"Id":"unconfirmed","Name":"Unrelated","Type":"Movie"}]}
+            """)
+            let hits = try await JellyfinProvider(session: session, http: stub)
+                .searchIncludingCredits(query: "Alex Riv", limit: 10, excludingLibraries: [])
+            XCTAssertEqual(hits.items.map(\.id), ["movie"])
+            XCTAssertEqual(hits.people.first?.kind, "Director")
+            XCTAssertEqual(hits.people.first?.creditIdentity, "tmdb:person:42")
+            XCTAssertNotNil(hits.people.first?.imageURL)
+        }
+    }
+
     func testCrowdedEpisodePageCannotHideExactFilmOrSeriesOnJellyfinAndEmby() async throws {
         for kind in [ProviderKind.jellyfin, .emby] {
             var session = makeSession()

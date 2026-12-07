@@ -10,7 +10,7 @@ ranks them with a shared policy.
   debounced input, per-section results, and `LoadState`-driven
   loading/empty/failure rendering.
 - `SearchSection` — mixed Top Results plus type filters for movies, shows,
-  episodes and other supported video items. Requestable discovery titles retain
+  episodes, cast and crew, and other supported video items. Requestable discovery titles retain
   their own availability and detail route.
 - `SearchDeduplicator` — collapses items that appear on multiple servers
   / accounts (same title + year + content type → one card with merged
@@ -59,6 +59,23 @@ catalog query. Recheck the public SDK before claiming full Siri AI support.
 
 ## Invariants
 
+- Searching a person's name shows credited titles first, then people with round
+  portraits. **Cast & Crew** shows just the people and opens the existing person
+  page. A library person needs a matching credit in an enabled library; matching
+  a character's name alone does not count. Results depend on the provider's credit
+  metadata. For a complete multiword name, playable results stay first. Seerr can
+  append titles the person is known for, but requestable titles that only mention
+  the name stay in the media filters rather than displacing the filmography or
+  portrait. **Cast & Crew** stays next to **Top Results** as other filters arrive.
+  Partial names and ordinary title searches retain normal title ranking. Shares
+  use stored credits without starting a scan. Search uses Seerr only when already
+  permitted and does not contact a separate online people directory.
+- Person results retain the first visible route. Confirmed person IDs (including
+  Plex role aliases) join across responses. Without a shared person ID, an exact
+  name plus two distinct, matching TMDb film or series credits can link sources.
+  Conflicting person IDs and ambiguous matches stay separate; namesakes show a
+  credited title when available. Search-opened pages query matched native handles
+  and identified external credits, never a popularity-ranked lookup by name.
 - iPhone/iPad mix requestable titles into Top Results, Movies and TV Shows;
   they do not show a separate Not in Your Library filter. Posters stay in full
   color. Requestable titles have a filled plus inset 2 pt from the poster's top
@@ -88,7 +105,9 @@ catalog query. Recheck the public SDK before claiming full Siri AI support.
   results do not repeat the filter or its heading. Down enters the filters
   before the posters.
 - **Browsing belongs to empty Search.** Discover is on by default for eligible
-  adult profiles regardless of Seerr configuration. An explicit opt-out is preserved.
+  adult profiles regardless of Seerr configuration or old tab visibility. The
+  opt-out lives in **Settings → Screens & Navigation → Search** and syncs with
+  the profile's content preferences when settings sync is enabled.
   Eligible profiles retain Discover's
   feeds and filters; Search doesn't open a second top-level page. Clearing the
   query returns to browsing. A nonempty query with no matches never shows

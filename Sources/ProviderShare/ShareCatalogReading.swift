@@ -73,6 +73,7 @@ public protocol ShareCatalogReading: Sendable {
     /// Defaulted, so a conformer with no cast to search (test doubles, readers
     /// built before this existed) reports none rather than failing to compile.
     func itemsWithPerson(id personID: String?, name: String, limit: Int) async -> [MediaItem]
+    func searchCreditTitles(query: String, limit: Int, libraries: [CatalogLibrary]) async -> [MediaItem]
 
     /// The default playable file rel-path for a logical movie key.
     func defaultMovieRelPath(forKey key: String) async -> String?
@@ -137,6 +138,7 @@ public extension ShareCatalogReading {
 
     /// Default: no searchable cast.
     func itemsWithPerson(id personID: String?, name: String, limit: Int) async -> [MediaItem] { [] }
+    func searchCreditTitles(query: String, limit: Int, libraries: [CatalogLibrary]) async -> [MediaItem] { [] }
 
     func extras(ownerID: String) async -> [MediaExtra] { [] }
     func extra(fileID: String) async -> MediaExtra? { nil }

@@ -469,6 +469,26 @@ final class SeerServiceTests: XCTestCase {
         XCTAssertEqual(http.sentPaths.count, 1)
     }
 
+    func testPeopleAndKnownForUseTheLiteralSearchPageWithoutReplacingTrackedTitles() async throws {
+        let http = SeerRecordingHTTPClient()
+        http.stub(pathSuffix: "/api/v1/search", json: """
+        {"page":1,"totalPages":1,"totalResults":3,"results":[
+          {"id":500,"mediaType":"person","name":"Tom Cruise","profilePath":"/portrait.jpg","knownFor":[
+            {"id":1,"mediaType":"movie","title":"Duplicate"},{"id":2,"mediaType":"tv","name":"A Show"}]},
+          {"id":1,"mediaType":"movie","title":"Tracked","mediaInfo":{"status":2}},
+          {"id":8,"mediaType":"person","name":"Someone Else","knownFor":[{"id":3,"mediaType":"movie","title":"Unrelated"}]}
+        ]}
+        """)
+        let hits = try await makeConnectedService(http).searchWithPeople("tom cruise")
+        XCTAssertEqual(hits.people.map(\.id), ["tmdb:person:500"])
+        XCTAssertEqual(hits.people.first?.imageURL?.lastPathComponent, "portrait.jpg")
+        XCTAssertEqual(hits.items.map(\.title), ["Tracked", "A Show"])
+        XCTAssertEqual(hits.knownForIDs, ["seer:movie:1", "seer:series:2"])
+        XCTAssertEqual(hits.knownForByPerson, ["tmdb:person:500": ["seer:movie:1", "seer:series:2"]])
+        XCTAssertEqual(hits.items.first?.availability, .pending)
+        XCTAssertEqual(http.sentPaths.count, 1)
+    }
+
     func testYearSearchAddsOnlyMatchingYearAndTitleWithoutLosingLiteralCandidates() async throws {
         let http = SeerRecordingHTTPClient()
         let path = "/api/v1/search"

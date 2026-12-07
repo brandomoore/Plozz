@@ -3,6 +3,37 @@ import CoreModels
 @testable import FeatureSearchCore
 
 final class SearchPolicyTests: XCTestCase {
+    func testCorroboratedLibraryCreditsAndGlobalAliasesOpenOneRoutePerSteveMcQueen() {
+        let query = LibrarySearchQuery("Steve McQueen")
+        let widows = discoveryItem(401469, "Widows", .movie)
+        let slave = discoveryItem(76203, "12 Years a Slave", .movie)
+        let bullitt = discoveryItem(916, "Bullitt", .movie)
+        func hit(_ id: String, _ account: String?, guid: String? = nil, tmdb: Int? = nil,
+                 _ credits: [MediaItem]) -> SearchPerson {
+            .init(person: .init(id: id, name: query.text, imageURL: account == nil ? URL(string: "https://example.invalid/\(id)") : nil,
+                                externalID: guid, creditIdentity: tmdb.map { "tmdb:person:\($0)" }),
+                  accountID: account, credits: credits)
+        }
+        let plex = hit("director:1", "plex", guid: "p", [widows, slave])
+        let role = hit("writer:2", "plex", guid: "p", [])
+        let emby = hit("123", "emby", tmdb: 72757, [slave, widows])
+        let director = hit("tmdb:person:72757", nil, [slave])
+        let actor = hit("tmdb:person:13565", nil, [bullitt])
+        let merged = SearchPerson.matches([plex, director, actor, role, emby], query: query, limit: 40)
+        XCTAssertEqual(merged.map(\.id), [plex.id, actor.id])
+        XCTAssertEqual(merged.map(\.distinguishingCredit), [slave.title, bullitt.title])
+        XCTAssertEqual(merged.first?.person.imageURL, director.person.imageURL)
+        XCTAssertEqual(merged.first?.sources.nativeIDs, ["plex": ["director:1", "writer:2"], "emby": ["123"]])
+        XCTAssertEqual(merged.first?.sources.tmdbID, 72757)
+        XCTAssertEqual(merged.last?.sources.knownFor.map(\.title), ["Bullitt"])
+
+        let ambiguous = hit("tmdb:person:13565", nil, [widows, slave])
+        XCTAssertEqual(SearchPerson.matches([plex, emby, ambiguous], query: query, limit: 40).count, 3)
+        XCTAssertEqual(SearchPerson.matches([plex, hit("local", "other", [widows, widows])], query: query, limit: 40).count, 2)
+        XCTAssertEqual(SearchPerson.matches([plex, hit("local", "other", [widows, discoveryItem(76203, "Different show", .series)])],
+                                            query: query, limit: 40).count, 2)
+    }
+
     func testTyposRequireOneEditInOneLongWordAndPreserveTheWholeTitle() throws {
         for (query, title) in [("Hallwoeen", "halloween"), ("Hallowen II", "halloween ii"),
                                ("beatlejuice", "beetlejuice"), ("Ratatouillle", "ratatouille")] {
@@ -161,7 +192,7 @@ final class SearchSectionTests: XCTestCase {
     func testSectionTitlesCarryExpectedEnglishDefaults() {
         let titles = SearchSection.Kind.allCases.map { resolved($0.title, in: "en") }
 
-        XCTAssertEqual(titles, ["Top Results", "Movies", "TV Shows", "Episodes", "Other", "Not in Your Library"])
+        XCTAssertEqual(titles, ["Top Results", "Movies", "TV Shows", "Episodes", "Cast & Crew", "Other", "Not in Your Library"])
     }
 
     func testAvailabilityCueCarriesExpectedEnglishDefault() {
@@ -284,7 +315,7 @@ final class SearchViewModelTests: XCTestCase {
         defer { owner.onSearch = nil }
         let model = SearchViewModel(accounts: accounts, debounceMilliseconds: 0, titleIndex: store,
                                     spellingCorrection: { _ in nil }, disabledLibraryKeys: { ["peer:off"] },
-                                    seerSearch: { term in XCTAssertEqual(term, "beatlejuice"); return [] })
+                                    seerSearch: { term in XCTAssertEqual(term, "beatlejuice"); return .init() })
         model.query = "beatlejuice"
         await model.search()
         XCTAssertEqual(model.state.value?.first?.items.map(\.id), ["translated"])
@@ -298,7 +329,7 @@ final class SearchViewModelTests: XCTestCase {
         let account = ResolvedAccount(account: .init(id: provider.accountID, from: provider.session), provider: provider)
         let model = SearchViewModel(accounts: [account], debounceMilliseconds: 0,
                                     spellingCorrection: { _ in XCTFail("Literal results must win"); return "halloween" },
-                                    seerSearch: { _ in [discoveryItem(1, "Local Alias", .movie)] })
+                                    seerSearch: { _ in .init(items: [discoveryItem(1, "Local Alias", .movie)]) })
         model.query = "hallwoeen"
         await model.search()
         XCTAssertEqual(model.state.value?.first?.items.map(\.title), ["Local Alias"])
@@ -313,9 +344,9 @@ final class SearchViewModelTests: XCTestCase {
             if term == "halloween" {
                 waiting.fulfill()
                 for await _ in release.stream {}
-                return [discoveryItem(1, "Halloween", .movie)]
+                return .init(items: [discoveryItem(1, "Halloween", .movie)])
             }
-            return term == "Time" ? [discoveryItem(2, "Time", .series)] : []
+            return .init(items: term == "Time" ? [discoveryItem(2, "Time", .series)] : [])
         })
         model.query = "hallwoeen"
         let first = Task { await model.search() }
@@ -336,9 +367,9 @@ final class SearchViewModelTests: XCTestCase {
         let account = ResolvedAccount(account: .init(id: provider.accountID, from: provider.session), provider: provider)
         let model = SearchViewModel(accounts: [account], debounceMilliseconds: 0, spellingCorrection: { _ in "halloween" },
                                     seerSearch: { term in
-            guard term == "halloween" else { return [] }
-            return [discoveryItem(1, "Halloween Ends", .movie), discoveryItem(2, "Unrelated", .series)]
-                + (3...8).map { discoveryItem($0, "Halloween", .movie) }
+            guard term == "halloween" else { return .init() }
+            return .init(items: [discoveryItem(1, "Halloween Ends", .movie), discoveryItem(2, "Unrelated", .series)]
+                + (3...8).map { discoveryItem($0, "Halloween", .movie) })
         })
         model.query = "hallwoeen"
         await model.search()
@@ -459,7 +490,7 @@ final class SearchViewModelTests: XCTestCase {
         return SearchViewModel(
             accounts: accounts,
             debounceMilliseconds: debounceMilliseconds,
-            seerSearch: seerSearch,
+            seerSearch: { term in await .init(items: seerSearch(term)) },
             seerRequestAvailability: seerRequestAvailability
         )
     }
@@ -553,8 +584,58 @@ final class SearchViewModelTests: XCTestCase {
         guard case let .loaded(sections) = vm.state else {
             return XCTFail("Expected loaded, got \(vm.state)")
         }
+
         XCTAssertEqual(sections.map(\.kind), [.topResults, .movies, .tvShows])
         XCTAssertEqual(provider.lastQuery, "dune")
+    }
+
+    func testCastAndCrewKeepsAccountRoutesAndNamesakesSeparateFromTitles() async throws {
+        let director = MediaPerson(id: "12", name: "Alex Rivera", kind: "Director")
+        let credits = [director, MediaPerson(id: "23", name: "Alex Rivera", kind: "Actor"),
+                       MediaPerson(id: "31", name: "Alexis Jones", role: "Alex Rivera")]
+        let provider = SearchStubProvider(results: [
+            MediaItem(id: "movie", title: "Sleep Dealer", kind: .movie, people: credits),
+            MediaItem(id: "series", title: "Other Work", kind: .series, people: [director])
+        ], accountID: "library")
+        let model = makeVM(provider)
+        model.query = "alex riv"
+        await model.search()
+        let sections = try XCTUnwrap(model.state.value)
+        let people = try XCTUnwrap(sections.first { $0.kind == .castAndCrew })
+        XCTAssertTrue(people.items.isEmpty)
+        XCTAssertEqual(people.people.map(\.person.id), ["12", "23"])
+        XCTAssertEqual(people.people.map(\.accountID), ["library", "library"])
+        XCTAssertEqual(sections.first?.people, people.people)
+        XCTAssertEqual(SearchSection.results(in: sections, scope: .movies).map(\.id), ["movie"])
+    }
+
+    func testPersonOnlyDiscoveryIsLoadedWithoutSpellingRetry() async throws {
+        let person = MediaPerson(id: "tmdb:person:17", name: "Charlotte Wells")
+        let model = SearchViewModel(accounts: [], debounceMilliseconds: 0,
+                                    spellingCorrection: { _ in XCTFail("Person matches are literal results"); return nil },
+                                    seerSearch: { _ in .init(people: [person]) })
+        model.query = "Charlotte"
+        await model.search()
+        let sections = try XCTUnwrap(model.state.value)
+        XCTAssertEqual(sections.map(\.kind), [.topResults, .castAndCrew])
+        XCTAssertEqual(sections[0].people.first?.person, person)
+        XCTAssertNil(sections[0].people.first?.accountID)
+    }
+
+    func testDiscoveryOnlyPersonSearchPrefersKnownForBeforeCappingButPrefixStillRanksTitles() async throws {
+        let credit = discoveryItem(1, "Volver", .movie, availability: .pending)
+        let literal = discoveryItem(2, "Pedro Almodóvar", .movie)
+        let person = MediaPerson(id: "tmdb:person:55", name: "Pedro Almodóvar")
+        let model = SearchViewModel(accounts: [], limit: 1, debounceMilliseconds: 0, seerSearch: { term in
+            .init(items: [literal, credit], people: [person],
+                  knownForIDs: term == "pedro almodovar" ? [credit.id] : [])
+        })
+        model.query = "pedro almodovar"
+        await model.search()
+        XCTAssertEqual(model.state.value?.first?.items, [credit])
+        model.query = "Pedro"
+        await model.search()
+        XCTAssertEqual(model.state.value?.first?.items, [literal])
     }
 
     func testLibraryDoesNotRepeatSearchWhenRequestedYearOrLiteralTitleAlreadyMatched() async {
@@ -802,6 +883,50 @@ final class SearchViewModelTests: XCTestCase {
         XCTAssertEqual(model.state, .idle)
     }
 
+    func testLateDiscoveryCannotDisplaceFilmographyForAnExactPersonSearch() async throws {
+        let person = MediaPerson(id: "500", name: "Tom Cruise", creditIdentity: "tmdb:person:500")
+        let films = ["Top Gun: Maverick", "Edge of Tomorrow"].map {
+            MediaItem(id: $0, title: $0, kind: .movie, people: [person])
+        }
+        let documentaries = [discoveryItem(2, "Tom Cruise", .movie),
+                             discoveryItem(3, "Tom Cruise : la dernière légende d'Hollywood", .series)]
+        let lateFilm = MediaItem(id: "late", title: "Collateral", kind: .movie, people: [person])
+        let laterLibrary = AsyncStream<Void>.makeStream()
+        let slow = SearchStubProvider(results: [], accountID: "slow")
+        slow.onSearch = {
+            for await _ in laterLibrary.stream { break }
+            return [lateFilm]
+        }
+        let release = AsyncStream<Void>.makeStream()
+        let model = makeVM(providers: [slow, SearchStubProvider(results: films)], seerSearch: { _ in
+            for await _ in release.stream { break }
+            return documentaries
+        })
+        model.query = "Tom cruise"
+        let published = expectation(description: "Filmography is usable before discovery returns")
+        @MainActor func observe() {
+            if model.state.value != nil { published.fulfill() } else {
+                withObservationTracking { _ = model.state } onChange: { Task { @MainActor in observe() } }
+            }
+        }
+        observe()
+        let search = Task { await model.search() }
+        await fulfillment(of: [published], timeout: 3)
+        let initial = model.state.value ?? []
+        XCTAssertEqual(initial.first?.items.map(\.title), films.map(\.title))
+        laterLibrary.continuation.finish()
+        release.continuation.finish()
+        await search.value
+        let final = try XCTUnwrap(model.state.value)
+        XCTAssertEqual(final.first?.items.map(\.title), films.map(\.title) + [lateFilm.title])
+        XCTAssertEqual(final.first?.people.map(\.id), initial.first?.people.map(\.id), "Keep the original account route")
+        XCTAssertEqual(final.first?.people.map(\.person), initial.first?.people.map(\.person), "Keep the original portrait")
+        XCTAssertEqual(final.first?.people.first?.sources.nativeIDs, ["acct-1": ["500"], "slow": ["500"]])
+        XCTAssertEqual(final.map(\.kind).firstIndex(of: .castAndCrew), initial.map(\.kind).firstIndex(of: .castAndCrew))
+        XCTAssertEqual(SearchSection.results(in: final, scope: .movies).map(\.title), films.map(\.title) + [lateFilm.title, documentaries[0].title])
+        XCTAssertEqual(SearchSection.results(in: final, scope: .tvShows).map(\.id), [documentaries[1].id])
+    }
+
     func testPartialCueReconcilesOwnedSeasonsAcrossMergedServers() async {
         let plexItem = MediaItem(
             id: "plex-show",
@@ -875,7 +1000,7 @@ final class SearchViewModelTests: XCTestCase {
 
     func testDiscoveryOnlyResultsLoadWithNoLibraryAccounts() async {
         let vm = SearchViewModel(accounts: [], debounceMilliseconds: 0, seerSearch: { _ in
-            [discoveryItem(5, "Andor", .series, availability: .pending)]
+            .init(items: [discoveryItem(5, "Andor", .series, availability: .pending)])
         })
         vm.query = "andor"
 
@@ -900,7 +1025,7 @@ private final class SearchStubProvider: MediaProvider, @unchecked Sendable {
     private let childrenByID: [String: [MediaItem]]
     private(set) var callCount = 0
     private(set) var lastQuery: String?
-    @MainActor var onSearch: (@MainActor @Sendable () throws -> [MediaItem])?
+    @MainActor var onSearch: (@MainActor @Sendable () async throws -> [MediaItem])?
 
     init(
         results: [MediaItem],

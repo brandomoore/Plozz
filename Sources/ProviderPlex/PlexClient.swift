@@ -603,6 +603,7 @@ public struct PlexClient: Sendable {
     func itemsWithPersonTag(field: String, id: String, limit: Int) async throws -> [PlexMetadata] {
         let query = [
             URLQueryItem(name: field, value: id),
+            URLQueryItem(name: "includeGuids", value: "1"),
             URLQueryItem(name: "type", value: "1,2"),
             URLQueryItem(name: "X-Plex-Container-Start", value: "0"),
             URLQueryItem(name: "X-Plex-Container-Size", value: String(max(0, limit))),

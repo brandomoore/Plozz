@@ -619,7 +619,9 @@ public struct JellyfinClient: Sendable {
     func itemsWithPerson(
         userID: String,
         personID: String,
-        limit: Int
+        limit: Int,
+        parentID: String? = nil,
+        includeCredits: Bool = false
     ) async throws -> [BaseItemDto] {
         let endpoint = Endpoint(
             path: "/Users/\(userID)/Items",
@@ -630,8 +632,8 @@ public struct JellyfinClient: Sendable {
                 URLQueryItem(name: "SortBy", value: "PremiereDate,SortName"),
                 URLQueryItem(name: "SortOrder", value: "Descending"),
                 URLQueryItem(name: "Limit", value: String(limit)),
-                URLQueryItem(name: "Fields", value: "Overview,OriginalTitle,ProviderIds")
-            ],
+                URLQueryItem(name: "Fields", value: includeCredits ? "Overview,OriginalTitle,ProviderIds,People" : "Overview,OriginalTitle,ProviderIds")
+            ] + (parentID.map { [URLQueryItem(name: "ParentId", value: $0)] } ?? []),
             headers: authHeaders
         )
         return try await http.decode(ItemsResponse.self, from: endpoint, baseURL: baseURL).Items
@@ -674,6 +676,15 @@ public struct JellyfinClient: Sendable {
             headers: authHeaders
         )
         return try await http.decode(BaseItemDto.self, from: endpoint, baseURL: baseURL)
+    }
+
+    func matchingPeople(_ name: String, userID: String, limit: Int) async throws -> [BaseItemDto] {
+        let endpoint = Endpoint(path: "/Persons", queryItems: [
+            URLQueryItem(name: "UserId", value: userID), URLQueryItem(name: "SearchTerm", value: name),
+            URLQueryItem(name: "Fields", value: "ProviderIds"),
+            URLQueryItem(name: "Limit", value: String(limit))
+        ], headers: authHeaders)
+        return try await http.decode(ItemsResponse.self, from: endpoint, baseURL: baseURL).Items
     }
 
     private static let latestVideoTypes = ["Movie", "Series", "Season", "Episode", "Video"]

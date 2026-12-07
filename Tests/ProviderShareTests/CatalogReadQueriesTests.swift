@@ -481,6 +481,22 @@ final class CatalogReadQueriesTests: XCTestCase {
         XCTAssertFalse(q.search(query: "Beta", limit: 10).isEmpty)
     }
 
+    func testCreditSearchChecksStoredNamesAndLibraryBeforeTakingLimit() {
+        let (conn, _) = openConnection()
+        seedMovie(conn, relPath: "Movies/Work.mkv", title: "Work")
+        seedMovie(conn, relPath: "Movies/Other.mkv", title: "Other")
+        seedSeries(conn, key: "hidden", title: "Hidden", firstSeen: 3, year: nil)
+        XCTAssertTrue(conn.exec("""
+            INSERT INTO enrichment(item_id, cast_json, enriched_at, enrich_version) VALUES
+              ('movie:work','[{"id":"42","name":"Alex Rivera","kind":"Director"}]',1,1),
+              ('movie:other','[{"id":"12","name":"Someone Else","role":"Alex Rivera"}]',2,1),
+              ('series:hidden','[{"id":"42","name":"Alex Rivera"}]',3,1);
+            """))
+        let hits = makeQueries(conn).itemsWithPerson(id: nil, name: "Riv", limit: 1, searchLibraries: [.movies])
+        XCTAssertEqual(hits.map(\.title), ["Work"])
+        XCTAssertEqual(hits.first?.people.first?.name, "Alex Rivera")
+    }
+
     // MARK: - canonical id folding / asset existence
 
     func testCanonicalItemIDFoldsMovieFileToLogicalMovie() {

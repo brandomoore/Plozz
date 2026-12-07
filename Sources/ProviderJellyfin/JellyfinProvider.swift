@@ -1390,6 +1390,51 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
 
     // MARK: Search
 
+    public func searchIncludingCredits(query: String, limit: Int, excludingLibraries disabled: [String]) async throws -> MediaSearchPage {
+        let titles = try await search(query: query, limit: limit, excludingLibraries: disabled)
+        let term = LibrarySearchQuery(query)
+        guard term.canSearchCredits, limit > 0 else { return .init(items: titles) }
+        try Task.checkCancellation()
+        var candidates = titles
+        var records: [String: BaseItemDto] = [:]
+        do {
+            let parents: [String?] = disabled.isEmpty ? [nil] : try await libraries()
+                .filter { !$0.isServerCollectionDirectory && !disabled.contains($0.id) }.map(\.id)
+            guard !parents.isEmpty else { return .init(items: titles) }
+            let people = try await client.matchingPeople(term.text, userID: session.userID, limit: min(limit, 6))
+            records = Dictionary(people.filter { $0.Name.map(term.matchesPerson) == true }.map { ($0.Id, $0) },
+                                 uniquingKeysWith: { first, _ in first })
+            let personIDs = records.keys.sorted().joined(separator: ",")
+            for parent in parents where !personIDs.isEmpty {
+                try Task.checkCancellation()
+                let page = try await client.itemsWithPerson(userID: session.userID, personID: personIDs,
+                                                            limit: limit, parentID: parent, includeCredits: true)
+                for dto in page {
+                    let item = map(item: dto).taggingLibrary(parent)
+                    // Person records alone don't prove membership in an enabled library.
+                    guard item.people.contains(where: { records[$0.id] != nil && term.matchesPerson($0.name) }) else { continue }
+                    if let index = candidates.firstIndex(where: { $0.id == item.id }) {
+                        candidates[index].people = item.people
+                    } else { candidates.append(item) }
+                }
+            }
+        } catch let error as AppError where !error.deniesLibraryAccess && !error.interruptsAccountReads {
+            PlozzLog.networking.debug("MediaBrowser person search unavailable; retaining scoped title matches.")
+        }
+        var page = MediaSearchPage(candidates: candidates, query: term, limit: limit)
+        for index in page.people.indices {
+            guard let record = records[page.people[index].id] else { continue }
+            if page.people[index].imageURL == nil {
+                page.people[index].imageURL = Self.imageURL(for: record, kind: .primary, maxWidth: 300, client: client)
+            }
+            if let id = record.ProviderIds?.first(where: { $0.key.lowercased() == "tmdb" })?.value,
+               let number = Int(id), number > 0 {
+                page.people[index].creditIdentity = "tmdb:person:\(number)"
+            }
+        }
+        return page
+    }
+
     public func search(query: String, limit: Int) async throws -> [MediaItem] {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, limit > 0 else { return [] }

@@ -40,6 +40,7 @@ struct PersonRoute: Hashable {
     /// The owning `Account.id` of the item this person was listed on, or `nil`
     /// when it can't be resolved (then the page shows no library credits).
     let sourceAccountID: String?
+    var searchSources: SearchPersonSources?
 }
 
 /// A navigation value for opening a *series* page focused on one of its

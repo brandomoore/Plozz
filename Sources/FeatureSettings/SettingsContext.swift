@@ -103,6 +103,7 @@ public enum SettingsRoute: Hashable {
     case about
     case artwork
     case navigationLayout
+    case searchScreen
     case profile
     case liveTV
     /// Per-profile settings page (Everyone › Profiles › <name>).
@@ -180,7 +181,7 @@ extension SettingsRoute {
             guard let entry = SettingsSearchCatalog.entry(id: id) else { return .allowed }
             if entry.requiresAdultProfile { return .adultProfile }
             return entry.page.requiresParentalAuthorization && isParentalSealed ? .parentalPIN : .allowed
-        case .profile, .servers, .server, .parentalPIN, .topShelf,
+        case .profile, .servers, .server, .parentalPIN, .topShelf, .searchScreen,
              .metadata, .metadataDiagnostics, .seerr, .seerUserPicker,
              .syncSetup, .syncTroubleshooting:
             return .adultProfile

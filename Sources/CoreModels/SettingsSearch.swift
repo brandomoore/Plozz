@@ -51,7 +51,7 @@ public enum SettingsSearchSubtitlePage: String, CaseIterable, Sendable {
 
 public enum SettingsSearchPage: String, CaseIterable, Sendable {
     case playback, subtitles, subtitleStyle, theme, cards, artwork, circadian
-    case allScreens, navigation, home, hero, detail, liveTV, language
+    case allScreens, navigation, searchScreen, home, hero, detail, liveTV, language
     case heroContent, heroRatings, heroTrailers, heroDiscovery, heroLibraries, heroCollections
     case homeRows, homeRowStyle, homeFiltering, homeLabels, continueWatching, libraries, cardLabels
     case externalPlayer, skipMarkers, liveSubtitleStyle, musicPlayer, topShelf
@@ -92,6 +92,7 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
         case .circadian: ["Appearance", "Circadian Mode"]
         case .allScreens: ["Screens & Navigation", "All screens"]
         case .navigation: ["Screens & Navigation", "App navigation"]
+        case .searchScreen: ["Screens & Navigation", "Search"]
         case .home: ["Screens & Navigation", "Home"]
         case .hero: ["Screens & Navigation", "Home", "Hero"]
         case .heroContent: ["Screens & Navigation", "Home", "Hero", "Hero content sources"]
@@ -148,6 +149,7 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
             "rectangle.3.group"
         case .liveTV, .liveTVSources, .liveTVGuide, .liveTVVisibility: "antenna.radiowaves.left.and.right"
         case .language: "globe"
+        case .searchScreen: "magnifyingglass"
         case .downloads: "arrow.down.circle"
         case .profiles, .profileAppearance, .profileSettings: "person.2"
         case .sync: "icloud"
@@ -161,7 +163,7 @@ public enum SettingsSearchPage: String, CaseIterable, Sendable {
 
     public var requiresAdultProfile: Bool {
         switch self {
-        case .downloads, .profiles, .sync, .metadata, .metadataDiagnostics, .topShelf, .seerr: true
+        case .downloads, .profiles, .sync, .metadata, .metadataDiagnostics, .topShelf, .seerr, .searchScreen: true
         default: false
         }
     }
@@ -532,8 +534,8 @@ public enum SettingsSearchCatalog {
               keywords: "navigation tabs sidebar top bar rail menu layout", platform: .television),
         .init("navigation-order", page: .navigation, title: "Hide or Reorder Navigation",
               keywords: "move rearrange tabs libraries navigation menu order hide"),
-        .init("discover-in-search", page: .navigation, title: "Show Discover in Search",
-              keywords: "discover trending popular upcoming browse search hide", requiresAdultProfile: true),
+        .init("discover-in-search", page: .searchScreen, title: "Show Discover in Search",
+              keywords: "discover trending popular upcoming browse search hide"),
         .init("hero-enabled", page: .hero, title: "Show hero",
               keywords: "home hero carousel spotlight banner featured showcase enable disable turn on off hide",
               preferredQueries: ["hero", "home banner", "spotlight"]),
