@@ -1,5 +1,6 @@
 #if os(iOS)
 import CoreModels
+import CoreNetworking
 import CoreUI
 import FeatureHomeCore
 import FeatureSearchCore
@@ -38,14 +39,16 @@ struct PlozziOSSearchAudience: Hashable {
     let libraryScope: String
     let disabledLibraryKeys: Set<String>
     let allowsDiscovery: Bool
+    let isKids: Bool
     let seerRevision: UUID?
 
     @MainActor init(_ app: PlozziOSAppModel) {
         libraryScope = app.navigationLibrariesScopeKey
         disabledLibraryKeys = app.settings.homeVisibility.visibility.disabledKeys
+        isKids = app.profiles.activeProfile.isKids
         allowsDiscovery = app.isActiveProfileAuthorized && !app.isOfflineMode && !app.isChangingOfflineMode
             && !OfflineMode.shared.isEnabled && app.offlineMode.hasNetworkConnection != false
-            && !app.profiles.activeProfile.isKids
+            && !isKids
             && app.settings.navigation.showsDiscoverInSearch
         seerRevision = allowsDiscovery ? app.seerService.connectionRevision : nil
     }
@@ -63,13 +66,19 @@ private struct PlozziOSSearchPage: View {
     @Environment(\.plozziOSSearchIsFrontmost) private var isFrontmost
     @Environment(\.plozziOSSearchFocusRequest) private var focusRequest
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openSearchPerson) private var openPerson
+    @Environment(\.themePalette) private var palette
     @FocusState private var isSearchFocused: Bool
+    @State private var isSearchPresented = false
     @State private var fieldBarHeight: CGFloat = 0
     @State private var viewModel: SearchViewModel
     @State private var browseState = LazyViewState<DiscoverBrowseModel>()
     @State private var selection = SearchSection.Kind.topResults
     @State private var isVisible = false
     @State private var revision = 0
+    @State private var recents: [RecentSearchResult] = []
+    @State private var historyFailed = false
+    private let history: RecentSearchStore
     private let appModel: PlozziOSAppModel
     private let audience: PlozziOSSearchAudience
     private let onShowSettings: () -> Void
@@ -83,6 +92,12 @@ private struct PlozziOSSearchPage: View {
         self.audience = audience
         self.onShowSettings = onShowSettings
         self.keepsNavigationBar = keepsNavigationBar
+        let accounts = appModel.accountsProviders.homeAccounts
+        history = RecentSearchStore(namespace: appModel.profiles.activeNamespace, audience: .init(
+            accounts: accounts, hiddenLibraries: audience.disabledLibraryKeys, kids: audience.isKids,
+            offline: appModel.isOfflineMode, discover: audience.allowsDiscovery,
+            server: appModel.seerService.serverIdentity, user: appModel.seerService.requestIdentity.userID
+        ), accounts: accounts)
         let search: (@Sendable (String) async throws -> MediaSearchPage)?
         let availability: (@Sendable (MediaItem) async -> MediaRequestAvailability?)?
         if audience.allowsDiscovery, appModel.seerService.isConfigured {
@@ -102,7 +117,7 @@ private struct PlozziOSSearchPage: View {
             availability = nil
         }
         _viewModel = State(initialValue: SearchViewModel(
-            accounts: appModel.accountsProviders.homeAccounts,
+            accounts: accounts,
             identitySources: appModel.identityIndex.identitySourcesProvider,
             titleIndex: appModel.identityIndex.identitySnapshotStore,
             disabledLibraryKeys: { [weak appModel] in appModel?.settings.homeVisibility.visibility.disabledKeys ?? [] },
@@ -112,62 +127,72 @@ private struct PlozziOSSearchPage: View {
 
     var body: some View {
         let hasQuery = !SearchPolicy.normalized(viewModel.query).isEmpty
+        let isEditing = isSearchFocused || isSearchPresented || hasQuery
         let isActive = isFrontmost && isVisible && scenePhase == .active && !appModel.isSettingsPresented
-        let browse = audience.allowsDiscovery && isActive && !hasQuery
+        let browse = audience.allowsDiscovery && isActive && !isEditing
             ? browseState.value(forKey: locale.identifier) {
                 audience.makeBrowseModel(appModel: appModel, language: locale.identifier)
             } : browseState.existingValue(forKey: locale.identifier)
-        let isEditing = isSearchFocused || hasQuery
         let heading = PlozziOSSearchTitle(filterModel: browse, onShowSettings: onShowSettings)
             .padding(.bottom, 12)
             .anchorPreference(key: SearchHeadingBounds.self, value: .bounds) { $0 }
-            .opacity(isEditing ? 0 : 1)
             .allowsHitTesting(!isEditing)
             .accessibilityHidden(isEditing)
         ZStack {
-            if audience.allowsDiscovery, let browse {
-                PlozziOSDiscoverView(appModel: appModel, browseModel: browse, isActive: isActive && !hasQuery) {
+            ZStack {
+                if audience.allowsDiscovery, let browse {
+                    PlozziOSDiscoverView(appModel: appModel, browseModel: browse, isActive: isActive && !isEditing) {
+                        VStack(spacing: 0) {
+                            heading
+                            Color.clear.frame(height: fieldBarHeight)
+                        }
+                    }
+                    .id(locale.identifier)
+                    .ignoresSafeArea(.keyboard, edges: .bottom)
+                    .scrollDisabled(isEditing)
+                    .accessibilityHidden(isEditing)
+                } else {
                     VStack(spacing: 0) {
                         heading
-                        Color.clear.frame(height: fieldBarHeight)
-                    }
-                }
-                .id(locale.identifier)
-                .ignoresSafeArea(.keyboard, edges: .bottom)
-                .opacity(hasQuery ? 0 : 1)
-                .scrollDisabled(hasQuery)
-                .allowsHitTesting(!hasQuery)
-                .accessibilityHidden(hasQuery)
-            } else {
-                VStack(spacing: 0) {
-                    if !isEditing { heading }
-                    if !audience.allowsDiscovery && !hasQuery {
-                        ContentUnavailableView(
-                            "Search your libraries",
-                            systemImage: "magnifyingglass",
-                            description: Text("Find titles, cast, and crew across your libraries.")
-                        )
-                        .padding(.top, fieldBarHeight)
-                    } else {
-                        Spacer()
+                        if !audience.allowsDiscovery {
+                            ContentUnavailableView(
+                                "Search your libraries",
+                                systemImage: "magnifyingglass",
+                                description: Text("Find titles, cast, and crew across your libraries.")
+                            )
+                            .padding(.top, fieldBarHeight)
+                        } else {
+                            Spacer()
+                        }
                     }
                 }
             }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.16)) { $0.opacity(isEditing ? 0 : 1) }
+            .allowsHitTesting(!isEditing)
+            .accessibilityHidden(isEditing)
             if hasQuery { searchOutcome }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture().onEnded { isSearchFocused = false })
+        .overlay {
+            ZStack {
+                if isEditing && !hasQuery {
+                    recentSearches.transition(.opacity)
+                }
+            }
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: isEditing && !hasQuery)
+        }
         .overlayPreferenceValue(SearchHeadingBounds.self) { anchor in
             GeometryReader { proxy in
                 let heading = anchor.map { proxy[$0] } ?? .zero
                 PlozziOSSearchFieldBar(query: $viewModel.query, isFocused: $isSearchFocused,
-                                       isActive: isEditing, showsGlass: isEditing || heading.minY < -1)
+                                       isActive: isEditing, showsGlass: isEditing || heading.minY < -1, cancel: cancelSearch)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fieldBarHeight = $0 }
                     // Move the native text and material together, outside the surface crossfade.
                     .geometryGroup()
                     .offset(y: isEditing ? 0 : max(0, heading.maxY))
-                    .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: isEditing)
+                    .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: isEditing)
             }
         }
         // Compact tabs do not need a second bar above the explicit Search header.
@@ -180,13 +205,22 @@ private struct PlozziOSSearchPage: View {
         .navigationTitle(Text(verbatim: ""))
         .toolbarTitleDisplayMode(.inline)
         .environment(\.plozzCardCaptionView, .search)
+        .onChange(of: isSearchFocused) { _, focused in
+            if focused {
+                isSearchPresented = true
+                loadRecents()
+            }
+        }
         .onAppear { isVisible = true }
         .onDisappear {
             isVisible = false
             isSearchFocused = false
         }
         .onChange(of: isFrontmost) { _, frontmost in
-            if !frontmost { isSearchFocused = false }
+            if !frontmost {
+                isSearchFocused = false
+                isSearchPresented = false
+            }
         }
         .onChange(of: focusRequest) {
             if isActive { isSearchFocused = true }
@@ -221,6 +255,77 @@ private struct PlozziOSSearchPage: View {
         let isActive: Bool
     }
 
+    private var recentSearches: some View {
+        GeometryReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if historyFailed || !recents.isEmpty {
+                        HStack {
+                            Text("Recently Searched").font(.headline).accessibilityAddTraits(.isHeader)
+                            Spacer()
+                            Button("Clear") {
+                                history.clear()
+                                loadRecents()
+                            }
+                            .plozzInlineActionButton()
+                            .tint(palette.primaryText)
+                            .accessibilityLabel("Clear recent searches")
+                        }
+                        if historyFailed { Text("Recent searches unavailable").plozzForeground(.secondary) }
+                        ForEach(recents) { result in
+                            switch result {
+                            case .item(let item):
+                                PlozziOSSearchResultRow(item: item, outsideLibrary: false,
+                                                       hasFollowingRow: recents.last?.id != result.id) { record(result) }
+                            case .person(let person):
+                                PlozziOSSearchPersonRow(hit: person) { open(person) }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
+                .padding(.top, fieldBarHeight + 8)
+                .frame(maxWidth: .infinity, minHeight: proxy.size.height, alignment: .topLeading)
+                .background { Color.clear.contentShape(Rectangle()).onTapGesture(perform: cancelSearch) }
+            }
+            .accessibilityIdentifier("search-recents")
+        }
+    }
+
+    private func loadRecents() {
+        do {
+            recents = try history.results()
+            historyFailed = false
+        } catch {
+            recents = []
+            historyFailed = true
+            PlozzLog.app.error("Could not read local search selections.")
+        }
+    }
+
+    private func cancelSearch() {
+        isSearchPresented = false
+        isSearchFocused = false
+        viewModel.query = ""
+    }
+
+    private func open(_ person: SearchPerson) {
+        guard appModel.isActiveProfileAuthorized, audience == .init(appModel), let openPerson else { return }
+        record(.person(person))
+        openPerson(person)
+    }
+
+    private func record(_ result: RecentSearchResult) {
+        guard appModel.isActiveProfileAuthorized, audience == .init(appModel) else { return }
+        do {
+            try history.record(result)
+            loadRecents()
+        } catch {
+            historyFailed = true
+            PlozzLog.app.error("Could not save local search selection.")
+        }
+    }
+
     @ViewBuilder
     private var searchOutcome: some View {
         switch viewModel.state {
@@ -241,7 +346,8 @@ private struct PlozziOSSearchPage: View {
             }
             .padding(.top, fieldBarHeight)
         case let .loaded(sections):
-            PlozziOSSearchResults(sections: sections, selection: selection, headerHeight: fieldBarHeight) { scope in
+            PlozziOSSearchResults(sections: sections, selection: selection, headerHeight: fieldBarHeight,
+                                  recordItem: { record(.item($0)) }, openPerson: open) { scope in
                 selection = scope
                 isSearchFocused = false
             }
@@ -250,13 +356,14 @@ private struct PlozziOSSearchPage: View {
 }
 
 private struct PlozziOSSearchResults: View {
-    @Environment(\.openSearchPerson) private var openPerson
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.plozzMetrics) private var metrics
     let sections: [SearchSection]
     let selection: SearchSection.Kind
     let headerHeight: CGFloat
+    let recordItem: (MediaItem) -> Void
+    let openPerson: (SearchPerson) -> Void
     let onSelect: (SearchSection.Kind) -> Void
 
     var body: some View {
@@ -276,32 +383,12 @@ private struct PlozziOSSearchResults: View {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: sizeClass == .regular ? metrics.gridSpacing : 0) {
                     ForEach(items, id: \.stablePresentationID) { item in
                         PlozziOSSearchResultRow(item: item, outsideLibrary: outside.contains(item.stablePresentationID),
-                                               hasFollowingRow: !people.isEmpty || item.stablePresentationID != items.last?.stablePresentationID)
+                                               hasFollowingRow: !people.isEmpty || item.stablePresentationID != items.last?.stablePresentationID) {
+                            recordItem(item)
+                        }
                     }
                     ForEach(people) { hit in
-                        let diameter = sizeClass == .regular ? metrics.posterWidth * 0.8 : 56 * metrics.scale
-                        Button {
-                            openPerson?(hit)
-                        } label: {
-                            HStack(spacing: PlozziOSPageHeaderLayout.actionSpacing) {
-                                PersonSearchPortrait(person: hit.person)
-                                    .frame(width: diameter, height: diameter)
-                                VStack(alignment: .leading) {
-                                    Text(verbatim: hit.person.name)
-                                        .font(sizeClass == .regular ? .title3.weight(.semibold) : .headline)
-                                    if let credit = hit.distinguishingCredit {
-                                        Text(verbatim: credit).font(.subheadline).plozzForeground(.secondary)
-                                    }
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.forward").plozzForeground(.secondary).accessibilityHidden(true)
-                            }
-                            .padding(.vertical, PlozziOSPageHeaderLayout.actionSpacing)
-                            .plozzForeground(.primary)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityIdentifier("search-person-\(hit.id)")
+                        PlozziOSSearchPersonRow(hit: hit) { openPerson(hit) }
                     }
                 }
                 .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
@@ -319,6 +406,37 @@ private struct PlozziOSSearchResults: View {
             ? .adaptive(minimum: max(metrics.posterWidth * 2.5, metrics.cardTitleFontSize * 19))
             : .flexible()
         return [GridItem(size, spacing: metrics.gridSpacing, alignment: .leading)]
+    }
+}
+
+private struct PlozziOSSearchPersonRow: View {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.plozzMetrics) private var metrics
+    let hit: SearchPerson
+    let open: () -> Void
+
+    var body: some View {
+        let diameter = sizeClass == .regular ? metrics.posterWidth * 0.8 : 56 * metrics.scale
+        Button(action: open) {
+            HStack(spacing: PlozziOSPageHeaderLayout.actionSpacing) {
+                PersonSearchPortrait(person: hit.person)
+                    .frame(width: diameter, height: diameter)
+                VStack(alignment: .leading) {
+                    Text(verbatim: hit.person.name)
+                        .font(sizeClass == .regular ? .title3.weight(.semibold) : .headline)
+                    if let credit = hit.distinguishingCredit {
+                        Text(verbatim: credit).font(.subheadline).plozzForeground(.secondary)
+                    }
+                }
+                Spacer()
+                Image(systemName: "chevron.forward").plozzForeground(.secondary).accessibilityHidden(true)
+            }
+            .padding(.vertical, PlozziOSPageHeaderLayout.actionSpacing)
+            .plozzForeground(.primary)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("search-person-\(hit.id)")
     }
 }
 
@@ -355,13 +473,17 @@ private struct PlozziOSSearchFieldBar: View {
     @FocusState.Binding var isFocused: Bool
     let isActive: Bool
     let showsGlass: Bool
+    let cancel: () -> Void
 
     var body: some View {
-        HStack(spacing: PlozziOSPageHeaderLayout.actionSpacing) {
+        ZStack(alignment: .trailing) {
             searchField
-            if isActive {
-                cancelButton.transition(.opacity)
-            }
+                .padding(.trailing, isActive ? PlozziOSPageHeaderLayout.actionDiameter + PlozziOSPageHeaderLayout.actionSpacing : 0)
+            cancelButton
+                .opacity(isActive ? 1 : 0)
+                .scaleEffect(isActive || reduceMotion ? 1 : 0.85)
+                .accessibilityHidden(!isActive)
+                .allowsHitTesting(isActive)
         }
         .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
         .padding(.bottom, 10)
@@ -404,11 +526,8 @@ private struct PlozziOSSearchFieldBar: View {
     }
 
     private var cancelButton: some View {
-        Button("Cancel search", systemImage: "xmark") {
-            query = ""
-            isFocused = false
-        }
-        .plozziOSPageAction()
+        Button("Cancel search", systemImage: "xmark", action: cancel)
+            .plozziOSPageAction()
     }
 
     @ViewBuilder
@@ -440,6 +559,7 @@ private struct PlozziOSSearchResultRow: View {
     let item: MediaItem
     let outsideLibrary: Bool
     let hasFollowingRow: Bool
+    let open: () -> Void
 
     var body: some View {
         let spoilers = appModel.settings.spoilers.settings
@@ -454,6 +574,7 @@ private struct PlozziOSSearchResultRow: View {
         let cornerRadius = regular ? metrics.posterArtworkCornerRadius : markLayout.diameter / 2 + markLayout.inset
         NavigationLink {
             PlozziOSItemDetailView(appModel: appModel, provider: appModel.provider(for: item), item: item)
+                .onAppear(perform: open)
         } label: {
             HStack(spacing: PlozziOSPageHeaderLayout.actionSpacing) {
                 PosterCardView(

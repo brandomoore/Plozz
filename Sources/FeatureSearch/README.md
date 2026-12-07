@@ -273,7 +273,14 @@ Search results use a standard navigation push rather than an artwork zoom, so
 interactive Back does not scale the Search page into an inset background.
 Discover's title, profile and filter scroll with its feeds. The text, icon and
 capsule move together until the field reaches the top, then stay pinned.
-Editing brings the same field to the top and reveals Cancel. Cancel clears the query and dismisses the
+On focus, the profile, title, filter and browse content fade in place. The same
+field rises and narrows while the circular Cancel appears at its trailing edge.
+Reduce Motion switches directly between the two layouts. Empty focused Search
+shows Recently Searched instead of Discover. Only opening a result records it:
+the last 20 title and person selections stay on this device, newest first, with
+namesakes kept distinct. History is private to the profile and shown only for
+the matching server users and library/discovery permissions. Clear removes the
+profile's history and leaves the field focused. Cancel clears the query and dismisses the
 keyboard without resetting Discover's vertical position or its horizontal
 rails. More keeps its native Back control above the scrolling page heading.
 Theme text colors keep it legible in light, dark, and black appearances. The native

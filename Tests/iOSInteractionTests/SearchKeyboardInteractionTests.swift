@@ -220,6 +220,52 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         XCTAssertTrue(app.buttons["Clear Filters"].waitForExistence(timeout: 5))
     }
 
+    func testFocusedSearchRecallsOnlyOpenedTitlesAndPeopleAndClearKeepsEditing() {
+        let field = launch(arguments: ["--search-with-discover"])
+        let browse = app.buttons["discover-filter-menu"]
+        XCTAssertTrue(browse.waitForExistence(timeout: 8))
+        focus(field)
+        XCTAssertTrue(browse.wait(for: \.exists, toEqual: false, timeout: 8))
+        let clear = app.buttons["Clear recent searches"]
+        XCTAssertFalse(clear.exists)
+        field.typeText("Alex Rivera")
+        let personID = "search-person-search-keyboard:director"
+        let movieID = "search-result-account:search-keyboard:credited"
+        let person = app.buttons[personID]
+        XCTAssertTrue(person.waitForExistence(timeout: 8))
+        person.tap()
+        XCTAssertTrue(app.staticTexts["Known for"].firstMatch.waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        let movie = app.buttons[movieID]
+        XCTAssertTrue(movie.waitForExistence(timeout: 5))
+        movie.tap()
+        XCTAssertTrue(app.buttons["Play"].firstMatch.waitForExistence(timeout: 8))
+        app.navigationBars.buttons.firstMatch.tap()
+        focus(field)
+        app.buttons["Clear search"].tap()
+        let recent = app.scrollViews["search-recents"]
+        XCTAssertTrue(recent.staticTexts["Recently Searched"].waitForExistence(timeout: 8))
+        XCTAssertEqual(recent.buttons.allElementsBoundByAccessibilityElement.map(\.identifier)
+            .filter { $0.hasPrefix("search-person-") || $0.hasPrefix("search-result-") },
+                       [movieID, personID])
+        recent.buttons[personID].tap()
+        let back = app.navigationBars.buttons.firstMatch
+        XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 15))
+        XCTAssertTrue(app.staticTexts["Alex Rivera"].firstMatch.exists)
+        back.tap()
+        XCTAssertTrue(recent.waitForExistence(timeout: 10))
+        focus(field)
+        XCTAssertLessThan(person.frame.midY, movie.frame.midY)
+        clear.tap()
+        XCTAssertFalse(person.exists)
+        XCTAssertFalse(movie.exists)
+        XCTAssertFalse(clear.exists)
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        XCTAssertFalse(browse.exists)
+        app.buttons["Cancel search"].tap()
+        XCTAssertTrue(browse.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    }
+
     func testHiddenAndKidsProfilesStayLibraryOnly() {
         for arguments in [[], ["--search-with-discover", "--search-kids"]] {
             let field = launch(arguments: arguments)
@@ -351,11 +397,16 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         app.buttons["search-scope-movies"].tap()
         result.tap()
         XCTAssertTrue(app.buttons["Play"].firstMatch.waitForExistence(timeout: 8))
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(
-                withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)
-            ))
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        let back = app.navigationBars.buttons.firstMatch
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            back.isHittable && back.frame.maxX < 80 && !field.exists
+        }, object: nil)
+        wait(for: [ready], timeout: 15)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.25))
+            .press(forDuration: 0.1, thenDragTo: app.coordinate(
+                withNormalizedOffset: CGVector(dx: 0.9, dy: 0.25)
+            ), withVelocity: .slow, thenHoldForDuration: 0.5)
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
         XCTAssertEqual(field.value as? String, "result")
         XCTAssertTrue(app.buttons["search-scope-movies"].isSelected)
         XCTAssertTrue(result.isHittable)
@@ -455,8 +506,15 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.exists)
         tapBelowHeader(field)
         assertKeyboardDismissed()
-        let restored = try surfaceColor(field, name: "search-flat-restored")
-        XCTAssertLessThan(colorDistance(resting, restored), 3)
+        let flatAgain = XCTNSPredicateExpectation(predicate: NSPredicate { [self] _, _ in
+            let frame = field.frame
+            guard abs(frame.minY - restingFrame.minY) <= 1,
+                  let rgb = try? sampleColor(app.screenshot(), in: CGRect(
+                    x: frame.midX, y: frame.minY - 7, width: 8, height: 3
+                  )) else { return false }
+            return colorDistance(resting, rgb) < 3
+        }, object: nil)
+        wait(for: [flatAgain], timeout: 10)
         XCTAssertEqual(field.frame.minY, restingFrame.minY, accuracy: 1)
         focus(field)
         field.typeText("result")

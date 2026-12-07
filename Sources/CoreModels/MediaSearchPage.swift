@@ -35,7 +35,7 @@ public struct MediaSearchPage: Sendable {
 }
 
 /// Identity evidence carried from an admitted search result to its detail page.
-public struct SearchPersonSources: Hashable, Sendable {
+public struct SearchPersonSources: Codable, Hashable, Sendable {
     public var nativeIDs: [String: [String]]
     public var tmdbID: Int?
     public var knownFor: [MediaItem]

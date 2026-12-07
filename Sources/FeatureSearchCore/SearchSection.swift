@@ -12,6 +12,12 @@ public struct SearchPerson: Identifiable, Equatable, Sendable {
     private var plexID: String?
     private let nameKey: String
 
+    init(restoring person: MediaPerson, accountID: String?, sources: SearchPersonSources, credit: String?) {
+        self.init(person: person, accountID: accountID)
+        self.sources = sources
+        distinguishingCredit = credit
+    }
+
     init(person: MediaPerson, accountID: String?, credits: [MediaItem] = []) {
         self.person = person
         self.accountID = accountID

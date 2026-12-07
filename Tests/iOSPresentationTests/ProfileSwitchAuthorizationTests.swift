@@ -3,6 +3,7 @@ import CoreModels
 import CoreUI
 import FeatureAuth
 import FeatureProfiles
+import FeatureSearchCore
 import SwiftUI
 import UIKit
 import Vision
@@ -12,6 +13,34 @@ import XCTest
 
 @MainActor
 final class ProfileSwitchAuthorizationTests: XCTestCase {
+    func testRecentSearchesReopenOnlyForTheProfileAndLibraryAccessThatRecordedThem() throws {
+        let suite = "RecentSearchTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func store(_ profile: String, hidden: Set<String> = []) -> RecentSearchStore {
+            RecentSearchStore(namespace: profile, audience: .init(
+                accounts: [], hiddenLibraries: hidden, kids: false, offline: false,
+                discover: true, server: nil, user: nil
+            ), accounts: [], defaults: defaults)
+        }
+        let movie = MediaItem(id: "m", title: "Movie", kind: .movie,
+                              posterURL: URL(string: "https://example.invalid/art?api_key=never-persist-this"))
+        try store("first").record(.item(movie))
+        let second = store("second")
+        XCTAssertTrue(try second.results().isEmpty)
+        XCTAssertTrue(try store("first", hidden: ["source:library"]).results().isEmpty)
+        let reopened = try XCTUnwrap(store("first").results().first)
+        guard case let .item(restored) = reopened else { return XCTFail("Expected the selected title") }
+        XCTAssertEqual(restored.stablePresentationID, movie.stablePresentationID)
+        XCTAssertEqual(restored.posterURL?.absoluteString, "https://example.invalid/art")
+        let persisted = try XCTUnwrap(defaults.persistentDomain(forName: suite)?.values.first as? Data)
+        XCTAssertFalse(String(decoding: persisted, as: UTF8.self).contains("never-persist-this"))
+        try second.record(.item(movie))
+        store("first", hidden: ["source:library"]).clear()
+        XCTAssertTrue(try store("first").results().isEmpty)
+        XCTAssertEqual(try second.results().map(\.id), [reopened.id])
+    }
+
     func testHomeFlightWaitsForAnEnabledPlexBindingEvenWithoutALockBadge() throws {
         let app = try makeApp()
         try app.accountStore.add(Account(
