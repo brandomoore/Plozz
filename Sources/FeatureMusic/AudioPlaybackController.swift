@@ -359,6 +359,9 @@ public final class AudioPlaybackController {
     /// tearing the speaker connection down. Debouncing keeps the CURRENT track
     /// playing (route alive) until the user lands, then transitions just once.
     private var startTask: Task<Void, Never>?
+    /// In-flight AirPlay/HomePod session reactivation + preroll for `resume()`.
+    /// Cancelled by `pause()`, `stop()`, `scheduleStart()`, and `seek(to:)`.
+    @ObservationIgnored private var resumeTask: Task<Void, Never>?
     /// An outgoing end must not replace a selection still resolving or buffering.
     private var pendingStartOutgoingItemID: ObjectIdentifier?
     /// True while a buffered skip or local mobile selection is pending — the UI shows the target track but
@@ -542,8 +545,36 @@ public final class AudioPlaybackController {
     public func resume() {
         guard hasActivePlayback else { return }
         enableRemoteCommands()
+        resumeTask?.cancel()
+        resumeTask = nil
         if player.currentItem == nil || startPending {
             scheduleStart(debounced: false)
+            return
+        }
+        isPlaying = true
+        reportPauseState(paused: false)
+        #if canImport(MediaPlayer)
+        updateNowPlayingInfo()
+        #endif
+        if requiresBufferedRouteTransition {
+            // On a HomePod / AirPlay 2 route the stream can park while paused,
+            // and `setActive(true)` alone is a no-op on an active session while
+            // bare `playImmediately` can race renegotiation. Use the same full
+            // deactivate→reactivate + preroll-gated start proven on seeks/skips.
+            let generation = trackTransitionGeneration
+            let item = player.currentItem
+            resumeTask = Task { @MainActor [weak self] in
+                guard let self else { return }
+                await self.reactivateAndStart(
+                    generation: generation,
+                    path: "RESUME",
+                    expectedItem: item,
+                    requirePlaying: true
+                )
+                if !Task.isCancelled, self.trackTransitionGeneration == generation {
+                    self.resumeTask = nil
+                }
+            }
             return
         }
         // Re-assert the audio session in case it was deactivated while paused,
@@ -553,14 +584,11 @@ public final class AudioPlaybackController {
         try? AVAudioSession.sharedInstance().setActive(true)
         #endif
         player.playImmediately(atRate: 1.0)
-        isPlaying = true
-        reportPauseState(paused: false)
-        #if canImport(MediaPlayer)
-        updateNowPlayingInfo()
-        #endif
     }
 
     public func pause() {
+        resumeTask?.cancel()
+        resumeTask = nil
         if isResolving {
             trackTransitionGeneration &+= 1
             startTask?.cancel()
@@ -602,6 +630,8 @@ public final class AudioPlaybackController {
 
     public func seek(to seconds: TimeInterval) async {
         guard nowPlaying.isActive, let item = player.currentItem else { return }
+        resumeTask?.cancel()
+        resumeTask = nil
         let generation = trackTransitionGeneration
         let target = max(0, seconds)
         diag("seek", "seek→\(String(format: "%.1f", target))s route=\(routeSummary()) preState=[\(playerStateSummary())]")
@@ -734,6 +764,8 @@ public final class AudioPlaybackController {
         // guard, and cold-start into an empty queue with a spurious `.start`).
         trackTransitionGeneration &+= 1
         startTask?.cancel()
+        resumeTask?.cancel()
+        resumeTask = nil
         stuckRecoveryTask?.cancel()
         stuckRecoveryTask = nil
         stalledRetryTask?.cancel()
@@ -875,6 +907,8 @@ public final class AudioPlaybackController {
         enableRemoteCommands()
         diag("skip", "scheduleStart debounced=\(debounced) index=\(index) track=\"\(currentTrack?.title ?? "nil")\" route=\(routeSummary())")
         startTask?.cancel()
+        resumeTask?.cancel()
+        resumeTask = nil
         trackTransitionGeneration &+= 1
         pendingStartOutgoingItemID = player.currentItem.map(ObjectIdentifier.init)
         isWaitingForData = true
@@ -1251,14 +1285,22 @@ public final class AudioPlaybackController {
     /// and start with `playImmediately` once armed, else fall back to a stall-
     /// avoidance `play()`. The player is expected to be paused on entry so the
     /// reactivation lands with output stopped. Generation-guarded by the caller.
-    private func reactivateAndStart(generation: Int, path: String) async {
+    private func reactivateAndStart(
+        generation: Int,
+        path: String,
+        expectedItem: AVPlayerItem? = nil,
+        requirePlaying: Bool = false
+    ) async {
         #if canImport(AVFoundation) && !os(macOS)
         let session = AVAudioSession.sharedInstance()
         try? session.setActive(false, options: .notifyOthersOnDeactivation)
         try? session.setActive(true)
         #endif
         let prerolled = await prerollCurrentItem(timeout: 1.5)
-        guard generation == trackTransitionGeneration else { return }
+        guard !Task.isCancelled,
+              generation == trackTransitionGeneration,
+              (!requirePlaying || (isPlaying && hasActivePlayback)),
+              (expectedItem == nil || player.currentItem === expectedItem) else { return }
         if prerolled {
             player.playImmediately(atRate: 1.0)
         } else {
