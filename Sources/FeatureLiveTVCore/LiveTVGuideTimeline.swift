@@ -6,7 +6,10 @@ public struct LiveTVGuideSlot: Identifiable, Equatable, Sendable {
     public let end: Date
 
     public var id: String {
-        "\(program?.id ?? "gap"):\(start.timeIntervalSince1970)"
+        if let program {
+            return "program:\(program.id):\(program.start.timeIntervalSince1970)"
+        }
+        return "gap:\(start.timeIntervalSince1970)"
     }
 }
 

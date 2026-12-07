@@ -1995,10 +1995,12 @@ Reduced Motion removes the spatial animation.
 On Apple TV, Search and surrounding navigation remain unavailable during the
 focus handoff. Back resets the timeline to the current half-hour so the channel
 column is reachable without a second Back. The currently airing programme receives focus
-in the same Recent, Favorite or main-list occurrence used to start watching;
-programme rollover selects the new programme, and missing listings fall back to
-the channel. If a shortcut no longer exists, the same channel's main-list entry
-is used instead. A changed channel or offscreen programme is brought into view.
+in the same Recent, Favorite or main-list occurrence used to start watching.
+If the guide clips the beginning of that airing at the new half-hour, the same
+tile keeps native focus. Programme rollover selects the new programme, and
+missing listings fall back to the channel. If a shortcut no longer exists, the
+same channel's main-list entry is used instead. A changed channel or offscreen
+programme is brought into view.
 Focus restoration waits for the row to mount and for native focus confirmation,
 not merely an assigned focus binding. A bounded station fallback releases the
 entry gates if it fails, so the guide cannot remain unreachable from Search.

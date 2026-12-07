@@ -121,15 +121,16 @@ final class LiveHLSDesignHostedTests: XCTestCase {
         }
         host.rootView = timeline(behind: 10, history: 10, preview: 10)
         _ = try await samples(until: 374) // Ten seconds cover 22 of 400 points, not the whole rail.
-        host.rootView = timeline(behind: 90, history: 120)
+        // History outgrows the 180-second viewport; 90 seconds must still be halfway across.
+        host.rootView = timeline(behind: 90, history: 300)
         let backward = try await samples(until: 196)
         XCTAssertGreaterThan(Set(backward.filter { (205...369).contains($0) }).count, 1, "\(backward)")
-        host.rootView = timeline(behind: 30, history: 100)
+        host.rootView = timeline(behind: 30, history: 300)
         let forward = try await samples(until: 329)
         XCTAssertGreaterThan(Set(forward.filter { (205...320).contains($0) }).count, 1, "\(forward)")
-        host.rootView = timeline(behind: 30, history: 140, preview: 135)
+        host.rootView = timeline(behind: 30, history: 310, preview: 135)
         _ = try await samples(until: 96)
-        host.rootView = timeline(behind: 135, history: 150)
+        host.rootView = timeline(behind: 135, history: 320)
         try await Task.sleep(for: .milliseconds(250))
         XCTAssertEqual(try playheadX(), 96, accuracy: 3, "Confirming the preview must not reframe the bar.")
     }
