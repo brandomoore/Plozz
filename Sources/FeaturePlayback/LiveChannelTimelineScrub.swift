@@ -32,7 +32,7 @@ struct LiveChannelTimelineScrub {
     /// One pan sample. Right moves toward live (less behind).
     mutating func change(
         translationX: Double, translationY: Double, speed: Double, windowSeconds: TimeInterval,
-        canScrub: Bool = true, sampleTime: TimeInterval? = nil
+        isArchive: Bool = false, canScrub: Bool = true, sampleTime: TimeInterval? = nil
     ) {
         lastSpeed = speed
         let elapsed = sampleTime.flatMap { time in lastSampleTime.map { max(0, time - $0) } } ?? 1.0 / 60
@@ -45,7 +45,7 @@ struct LiveChannelTimelineScrub {
         if case .flashAndSuppress = outcome { handledHorizontalPan = true }
         guard case let .advance(dx, smoothedSpeed, _, _) = outcome else { return }
         handledHorizontalPan = true
-        if behindLive == nil { gestureTuning = Self.tuning(windowSeconds: windowSeconds) }
+        if behindLive == nil { gestureTuning = Self.tuning(windowSeconds: windowSeconds, isArchive: isArchive) }
         let delta = ScrubGeometry.scrubDeltaSeconds(
             translationDeltaPoints: dx, speedPointsPerSecond: smoothedSpeed,
             tuning: gestureTuning
@@ -64,12 +64,12 @@ struct LiveChannelTimelineScrub {
         gesture.begin()
     }
 
-    /// VOD's transfer function, scaled to the window rather than a runtime, so a
-    /// swipe covers the same share of the bar whatever the window's depth.
-    static func tuning(windowSeconds: TimeInterval) -> ScrubGeometry.Tuning {
+    /// Keep a normal swipe from consuming most of a newly tuned channel's history.
+    private static func tuning(windowSeconds: TimeInterval, isArchive: Bool = false) -> ScrubGeometry.Tuning {
         let scale = min(max(windowSeconds / 7_200, 0.05), 1.6)
+        let shortWindowGain = isArchive ? 1 : min(1, max(0, windowSeconds) / 30)
         return ScrubGeometry.Tuning(
-            baseSecondsPerPoint: 0.18 * scale,
+            baseSecondsPerPoint: 0.18 * scale * shortWindowGain,
             accelOnsetSpeed: 500,
             accelSaturationSpeed: 3_500,
             maxAccelMultiplier: 5
