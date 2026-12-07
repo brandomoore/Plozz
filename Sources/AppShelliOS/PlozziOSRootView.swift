@@ -1081,6 +1081,7 @@ private struct PlozziOSScenePhaseEffects: View {
             .onChange(of: scenePhase, initial: true) { _, newPhase in
                 if newPhase == .active {
                     appModel.accountsProviders.retryUnconfirmedCredentials()
+                    appModel.accountsProviders.refreshProfilePhotos()
                     appModel.syncCloudOnForeground()
                 }
             }

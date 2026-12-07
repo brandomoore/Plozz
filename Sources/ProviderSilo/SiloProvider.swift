@@ -2,6 +2,25 @@ import Foundation
 import CoreModels
 import CoreNetworking
 
+extension SiloProvider: ServerProfilePhotoProviding {
+    public func currentProfilePhoto() async throws -> ServerProfilePhoto? {
+        var cursor: String?
+        var seen = Set<String>()
+        repeat {
+            let page: SiloCollection<SiloProfile> = try await client.request(
+                "/profiles", query: cursor.map { [.init(name: "cursor", value: $0)] } ?? [])
+            if let profile = page.items.first(where: { $0.id == client.profileID }) {
+                guard let raw = profile.avatar_url, !raw.isEmpty else { return nil }
+                guard let url = resourceURL(raw) else { throw AppError.invalidResponse }
+                return .publicURL(url)
+            }
+            cursor = try page.nextCursor()
+            if let cursor, !seen.insert(cursor).inserted { throw AppError.invalidResponse }
+        } while cursor != nil
+        throw AppError.notFound
+    }
+}
+
 public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFieldProviding, ServerAddressUpdating, ServerProfilePINVerifying, Sendable {
     public let kind: ProviderKind = .silo
     public let session: UserSession
@@ -471,8 +490,12 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
     }
 
     func resourceURL(_ value: String?) -> URL? {
+        Self.resourceURL(value, relativeTo: client.baseURL)
+    }
+
+    static func resourceURL(_ value: String?, relativeTo baseURL: URL) -> URL? {
         guard let value, !value.isEmpty,
-              let url = URL(string: value, relativeTo: client.baseURL)?.absoluteURL,
+              let url = URL(string: value, relativeTo: baseURL)?.absoluteURL, url.host?.isEmpty == false,
               ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
               url.user == nil, url.password == nil else { return nil }
         return url

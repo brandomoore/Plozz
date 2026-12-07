@@ -2,6 +2,12 @@ import Foundation
 import CoreModels
 import CoreNetworking
 
+extension JellyfinProvider: ServerProfilePhotoProviding {
+    public func currentProfilePhoto() async throws -> ServerProfilePhoto? {
+        try await client.currentProfilePhoto(userID: session.userID)
+    }
+}
+
 /// `MediaProvider` conformer for the shared Jellyfin/Emby MediaBrowser API.
 ///
 /// Holds an authenticated `JellyfinClient` and maps Jellyfin DTOs onto the

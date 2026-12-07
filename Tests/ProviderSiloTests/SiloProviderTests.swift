@@ -510,6 +510,17 @@ final class SiloCredentialStub: RotatingCredentialStoring, @unchecked Sendable {
 }
 
 final class SiloProviderTests: XCTestCase {
+  func testCurrentProfilePhotoUsesSelectedSiloProfileNotFirstUser() async throws {
+    let raw = try credential().encoded()
+    let http = SiloHTTPStub(["/api/v2/profiles": """
+      {"items":[{"id":"other","name":"Other","has_pin":true,"is_child":false,"avatar_url":"/avatars/other"},
+                {"id":"profile1","name":"Viewer","has_pin":false,"is_child":false,"avatar_url":"/avatars/viewer"}]}
+      """])
+    let provider = try SiloProvider(context: context(raw), credentials: SiloCredentialStub(raw), http: http)
+    guard case .publicURL(let url) = try await provider.currentProfilePhoto() else { return XCTFail("Missing photo") }
+    XCTAssertEqual(url.absoluteString, "https://silo.test/avatars/viewer")
+  }
+
   private let base = URL(string: "https://silo.test/base")!
 
   func testDetailRatingsUseOnlyServerSelectedFormattedList() async throws {

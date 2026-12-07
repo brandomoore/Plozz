@@ -32,6 +32,28 @@ public struct Account: Codable, Hashable, Identifiable, Sendable {
     public var userName: String
     /// Provider-supplied profile image URL for this account user, when available.
     public var avatarURL: URL?
+    /// The empty key is the account owner; Plex Home IDs are never empty.
+    /// Missing key: not refreshed locally. Present nil: confirmed removal.
+    private var photoURLs: [String: URL?]?
+
+    public var displayPhotoURL: URL? { homePhotoURL(userID: "", fallback: avatarURL) }
+    public var cachedHomePhotoIDs: Set<String> { Set(photoURLs?.keys.filter { !$0.isEmpty } ?? []) }
+    public var withoutCachedPhotos: Account {
+        var copy = self
+        copy.photoURLs = nil
+        return copy
+    }
+
+    public func homePhotoURL(userID: String, fallback: URL?) -> URL? {
+        guard let known = photoURLs?[userID] else { return fallback }
+        return known
+    }
+
+    public mutating func setPhoto(_ url: URL?, homeUserID: String?) {
+        var photos = photoURLs ?? [:]
+        photos.updateValue(url, forKey: homeUserID ?? "")
+        photoURLs = photos
+    }
     /// Stable per-install device identifier sent on every authenticated request.
     public var deviceID: String
     /// Random identity of the Keychain credential currently active for this

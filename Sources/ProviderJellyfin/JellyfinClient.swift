@@ -2019,6 +2019,23 @@ public struct JellyfinClient: Sendable {
         return components.url
     }
 
+    func currentProfilePhoto(userID: String) async throws -> ServerProfilePhoto? {
+        guard !userID.isEmpty, !userID.contains("/"), userID != ".", userID != ".." else {
+            throw AppError.invalidResponse
+        }
+        var headers = authHeaders
+        headers["Cache-Control"] = "no-cache"
+        var endpoint = Endpoint(path: "/Users/\(userID)/Images/Primary",
+                                queryItems: [.init(name: "maxWidth", value: "240")],
+                                headers: headers, redirectPolicy: .sameOrigin)
+        endpoint.maximumResponseBytes = ServerProfilePhoto.maximumBytes
+        do {
+            return .bytes(try await http.send(endpoint, baseURL: baseURL).0)
+        } catch AppError.notFound {
+            return nil
+        }
+    }
+
     /// Builds an absolute profile-image URL for a Jellyfin user
     /// (`/Users/{id}/Images/Primary`). We attach `api_key` when available so the
     /// image loads even on servers that require auth for user avatars.

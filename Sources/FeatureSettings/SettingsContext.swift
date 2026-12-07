@@ -541,18 +541,7 @@ struct AccountAvatar: View {
     var body: some View {
         Group {
             if let imageURL {
-                AsyncImage(url: imageURL) { phase in
-                    switch phase {
-                    case let .success(image):
-                        image
-                            .resizable()
-                            .scaledToFill()
-                    case .empty, .failure:
-                        placeholder
-                    @unknown default:
-                        placeholder
-                    }
-                }
+                FallbackAsyncImage(urls: [imageURL], variant: .musicThumbnail) { placeholder }
             } else {
                 placeholder
             }
@@ -580,15 +569,4 @@ struct AccountAvatar: View {
     }
 }
 
-/// Builds the Jellyfin/Emby avatar URL fallback when `avatarURL` is nil.
-func resolvedAvatarURL(for account: Account) -> URL? {
-    if let avatarURL = account.avatarURL { return avatarURL }
-    guard account.server.provider.usesMediaBrowserAPI,
-          var components = URLComponents(url: account.server.baseURL, resolvingAgainstBaseURL: false) else {
-        return nil
-    }
-    let basePath = components.path.hasSuffix("/") ? String(components.path.dropLast()) : components.path
-    components.path = basePath + "/Users/\(account.userID)/Images/Primary"
-    return components.url
-}
 #endif

@@ -1236,6 +1236,7 @@ public struct RootView: View {
                     if allowed { Task { await appState.synchronizeTrackerHistoryOnForeground() } }
                 },
                 onBecameActive: {
+                    appState.accountsProviders.refreshProfilePhotos()
                     appState.retryUnconfirmedCredentials()
                     appState.drainWatchOutbox()
                     // Pull the latest synced config when the app comes to the
@@ -2199,14 +2200,7 @@ struct PlexPINEntryView: View {
                     } else {
                         PINBadge {
                             if let url = avatarURLString.flatMap(URL.init(string:)) {
-                                AsyncImage(url: url) { phase in
-                                    switch phase {
-                                    case let .success(image):
-                                        image.resizable().scaledToFill()
-                                    default:
-                                        PlexPINFallbackGlyph()
-                                    }
-                                }
+                                FallbackAsyncImage(urls: [url], variant: .musicThumbnail) { PlexPINFallbackGlyph() }
                             } else {
                                 PlexPINFallbackGlyph()
                             }

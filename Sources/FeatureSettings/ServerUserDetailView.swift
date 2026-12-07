@@ -58,7 +58,7 @@ struct ServerUserDetailView: View {
                         HStack(spacing: 16) {
                             AccountAvatar(
                                 name: account.userName,
-                                imageURL: resolvedAvatarURL(for: account),
+                                imageURL: account.displayPhotoURL,
                                 size: 52
                             )
                             Text(verbatim: account.userName)

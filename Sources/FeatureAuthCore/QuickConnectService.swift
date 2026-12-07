@@ -115,7 +115,7 @@ public struct QuickConnectService: Sendable {
                     server: resolvedServer,
                     userID: auth.userID,
                     userName: auth.userName,
-                    avatarURL: resolvedClient.userAvatarURL(userID: auth.userID, maxWidth: 120, token: auth.token),
+                    avatarURL: resolvedClient.userAvatarURL(userID: auth.userID, maxWidth: 120, token: nil),
                     deviceID: deviceID,
                     accessToken: auth.token
                 )

@@ -417,11 +417,9 @@ private struct PlozziOSMyLibrariesContent: View {
     }
 
     private func plexIdentityAvatarURL(for account: Account) -> URL? {
-        let bindingURL = appModel.profiles.activeProfile
-            .homeUserBinding(forPlexAccount: account.id)?
-            .avatarURL
-            .flatMap(URL.init(string:))
-        return bindingURL ?? account.avatarURL
+        guard let binding = appModel.profiles.activeProfile.homeUserBinding(forPlexAccount: account.id)
+        else { return account.displayPhotoURL }
+        return account.homePhotoURL(userID: binding.homeUserID, fallback: binding.avatarURL.flatMap(URL.init(string:)))
     }
 
     private func isWatching(_ group: ServerAccountGroup) -> Bool {

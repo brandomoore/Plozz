@@ -1092,6 +1092,7 @@ final class PlozziOSAppModel {
         }
         // Self-heal any stale server names (shared path with tvOS).
         accountsProviders.refreshServerNames()
+        accountsProviders.refreshProfilePhotos()
         if canEnterApp,
            !profiles.firstRunProfileSetupComplete {
             pendingFirstRunStep = .confirmProfile
@@ -1202,6 +1203,7 @@ final class PlozziOSAppModel {
         applyCrashReportingPreference()
         if !enabled {
             accountsProviders.refreshServerNames()
+            accountsProviders.refreshProfilePhotos()
             identityIndex.warmIdentityIndex()
             await ensureTrackersScopedToActiveProfile()
             retryWatchOutboxIfAllowed()
@@ -3206,9 +3208,7 @@ final class PlozziOSAppModel {
         profile.name = name
         profile.avatarSymbol = draft.avatarSymbol
         profile.colorIndex = draft.colorIndex
-        profile.avatarImageURL = draft.avatarImageURL
-        profile.avatarEmoji = draft.avatarEmoji
-        profile.avatarEmojiColorIndex = draft.avatarEmojiColorIndex
+        draft.applyAvatar(to: &profile)
     }
 
     /// Creates or updates a profile from a shared `ProfileEditorView` draft —
@@ -3459,7 +3459,8 @@ final class PlozziOSAppModel {
             if isFirstRun, let account = addedAccounts.first, account.server.provider != .plex {
                 profiles.seedDefaultProfileIdentity(
                     name: account.userName,
-                    avatarImageURL: account.avatarURL?.absoluteString
+                    avatarImageURL: account.avatarURL?.absoluteString,
+                    photoSource: account.server.provider.suppliesProfilePhoto ? .init(accountID: account.id) : nil
                 )
             }
             if !completesAdditionalIdentity {
@@ -3651,7 +3652,8 @@ final class PlozziOSAppModel {
                 case .libraries(let ids):
                     if let setupOwner { profileSetupCheckpoints.clearStagedPlexAccounts(for: setupOwner) }
                     if beginsFirstRun {
-                        profiles.seedDefaultProfileIdentity(name: first.userName, avatarImageURL: first.avatarURL?.absoluteString)
+                        profiles.seedDefaultProfileIdentity(name: first.userName, avatarImageURL: first.avatarURL?.absoluteString,
+                                                            photoSource: .init(accountID: first.id))
                     }
                     scheduleLibrarySelection(accountIDs: ids, beginsFirstRun: beginsFirstRun)
                 }

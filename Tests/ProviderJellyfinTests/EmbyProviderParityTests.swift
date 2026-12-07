@@ -25,6 +25,31 @@ private actor StubAuthenticatedStreamProber: AuthenticatedHTTPStreamProbing {
 }
 
 final class EmbyProviderParityTests: XCTestCase {
+    func testAccountPhotoReadsFreshBytesAtTheSameEndpointAndDistinguishesRemovalFromRefusal() async throws {
+        let path = "/Users/u1/Images/Primary"
+        for kind in [ProviderKind.emby, .jellyfin] {
+            let http = StubHTTPClient()
+            http.stubSequence(pathSuffix: path, jsons: ["first", "replacement"])
+            let provider = JellyfinProvider(session: makeSession(provider: kind), http: http)
+            for expected in ["first", "replacement"] {
+                guard case .bytes(let data) = try await provider.currentProfilePhoto() else {
+                    return XCTFail("Expected the server's current image")
+                }
+                XCTAssertEqual(data, Data(expected.utf8))
+            }
+            XCTAssertEqual(http.sentPaths, [path, path])
+            XCTAssertTrue(http.sentHeaders.allSatisfy { $0["Authorization"] != nil && $0["Cache-Control"] == "no-cache" })
+            http.error = .notFound
+            let removed = try await provider.currentProfilePhoto()
+            XCTAssertNil(removed)
+            http.error = .unauthorized
+            do {
+                _ = try await provider.currentProfilePhoto()
+                XCTFail("Authentication failure is not deletion")
+            } catch { XCTAssertEqual(error as? AppError, .unauthorized) }
+        }
+    }
+
     private func makeSession(provider: ProviderKind = .emby) -> UserSession {
         UserSession(
             server: MediaServer(

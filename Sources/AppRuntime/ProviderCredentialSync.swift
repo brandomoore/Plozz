@@ -641,6 +641,7 @@ public final class ProviderCredentialSync {
                     result.digests[account.id] = digest
                 }
                 if mayCapture {
+                    let account = account.withoutCachedPhotos
                     let record: ProviderCredentialRecord
                     if !portable {
                         record = .init(version: 1, sourceDeviceID: deviceID, account: account,

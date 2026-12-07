@@ -593,9 +593,7 @@ public final class ProfileFlowModel {
                 profile.plexHomeUserRequiresPIN = draft.plexHomeUserRequiresPIN
                 profile.plexHomeUserAvatarURL = draft.plexHomeUserAvatarURL
                 profile.plexHomeUserBindings = draft.plexHomeUserBindings
-                profile.avatarImageURL = draft.avatarImageURL
-                profile.avatarEmoji = draft.avatarEmoji
-                profile.avatarEmojiColorIndex = draft.avatarEmojiColorIndex
+                draft.applyAvatar(to: &profile)
                 profilesModel.update(profile)
             }
             if !draft.activeAccountIDs.isEmpty {
@@ -622,6 +620,7 @@ public final class ProfileFlowModel {
                 plexHomeUserAvatarURL: draft.plexHomeUserAvatarURL,
                 plexHomeUserBindings: draft.plexHomeUserBindings,
                 avatarImageURL: draft.avatarImageURL,
+                avatarPhotoSource: draft.avatarPhotoSource,
                 avatarEmoji: draft.avatarEmoji,
                 avatarEmojiColorIndex: draft.avatarEmojiColorIndex
             )
@@ -662,9 +661,7 @@ public final class ProfileFlowModel {
         if !trimmed.isEmpty { profile.name = draft.name }
         profile.avatarSymbol = draft.avatarSymbol
         profile.colorIndex = draft.colorIndex
-        profile.avatarImageURL = draft.avatarImageURL
-        profile.avatarEmoji = draft.avatarEmoji
-        profile.avatarEmojiColorIndex = draft.avatarEmojiColorIndex
+        draft.applyAvatar(to: &profile)
         profilesModel.update(profile)
     }
 
