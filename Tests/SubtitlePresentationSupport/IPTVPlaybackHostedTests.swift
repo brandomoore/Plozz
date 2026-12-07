@@ -340,18 +340,33 @@ final class IPTVPlaybackHostedTests: XCTestCase {
     }
 
     func testMutedFiniteArchiveSeeksAndReturnsToGuideAtEOF() async throws {
+        try await checkArchive(fileName: "iptv", fileExtension: "ts", supportsRanges: true, requestedDuration: 30)
+    }
+
+    func testMutedForwardOnlyArchivePlaysWithoutOfferingScrubbing() async throws {
+        try await checkArchive(fileName: "live-continuity", fileExtension: "mp4", supportsRanges: false, requestedDuration: 420)
+    }
+
+    func testMutedForwardOnlyFastStartArchivePlaysWithoutOfferingScrubbing() async throws {
+        try await checkArchive(fileName: "active-picture", fileExtension: "mp4", supportsRanges: false, requestedDuration: 18)
+    }
+
+    private func checkArchive(fileName: String, fileExtension: String, supportsRanges: Bool, requestedDuration: TimeInterval) async throws {
         let file = try XCTUnwrap(Bundle(for: Self.self).url(
-            forResource: "iptv", withExtension: "ts", subdirectory: "Fixtures"
+            forResource: fileName, withExtension: fileExtension, subdirectory: "Fixtures"
         ))
         let size = try XCTUnwrap(file.resourceValues(forKeys: [.fileSizeKey]).fileSize)
         let server = try IPTVTestHTTPServer { request in
             guard request.lowercased().contains("\r\nx-archive-ticket: fixture\r\n") else {
                 return .init(status: 403)
             }
+            if !supportsRanges {
+                return .init(file: file, headers: ["Content-Type": "video/mp4", "Accept-Ranges": "none"])
+            }
             return .rangedFile(file, size: size, type: "video/mp2t", request: request)
         }
         addTeardownBlock { await server.stop() }
-        let url = try await server.start().appendingPathComponent("program.ts")
+        let url = try await server.start().appendingPathComponent("program.\(fileExtension)")
         let decoder = try PlozzigenVideoEngine()
         let engine = LibraryLiveChannelEngine(engine: decoder)
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
@@ -363,12 +378,12 @@ final class IPTVPlaybackHostedTests: XCTestCase {
         let programStart = Date(timeIntervalSince1970: 100)
         window.rootViewController = UIHostingController(rootView: LiveChannelPlayerView(
             channelID: "fixture", title: "Fixture",
-            input: .archive(url: url, httpHeaders: ["X-Archive-Ticket": "fixture"]), logoURL: nil,
+            input: .archive(url: url, httpHeaders: ["X-Archive-Ticket": "fixture"], requestedDuration: requestedDuration), logoURL: nil,
             makeEngine: { engine }, onPreviousChannel: {}, onNextChannel: {},
             isFavorite: false, canToggleFavorite: false, onToggleFavorite: {},
             onReturnToGuide: { returns += 1 }, reportingID: UUID(),
             onPlaybackFailed: { failures.append($0) }, isAudible: false,
-            program: .init(title: "Recorded program", start: programStart, end: programStart.addingTimeInterval(12))
+            program: .init(title: "Recorded program", start: programStart, end: programStart.addingTimeInterval(requestedDuration))
         ).environment(\.scenePhase, .active))
         window.makeKeyAndVisible()
         defer {
@@ -386,7 +401,13 @@ final class IPTVPlaybackHostedTests: XCTestCase {
             return XCTFail("The header-protected archive must render a video frame.")
         }
         XCTAssertLessThan(engine.currentTime, 3, "Open at the start, not at programme wall time or a live edge.")
+        if !supportsRanges {
+            XCTAssertEqual(engine.duration, requestedDuration, accuracy: 1)
+            XCTAssertFalse(engine.liveSnapshot.canSeekArchive)
+            return
+        }
         XCTAssertEqual(engine.duration, 12, accuracy: 1)
+        XCTAssertTrue(engine.liveSnapshot.canSeekArchive)
         XCTAssertNil(engine.librarySession)
         engine.pause()
         await engine.seek(to: 7)

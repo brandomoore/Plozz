@@ -8,6 +8,7 @@ final class LiveChannelInputPlayerTests: XCTestCase {
     func testArchiveUsesElapsedTimeAndSeeksToZeroWithoutLiveHoldback() async throws {
         let engine = LiveEngineSpy()
         engine.duration = 12
+        engine.liveSnapshot.canSeekArchive = true
         engine.liveSnapshot.position = 3
         engine.liveSnapshot.seekableRange = nil
         let model = LiveChannelPlayerModel(engine: engine, input: .archive(
@@ -34,6 +35,34 @@ final class LiveChannelInputPlayerTests: XCTestCase {
         XCTAssertEqual(engine.playCount, 1)
         await model.goLive()
         XCTAssertEqual(engine.goLiveCount, 0)
+    }
+
+    func testKnownDurationArchiveOnlySeeksWhileTheDecoderAllowsIt() async {
+        let engine = LiveEngineSpy()
+        engine.duration = 120
+        engine.liveSnapshot.position = 3
+        let model = LiveChannelPlayerModel(engine: engine, input: .archive(
+            url: URL(string: "https://example.invalid/program")!, httpHeaders: [:]
+        ))
+        defer { model.stop() }
+        await model.start()
+
+        XCTAssertTrue(model.canPause)
+        XCTAssertNil(model.transportSeekRange)
+        model.seek(to: 30, coalescing: false)
+        XCTAssertEqual(model.archiveDisplayTime, 3)
+
+        engine.liveSnapshot.canSeekArchive = true
+        model.refreshFromEngine()
+        XCTAssertEqual(model.transportSeekRange, 0...120)
+        model.seek(to: 30, coalescing: false)
+        XCTAssertEqual(model.archiveDisplayTime, 30)
+        engine.liveSnapshot.canSeekArchive = false
+        await Task.yield()
+        model.refreshFromEngine()
+        XCTAssertNil(model.transportSeekRange)
+        XCTAssertEqual(model.archiveDisplayTime, 3)
+        XCTAssertNil(engine.lastSeekTarget)
     }
 
     func testArchiveEndCompletesWithoutReportingInterruptionOrRetuning() async {

@@ -136,9 +136,9 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
             case .stream:
                 installCallbacks(stamp: stamp, scheduled: false)
                 try await underlyingEngine.loadChannel(input, localRewind: localRewind)
-            case .archive(let url, let headers):
+            case .archive(let url, let headers, let duration):
                 installCallbacks(stamp: stamp, scheduled: false)
-                try await underlyingEngine.loadArchive(url: url, httpHeaders: headers)
+                try await underlyingEngine.loadArchive(url: url, httpHeaders: headers, requestedDuration: duration)
             case .libraryChannel(let id, let authorizationID):
                 guard !authorizationID.isEmpty else { throw LibraryChannelError.authorizationChanged }
                 guard let librarySessionFactory else { throw LiveChannelInputError.unsupportedSource }
@@ -179,8 +179,8 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
         _ = await loadChannelResult(.stream(url: url, httpHeaders: httpHeaders))
     }
 
-    public func loadArchive(url: URL, httpHeaders: [String: String]) async throws {
-        try await loadChannel(.archive(url: url, httpHeaders: httpHeaders))
+    public func loadArchive(url: URL, httpHeaders: [String: String], requestedDuration: TimeInterval?) async throws {
+        try await loadChannel(.archive(url: url, httpHeaders: httpHeaders, requestedDuration: requestedDuration))
     }
 
     public func load(request: PlaybackRequest, startPosition: TimeInterval) async {

@@ -31,10 +31,11 @@ final class LiveTVIndexedCacheTests: XCTestCase {
         XCTAssertFalse(String(decoding: try JSONEncoder().encode(row), as: UTF8.self).contains("replay-only-secret"))
         let program = LiveTVPrototypeProgram(id: "airing", channelID: row.id, title: "News", subtitle: "",
                                              start: now.addingTimeInterval(-20), end: now.addingTimeInterval(80))
-        guard case .archive(let url, _) = try imports.playlistReplayInput(channel: row, program: program, at: now) else {
+        guard case .archive(let url, _, let duration) = try imports.playlistReplayInput(channel: row, program: program, at: now) else {
             return XCTFail("Replay must never resolve to live input.")
         }
         XCTAssertEqual(url.path, "/archive/\(Int(program.start.timeIntervalSince1970))/20")
+        XCTAssertEqual(duration, 20)
         XCTAssertEqual(url.query, "grant=replay-only-secret")
         authorized = false
         XCTAssertThrowsError(try imports.playlistReplayInput(channel: row, program: program, at: now))

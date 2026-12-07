@@ -62,8 +62,12 @@ public struct LiveTVPrototypeChannel: Codable, Identifiable, Equatable, Sendable
     public let replayAvailability: LiveTVReplayAvailability?
 
     public func canReplay(_ program: LiveTVPrototypeProgram, at now: Date) -> Bool {
-        source == .iptv && program.channelID == id && program.libraryItem == nil
-            && replayAvailability?.playableInterval(start: program.start, end: program.end, at: now) != nil
+        replayInterval(for: program, at: now) != nil
+    }
+
+    func replayInterval(for program: LiveTVPrototypeProgram, at now: Date) -> DateInterval? {
+        guard source == .iptv, program.channelID == id, program.libraryItem == nil else { return nil }
+        return replayAvailability?.playableInterval(start: program.start, end: program.end, at: now)
     }
     public var languages: [String] { Self.metadataValues(language) }
     public var countries: [String] { Self.metadataValues(country) }

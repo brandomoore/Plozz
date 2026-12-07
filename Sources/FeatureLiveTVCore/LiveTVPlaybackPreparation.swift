@@ -23,14 +23,14 @@ public struct LiveTVPreparedStream: Identifiable, Equatable, Sendable {
 
     public var resolvedURL: URL? {
         switch input {
-        case .stream(let url, _), .archive(let url, _): url
+        case .stream(let url, _), .archive(let url, _, _): url
         case .libraryChannel: nil
         }
     }
 
     public var httpHeaders: [String: String] {
         switch input {
-        case .stream(_, let headers), .archive(_, let headers): headers
+        case .stream(_, let headers), .archive(_, let headers, _): headers
         case .libraryChannel: [:]
         }
     }
@@ -286,7 +286,9 @@ public final class LiveTVPlaybackPreparation {
             )
             try requireCurrent(requestID, binding: binding)
             preparingBinding = binding
-            if let archiveProgram, !channel.canReplay(archiveProgram, at: Date()) {
+            let tuneTime = Date()
+            let interval = archiveProgram.flatMap { channel.replayInterval(for: $0, at: tuneTime) }
+            if archiveProgram != nil, interval == nil {
                 throw LiveTVPlaybackPreparationError.archiveUnavailable
             }
             if archiveProgram == nil, let existing = current, existing.archiveProgram == nil,
@@ -318,9 +320,9 @@ public final class LiveTVPlaybackPreparation {
             } else if let reference = serverReference, let context = binding.context {
                 let url: URL
                 let opened: any LiveTVStreamLease
-                if let archiveProgram {
+                if let interval {
                     opened = try await context.provider.openLiveTVReplay(
-                        id: reference.channelID, start: archiveProgram.start, end: archiveProgram.end
+                        id: reference.channelID, start: interval.start, end: interval.end
                     )
                 } else {
                     opened = try await context.provider.openLiveTVChannel(id: reference.channelID)
@@ -347,13 +349,13 @@ public final class LiveTVPlaybackPreparation {
                 case .networkFile, .networkDisc, .dlnaResource:
                     throw LiveTVPlaybackPreparationError.unsupportedPlaybackMode
                 }
-                input = archiveProgram == nil ? .stream(url: url, httpHeaders: [:]) : .archive(url: url, httpHeaders: [:])
+                input = interval.map { .archive(url: url, httpHeaders: [:], requestedDuration: $0.duration) }
+                    ?? .stream(url: url, httpHeaders: [:])
             } else if let archiveProgram {
-                guard let playlistReplayResolver,
-                      case .archive(let url, let headers) = try playlistReplayResolver(channel, archiveProgram, Date()) else {
-                    throw LiveTVPlaybackPreparationError.archiveUnavailable
-                }
-                input = .archive(url: url, httpHeaders: headers)
+                guard let playlistReplayResolver else { throw LiveTVPlaybackPreparationError.archiveUnavailable }
+                let replay = try playlistReplayResolver(channel, archiveProgram, tuneTime)
+                guard replay.isArchive else { throw LiveTVPlaybackPreparationError.archiveUnavailable }
+                input = replay
             } else {
                 guard let streamURL = channel.streamURL else {
                     throw LiveTVPlaybackPreparationError.channelUnavailable
@@ -361,7 +363,7 @@ public final class LiveTVPlaybackPreparation {
                 input = .stream(url: streamURL, httpHeaders: channel.httpHeaders)
             }
             switch input {
-            case .stream(let url, let headers), .archive(let url, let headers):
+            case .stream(let url, let headers), .archive(let url, let headers, _):
                 try Self.validate(url: url, headers: headers)
             case .libraryChannel: break
             }

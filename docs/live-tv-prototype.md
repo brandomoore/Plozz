@@ -283,8 +283,7 @@ Both control rows span the same width as the categories. The glass panel
 uses the same inset above the source menu, beside the controls and between the
 controls and the station column. The source menu uses the same playlist or
 connected-server icon as Settings. The viewport
-leaves room outside those bounds for native shadows while the leading fade
-still ends before pinned navigation icons. There is no second custom background or focus outline,
+leaves room inside the panel for native focus shadows. There is no second custom background or focus outline,
 and accessible names and help text are retained.
 Directional handling belongs to the originating control, not a parent reading
 the newly focused control. Focus moves across the action row before entering
@@ -465,9 +464,8 @@ first category over the source switcher, while closing navigation restores the
 actual control from which it was opened. The remembered control is also the
 entry preference if navigation interrupts the opening before its moving native
 focus item can be captured.
-With pinned navigation, the moving pane fades through the extra content inset,
-reaching full transparency before the navigation icons. The stationary feather
-does not dim the resting controls or leave a translucent copy behind the rail.
+As the pane opens or closes, the stationary glass outline clips the moving controls
+and categories at its rounded edge. They never draw over the video or navigation outside it.
 The category list remains lazy; no per-row animation timers or rasterized
 snapshots are used. Mobile layouts choose the sidebar or category directory
 from the available window dimensions, not the device name.

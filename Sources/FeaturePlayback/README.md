@@ -2944,9 +2944,13 @@ Guide replay uses the selected programme's finite IPTV resource, not the live
 channel or its local rewind buffer. It starts at zero, uses the decoder's elapsed
 time and duration, and returns to the guide at natural EOF without recording
 library watch history or retrying the broadcast. Opening an archive preserves
-its request headers. Seeking requires a seekable recording (valid HTTP ranges
-or finite HLS); the player does not invent a duration from the guide schedule
-or shift the provider's archive URL to emulate byte-range support.
+its request headers. The decoder must confirm seeking is available before replay
+offers scrubbing or skipping; a forward-only recording can still show its
+duration and elapsed time. When an HTTP recording ignores a small byte range,
+the decoder reads recognized MP4 or transport-stream data sequentially, using the
+finite interval actually requested from the provider (not the full scheduled
+slot). Seekable recordings and HLS keep their own timelines. The player never
+shifts the provider's archive URL to emulate seeking.
 
 `LiveChannelTransport.swift` is the expanded live player's chrome, assembled from
 the VOD transport's parts rather than drawn separately: the title block and

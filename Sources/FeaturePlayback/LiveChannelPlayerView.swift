@@ -1750,6 +1750,7 @@ private final class LiveChannelPlayerPlaybackState {
     var behindLiveSeconds: TimeInterval = 0
     var localRewind = false
     var archiveDuration: TimeInterval = 0
+    var canSeekArchive = false
     var archiveElapsed: TimeInterval = 0
     /// The viewer paused, so being behind the live edge is their doing until
     /// they go back to live.
@@ -2197,7 +2198,7 @@ final class LiveChannelPlayerModel {
     }
 
     var archiveSeekRange: ClosedRange<TimeInterval>? {
-        guard source.input.isArchive, hasPresentedFrame, archiveDuration > 0, !isLoading,
+        guard source.input.isArchive, playbackState.canSeekArchive, hasPresentedFrame, archiveDuration > 0, !isLoading,
               !isSuspended, !phase.isTerminal, networkBlock == nil else { return nil }
         return 0...archiveDuration
     }
@@ -2311,6 +2312,11 @@ final class LiveChannelPlayerModel {
                 pendingSeekRequest = nil
                 return
             }
+            if source.input.isArchive && !engine.liveSnapshot.canSeekArchive {
+                pendingSeekRequest = nil
+                refreshFromEngine()
+                return
+            }
             diagnostics.event(.seek, attempt: attemptCount)
             phase = .seeking
             bufferingStartedAt = uptime()
@@ -2326,6 +2332,11 @@ final class LiveChannelPlayerModel {
                 await engine.seek(to: reachable)
             }
             guard generation == attemptGeneration, activeSeekID == owner else { return }
+            if source.input.isArchive && !engine.liveSnapshot.canSeekArchive {
+                pendingSeekRequest = nil
+                refreshFromEngine()
+                return
+            }
             diagnostics.event(.seekCompleted, attempt: attemptCount)
             guard !stopped, !isSuspended, !phase.isTerminal else { return }
             if pendingSeekRequest == request {
@@ -2703,6 +2714,7 @@ final class LiveChannelPlayerModel {
         attemptCount += 1
         playbackState.archiveElapsed = 0
         playbackState.archiveDuration = 0
+        playbackState.canSeekArchive = false
         lastPosition = 0
         installEngineCallbacks(for: generation)
         diagnostics.event(.load, attempt: attemptCount)
@@ -2865,6 +2877,11 @@ final class LiveChannelPlayerModel {
         if snapshot.position.isFinite { lastPosition = snapshot.position }
         reconcileSeekLanding(snapshot)
         if source.input.isArchive {
+            playbackState.canSeekArchive = snapshot.canSeekArchive
+            if !snapshot.canSeekArchive {
+                pendingSeekRequest = nil
+                playbackState.settlingSeek = nil
+            }
             playbackState.archiveElapsed = max(0, lastPosition)
             let duration = engine.duration
             playbackState.archiveDuration = duration.isFinite ? max(0, duration) : 0
@@ -3066,7 +3083,7 @@ final class LiveChannelPlayerModel {
         let shape: PlaybackDiagnosticJournal.Source
         switch source.input {
         case .libraryChannel: shape = .libraryChannel
-        case .stream(let url, _), .archive(let url, _):
+        case .stream(let url, _), .archive(let url, _, _):
             shape = url.pathExtension.lowercased() == "m3u8" ? .serverHLS : .serverFile
         }
         playbackJournal.record(

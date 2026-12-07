@@ -1278,7 +1278,8 @@ public final class LiveTVPrototypeImportModel {
     public func playlistReplayInput(
         channel: LiveTVPrototypeChannel, program: LiveTVPrototypeProgram, at now: Date
     ) throws -> LiveChannelInput {
-        guard catalogIsAuthorized(), let current = publishedModel?.channel(id: channel.id), current.canReplay(program, at: now),
+        guard catalogIsAuthorized(), let current = publishedModel?.channel(id: channel.id),
+              let interval = current.replayInterval(for: program, at: now),
               current.streamURL == channel.streamURL, current.httpHeaders == channel.httpHeaders,
               let sourceID = playlistSourceIDByChannel[current.id],
               current.configuredSourceID == channel.configuredSourceID,
@@ -1288,7 +1289,7 @@ public final class LiveTVPrototypeImportModel {
               template.availability == current.replayAvailability,
               let url = template.url(liveURL: liveURL, start: program.start, end: program.end, at: now)
         else { throw LiveTVPlaybackPreparationError.archiveUnavailable }
-        return .archive(url: url, httpHeaders: current.httpHeaders)
+        return .archive(url: url, httpHeaders: current.httpHeaders, requestedDuration: interval.duration)
     }
 
     public func isProgramSearchResultAvailable(

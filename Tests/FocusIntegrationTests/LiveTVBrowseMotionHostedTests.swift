@@ -639,12 +639,12 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
             let end = try XCTUnwrap(history.last)
             let travel = end[1] - start[1]
             if !rapidReversal {
-                XCTAssertEqual(abs(travel), 408, accuracy: 2)
+                XCTAssertEqual(abs(travel), 384, accuracy: 2)
             }
             var movingSamples = 0
             for edges in history {
                 let distance = edges[1] - start[1]
-                if abs(distance) > 5, abs(distance) < 408 - 5 {
+                if abs(distance) > 5, abs(distance) < 384 - 5 {
                     movingSamples += 1
                 }
                 for row in [0, 2] {
@@ -663,7 +663,7 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(movingSamples, 2)
             } else if !collapsed {
                 XCTAssertGreaterThan(abs(travel), 0)
-                XCTAssertLessThan(abs(travel), 408)
+                XCTAssertLessThan(abs(travel), 384)
             }
         }
         for (edge, original) in zip(try mixedGuideTextEdges(in: window), reference) {
@@ -792,9 +792,9 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
         let closed = try fixture.guideX()
 
         fixture.model.collapsed = false
-        let opening = try await fixture.sample(until: closed + 408)
+        let opening = try await fixture.sample(until: closed + 384)
         let opened = try XCTUnwrap(opening.last)
-        XCTAssertEqual(opened - closed, 408, accuracy: 1)
+        XCTAssertEqual(opened - closed, 384, accuracy: 1)
         XCTAssertTrue(opening.contains { $0 > closed + 12 && $0 < opened - 12 },
                       "Opening must animate, not jump between final layouts: \(opening)")
 
@@ -823,85 +823,74 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
         fixture.model.collapsed = false
         let samples = try await fixture.sample()
         let opened = try fixture.guideX()
-        XCTAssertEqual(opened - closed, 408, accuracy: 1)
+        XCTAssertEqual(opened - closed, 384, accuracy: 1)
         XCTAssertFalse(samples.contains { $0 > closed + 1 && $0 < opened - 1 })
     }
 
-    func testCollapsingCategoriesFadeToClearBeforePinnedNavigationIcons() throws {
+    func testMovingSidebarIsClippedAtTheStationaryGlassEdge() async throws {
         for direction in [LayoutDirection.leftToRight, .rightToLeft] {
-            let layout = PrototypePreviewLayout(
-                size: CGSize(width: 1920, height: 1080),
-                navigationInset: NavigationRailMetrics.contentInset
-            )
-            let contentStart = layout.contentFrame.minX
-            let clearEdge = contentStart - layout.sidebarLeadingFadeWidth
-            let iconEdge = NavigationRailMetrics.leadingInset + NavigationRailMetrics.iconColumnWidth
-            XCTAssertGreaterThan(clearEdge, iconEdge)
-            for remainingWidth: CGFloat in [layout.sidebarWidth, 160, 16] {
-                let pixels = try sidebarAlpha(
-                    layout: layout, remainingWidth: remainingWidth, displacement: 96, direction: direction
-                )
-                for x in 0..<Int(clearEdge) {
-                    XCTAssertEqual(pixels[x], 0, "No category pixels may remain beneath the pinned icons.")
-                }
-                let start = Int(clearEdge)
-                let end = Int(contentStart)
-                XCTAssertLessThan(pixels[start], 3)
-                XCTAssertTrue((100...155).contains(pixels[(start + end) / 2]))
-                XCTAssertGreaterThan(pixels[end], 250)
-                for x in start..<end {
-                    XCTAssertLessThanOrEqual(pixels[x], pixels[x + 1])
+            let fixture = try await makeFixture(edgeProbe: true, direction: direction)
+            defer { fixture.close() }
+            func panel(in view: UIView) -> UIView? {
+                if view.accessibilityIdentifier == "live-tv-guide-panel" { return view }
+                return view.subviews.lazy.compactMap { panel(in: $0) }.first
+            }
+            let window = fixture.window
+            let glass = try XCTUnwrap(panel(in: window))
+            let bounds = glass.convert(glass.bounds, to: window)
+            let left = direction == .leftToRight
+            let crop = CGRect(x: left ? bounds.minX - 16 : bounds.maxX - 48, y: bounds.minY,
+                              width: 64, height: 96).integral
+            XCTAssertTrue(window.bounds.contains(crop), "Native panel \(bounds), sample \(crop), window \(window.bounds)")
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let renderer = UIGraphicsImageRenderer(size: crop.size, format: format)
+            for collapsed in [false, true] {
+                fixture.model.collapsed = collapsed
+                let deadline = ContinuousClock.now + .milliseconds(500)
+                var lastInside = 0
+                repeat {
+                    window.layoutIfNeeded()
+                    let frame = renderer.image { draw in
+                        draw.cgContext.translateBy(x: -crop.minX, y: -crop.minY)
+                        XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: false))
+                    }
+                    let image = try XCTUnwrap(frame.cgImage)
+                    let width = image.width, height = image.height
+                    var rgba = [UInt8](repeating: 0, count: width * height * 4)
+                    try rgba.withUnsafeMutableBytes { buffer in
+                        let context = try XCTUnwrap(CGContext(
+                            data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+                        ))
+                        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+                    }
+                    func red(_ x: Int, _ y: Int) -> Int {
+                        let index = (y * width + (left ? x : width - 1 - x)) * 4
+                        return Int(rgba[index]) - Int(rgba[index + 1])
+                    }
+                    lastInside = red(18, 80)
+                    if (0..<15).contains(where: { red($0, 80) > 10 }) || red(17, 1) > 10 {
+                        let attachment = XCTAttachment(image: frame)
+                        attachment.name = "Sidebar at native glass edge"
+                        add(attachment)
+                        return XCTFail("The moving sidebar painted outside the native panel or across its top corner.")
+                    }
+                    try await Task.sleep(for: .milliseconds(16))
+                } while ContinuousClock.now < deadline
+                if !collapsed {
+                    XCTAssertGreaterThan(lastInside, 180, "Resting content reaches the glass edge without a feather.")
                 }
             }
-            let resting = try sidebarAlpha(
-                layout: layout, remainingWidth: layout.sidebarWidth, displacement: 0, direction: direction
-            )
-            XCTAssertGreaterThan(resting[Int(contentStart)], 250,
-                                 "Resting category controls must not be washed out by the feather.")
-            let overhang = try sidebarAlpha(
-                layout: layout, remainingWidth: layout.sidebarWidth, displacement: -12, direction: direction
-            )
-            XCTAssertGreaterThan(overhang[Int(contentStart + layout.sidebarWidth + 8)], 250,
-                                 "The sidebar viewport must not crop native focus at its trailing edge.")
         }
     }
 
-    private func sidebarAlpha(
-        layout: PrototypePreviewLayout, remainingWidth: CGFloat,
-        displacement: CGFloat, direction: LayoutDirection
-    ) throws -> [Int] {
-        let screenWidth = Int(layout.bounds.width)
-        let content = Color.white
-            .frame(width: layout.availableSidebarWidth, height: 20)
-            .offset(x: -displacement)
-            .frame(width: remainingWidth, alignment: .leading)
-            .modifier(PrototypeSidebarViewport(
-                sidebarWidth: layout.availableSidebarWidth, fadeWidth: layout.sidebarLeadingFadeWidth
-            ))
-            .padding(.leading, layout.contentFrame.minX)
-            .frame(width: layout.bounds.width, height: 20, alignment: .leading)
-            .environment(\.layoutDirection, direction)
-        let renderer = ImageRenderer(content: content)
-        renderer.scale = 1
-        let image = try XCTUnwrap(renderer.cgImage)
-        var pixels = [UInt8](repeating: 0, count: screenWidth * 20 * 4)
-        try pixels.withUnsafeMutableBytes { bytes in
-            let context = try XCTUnwrap(CGContext(
-                data: bytes.baseAddress, width: screenWidth, height: 20, bitsPerComponent: 8,
-                bytesPerRow: screenWidth * 4, space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
-            ))
-            context.draw(image, in: CGRect(x: 0, y: 0, width: screenWidth, height: 20))
-        }
-        return (0..<screenWidth).map {
-            let x = direction == .rightToLeft ? screenWidth - 1 - $0 : $0
-            return Int(pixels[(10 * screenWidth + x) * 4 + 3])
-        }
-    }
-
-    private func makeFixture(disablesAnimations: Bool = false, realSidebar: Bool = false) async throws -> Fixture {
+    private func makeFixture(disablesAnimations: Bool = false, realSidebar: Bool = false,
+                             edgeProbe: Bool = false, direction: LayoutDirection = .leftToRight) async throws -> Fixture {
         let scene = try await foregroundScene()
-        let fixture = Fixture(scene: scene, disablesAnimations: disablesAnimations, realSidebar: realSidebar)
+        let fixture = Fixture(scene: scene, disablesAnimations: disablesAnimations, realSidebar: realSidebar,
+                              edgeProbe: edgeProbe, direction: direction)
         var prepared = false
         defer { if !prepared { fixture.close() } }
         let displayDeadline = ContinuousClock.now + .seconds(2)
@@ -924,16 +913,20 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
             .first { $0.activationState == .foregroundActive })
     }
 
-    private final class Fixture {
+    @MainActor private final class Fixture {
         let model = Model()
         let window: UIWindow
         let previous: UIWindow?
 
-        init(scene: UIWindowScene, disablesAnimations: Bool, realSidebar: Bool) {
+        init(scene: UIWindowScene, disablesAnimations: Bool, realSidebar: Bool,
+             edgeProbe: Bool = false, direction: LayoutDirection = .leftToRight) {
             previous = scene.windows.first(where: \.isKeyWindow)
             window = UIWindow(windowScene: scene)
             window.frame = CGRect(x: 0, y: 0, width: 1920, height: 1080)
-            window.rootViewController = UIHostingController(rootView: Page(model: model, realSidebar: realSidebar)
+            window.rootViewController = UIHostingController(rootView: Page(model: model, realSidebar: realSidebar, edgeProbe: edgeProbe)
+                .background(Color.black)
+                .ignoresSafeArea()
+                .environment(\.layoutDirection, direction)
                 .environment(\.themePalette, .dark)
                 .environment(\.colorScheme, .dark)
                 .transaction { $0.disablesAnimations = disablesAnimations })
@@ -1009,10 +1002,11 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
     private struct Page: View {
         let model: Model
         let realSidebar: Bool
+        let edgeProbe: Bool
 
         var body: some View {
             let layout = PrototypePreviewLayout(
-                size: CGSize(width: 1920, height: 1080), hidesSidebar: model.collapsed
+                size: CGSize(width: edgeProbe ? 1792 : 1920, height: 1080), hidesSidebar: model.collapsed
             )
             PrototypeBrowseLayout(layout: layout) {
                 Color.blue.frame(height: layout.heroHeight)
@@ -1027,13 +1021,13 @@ final class LiveTVBrowseMotionHostedTests: XCTestCase {
                     )
                     .disabled(true)
                 } else {
-                    Color.red
+                    Color.red.padding(edgeProbe ? -96 : 0)
                 }
             } guide: {
                 GuideMarker(model: model)
             }
             .frame(width: layout.contentFrame.width, height: layout.contentFrame.height)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: edgeProbe ? .top : .topLeading)
             .ignoresSafeArea()
         }
     }

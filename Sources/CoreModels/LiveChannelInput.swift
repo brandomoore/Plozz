@@ -3,7 +3,7 @@ import Foundation
 /// Runtime playback input. Network credentials are never serialized or printed.
 public enum LiveChannelInput: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     case stream(url: URL, httpHeaders: [String: String])
-    case archive(url: URL, httpHeaders: [String: String])
+    case archive(url: URL, httpHeaders: [String: String], requestedDuration: TimeInterval? = nil)
     case libraryChannel(id: UUID, authorizationID: String)
 
     public var isArchive: Bool {

@@ -17,7 +17,6 @@ struct PrototypePreviewLayout {
     /// the gaps tighten, or the guide below it shows barely a row.
     let short: Bool
     let hidesSidebar: Bool
-    let sidebarLeadingFadeWidth: CGFloat
     /// How far the phone's guide reaches past the content margins on each
     /// side, halving the dead space beside the logos and the trailing fade.
     /// Nothing where the edge is a notch or rounded-corner inset.
@@ -133,10 +132,8 @@ struct PrototypePreviewLayout {
     ) {
         #if os(tvOS)
         self.hidesSidebar = hidesSidebar
-        sidebarLeadingFadeWidth = navigationInset > 0 ? PrototypeLayout.inset : 0
         #else
         self.hidesSidebar = isSearching
-        sidebarLeadingFadeWidth = 0
         #endif
         bounds = CGRect(
             x: -safeAreaInsets.leading, y: -safeAreaInsets.top,
@@ -309,12 +306,15 @@ struct PrototypeBrowseLayout<Header: View, Sidebar: View, Guide: View>: View {
                 guideSlot
                     .frame(width: layout.guideWidth)
             }
+            // The content and its stationary glass share one extended outline at the screen bottom.
+            .padding(.bottom, LiveTVGuidePanel.radius)
+            .clipShape(.rect(cornerRadius: LiveTVGuidePanel.radius))
             .background {
                 LiveTVGuidePanel()
-                    .padding(.bottom, -LiveTVGuidePanel.radius)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
             }
+            .padding(.bottom, -LiveTVGuidePanel.radius)
             .animation(reduceMotion ? nil : PrototypeLayout.sidebarAnimation, value: layout.hidesSidebar)
         }
         #else
@@ -353,10 +353,6 @@ struct PrototypeBrowseLayout<Header: View, Sidebar: View, Guide: View>: View {
             }
             .frame(width: layout.sidebarWidth, alignment: .leading)
             #if os(tvOS)
-            .modifier(PrototypeSidebarViewport(
-                sidebarWidth: layout.availableSidebarWidth,
-                fadeWidth: layout.sidebarLeadingFadeWidth
-            ))
             .accessibilityElement(children: .contain)
             .accessibilityHidden(layout.hidesSidebar)
             #else
@@ -375,31 +371,6 @@ struct PrototypeBrowseLayout<Header: View, Sidebar: View, Guide: View>: View {
     private var leadingExtension: CGFloat { extendsGuideToEdges ? layout.guideLeadingExtension : 0 }
     private var trailingExtension: CGFloat { extendsGuideToEdges ? layout.guideTrailingExtension : 0 }
 }
-
-#if os(tvOS)
-struct PrototypeSidebarViewport: ViewModifier {
-    let sidebarWidth: CGFloat
-    let fadeWidth: CGFloat
-
-    func body(content: Content) -> some View {
-        let shadowRoom = PrototypeLayout.inset
-        let leadingRoom = fadeWidth > 0 ? fadeWidth : shadowRoom
-        content
-            .padding(.leading, leadingRoom)
-            .padding(.trailing, shadowRoom)
-            .padding(.vertical, shadowRoom)
-            .clipped()
-            .mask(alignment: .leading) {
-                // Keep the feather stationary in the extra content inset, clear of the nav icons.
-                LeadingEdgeFadeMask(fadeWidth: fadeWidth)
-                    .frame(width: sidebarWidth + leadingRoom + shadowRoom)
-            }
-            .padding(.vertical, -shadowRoom)
-            .padding(.trailing, -shadowRoom)
-            .padding(.leading, -leadingRoom)
-    }
-}
-#endif
 
 #if os(iOS)
 private struct PrototypeScrollTopBoundaryKey: EnvironmentKey {

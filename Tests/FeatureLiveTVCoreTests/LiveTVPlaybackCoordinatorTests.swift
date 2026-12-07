@@ -24,7 +24,8 @@ final class LiveTVPlaybackCoordinatorTests: XCTestCase {
         let prepared = try XCTUnwrap(fixture.preparation.current)
         XCTAssertNotEqual(prepared.id, liveID)
         XCTAssertEqual(prepared.archiveProgram, program)
-        guard case .archive = prepared.input else { return XCTFail("Expected finite archive input") }
+        guard case .archive(_, _, let duration) = prepared.input else { return XCTFail("Expected finite archive input") }
+        XCTAssertEqual(duration, 1800)
         XCTAssertTrue(fixture.preview.isExpanded)
         let returned = await fixture.coordinator.watch("one").value
         XCTAssertTrue(returned)

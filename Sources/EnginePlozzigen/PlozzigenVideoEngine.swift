@@ -214,6 +214,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             position: engine.clock.currentTime,
             bufferedPosition: engine.clock.bufferedPosition,
             seekableRange: range,
+            canSeekArchive: !engine.isLive && engine.canSeek,
             behindLiveSeconds: liveAttemptGate.activeGeneration != nil || engine.isLive
                 ? engine.clock.behindLiveSeconds
                 : nil,
@@ -657,10 +658,10 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     public private(set) var streamingFailure: StreamingPlaybackFailure?
 
-    public func loadArchive(url: URL, httpHeaders: [String: String]) async throws {
+    public func loadArchive(url: URL, httpHeaders: [String: String], requestedDuration: TimeInterval?) async throws {
         // Decoder metadata only: a guide replay is not a library item.
         var request = PlaybackRequest(
-            item: .init(id: "guide-archive", title: "", kind: .video),
+            item: .init(id: "guide-archive", title: "", kind: .video, runtime: requestedDuration),
             streamURL: url, sourceProvider: .iptv
         )
         request.suppressOrdinaryWatchReporting = true
@@ -942,6 +943,19 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     for: request,
                     sourceURL: url
                 )
+                if let archiveHeaders, let duration = request.item.runtime, duration.isFinite, duration > 0 {
+                    let inspection = PlozzigenLiveSourceProbe()
+                    defer { inspection.cancel() }
+                    do {
+                        if try await inspection.requiresSequentialArchive(url: url, headers: archiveHeaders) {
+                            options.sequentialOrigin = true
+                            options.declaredDurationSeconds = duration
+                        }
+                    } catch let error as URLError where error.code != .cancelled {
+                        PlozzLog.playback.info("Archive range inspection unavailable; using the decoder's normal open.")
+                    }
+                    guard outputLoadGeneration == outputGeneration, !Task.isCancelled else { return }
+                }
                 // A long opening GOP can take longer to seal than the startup watchdog allows.
                 options.progressiveSegmentDelivery = Self.usesProgressiveSegments(for: request, url: url)
                 let boundedProbe = PlozzigenRemoteProbePolicy.apply(to: &options, request: request, url: url)

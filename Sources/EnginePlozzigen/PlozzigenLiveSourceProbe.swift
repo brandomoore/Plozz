@@ -100,6 +100,37 @@ final class PlozzigenLiveSourceProbe: Sendable {
         try await inspect(url: url, headers: headers, forLocalRewind: false).format
     }
 
+    /// A short file can fit inside the decoder's entire opening range. A small
+    /// request distinguishes a real range from a server sending the whole file.
+    func requiresSequentialArchive(url: URL, headers: [String: String]) async throws -> Bool {
+        guard LiveTVPlaylistSource.isSupportedURL(url), url.pathExtension.lowercased() != "m3u8" else { return false }
+        try IPTVCredential.validate(headers: headers)
+        var request = URLRequest(url: url, timeoutInterval: 4)
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+        request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        let range = "bytes=0-\(Self.maximumBytes - 1)"
+        request.setValue(range, forHTTPHeaderField: "Range")
+        return try await withTaskCancellationHandler {
+            let (bytes, response) = try await bytes(for: request)
+            defer { bytes.task.cancel() }
+            guard let http = response as? HTTPURLResponse else { throw AppError.invalidResponse }
+            // Some origins reject bounded ranges but can play with the decoder's normal open.
+            if [400, 405, 416].contains(http.statusCode) { return false }
+            try Self.validate(http)
+            guard http.statusCode == 200,
+                  bytes.task.currentRequest?.value(forHTTPHeaderField: "Range") == range,
+                  http.expectedContentLength > Self.maximumBytes || http.expectedContentLength < 0 else { return false }
+            var prefix = Data()
+            for try await byte in bytes {
+                try Task.checkCancellation()
+                prefix.append(byte)
+                if prefix.count == 8, prefix.suffix(4) == Data("ftyp".utf8) { return true }
+                if prefix.count == Self.maximumBytes { break }
+            }
+            return Self.recognizedFormat(prefix) == .transportStream
+        } onCancel: { cancel() }
+    }
+
     func inspect(url: URL, headers: [String: String], forLocalRewind: Bool) async throws -> Inspection {
         let (format, route) = try await inspectResource(url, headers: headers, readPlaylist: forLocalRewind, root: true)
         guard case let .variant(variant, advertisesVideo) = route else {
@@ -293,6 +324,9 @@ final class PlozzigenLiveSourceProbe: Sendable {
         clean.timeoutInterval = request.timeoutInterval
         clean.httpMethod = "GET"
         clean.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+        if request.value(forHTTPHeaderField: "Range") == "bytes=0-\(maximumBytes - 1)" {
+            clean.setValue("bytes=0-\(maximumBytes - 1)", forHTTPHeaderField: "Range")
+        }
         return clean
     }
 }
