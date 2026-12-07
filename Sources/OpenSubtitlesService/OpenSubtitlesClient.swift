@@ -68,6 +68,7 @@ public struct OpenSubtitlesClient: Sendable {
     public struct Query: Sendable {
         let parameters: [String: String]
         let releaseStem: String?
+        let movieTitles: Set<String>
 
         public init?(request: PlaybackRequest) {
             let item = request.item
@@ -75,6 +76,8 @@ public struct OpenSubtitlesClient: Sendable {
                   item.kind == .movie || item.kind == .episode else { return nil }
             let filename = PlaybackRequest.sourceFileName(from: request.sourceFileName)
             releaseStem = filename.map { ($0 as NSString).deletingPathExtension.lowercased() }
+            movieTitles = Set([item.title, item.originalTitle].compactMap { $0 }
+                .map(MediaItemIdentity.normalizedTitle).filter { !$0.isEmpty })
             let ids = item.providerIDs
             func imdb(_ key: String) -> String? {
                 guard let raw = ids.first(where: { $0.key.lowercased() == key })?.value,
@@ -129,6 +132,13 @@ public struct OpenSubtitlesClient: Sendable {
         var seen = Set<Int>()
         return rows.flatMap { row -> [RemoteSubtitle] in
             let a = row.attributes
+            // The live API treats a title query as fuzzy, even with a movie type and year.
+            if query.parameters["type"] == "movie", query.parameters["query"] != nil {
+                guard let feature = a.feature_details, let title = feature.title,
+                      query.movieTitles.contains(MediaItemIdentity.normalizedTitle(title)),
+                      query.parameters["year"].map({ $0 == feature.year.map(String.init) }) ?? true
+                else { return [] }
+            }
             return a.files.compactMap { file in
                 guard file.file_id > 0, seen.insert(file.file_id).inserted else { return nil }
                 let name = file.file_name ?? a.release ?? String(file.file_id)
@@ -192,12 +202,14 @@ public struct OpenSubtitlesClient: Sendable {
         let data: [Row]
         struct Row: Decodable { let attributes: Attributes }
         struct Attributes: Decodable {
+            let feature_details: Feature?
             let language: String
             let release: String?
             let hearing_impaired, foreign_parts_only: Bool?
             let download_count: Int?
             let files: [File]
         }
+        struct Feature: Decodable { let title: String?; let year: Int? }
         struct File: Decodable { let file_id: Int; let file_name: String? }
     }
 }

@@ -1491,7 +1491,9 @@ watch history and planning-list behavior are documented in
   per marker with Movies, TV Shows, and Anime exceptions or **Use default**.
   Subtitles is its own profile category for mode, the shared/Live TV style
   editors, language, downloading and per-series memory; downloading still
-  follows the active profile's provider capabilities.
+  follows the active profile's provider capabilities. OpenSubtitles sign-in
+  opens a separate Settings page; it is optional for both manual search and
+  automatic fallback. See [playback and download allowances](../FeaturePlayback/README.md#opensubtitles-during-playback).
   Both subtitle-style editors deliberately use the full workspace for their large
   live preview; this is the only width exception. The shared
   `SettingsPageStack` retains parents and owns typed routes, local child pages,

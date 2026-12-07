@@ -3820,6 +3820,11 @@ extension PlayerViewModel: EngineHandoffCoordinatorHost {
 
     func upNextDidPresentFirstFrame() {
         guard !didStop, let request else { return }
+        // Demux can report zero embedded tracks before Plozzigen is ready. No
+        // further track-change event is guaranteed for a sidecar-only title.
+        if currentEngineKind == .plozzigen {
+            subtitleController.applyInitialSubtitleSelectionIfReady(for: request)
+        }
         startAutoSubtitleDownloadIfNeeded(request: request)
         guard diagnosticFirstFrameAttempt != diagnosticAttempt else { return }
         diagnosticFirstFrameAttempt = diagnosticAttempt

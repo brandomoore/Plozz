@@ -205,6 +205,22 @@ final class RemoteSubtitleAcquisitionTests: XCTestCase {
         }
     }
 
+    func testTitleSearchOmitsOtherMoviesAndRemakesFromFuzzyServiceResults() async throws {
+        var movie = MediaItem(id: "film", title: "Localized title", kind: .movie, productionYear: 2022)
+        movie.originalTitle = "Original title"
+        let query = try XCTUnwrap(OpenSubtitlesClient.Query(request: .init(item: movie, streamURL: URL(fileURLWithPath: "/movie.mp4"))))
+        let http = RecordingHTTPClient()
+        http.stub(pathSuffix: "/subtitles", json: """
+            {"data":[
+            {"attributes":{"language":"en","feature_details":{"title":"Unrelated","year":2022},"files":[{"file_id":1}]}},
+            {"attributes":{"language":"en","feature_details":{"title":"Localized title","year":1990},"files":[{"file_id":2}]}},
+            {"attributes":{"language":"en","feature_details":{"title":"Original Title","year":2022},"files":[{"file_id":3}]}}
+            ]}
+            """)
+        let matches = try await OpenSubtitlesClient(key: "fixture", http: http).search(query, language: "en")
+        XCTAssertEqual(matches.compactMap(\.openSubtitlesFile?.id), [3])
+    }
+
     func testAmbiguousFileFailureIsNotReticketedOnReplay() async throws {
         let api = SubtitleServiceFixture(), client = OpenSubtitlesClient(key: "fixture", http: api.http)
         let query = try XCTUnwrap(OpenSubtitlesClient.Query(request: episode()))

@@ -2531,6 +2531,29 @@ final class PlayerViewModelEOFTests: XCTestCase {
         XCTAssertEqual(completedReports.map(\.event.rawValue), ["start", "stop"])
     }
 
+    func testFirstFrameSelectsLocalSubtitleWhenDemuxFinishedBeforeReadiness() async throws {
+        let file = URL.temporaryDirectory.appending(path: "\(UUID()).srt")
+        try Data("1\n00:00:01,000 --> 00:00:03,000\nHello\n".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        var request = try makeNetworkFileRequest()
+        request.subtitleTracks = [.init(id: 1_000_000, kind: .subtitle, displayTitle: "OpenSubtitles", language: "nl", codec: "srt",
+                                        deliverySource: .localFile(file), isExternal: true)]
+        let engine = SpyVideoEngine()
+        engine.statusAfterLoad = .loading
+        let model = PlayerViewModel(
+            provider: RecordingPlaybackProvider(request: request), itemID: request.item.id,
+            behavior: .init(subtitleMode: .all, preferredSubtitleLanguage: "nl"),
+            engineFactory: .init(makeNative: { _ in SpyVideoEngine() }, makePlozzigen: { engine })
+        )
+        await model.load()
+        XCTAssertFalse(model.controls.subtitleOptions.contains { $0.isSelected && $0.isExternal })
+        engine.status = .ready
+        engine.hasPresentedVideoFrame = true
+        model.upNextDidPresentFirstFrame()
+        XCTAssertTrue(model.controls.subtitleOptions.contains { $0.isSelected && $0.isExternal })
+        await model.stop()
+    }
+
     func testNetworkFileFailureReplacesPlozzigenOnceAndIgnoresOldCallback() async throws {
         let item = MediaItem(id: "movie", title: "Movie", kind: .movie, runtime: 120)
         let identity = try RemoteFileIdentity(
@@ -3840,6 +3863,7 @@ private final class SpyVideoEngine: VideoEngine {
     func setBackgroundAudioEnabled(_ enabled: Bool) { backgroundAudioEnabled = enabled }
     let displayName = "spy"
     var status: VideoEngineStatus = .idle
+    var statusAfterLoad: VideoEngineStatus = .ready
     var isPaused = false
     var preventsDisplaySleep = false
     var hasPresentedVideoFrame = false
@@ -3870,7 +3894,7 @@ private final class SpyVideoEngine: VideoEngine {
         loadCount += 1
         lastLoadedRequest = request
         if let failureDuringLoad { status = .failed(failureDuringLoad) }
-        else { status = .ready }
+        else { status = statusAfterLoad }
         currentTime = startPosition
         furthestObservedPosition = max(furthestObservedPosition, startPosition)
         if cancelDuringLoad { withUnsafeCurrentTask { $0?.cancel() } }

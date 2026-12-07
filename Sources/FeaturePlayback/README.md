@@ -17,6 +17,8 @@ shows its first frame, not while browsing or preparing Up Next. Embedded,
 adjacent, server-provided and cached tracks take priority. If a subtitle is
 missing, Plozz checks the server first; a direct download requires a matching
 release filename and language. This is not a content hash or a guarantee of sync.
+For movies searched by title, Plozz filters out fuzzy results for other titles
+and checks the release year when it is known.
 
 Search doesn't spend a download. For an uncached direct selection, Plozz requests
 one download ticket, then fetches the SRT without credentials. It caches the file
