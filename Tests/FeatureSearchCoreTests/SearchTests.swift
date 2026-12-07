@@ -3,6 +3,35 @@ import CoreModels
 @testable import FeatureSearchCore
 
 final class SearchPolicyTests: XCTestCase {
+    func testBroadPersonSearchRetainsCreditEvidencePastTitleLimitAndUsesCatalogOrder() throws {
+        let query = LibrarySearchQuery("Jenna")
+        let ortega = MediaPerson(id: "actor:16915", name: "Jenna Ortega")
+        let other = MediaPerson(id: "different", name: "Jenna Hogan")
+        var wednesday = discoveryItem(119051, "Wednesday", .series), x = discoveryItem(760104, "X", .movie)
+        wednesday.people = [ortega]
+        x.people = [ortega]
+        let otherFilms = (1...3).map { index in
+            MediaItem(id: "j\(index)", title: "Jenna \(index)", kind: .movie,
+                      people: [other], providerIDs: ["Tmdb": String(index)])
+        }
+        let page = MediaSearchPage(candidates: otherFilms + [wednesday, x],
+                                   query: query, limit: 1)
+        let library = SearchPerson.candidates(in: page, accountID: "library")
+        XCTAssertEqual(SearchPerson.matches(library, query: query, limit: 1).first?.person.id, other.id)
+        let catalog = MediaPerson(id: "tmdb:person:974169", name: ortega.name, imageURL: URL(string: "https://example.invalid/portrait"))
+        let discovery = SearchPerson.candidates(in: .init(items: [x, wednesday], people: [catalog],
+                                                        knownForByPerson: [catalog.id: [wednesday.id, x.id]]), accountID: nil)
+        let merged = SearchPerson.matches(library + discovery, query: query, limit: 10)
+        XCTAssertEqual(page.items.map(\.id), ["j1"])
+        XCTAssertEqual(merged.map(\.person.id), [ortega.id, other.id])
+        let first = try XCTUnwrap(merged.first)
+        XCTAssertEqual(first.sources.tmdbID, 974169)
+        XCTAssertEqual(first.sources.nativeIDs, ["library": [ortega.id]])
+        XCTAssertEqual(first.person.imageURL, catalog.imageURL)
+        let exact = SearchPerson(person: .init(id: "mononym", name: "Jenna"), accountID: "library")
+        XCTAssertEqual(SearchPerson.matches(library + discovery + [exact], query: query, limit: 1).first?.id, exact.id)
+    }
+
     func testCorroboratedLibraryCreditsAndGlobalAliasesOpenOneRoutePerSteveMcQueen() {
         let query = LibrarySearchQuery("Steve McQueen")
         let widows = discoveryItem(401469, "Widows", .movie)

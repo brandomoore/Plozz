@@ -71,6 +71,12 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         let filter = app.buttons["search-scope-castAndCrew"]
         XCTAssertTrue(filter.waitForExistence(timeout: 8))
         filter.tap()
+        let actor = app.buttons["search-person-search-keyboard:classic"]
+        let director = app.buttons["search-person-search-keyboard:filmmaker"]
+        XCTAssertTrue(actor.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertEqual(actor.frame.minX, director.frame.minX, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(director.frame.minY, actor.frame.maxY - 1)
+        XCTAssertGreaterThan(actor.frame.width, results.frame.width * 0.8)
         for (id, title, unrelated) in [("classic", "Bullitt", "Widows"), ("filmmaker", "Widows", "Bullitt")] {
             let row = app.buttons["search-person-search-keyboard:\(id)"]
             XCTAssertTrue(row.label.contains(title))

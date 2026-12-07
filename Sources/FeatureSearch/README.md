@@ -73,9 +73,18 @@ catalog query. Recheck the public SDK before claiming full Siri AI support.
 - Person results retain the first visible route. Confirmed person IDs (including
   Plex role aliases) join across responses. Without a shared person ID, an exact
   name plus two distinct, matching TMDb film or series credits can link sources.
+  Credits from enabled libraries still count when their titles fall outside the
+  displayed result limit. A name-only Plex credit stays on the title rather than
+  producing a second person row without a working filmography.
   Conflicting person IDs and ambiguous matches stay separate; namesakes show a
   credited title when available. Search-opened pages query matched native handles
   and identified external credits, never a popularity-ranked lookup by name.
+- In **Cast & Crew**, exact names come first. Among partial matches, Search uses
+  the order from the already-authorized discovery response when available, then
+  the number of distinct identified credits, keeping provider order for ties.
+  On iPhone and iPad, people appear in a single list with round portraits,
+  initials for missing artwork, and separators aligned to the names. The iPad
+  movie and show results keep their grid.
 - iPhone/iPad mix requestable titles into Top Results, Movies and TV Shows;
   they do not show a separate Not in Your Library filter. Posters stay in full
   color. Requestable titles have a filled plus inset 2 pt from the poster's top

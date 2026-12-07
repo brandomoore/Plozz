@@ -550,17 +550,19 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProv
     public func person(named name: String) async throws -> MediaPerson? { nil }
 
     public func items(withPerson personID: String, limit: Int) async throws -> [MediaItem] {
+        guard let (field, tagID) = Self.personFilter(for: personID) else { return [] }
+        return try await client.itemsWithPersonTag(
+            field: field, id: tagID, limit: limit
+        ).map(map(metadata:))
+    }
+
+    private static func personFilter(for personID: String) -> (String, String)? {
         let parts = personID.split(separator: ":", maxSplits: 1)
-        guard parts.count == 2 else { return [] }
+        guard parts.count == 2 else { return nil }
         let field = String(parts[0]).lowercased()
         let tagID = String(parts[1])
-        guard Self.personFilterFields.contains(field) else { return [] }
-        guard !tagID.isEmpty, tagID.allSatisfy(\.isNumber) else { return [] }
-        return try await client.itemsWithPersonTag(
-            field: field,
-            id: tagID,
-            limit: limit
-        ).map(map(metadata:))
+        guard personFilterFields.contains(field), !tagID.isEmpty, tagID.allSatisfy(\.isNumber) else { return nil }
+        return (field, tagID)
     }
 
     /// Plex's per-role filter fields, matching the kinds `map(people:)` emits.
@@ -1260,7 +1262,12 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProv
                 } else { items.append(item) }
             }
         }
-        if includeCredits { return .init(candidates: items, query: term, limit: budget, personRecords: people.map(\.person)) }
+        if includeCredits {
+            var page = MediaSearchPage(candidates: items, query: term, limit: budget, personRecords: people.map(\.person))
+            // A title's name-only Role is a display credit, not a second navigable person.
+            page.people.removeAll { Self.personFilter(for: $0.id) == nil }
+            return page
+        }
         return .init(items: Array(term.ranked(items).prefix(budget)))
     }
 

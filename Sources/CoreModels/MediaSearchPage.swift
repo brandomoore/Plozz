@@ -5,6 +5,9 @@ public struct MediaSearchPage: Sendable {
     public var knownForIDs: Set<String>
     /// Keep discovery credits attached to their person, including when names coincide.
     public var knownForByPerson: [String: [String]]
+    /// Only identity evidence, not extra results. A broad title search can fill its display budget
+    /// before the films that connect a library person to their discovery record.
+    public private(set) var omittedCreditWorkIDs: [String: Set<String>] = [:]
 
     public init(items: [MediaItem] = [], people: [MediaPerson] = [], knownForIDs: Set<String> = [],
                 knownForByPerson: [String: [String]] = [:]) {
@@ -31,6 +34,18 @@ public struct MediaSearchPage: Sendable {
             !names.isEmpty && item.people.contains { names.contains($0.name) }
         })
         self.init(items: Array(items.prefix(max(0, limit))), people: people)
+        for item in items.dropFirst(max(0, limit)) {
+            guard let work = Self.creditWorkID(item) else { continue }
+            for person in item.people where seen.contains(person.id) {
+                omittedCreditWorkIDs[person.id, default: []].insert(work)
+            }
+        }
+    }
+
+    public static func creditWorkID(_ item: MediaItem) -> String? {
+        guard item.kind == .movie || item.kind == .series, !item.isPersonalVideo,
+              let raw = item.providerID(.tmdb), let id = Int(raw), id > 0 else { return nil }
+        return "\(item.kind.rawValue):\(id)"
     }
 }
 

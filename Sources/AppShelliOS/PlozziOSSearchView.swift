@@ -380,7 +380,9 @@ private struct PlozziOSSearchResults: View {
                     title: { Text($0.title) }, tabIdentifier: { "search-scope-\($0.rawValue)" },
                     onSelect: onSelect
                 )
-                LazyVGrid(columns: columns, alignment: .leading, spacing: sizeClass == .regular ? metrics.gridSpacing : 0) {
+                let peopleList = scope == .castAndCrew
+                LazyVGrid(columns: peopleList ? [GridItem(.flexible())] : columns, alignment: .leading,
+                          spacing: sizeClass == .regular && !peopleList ? metrics.gridSpacing : 0) {
                     ForEach(items, id: \.stablePresentationID) { item in
                         PlozziOSSearchResultRow(item: item, outsideLibrary: outside.contains(item.stablePresentationID),
                                                hasFollowingRow: !people.isEmpty || item.stablePresentationID != items.last?.stablePresentationID) {
@@ -388,10 +390,11 @@ private struct PlozziOSSearchResults: View {
                         }
                     }
                     ForEach(people) { hit in
-                        PlozziOSSearchPersonRow(hit: hit) { openPerson(hit) }
+                        PlozziOSSearchPersonRow(hit: hit, listStyle: peopleList,
+                                               showsDivider: peopleList && hit.id != people.last?.id) { openPerson(hit) }
                     }
                 }
-                .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
+                .padding(.horizontal, peopleList && sizeClass == .regular ? 32 : PlozziOSPageHeaderLayout.horizontalInset)
             }
             .padding(.vertical)
             .padding(.top, headerHeight)
@@ -413,17 +416,19 @@ private struct PlozziOSSearchPersonRow: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.plozzMetrics) private var metrics
     let hit: SearchPerson
+    var listStyle = false
+    var showsDivider = false
     let open: () -> Void
 
     var body: some View {
-        let diameter = sizeClass == .regular ? metrics.posterWidth * 0.8 : 56 * metrics.scale
+        let diameter = sizeClass == .regular ? (listStyle ? 76 * metrics.scale : metrics.posterWidth * 0.8) : 56 * metrics.scale
         Button(action: open) {
             HStack(spacing: PlozziOSPageHeaderLayout.actionSpacing) {
                 PersonSearchPortrait(person: hit.person)
                     .frame(width: diameter, height: diameter)
                 VStack(alignment: .leading) {
                     Text(verbatim: hit.person.name)
-                        .font(sizeClass == .regular ? .title3.weight(.semibold) : .headline)
+                        .font(listStyle ? .body : (sizeClass == .regular ? .title3.weight(.semibold) : .headline))
                     if let credit = hit.distinguishingCredit {
                         Text(verbatim: credit).font(.subheadline).plozzForeground(.secondary)
                     }
@@ -436,6 +441,12 @@ private struct PlozziOSSearchPersonRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .overlay(alignment: .bottom) {
+            if showsDivider {
+                Divider().padding(.leading, diameter + PlozziOSPageHeaderLayout.actionSpacing)
+                    .accessibilityHidden(true).allowsHitTesting(false)
+            }
+        }
         .accessibilityIdentifier("search-person-\(hit.id)")
     }
 }
