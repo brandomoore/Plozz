@@ -2030,7 +2030,7 @@ final class PlexProviderMappingTests: XCTestCase {
         """)
         let provider = PlexProvider(session: makeSession(), http: stub)
         let items = try await provider.searchIncludingCredits(query: "Alex Rivera", limit: 10, excludingLibraries: ["9"])
-        XCTAssertEqual(items.items.map(\.id), ["1", "2"])
+        XCTAssertEqual(items.items.map(\.id), ["2", "1"])
         XCTAssertEqual(items.people.first?.id, "director:42")
         XCTAssertEqual(stub.queryItems(forPathSuffix: "/library/all")?.first { $0.name == "director" }?.value, "42")
     }

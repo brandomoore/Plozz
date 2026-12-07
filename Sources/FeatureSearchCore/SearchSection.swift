@@ -119,14 +119,31 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
 
     static func rankedSections(library: [MediaItem], discovery: [MediaItem],
                                query: LibrarySearchQuery, limit: Int, totalLimit: Int? = nil,
-                               people: [SearchPerson] = []) -> [SearchSection] {
-        let outside = notInLibrarySection(discoveryResults: query.ranked(discovery), libraryResults: library, limit: limit)
-        var all = query.ranked(library + (outside?.items ?? []))
-        if let totalLimit { all = Array(all.prefix(totalLimit)) }
+                               people: [SearchPerson] = [], knownForIDs: Set<String> = []) -> [SearchSection] {
+        let names = Set(people.map(\.person.name).filter(query.matchesFullPersonName))
+        let discoveryRanked = query.ranked(discovery, prioritizingCredit: { knownForIDs.contains($0.id) })
+        let outside = notInLibrarySection(discoveryResults: discoveryRanked, libraryResults: library, limit: limit)
+        let requestable = outside?.items ?? []
+        let personSearch = !names.isEmpty
+        func capped(_ items: [MediaItem]) -> [MediaItem] {
+            totalLimit.map { Array(items.prefix($0)) } ?? items
+        }
+        let top, all: [MediaItem]
+        if personSearch {
+            let playable = query.ranked(library, prioritizingCredit: { item in item.people.contains { names.contains($0.name) } })
+            // A late title-text match belongs in its media filter, not ahead of a filmography or portrait.
+            top = capped(playable + requestable.filter { knownForIDs.contains($0.id) })
+            all = capped(playable + requestable)
+        } else {
+            all = capped(query.ranked(library + requestable))
+            top = all
+        }
         guard !all.isEmpty || !people.isEmpty else { return [] }
-        var result = [SearchSection(kind: .topResults, items: all, people: people)]
+        var result = [SearchSection(kind: .topResults, items: top, people: people)]
+        let cast = SearchSection(kind: .castAndCrew, items: [], people: people)
+        if personSearch { result.append(cast) }
         result += sections(from: all)
-        if !people.isEmpty { result.append(SearchSection(kind: .castAndCrew, items: [], people: people)) }
+        if !personSearch, !people.isEmpty { result.append(cast) }
         if let outside {
             if totalLimit == nil { result.append(outside) } else {
                 let visible = Set(all.map(\.id))

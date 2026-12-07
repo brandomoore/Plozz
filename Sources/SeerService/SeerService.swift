@@ -769,13 +769,16 @@ public final class SeerService {
         }
         append(page, matchingYearOnly: false)
         var people: [MediaPerson] = []
+        var knownForIDs = Set<String>()
         for row in page.results where includePeople && row.mediaType == "person" && row.adult != true && row.id > 0 {
             guard let name = row.name, search.matchesPerson(name) else { continue }
             people.append(MediaPerson(id: "tmdb:person:\(row.id)", name: name,
                                       imageURL: SeerMapper.imageURL(path: row.profilePath, size: "w185")))
+            let fullName = search.matchesFullPersonName(name)
             for credit in row.knownFor ?? [] where !credit.mediaTypeWasOmitted && credit.adult != true {
-                guard let item = SeerMapper.mediaItem(from: credit), seen.insert(item.id).inserted else { continue }
-                items.append(item)
+                guard let item = SeerMapper.mediaItem(from: credit) else { continue }
+                if fullName { knownForIDs.insert(item.id) }
+                if seen.insert(item.id).inserted { items.append(item) }
             }
         }
         if let stem = search.refinementTitle(after: items) {
@@ -788,7 +791,7 @@ public final class SeerService {
             }
         }
         try checkScope()
-        return MediaSearchPage(items: search.ranked(items, popularityByID: popularity), people: people)
+        return MediaSearchPage(items: search.ranked(items, popularityByID: popularity), people: people, knownForIDs: knownForIDs)
     }
 
     /// The current request/availability state for a discovery title, fetched fresh

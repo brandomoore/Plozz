@@ -63,9 +63,13 @@ catalog query. Recheck the public SDK before claiming full Siri AI support.
   portraits. **Cast & Crew** shows just the people and opens the existing person
   page. A library person needs a matching credit in an enabled library; matching
   a character's name alone does not count. Results depend on the provider's credit
-  metadata. Shares use stored credits without starting a scan. When Search already
-  permits Seerr, its matching people and known-for titles can also appear. Search
-  does not contact a separate online people directory.
+  metadata. For a complete multiword name, playable results stay first. Seerr can
+  append titles the person is known for, but requestable titles that only mention
+  the name stay in the media filters rather than displacing the filmography or
+  portrait. **Cast & Crew** stays next to **Top Results** as other filters arrive.
+  Partial names and ordinary title searches retain normal title ranking. Shares
+  use stored credits without starting a scan. Search uses Seerr only when already
+  permitted and does not contact a separate online people directory.
 - iPhone/iPad mix requestable titles into Top Results, Movies and TV Shows;
   they do not show a separate Not in Your Library filter. Posters stay in full
   color. Requestable titles have a filled plus inset 2 pt from the poster's top

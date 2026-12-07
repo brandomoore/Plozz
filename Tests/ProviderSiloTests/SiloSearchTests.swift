@@ -182,7 +182,7 @@ extension SiloProviderTests {
         ], creditCards: [#"{"content_id":"movie-tmdb-2","type":"movie","title":"Sleep Dealer"}"#])
         let provider = try SiloProvider(context: context(raw), credentials: SiloCredentialStub(raw), http: http)
         let page = try await provider.searchIncludingCredits(query: "Alex Rivera", limit: 1, excludingLibraries: ["2"])
-        XCTAssertEqual(page.items.map(\.title), ["Alex Rivera"])
+        XCTAssertEqual(page.items.map(\.title), ["Sleep Dealer"])
         XCTAssertEqual(page.people.map(\.id), ["p1"])
         let requests = await http.requests
         XCTAssertTrue(requests.allSatisfy { $0.headers["X-Profile-Token"] == "profile-proof" })

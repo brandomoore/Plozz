@@ -63,6 +63,23 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         XCTAssertEqual(field.value as? String, "Alex Rivera")
     }
 
+    func testCompletedPersonSearchKeepsPlayableCreditBeforeKnownForAndTitleOnlyInMovies() {
+        let field = launch(arguments: ["--search-with-discover", "--search-hidden-library"])
+        focus(field)
+        field.typeText("Alex Rivera")
+        let knownFor = app.buttons["search-result-seer:movie:92"]
+        let textOnly = app.buttons["search-result-seer:movie:91"]
+        XCTAssertTrue(knownFor.waitForExistence(timeout: 8), "The discovery response must have arrived")
+        app.buttons["search-scope-topResults"].tap()
+        let listed = results.buttons.allElementsBoundByAccessibilityElement.map(\.identifier)
+            .filter { $0.hasPrefix("search-result-") || $0.hasPrefix("search-person-") }
+        XCTAssertEqual(listed, [result("credited").identifier, knownFor.identifier, "search-person-search-keyboard:director"])
+        XCTAssertFalse(textOnly.exists)
+        app.buttons["search-scope-movies"].tap()
+        XCTAssertTrue(textOnly.waitForExistence(timeout: 5))
+        XCTAssertTrue(textOnly.label.contains("Available to request"))
+    }
+
     func testMixedResultsShowTypeYearAndEpisodeAndKeepQueryWhenFiltered() throws {
         let field = launch(arguments: ["--search-with-discover"])
         focus(field)

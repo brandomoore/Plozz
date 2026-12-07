@@ -591,6 +591,22 @@ final class SearchViewModelTests: XCTestCase {
         XCTAssertNil(sections[0].people.first?.accountID)
     }
 
+    func testDiscoveryOnlyPersonSearchPrefersKnownForBeforeCappingButPrefixStillRanksTitles() async throws {
+        let credit = discoveryItem(1, "Volver", .movie, availability: .pending)
+        let literal = discoveryItem(2, "Pedro Almodóvar", .movie)
+        let person = MediaPerson(id: "tmdb:person:55", name: "Pedro Almodóvar")
+        let model = SearchViewModel(accounts: [], limit: 1, debounceMilliseconds: 0, seerSearch: { term in
+            .init(items: [literal, credit], people: [person],
+                  knownForIDs: term == "pedro almodovar" ? [credit.id] : [])
+        })
+        model.query = "pedro almodovar"
+        await model.search()
+        XCTAssertEqual(model.state.value?.first?.items, [credit])
+        model.query = "Pedro"
+        await model.search()
+        XCTAssertEqual(model.state.value?.first?.items, [literal])
+    }
+
     func testLibraryDoesNotRepeatSearchWhenRequestedYearOrLiteralTitleAlreadyMatched() async {
         for (query, title, year) in [("Time (2021)", "Time", 2021), ("Blade Runner 2049", "Blade Runner 2049", 2017)] {
             let provider = SearchStubProvider(results: [.init(id: "target", title: title, kind: .movie, productionYear: year)])
@@ -836,6 +852,48 @@ final class SearchViewModelTests: XCTestCase {
         XCTAssertEqual(model.state, .idle)
     }
 
+    func testLateDiscoveryCannotDisplaceFilmographyForAnExactPersonSearch() async throws {
+        let person = MediaPerson(id: "500", name: "Tom Cruise", creditIdentity: "tmdb:person:500")
+        let films = ["Top Gun: Maverick", "Edge of Tomorrow"].map {
+            MediaItem(id: $0, title: $0, kind: .movie, people: [person])
+        }
+        let documentaries = [discoveryItem(2, "Tom Cruise", .movie),
+                             discoveryItem(3, "Tom Cruise : la dernière légende d'Hollywood", .series)]
+        let lateFilm = MediaItem(id: "late", title: "Collateral", kind: .movie, people: [person])
+        let laterLibrary = AsyncStream<Void>.makeStream()
+        let slow = SearchStubProvider(results: [], accountID: "slow")
+        slow.onSearch = {
+            for await _ in laterLibrary.stream { break }
+            return [lateFilm]
+        }
+        let release = AsyncStream<Void>.makeStream()
+        let model = makeVM(providers: [slow, SearchStubProvider(results: films)], seerSearch: { _ in
+            for await _ in release.stream { break }
+            return documentaries
+        })
+        model.query = "Tom cruise"
+        let published = expectation(description: "Filmography is usable before discovery returns")
+        @MainActor func observe() {
+            if model.state.value != nil { published.fulfill() } else {
+                withObservationTracking { _ = model.state } onChange: { Task { @MainActor in observe() } }
+            }
+        }
+        observe()
+        let search = Task { await model.search() }
+        await fulfillment(of: [published], timeout: 3)
+        let initial = model.state.value ?? []
+        XCTAssertEqual(initial.first?.items.map(\.title), films.map(\.title))
+        laterLibrary.continuation.finish()
+        release.continuation.finish()
+        await search.value
+        let final = try XCTUnwrap(model.state.value)
+        XCTAssertEqual(final.first?.items.map(\.title), films.map(\.title) + [lateFilm.title])
+        XCTAssertEqual(final.first?.people, initial.first?.people, "Keep the original portrait and account route")
+        XCTAssertEqual(final.map(\.kind).firstIndex(of: .castAndCrew), initial.map(\.kind).firstIndex(of: .castAndCrew))
+        XCTAssertEqual(SearchSection.results(in: final, scope: .movies).map(\.title), films.map(\.title) + [lateFilm.title, documentaries[0].title])
+        XCTAssertEqual(SearchSection.results(in: final, scope: .tvShows).map(\.id), [documentaries[1].id])
+    }
+
     func testPartialCueReconcilesOwnedSeasonsAcrossMergedServers() async {
         let plexItem = MediaItem(
             id: "plex-show",
@@ -934,7 +992,7 @@ private final class SearchStubProvider: MediaProvider, @unchecked Sendable {
     private let childrenByID: [String: [MediaItem]]
     private(set) var callCount = 0
     private(set) var lastQuery: String?
-    @MainActor var onSearch: (@MainActor @Sendable () throws -> [MediaItem])?
+    @MainActor var onSearch: (@MainActor @Sendable () async throws -> [MediaItem])?
 
     init(
         results: [MediaItem],

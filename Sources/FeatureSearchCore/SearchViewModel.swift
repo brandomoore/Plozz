@@ -192,7 +192,7 @@ public final class SearchViewModel {
         let dedupedLibrary = deduplicated(libraryItems)
         let sections = SearchSection.rankedSections(
             library: dedupedLibrary, discovery: discoveryItems, query: searchQuery, limit: limit,
-            totalLimit: typo == nil ? nil : SearchTitleTypo.resultLimit, people: people
+            totalLimit: typo == nil ? nil : SearchTitleTypo.resultLimit, people: people, knownForIDs: literalDiscovery?.knownForIDs ?? []
         )
         outcome = libraryError == nil ? .succeeded : .failed
         metrics = .init(items: sections.first?.items.count ?? 0, rows: sections.count)
@@ -370,8 +370,12 @@ public final class SearchViewModel {
         var people: [SearchPerson] = []
         var isEmpty: Bool { items.isEmpty && people.isEmpty }
 
-        static func combining(_ sources: [Self]) -> Self {
-            Self(items: SearchViewModel.interleave(sources.map(\.items)), people: sources.flatMap(\.people))
+        static func combining(_ sources: [Self], keepingFirst accountID: String?) -> Self {
+            var remaining = sources
+            let first = accountID.flatMap { id in remaining.firstIndex { $0.people.first?.accountID == id } }
+                .map { remaining.remove(at: $0) } ?? Self()
+            return Self(items: first.items + SearchViewModel.interleave(remaining.map(\.items)),
+                        people: first.people + remaining.flatMap(\.people))
         }
     }
 
@@ -386,6 +390,10 @@ public final class SearchViewModel {
     ) async throws -> (hits: LibraryHits, successful: [ResolvedAccount]) {
         let perAccountLimit = limit
         let delay = debounce
+        // Keep an already visible filmography (and its portrait's owning route) ahead of slower accounts.
+        var firstPersonAccount = loadedQuery == query.text ? state.value?.first?.people.first(where: {
+            $0.accountID != nil && query.matchesFullPersonName($0.person.name)
+        })?.accountID : nil
         let results = await withTaskGroup(of: (Int, Result<LibraryHits, AppError>).self) { group in
             for (index, resolved) in accounts.enumerated() {
                 let sourceIndex = lookup == nil ? index : self.accounts.firstIndex { $0.account.id == resolved.account.id } ?? index
@@ -459,9 +467,12 @@ public final class SearchViewModel {
                     onPartial(LibraryHits.combining(accounts.indices.compactMap { index in
                         guard case let .success(items)? = byIndex[index] else { return nil }
                         return items
-                    }))
+                    }, keepingFirst: firstPersonAccount))
                 } else if !completed, !publishedFirst, case let .success(hits) = result, !hits.isEmpty {
                     publishedFirst = true
+                    if firstPersonAccount == nil, hits.people.contains(where: { query.matchesFullPersonName($0.person.name) }) {
+                        firstPersonAccount = accounts[index].account.id
+                    }
                     onPartial(hits)
                 }
             }
@@ -481,7 +492,7 @@ public final class SearchViewModel {
             }
         }
         if successful.isEmpty, let firstError { throw firstError }
-        return (LibraryHits.combining(groups), successful)
+        return (LibraryHits.combining(groups, keepingFirst: firstPersonAccount), successful)
     }
 
     /// Round-robin interleave preserving each account's relevance order.

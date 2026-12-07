@@ -29,14 +29,16 @@ public struct LibrarySearchQuery: Sendable {
     }
 
     /// Equal matches keep provider order unless this catalog supplies comparable popularity scores.
-    public func ranked(_ items: [MediaItem], popularityByID: [String: Double] = [:]) -> [MediaItem] {
+    public func ranked(_ items: [MediaItem], popularityByID: [String: Double] = [:],
+                       prioritizingCredit: (MediaItem) -> Bool = { _ in false }) -> [MediaItem] {
         let ordered = items.map { item in
-            let strength = rank(item)
+            let strength = prioritizingCredit(item) ? -1 : rank(item)
             let isEpisode = item.kind == .episode
             // A single common word can be the exact title of dozens of episodes.
             // Prefer title-level word matches; let an exact episode phrase compete.
             let tier: Int
-            if strength == Self.backendOnlyRank { tier = 3 }
+            if strength < 0 { tier = -1 }
+            else if strength == Self.backendOnlyRank { tier = 3 }
             else if isEpisode { tier = strength <= 3 ? (tokens.count > 1 ? 0 : 1) : 2 }
             else { tier = strength == 8 ? 1 : 0 }
             return (item: item, rank: strength, order: (tier, strength, isEpisode ? 1 : 0))
@@ -51,7 +53,7 @@ public struct LibrarySearchQuery: Sendable {
             let kind: MediaItemKind
         }
         var buckets: [Bucket: [(slot: Int, score: Double)]] = [:]
-        for (index, hit) in ordered.enumerated() where hit.rank < Self.backendOnlyRank {
+        for (index, hit) in ordered.enumerated() where (0..<Self.backendOnlyRank).contains(hit.rank) {
             guard let score = popularityByID[hit.item.id], score.isFinite, score > 0 else { continue }
             buckets[Bucket(rank: hit.rank, kind: hit.item.kind), default: []].append((index, score))
         }
@@ -74,6 +76,12 @@ public struct LibrarySearchQuery: Sendable {
         guard canSearchCredits else { return false }
         let name = Self.words(Self.fold(name))
         return (" " + name).contains(" " + words)
+    }
+
+    /// A complete multiword name is strong enough to prefer filmography to title text.
+    /// A surname prefix or a single ambiguous word still uses normal title relevance.
+    public func matchesFullPersonName(_ name: String) -> Bool {
+        tokens.count > 1 && canSearchCredits && Self.words(Self.fold(name)) == words
     }
 
     /// A voice action must not start a film or change a watchlist on a partial or fuzzy match.

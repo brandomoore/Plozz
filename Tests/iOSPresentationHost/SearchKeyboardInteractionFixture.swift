@@ -106,7 +106,15 @@ private struct SearchFixtureHTTP: HTTPClient {
         let json: String
         switch endpoint.path {
         case "/api/v1/search":
-            if endpoint.queryItems.contains(where: { $0.name == "query" && $0.value == "indicators" }) {
+            let query = endpoint.queryItems.first { $0.name == "query" }?.value
+            if query == "Alex Rivera" {
+                json = """
+                {"page":1,"totalPages":1,"totalResults":2,"results":[
+                {"id":91,"mediaType":"movie","title":"Alex Rivera"},
+                {"id":42,"mediaType":"person","name":"Alex Rivera","knownFor":[
+                {"id":92,"mediaType":"movie","title":"The Infiltrators"}]}]}
+                """
+            } else if query == "indicators" {
                 json = """
                 {"page":1,"totalPages":1,"totalResults":2,"results":[
                 {"id":91,"mediaType":"movie","title":"Outside movie"},
@@ -151,7 +159,7 @@ private actor SearchKeyboardProvider: MediaProvider {
     func item(id: String) async throws -> MediaItem { Self.result(id: id) }
     func children(of itemID: String) async throws -> [MediaItem] { [] }
     private var directorCredits: [MediaItem] {
-        let director = MediaPerson(id: "director", name: "Alex Rivera", kind: "Director")
+        let director = MediaPerson(id: "director", name: "Alex Rivera", kind: "Director", creditIdentity: "tmdb:person:42")
         return [.init(id: "credited", title: "Sleep Dealer", kind: .movie, people: [director], libraryID: "movies"),
                 .init(id: "hidden", title: "Hidden credit", kind: .movie, people: [director], libraryID: "hidden")]
     }
