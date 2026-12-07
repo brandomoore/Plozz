@@ -83,6 +83,32 @@ final class LiveChannelOutputGroupTests: XCTestCase {
         group.unregister(firstID)
     }
 
+    func testRetainedGuidePaneUsesCurrentModeOnEachTune() async throws {
+        let group = LiveChannelOutputGroup()
+        let engine = LiveEngineSpy()
+        let url = try XCTUnwrap(URL(string: "https://example.invalid/channel.ts"))
+        let model = LiveChannelPlayerModel(
+            engine: engine, streamURL: url, outputGroup: group, allowsDisplayMatching: false
+        )
+        defer { model.stop() }
+        var tunes: [LiveChannelOutputPolicy] = []
+        engine.onLoad = { [weak engine] in
+            if let engine { tunes.append(engine.outputPolicy) }
+        }
+        await model.start()
+        model.setFastJoinAllowed(false)
+        let other = LiveEngineSpy(), otherID = UUID()
+        group.register(other, id: otherID, audible: true, allowsDisplayMatching: false, allowsFastJoin: false)
+        await model.changeSource(channelID: "second", streamURL: url)
+        group.unregister(otherID)
+        model.setAudible(true)
+        model.setFastJoinAllowed(true)
+        await model.changeSource(channelID: "third", streamURL: url)
+        XCTAssertEqual(tunes.map(\.allowsFastJoin), [true, false, true])
+        XCTAssertEqual(tunes.map(\.isAudible), [true, false, true])
+        XCTAssertTrue(tunes.allSatisfy { $0.suppressesDisplayMatching && $0.sharesAudioSession })
+    }
+
     func testAudioHandoffNeverMakesBothEnginesAudible() {
         let group = LiveChannelOutputGroup()
         let first = LiveEngineSpy()

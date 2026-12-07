@@ -77,7 +77,7 @@ final class PlaybackReadAheadBufferingHostedTests: XCTestCase {
         XCTAssertTrue(engine.liveSnapshot.firstFrameReady)
         guard engine.liveSnapshot.firstFrameReady else { throw FixtureError.startup }
         let startup = seconds(start.duration(to: .now))
-        let frames = try FrameProbe(view: video)
+        let frames = try HostedPlaybackFrameProbe(view: video)
         defer { frames.close() }
         // Both runs get the same opportunity to fill while playback continues.
         try await Task.sleep(for: .seconds(10))
@@ -256,58 +256,58 @@ final class PlaybackReadAheadBufferingHostedTests: XCTestCase {
         Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
     }
 
-    @MainActor
-    private final class FrameProbe {
-        private let sampleLayer: AVSampleBufferDisplayLayer?
-        private let player: AVPlayer?
-        private let output: AVPlayerItemVideoOutput?
+    private enum FixtureError: Error { case encoding, startup }
+}
 
-        init(view: UIView) throws {
-            let layers = Self.layers(in: view.layer)
-            sampleLayer = layers.compactMap { $0 as? AVSampleBufferDisplayLayer }.first
-            player = layers.compactMap { ($0 as? AVPlayerLayer)?.player }.first
-            if let player {
-                let output = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
-                try XCTUnwrap(player.currentItem).add(output)
-                self.output = output
-            } else {
-                output = nil
-                _ = try XCTUnwrap(sampleLayer, "Require a real render surface.")
-            }
-        }
+@MainActor
+final class HostedPlaybackFrameProbe {
+    private let sampleLayer: AVSampleBufferDisplayLayer?
+    private let player: AVPlayer?
+    private let output: AVPlayerItemVideoOutput?
 
-        func close() {
-            if let output { player?.currentItem?.remove(output) }
-        }
-
-        func fingerprint() -> UInt64? {
-            let pixel: CVPixelBuffer?
-            if let player, let output {
-                pixel = output.copyPixelBuffer(forItemTime: player.currentTime(), itemTimeForDisplay: nil)
-            } else {
-                pixel = sampleLayer?.sampleBufferRenderer.displayedPixelBuffer()
-            }
-            guard let pixel else { return nil }
-            CVPixelBufferLockBaseAddress(pixel, .readOnly)
-            defer { CVPixelBufferUnlockBaseAddress(pixel, .readOnly) }
-            let planar = CVPixelBufferIsPlanar(pixel)
-            let address = planar ? CVPixelBufferGetBaseAddressOfPlane(pixel, 0) : CVPixelBufferGetBaseAddress(pixel)
-            let length = planar
-                ? CVPixelBufferGetBytesPerRowOfPlane(pixel, 0) * CVPixelBufferGetHeightOfPlane(pixel, 0)
-                : CVPixelBufferGetBytesPerRow(pixel) * CVPixelBufferGetHeight(pixel)
-            guard let address, length > 0 else { return nil }
-            let bytes = address.assumingMemoryBound(to: UInt8.self)
-            return stride(from: 0, to: length, by: max(1, length / 256)).reduce(UInt64(0)) {
-                ($0 &* 31) &+ UInt64(bytes[$1])
-            }
-        }
-
-        private static func layers(in root: CALayer) -> [CALayer] {
-            [root] + (root.sublayers ?? []).flatMap { layers(in: $0) }
+    init(view: UIView) throws {
+        let layers = Self.layers(in: view.layer)
+        sampleLayer = layers.compactMap { $0 as? AVSampleBufferDisplayLayer }.first
+        player = layers.compactMap { ($0 as? AVPlayerLayer)?.player }.first
+        if let player {
+            let output = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
+            try XCTUnwrap(player.currentItem).add(output)
+            self.output = output
+        } else {
+            output = nil
+            _ = try XCTUnwrap(sampleLayer, "Require a real render surface.")
         }
     }
 
-    private enum FixtureError: Error { case encoding, startup }
+    func close() {
+        if let output { player?.currentItem?.remove(output) }
+    }
+
+    func fingerprint() -> UInt64? {
+        let pixel: CVPixelBuffer?
+        if let player, let output {
+            pixel = output.copyPixelBuffer(forItemTime: player.currentTime(), itemTimeForDisplay: nil)
+        } else {
+            pixel = sampleLayer?.sampleBufferRenderer.displayedPixelBuffer()
+        }
+        guard let pixel else { return nil }
+        CVPixelBufferLockBaseAddress(pixel, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixel, .readOnly) }
+        let planar = CVPixelBufferIsPlanar(pixel)
+        let address = planar ? CVPixelBufferGetBaseAddressOfPlane(pixel, 0) : CVPixelBufferGetBaseAddress(pixel)
+        let length = planar
+            ? CVPixelBufferGetBytesPerRowOfPlane(pixel, 0) * CVPixelBufferGetHeightOfPlane(pixel, 0)
+            : CVPixelBufferGetBytesPerRow(pixel) * CVPixelBufferGetHeight(pixel)
+        guard let address, length > 0 else { return nil }
+        let bytes = address.assumingMemoryBound(to: UInt8.self)
+        return stride(from: 0, to: length, by: max(1, length / 256)).reduce(UInt64(0)) {
+            ($0 &* 31) &+ UInt64(bytes[$1])
+        }
+    }
+
+    private static func layers(in root: CALayer) -> [CALayer] {
+        [root] + (root.sublayers ?? []).flatMap { layers(in: $0) }
+    }
 }
 
 private actor SourceGate {

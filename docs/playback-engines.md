@@ -803,7 +803,13 @@ evidence until that attempt ends. Recoverable request failures are not latched
 as terminal engine errors. The relay does not automatically retry a provider
 refusal or substitute an unadvertised stream format.
 
-Raw live transport streams (`ts`, `m2ts`, `mts`) use Aether's supported `fastZap`
+Single-channel Live TV requests Aether's fast join when the buffer is Automatic
+and no local rewind window is requested. In that case raw MPEG-TS uses the
+direct sample-buffer host, which can hardware-decode eligible H.264; HLS keeps
+its native route. Multiview, a manual buffer, and local rewind keep their normal
+buffering and routing. A stream probe takes precedence over the URL extension.
+
+On the ingest route, raw live transport streams (`ts`, `m2ts`, `mts`) use Aether's `fastZap`
 join profile. Unlike HLS, these sources have no existing playlist window to
 fetch: the standard full-holdback gate can wait longer than AVPlayer's initial
 playlist timeout on a long-GOP channel. Fast start permits a shallower initial
@@ -861,8 +867,8 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/a2e2dcf8f217fbee10df3eda25b07ed53648b3ef)
-at commit `a2e2dcf8f217fbee10df3eda25b07ed53648b3ef`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/419268771e7033823755d2a9d71274e618bae74d)
+at commit `419268771e7033823755d2a9d71274e618bae74d`, integrating upstream
 **7.78.0** (`be269bb8ce92bd983bb9210636accbbc88060b70`).
 Playback diagnostics show `AetherEngine v7.78.0`, read from the linked engine
 rather than a duplicated version constant. The exact fork commit remains in
