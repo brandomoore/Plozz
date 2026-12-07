@@ -46,7 +46,7 @@ that every change in that PR was adopted.
 
 ## moofone
 
-11 merged or adopted PRs. [Profile](https://github.com/moofone)
+12 merged or adopted PRs. [Profile](https://github.com/moofone)
 
 - Saved guide-index answers for IPTV guide batches:
   [#456](https://github.com/brandomoore/Plozz/pull/456), integrated with
@@ -76,6 +76,10 @@ that every change in that PR was adopted.
   [#551](https://github.com/brandomoore/Plozz/pull/551),
   [#552](https://github.com/brandomoore/Plozz/pull/552),
   [#553](https://github.com/brandomoore/Plozz/pull/553).
+- Single-channel Live TV fast join and direct transport-stream playback:
+  [#554](https://github.com/brandomoore/Plozz/pull/554), built on
+  [AetherEngine#3](https://github.com/brandomoore/AetherEngine/pull/3) and
+  [AetherEngine#4](https://github.com/brandomoore/AetherEngine/pull/4).
 
 ## kristofferR
 

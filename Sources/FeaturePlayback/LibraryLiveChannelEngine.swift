@@ -135,6 +135,7 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
             switch input {
             case .stream:
                 installCallbacks(stamp: stamp, scheduled: false)
+                applyOutputPolicy()
                 try await underlyingEngine.loadChannel(input, localRewind: localRewind)
             case .archive(let url, let headers, let duration):
                 installCallbacks(stamp: stamp, scheduled: false)
@@ -202,7 +203,7 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
         isLoading = true
         self.initialErrorsAreThrown = initialErrorsAreThrown
         let next = Task { @MainActor [weak self] in
-            await barrier.value
+            if let barrier { await barrier.value }
             guard let self else { throw CancellationError() }
             try self.check(stamp)
             try await load(stamp)
@@ -261,7 +262,7 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
     /// Every source waits for the preceding load AND teardown, including loads
     /// whose provider ignores cancellation. No old task can stop a newer pane.
     @discardableResult
-    private func invalidateSource(preserveDisplayMode: Bool) -> Task<Void, Never> {
+    private func invalidateSource(preserveDisplayMode: Bool) -> Task<Void, Never>? {
         generation = UUID()
         let previous = operation
         let previousCleanup = cleanup
@@ -286,6 +287,10 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
             session.stop()
         } else if hadSource {
             underlyingEngine.stop(preserveDisplayMode: preserveDisplayMode || outputPolicy.sharesAudioSession)
+        }
+        guard previousCleanup != nil || previous != nil || session != nil || hadSource else {
+            cleanup = nil
+            return nil
         }
         let engine = underlyingEngine
         let preserve = preserveDisplayMode || outputPolicy.sharesAudioSession
