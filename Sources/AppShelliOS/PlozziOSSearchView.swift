@@ -19,11 +19,16 @@ struct PlozziOSSearchView: View {
     var body: some View {
         if appModel.isActiveProfileAuthorized {
             let audience = PlozziOSSearchAudience(appModel)
-            PlozziOSSearchPage(
+            let page = PlozziOSSearchPage(
                 appModel: appModel, audience: audience,
                 onShowSettings: onShowSettings, keepsNavigationBar: keepsNavigationBar
             )
             .id(audience)
+            if #available(iOS 26.0, *) {
+                page.scrollEdgeEffectHidden(true, for: .top)
+            } else {
+                page
+            }
         }
     }
 }
@@ -59,8 +64,6 @@ private struct PlozziOSSearchPage: View {
     @Environment(\.plozziOSSearchFocusRequest) private var focusRequest
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var isSearchFocused: Bool
-    @Namespace private var pageSpace
-    @State private var titlePosition = TitlePosition()
     @State private var fieldBarHeight: CGFloat = 0
     @State private var viewModel: SearchViewModel
     @State private var browseState = LazyViewState<DiscoverBrowseModel>()
@@ -117,56 +120,56 @@ private struct PlozziOSSearchPage: View {
         let isEditing = isSearchFocused || hasQuery
         let heading = PlozziOSSearchTitle(filterModel: browse, onShowSettings: onShowSettings)
             .padding(.bottom, 12)
-            .onGeometryChange(for: TitlePosition.self) { proxy in
-                let frame = proxy.frame(in: .named(pageSpace))
-                return TitlePosition(fieldTop: max(0, frame.maxY), scrolled: frame.minY < -1)
-            } action: { titlePosition = $0 }
+            .anchorPreference(key: SearchHeadingBounds.self, value: .bounds) { $0 }
             .opacity(isEditing ? 0 : 1)
             .allowsHitTesting(!isEditing)
             .accessibilityHidden(isEditing)
-        ZStack(alignment: .top) {
-            ZStack {
-                if audience.allowsDiscovery, let browse {
-                    PlozziOSDiscoverView(appModel: appModel, browseModel: browse, isActive: isActive && !hasQuery) {
-                        VStack(spacing: 0) {
-                            heading
-                            Color.clear.frame(height: fieldBarHeight)
-                        }
-                    }
-                    .id(locale.identifier)
-                    .ignoresSafeArea(.keyboard, edges: .bottom)
-                    .opacity(hasQuery ? 0 : 1)
-                    .scrollDisabled(hasQuery)
-                    .allowsHitTesting(!hasQuery)
-                    .accessibilityHidden(hasQuery)
-                } else {
+        ZStack {
+            if audience.allowsDiscovery, let browse {
+                PlozziOSDiscoverView(appModel: appModel, browseModel: browse, isActive: isActive && !hasQuery) {
                     VStack(spacing: 0) {
                         heading
+                        Color.clear.frame(height: fieldBarHeight)
+                    }
+                }
+                .id(locale.identifier)
+                .ignoresSafeArea(.keyboard, edges: .bottom)
+                .opacity(hasQuery ? 0 : 1)
+                .scrollDisabled(hasQuery)
+                .allowsHitTesting(!hasQuery)
+                .accessibilityHidden(hasQuery)
+            } else {
+                VStack(spacing: 0) {
+                    if !isEditing { heading }
+                    if !audience.allowsDiscovery && !hasQuery {
+                        ContentUnavailableView(
+                            "Search your libraries",
+                            systemImage: "magnifyingglass",
+                            description: Text("Find titles, cast, and crew across your libraries.")
+                        )
+                        .padding(.top, fieldBarHeight)
+                    } else {
                         Spacer()
                     }
                 }
-                if hasQuery {
-                    searchOutcome
-                        .padding(.top, fieldBarHeight)
-                } else if !audience.allowsDiscovery {
-                    ContentUnavailableView(
-                        "Search your libraries",
-                        systemImage: "magnifyingglass",
-                        description: Text("Find titles, cast, and crew across your libraries.")
-                    )
-                    .padding(.top, fieldBarHeight + (isEditing ? 0 : titlePosition.fieldTop))
-                }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .simultaneousGesture(TapGesture().onEnded { isSearchFocused = false })
-            PlozziOSSearchFieldBar(query: $viewModel.query, isFocused: $isSearchFocused,
-                                   isActive: isEditing, showsGlass: isEditing || titlePosition.scrolled)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fieldBarHeight = $0 }
-                .offset(y: isEditing ? 0 : titlePosition.fieldTop)
-                .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: isEditing)
+            if hasQuery { searchOutcome }
         }
-        .coordinateSpace(name: pageSpace)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .simultaneousGesture(TapGesture().onEnded { isSearchFocused = false })
+        .overlayPreferenceValue(SearchHeadingBounds.self) { anchor in
+            GeometryReader { proxy in
+                let heading = anchor.map { proxy[$0] } ?? .zero
+                PlozziOSSearchFieldBar(query: $viewModel.query, isFocused: $isSearchFocused,
+                                       isActive: isEditing, showsGlass: isEditing || heading.minY < -1)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fieldBarHeight = $0 }
+                    // Move the native text and material together, outside the surface crossfade.
+                    .geometryGroup()
+                    .offset(y: isEditing ? 0 : max(0, heading.maxY))
+                    .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: isEditing)
+            }
+        }
         // Compact tabs do not need a second bar above the explicit Search header.
         // Regular-width iPad keeps the bar so the system sidebar toggle remains
         // reachable when the adaptable tab sidebar is collapsed.
@@ -205,9 +208,11 @@ private struct PlozziOSSearchPage: View {
         }
     }
 
-    private struct TitlePosition: Equatable {
-        var fieldTop: CGFloat = 0
-        var scrolled = false
+    private struct SearchHeadingBounds: PreferenceKey {
+        static var defaultValue: Anchor<CGRect>? { nil }
+        static func reduce(value: inout Anchor<CGRect>?, nextValue: () -> Anchor<CGRect>?) {
+            value = nextValue() ?? value
+        }
     }
 
     private struct SearchRequest: Equatable {
@@ -221,9 +226,11 @@ private struct PlozziOSSearchPage: View {
         switch viewModel.state {
         case .idle, .loading:
             ProgressView("Searching…")
+                .padding(.top, fieldBarHeight)
         case .empty:
             PlozzEmptyStateView("No results. Try a different search.", imageSize: 96)
                 .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
+                .padding(.top, fieldBarHeight)
         case let .failed(error):
             ContentUnavailableView {
                 Label("Search unavailable", systemImage: "exclamationmark.triangle")
@@ -232,8 +239,9 @@ private struct PlozziOSSearchPage: View {
             } actions: {
                 Button("Try Again") { revision &+= 1 }
             }
+            .padding(.top, fieldBarHeight)
         case let .loaded(sections):
-            PlozziOSSearchResults(sections: sections, selection: selection) { scope in
+            PlozziOSSearchResults(sections: sections, selection: selection, headerHeight: fieldBarHeight) { scope in
                 selection = scope
                 isSearchFocused = false
             }
@@ -248,6 +256,7 @@ private struct PlozziOSSearchResults: View {
     @Environment(\.plozzMetrics) private var metrics
     let sections: [SearchSection]
     let selection: SearchSection.Kind
+    let headerHeight: CGFloat
     let onSelect: (SearchSection.Kind) -> Void
 
     var body: some View {
@@ -257,7 +266,7 @@ private struct PlozziOSSearchResults: View {
         let people = sections.first { $0.kind == scope }?.people ?? []
         let outside = Set(sections.first { $0.kind == .notInLibrary }?.items.map(\.stablePresentationID) ?? [])
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: metrics.sectionTitleSpacing) {
+            VStack(alignment: .leading, spacing: metrics.sectionTitleSpacing) {
                 PlozzContentTabs(
                     options: scopes, id: \.self, selection: scope,
                     horizontalInset: PlozziOSPageHeaderLayout.horizontalInset,
@@ -298,6 +307,7 @@ private struct PlozziOSSearchResults: View {
                 .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
             }
             .padding(.vertical)
+            .padding(.top, headerHeight)
         }
         .scrollDismissesKeyboard(.interactively)
         .scrollClipDisabled()
@@ -408,16 +418,17 @@ private struct PlozziOSSearchFieldBar: View {
             // Keep both surfaces mounted; replacing the field on focus loses
             // its first responder and can interrupt typing.
             ZStack {
-                flat.opacity(showsGlass ? 0 : 1)
+                flat.animation(surfaceTransition) { $0.opacity(showsGlass ? 0 : 1) }
                 Color.clear
                     .glassEffect(.regular, in: Capsule())
-                    .opacity(showsGlass ? 1 : 0)
+                    .animation(surfaceTransition) { $0.opacity(showsGlass ? 1 : 0) }
             }
-            .animation(reduceMotion ? nil : .smooth(duration: 0.4), value: showsGlass)
         } else {
             flat
         }
     }
+
+    private var surfaceTransition: Animation? { reduceMotion ? nil : .smooth(duration: 0.4) }
 }
 
 private struct PlozziOSSearchResultRow: View {

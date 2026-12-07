@@ -257,9 +257,10 @@ uses a flat theme-aware capsule at rest, crossfading to native Liquid Glass
 as Discover scrolls, while focused, or with a nonempty query on iOS 26 and later. Both background
 layers stay mounted so editing never replaces the text field. Reduce Transparency
 and older systems retain the flat surface; Reduce Motion skips the crossfade.
-Results start below the transparent header but draw beyond their scroll viewport
-behind its individual glass controls, without a full-width background. The
-header stays above the results for drawing and hit testing.
+The results scroll view fills the page. Its content starts below the field, so
+filters and results can scroll behind the individual glass controls without
+being clipped at the field's lower edge. Search suppresses the system's
+full-width top fade, not the glass on the controls themselves.
 The resting input reuses `settingsGroupSurface` with a capsule shape, including
 its gradient-aware wash, theme borders/shadows, and Reduce Transparency fallback.
 Compact widths use a single list of artwork-and-text rows. Regular iPad widths
@@ -270,9 +271,9 @@ matches. Selecting a result type dismisses the keyboard without clearing the
 query. Discover-only matches carry an availability cue even in mixed results.
 Search results use a standard navigation push rather than an artwork zoom, so
 interactive Back does not scale the Search page into an inset background.
-Discover's title, profile and filter scroll with its feeds. The field follows
-them until it reaches the top, then stays there. Editing brings the same field
-to the top and reveals Cancel. Cancel clears the query and dismisses the
+Discover's title, profile and filter scroll with its feeds. The text, icon and
+capsule move together until the field reaches the top, then stay pinned.
+Editing brings the same field to the top and reveals Cancel. Cancel clears the query and dismisses the
 keyboard without resetting Discover's vertical position or its horizontal
 rails. More keeps its native Back control above the scrolling page heading.
 Theme text colors keep it legible in light, dark, and black appearances. The native

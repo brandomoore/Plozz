@@ -82,7 +82,12 @@ struct SearchKeyboardInteractionFixture: View {
                 }
         }
         .overlay(alignment: .bottom) {
-            if surfaceCheck {
+            if ProcessInfo.processInfo.arguments.contains("--search-scroll-probe") {
+                HStack {
+                    Button("Position Discover filter") { scrollDiscover(to: 64) }
+                    Button("Restore Discover position") { scrollDiscover(to: 0) }
+                }
+            } else if surfaceCheck {
                 Button(showsSearch ? "Hide search fixture" : "Search fixture hidden") { showsSearch = false }
             }
         }
@@ -101,11 +106,26 @@ struct SearchKeyboardInteractionFixture: View {
         .environment(\.locale, Locale(identifier: "en_US"))
         .preferredColorScheme(palette.isLight ? .light : .dark)
     }
+
+    private func scrollDiscover(to offset: CGFloat) {
+        func verticalScroll(in view: UIView) -> UIScrollView? {
+            if let scroll = view as? UIScrollView, scroll.contentSize.height > scroll.bounds.height + 64 {
+                return scroll
+            }
+            return view.subviews.lazy.compactMap { verticalScroll(in: $0) }.first
+        }
+        guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first,
+              let scroll = verticalScroll(in: window) else {
+            preconditionFailure("Discover fixture has no scrollable page")
+        }
+        scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: offset - scroll.adjustedContentInset.top), animated: false)
+    }
 }
 
-private struct SearchFixtureHTTP: HTTPClient {
+struct SearchFixtureHTTP: HTTPClient {
     let posterRail: Bool
     private static let posterPath = "/plozz-discover-scroll-fixture.png"
+    static let posterURL = URL(string: "https://image.tmdb.org/t/p/w500\(posterPath)")!
 
     @MainActor static func seedPoster() {
         let bounds = CGRect(x: 0, y: 0, width: 64, height: 96)
@@ -114,9 +134,8 @@ private struct SearchFixtureHTTP: HTTPClient {
             UIColor.magenta.setFill()
             context.fill(bounds)
         }
-        let source = URL(string: "https://image.tmdb.org/t/p/w500\(posterPath)")!
         for variant in ArtworkImageVariant.allCases {
-            let url = variant.requestURL(for: source)
+            let url = variant.requestURL(for: posterURL)
             let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
                                            headerFields: ["Content-Type": "image/png", "Cache-Control": "max-age=3600"])!
             ArtworkSession.shared.configuration.urlCache!.storeCachedResponse(
