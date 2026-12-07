@@ -5,6 +5,26 @@ import CoreModels
 @testable import ProviderSubsonic
 
 final class SubsonicProviderTests: XCTestCase {
+    func testAvatarUsesAuthenticatedUsernameAndDistinguishesMissingFromDenied() async throws {
+        for (code, xml) in [(70, false), (50, false), (70, true), (50, true)] {
+            let provider = try makeProvider(StubHTTP { endpoint in
+                XCTAssertEqual(endpoint.path, "/rest/getAvatar.view")
+                XCTAssertEqual(endpoint.queryItems.first { $0.name == "username" }?.value, "listener")
+                XCTAssertEqual(endpoint.redirectPolicy, .sameOrigin)
+                if xml { return #"<subsonic-response status="failed"><error code="\#(code)"/></subsonic-response>"# }
+                return #"{"subsonic-response":{"status":"failed","error":{"code":\#(code)}}}"#
+            })
+            do {
+                let result = try await provider.currentProfilePhoto()
+                XCTAssertEqual(code, 70)
+                XCTAssertNil(result)
+            } catch {
+                XCTAssertEqual(code, 50)
+                XCTAssertEqual(error as? AppError, .accessRestricted)
+            }
+        }
+    }
+
     func testAddressPreservesSubpathAndRejectsCredentialURLs() throws {
         XCTAssertEqual(try SubsonicClient.normalizeAddress("https://example.test/music/rest/").absoluteString,
                        "https://example.test/music")

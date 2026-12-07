@@ -249,6 +249,10 @@ public protocol MediaProvider: Sendable {
     /// and tag results. The default ignores the exclusions (safe fail-open).
     func search(query: String, limit: Int, excludingLibraries disabledLibraryIDs: [String]) async throws -> [MediaItem]
 
+    /// Interactive Search may also retrieve titles credited to a matching person.
+    /// Return the matching native credits in `people` and keep the same library scope.
+    func searchIncludingCredits(query: String, limit: Int, excludingLibraries disabledLibraryIDs: [String]) async throws -> MediaSearchPage
+
     // MARK: Playback
 
     /// Resolve a playable stream (+ tracks + resume point) for an item.
@@ -676,6 +680,11 @@ public extension MediaProvider {
     func person(named name: String) async throws -> MediaPerson? { nil }
 
     var searchesOnDevice: Bool { false }
+
+    func searchIncludingCredits(query: String, limit: Int, excludingLibraries disabledLibraryIDs: [String]) async throws -> MediaSearchPage {
+        let titles = try await search(query: query, limit: limit, excludingLibraries: disabledLibraryIDs)
+        return MediaSearchPage(candidates: titles, query: LibrarySearchQuery(query), limit: limit)
+    }
 
     /// Providers with scoped server queries can filter before retrieval. A sparse
     /// unscoped row cannot prove membership when a library is explicitly excluded.

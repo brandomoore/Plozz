@@ -937,6 +937,7 @@ public final class ProfilesModel {
         plexHomeUserAvatarURL: String? = nil,
         plexHomeUserBindings: [String: PlexHomeUserBinding]? = nil,
         avatarImageURL: String? = nil,
+        avatarPhotoSource: ProfilePhotoSource? = nil,
         avatarEmoji: String? = nil,
         avatarEmojiColorIndex: Int? = nil,
         /// Set at CREATION, not by a follow-up `update`, so the profile is never
@@ -960,6 +961,7 @@ public final class ProfilesModel {
             plexHomeUserAvatarURL: plexHomeUserAvatarURL,
             plexHomeUserBindings: plexHomeUserBindings,
             avatarImageURL: avatarImageURL,
+            avatarPhotoSource: avatarPhotoSource,
             avatarEmoji: avatarEmoji,
             avatarEmojiColorIndex: avatarEmojiColorIndex,
             plexHomeImportIdentity: plexHomeImportIdentity
@@ -1166,6 +1168,23 @@ public final class ProfilesModel {
         profiles = updated
     }
 
+    public func applyServerPhoto(_ url: URL?, source: ProfilePhotoSource,
+                                 legacySource: (String?) -> ProfilePhotoSource?) throws {
+        var updated = profiles
+        for index in updated.indices where updated[index].pendingSyncedDeletion != true {
+            let current = updated[index]
+            if (current.avatarPhotoSource ?? legacySource(current.avatarImageURL)) == source {
+                updated[index].avatarPhotoSource = source
+                updated[index].avatarImageURL = url?.absoluteString
+            }
+        }
+        guard updated != profiles else { return }
+        guard try store.readProfiles() == profiles else { throw AccountSelectionError.unavailable }
+        store.saveProfiles(updated)
+        guard try store.readProfiles() == updated else { throw AccountSelectionError.unavailable }
+        profiles = updated
+    }
+
     // MARK: First-run setup
 
     /// Whether the one-time first-run profile setup has completed.
@@ -1195,10 +1214,12 @@ public final class ProfilesModel {
     /// whoever just signed in. Only the default profile is touched, and empty
     /// values are ignored. Returns the updated profile (`nil` if none exists).
     @discardableResult
-    public func seedDefaultProfileIdentity(name: String, avatarImageURL: String?) -> Profile? {
+    public func seedDefaultProfileIdentity(name: String, avatarImageURL: String?,
+                                           photoSource: ProfilePhotoSource? = nil) -> Profile? {
         guard var profile = profiles.first else { return nil }
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedName.isEmpty { profile.name = trimmedName }
+        if let photoSource { profile.avatarPhotoSource = photoSource }
         if let avatarImageURL,
            !avatarImageURL.trimmingCharacters(in: .whitespaces).isEmpty {
             profile.avatarImageURL = avatarImageURL

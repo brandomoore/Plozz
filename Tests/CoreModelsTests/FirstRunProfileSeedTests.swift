@@ -27,6 +27,34 @@ final class FirstRunProfileSeedStoreTests: XCTestCase {
 
 @MainActor
 final class FirstRunProfileSeedModelTests: XCTestCase {
+    func testBorrowedPhotoFollowsRemovalAndReplacementUntilViewerChoosesAnEmoji() throws {
+        let defaults = makeDefaults()
+        let model = ProfilesModel(store: ProfileStore(defaults: defaults))
+        let source = ProfilePhotoSource(accountID: "other-account", homeUserID: "borrowed-user")
+        let old = "https://fixture.test/original"
+        let new = URL(string: "https://fixture.test/replacement")!
+        model.seedDefaultProfileIdentity(name: "Viewer", avatarImageURL: old)
+        try model.applyServerPhoto(nil, source: source) { $0 == old ? source : nil }
+        XCTAssertNil(model.activeProfile.avatarImageURL)
+        XCTAssertEqual(model.activeProfile.avatarPhotoSource, source)
+        try model.applyServerPhoto(new, source: source) { _ in nil }
+        let reopened = ProfilesModel(store: ProfileStore(defaults: defaults)).activeProfile
+        XCTAssertEqual(reopened.avatarImageURL, new.absoluteString)
+        let portable = ProfileSyncDTO(profile: reopened)
+        XCTAssertNil(portable.avatarImageURL)
+        XCTAssertEqual(portable.makeProfile().avatarPhotoSource, source)
+        XCTAssertEqual(portable.merged(into: reopened).avatarImageURL, new.absoluteString)
+        XCTAssertNil(reopened.homeUserBinding(forPlexAccount: source.accountID))
+        XCTAssertNil(reopened.linkedAccountID)
+        var emoji = reopened
+        emoji.avatarPhotoSource = nil
+        emoji.avatarImageURL = nil
+        emoji.avatarEmoji = "X"
+        model.update(emoji)
+        try model.applyServerPhoto(new, source: source) { _ in nil }
+        XCTAssertEqual(model.activeProfile, emoji)
+    }
+
     private func makeDefaults() -> UserDefaults {
         let suite = "FirstRunProfileSeedModelTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

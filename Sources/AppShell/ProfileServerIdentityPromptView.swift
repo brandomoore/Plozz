@@ -107,7 +107,7 @@ struct ProfileServerIdentityPromptView: View {
                                     )
                                 } label: {
                                     PlexHomeUserRow(
-                                        user: user,
+                                        user: user, account: account,
                                         showsOwnerBadge: user.isAdmin
                                     )
                                 }

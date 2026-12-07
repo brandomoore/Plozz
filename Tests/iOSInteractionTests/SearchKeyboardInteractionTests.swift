@@ -33,6 +33,7 @@ final class SearchKeyboardInteractionTests: XCTestCase {
 
     func testBlankSpaceDismissesKeyboardBeforeEnteringQuery() {
         let field = launch()
+        XCTAssertEqual(field.placeholderValue, "Movies, shows, and people")
         assertKeyboardDismissed()
         focus(field)
         tapBelowHeader(field)
@@ -41,6 +42,63 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         focus(field)
         field.typeText("empty")
         XCTAssertEqual(field.value as? String, "empty")
+    }
+
+    func testPersonResultOpensFromCastFilterAndKeepsQueryOnReturn() {
+        let field = launch(arguments: ["--search-kids", "--search-hidden-library"])
+        focus(field)
+        field.typeText("Alex Rivera")
+        let portrait = app.buttons["search-person-search-keyboard:director"]
+        XCTAssertTrue(result("credited").waitForExistence(timeout: 8))
+        XCTAssertFalse(result("hidden").exists)
+        XCTAssertTrue(portrait.exists)
+        app.buttons["search-scope-castAndCrew"].tap()
+        XCTAssertFalse(result("credited").exists)
+        XCTAssertTrue(portrait.isHittable)
+        portrait.tap()
+        XCTAssertTrue(app.staticTexts["Alex Rivera"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Known for"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Hidden credit")).firstMatch.exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(portrait.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Alex Rivera")
+    }
+
+    func testNamesakePortraitsOpenDistinctFilmographies() {
+        let field = launch(arguments: ["--search-kids"])
+        focus(field)
+        field.typeText("Steve McQueen")
+        let filter = app.buttons["search-scope-castAndCrew"]
+        XCTAssertTrue(filter.waitForExistence(timeout: 8))
+        filter.tap()
+        for (id, title, unrelated) in [("classic", "Bullitt", "Widows"), ("filmmaker", "Widows", "Bullitt")] {
+            let row = app.buttons["search-person-search-keyboard:\(id)"]
+            XCTAssertTrue(row.label.contains(title))
+            row.tap()
+            XCTAssertTrue(app.staticTexts["Known for"].firstMatch.waitForExistence(timeout: 5))
+            let credits = app.descendants(matching: .any)
+            XCTAssertTrue(credits.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch.exists)
+            XCTAssertFalse(credits.matching(NSPredicate(format: "label CONTAINS %@", unrelated)).firstMatch.exists)
+            app.navigationBars.buttons.firstMatch.tap()
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+        }
+    }
+
+    func testCompletedPersonSearchKeepsPlayableCreditBeforeKnownForAndTitleOnlyInMovies() {
+        let field = launch(arguments: ["--search-with-discover", "--search-hidden-library"])
+        focus(field)
+        field.typeText("Alex Rivera")
+        let knownFor = app.buttons["search-result-seer:movie:92"]
+        let textOnly = app.buttons["search-result-seer:movie:91"]
+        XCTAssertTrue(knownFor.waitForExistence(timeout: 8), "The discovery response must have arrived")
+        app.buttons["search-scope-topResults"].tap()
+        let listed = results.buttons.allElementsBoundByAccessibilityElement.map(\.identifier)
+            .filter { $0.hasPrefix("search-result-") || $0.hasPrefix("search-person-") }
+        XCTAssertEqual(listed, [result("credited").identifier, knownFor.identifier, "search-person-search-keyboard:director"])
+        XCTAssertFalse(textOnly.exists)
+        app.buttons["search-scope-movies"].tap()
+        XCTAssertTrue(textOnly.waitForExistence(timeout: 5))
+        XCTAssertTrue(textOnly.label.contains("Available to request"))
     }
 
     func testMixedResultsShowTypeYearAndEpisodeAndKeepQueryWhenFiltered() throws {
@@ -165,7 +223,7 @@ final class SearchKeyboardInteractionTests: XCTestCase {
     func testHiddenAndKidsProfilesStayLibraryOnly() {
         for arguments in [[], ["--search-with-discover", "--search-kids"]] {
             let field = launch(arguments: arguments)
-            XCTAssertTrue(app.staticTexts["Find movies, TV shows, and episodes across your servers."].exists)
+            XCTAssertTrue(app.staticTexts["Find titles, cast, and crew across your libraries."].exists)
             XCTAssertFalse(app.buttons["discover-filter-menu"].exists)
             focus(field)
             field.typeText("empty")

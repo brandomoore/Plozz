@@ -591,7 +591,13 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
     public func setAudioDelay(_ seconds: TimeInterval) { underlyingEngine.setAudioDelay(seconds) }
     public var audioDelaySeconds: TimeInterval { underlyingEngine.audioDelaySeconds }
     public var volumeBoost: PlayerVolumeBoost { underlyingEngine.volumeBoost }
-    public func setVolumeBoost(_ boost: PlayerVolumeBoost) { underlyingEngine.setVolumeBoost(boost) }
+    public var spatialBoostPrompt: SpatialBoostPrompt? { underlyingEngine.spatialBoostPrompt }
+    public func resolveSpatialBoost(_ prompt: SpatialBoostPrompt, keepOn: Bool) {
+        underlyingEngine.resolveSpatialBoost(prompt, keepOn: keepOn)
+    }
+    public func setVolumeBoost(_ boost: PlayerVolumeBoost, replacingSpatialAudio: Bool) {
+        underlyingEngine.setVolumeBoost(boost, replacingSpatialAudio: replacingSpatialAudio)
+    }
     public func setAudioDelayLive(_ seconds: TimeInterval) -> Bool { underlyingEngine.setAudioDelayLive(seconds) }
     public func setSubtitleDelay(_ seconds: TimeInterval) { underlyingEngine.setSubtitleDelay(seconds) }
     public func updateSubtitleStyle(_ style: SubtitleStyle) { underlyingEngine.updateSubtitleStyle(style) }

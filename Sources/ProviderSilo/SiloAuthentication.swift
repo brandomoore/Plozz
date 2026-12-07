@@ -65,6 +65,7 @@ public struct SiloProfile: Decodable, Sendable, Identifiable, Equatable {
     public let name: String
     public let has_pin: Bool
     public let is_child: Bool
+    public var avatar_url: String? = nil
 }
 
 public struct SiloDeviceChallenge: Decodable, Sendable, CustomStringConvertible {
@@ -184,6 +185,7 @@ public struct SiloAuthentication: Sendable {
             server: MediaServer(id: installationID, name: displayName, baseURL: baseURL, provider: .silo),
             userID: "\(tokens.user.id):\(profile.id)",
             userName: profile.name,
+            avatarURL: SiloProvider.resourceURL(profile.avatar_url, relativeTo: baseURL),
             deviceID: deviceID,
             accessToken: try credential.encoded())
     }

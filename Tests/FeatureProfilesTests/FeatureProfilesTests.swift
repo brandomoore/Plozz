@@ -57,7 +57,30 @@ final class ProfileDraftTests: XCTestCase {
 final class ProfilePhotoCandidateTests: XCTestCase {
     private func url(_ s: String) -> URL { URL(string: s)! }
 
+    func testNameEditDoesNotRestoreReplacedOrRemovedServerPhoto() {
+        let source = ProfilePhotoSource(accountID: "borrowed")
+        var profile = Profile(name: "Viewer", avatarImageURL: nil, avatarPhotoSource: source)
+        var draft = ProfileDraft(id: profile.id, name: "New name", avatarSymbol: "star", colorIndex: 0,
+                                 avatarImageURL: "https://example.test/old")
+        draft.applyAvatar(to: &profile)
+        XCTAssertNil(profile.avatarImageURL)
+        XCTAssertEqual(profile.avatarPhotoSource, source)
+        profile.avatarImageURL = "https://example.test/new"
+        draft.avatarPhotoSource = source
+        draft.applyAvatar(to: &profile)
+        XCTAssertEqual(profile.avatarImageURL, "https://example.test/new")
+        draft.avatarImageURL = nil
+        draft.avatarPhotoSource = nil
+        draft.avatarEmoji = "X"
+        draft.applyAvatar(to: &profile)
+        XCTAssertNil(profile.avatarPhotoSource)
+        XCTAssertNil(profile.avatarImageURL)
+        XCTAssertEqual(profile.avatarEmoji, "X")
+    }
+
     func testGravatarDefaultsAreRecognized() {
+        XCTAssertEqual(ServerProfilePhoto.gravatarPhotoProbe(url("https://gravatar.com/avatar/abc?s=240&default=mm")),
+                       url("https://gravatar.com/avatar/abc?s=240&d=404"))
         XCTAssertTrue(ProfilePhotoCandidate.isLikelyDefaultAvatar(
             url("https://www.gravatar.com/avatar/abc123?s=200&d=mm")))
         XCTAssertTrue(ProfilePhotoCandidate.isLikelyDefaultAvatar(

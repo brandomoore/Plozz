@@ -65,15 +65,10 @@ struct PlozziOSPlexPINView: View {
                     } else {
                         PINBadge {
                             if let url = request.homeUserAvatarURL.flatMap(URL.init(string:)) {
-                                AsyncImage(url: url) { phase in
-                                    switch phase {
-                                    case let .success(image):
-                                        image.resizable().scaledToFill()
-                                    default:
-                                        Image(systemName: "person.fill")
-                                            .font(.title)
-                                            .foregroundStyle(.secondary)
-                                    }
+                                FallbackAsyncImage(urls: [url], variant: .musicThumbnail) {
+                                    Image(systemName: "person.fill")
+                                        .font(.title)
+                                        .foregroundStyle(.secondary)
                                 }
                             } else {
                                 Image(systemName: "person.fill")

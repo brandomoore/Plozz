@@ -56,6 +56,9 @@ struct SearchKeyboardInteractionFixture: View {
         model.accountsProviders.tokenResolver = { _ in "fixture" }
         model.accountsProviders.reloadAccounts()
         model.selectProfile(profile.id)
+        if arguments.contains("--search-hidden-library") {
+            model.settings.homeVisibility.setEnabled(false, for: "\(account.id):hidden")
+        }
         model.settings.navigation.showsDiscoverInSearch = arguments.contains("--search-with-discover")
         model.settings.cardStyle.captions = .default
         model.settings.heroBackground.settings.detailMode = .off
@@ -69,6 +72,7 @@ struct SearchKeyboardInteractionFixture: View {
     var body: some View {
         NavigationStack {
             PlozziOSSearchView(appModel: appModel, onShowSettings: { showsSettings = true })
+                .plozziOSItemNavigation(appModel: appModel)
                 .opacity(showsSearch ? 1 : 0)
                 .accessibilityHidden(!showsSearch)
                 .background {
@@ -102,7 +106,15 @@ private struct SearchFixtureHTTP: HTTPClient {
         let json: String
         switch endpoint.path {
         case "/api/v1/search":
-            if endpoint.queryItems.contains(where: { $0.name == "query" && $0.value == "indicators" }) {
+            let query = endpoint.queryItems.first { $0.name == "query" }?.value
+            if query == "Alex Rivera" {
+                json = """
+                {"page":1,"totalPages":1,"totalResults":2,"results":[
+                {"id":91,"mediaType":"movie","title":"Alex Rivera"},
+                {"id":42,"mediaType":"person","name":"Alex Rivera","knownFor":[
+                {"id":92,"mediaType":"movie","title":"The Infiltrators"}]}]}
+                """
+            } else if query == "indicators" {
                 json = """
                 {"page":1,"totalPages":1,"totalResults":2,"results":[
                 {"id":91,"mediaType":"movie","title":"Outside movie"},
@@ -146,7 +158,25 @@ private actor SearchKeyboardProvider: MediaProvider {
     }
     func item(id: String) async throws -> MediaItem { Self.result(id: id) }
     func children(of itemID: String) async throws -> [MediaItem] { [] }
+    private var directorCredits: [MediaItem] {
+        let director = MediaPerson(id: "director", name: "Alex Rivera", kind: "Director", creditIdentity: "tmdb:person:42")
+        return [.init(id: "credited", title: "Sleep Dealer", kind: .movie, people: [director], libraryID: "movies"),
+                .init(id: "hidden", title: "Hidden credit", kind: .movie, people: [director], libraryID: "hidden")]
+    }
+    private var steveMcQueenCredits: [MediaItem] {
+        [.init(id: "bullitt", title: "Bullitt", kind: .movie,
+               people: [.init(id: "classic", name: "Steve McQueen", creditIdentity: "tmdb:person:13565")]),
+         .init(id: "widows", title: "Widows", kind: .movie,
+               people: [.init(id: "filmmaker", name: "Steve McQueen", creditIdentity: "tmdb:person:72757")])]
+    }
+    func items(withPerson personID: String, limit: Int) async throws -> [MediaItem] {
+        personID == "director" ? directorCredits : steveMcQueenCredits.filter { $0.people.contains { $0.id == personID } }
+    }
     func search(query: String, limit: Int) async throws -> [MediaItem] {
+        if query == "Steve McQueen" { return steveMcQueenCredits }
+        if query == "Alex Rivera" {
+            return directorCredits
+        }
         if query == "indicators" {
             return [.init(id: "counted", title: "Series with remaining episodes", kind: .series, unwatchedEpisodeCount: 12)]
         }

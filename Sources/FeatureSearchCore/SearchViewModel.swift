@@ -39,7 +39,7 @@ public final class SearchViewModel {
     /// is best effort. Failure omits discovery without authorizing another read.
     /// `nil` disables the discovery section entirely
     /// (the zero-cost path when Seerr isn't connected).
-    private let seerSearch: (@Sendable (String) async throws -> [MediaItem])?
+    private let seerSearch: (@Sendable (String) async throws -> MediaSearchPage)?
     /// Resolves season-level coverage only for a partial Seerr series that also
     /// matched a playable library result. The cue is shown only when at least one
     /// season is genuinely requestable, never from aggregate partial status alone.
@@ -56,7 +56,7 @@ public final class SearchViewModel {
         titleIndex: IdentityIndexSnapshotStore? = nil,
         spellingCorrection: (@MainActor (SearchTitleTypo) -> String?)? = nil,
         disabledLibraryKeys: @escaping () -> Set<String> = { [] },
-        seerSearch: (@Sendable (String) async throws -> [MediaItem])? = nil,
+        seerSearch: (@Sendable (String) async throws -> MediaSearchPage)? = nil,
         seerRequestAvailability: (@Sendable (MediaItem) async -> MediaRequestAvailability?)? = nil,
         diagnostics: PerformanceDiagnostics = .shared,
         searchDiagnostics: SearchDiagnosticJournal = .shared
@@ -119,7 +119,7 @@ public final class SearchViewModel {
         // — a Seerr outage yields `[]` and leaves the library results intact.
         let discoverySearch = seerSearch
         let delay = debounce
-        async let discoveryItemsTask: [MediaItem]? = {
+        async let discoveryItemsTask: MediaSearchPage? = {
             guard let discoverySearch else { return nil }
             do { try await Task.sleep(for: delay) } catch { return nil }
             guard !Task.isCancelled else { return nil }
@@ -128,7 +128,7 @@ public final class SearchViewModel {
 
         // The library search may throw only when EVERY account fails; capture that
         // rather than throwing, so a library outage still lets Seerr hits show.
-        var libraryItems: [MediaItem] = []
+        var libraryHits = LibraryHits()
         var searchedAccounts: [ResolvedAccount] = []
         var libraryError: AppError?
         let serverInfo = accounts.sourceServerInfo()
@@ -143,11 +143,12 @@ public final class SearchViewModel {
         }
         let keepExisting = loadedQuery == requested && state.value != nil
         do {
-            (libraryItems, searchedAccounts) = try await aggregatedSearch(accounts: accounts, query: searchQuery, disabledKeys: keys,
+            (libraryHits, searchedAccounts) = try await aggregatedSearch(accounts: accounts, query: searchQuery, disabledKeys: keys,
                                                                           diagnosticSearch: diagnosticSearch) { hits in
                 guard !keepExisting, !hits.isEmpty, isCurrent() else { return }
                 let partial = SearchSection.rankedSections(
-                    library: deduplicated(hits), discovery: [], query: searchQuery, limit: limit
+                    library: deduplicated(hits.items), discovery: [], query: searchQuery, limit: limit,
+                    people: SearchPerson.matches(hits.people, query: searchQuery, limit: limit)
                 )
                 loadedQuery = requested
                 state = .loaded(partial)
@@ -159,26 +160,29 @@ public final class SearchViewModel {
         }
 
         let literalDiscovery = await discoveryItemsTask
-        var discoveryItems = literalDiscovery ?? []
+        var discoveryItems = literalDiscovery?.items ?? []
         guard isCurrent() else { return }
+        var libraryItems = libraryHits.items
+        let discoveryPeople = literalDiscovery.map { SearchPerson.candidates(in: $0, accountID: nil) } ?? []
+        let people = SearchPerson.matches(libraryHits.people + discoveryPeople, query: searchQuery, limit: limit)
 
         // A successful literal result anywhere (including a provider's alias or
         // metadata match) wins outright. Never retry a failed or forbidden source.
-        let typo = libraryItems.isEmpty && discoveryItems.isEmpty ? SearchTitleTypo(searchQuery) : nil
+        let typo = libraryItems.isEmpty && discoveryItems.isEmpty && people.isEmpty ? SearchTitleTypo(searchQuery) : nil
         if let typo, !searchedAccounts.isEmpty || literalDiscovery != nil {
             let proposed = spellingCorrection(typo).flatMap { typo.accepts($0) ? $0 : nil }
             async let recoveredDiscovery: [MediaItem] = {
                 guard literalDiscovery != nil, let discoverySearch, let proposed, !Task.isCancelled else { return [] }
                 // Only a dictionary spelling of the user's input can go to Seerr.
                 // Never send a private library's title or identity to discovery.
-                let hits = (try? await discoverySearch(proposed)) ?? []
+                let hits = (try? await discoverySearch(proposed))?.items ?? []
                 return typo.confirmed(hits, correction: proposed)
             }()
             if !searchedAccounts.isEmpty, proposed != nil || titleIndex != nil {
                 do {
                     let lookup = TypoLookup(typo: typo, index: indexedTitles, scope: scope, spelling: proposed)
                     libraryItems = try await aggregatedSearch(accounts: searchedAccounts, query: searchQuery,
-                                                              disabledKeys: keys, diagnosticSearch: diagnosticSearch, lookup: lookup) { _ in }.items
+                                                              disabledKeys: keys, diagnosticSearch: diagnosticSearch, lookup: lookup) { _ in }.hits.items
                 } catch let error as AppError { libraryError = error }
                 catch { libraryError = .unknown("") }
             }
@@ -188,7 +192,7 @@ public final class SearchViewModel {
         let dedupedLibrary = deduplicated(libraryItems)
         let sections = SearchSection.rankedSections(
             library: dedupedLibrary, discovery: discoveryItems, query: searchQuery, limit: limit,
-            totalLimit: typo == nil ? nil : SearchTitleTypo.resultLimit
+            totalLimit: typo == nil ? nil : SearchTitleTypo.resultLimit, people: people, knownForIDs: literalDiscovery?.knownForIDs ?? []
         )
         outcome = libraryError == nil ? .succeeded : .failed
         metrics = .init(items: sections.first?.items.count ?? 0, rows: sections.count)
@@ -218,7 +222,7 @@ public final class SearchViewModel {
         state = .loaded(sections.map { section in
             SearchSection(kind: section.kind, items: section.items.map { item in
                 mutation.applied(to: item)
-            })
+            }, people: section.people)
         })
     }
 
@@ -253,7 +257,7 @@ public final class SearchViewModel {
                         into: section.items,
                         discoveryResults: discoveryResults,
                         requestableSeriesKeys: requestableSeriesKeys
-                    )
+                    ), people: section.people
                 )
             })
         }
@@ -361,6 +365,20 @@ public final class SearchViewModel {
         let spelling: String?
     }
 
+    private struct LibraryHits: Sendable {
+        var items: [MediaItem] = []
+        var people: [SearchPerson] = []
+        var isEmpty: Bool { items.isEmpty && people.isEmpty }
+
+        static func combining(_ sources: [Self], keepingFirst accountID: String?) -> Self {
+            var remaining = sources
+            let first = accountID.flatMap { id in remaining.firstIndex { $0.people.first?.accountID == id } }
+                .map { remaining.remove(at: $0) } ?? Self()
+            return Self(items: first.items + SearchViewModel.interleave(remaining.map(\.items)),
+                        people: first.people + remaining.flatMap(\.people))
+        }
+    }
+
     /// Searches every active account concurrently and round-robin interleaves the
     /// per-account hits, tagging each with its owning account so a tapped result
     /// routes to the right provider. Resilient: if some accounts fail their hits
@@ -368,11 +386,15 @@ public final class SearchViewModel {
     /// surfaced, so a single server being down still shows results from the rest.
     private func aggregatedSearch(
         accounts: [ResolvedAccount], query: LibrarySearchQuery, disabledKeys: Set<String>,
-        diagnosticSearch: SearchDiagnosticJournal.Search?, lookup: TypoLookup? = nil, onPartial: ([MediaItem]) -> Void
-    ) async throws -> (items: [MediaItem], successful: [ResolvedAccount]) {
+        diagnosticSearch: SearchDiagnosticJournal.Search?, lookup: TypoLookup? = nil, onPartial: (LibraryHits) -> Void
+    ) async throws -> (hits: LibraryHits, successful: [ResolvedAccount]) {
         let perAccountLimit = limit
         let delay = debounce
-        let results = await withTaskGroup(of: (Int, Result<[MediaItem], AppError>).self) { group in
+        // Keep an already visible filmography (and its portrait's owning route) ahead of slower accounts.
+        var firstPersonAccount = loadedQuery == query.text ? state.value?.first?.people.first(where: {
+            $0.accountID != nil && query.matchesFullPersonName($0.person.name)
+        })?.accountID : nil
+        let results = await withTaskGroup(of: (Int, Result<LibraryHits, AppError>).self) { group in
             for (index, resolved) in accounts.enumerated() {
                 let sourceIndex = lookup == nil ? index : self.accounts.firstIndex { $0.account.id == resolved.account.id } ?? index
                 group.addTask {
@@ -401,31 +423,32 @@ public final class SearchViewModel {
                                         correction = try await index.correction(lookup.typo, accountID: accountID,
                                                                                scope: lookup.scope, otherwise: lookup.spelling)
                                     } else { correction = lookup.spelling }
-                                    guard let correction else { return [MediaItem]() }
+                                    guard let correction else { return MediaSearchPage() }
                                     try Task.checkCancellation()
                                     let hits = try await resolved.provider.search(query: correction, limit: perAccountLimit,
                                                                                  excludingLibraries: disabledForAccount)
-                                    return lookup.typo.confirmed(hits, correction: correction)
+                                    return MediaSearchPage(items: lookup.typo.confirmed(hits, correction: correction))
                                 }
-                                let literalHits = try await resolved.provider.search(query: query.text, limit: perAccountLimit,
+                                let literalHits = try await resolved.provider.searchIncludingCredits(query: query.text, limit: perAccountLimit,
                                                                                     excludingLibraries: disabledForAccount)
-                                guard !Task.isCancelled, let stem = query.refinementTitle(after: literalHits) else { return literalHits }
+                                guard !Task.isCancelled, let stem = query.refinementTitle(after: literalHits.items) else { return literalHits }
                                 let yearHits: [MediaItem]
                                 do {
                                     yearHits = try await resolved.provider.search(query: stem, limit: perAccountLimit,
                                                                                  excludingLibraries: disabledForAccount)
                                 } catch {
-                                    if Task.isCancelled || (error as? AppError)?.deniesLibraryAccess == true || literalHits.isEmpty { throw error }
+                                    if Task.isCancelled || (error as? AppError)?.deniesLibraryAccess == true || literalHits.items.isEmpty { throw error }
                                     diagnostic?.noteYearRefinementFailure(error as? AppError ?? .unknown(""))
                                     return literalHits
                                 }
-                                var seen = Set(literalHits.map(\.id))
-                                let combined = literalHits + yearHits.filter { query.matchesExplicitYear($0) && seen.insert($0.id).inserted }
-                                return Array(query.ranked(combined).prefix(perAccountLimit))
+                                var seen = Set(literalHits.items.map(\.id))
+                                let combined = literalHits.items + yearHits.filter { query.matchesExplicitYear($0) && seen.insert($0.id).inserted }
+                                return MediaSearchPage(items: Array(query.ranked(combined).prefix(perAccountLimit)), people: literalHits.people)
                             }
                         }
-                        diagnostic?.finish(resultCount: hits.count)
-                        return (index, .success(hits.map { $0.taggingSource(accountID) }))
+                        diagnostic?.finish(resultCount: hits.items.count)
+                        return (index, .success(LibraryHits(items: hits.items.map { $0.taggingSource(accountID) },
+                                                            people: SearchPerson.candidates(in: hits, accountID: accountID))))
                     } catch let error as AppError {
                         diagnostic?.finish(error: error)
                         return (index, .failure(error))
@@ -435,25 +458,28 @@ public final class SearchViewModel {
                     }
                 }
             }
-            var byIndex: [Int: Result<[MediaItem], AppError>] = [:]
+            var byIndex: [Int: Result<LibraryHits, AppError>] = [:]
             var publishedFirst = false
             for await (index, result) in group {
                 byIndex[index] = result
                 let completed = byIndex.count == accounts.count
                 if completed && seerSearch != nil {
-                    onPartial(Self.interleave(accounts.indices.compactMap { index in
+                    onPartial(LibraryHits.combining(accounts.indices.compactMap { index in
                         guard case let .success(items)? = byIndex[index] else { return nil }
                         return items
-                    }))
+                    }, keepingFirst: firstPersonAccount))
                 } else if !completed, !publishedFirst, case let .success(hits) = result, !hits.isEmpty {
                     publishedFirst = true
+                    if firstPersonAccount == nil, hits.people.contains(where: { query.matchesFullPersonName($0.person.name) }) {
+                        firstPersonAccount = accounts[index].account.id
+                    }
                     onPartial(hits)
                 }
             }
-            return accounts.indices.map { byIndex[$0] ?? .success([]) }
+            return accounts.indices.map { byIndex[$0] ?? .success(LibraryHits()) }
         }
 
-        var groups: [[MediaItem]] = []
+        var groups: [LibraryHits] = []
         var firstError: AppError?
         var successful: [ResolvedAccount] = []
         for (account, result) in zip(accounts, results) {
@@ -466,11 +492,11 @@ public final class SearchViewModel {
             }
         }
         if successful.isEmpty, let firstError { throw firstError }
-        return (Self.interleave(groups), successful)
+        return (LibraryHits.combining(groups, keepingFirst: firstPersonAccount), successful)
     }
 
     /// Round-robin interleave preserving each account's relevance order.
-    static func interleave<T>(_ groups: [[T]]) -> [T] {
+    nonisolated static func interleave<T>(_ groups: [[T]]) -> [T] {
         let maxCount = groups.map(\.count).max() ?? 0
         var result: [T] = []
         for offset in 0..<maxCount {

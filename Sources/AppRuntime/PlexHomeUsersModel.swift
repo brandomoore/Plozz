@@ -853,6 +853,7 @@ public final class PlexHomeUsersModel {
                 if matches[index] == nil && !useNewProfile {
                     linked.name = user.name
                     linked.avatarImageURL = user.avatarURL?.absoluteString
+                    linked.avatarPhotoSource = .init(accountID: owner.id, homeUserID: user.id)
                     linked.needsSetup = true
                 }
                 for id in targets where linked.homeUserBinding(forPlexAccount: id) == nil {
@@ -869,7 +870,9 @@ public final class PlexHomeUsersModel {
                 profile = profilesModel.add(
                     name: user.name, colorIndex: profilesModel.profiles.count, linkedAccountID: owner.id,
                     plexHomeUserBindings: Dictionary(uniqueKeysWithValues: targets.map { ($0, binding) }),
-                    avatarImageURL: user.avatarURL?.absoluteString, isAwaitingSetup: true, plexHomeImportIdentity: origin
+                    avatarImageURL: user.avatarURL?.absoluteString,
+                    avatarPhotoSource: .init(accountID: owner.id, homeUserID: user.id),
+                    isAwaitingSetup: true, plexHomeImportIdentity: origin
                 )
             }
             try profilesModel.confirmPersistedProfile(profile)
@@ -940,7 +943,11 @@ public final class PlexHomeUsersModel {
         // then reads as a real error, not indistinguishable from "no Home users".
         // Contract unchanged: still returns [] on failure.
         do {
-            return try await plexHomeUsersFetch(adminToken, accountsProviders.deviceID)
+            let users = try await plexHomeUsersFetch(adminToken, accountsProviders.deviceID)
+            guard !Task.isCancelled,
+                  let current = accountsProviders.accounts.first(where: { $0.id == accountID }),
+                  current.credentialRevision == account.credentialRevision else { return [] }
+            return users
         } catch {
             PlozzLog.auth.error("Plex Home-users fetch failed acct=\(accountID): \(error)")
             return []
@@ -977,7 +984,7 @@ public final class PlexHomeUsersModel {
         // Supersede old refreshes without discarding the current user's credentials.
         plexAccountIdentityGenerations[accountID, default: 0] += 1
         let id = UUID()
-        let request = Self.pinRequest(profileID: "\(profile.id)#\(id)", target: (accountID, binding))
+        let request = pinRequest(profileID: "\(profile.id)#\(id)", target: (accountID, binding))
         pendingBindingChange = PendingBindingChange(
             id: id, request: request, profile: .init(profile),
             previousBinding: profile.homeUserBinding(forPlexAccount: accountID), binding: binding,
@@ -1194,7 +1201,7 @@ public final class PlexHomeUsersModel {
         }
 
         if let pin = pinTarget {
-            let request = Self.pinRequest(profileID: profile.id, target: pin)
+            let request = pinRequest(profileID: profile.id, target: pin)
             if pendingPlexPINRequest != request {
                 pendingPlexPINRequest = request
                 plexPINEntryAvailability = .checking
@@ -1255,7 +1262,7 @@ public final class PlexHomeUsersModel {
                       self.profilesModel.activeProfile.homeUserBinding(forPlexAccount: account.id) == binding,
                       self.pendingBindingChange?.id == proposal?.id,
                       self.accountsProviders.activeAccountIDs.contains(account.id),
-                      self.accountsProviders.accounts.first(where: { $0.id == account.id }) == account
+                      self.accountsProviders.accounts.first(where: { $0.id == account.id })?.withoutCachedPhotos == account.withoutCachedPhotos
                 else {
                     PlozzLog.auth.info("Plex recovery context changed before completion")
                     throw AppError.conflict
@@ -1515,16 +1522,19 @@ public final class PlexHomeUsersModel {
     }
 
     /// Builds the PIN prompt for a protected Home-user binding.
-    private static func pinRequest(
+    private func pinRequest(
         profileID: String,
         target: (accountID: String, binding: PlexHomeUserBinding)
     ) -> PlexPINRequest {
-        PlexPINRequest(
+        let fallback = target.binding.avatarURL.flatMap(URL.init(string:))
+        let account = accountsProviders.accounts.first { $0.id == target.accountID }
+        let photo = account.map { $0.homePhotoURL(userID: target.binding.homeUserID, fallback: fallback) } ?? fallback
+        return PlexPINRequest(
             id: "\(profileID)#\(target.accountID)",
             accountID: target.accountID,
             homeUserID: target.binding.homeUserID,
             homeUserName: target.binding.name.isEmpty ? "Plex User" : target.binding.name,
-            homeUserAvatarURL: target.binding.avatarURL
+            homeUserAvatarURL: photo?.absoluteString
         )
     }
 

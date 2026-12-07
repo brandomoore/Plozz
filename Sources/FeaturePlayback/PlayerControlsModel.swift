@@ -7,9 +7,15 @@ import CoreModels
 import CoreUI
 
 @MainActor @Observable
-private final class PlayerAudioEffects {
+final class PlayerAudioEffects {
     var volumeBoost: PlayerVolumeBoost = .off
+    private(set) var spatialBoostPrompt: SpatialBoostPrompt?
     var dialogEnhanceEnabled = false
+
+    func refreshVolumeBoost(from engine: (any VideoEngine)?) {
+        volumeBoost = engine?.volumeBoost ?? .off
+        spatialBoostPrompt = engine?.spatialBoostPrompt
+    }
 }
 
 @MainActor
@@ -551,7 +557,7 @@ public final class PlayerControlsModel {
     public var playbackSpeed: Double = 1.0
     /// Audio offset in seconds (positive = audio later than video).
     public var audioDelaySeconds: TimeInterval = 0
-    private let audioEffects = PlayerAudioEffects()
+    let audioEffects = PlayerAudioEffects()
     public var volumeBoost: PlayerVolumeBoost {
         get { audioEffects.volumeBoost }
         set { audioEffects.volumeBoost = newValue }

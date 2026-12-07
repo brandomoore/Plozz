@@ -417,6 +417,7 @@ public struct ProfileSyncDTO: Codable, Hashable, Sendable {
     public var colorIndex: Int
     public var createdAt: Date
     public var avatarImageURL: String?
+    public var avatarPhotoSource: ProfilePhotoSource?
     public var avatarEmoji: String?
     public var avatarEmojiColorIndex: Int?
     /// The profile's PIN gate, if any. Synced on purpose: a lock that only
@@ -453,7 +454,9 @@ public struct ProfileSyncDTO: Codable, Hashable, Sendable {
         self.createdAt = p.createdAt
         // SECURITY: an avatar image URL may embed a bearer token (e.g. Jellyfin
         // `?api_key=…`). Strip it before syncing; never publish a credential.
-        self.avatarImageURL = SyncURLSanitizer.sanitize(string: p.avatarImageURL)
+        // A selected server identity travels; each device fetches its own pixels.
+        self.avatarImageURL = p.avatarPhotoSource == nil ? SyncURLSanitizer.sanitize(string: p.avatarImageURL) : nil
+        avatarPhotoSource = p.avatarPhotoSource
         self.avatarEmoji = p.avatarEmoji
         self.avatarEmojiColorIndex = p.avatarEmojiColorIndex
         self.lock = p.lock
@@ -481,13 +484,16 @@ public struct ProfileSyncDTO: Codable, Hashable, Sendable {
         // same resource — so the local image keeps rendering without re-fetching a
         // token, while a genuinely different remote avatar still replaces it. Keeps
         // capture==apply: capture re-strips the local URL back to `cleanIncoming`.
-        if let local = existing.avatarImageURL,
+        if let avatarPhotoSource, avatarPhotoSource == existing.avatarPhotoSource {
+            p.avatarImageURL = existing.avatarImageURL
+        } else if let local = existing.avatarImageURL,
            SyncURLSanitizer.sanitize(string: local) == cleanIncoming {
             p.avatarImageURL = local
         } else {
             p.avatarImageURL = cleanIncoming
         }
         p.avatarEmoji = avatarEmoji
+        p.avatarPhotoSource = avatarPhotoSource
         p.avatarEmojiColorIndex = avatarEmojiColorIndex
         let localRevision = existing.effectiveLockRevision
         if let incomingRevision = lockRevision {
@@ -533,6 +539,7 @@ public struct ProfileSyncDTO: Codable, Hashable, Sendable {
             id: id, name: name, avatarSymbol: avatarSymbol, colorIndex: colorIndex,
             createdAt: createdAt,
             avatarImageURL: SyncURLSanitizer.sanitize(string: avatarImageURL),
+            avatarPhotoSource: avatarPhotoSource,
             avatarEmoji: avatarEmoji, avatarEmojiColorIndex: avatarEmojiColorIndex,
             lock: lock, lockRevision: lockRevision,
             parentalPIN: parentalPIN, parentalPINRevision: parentalPINRevision,

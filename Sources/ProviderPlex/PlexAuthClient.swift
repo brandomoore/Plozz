@@ -275,7 +275,7 @@ public struct PlexAuthClient: Sendable {
                 requiresPIN: user.protected ?? false,
                 isAdmin: user.admin ?? false,
                 isRestricted: user.restricted ?? false,
-                avatarURL: user.thumb.flatMap(URL.init(string:)),
+                avatarURL: user.thumb.flatMap { URL(string: $0, relativeTo: baseURL)?.absoluteURL },
                 pinRequirementVerified: user.protected != nil
             )
         }

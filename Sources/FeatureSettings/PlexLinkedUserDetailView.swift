@@ -120,7 +120,7 @@ struct PlexLinkedUserDetailView: View {
             if let admin {
                 // Same shared row as the managed users, flagged as the owner.
                 PlexHomeUserRow(
-                    user: admin,
+                    user: admin, account: account,
                     showsOwnerBadge: true,
                     accessory: isOwnerSelected(admin) ? .selected : .none
                 )
@@ -167,7 +167,7 @@ struct PlexLinkedUserDetailView: View {
             guard self.account?.id == account.id else { return }
             scope.onSelectPlexHomeUser(account.id, user)
         } label: {
-            PlexHomeUserRow(user: user, accessory: isSelected ? .selected : .none)
+            PlexHomeUserRow(user: user, account: account, accessory: isSelected ? .selected : .none)
         }
         .buttonStyle(SettingsFocusButtonStyle())
     }

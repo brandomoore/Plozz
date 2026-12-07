@@ -22,6 +22,8 @@ import SwiftUI
 private struct PlozziOSPersonRoute: Identifiable, Hashable {
     let person: MediaPerson
     let sourceAccountID: String?
+    var searchSources: SearchPersonSources?
+    var searchAudience: PlozziOSSearchAudience?
 
     var id: String { "\(person.id)#\(sourceAccountID ?? "")" }
 }
@@ -55,8 +57,12 @@ private struct PlozziOSItemNavigationModifier: ViewModifier {
                     .mediaArtworkZoomDestination(route.source)
             }
             .navigationDestination(item: $navigatedPerson) { route in
-                PlozziOSPersonPage(appModel: appModel, route: route)
-                    .modifier(ScreenshotArrivalBeacon(appModel: appModel, enabled: registersScreenshotRouting))
+                if let audience = route.searchAudience, !appModel.isActiveProfileAuthorized || audience != .init(appModel) {
+                    Color.clear.onAppear { navigatedPerson = nil }
+                } else {
+                    PlozziOSPersonPage(appModel: appModel, route: route)
+                        .modifier(ScreenshotArrivalBeacon(appModel: appModel, enabled: registersScreenshotRouting))
+                }
             }
             // The programmatic twin of the value-typed `plozziOSLibraryDestination`
             // push, so the screenshot router can open a library grid without a
@@ -81,6 +87,10 @@ private struct PlozziOSItemNavigationModifier: ViewModifier {
             .mediaPersonSourceNavigator { person, accountID in
                 navigatedPerson = .init(person: person, sourceAccountID: accountID)
             }
+            .environment(\.openSearchPerson, { hit in
+                navigatedPerson = .init(person: hit.person, sourceAccountID: hit.accountID,
+                                        searchSources: hit.sources, searchAudience: .init(appModel))
+            })
             .modifier(ScreenshotRoutingRegistration(
                 appModel: appModel,
                 enabled: registersScreenshotRouting,
@@ -212,42 +222,32 @@ private struct PlozziOSPersonPage: View {
     var body: some View {
         let person = route.person
         let accounts = appModel.accountsProviders.resolvedActiveAccounts
+        let scope = LibraryMatchScope(accountIDs: Set(accounts.map(\.account.id)),
+                                      disabledKeys: appModel.settings.homeVisibility.visibility.disabledKeys)
+        let allowsExternalCredits = !appModel.isOfflineMode && !appModel.profiles.activeProfile.isKids
         PersonDetailView(
                 person: person,
                 viewModel: PersonDetailViewModel(
                     person: person,
-                    // The person's OWN server, by its own person id.
-                    //
-                    // Load STOPS here without one — the view model returns
-                    // `.unavailable` before it ever fans out — so passing nil
-                    // and relying on the by-name rung, as this briefly did,
-                    // reported "nothing else in your library" for everybody.
-                    // The account travels with the route because a person id
-                    // means nothing to any other server.
-                    //
-                    // `resolveOptional`, never a fallback to the primary
-                    // account: that sent Jellyfin and share person ids to
-                    // Plex and got nothing back. No account means no credits,
-                    // not wrong credits.
-                    provider: route.sourceAccountID.flatMap { id in
-                        accounts.first(where: { $0.account.id == id })?.provider
-                    },
+                    // Never send one server's person ID to another.
+                    owningSource: accounts.first { $0.account.id == route.sourceAccountID }.map { .init($0, scope: scope) },
                     // Every OTHER signed-in server, asked by name, since
                     // person ids do not cross servers.
-                    otherProviders: accounts
+                    otherSources: accounts
                         .filter { $0.account.id != route.sourceAccountID }
-                        .map(\.provider),
+                        .map { .init($0, scope: scope) },
+                    searchSources: route.searchSources,
                     // Keyless, so it works for every user out of the box, and
                     // only reached when no server stored a biography.
-                    biographyProviders: appModel.isOfflineMode ? [] : [WikipediaPersonBiographyProvider()],
+                    biographyProviders: allowsExternalCredits ? [WikipediaPersonBiographyProvider()] : [],
                     // The same ladder the in-player Cast card uses — without
                     // it this page can only answer with what the viewer
                     // already owns, which is not what "known for" means.
-                    creditsProviders: appModel.isOfflineMode ? [] : PlayerCastCredits.providers,
-                    artworkResolver: PlayerCastCredits.artworkResolver,
+                    creditsProviders: allowsExternalCredits ? PlayerCastCredits.providers : [],
+                    artworkResolver: allowsExternalCredits ? PlayerCastCredits.artworkResolver : nil,
                     // So a credit the viewer owns isn't marked absent — see the
                     // tvOS person page and `PersonDetailViewModel`.
-                    librarySources: { [identityIndex = appModel.identityIndex] item in
+                    librarySources: scope.scopedIndex { [identityIndex = appModel.identityIndex] item in
                         identityIndex.identitySnapshot.sourceRefs(for: item)
                     }
                 ),

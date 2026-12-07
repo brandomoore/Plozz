@@ -814,6 +814,22 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
         return await watchState.stamp(await catalogAccessor(false).search(query: query, limit: limit, in: enabled))
     }
 
+    public func searchIncludingCredits(query: String, limit: Int, excludingLibraries disabled: [String]) async throws -> MediaSearchPage {
+        let titles = try await search(query: query, limit: limit, excludingLibraries: disabled)
+        let term = LibrarySearchQuery(query)
+        let enabled = CatalogLibrary.allCases.filter { !disabled.contains(ShareCatalogID.library($0)) }
+        guard term.canSearchCredits, limit > 0, libraryConfiguration?.contentType != .personalVideos,
+              !enabled.isEmpty else { return .init(items: titles) }
+        try Task.checkCancellation()
+        let credits = await catalogAccessor(false).searchCreditTitles(query: term.text, limit: limit, libraries: enabled)
+        try Task.checkCancellation()
+        let stamped = await watchState.stamp(credits)
+        let enriched = Dictionary(stamped.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var seen = Set<String>()
+        let candidates = (titles.map { enriched[$0.id] ?? $0 } + stamped).filter { seen.insert($0.id).inserted }
+        return .init(candidates: candidates, query: term, limit: limit)
+    }
+
     // MARK: Playback
 
     public func playbackInfo(for itemID: String) async throws -> PlaybackRequest {

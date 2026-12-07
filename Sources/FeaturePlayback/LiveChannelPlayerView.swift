@@ -433,6 +433,11 @@ public struct LiveChannelPlayerView: View {
                                    cornerRadius: videoCardFocus?.cornerRadius ?? 0, isFocused: focused)
                     #endif
                 }
+                .modifier(SpatialBoostAlert(
+                    prompt: isExpanded && isActive && isAuthorized && !isMultiview && sourceMatches
+                        && model.networkBlock == nil && !model.continuesExternally ? model.audioEffects.spatialBoostPrompt : nil,
+                    resolve: model.resolveSpatialBoost
+                ))
                 #if os(tvOS)
                 .onChange(of: showsAudioGlow, initial: true) { _, enabled in
                     audioGlow.update(engine: model.engine, enabled: enabled)
@@ -1979,7 +1984,8 @@ final class LiveChannelPlayerModel {
     /// From this attempt's tune to its first frame on screen, for Playback Info.
     @ObservationIgnored private(set) var tuneToFirstFrameSeconds: TimeInterval?
     var audioTracks: [MediaTrack] { trackState.audioTracks }
-    private(set) var volumeBoost: PlayerVolumeBoost = .off
+    let audioEffects = PlayerAudioEffects()
+    var volumeBoost: PlayerVolumeBoost { audioEffects.volumeBoost }
     var subtitleTracks: [MediaTrack] { trackState.subtitleTracks }
     var selectedAudioID: Int? { trackState.selectedAudioID }
     var selectedSubtitleID: Int? { trackState.selectedSubtitleID }
@@ -2438,13 +2444,19 @@ final class LiveChannelPlayerModel {
         trackState.setSubtitleStyle(style, engine: engine)
     }
 
-    func setVolumeBoost(_ boost: PlayerVolumeBoost) {
-        engine.setVolumeBoost(boost)
-        volumeBoost = engine.volumeBoost
+    func setVolumeBoost(_ boost: PlayerVolumeBoost, replacingSpatialAudio: Bool = false) {
+        engine.setVolumeBoost(boost, replacingSpatialAudio: replacingSpatialAudio)
+        audioEffects.refreshVolumeBoost(from: engine)
+    }
+
+    func resolveSpatialBoost(_ prompt: SpatialBoostPrompt, keepOn: Bool) {
+        guard !stopped, networkBlock == nil else { return }
+        engine.resolveSpatialBoost(prompt, keepOn: keepOn)
+        audioEffects.refreshVolumeBoost(from: engine)
     }
 
     private func refreshTracks() {
-        volumeBoost = engine.volumeBoost
+        audioEffects.refreshVolumeBoost(from: engine)
         trackState.refresh(engine: engine, isReady: !isLoading && hasStartedPlayback)
     }
 
@@ -3031,7 +3043,7 @@ final class LiveChannelPlayerModel {
     }
 
     private func resetProgrammeTracks() {
-        volumeBoost = .off
+        audioEffects.refreshVolumeBoost(from: nil)
         trackState.resetProgramme()
     }
 

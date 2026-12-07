@@ -280,7 +280,7 @@ struct ServerDetailView: View {
             ? (isCredentialFree ? "No sign-in required" : "Guest")
             : trimmedUser
         return HStack(spacing: 16) {
-            AccountAvatar(name: trimmedUser.isEmpty ? "?" : trimmedUser, imageURL: resolvedAvatarURL(for: account), size: 40)
+            AccountAvatar(name: trimmedUser.isEmpty ? "?" : trimmedUser, imageURL: account.displayPhotoURL, size: 40)
             VStack(alignment: .leading, spacing: 4) {
                 Text(displayName).font(.headline)
                 Text(account.server.baseURL.host ?? account.server.baseURL.absoluteString)

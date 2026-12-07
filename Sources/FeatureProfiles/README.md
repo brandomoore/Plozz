@@ -46,7 +46,13 @@ household multi-user UI on top of `CoreModels.ProfileStore`.
   unlock state, source enablement, or Kids restrictions. It does not add a local
   PIN gate; live Plex checks still decide whether authorization is required.
 - `ProfilePhotoCandidate` — value type for profile photos borrowed from
-  connected accounts and Plex Home users.
+  connected accounts and Plex Home users. A choice follows the server identity,
+  even when its photo moves to a different URL. Both apps refresh eligible
+  connected sources at launch and on foreground return. Emby/Jellyfin and
+  Subsonic supply authenticated image bytes; Plex and Silo supply image URLs.
+  An unchanged URL can return new pixels. Thumbnails are cached locally without
+  credentials. Offline or failed requests keep the last photo; a confirmed
+  removal restores the fallback without forgetting the selection.
 - `ProfileActionsList` — shared profile management actions. Settings pages use
   separate native groups for appearance/locks/Kids, device-wide automatic sign-in,
   and deletion; mobile groups own row insets rather than wrapping padded rows.

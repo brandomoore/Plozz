@@ -1064,7 +1064,7 @@ public final class PlayerViewModel {
             if self.engine.status == .ready, !self.engine.isSessionReloading,
                !self.controls.upscaling.isChanging {
                 self.controls.engineCapabilities = self.engine.capabilities
-                self.controls.volumeBoost = self.engine.volumeBoost
+                self.controls.audioEffects.refreshVolumeBoost(from: self.engine)
                 self.controls.upscaling.isAvailable = self.engine.canChangeVideoUpscaling
             }
             self.engineHandoff.notePresentedFrame()
@@ -1122,7 +1122,7 @@ public final class PlayerViewModel {
             guard let self, !self.didStop, self.engineToken == callbackEngineToken,
                   !self.engine.isSessionReloading else { return }
             self.controls.engineCapabilities = self.engine.capabilities
-            self.controls.volumeBoost = self.engine.volumeBoost
+            self.controls.audioEffects.refreshVolumeBoost(from: self.engine)
             self.subtitleController.loadTrackOptions()
             self.restoreDiscoveredAudio()
             self.subtitleController.applyImportedAudioIfPossible()
@@ -2441,7 +2441,7 @@ public final class PlayerViewModel {
         // Delays + dialog enhance reset on every load: they're per-stream and
         // carrying a previous file's −500ms offset onto a fresh one is awful.
         controls.audioDelaySeconds = 0
-        controls.volumeBoost = engine.volumeBoost
+        controls.audioEffects.refreshVolumeBoost(from: engine)
         controls.subtitleDelaySeconds = 0
         controls.dialogEnhanceEnabled = false
         engine.setAudioDelay(0)
@@ -2844,10 +2844,16 @@ public final class PlayerViewModel {
         nowPlaying?.refresh()
     }
 
-    public func setVolumeBoost(_ boost: PlayerVolumeBoost) {
+    public func setVolumeBoost(_ boost: PlayerVolumeBoost, replacingSpatialAudio: Bool = false) {
         guard !didStop, engine.capabilities.contains(.volumeBoost) else { return }
-        engine.setVolumeBoost(boost)
-        controls.volumeBoost = engine.volumeBoost
+        engine.setVolumeBoost(boost, replacingSpatialAudio: replacingSpatialAudio)
+        controls.audioEffects.refreshVolumeBoost(from: engine)
+    }
+
+    func resolveSpatialBoost(_ prompt: SpatialBoostPrompt, keepOn: Bool) {
+        guard !didStop else { return }
+        engine.resolveSpatialBoost(prompt, keepOn: keepOn)
+        controls.audioEffects.refreshVolumeBoost(from: engine)
     }
 
     public func setAudioDelay(_ seconds: TimeInterval) {
@@ -3024,6 +3030,7 @@ public final class PlayerViewModel {
         // shows happening on iOS.
         PlaybackTrace.note("stop() teardown curr=\(String(format: "%.2f", engine.currentTime)) shouldDismiss=\(shouldDismiss) pendingNext=\(pendingNextEpisode != nil) isSeeking=\(controls.isSeeking)")
         didStop = true
+        controls.audioEffects.refreshVolumeBoost(from: nil)
         cancelVideoUpscalingChange()
         continueWatchingSnapshot = { [] }
         controls.infoCard.chapters = []

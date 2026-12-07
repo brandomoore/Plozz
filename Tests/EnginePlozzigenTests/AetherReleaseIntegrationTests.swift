@@ -1,52 +1,28 @@
 @testable import AetherEngine
 import CoreModels
 import FeaturePlayback
+import AVFoundation
+import os
 import XCTest
 @testable import EnginePlozzigen
 
 final class AetherReleaseIntegrationTests: XCTestCase {
-    func testVolumeBoostAppliesLinearGainAndLeavesSpatialCopyAndNativePlaybackAlone() throws {
-        let plain = TrackInfo(id: 1, name: "Stereo", codec: "aac", language: "en", isDefault: true)
+    func testStreamingBoostRequiresAKnownConsistentNonObjectLayout() {
+        let plain = TrackInfo(id: 1, name: "Stereo", codec: "aac", language: "en", channels: 2,
+                              isDefault: true, sampleRate: 48_000, channelLayout: "stereo")
         let spatial = TrackInfo(id: 2, name: "Surround", codec: "eac3", language: "en",
                                 channels: 6, isDefault: false, isAtmos: true)
-        let supports = PlozzigenVideoEngine.supportsVolumeBoost
-        XCTAssertTrue(supports(.loopback, .streamCopy, [plain]))
-        XCTAssertFalse(supports(.loopback, .streamCopy, [plain, spatial]))
-        let unprobed = TrackInfo(id: 3, name: "Alternate", codec: "eac3", language: "de", isDefault: false)
-        XCTAssertFalse(supports(.loopback, .streamCopy, [unprobed]))
-        XCTAssertFalse(supports(.loopback, .bridged, [plain, unprobed]))
-        XCTAssertTrue(supports(.loopback, .bridged, [plain]))
-        XCTAssertTrue(supports(.software, .decoded, [spatial]))
-        XCTAssertFalse(supports(.remoteBypass, .playerManaged, [plain]))
-        XCTAssertFalse(supports(.software, .decoded, []))
-
-        XCTAssertNil(PlozzigenVideoEngine.volumeBoostCompressor(.off))
-        for (boost, expected) in [(PlayerVolumeBoost.quarter, 1.25), (.double, 2), (.extra300, 4)] {
-            let compressor = try XCTUnwrap(PlozzigenVideoEngine.volumeBoostCompressor(boost))
-            XCTAssertEqual(compressor.ratio, 1)
-            XCTAssertEqual(pow(10, compressor.makeupGainDB / 20), expected, accuracy: 0.00001)
-        }
-    }
-
-    func testDroppedBoostRestoresUnboostedAudioOnceAndOnlyAfterTheRebuild() throws {
-        var shaping = AudioShaping()
-        shaping.compressor = PlozzigenVideoEngine.volumeBoostCompressor(.double)
-        shaping.lfeMixDB = -6
-        let recover = PlozzigenVideoEngine.audioShapingRestoringDroppedAudio
-        XCTAssertNil(recover(shaping, .none, true, .playing))
-        XCTAssertNil(recover(shaping, .bridged, true, .playing))
-        XCTAssertNil(recover(shaping, .droppedNoPipeline, false, .paused))
-        XCTAssertNil(recover(shaping, .droppedNoPipeline, true, .loading))
-        for state in [PlaybackState.playing, .paused] {
-            let restored = try XCTUnwrap(recover(shaping, .droppedNoPipeline, true, state))
-            XCTAssertFalse(restored.isActive)
-            XCTAssertEqual(restored.lfeMixDB, shaping.lfeMixDB)
-            XCTAssertNil(recover(restored, .droppedNoPipeline, true, state))
-        }
+        let unprobed = TrackInfo(id: 3, name: "Alternate", codec: "eac3", language: "de", channels: 2,
+                                 isDefault: false, sampleRate: 48_000, channelLayout: "stereo")
+        XCTAssertNotNil(AetherEngine.videoMixLayout([plain]))
+        XCTAssertNil(AetherEngine.videoMixLayout([plain, spatial]))
+        XCTAssertNil(AetherEngine.videoMixLayout([plain, unprobed]))
+        XCTAssertNil(AetherEngine.videoMixLayout([]))
     }
 
     @MainActor
     func testVolumeBoostSurvivesNewPlayersAndUnsupportedVideosUntilTurnedOff() async throws {
+        guard #available(tvOS 27, iOS 27, macOS 27, *) else { throw XCTSkip("Decoded HLS output requires OS 27") }
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -67,78 +43,341 @@ final class AetherReleaseIntegrationTests: XCTestCase {
 
         try await play("first") { engine in
             engine.setVolumeBoost(.half)
-            try await waitForAudio { engine.audioShapingState == .applied }
+            XCTAssertEqual(engine.volumeBoost, .half)
+            XCTAssertTrue(engine.isPaused)
             XCTAssertEqual(PlaybackPreferencesStore(defaults: defaults, namespace: "two").loadVolumeBoost(), .off)
+            engine.configureLiveOutput(.init(isAudible: false, sharesAudioSession: true))
+            XCTAssertFalse(engine.capabilities.contains(.volumeBoost))
+            XCTAssertEqual(engine.volumeBoost, .off)
+            XCTAssertEqual(PlaybackPreferencesStore(defaults: defaults, namespace: "one").loadVolumeBoost(), .half)
         }
         try await play("shared", sharedAudio: true) { engine in
             XCTAssertFalse(engine.capabilities.contains(.volumeBoost))
             engine.setVolumeBoost(.off)
             XCTAssertEqual(engine.volumeBoost, .off)
-            XCTAssertEqual(engine.audioShapingState, .off)
             let preferences = PlaybackPreferencesStore(defaults: defaults, namespace: "one")
             XCTAssertEqual(preferences.loadVolumeBoost(), .half)
             // Another player changes the level while this preview is still ineligible.
             preferences.saveVolumeBoost(.quarter)
             engine.configureLiveOutput(.init(isAudible: false))
-            try await waitForAudio { engine.volumeBoost == .quarter && engine.audioShapingState == .applied }
+            try await waitForAudio { engine.volumeBoost == .quarter }
         }
         try await play("next") { engine in
-            try await waitForAudio { engine.volumeBoost == .quarter && engine.audioShapingState == .applied }
+            try await waitForAudio { engine.volumeBoost == .quarter }
             engine.setVolumeBoost(.off)
         }
         try await play("last") { engine in
             XCTAssertTrue(engine.capabilities.contains(.volumeBoost))
             XCTAssertEqual(engine.volumeBoost, .off)
-            XCTAssertEqual(engine.audioShapingState, .off)
             XCTAssertEqual(PlaybackPreferencesStore(defaults: defaults, namespace: "one").loadVolumeBoost(), .off)
         }
     }
 
+    func testSoftwareBoostRestoresUnityForHighRateSurroundAndEvictedPreroll() throws {
+        let output = AudioOutput(supportsVideoGain: true)
+        output.volume = 0
+        defer { output.stop() }
+        let rate = 192_000, channels = 8
+        let layout = try XCTUnwrap(AVAudioChannelLayout(layoutTag: kAudioChannelLayoutTag_MPEG_7_1_C))
+        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Double(rate),
+                                   interleaved: true, channelLayout: layout).formatDescription
+        let pcm = [Float](repeating: 0.125, count: channels * rate)
+        func enqueue(_ second: Int) throws {
+            let sample = try XCTUnwrap(pcm.withUnsafeBytes {
+                AudioSampleBuffers.make(bytes: $0, seconds: Double(second), formatDescription: format,
+                                        sampleCount: rate, compressedPacket: false)
+            })
+            XCTAssertTrue(output.enqueue(sampleBuffer: sample))
+        }
+        output.seekClock(to: .zero, rate: 0)
+        output.setPlaybackEnabled(false)
+        XCTAssertTrue(output.setVideoGain(2))
+        for second in 0..<4 { try enqueue(second) }
+        let observed = OSAllocatedUnfairLock(initialState: [(Double, Float)]())
+        output.didEnqueueSampleBufferForTesting = { buffer in
+            guard let block = buffer.dataBuffer else { return }
+            var value: Float = 0
+            guard CMBlockBufferCopyDataBytes(block, atOffset: block.dataLength - 4,
+                                             dataLength: 4, destination: &value) == noErr else { return }
+            observed.withLock { $0.append((buffer.presentationTimeStamp.seconds, value)) }
+        }
+        func checkUnity(from start: Int, through end: Int) {
+            observed.withLock { $0.removeAll() }
+            XCTAssertTrue(output.setVideoGain(1))
+            XCTAssertEqual(output.appliedVideoGain, 1)
+            let replay = observed.withLock { $0 }
+            XCTAssertEqual(replay.map(\.0), (start...end).map(Double.init))
+            XCTAssertTrue(replay.allSatisfy { $0.1 == 0.125 })
+        }
+        // A normal four-second decode lead exceeds the historical 16 MiB byte budget.
+        checkUnity(from: 0, through: 3)
+        XCTAssertTrue(output.setVideoGain(2))
+        // A timestamp discontinuity discards the old history. A new gain cannot be
+        // applied faithfully, but a mandatory shared-output reset must still reach unity.
+        try enqueue(12)
+        XCTAssertFalse(output.setVideoGain(3))
+        XCTAssertEqual(output.appliedVideoGain, 2)
+        checkUnity(from: 12, through: 12)
+        XCTAssertEqual(output.currentTime.seconds, 0)
+    }
+
     @MainActor
-    func testBoostedPipelineFailureRestoresOriginalAudioWhilePaused() async throws {
-        let url = try XCTUnwrap(Bundle.module.url(
-            forResource: "quiet-aac", withExtension: "mp4", subdirectory: "Fixtures"
-        ))
+    func testLiveBoostChangesKeepPresentingVideoOnTheSameItem() async throws {
+        try await checkNativeBoostContinuity(spatial: false)
+    }
+
+    @MainActor
+    func testSpatialTrackRequiresExplicitSurroundBoostAndRestoresNativeOnTheSameItem() async throws {
+        try await checkNativeBoostContinuity(spatial: true)
+    }
+
+    @MainActor
+    func testStreamingRendererBoostsEverySpeakerAndPreservesPresentationTime() async throws {
+        guard #available(tvOS 27, iOS 27, macOS 27, *) else { throw XCTSkip("Decoded HLS output requires OS 27") }
+        for layout in [kAudioChannelLayoutTag_MPEG_5_1_A, kAudioChannelLayoutTag_MPEG_7_1_C] {
+            let speakers = try XCTUnwrap(AVAudioChannelLayout(layoutTag: layout))
+            let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 48_000,
+                                       interleaved: true, channelLayout: speakers).formatDescription
+            let channels = Int(speakers.channelCount), frames = 512
+            let signal = (0..<channels).map { Float($0 + 1) * 0.01 }
+            let pcm = (0..<frames).flatMap { _ in signal }
+            let input = CMReadySampleBuffer(audioDataBuffer: CMReadOnlyDataBlockBuffer(pcm.withUnsafeBytes { Data($0) }),
+                                            formatDescription: format, sampleCount: frames,
+                                            presentationTimeStamp: CMTime(value: 48_000, timescale: 48_000))
+            let gain = VideoVolumeGain()
+            gain.set(2)
+            let result = await StreamingVideoGain.copyBoosted(.init(input), format: format, gain: gain, skip: 24)
+            let output = try XCTUnwrap(result)
+            XCTAssertEqual(output.outputPresentationTimeStamp.seconds, 1.0005, accuracy: 0.000001)
+            XCTAssertEqual(output.sampleCount, frames - 24)
+            let frameBytes = channels * MemoryLayout<Float>.size
+            var copied = [Float](repeating: 0, count: channels)
+            let status = copied.withUnsafeMutableBytes { dest in
+                output.content.withUnsafeBlockBuffer { block in
+                    CMBlockBufferCopyDataBytes(block, atOffset: (output.sampleCount - 1) * frameBytes,
+                                               dataLength: frameBytes, destination: dest.baseAddress!)
+                }
+            }
+            XCTAssertEqual(status, noErr)
+            for channel in 0..<channels {
+                XCTAssertEqual(copied[channel], signal[channel] * 2, accuracy: 0.00001)
+            }
+        }
+    }
+
+    @MainActor
+    private func checkNativeBoostContinuity(spatial: Bool) async throws {
+        guard #available(tvOS 27, iOS 27, macOS 27, *) else { throw XCTSkip("Decoded HLS output requires OS 27") }
         let suite = UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        let preferences = PlaybackPreferencesStore(defaults: defaults)
+        let preferences = PlaybackPreferencesStore(defaults: defaults, namespace: "native")
+        if spatial { preferences.saveVolumeBoost(.half) }
+        let url = try XCTUnwrap(Bundle.module.url(
+            forResource: spatial ? "live-boost-joc" : "live-boost-51", withExtension: "mp4", subdirectory: "Fixtures"
+        ))
         let engine = try PlozzigenVideoEngine(playbackPreferences: preferences)
         engine.configureLiveOutput(.init(isAudible: false))
-        defer {
-            engine.onTracksChanged = nil
-            AetherEngine.setForceAudioPipelineFailureForTesting(false)
-            engine.stop()
-        }
-        await engine.load(request: .init(item: .init(id: "quiet", title: "Quiet", kind: .movie), streamURL: url),
-                          startPosition: 0)
+        defer { engine.stop() }
+        // Live H.264 uses the real native remux even when the simulator's VOD
+        // hardware-decoder probe would select the software host.
+        // The bundled spatial fixture has a synthetic JOC flag and silent 5.1 core.
+        // A local spatial reference can additionally exercise a real object stream.
+        let source = spatial ? ProcessInfo.processInfo.environment["PLOZZ_TEST_JOC_VIDEO"].map {
+            URL(fileURLWithPath: $0)
+        } ?? url : url
+        await engine.loadLive(url: source, httpHeaders: [:])
         try await waitForAudio { engine.capabilities.contains(.volumeBoost) }
-        let original = try XCTUnwrap(engine.liveTelemetry?.audioDelivery)
-        engine.pause()
-        var sawDroppedAudio = false
-        engine.onTracksChanged = {
-            guard engine.liveTelemetry?.audioDelivery == .droppedNoPipeline else { return }
-            sawDroppedAudio = true
-            // Fail only the boosted build. The original track is still playable.
-            AetherEngine.setForceAudioPipelineFailureForTesting(false)
+        let player = try XCTUnwrap(engine.nowPlayingPlayer)
+        let item = try XCTUnwrap(player.currentItem)
+        player.isMuted = true
+        player.volume = 0.375
+        XCTAssertEqual(engine.capabilities.contains(.surroundVolumeBoost), spatial)
+        if spatial {
+            try await waitForAudio { engine.spatialBoostPrompt != nil }
+            let initial = try XCTUnwrap(engine.spatialBoostPrompt)
+            XCTAssertEqual(initial.level, .half)
+            engine.setVolumeBoost(.extra300)
+            XCTAssertEqual(engine.volumeBoost, .off)
+            XCTAssertNil(item.audioMix, "Neither restored gain nor an ordinary boost action can replace spatial audio")
+            engine.resolveSpatialBoost(initial, keepOn: false)
+            XCTAssertNil(engine.spatialBoostPrompt)
+            XCTAssertEqual(preferences.loadVolumeBoost(), .half)
+            XCTAssertEqual(preferences.volumeBoostForSpatialAudio, false)
+            XCTAssertNil(PlaybackPreferencesStore(defaults: defaults, namespace: "other").volumeBoostForSpatialAudio)
+            engine.resolveSpatialBoost(initial, keepOn: true)
+            XCTAssertEqual(preferences.volumeBoostForSpatialAudio, false)
         }
-        AetherEngine.setForceAudioPipelineFailureForTesting(true)
-        engine.setVolumeBoost(.double)
-        XCTAssertEqual(engine.volumeBoost, .double)
-        try await waitForAudio {
-            sawDroppedAudio && engine.volumeBoost == .off && engine.liveTelemetry?.audioDelivery == original
+        func audioOutputs() -> [AVPlayerItemSampleBufferOutput] {
+            item.outputs.compactMap { $0 as? AVPlayerItemSampleBufferOutput }
         }
-        XCTAssertEqual(preferences.loadVolumeBoost(), .double)
-        engine.setVolumeBoost(.off)
-        XCTAssertEqual(preferences.loadVolumeBoost(), .off, "Explicit Off must stick even after a rollback to Off.")
-        XCTAssertTrue(engine.isPaused)
+        XCTAssertTrue(audioOutputs().isEmpty)
+        let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+        ])
+        item.add(output)
+        defer { item.remove(output) }
+        engine.play()
+        var previous = -1.0
+        func awaitFrame(line: UInt = #line) async throws {
+            try await waitForAudio(line: line) {
+                let time = output.itemTime(forHostTime: CACurrentMediaTime())
+                guard time.seconds > previous, output.hasNewPixelBuffer(forItemTime: time),
+                      let frame = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) else { return false }
+                // The fixture is gray throughout. An advancing clock or a new
+                // all-black pixel buffer alone would not rule out a blackout.
+                guard CVPixelBufferLockBaseAddress(frame, .readOnly) == kCVReturnSuccess else { return false }
+                defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
+                guard let pixels = CVPixelBufferGetBaseAddress(frame) else { return false }
+                let center = CVPixelBufferGetBytesPerRow(frame) * (CVPixelBufferGetHeight(frame) / 2)
+                    + 4 * (CVPixelBufferGetWidth(frame) / 2)
+                XCTAssertGreaterThan(pixels.load(fromByteOffset: center, as: UInt8.self), 32, line: line)
+                previous = time.seconds
+                return true
+            }
+        }
+        try await awaitFrame()
+        for level in [PlayerVolumeBoost.quarter, .double, .extra300, .off] {
+            engine.setVolumeBoost(level, replacingSpatialAudio: spatial)
+            if spatial, level == .quarter {
+                let reconsider = try XCTUnwrap(engine.spatialBoostPrompt)
+                XCTAssertTrue(audioOutputs().isEmpty)
+                XCTAssertEqual(preferences.loadVolumeBoost(), .half)
+                engine.resolveSpatialBoost(reconsider, keepOn: true)
+                XCTAssertNil(engine.spatialBoostPrompt)
+                XCTAssertEqual(preferences.volumeBoostForSpatialAudio, true)
+            }
+            if level == .quarter {
+                XCTAssertEqual(engine.volumeBoost, .off, "Attaching a decoder is not evidence of applied gain")
+            }
+            try await waitForAudio { engine.volumeBoost == level }
+            try await awaitFrame()
+            XCTAssertTrue(player.currentItem === item)
+            XCTAssertTrue(engine.nowPlayingPlayer === player)
+            XCTAssertEqual(audioOutputs().count, level == .off ? 0 : 1)
+            XCTAssertEqual(player.volume, level == .off ? 0.375 : 0)
+            XCTAssertTrue(player.isMuted)
+            if level == .double {
+                engine.pause()
+                XCTAssertEqual(engine.volumeBoost, level)
+                engine.play()
+                let start = previous
+                while previous < start + 1 { try await awaitFrame() }
+                XCTAssertEqual(engine.volumeBoost, level, "Gain must outlive the initial preroll buffer")
+                if spatial {
+                    let range = try XCTUnwrap(item.seekableTimeRanges.first?.timeRangeValue)
+                    let target = CMTimeAdd(range.start, CMTime(seconds: 1, preferredTimescale: 600))
+                    let sought = await player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+                    XCTAssertTrue(sought)
+                    previous = -1
+                    try await awaitFrame()
+                    try await waitForAudio { engine.volumeBoost == level }
+                }
+            }
+        }
+        if spatial {
+            XCTAssertEqual(preferences.volumeBoostForSpatialAudio, false)
+            XCTAssertEqual(preferences.loadVolumeBoost(), .extra300)
+            engine.setVolumeBoost(.double, replacingSpatialAudio: true)
+            let stale = try XCTUnwrap(engine.spatialBoostPrompt)
+            engine.configureLiveOutput(.init(isAudible: false, sharesAudioSession: true))
+            engine.resolveSpatialBoost(stale, keepOn: true)
+            XCTAssertTrue(audioOutputs().isEmpty)
+            engine.configureLiveOutput(.init(isAudible: false))
+            XCTAssertEqual(engine.volumeBoost, .off)
+            XCTAssertNil(engine.spatialBoostPrompt)
+            XCTAssertEqual(preferences.volumeBoostForSpatialAudio, false)
+            engine.stop()
+            for keepOn in [false, true] {
+                let next = try PlozzigenVideoEngine(playbackPreferences: .init(defaults: defaults, namespace: "native"))
+                defer { next.stop() }
+                next.configureLiveOutput(.init(isAudible: false))
+                await next.loadLive(url: source, httpHeaders: [:])
+                try await waitForAudio { next.capabilities.contains(.surroundVolumeBoost) }
+                XCTAssertNil(next.spatialBoostPrompt)
+                if keepOn {
+                    next.play()
+                    try await waitForAudio { next.volumeBoost == .half }
+                } else {
+                    XCTAssertEqual(next.volumeBoost, .off)
+                    next.setVolumeBoost(.half, replacingSpatialAudio: true)
+                    next.resolveSpatialBoost(try XCTUnwrap(next.spatialBoostPrompt), keepOn: true)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testSoftwareBoostKeepsTheClockAndDecoderAcrossRapidChanges() async throws {
+        let url = try XCTUnwrap(Bundle.module.url(
+            forResource: "quiet-aac", withExtension: "mp4", subdirectory: "Fixtures"
+        ))
+        let engine = try AetherEngine()
+        engine.volume = 0
+        defer { engine.stop() }
+        try await engine.load(url: url, options: LoadOptions(autoplay: true, preferredDecodePath: .software))
+        try await waitForAudio { engine.supportsVideoVolumeGain && engine.clock.currentTime > 0 }
+        let generation = engine.loadGeneration
+        let host = try XCTUnwrap(engine.softwareHost)
+        let start = engine.clock.currentTime
+        for gain: Float in [1.25, 4, 2, 1] {
+            XCTAssertTrue(engine.setVideoVolumeGain(gain))
+        }
+        try await waitForAudio { engine.clock.currentTime > start + 0.5 }
+        XCTAssertEqual(engine.loadGeneration, generation)
+        XCTAssertTrue(engine.softwareHost === host)
+        XCTAssertEqual(engine.audioDelivery, .decoded)
+    }
+
+    func testSoftwareBoostChangesAlreadyQueuedAudioIncludingThePausedTail() throws {
+        let output = AudioOutput(supportsVideoGain: true)
+        output.volume = 0
+        defer { output.stop() }
+        let rate = 48_000
+        let format = try XCTUnwrap(AVAudioFormat(commonFormat: .pcmFormatFloat32,
+            sampleRate: Double(rate), channels: 2, interleaved: true)).formatDescription
+        let pcm = [Float](repeating: 0.125, count: rate * 2)
+        output.seekClock(to: CMTime(value: 3, timescale: 2), rate: 0)
+        output.setPlaybackEnabled(false)
+        for second in 0..<5 {
+            let sample = try XCTUnwrap(pcm.withUnsafeBytes {
+                AudioSampleBuffers.make(bytes: $0, seconds: Double(second), formatDescription: format,
+                                        sampleCount: rate, compressedPacket: false)
+            })
+            XCTAssertTrue(output.enqueue(sampleBuffer: sample))
+        }
+        let epoch = output.epoch, revision = output.clockCommandRevision
+        let observed = OSAllocatedUnfairLock(initialState: [(Double, Float)]())
+        output.didEnqueueSampleBufferForTesting = { buffer in
+            guard let block = CMSampleBufferGetDataBuffer(buffer) else { return }
+            var value: Float = 0
+            guard CMBlockBufferCopyDataBytes(block, atOffset: CMBlockBufferGetDataLength(block) - 4,
+                                             dataLength: 4, destination: &value) == noErr else { return }
+            observed.withLock { $0.append((buffer.presentationTimeStamp.seconds, value)) }
+        }
+        // No decoder feeds another sample. Both changes must reach the already queued tail.
+        for amplitude: Float in [2, 1] {
+            XCTAssertTrue(output.setVideoGain(amplitude))
+            let replay = observed.withLock { rows in defer { rows.removeAll() }; return rows }
+            XCTAssertEqual(replay.map(\.0), [1.5, 2, 3, 4])
+            for (_, sample) in replay { XCTAssertEqual(sample, 0.125 * amplitude, accuracy: 0.00001) }
+            XCTAssertEqual(output.epoch, epoch)
+            XCTAssertEqual(output.clockCommandRevision, revision)
+            XCTAssertEqual(output.currentTime.seconds, 1.5, accuracy: 0.0001)
+            XCTAssertEqual(output.rate, 0)
+        }
     }
 
     @MainActor
     private func waitForAudio(file: StaticString = #filePath, line: UInt = #line, _ condition: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(20)
-        while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(25)) }
-        _ = try XCTUnwrap(condition() ? true : nil, "Timed out waiting for audio delivery.", file: file, line: line)
+        while !condition() {
+            guard ContinuousClock.now < deadline else {
+                XCTFail("Timed out waiting for playback.", file: file, line: line)
+                throw CancellationError()
+            }
+            try await Task.sleep(for: .milliseconds(25))
+        }
     }
 
     func testMP4SubtitleNamesDoNotCollideWithGeneratedNativeRenditionSuffixes() throws {

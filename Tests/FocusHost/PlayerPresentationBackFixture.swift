@@ -93,6 +93,9 @@ struct PlayerPresentationBackFixture: View {
             marker("player-back-phase", state.player?.phase == .ready ? "ready" : "pending")
             marker("player-back-make-count", String(state.makeCount))
             marker("player-back-load-count", String(state.engine.loadCount))
+            if let decision = state.engine.spatialDecision {
+                marker("player-spatial-boost-decision", String(decision))
+            }
             marker("player-back-stop-count", String(state.engine.stopCount))
             marker("player-back-preparing", String(state.choice?.isPreparing == true))
             marker("player-back-cancelled", String(state.preparationCancelled))
@@ -313,6 +316,8 @@ private final class PlayerPresentationBackEngine: VideoEngine {
     var onSecondarySubtitleCues: (@MainActor ([SubtitleCue]) -> Void)?
     var onProbedSourceFactsChanged: (@MainActor (EngineProbedSourceFacts) -> Void)?
     var loadCount = 0
+    var spatialBoostPrompt: SpatialBoostPrompt?
+    var spatialDecision: Bool?
     var stopCount = 0
     var preventsDisplaySleep: Bool { false }
     var hasPresentedVideoFrame: Bool { status == .ready }
@@ -320,8 +325,16 @@ private final class PlayerPresentationBackEngine: VideoEngine {
 
     func load(request: PlaybackRequest, startPosition: TimeInterval) async {
         loadCount += 1
+        if ProcessInfo.processInfo.arguments.contains("--player-spatial-boost") {
+            spatialBoostPrompt = SpatialBoostPrompt(trackID: 1, level: .half)
+        }
         currentTime = startPosition
         status = .ready
+    }
+    func resolveSpatialBoost(_ prompt: SpatialBoostPrompt, keepOn: Bool) {
+        guard prompt == spatialBoostPrompt else { return }
+        spatialDecision = keepOn
+        spatialBoostPrompt = nil
     }
     func play() { isPaused = false }
     func pause() { isPaused = true }
