@@ -182,6 +182,37 @@ public enum HomeBrowseDestination: Hashable {
     }
 }
 
+public struct HomeDetailSelection: Hashable {
+    public let item: MediaItem
+    public let initialEpisode: MediaItem?
+
+    init(item: MediaItem) {
+        self.item = item
+        initialEpisode = nil
+    }
+
+    init(carouselItem: MediaItem) {
+        if carouselItem.kind == .episode, let seriesID = carouselItem.seriesID {
+            item = SeriesEpisodeEntry.seriesSeed(
+                from: carouselItem, seriesID: seriesID, sourceAccountID: carouselItem.sourceAccountID
+            )
+            initialEpisode = carouselItem
+        } else {
+            item = carouselItem.watchlistSubject
+            initialEpisode = nil
+        }
+    }
+
+    @MainActor
+    public func open(in path: Binding<NavigationPath>, browse: (MediaItem) -> Void) {
+        if initialEpisode != nil {
+            withCinematicDetailNavigation(for: item) { path.wrappedValue.append(self) }
+        } else {
+            browse(item)
+        }
+    }
+}
+
 /// The Home screen: an optional cinematic **hero** carousel followed by
 /// Continue Watching, Latest, and library shortcuts.
 public struct HomeView: View {
@@ -190,6 +221,7 @@ public struct HomeView: View {
     @State private var viewModel: HomeViewModel
     private var visibility: HomeLibraryVisibilityModel
     private let spoilerSettings: SpoilerSettings
+    private let openDetail: (HomeDetailSelection) -> Void
     private let onSelectItem: (MediaItem) -> Void
     private let onPlayItem: (MediaItem) -> Void
     private let onSelectLibrary: (MediaLibrary) -> Void
@@ -370,7 +402,7 @@ public struct HomeView: View {
         onRequestAvailability: ((MediaItem) async -> MediaRequestAvailability?)? = nil,
         onRequestSeasonsItem: ((MediaItem, [Int]) async -> MediaAvailabilityStatus?)? = nil,
         navigationStyle: NavigationStyle = .default,
-        onSelectItem: @escaping (MediaItem) -> Void,
+        onSelectItem: @escaping (HomeDetailSelection) -> Void,
         onPlayItem: @escaping (MediaItem) -> Void,
         onSelectLibrary: @escaping (MediaLibrary) -> Void,
         onBrowse: @escaping (HomeBrowseDestination) -> Void,
@@ -414,7 +446,8 @@ public struct HomeView: View {
         self.onRequestAvailability = onRequestAvailability
         self.onRequestSeasonsItem = onRequestSeasonsItem
         self.navigationStyle = navigationStyle
-        self.onSelectItem = onSelectItem
+        self.openDetail = onSelectItem
+        self.onSelectItem = { onSelectItem(HomeDetailSelection(item: $0)) }
         self.onPlayItem = onPlayItem
         self.onSelectLibrary = onSelectLibrary
         self.onBrowse = onBrowse
@@ -630,7 +663,7 @@ public struct HomeView: View {
                                         navigationStyle: navigationStyle,
                                         watchlistedKeys: watchlistedKeys,
                                         focusScope: heroFocusScope,
-                                        onSelect: onSelectItem,
+                                        onSelect: openDetail,
                                         onPlay: onPlayItem,
                                         seerConnected: heroSeerConnected,
                                         canRequestDiscoveryItem: heroRequestIdentity,
@@ -1849,7 +1882,7 @@ public struct HomeView: View {
                 watchlistedKeys: Set(content.watchlist.map {
                     HomeHeroView.watchlistKey(accountID: $0.sourceAccountID, itemID: $0.id)
                 }),
-                focusScope: heroFocusScope, onSelect: onSelectItem, onPlay: onPlayItem,
+                focusScope: heroFocusScope, onSelect: openDetail, onPlay: onPlayItem,
                 seerConnected: heroSeerConnected, canRequestDiscoveryItem: heroRequestIdentity,
                 onRequest: onRequestItem, requestAvailability: onRequestAvailability,
                 onRequestSeasons: onRequestSeasonsItem,

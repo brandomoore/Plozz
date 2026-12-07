@@ -1226,9 +1226,11 @@ private struct ProductionHomeContent: View {
                             : (ProcessInfo.processInfo.arguments.contains("--native-sidebar-home")
                                 ? .sidebar : (ProcessInfo.processInfo.arguments.contains("--top-bar-home")
                                     ? .tabBar : .default)),
-                        onSelectItem: { item in
+                        onSelectItem: { selection in
                             lastDetailRoute = "browse"
-                            withCinematicDetailNavigation(for: item) { path.append(item) }
+                            selection.open(in: $path) { item in
+                                withCinematicDetailNavigation(for: item) { path.append(item) }
+                            }
                         },
                         onPlayItem: { item in
                             playbackCount += 1
@@ -1271,6 +1273,9 @@ private struct ProductionHomeContent: View {
                     .navigationDestination(for: MediaItem.self) { item in
                         detailPage(for: item)
                     }
+                    .navigationDestination(for: HomeDetailSelection.self) { selection in
+                        detailPage(for: selection.item, initialEpisode: selection.initialEpisode)
+                    }
                     .mediaItemNavigator { item in
                         lastDetailRoute = "subject"
                         withCinematicDetailNavigation(for: item) { path.append(item) }
@@ -1302,7 +1307,7 @@ private struct ProductionHomeContent: View {
         }
     }
 
-    private func detailPage(for item: MediaItem) -> some View {
+    private func detailPage(for item: MediaItem, initialEpisode: MediaItem? = nil) -> some View {
         let isEpisodeContext = item.kind == .episode && lastDetailRoute == "browse"
         return ItemDetailView(
             viewModel: fixture.detail(for: item, asSeriesContext: isEpisodeContext),
@@ -1328,7 +1333,7 @@ private struct ProductionHomeContent: View {
                     )
                 }
             },
-            initialEpisode: isEpisodeContext ? item : nil
+            initialEpisode: initialEpisode ?? (isEpisodeContext ? item : nil)
         )
         .environment(fixture.trailer)
         .environment(fixture.background)
@@ -1494,6 +1499,7 @@ private final class ProductionHomeState {
         var settings = heroSettings.settings
         settings.isEnabled = !ProcessInfo.processInfo.arguments.contains("--hero-disabled-home")
         settings.sources = [.continueWatching, .recentlyAdded]
+        if provider.hasCarouselEpisode { settings.sources = [.recentlyAdded] }
         if ProcessInfo.processInfo.arguments.contains("--resume-only-hero") {
             settings.sources = [.continueWatching]
         }
@@ -1762,7 +1768,8 @@ private struct ProductionHomeProvider: MediaProvider, WatchlistProviding {
             ? Self.artworkURL(base, index: index) : base
     }
     var showsSeriesHubs: Bool { ProcessInfo.processInfo.arguments.contains("--showcase-series-hubs") }
-    var kind: ProviderKind { showsSeriesHubs ? .plex : .jellyfin }
+    var hasCarouselEpisode: Bool { ProcessInfo.processInfo.arguments.contains("--carousel-episode") }
+    var kind: ProviderKind { showsSeriesHubs || hasCarouselEpisode ? .plex : .jellyfin }
     var session: UserSession {
         UserSession(
             server: MediaServer(id: "home-fixture", name: "Fixture", baseURL: backdrop, provider: kind),
@@ -1859,6 +1866,7 @@ private struct ProductionHomeProvider: MediaProvider, WatchlistProviding {
         }
         if isOffline { throw AppError.serverUnreachable }
         if ProcessInfo.processInfo.arguments.contains("--empty-home-resume") { return [] }
+        if hasCarouselEpisode { return [carouselEpisode(season: 2)] }
         try await holdForSlowLoad()
         let count = ProcessInfo.processInfo.arguments.first { $0.hasPrefix("--continue-watching-count=") }
             .flatMap { Int($0.dropFirst("--continue-watching-count=".count)) }
@@ -1884,6 +1892,7 @@ private struct ProductionHomeProvider: MediaProvider, WatchlistProviding {
     func latest(limit: Int) async throws -> [MediaItem] {
         await recentGate.wait()
         try await holdForSlowLoad()
+        if hasCarouselEpisode { return [carouselEpisode(season: 3)] }
         return Array((rowCount..<(rowCount * 2)).prefix(limit).map(movie))
     }
     func homeRowPage(_ feed: HomeRowFeed, startIndex: Int, limit: Int) async throws -> HomeRowPage {
@@ -1903,6 +1912,9 @@ private struct ProductionHomeProvider: MediaProvider, WatchlistProviding {
     }
     func item(id: String) async throws -> MediaItem {
         if id == series.id { return series }
+        if hasCarouselEpisode, let episode = (1...3).map({ carouselEpisode(season: $0) }).first(where: { $0.id == id }) {
+            return episode
+        }
         if id == season.id { return season }
         let count = ProcessInfo.processInfo.arguments.contains("--progressive-library-rows")
             || ProcessInfo.processInfo.arguments.contains("--short-showcase-rows")
@@ -1928,7 +1940,26 @@ private struct ProductionHomeProvider: MediaProvider, WatchlistProviding {
         return item
     }
 
+    private func carouselEpisode(season number: Int) -> MediaItem {
+        MediaItem(
+            id: "s\(number)e1", title: "Fixture S\(number)E1", kind: .episode,
+            parentTitle: series.title, seasonNumber: number, episodeNumber: 1,
+            seriesID: series.id, seasonID: "season-\(number)",
+            posterURL: poster, backdropURL: backdrop, sourceAccountID: series.sourceAccountID
+        )
+    }
+
     func children(of itemID: String) async throws -> [MediaItem] {
+        if hasCarouselEpisode {
+            let seasons = (1...3).map { (number: Int) in
+                MediaItem(id: "season-\(number)", title: "Season \(number)", kind: .season,
+                          seasonNumber: number, seriesID: series.id, sourceAccountID: series.sourceAccountID)
+            }
+            if itemID == series.id { return seasons }
+            if let number = seasons.first(where: { $0.id == itemID })?.seasonNumber {
+                return [carouselEpisode(season: number)]
+            }
+        }
         if itemID == series.id { return [season] }
         if itemID == season.id { return (0..<3).map(movie) }
         return []

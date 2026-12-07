@@ -162,7 +162,9 @@ for a covered page, another item's theme, or a settings preview.
   visible while the provider resolves the series, on both iPhone and iPad.
   This read-only preview does not start trailers or expose playback actions;
   lookup failures still show the existing error and retry action.
-  The tvOS More Info button is unchanged.
+  On tvOS, More Info on an episode opens its show with Play focused in the hero.
+  Play targets the episode on the slide, even if Continue Watching is empty or
+  points elsewhere. Opening the show does not scroll down to the episode row.
   Mobile Home and detail hero actions share native Liquid Glass buttons on iOS 26+.
   Primary actions use the prominent style with their existing monochrome theme
   tint and contrasting label; secondary actions use untinted glass. The existing

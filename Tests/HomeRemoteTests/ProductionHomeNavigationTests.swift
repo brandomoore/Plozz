@@ -491,6 +491,47 @@ final class ProductionHomeNavigationTests: XCTestCase {
         XCTAssertEqual(result, .completed, file: file, line: line)
     }
 
+    func testCarouselMoreInfoKeepsHeroFocusAndPlaysAdvertisedEpisode() throws {
+        #if targetEnvironment(simulator)
+        continueAfterFailure = false
+        for emptyResume in [true, false] {
+            let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+            app.launchArguments = ["--production-home-fixture", "--carousel-episode", "--continue-watching-action-probe",
+                                   "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+                + (emptyResume ? ["--empty-home-resume"] : [])
+            app.launch()
+            defer { app.terminate() }
+            let carousel = app.buttons["home-hero-action-row"]
+            XCTAssertTrue(carousel.waitForExistence(timeout: 30))
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in carousel.hasFocus && carousel.label.contains("S3E1") }, object: nil
+            )], timeout: 15), .completed, app.debugDescription)
+            for _ in 0..<3 where !carousel.label.contains("More Info") { XCUIRemote.shared.press(.right) }
+            XCTAssertTrue(carousel.label.contains("More Info"))
+            XCUIRemote.shared.press(.select)
+
+            let play = app.buttons["detail-hero-play"]
+            XCTAssertTrue(app.staticTexts["Detail fixture Fixture show"].waitForExistence(timeout: 20), app.debugDescription)
+            let card = app.descendants(matching: .any).matching(
+                NSPredicate(format: "label BEGINSWITH %@", "E1 · Fixture S3E1")
+            ).firstMatch
+            XCTAssertTrue(card.waitForExistence(timeout: 20), app.debugDescription)
+            XCTAssertTrue(play.hasFocus, app.debugDescription)
+            XCTAssertEqual(play.label, "Start watching · S3 E1")
+            let playback = app.staticTexts["home-playback-probe"]
+            XCTAssertEqual(playback.label, "0:")
+            XCUIRemote.shared.press(.select)
+            waitForLabel("1:s3e1", on: playback)
+            XCUIRemote.shared.press(.down)
+            XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+                card.hasFocus || card.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch.exists
+            }, object: nil)], timeout: 5), .completed, app.debugDescription)
+        }
+        #else
+        throw XCTSkip("Uses an isolated simulator with local fixture data.")
+        #endif
+    }
+
     func testDefaultContinueWatchingOpensSeriesWithSelectedEpisodeAcrossHomeLayouts() throws {
         #if targetEnvironment(simulator)
         continueAfterFailure = false

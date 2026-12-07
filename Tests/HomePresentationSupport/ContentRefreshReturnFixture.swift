@@ -206,7 +206,7 @@ private struct PendingFeedHome: View {
         #if os(tvOS)
         HomeView(viewModel: model, visibility: visibility, heroSettings: hero,
                  heroBackground: .init(store: InMemoryHeroBackgroundSettingsStore()), heroTrailerController: .init(),
-                 heroIsFrontmost: true, heroRuntime: .init(), onSelectItem: { selected = $0 },
+                 heroIsFrontmost: true, heroRuntime: .init(), onSelectItem: { selected = $0.item },
                  onPlayItem: { _ in }, onSelectLibrary: { _ in }, onBrowse: { _ in })
             .navigationDestination(item: $selected) { item in Text(verbatim: "Selected \(item.title)") }
         #else

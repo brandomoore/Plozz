@@ -315,7 +315,9 @@ public enum SeriesEpisodeEntry {
         in episodes: [MediaItem]
     ) -> MediaItem? {
         guard let initialEpisode else { return nil }
-        if let exact = episodes.first(where: { $0.id == initialEpisode.id }) {
+        if let exact = episodes.first(where: {
+            $0.sourceAccountID == initialEpisode.sourceAccountID && $0.id == initialEpisode.id
+        }) {
             return exact
         }
         if let season = initialEpisode.seasonNumber,

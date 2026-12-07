@@ -201,6 +201,11 @@ struct SeriesDetailView: View {
         self.onSelectServer = onSelectServer
         self.onSelectRelated = onSelectRelated
         self.initialSeasonID = initialSeasonID
+        var initialEpisode = initialEpisode
+        let isLocalEpisode = initialEpisode?.sourceAccountID == series.sourceAccountID
+            && initialEpisode?.seriesID == series.id
+        // A different copy of the show can share numbering, not provider-local IDs.
+        if !isLocalEpisode { initialEpisode?.seasonID = nil }
         self.initialEpisode = initialEpisode
         self.capabilities = capabilities
         self.versionPreferences = versionPreferences
@@ -221,7 +226,7 @@ struct SeriesDetailView: View {
             )
                 ?? initialSeason ?? series
         )
-        _railTargetID = State(initialValue: initialEpisode?.id)
+        _railTargetID = State(initialValue: isLocalEpisode ? initialEpisode?.id : nil)
     }
 
     /// Scroll anchor for the hero, used to keep the page pinned to the top while
@@ -1635,11 +1640,10 @@ struct SeriesDetailView: View {
     /// *every* entry point (they all reach this via `prepareInitialSeason`). The
     /// entry points only differ in which hint they hand `SeriesDetailView`:
     ///
-    ///   • a tapped **episode** card (Continue Watching / Recently Added) →
-    ///     `EpisodeContextRoute` → `initialEpisode`;
+    ///   • More Info for a carousel **episode** → `initialEpisode`;
     ///   • a tapped **season** card / "Go to Season" → `SeasonContextRoute` /
     ///     `viewModel.preselectedSeasonID` → `initialSeasonID`;
-    ///   • a plain **series tile** (Library / Home / Search) → no season hint.
+    ///   • ordinary series or episode browsing → current provider resume, no explicit hint.
     ///
     /// Resolution order, most-specific first:
     ///   1. an already-settled selection (e.g. after a season-tab focus);
@@ -1693,9 +1697,7 @@ struct SeriesDetailView: View {
     /// there is not — either because nothing has been watched, or because all of
     /// it has and the pointer is stale.
     ///
-    /// A tapped episode outranks that. Arriving from Continue Watching is an
-    /// explicit request for *that* episode, so it is fronted even if the resume
-    /// point has since moved.
+    /// Explicit episode entry from a carousel slide outranks that resume point.
     ///
     /// Only ever resolves from an **authoritative** pool. A failed fetch caches an
     /// empty list, and acting on that would pin the show fallback with no playable
