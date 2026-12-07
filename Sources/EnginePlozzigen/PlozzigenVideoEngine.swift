@@ -1749,12 +1749,17 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     public var maximumPlaybackSpeed: Double { Double(engine.maxSupportedRate) }
 
     public private(set) var volumeBoost: PlayerVolumeBoost = .off
+    public private(set) var spatialBoostPrompt: SpatialBoostPrompt?
+    private var explicitSpatialBoost: (trackID: Int, level: PlayerVolumeBoost)?
+    private var sessionSpatialDecision: Bool?
     private var sessionVolumeBoost: PlayerVolumeBoost = .off
     private var lastBoostAvailability: PlayerEngineCapabilities = []
 
     private func resetVolumeBoost() {
         engine.setVideoVolumeGain(1)
         volumeBoost = .off
+        spatialBoostPrompt = nil
+        explicitSpatialBoost = nil
         sessionVolumeBoost = .off
         lastBoostAvailability = []
     }
@@ -1770,29 +1775,90 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         guard !outputLoadInProgress, discMenu?.isOpening != true else { return }
         let available = volumeBoostCapabilities
         guard available.contains(.volumeBoost), available.contains(.surroundVolumeBoost) == replacingSpatialAudio else { return }
-        if replacingSpatialAudio {
-            if engine.setSurroundVideoVolumeGain(boost.amplitude) { volumeBoost = appliedStreamingBoost }
-            return
+        if replacingSpatialAudio, let track = engine.activeAudioTrackIndex {
+            if boost != .off, spatialDecision != true {
+                explicitSpatialBoost = (track, boost)
+                restoreVolumeBoostIfReady()
+                return
+            }
+            if boost == .off {
+                setSpatialDecision(false)
+                explicitSpatialBoost = nil
+                restoreVolumeBoostIfReady()
+                return
+            }
+            guard engine.setSurroundVideoVolumeGain(boost.amplitude) else { return }
+            volumeBoost = appliedStreamingBoost
+        } else {
+            guard !replacingSpatialAudio, applyVolumeBoost(boost) else { return }
         }
-        guard applyVolumeBoost(boost) else { return }
         sessionVolumeBoost = boost
         playbackPreferences?.saveVolumeBoost(boost)
+    }
+
+    private var spatialDecision: Bool? {
+        playbackPreferences?.volumeBoostForSpatialAudio ?? sessionSpatialDecision
+    }
+
+    private func setSpatialDecision(_ keepOn: Bool) {
+        if let playbackPreferences {
+            playbackPreferences.volumeBoostForSpatialAudio = keepOn
+        } else {
+            sessionSpatialDecision = keepOn
+        }
+    }
+
+    public func resolveSpatialBoost(_ prompt: SpatialBoostPrompt, keepOn: Bool) {
+        guard !outputLoadInProgress, discMenu?.isOpening != true, spatialBoostPrompt == prompt,
+              volumeBoostCapabilities.contains(.surroundVolumeBoost),
+              engine.activeAudioTrackIndex == prompt.trackID else { return }
+        setSpatialDecision(keepOn)
+        if keepOn {
+            sessionVolumeBoost = prompt.level
+            playbackPreferences?.saveVolumeBoost(prompt.level)
+        }
+        explicitSpatialBoost = nil
+        restoreVolumeBoostIfReady()
     }
 
     private func restoreVolumeBoostIfReady() {
         guard !outputLoadInProgress else { return }
         let available = volumeBoostCapabilities
         let old = volumeBoost
-        if available.contains(.surroundVolumeBoost) {
-            // A remembered level is never consent to change this item's audio presentation.
+        let oldPrompt = spatialBoostPrompt
+        let saved = playbackPreferences?.loadVolumeBoost() ?? sessionVolumeBoost
+        var needsPrompt: (Int, PlayerVolumeBoost)?
+        if available.contains(.surroundVolumeBoost), let track = engine.activeAudioTrackIndex {
+            if explicitSpatialBoost?.trackID != track { explicitSpatialBoost = nil }
+            let choice = spatialDecision
+            if choice == true {
+                _ = engine.setSurroundVideoVolumeGain(saved.amplitude)
+            } else {
+                if engine.hasStreamingVideoGainOutput { engine.setVideoVolumeGain(1) }
+                if let explicitSpatialBoost {
+                    needsPrompt = (track, explicitSpatialBoost.level)
+                } else if choice == nil, saved != .off {
+                    needsPrompt = (track, saved)
+                }
+            }
             volumeBoost = appliedStreamingBoost
-        } else if available.contains(.volumeBoost) {
-            _ = applyVolumeBoost(playbackPreferences?.loadVolumeBoost() ?? sessionVolumeBoost)
         } else {
-            engine.setVideoVolumeGain(1)
-            volumeBoost = .off
+            explicitSpatialBoost = nil
+            if available.contains(.volumeBoost) {
+                _ = applyVolumeBoost(saved)
+            } else {
+                engine.setVideoVolumeGain(1)
+                volumeBoost = .off
+            }
         }
-        if lastBoostAvailability != available || old != volumeBoost {
+        if let (track, level) = needsPrompt {
+            if oldPrompt?.trackID != track || oldPrompt?.level != level {
+                spatialBoostPrompt = SpatialBoostPrompt(trackID: track, level: level)
+            }
+        } else {
+            spatialBoostPrompt = nil
+        }
+        if lastBoostAvailability != available || old != volumeBoost || oldPrompt != spatialBoostPrompt {
             lastBoostAvailability = available
             onTracksChanged?()
         }

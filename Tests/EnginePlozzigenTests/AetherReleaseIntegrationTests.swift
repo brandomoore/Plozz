@@ -141,9 +141,19 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         player.volume = 0.375
         XCTAssertEqual(engine.capabilities.contains(.surroundVolumeBoost), spatial)
         if spatial {
+            try await waitForAudio { engine.spatialBoostPrompt != nil }
+            let initial = try XCTUnwrap(engine.spatialBoostPrompt)
+            XCTAssertEqual(initial.level, .half)
             engine.setVolumeBoost(.extra300)
             XCTAssertEqual(engine.volumeBoost, .off)
             XCTAssertNil(item.audioMix, "Neither restored gain nor an ordinary boost action can replace spatial audio")
+            engine.resolveSpatialBoost(initial, keepOn: false)
+            XCTAssertNil(engine.spatialBoostPrompt)
+            XCTAssertEqual(preferences.loadVolumeBoost(), .half)
+            XCTAssertEqual(preferences.volumeBoostForSpatialAudio, false)
+            XCTAssertNil(PlaybackPreferencesStore(defaults: defaults, namespace: "other").volumeBoostForSpatialAudio)
+            engine.resolveSpatialBoost(initial, keepOn: true)
+            XCTAssertEqual(preferences.volumeBoostForSpatialAudio, false)
         }
         func audioOutputs() -> [AVPlayerItemSampleBufferOutput] {
             item.outputs.compactMap { $0 as? AVPlayerItemSampleBufferOutput }
@@ -176,6 +186,14 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         try await awaitFrame()
         for level in [PlayerVolumeBoost.quarter, .double, .extra300, .off] {
             engine.setVolumeBoost(level, replacingSpatialAudio: spatial)
+            if spatial, level == .quarter {
+                let reconsider = try XCTUnwrap(engine.spatialBoostPrompt)
+                XCTAssertTrue(audioOutputs().isEmpty)
+                XCTAssertEqual(preferences.loadVolumeBoost(), .half)
+                engine.resolveSpatialBoost(reconsider, keepOn: true)
+                XCTAssertNil(engine.spatialBoostPrompt)
+                XCTAssertEqual(preferences.volumeBoostForSpatialAudio, true)
+            }
             if level == .quarter {
                 XCTAssertEqual(engine.volumeBoost, .off, "Attaching a decoder is not evidence of applied gain")
             }
@@ -205,12 +223,34 @@ final class AetherReleaseIntegrationTests: XCTestCase {
             }
         }
         if spatial {
+            XCTAssertEqual(preferences.volumeBoostForSpatialAudio, false)
+            XCTAssertEqual(preferences.loadVolumeBoost(), .extra300)
             engine.setVolumeBoost(.double, replacingSpatialAudio: true)
+            let stale = try XCTUnwrap(engine.spatialBoostPrompt)
             engine.configureLiveOutput(.init(isAudible: false, sharesAudioSession: true))
+            engine.resolveSpatialBoost(stale, keepOn: true)
             XCTAssertTrue(audioOutputs().isEmpty)
             engine.configureLiveOutput(.init(isAudible: false))
             XCTAssertEqual(engine.volumeBoost, .off)
-            XCTAssertEqual(preferences.loadVolumeBoost(), .half)
+            XCTAssertNil(engine.spatialBoostPrompt)
+            XCTAssertEqual(preferences.volumeBoostForSpatialAudio, false)
+            engine.stop()
+            for keepOn in [false, true] {
+                let next = try PlozzigenVideoEngine(playbackPreferences: .init(defaults: defaults, namespace: "native"))
+                defer { next.stop() }
+                next.configureLiveOutput(.init(isAudible: false))
+                await next.loadLive(url: source, httpHeaders: [:])
+                try await waitForAudio { next.capabilities.contains(.surroundVolumeBoost) }
+                XCTAssertNil(next.spatialBoostPrompt)
+                if keepOn {
+                    next.play()
+                    try await waitForAudio { next.volumeBoost == .half }
+                } else {
+                    XCTAssertEqual(next.volumeBoost, .off)
+                    next.setVolumeBoost(.half, replacingSpatialAudio: true)
+                    next.resolveSpatialBoost(try XCTUnwrap(next.spatialBoostPrompt), keepOn: true)
+                }
+            }
         }
     }
 

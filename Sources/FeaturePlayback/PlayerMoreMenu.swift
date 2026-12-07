@@ -228,7 +228,7 @@ public enum PlayerMoreMenu {
                 let surround = model.engineCapabilities.contains(.surroundVolumeBoost)
                 let track = model.audioOptions.first(where: \.isSelected)?.id
                 let choices = PlayerVolumeBoost.allCases.map { boost in
-                    let title = boost == .off ? localized(surround ? "Native Spatial Audio" : "Off")
+                    let title = boost == .off ? localized("Off")
                         : (Double(boost.rawValue) / 100).formatted(.percent.locale(locale))
                     return UIAction(title: title, state: model.volumeBoost == boost ? .on : .off) { _ in
                         guard actions.isCurrent(), model.audioOptions.first(where: \.isSelected)?.id == track,
@@ -236,7 +236,7 @@ public enum PlayerMoreMenu {
                         actions.setVolumeBoost(boost, surround)
                     }
                 }
-                audio.append(UIMenu(title: localized(surround ? "Surround with Volume Boost" : "Volume Boost"),
+                audio.append(UIMenu(title: localized("Volume Boost"),
                                     options: .singleSelection, children: choices))
             }
             if model.engineCapabilities.contains(.audioDelay) {

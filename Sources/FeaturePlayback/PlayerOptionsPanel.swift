@@ -944,9 +944,9 @@ struct PlayerOptionsPanel: View {
                       model.audioOptions.first(where: \.isSelected)?.id == track else { return }
                 actions.setVolumeBoost(model.volumeBoost.stepped(direction), surround)
             }
-            let value = boost == .off ? (surround ? Text("Native Spatial Audio") : Text("Off"))
+            let value = boost == .off ? Text("Off")
                 : Text(Double(boost.rawValue) / 100, format: .percent)
-            let option = PlayerOptionsRowSpec(slot: slot, title: surround ? "Surround with Volume Boost" : "Volume Boost",
+            let option = PlayerOptionsRowSpec(slot: slot, title: "Volume Boost",
                                               kind: .number(value: value, step: step))
             adjustments.append(TrackRow(
                 id: slot, header: nil, title: Text(option.title), subtitle: nil,

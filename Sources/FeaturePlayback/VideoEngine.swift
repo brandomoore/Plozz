@@ -60,6 +60,17 @@ public struct PlayerEngineCapabilities: OptionSet, Sendable {
 
 public typealias PlayerVolumeBoost = CoreModels.PlayerVolumeBoost
 
+public struct SpatialBoostPrompt: Identifiable, Equatable, Sendable {
+    public let id = UUID()
+    public let trackID: Int
+    public let level: PlayerVolumeBoost
+
+    public init(trackID: Int, level: PlayerVolumeBoost) {
+        self.trackID = trackID
+        self.level = level
+    }
+}
+
 extension PlayerVolumeBoost {
     func stepped(_ direction: Int) -> Self {
         let levels = Self.allCases
@@ -213,6 +224,8 @@ public protocol VideoEngine: AnyObject {
     func setAudioDelayLive(_ seconds: TimeInterval) -> Bool
     var audioDelaySeconds: TimeInterval { get }
     var volumeBoost: PlayerVolumeBoost { get }
+    var spatialBoostPrompt: SpatialBoostPrompt? { get }
+    func resolveSpatialBoost(_ prompt: SpatialBoostPrompt, keepOn: Bool)
     func setVolumeBoost(_ boost: PlayerVolumeBoost, replacingSpatialAudio: Bool)
 
     /// Shifts subtitles relative to video by `seconds` (positive = subs later,
@@ -551,6 +564,8 @@ public extension VideoEngine {
     func setAudioDelayLive(_ seconds: TimeInterval) -> Bool { false }
     var audioDelaySeconds: TimeInterval { 0 }
     var volumeBoost: PlayerVolumeBoost { .off }
+    var spatialBoostPrompt: SpatialBoostPrompt? { nil }
+    func resolveSpatialBoost(_ prompt: SpatialBoostPrompt, keepOn: Bool) {}
     func setVolumeBoost(_ boost: PlayerVolumeBoost, replacingSpatialAudio: Bool) {}
     func setSubtitleDelay(_ seconds: TimeInterval) {}
     func updateSubtitleStyle(_ style: SubtitleStyle) {}

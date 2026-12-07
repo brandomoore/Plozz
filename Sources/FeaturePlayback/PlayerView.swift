@@ -7,6 +7,23 @@ import AVKit
 import CoreModels
 import CoreUI
 
+struct SpatialBoostAlert: ViewModifier {
+    let prompt: SpatialBoostPrompt?
+    let resolve: (SpatialBoostPrompt, Bool) -> Void
+    @State private var isPresented = false
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: prompt, initial: true) { _, prompt in isPresented = prompt != nil }
+            .alert("Keep Volume Boost on for videos with spatial audio?", isPresented: $isPresented, presenting: prompt) { request in
+                Button("Keep on") { resolve(request, true) }
+                Button("Disable for spatial audio") { resolve(request, false) }
+            } message: { _ in
+                Text("Volume Boost and spatial audio can’t be used together. With Volume Boost on, this video and all others with spatial audio will play in surround sound instead.")
+            }
+    }
+}
+
 /// A stable loading owner, including the mobile shell's pre-model resolution.
 public struct PlayerLoadingOverlay: View {
     private let viewModel: PlayerViewModel?
@@ -103,6 +120,7 @@ public struct PlayerView: View {
 
     public var body: some View {
         configuredPlayerStack
+        .modifier(SpatialBoostAlert(prompt: viewModel.controls.audioEffects.spatialBoostPrompt, resolve: viewModel.resolveSpatialBoost))
         #if canImport(UIKit)
         .transientStatusOverlay(presenter: discStatus, palette: themePalette)
         .onChange(of: discNotice, initial: true) { _, notice in

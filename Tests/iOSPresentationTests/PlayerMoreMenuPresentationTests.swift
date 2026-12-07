@@ -9,7 +9,36 @@ import XCTest
 
 @MainActor
 final class PlayerMoreMenuPresentationTests: XCTestCase {
-    func testSurroundBoostMenuMakesTheNativeAlternativeExplicit() throws {
+    func testSpatialBoostConflictPresentsBothChoicesWithoutApplyingGain() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let request = SpatialBoostPrompt(trackID: 2, level: .half)
+        func content(_ prompt: SpatialBoostPrompt?) -> some View {
+            Color.black.modifier(SpatialBoostAlert(prompt: prompt) { _, _ in
+                XCTFail("Presentation and track changes must not grant consent.")
+            })
+            .environment(\.locale, .init(identifier: "en"))
+        }
+        let host = UIHostingController(rootView: content(nil))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        host.rootView = content(request)
+        try await waitUntil { host.presentedViewController is UIAlertController }
+        let alert = try XCTUnwrap(host.presentedViewController as? UIAlertController)
+        XCTAssertEqual(alert.title, "Keep Volume Boost on for videos with spatial audio?")
+        XCTAssertEqual(alert.actions.compactMap(\.title), ["Keep on", "Disable for spatial audio"])
+        XCTAssertTrue(alert.message?.contains("this video and all others with spatial audio") == true)
+        host.rootView = content(nil)
+        try await waitUntil { host.presentedViewController == nil }
+    }
+
+    func testSpatialTrackUsesTheSameCompactVolumeBoostMenu() throws {
         let model = controls()
         model.engineCapabilities = [.volumeBoost, .surroundVolumeBoost]
         var selection: PlayerVolumeBoost?
@@ -22,9 +51,9 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         }
         let audio = PlayerMoreMenu.make(model: model, availability: .init(video: false),
                                        locale: .init(identifier: "en"), section: .audio, actions: actions)
-        let menu = try submenu("Surround with Volume Boost", in: audio)
+        let menu = try submenu("Volume Boost", in: audio)
         let native = try XCTUnwrap(menu.children.first as? UIAction)
-        XCTAssertEqual(native.title, "Native Spatial Audio")
+        XCTAssertEqual(native.title, "Off")
         XCTAssertEqual(native.state, .on)
         perform(try XCTUnwrap(menu.children.dropFirst().first as? UIAction))
         XCTAssertEqual(selection, .quarter)

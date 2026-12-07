@@ -35,7 +35,7 @@ final class PlayerOptionsPanelIntegrationTests: XCTestCase {
         XCTAssertFalse(replacesSpatialAudio)
         model.engineCapabilities.insert(.surroundVolumeBoost)
         let surround = try XCTUnwrap(boostRow())
-        XCTAssertEqual(surround.title.key, "Surround with Volume Boost")
+        XCTAssertEqual(surround.title.key, "Volume Boost")
         guard case let .number(_, optIn) = surround.kind else { return XCTFail("Expected surround adjustment") }
         optIn(1)
         XCTAssertTrue(replacesSpatialAudio)

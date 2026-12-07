@@ -598,11 +598,15 @@ uses the same gain for every speaker, including height channels; Off leaves the
 original samples alone. Decoded video audio can use boost even on non-seekable
 sources. On iOS/tvOS 27 the local remux player can also boost known channel-based
 mixes when every audio rendition has the same supported layout.
-Native spatial audio ignores the saved boost. For an eligible native E-AC-3/JOC
-track, **Surround with Volume Boost** explicitly exchanges object playback for
-the same track in multichannel surround. Choose **Native Spatial Audio** to
-restore it without replacing the video. This choice is only for the current
-track and item; it does not change the saved boost. Unverified mixes,
+On an eligible native spatial track, the first conflict with a nonzero boost
+prompts the viewer. Spatial audio stays intact until they choose **Keep on**.
+This applies the saved boost in multichannel surround on this and future
+eligible tracks. **Disable for spatial audio** preserves the original mix
+without changing the boost on other videos. The decision is remembered for
+this profile on this device. After declining, explicitly choosing a percentage
+on a spatial track offers the choice again. The menu shows Off until gain is
+actually applied. Choosing Off on a spatial track restores native audio and
+disables boost for spatial audio only, without replacing the video. Unverified mixes,
 player-managed bypass, and shared-audio previews stay on their original path.
 
 On iPhone and iPad, VOD and Live TV share adaptive native `PlayerMoreMenuButton`
