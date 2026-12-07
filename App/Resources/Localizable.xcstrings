@@ -1037787,6 +1037787,7 @@
       }
     },
     "Sign in to a Plex Home user or Jellyfin user that has a profile photo, then come back to use it here. In the meantime, a symbol works great." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1038019,6 +1038020,7 @@
       }
     },
     "Sign in to a Plex Home user or Jellyfin user that has a profile photo, then come back to use it here. In the meantime, an emoji or symbol works great." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
