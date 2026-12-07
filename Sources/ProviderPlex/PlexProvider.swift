@@ -8,6 +8,9 @@ import CoreNetworking
 /// onto the provider-agnostic `CoreModels` types. Feature modules depend only on
 /// `MediaProvider`; this is the single place Plex specifics live.
 public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProviding, AuthenticatedHTTPOriginProviding, ServerAddressUpdating {
+    public func downloadVersionItems(ids: [String]) async throws -> [MediaItem] {
+        try await libraryItems(ids: ids)
+    }
     public let kind: ProviderKind = .plex
     public let session: UserSession
     public let accountID: String

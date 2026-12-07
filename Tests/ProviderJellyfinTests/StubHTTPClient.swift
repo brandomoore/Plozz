@@ -33,6 +33,15 @@ final class StubHTTPClient: HTTPClient, @unchecked Sendable {
         stub(pathSuffix: pathSuffix, requiring: [], json: json, status: status)
     }
 
+    func stubPresentation(_ id: String, user: String = "u1", kind: ProviderKind = .jellyfin, json: String) {
+        if kind == .emby {
+            stub(pathSuffix: "/Users/\(user)/Items/\(id)", json: json)
+        } else {
+            stub(pathSuffix: "/Users/\(user)/Items", requiring: [.init(name: "Ids", value: id)],
+                 json: #"{"Items":[\#(json)]}"#)
+        }
+    }
+
     func stub(
         pathSuffix: String,
         requiring queryItems: [URLQueryItem],

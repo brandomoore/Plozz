@@ -107,6 +107,10 @@ public final class PlaybackVersionChoiceModel {
                 throw AppError.invalidResponse
             }
             item = PlayerVersionSelection.item(opened: opened, resolved: resolved, authoritativeVersions: true)
+            if provider.kind == .jellyfin {
+                item.mediaInfo = resolved.mediaInfo
+                item.filePresentationEvidence = resolved.filePresentationEvidence
+            }
             if item.seriesID == nil { item.seriesID = resolved.seriesID }
             var discoveryTook = "none"
             if let sourceResolver {

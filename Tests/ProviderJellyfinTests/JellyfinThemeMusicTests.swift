@@ -68,7 +68,7 @@ final class JellyfinThemeMusicTests: XCTestCase {
         stub.stub(pathSuffix: "/Items/show1/ThemeSongs", json: """
         {"Items":[],"TotalRecordCount":0}
         """)
-        stub.stub(pathSuffix: "/Users/u1/Items/show1", json: """
+        stub.stubPresentation("show1", json: """
         {"Id":"show1","Name":"Sailor Moon","Type":"Series","ProviderIds":{"Tvdb":"78650"}}
         """)
         let archiveURL = URL(string: "https://tvthemes.plexapp.com/78650.mp3")!
@@ -89,7 +89,7 @@ final class JellyfinThemeMusicTests: XCTestCase {
         stub.stub(pathSuffix: "/Items/show1/ThemeSongs", json: """
         {"Items":[],"TotalRecordCount":0}
         """)
-        stub.stub(pathSuffix: "/Users/u1/Items/show1", json: """
+        stub.stubPresentation("show1", json: """
         {"Id":"show1","Name":"Arcane","Type":"Series","ProviderIds":{"Tvdb":"384640"}}
         """)
         let provider = JellyfinProvider(

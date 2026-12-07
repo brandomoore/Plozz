@@ -2626,7 +2626,9 @@ struct PlozziOSDetailHeroForeground: View {
                 mode: .detail,
                 displayedArtworkID: fallbackPresentation.itemID,
                 fallbackPresentation: fallbackPresentation,
-                technicalBadgesOverride: playableItem?.technicalBadges,
+                technicalBadgesOverride: HeroContentPolicy.fileBadges(
+                    versions: versions, selectedID: selectedVersionID, itemBadges: playableItem?.technicalBadges ?? []
+                ),
                 hidesRatings: appModel.settings.spoilers.settings
                     .shouldHideRatings(for: item),
                 seriesBreadcrumb: presentsEpisodeStill ? item.parentTitle : nil,
@@ -3516,10 +3518,7 @@ struct PlozziOSHeroMetadata: View {
     }
 
     private var effectiveTechnicalBadges: [MediaBadge] {
-        if let technicalBadgesOverride, !technicalBadgesOverride.isEmpty {
-            return technicalBadgesOverride
-        }
-        return HeroContentPolicy.technicalBadges(
+        HeroContentPolicy.technicalBadges(
             focused: presentation,
             root: rootPresentation,
             override: technicalBadgesOverride

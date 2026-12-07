@@ -17,9 +17,9 @@ final class JellyfinServerRatingsTests: XCTestCase {
         )
     }
 
-    private func stubItem(_ http: StubHTTPClient, type: String = "Movie", id: String? = nil) {
+    private func stubItem(_ http: StubHTTPClient, type: String = "Movie", id: String? = nil, kind: ProviderKind = .jellyfin) {
         let id = id ?? itemID
-        http.stub(pathSuffix: "/Users/viewer/Items/\(id)", json: """
+        http.stubPresentation(id, user: "viewer", kind: kind, json: """
         {"Id":"\(id)","Name":"Title","Type":"\(type)","CommunityRating":7.2,"CriticRating":74,
          "ProviderIds":{"Tmdb":"123","Imdb":"tt1234567"}}
         """)
@@ -60,7 +60,7 @@ final class JellyfinServerRatingsTests: XCTestCase {
         XCTAssertEqual(item.ratings.map(\.displayName), ["IMDb", "Rotten Tomatoes", "RT Audience", "Letterboxd", "TMDB", "custom_service"])
         XCTAssertEqual(item.ratings.first?.ratingCount, 1234)
         XCTAssertFalse(item.ratings.contains { $0.source == .community })
-        XCTAssertEqual(http.sentPaths, ["/Users/viewer/Items/\(itemID)", cachePath])
+        XCTAssertEqual(http.sentPaths, ["/Users/viewer/Items", cachePath])
         XCTAssertTrue(http.sentBaseURLs.allSatisfy { $0 == session().server.baseURL })
         XCTAssertEqual(http.sentMethods, [.get, .get])
         XCTAssertEqual(http.queryItems(forPathSuffix: cachePath), [URLQueryItem(name: "itemId", value: itemID)])
@@ -185,22 +185,22 @@ final class JellyfinServerRatingsTests: XCTestCase {
             (.jellyfin, "Movie", "synthetic-movie")
         ] {
             let http = StubHTTPClient()
-            stubItem(http, type: type, id: id)
+            stubItem(http, type: type, id: id, kind: kind)
             _ = try await ratedItem(JellyfinProvider(session: session(kind: kind), http: http), id: id)
-            XCTAssertEqual(http.sentPaths, ["/Users/viewer/Items/\(id)"])
+            XCTAssertEqual(http.sentPaths, [kind == .emby ? "/Users/viewer/Items/\(id)" : "/Users/viewer/Items"])
         }
     }
 
     func testDoesNotReadCacheWhenAuthorizedItemFetchFails() async {
         let http = StubHTTPClient()
-        http.stub(pathSuffix: "/Users/viewer/Items/\(itemID)", json: "{}", status: 403)
+        http.stub(pathSuffix: "/Users/viewer/Items", json: "{}", status: 403)
         do {
             _ = try await JellyfinProvider(session: session(), http: http).item(id: itemID)
             XCTFail("Expected item authorization to fail.")
         } catch {
             XCTAssertEqual(error as? AppError, .unauthorized)
         }
-        XCTAssertEqual(http.sentPaths, ["/Users/viewer/Items/\(itemID)"])
+        XCTAssertEqual(http.sentPaths, ["/Users/viewer/Items"])
     }
 
     func testRequiredItemFetchNeverCallsTheOptionalCache() async throws {
@@ -210,7 +210,7 @@ final class JellyfinServerRatingsTests: XCTestCase {
         let item = try await JellyfinProvider(session: session(), http: http).item(id: itemID)
         XCTAssertFalse(item.usesProviderRatings)
         XCTAssertEqual(item.ratings.map(\.value), [7.2, 74])
-        XCTAssertEqual(http.sentPaths, ["/Users/viewer/Items/\(itemID)"])
+        XCTAssertEqual(http.sentPaths, ["/Users/viewer/Items"])
     }
 
     func testRepeatedPresentationReadsReuseScopedServerMetadata() async throws {
@@ -222,7 +222,7 @@ final class JellyfinServerRatingsTests: XCTestCase {
         let second = try await ratedItem(provider)
         XCTAssertEqual(first.ratings, second.ratings)
         XCTAssertEqual(http.sentPaths.filter { $0 == cachePath }.count, 1)
-        XCTAssertEqual(http.sentPaths.filter { $0 == "/Users/viewer/Items/\(itemID)" }.count, 2)
+        XCTAssertEqual(http.sentPaths.filter { $0 == "/Users/viewer/Items" }.count, 2)
     }
 
     func testCacheDeadlineCancelsRequestAndPreservesFallback() async throws {

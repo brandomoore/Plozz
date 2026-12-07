@@ -45,11 +45,13 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
             stub.stub(pathSuffix: "/Users/u1/Items/i1", json: """
             {"Id":"i1","Name":"Title","Type":"Movie","MediaSources":\(sources)}
             """)
+            stub.stubPresentation("i1", json: #"{"Id":"i1","Name":"Title","Type":"Movie","MediaSources":\#(sources)}"#)
             stub.stub(pathSuffix: "/Items/i1/PlaybackInfo", json: #"{"MediaSources":\#(sources)}"#)
             var session = makeSession()
             session.server.provider = kind
             let provider = JellyfinProvider(session: session, http: stub)
-            let item = try await provider.item(id: "i1")
+            let files = try await provider.downloadVersionItems(ids: ["i1"])
+            let item = try XCTUnwrap(files.first)
             let locale = Locale(identifier: "en_US")
             XCTAssertEqual(item.versions.map { $0.audioLanguageNames(in: locale) }, [
                 ["English", "French"], ["Spanish"], ["English"], ["English"], ["English"], [],
@@ -75,7 +77,7 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
     func testRemoteDescriptionSizesDriveLabelsAndSortingWithoutChangingLocalFiles() async throws {
         for kind in [ProviderKind.jellyfin, .emby] {
             let stub = StubHTTPClient()
-            stub.stub(pathSuffix: "/Users/u1/Items/i1", json: """
+            stub.stubPresentation("i1", json: """
             {"Id":"i1","Name":"Title","Type":"Movie","MediaSources":[
               {"Id":"smaller","IsRemote":true,"Size":7812500,"Name":"🌍 MULTI | 3,8 Mb | 3,6 Go"},
               {"Id":"larger","IsRemote":true,"Size":4882813,"Name":"🌍 MULTI | 5,5 Mb | 5,2 Go"},
@@ -88,7 +90,8 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
             """)
             var session = makeSession()
             session.server.provider = kind
-            let item = try await JellyfinProvider(session: session, http: stub).item(id: "i1")
+            let files = try await JellyfinProvider(session: session, http: stub).downloadVersionItems(ids: ["i1"])
+            let item = try XCTUnwrap(files.first)
             let sizes = item.versions.map(\.sizeBytes)
             XCTAssertEqual(sizes, [
                 3_600_000_000, 5_200_000_000, 26_200_000_000, 9_000_000_000,
@@ -109,7 +112,7 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
         for kind in [ProviderKind.jellyfin, .emby] {
             for itemType in ["Movie", "Episode"] {
                 let stub = StubHTTPClient()
-                stub.stub(pathSuffix: "/Users/u1/Items/i1", json: """
+                stub.stubPresentation("i1", kind: kind, json: """
                 {"Id":"i1","Name":"Title","Type":"\(itemType)",
                  "MediaStreams":[{"Index":0,"Type":"Video","Height":1080},
                                  {"Index":1,"Type":"Audio","Language":"eng"}],
@@ -144,7 +147,7 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
                 } else {
                     XCTAssertTrue(stub.sentBodies.isEmpty)
                 }
-                XCTAssertEqual(stub.sentPaths, ["/Users/u1/Items/i1", "/Items/i1/PlaybackInfo"])
+                XCTAssertEqual(stub.sentPaths, [kind == .emby ? "/Users/u1/Items/i1" : "/Users/u1/Items", "/Items/i1/PlaybackInfo"])
                 XCTAssertEqual(stub.queryItems(forPathSuffix: "/PlaybackInfo"), [.init(name: "UserId", value: "u1")])
                 XCTAssertNotNil(stub.sentHeaders.last?["Authorization"])
             }
@@ -158,13 +161,12 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
             #"{"MediaSources":[],"ErrorCode":"NoCompatibleStream"}"#
         ] {
             let stub = StubHTTPClient()
-            stub.stub(pathSuffix: "/Users/u1/Items/i1", json:
-                #"{"Id":"i1","Name":"Title","Type":"Movie","MediaSources":[{"Id":"placeholder","IsRemote":true}]}"#)
+            stub.stubPresentation("i1", json: #"{"Id":"i1","Name":"Title","Type":"Movie"}"#)
             stub.stub(pathSuffix: "/Items/i1/PlaybackInfo", json: json)
             let item = try await JellyfinProvider(session: makeSession(), http: stub).item(id: "i1")
             XCTAssertEqual(item.id, "i1")
             XCTAssertTrue(item.versions.isEmpty)
-            XCTAssertEqual(stub.sentPaths, ["/Users/u1/Items/i1"])
+            XCTAssertEqual(stub.sentPaths, ["/Users/u1/Items"])
         }
     }
 
@@ -176,7 +178,7 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
                 #"{"MediaSources":[],"ErrorCode":"NoCompatibleStream"}"#
             ] {
                 let stub = StubHTTPClient()
-                stub.stub(pathSuffix: "/Users/u1/Items/i1", json:
+                stub.stubPresentation("i1", kind: kind, json:
                     #"{"Id":"i1","Name":"Title","Type":"Movie","MediaSources":[{"Id":"placeholder","IsRemote":true}]}"#)
                 stub.stub(pathSuffix: "/Items/i1/PlaybackInfo", json: json)
                 var session = makeSession()
@@ -203,7 +205,7 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
                 #"[{"Id":"cached-hd"},{"Id":"cached-sd"}]"#
             ] {
                 let stub = StubHTTPClient()
-                stub.stub(pathSuffix: "/Users/u1/Items/i1", json:
+                stub.stubPresentation("i1", kind: kind, json:
                     #"{"Id":"i1","Name":"Title","Type":"Episode","MediaSources":\#(sources)}"#)
                 stub.stub(pathSuffix: "/Items/i1/PlaybackInfo", json:
                     #"{"MediaSources":[{"Id":"4k"},{"Id":"hd"}]}"#)
@@ -222,7 +224,7 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
         for kind in [ProviderKind.jellyfin, .emby] {
             for itemType in ["Movie", "Episode"] {
                 let stub = StubHTTPClient()
-                stub.stub(pathSuffix: "/Users/u1/Items/i1", json:
+                stub.stubPresentation("i1", kind: kind, json:
                     #"{"Id":"i1","Name":"Title","Type":"\#(itemType)"}"#)
                 stub.stub(pathSuffix: "/Items/i1/PlaybackInfo", json: """
                 {"MediaSources":[{"Id":"i1","IsRemote":true,"Name":"No streams · Unavailable",
@@ -249,7 +251,7 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
             #"{"Id":"i1","IsRemote":true,"Name":"No streams documentary"}"#
         ] {
             let stub = StubHTTPClient()
-            stub.stub(pathSuffix: "/Users/u1/Items/i1", json: #"{"Id":"i1","Name":"Title","Type":"Movie"}"#)
+            stub.stubPresentation("i1", json: #"{"Id":"i1","Name":"Title","Type":"Movie"}"#)
             stub.stub(pathSuffix: "/Items/i1/PlaybackInfo", json: #"{"MediaSources":[\#(source)]}"#)
             let item = try await JellyfinProvider(session: makeSession(), http: stub).playbackItem(id: "i1")
             XCTAssertTrue(item.versions.isEmpty)
@@ -259,15 +261,16 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
     func testPlaybackAcceptsConfirmedSingleFileWithoutKeepingCachedVersions() async throws {
         for kind in [ProviderKind.jellyfin, .emby] {
             let stub = StubHTTPClient()
-            stub.stub(pathSuffix: "/Users/u1/Items/i1", json:
+            stub.stubPresentation("i1", kind: kind, json:
                 #"{"Id":"i1","Name":"Title","Type":"Movie","MediaSources":[{"Id":"old-one"},{"Id":"old-two"}]}"#)
             stub.stub(pathSuffix: "/Items/i1/PlaybackInfo", json:
-                #"{"MediaSources":[{"Id":"only-file","IsRemote":false}]}"#)
+                #"{"MediaSources":[{"Id":"only-file","IsRemote":false,"MediaStreams":[{"Index":0,"Type":"Video","VideoRangeType":"HDR10"}]}]}"#)
             var session = makeSession()
             session.server.provider = kind
             let provider: any MediaProvider = JellyfinProvider(session: session, http: stub)
             let item = try await provider.playbackItem(id: "i1")
             XCTAssertTrue(item.versions.isEmpty, "A confirmed single file needs no version picker.")
+            if kind == .jellyfin { XCTAssertEqual(item.technicalBadges.map(\.label), ["HDR10"]) }
             XCTAssertEqual(stub.sentMethods, [.get, kind == .emby ? .post : .get])
         }
     }
@@ -287,21 +290,80 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
     }
 
     func testPassiveDetailsNeverRequestPlaybackInventory() async throws {
-        for (type, sources) in [
-            ("Movie", #"[]"#),
-            ("Movie", #"[{"Id":"remote","IsRemote":true}]"#),
-            ("Episode", #"[{"Id":"remote","IsRemote":true}]"#),
-            ("Movie", #"[{"Id":"one","IsRemote":false}]"#),
-            ("Movie", #"[{"Id":"one"}]"#),
-            ("Movie", #"[{"Id":"one","IsRemote":true},{"Id":"two","IsRemote":true}]"#),
-            ("Series", #"[{"Id":"one","IsRemote":true}]"#)
+        for type in ["Movie", "Episode"] {
+            let stub = StubHTTPClient()
+            stub.stubPresentation("i1", json:
+                #"{"Id":"i1","Name":"Title","Type":"\#(type)","Width":3840,"Height":2160,"UserData":{"PlaybackPositionTicks":50000000}}"#)
+            let item = try await JellyfinProvider(session: makeSession(), http: stub).item(id: "i1")
+            XCTAssertEqual(stub.sentPaths, ["/Users/u1/Items"])
+            let query = try XCTUnwrap(stub.sentQueryItems.first)
+            let fields = Set(try XCTUnwrap(query.first { $0.name == "Fields" }?.value).components(separatedBy: ","))
+            XCTAssertTrue(fields.isDisjoint(with: ["MediaStreams", "MediaSources", "Chapters", "Trickplay"]))
+            XCTAssertTrue(Set(["ChildCount", "People", "ProviderIds", "Genres", "Width", "Height"]).isSubset(of: fields))
+            XCTAssertTrue(query.contains(.init(name: "ImageTypeLimit", value: "4")))
+            XCTAssertEqual(item.resumePosition, 5)
+            XCTAssertEqual(item.technicalBadges.map(\.label), ["4K"])
+            XCTAssertTrue(item.versions.isEmpty)
+        }
+    }
+
+    func testMissingAndMismatchedProjectedItemNeverFallBackToFullDetail() async throws {
+        for (rows, expected) in [("[]", AppError.notFound), (#"[{"Id":"other"}]"#, .invalidResponse),
+                                 (#"[{"Id":"i1"},{"Id":"i1"}]"#, .invalidResponse)] {
+            let stub = StubHTTPClient()
+            stub.stub(pathSuffix: "/Users/u1/Items", json: #"{"Items":\#(rows)}"#)
+            do {
+                _ = try await JellyfinProvider(session: makeSession(), http: stub).item(id: "i1")
+                XCTFail("Unverified detail should not be displayed.")
+            } catch { XCTAssertEqual(error as? AppError, expected) }
+            XCTAssertEqual(stub.sentPaths, ["/Users/u1/Items"])
+        }
+    }
+
+    func testOnlyIndexedSingleLocalFileReadsItsPrimaryStreams() async throws {
+        let streams = #"[{"Index":0,"Type":"Video","Width":3840,"Height":2160,"VideoRangeType":"HDR10"},{"Index":1,"Type":"Audio","Codec":"eac3","Profile":"JOC","Channels":6}]"#
+        for (path, extra, native) in [
+            ("/library/movie.mkv", "", true), ("/library/movie.STRM", "", false),
+            ("https://example.invalid/movie.mkv", "", false), ("movie.mkv", "", false),
+            ("/library/movie.mkv", #","MediaSourceCount":2"#, false),
+            ("/library/movie.mkv", #","SourceType":"Channel""#, false)
         ] {
             let stub = StubHTTPClient()
-            stub.stub(pathSuffix: "/Users/u1/Items/i1", json:
-                #"{"Id":"i1","Name":"Title","Type":"\#(type)","MediaSources":\#(sources)}"#)
-            _ = try await JellyfinProvider(session: makeSession(), http: stub).item(id: "i1")
-            XCTAssertEqual(stub.sentPaths, ["/Users/u1/Items/i1"])
+            let fields = #""Id":"i1","Type":"Episode","Path":"\#(path)","LocationType":"FileSystem","VideoType":"VideoFile","Container":"mkv","Width":3840,"Height":2160,"Etag":"r"\#(extra)"#
+            stub.stubSequence(pathSuffix: "/Users/u1/Items", jsons: [
+                #"{"Items":[{\#(fields)}]}"#, #"{"Items":[{\#(fields),"MediaStreams":\#(streams)}]}"#
+            ])
+            let item = try await JellyfinProvider(session: makeSession(), http: stub).item(id: "i1")
+            XCTAssertEqual(stub.sentPaths, Array(repeating: "/Users/u1/Items", count: native ? 2 : 1))
+            let projections = stub.sentQueryItems.compactMap { $0.first { $0.name == "Fields" }?.value }
+            XCTAssertFalse(projections.contains { $0.contains("MediaSources") })
+            XCTAssertEqual(projections.filter { $0.contains("MediaStreams") }.count, native ? 1 : 0)
+            XCTAssertEqual(item.technicalBadges.map(\.label), native ? ["4K", "HDR10", "Dolby Digital+", "Dolby Atmos"] : ["4K"])
         }
+    }
+
+    func testExplicitEpisodeFactsSurviveLightReadsOnlyForSameViewerAndRevision() async throws {
+        let stub = StubHTTPClient()
+        let catalog = #""Id":"i1","Type":"Episode","Etag":"r1""#
+        let sparse = #"{"Items":[{\#(catalog),"UserData":{"PlaybackPositionTicks":50000000}}]}"#
+        stub.stubSequence(pathSuffix: "/Users/u1/Items", jsons: [sparse, sparse, sparse, sparse.replacingOccurrences(of: "r1", with: "r2")])
+        stub.stub(pathSuffix: "/Items/i1/PlaybackInfo", json: """
+        {"MediaSources":[{"Id":"hdr","MediaStreams":[{"Index":0,"Type":"Video","VideoRangeType":"HDR10"},
+          {"Index":1,"Type":"Audio","Codec":"eac3","Profile":"JOC"}]},
+          {"Id":"sdr","MediaStreams":[{"Index":0,"Type":"Video","VideoRangeType":"SDR"}]}]}
+        """)
+        let provider = JellyfinProvider(session: makeSession(), http: stub)
+        _ = try await provider.playbackItem(id: "i1")
+        let revisit = try await provider.item(id: "i1")
+        XCTAssertEqual(revisit.versions.map(\.id), ["hdr", "sdr"])
+        XCTAssertTrue(try XCTUnwrap(revisit.versions.first { $0.id == "hdr" }).technicalBadges.map(\.label).contains("Dolby Atmos"))
+        XCTAssertEqual(revisit.versions.first { $0.id == "sdr" }?.technicalBadges.map(\.label), ["SDR"])
+        XCTAssertEqual(revisit.resumePosition, 5)
+        let other = try await JellyfinProvider(session: makeSession(), accountID: "other", http: stub).item(id: "i1")
+        XCTAssertTrue(other.versions.isEmpty)
+        let replaced = try await provider.item(id: "i1")
+        XCTAssertTrue(replaced.versions.isEmpty)
+        XCTAssertEqual(Array(stub.sentPaths.suffix(3)), Array(repeating: "/Users/u1/Items", count: 3))
     }
 
     func testBrowsingDoesNotContactUnsupportedOrCancelledInventory() async throws {
@@ -320,16 +382,18 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
                 throw cancelled ? AppError.cancelled : AppError.notFound
             }
             return (
-                Data(#"{"Id":"i1","Name":"Title","Type":"Movie","MediaSources":[{"Id":"placeholder","IsRemote":true}]}"#.utf8),
+                Data((endpoint.path.hasSuffix("/Items")
+                      ? #"{"Items":[{"Id":"i1","Name":"Title","Type":"Movie"}]}"#
+                      : #"{"Id":"i1","Name":"Title","Type":"Movie","MediaSources":[{"Id":"placeholder","IsRemote":true}]}"#).utf8),
                 HTTPURLResponse(url: baseURL.appendingPathComponent(endpoint.path),
                                 statusCode: 200, httpVersion: nil, headerFields: nil)!
             )
         }
     }
 
-    func testItemMapsMultipleMediaSourcesToVersions() async throws {
+    func testDownloadMapsMultipleMediaSourcesToVersions() async throws {
         let stub = StubHTTPClient()
-        stub.stub(pathSuffix: "/Users/u1/Items/i1", json: """
+        stub.stubPresentation("i1", json: """
         {"Id":"i1","Name":"Movie","Type":"Movie",
          "UserData":{"IsFavorite":true},
          "MediaSources":[
@@ -348,7 +412,11 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
         """)
         let provider = JellyfinProvider(session: makeSession(), http: stub)
 
-        let item = try await provider.item(id: "i1")
+        let files = try await provider.downloadVersionItems(ids: ["i1"])
+        let item = try XCTUnwrap(files.first)
+        let fields = try XCTUnwrap(stub.sentQueryItems.first?.first { $0.name == "Fields" }?.value)
+        XCTAssertTrue(fields.contains("MediaSources"))
+        XCTAssertTrue(fields.contains("MediaStreams"))
         XCTAssertTrue(item.hasMultipleVersions)
         XCTAssertEqual(item.versions.map(\.id), ["src4k", "src1080"])
         XCTAssertTrue(item.isFavorite)
@@ -376,17 +444,18 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
 
     func testSingleMediaSourceProducesNoVersionPicker() async throws {
         let stub = StubHTTPClient()
-        stub.stub(pathSuffix: "/Users/u1/Items/i2", json: """
+        stub.stubPresentation("i2", json: """
         {"Id":"i2","Name":"Solo","Type":"Movie",
          "MediaSources":[{"Id":"only","MediaStreams":[
            {"Index":0,"Type":"Video","Codec":"h264","Height":1080}]}]}
         """)
         let provider = JellyfinProvider(session: makeSession(), http: stub)
 
-        let item = try await provider.item(id: "i2")
+        let files = try await provider.downloadVersionItems(ids: ["i2"])
+        let item = try XCTUnwrap(files.first)
         XCTAssertFalse(item.hasMultipleVersions)
         XCTAssertEqual(item.versions, [])
-        XCTAssertEqual(stub.sentPaths, ["/Users/u1/Items/i2"], "Local single-source details need no inventory request.")
+        XCTAssertEqual(stub.sentPaths, ["/Users/u1/Items"], "A download must not negotiate playback.")
     }
 
     func testFilenameHintOnlyChangesTheDisplayFilename() throws {

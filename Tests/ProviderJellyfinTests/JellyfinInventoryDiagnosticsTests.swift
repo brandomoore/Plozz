@@ -35,7 +35,7 @@ final class JellyfinInventoryDiagnosticsTests: XCTestCase {
                 (#"{"MediaSources":[],"ErrorCode":"NoCompatibleStream"}"#, .serverRejected, 0)
             ] {
                 let http = StubHTTPClient()
-                http.stub(pathSuffix: "/Users/viewer/Items/item", json:
+                http.stubPresentation("item", user: "viewer", kind: kind, json:
                     #"{"Id":"item","Name":"private-title","Type":"Movie"}"#)
                 http.stub(pathSuffix: "/PlaybackInfo", json: json)
                 let provider = provider(kind, http: http)
@@ -56,7 +56,7 @@ final class JellyfinInventoryDiagnosticsTests: XCTestCase {
     func testItemAndInventoryDecodeFailuresIdentifyDifferentRoutesAndFields() async throws {
         for inventoryFailure in [false, true] {
             let http = StubHTTPClient()
-            http.stub(pathSuffix: "/Users/viewer/Items/item", json: inventoryFailure
+            http.stubPresentation("item", user: "viewer", json: inventoryFailure
                 ? #"{"Id":"item","Name":"private-title","Type":"Movie"}"# : #"{"Id":false}"#)
             http.stub(pathSuffix: "/PlaybackInfo", json: #"{"MediaSources":[{"Id":false}]}"#)
             let provider = provider(.jellyfin, http: http)
@@ -67,7 +67,7 @@ final class JellyfinInventoryDiagnosticsTests: XCTestCase {
             XCTAssertEqual(error as? AppError, .decoding)
             let decode = try XCTUnwrap(captured.responses.first)
             XCTAssertEqual(decode.route, inventoryFailure ? .playbackInventory : .itemDetail)
-            XCTAssertEqual(decode.path, inventoryFailure ? "MediaSources.[0].Id" : "Id")
+            XCTAssertEqual(decode.path, inventoryFailure ? "MediaSources.[0].Id" : "Items.[0].Id")
             XCTAssertEqual(decode.reason, .wrongType)
             XCTAssertEqual(decode.expected, .string)
         }
