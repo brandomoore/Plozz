@@ -8,7 +8,6 @@ import SwiftUI
 @testable import AppShelliOS
 
 struct SearchKeyboardInteractionFixture: View {
-    @State private var appModel: PlozziOSAppModel
     @State private var trailer = HeroTrailerController()
     @State private var sidebar = PlozziOSSidebarGeometryModel()
     @State private var showsSettings = false
@@ -24,7 +23,8 @@ struct SearchKeyboardInteractionFixture: View {
         return .palette(for: theme, systemColorScheme: arguments.contains("--search-system-light") ? .light : .dark)
     }
 
-    init() {
+    // A redraw must not create another viewer and rewrite the observed settings mid-gesture.
+    private static let modelForLaunch: PlozziOSAppModel = {
         SyncSetupFeatureFlag().isEnabled = false
         UserDefaults.standard.set(false, forKey: OfflineMode.preferenceKey)
         let arguments = ProcessInfo.processInfo.arguments
@@ -68,10 +68,11 @@ struct SearchKeyboardInteractionFixture: View {
             orderMode: .custom, preferOnlineArtwork: false,
             disabledOrder: MetadataSourceAttribution.all.map(\.id)
         )
-        _appModel = State(initialValue: model)
-    }
+        return model
+    }()
 
     var body: some View {
+        let appModel = Self.modelForLaunch
         NavigationStack {
             PlozziOSSearchView(appModel: appModel, onShowSettings: { showsSettings = true })
                 .plozziOSItemNavigation(appModel: appModel)

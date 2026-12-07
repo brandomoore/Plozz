@@ -68,7 +68,6 @@ private struct PlozziOSSearchPage: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openSearchPerson) private var openPerson
     @Environment(\.themePalette) private var palette
-    @Environment(\.plozzReduceTransparency) private var reduceTransparency
     @FocusState private var isSearchFocused: Bool
     @State private var isSearchPresented = false
     @State private var fieldBarHeight: CGFloat = 0
@@ -127,7 +126,7 @@ private struct PlozziOSSearchPage: View {
     }
 
     var body: some View {
-        let hidesNavigationBar = horizontalSizeClass == .compact && !keepsNavigationBar && !usesVerticalToolbar
+        let compactHeader = horizontalSizeClass == .compact && !keepsNavigationBar && !usesVerticalToolbar
         let hasQuery = !SearchPolicy.normalized(viewModel.query).isEmpty
         let isEditing = isSearchFocused || isSearchPresented || hasQuery
         let isActive = isFrontmost && isVisible && scenePhase == .active && !appModel.isSettingsPresented
@@ -153,7 +152,7 @@ private struct PlozziOSSearchPage: View {
                     .ignoresSafeArea(.keyboard, edges: .bottom)
                     .scrollDisabled(isEditing)
                     .accessibilityHidden(isEditing)
-                } else {
+                } else if !isEditing {
                     VStack(spacing: 0) {
                         heading
                         if !audience.allowsDiscovery {
@@ -189,22 +188,6 @@ private struct PlozziOSSearchPage: View {
             GeometryReader { proxy in
                 let heading = anchor.map { proxy[$0] } ?? .zero
                 let underlapsHeader = isEditing || heading.minY < -1
-                if hidesNavigationBar && underlapsHeader {
-                    // Feather only the backdrop inside the safe area, never the scrolling artwork.
-                    Rectangle()
-                        .fill(reduceTransparency ? AnyShapeStyle(palette.backgroundBase) : AnyShapeStyle(.thinMaterial))
-                        .mask {
-                            LinearGradient(stops: [
-                                .init(color: .black, location: 0),
-                                .init(color: .black, location: 0.35),
-                                .init(color: .clear, location: 1)
-                            ], startPoint: .top, endPoint: .bottom)
-                        }
-                        .ignoresSafeArea(.container, edges: .top)
-                        .frame(height: 0)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
                 PlozziOSSearchFieldBar(query: $viewModel.query, isFocused: $isSearchFocused,
                                        isActive: isEditing, showsGlass: underlapsHeader, cancel: cancelSearch)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fieldBarHeight = $0 }
@@ -214,10 +197,7 @@ private struct PlozziOSSearchPage: View {
                     .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: isEditing)
             }
         }
-        // Compact tabs do not need a second bar above the explicit Search header.
-        // Regular-width iPad keeps the bar so the system sidebar toggle remains
-        // reachable when the adaptable tab sidebar is collapsed.
-        .toolbar(hidesNavigationBar ? .hidden : .visible, for: .navigationBar)
+        .modifier(SearchNavigationChrome(compact: compactHeader))
         .navigationTitle(Text(verbatim: ""))
         .toolbarTitleDisplayMode(.inline)
         .environment(\.plozzCardCaptionView, .search)
@@ -367,6 +347,31 @@ private struct PlozziOSSearchPage: View {
                 selection = scope
                 isSearchFocused = false
             }
+        }
+    }
+}
+
+private struct SearchNavigationChrome: ViewModifier {
+    let compact: Bool
+    @State private var windowTop: CGFloat?
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *), compact {
+            // Keep the system bar as the scroll-edge owner, but don't add an empty
+            // toolbar-height gap between the status bar and Search's own controls.
+            GeometryReader { proxy in
+                let top = proxy.frame(in: .global).minY
+                content.padding(.top, -max(0, top - (windowTop ?? top)))
+            }
+            .background {
+                PlozziOSWindowSafeAreaTopReader { windowTop = $0 }
+                    .frame(width: 0, height: 0)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+            .toolbar(.visible, for: .navigationBar)
+        } else {
+            content.toolbar(compact ? .hidden : .visible, for: .navigationBar)
         }
     }
 }

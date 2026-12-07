@@ -438,6 +438,12 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         assertKeyboardDismissed()
         let cancel = app.buttons["Cancel search"]
         let fieldY = field.frame.minY
+        if #available(iOS 26, *), UIDevice.current.userInterfaceIdiom == .phone {
+            let bar = app.navigationBars.firstMatch
+            XCTAssertTrue(bar.exists, "The system navigation bar owns the compact scroll edge.")
+            XCTAssertEqual(cancel.frame.minY, bar.frame.minY, accuracy: 2,
+                           "The empty navigation bar must not push the docked field down.")
+        }
         let filterFrame = filter.frame
         let posterCenter = CGPoint(x: first.frame.minX + 28, y: first.frame.midY)
         // A later row stays in the viewport even if SwiftUI discards the first row's AX node.
@@ -499,7 +505,7 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         let profileFrame = app.buttons["search-settings-avatar"].frame
         focus(field)
         field.typeText("empty")
-        XCTAssertFalse(app.buttons["search-settings-avatar"].isHittable)
+        XCTAssertFalse(app.buttons["search-settings-avatar"].exists)
         let cancel = app.buttons["Cancel search"]
         XCTAssertEqual(cancel.frame.width, 44, accuracy: 1)
         XCTAssertEqual(cancel.frame.height, 44, accuracy: 1)

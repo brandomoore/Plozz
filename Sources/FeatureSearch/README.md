@@ -268,11 +268,10 @@ layers stay mounted so editing never replaces the text field. Reduce Transparenc
 and older systems retain the flat surface; Reduce Motion skips the crossfade.
 The results scroll view fills the page. Its content starts below the field, so
 filters and results can scroll behind the individual glass controls without
-being clipped at the field's lower edge. On iOS 26 and later, Search uses the
-native soft scroll edge. Compact Search hides its navigation bar. As artwork
-passes the field, a feathered system material gradually softens it toward the
-top of the screen without a hard edge. Reduce Transparency uses the same
-transition with the theme background instead of blur.
+being clipped at the field's lower edge. On iOS 26 and later, the navigation
+bar supplies the system's soft scroll edge. Compact Search places its controls
+in the empty bar's space, without adding a separate blur, mask, or gradient
+behind the status bar. Earlier systems keep the compact navigation bar hidden.
 The resting input reuses `settingsGroupSurface` with a capsule shape, including
 its gradient-aware wash, theme borders/shadows, and Reduce Transparency fallback.
 Compact widths use a single list of artwork-and-text rows. Regular iPad widths
