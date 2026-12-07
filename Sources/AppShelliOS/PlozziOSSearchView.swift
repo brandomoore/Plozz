@@ -190,10 +190,18 @@ private struct PlozziOSSearchPage: View {
                 let heading = anchor.map { proxy[$0] } ?? .zero
                 let underlapsHeader = isEditing || heading.minY < -1
                 if hidesNavigationBar && underlapsHeader {
-                    // There is no navigation bar to supply a backdrop in compact Search.
-                    Color.clear.frame(height: 0)
-                        .background(reduceTransparency ? AnyShapeStyle(palette.backgroundBase) : AnyShapeStyle(.bar),
-                                    ignoresSafeAreaEdges: .top)
+                    // Feather only the backdrop inside the safe area, never the scrolling artwork.
+                    Rectangle()
+                        .fill(reduceTransparency ? AnyShapeStyle(palette.backgroundBase) : AnyShapeStyle(.thinMaterial))
+                        .mask {
+                            LinearGradient(stops: [
+                                .init(color: .black, location: 0),
+                                .init(color: .black, location: 0.35),
+                                .init(color: .clear, location: 1)
+                            ], startPoint: .top, endPoint: .bottom)
+                        }
+                        .ignoresSafeArea(.container, edges: .top)
+                        .frame(height: 0)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }

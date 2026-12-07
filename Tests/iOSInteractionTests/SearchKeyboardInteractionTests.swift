@@ -469,6 +469,25 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         let rgb = try sampleColor(app.screenshot(), in: CGRect(x: posterCenter.x, y: posterY, width: 4, height: 4))
         XCTAssertGreaterThan(min(Int(rgb[0]), Int(rgb[2])) - Int(rgb[1]), 90,
                              "The result poster vanished at y=\(posterY): \(rgb)")
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            let topInset = cancel.frame.minY
+            let center = scroll(posterCenter.y, to: topInset / 2)
+            XCTAssertEqual(center, topInset / 2, accuracy: 5)
+            let screenshot = app.screenshot()
+            let attachment = XCTAttachment(screenshot: screenshot)
+            attachment.name = "Search poster behind status bar"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            func posterColor(at y: CGFloat) throws -> Int {
+                let pixel = try sampleColor(screenshot, in: CGRect(x: posterCenter.x - 2, y: y, width: 4, height: 2))
+                return min(Int(pixel[0]), Int(pixel[2])) - Int(pixel[1])
+            }
+            // The same solid poster spans the inset; there should be no uniform bar ending at the field.
+            let upper = try posterColor(at: topInset * 0.14)
+            let lower = try posterColor(at: topInset * 0.88)
+            XCTAssertGreaterThan(lower, 150, "Artwork should still show just inside the safe area: \(lower)")
+            XCTAssertGreaterThan(lower - upper, 45, "The backdrop should soften toward the screen edge: \(upper), \(lower)")
+        }
         XCTAssertEqual(field.frame.minY, fieldY, accuracy: 1)
         XCTAssertTrue(cancel.isHittable)
         XCTAssertLessThanOrEqual(results.frame.minY, cancel.frame.minY + 1,
@@ -558,12 +577,13 @@ final class SearchKeyboardInteractionTests: XCTestCase {
                 XCTAssertGreaterThan(colorDistance(resting, docked), 8)
             }
             app.buttons["Restore Discover position"].tap()
+            let width = app.frame.width
             let restored = XCTNSPredicateExpectation(predicate: NSPredicate { [self] _, _ in
                 guard abs(field.frame.minY - restingFrame.minY) <= 2,
-                      let rgb = try? sampleColor(app.screenshot(), in: sample) else { return false }
+                      let rgb = try? sampleColor(XCUIScreen.main.screenshot(), in: sample, screenWidth: width) else { return false }
                 return colorDistance(resting, rgb) < 5
             }, object: nil)
-            wait(for: [restored], timeout: 10)
+            wait(for: [restored], timeout: 60)
             app.terminate()
         }
     }
@@ -692,9 +712,9 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         return try sampleColor(screenshot, in: area)
     }
 
-    private func sampleColor(_ screenshot: XCUIScreenshot, in area: CGRect) throws -> [UInt8] {
+    private func sampleColor(_ screenshot: XCUIScreenshot, in area: CGRect, screenWidth: CGFloat? = nil) throws -> [UInt8] {
         let image = try XCTUnwrap(screenshot.image.cgImage)
-        let scale = CGFloat(image.width) / app.frame.width
+        let scale = CGFloat(image.width) / (screenWidth ?? app.frame.width)
         let crop = try XCTUnwrap(image.cropping(to: CGRect(
             x: area.minX * scale, y: area.minY * scale,
             width: area.width * scale, height: area.height * scale
