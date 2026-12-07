@@ -233,7 +233,7 @@ struct PrototypeBrowser: View {
                         goToTop(scrollTo: uikitGuide.scrollTo, movesFocus: !railActive)
                     }
                     .task(id: isPresented && isRestoringFocus ? restoreFocusRequest : -1) {
-                        await restoreFocus(scrollTo: uikitGuide.scrollTo, width: geometry.size.width)
+                        await restoreFocus(scrollTo: uikitGuide.scrollTo)
                     }
                 }
             }
@@ -327,6 +327,8 @@ struct PrototypeBrowser: View {
                 restrictDirectionalEntry = true
                 railActive = false
                 if isRestoringFocus, target == returnTarget {
+                    // Native focus can land before the restoration task starts.
+                    if restoresPlaybackFocus { resetTimelineToNow() }
                     focusRestored(restoreFocusRequest)
                 }
             }
@@ -559,7 +561,7 @@ struct PrototypeBrowser: View {
     private var playbackReturnTarget: PrototypeBrowseFocus? {
         .returningToPlayback(
             in: model, selectedChannelID: selectedID, originRow: watchOrigin,
-            from: guideStart, hours: guideHours
+            hours: Self.initialGuideHours
         )
     }
 
@@ -592,10 +594,10 @@ struct PrototypeBrowser: View {
         else if confirmedFocus == target { confirmedFocus = nil }
     }
 
-    private func restoreFocus(scrollTo: (LiveTVGuideRowID, UnitPoint) -> Void, width: CGFloat) async {
+    private func restoreFocus(scrollTo: (LiveTVGuideRowID, UnitPoint) -> Void) async {
         guard isPresented, isRestoringFocus else { return }
         let request = restoreFocusRequest
-        if restoresPlaybackFocus { revealCurrentTime(width: width) }
+        if restoresPlaybackFocus { resetTimelineToNow() }
         guard let target = restorationTarget else {
             railActive = false
             focusRestored(request)
@@ -612,7 +614,6 @@ struct PrototypeBrowser: View {
             focusRestored(request)
             return
         }
-        if restoresPlaybackFocus { revealCurrentTime(width: width) }
         if latestTarget.rowID != target.rowID {
             scrollTo(latestTarget.rowID, .center)
         }
@@ -657,23 +658,6 @@ struct PrototypeBrowser: View {
         }
     }
 
-    private func revealCurrentTime(width: CGFloat) {
-        usesNativeSpatialNavigation = false
-        if model.now < guideStart || model.now >= guideStart.addingTimeInterval(Double(guideHours) * 3_600) {
-            goToNow()
-        }
-        let viewport = PrototypeLayout.viewportSeconds(for: width)
-        let visibleStart = guideStart.addingTimeInterval(
-            Double(timeline.offset / PrototypeLayout.timelineX(1, for: width))
-        )
-        let visibleEnd = visibleStart.addingTimeInterval(viewport)
-        if model.now < visibleStart || model.now >= visibleEnd {
-            setTimelineOffset(min(PrototypeLayout.maximumTimelineOffset(for: width, span: guideSpan), max(
-                0, PrototypeLayout.timelineX(model.now.timeIntervalSince(guideStart) - viewport / 4, for: width)
-            )))
-        }
-    }
-
     private static let initialGuideHours = Int(PrototypeLayout.timelineSpanSeconds / 3_600)
     private static let guideStepSeconds = PrototypeLayout.timelineSpanSeconds
 
@@ -699,12 +683,16 @@ struct PrototypeBrowser: View {
         uikitGuide.setTimelineOffset(offset)
     }
 
-    private func goToNow() {
+    private func resetTimelineToNow() {
         usesNativeSpatialNavigation = false
         timeAnchor = Date(timeIntervalSince1970: floor(model.now.timeIntervalSince1970 / 1_800) * 1_800)
         guideOffset = 0
         guideHours = Self.initialGuideHours
         setTimelineOffset(0)
+    }
+
+    private func goToNow() {
+        resetTimelineToNow()
         if let row = selectedRowID, model.guideEntry(for: row) != nil {
             let target = PrototypeBrowseFocus.defaultContent(in: model, row: row, from: guideStart, hours: guideHours)
             lastFocused = target

@@ -157999,6 +157999,7 @@
       }
     },
     "Actor" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -171719,6 +171720,7 @@
       }
     },
     "Add this title to your Plozz watchlist?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -228682,6 +228684,7 @@
       }
     },
     "Backdrop" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -454098,6 +454101,238 @@
         }
       }
     },
+    "Enhances videos at 720p or below, using Animation for titles marked as animated." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "يحسّن مقاطع الفيديو بدقة 720p أو أقل، ويستخدم وضع «رسوم متحركة» للأعمال المصنّفة كرسوم متحركة في بياناتها الوصفية."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Подобрява видеоклипове с резолюция 720p или по-ниска, като използва режима „Анимация“ за заглавия, отбелязани като анимационни в метаданните."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "720p বা তার কম রেজোলিউশনের ভিডিও উন্নত করে এবং মেটাডেটায় অ্যানিমেটেড হিসেবে চিহ্নিত কনটেন্টের জন্য “অ্যানিমেশন” মোড ব্যবহার করে।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Millora els vídeos amb una resolució de 720p o inferior i fa servir el mode «Animació» per als continguts identificats com a animació a les metadades."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vylepšuje videa s rozlišením 720p nebo nižším a u titulů označených v metadatech jako animované používá režim „Animace“."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Forbedrer videoer med en opløsning på 720p eller derunder og bruger tilstanden »Animation« til titler, der er markeret som animerede i metadata."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Verbessert Videos mit einer Eingangsauflösung von höchstens 720p und verwendet für in den Metadaten als animiert gekennzeichnete Titel den Modus „Animation“."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Βελτιώνει βίντεο με ανάλυση εισόδου έως 720p, χρησιμοποιώντας τη λειτουργία «Κινούμενα σχέδια» για τίτλους που χαρακτηρίζονται ως κινούμενα σχέδια στα μεταδεδομένα."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mejora los vídeos con una resolución de entrada de 720p o inferior y usa el modo «Animación» para los títulos identificados como animados en los metadatos."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ویدیوهایی با وضوح ورودی 720p یا کمتر را بهبود می‌دهد و برای آثاری که در فراداده به‌عنوان پویانمایی مشخص شده‌اند، از حالت «پویانمایی» استفاده می‌کند."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Parantaa videoita, joiden lähtötarkkuus on enintään 720p, ja käyttää Animaatio-tilaa metatiedoissa animaatioiksi merkityille teoksille."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Améliore les vidéos dont la résolution d’entrée est de 720p ou moins et utilise le mode « Animation » pour les œuvres identifiées comme animées dans les métadonnées."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "משפר סרטונים ברזולוציית מקור של 720p ומטה, ומשתמש במצב ״אנימציה״ עבור כותרים המסומנים כמונפשים."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "720p या उससे कम रिज़ॉल्यूशन वाले वीडियो की गुणवत्ता बढ़ाता है और एनिमेटेड के रूप में चिह्नित सामग्री के लिए “एनिमेशन” मोड का उपयोग करता है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Poboljšava videozapise razlučivosti 720p ili niže te koristi način „Animacija” za naslove označene kao animirane."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Javítja a 720p vagy kisebb felbontású videók képminőségét, és az animációsként megjelölt alkotásokhoz az „Animáció” módot használja."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Meningkatkan kualitas video beresolusi 720p atau lebih rendah dan menggunakan mode “Animasi” untuk judul yang ditandai sebagai animasi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Migliora i video con risoluzione pari o inferiore a 720p, usando la modalità “Animazione” per i titoli contrassegnati come animati."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "元の解像度が720p以下の動画を高画質化し、アニメーションに分類された作品には「アニメーション」モードを使用します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "원본 해상도가 720p 이하인 동영상의 화질을 개선하며, 애니메이션으로 표시된 작품에는 “애니메이션” 모드를 사용합니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Meningkatkan kualiti video dengan resolusi sumber 720p atau lebih rendah, menggunakan mod Animasi untuk karya yang ditandakan sebagai animasi."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Forbedrer videoer med en kildeoppløsning på 720p eller lavere og bruker modusen Animasjon for titler merket som animasjon."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Verbetert video's met een bronresolutie van 720p of lager en gebruikt de modus Animatie voor titels die als animatie zijn gemarkeerd."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Poprawia jakość filmów o rozdzielczości źródłowej 720p lub niższej, używając trybu „Animacja” dla tytułów oznaczonych jako animowane."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Melhora vídeos com resolução de origem de até 720p, usando o modo Animação para títulos marcados como animados."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Îmbunătățește videoclipurile cu o rezoluție sursă de cel mult 720p, folosind modul Animație pentru titlurile marcate ca animații."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Улучшает видео с исходным разрешением не выше 720p, используя режим «Анимация» для произведений, отмеченных как анимационные."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vylepšuje videá so zdrojovým rozlíšením najviac 720p a pre diela označené ako animované používa režim Animácia."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Izboljša videoposnetke z izvorno ločljivostjo do vključno 720p in za dela, označena kot animirana, uporabi način Animacija."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Poboljšava video-snimke izvorne rezolucije od 720p ili niže, koristeći režim Animacija za dela označena kao animirana."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Förbättrar videor med en upplösning på 720p eller lägre och använder läget Animerat för titlar markerade som animerade."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ปรับปรุงคุณภาพวิดีโอที่มีความละเอียด 720p หรือต่ำกว่า โดยใช้โหมดแอนิเมชันสำหรับเนื้อหาที่ระบุว่าเป็นแอนิเมชัน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "720p ve altı çözünürlükteki videoları iyileştirir; animasyon olarak işaretlenmiş yapımlar için Animasyon modunu kullanır."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Покращує відео з роздільністю 720p або нижчою, використовуючи режим «Анімація» для творів, позначених як анімаційні."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "720p یا اس سے کم ریزولیوشن والی ویڈیوز کو بہتر بناتا ہے اور اینیمیٹڈ کے طور پر نشان زد مواد کے لیے اینیمیشن موڈ استعمال کرتا ہے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cải thiện video có độ phân giải 720p trở xuống, dùng chế độ Hoạt hình cho nội dung được đánh dấu là hoạt hình."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "提升分辨率为 720p 或更低的视频画质，并为标记为动画的作品使用“动画”模式。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "提升解析度為 720p 或更低的影片畫質，並為標記為動畫的作品使用「動畫」模式。"
+          }
+        }
+      }
+    },
     "Enter API key manually" : {
       "localizations" : {
         "ar" : {
@@ -522676,6 +522911,7 @@
       }
     },
     "Headshot" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -734805,6 +735041,7 @@
       }
     },
     "Open a show's missing seasons in Plozz to choose which ones to request." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -881898,6 +882135,7 @@
       }
     },
     "Remove this title from your Plozz watchlist?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -923811,6 +924049,7 @@
       }
     },
     "Review Missing Seasons" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1139462,6 +1139701,7 @@
       }
     },
     "The name of the show whose missing seasons you want to review." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1285947,6 +1286187,7 @@
       }
     },
     "Uses Animation for titles marked as animated, and Standard otherwise." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1324456,6 +1324697,7 @@
       }
     },
     "Wide Poster" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1463491,7 +1463733,7 @@
     },
     "siri.media.providerValue" : {
       "comment" : "Verbatim media title, person name, or server metadata from the viewer's library. Keep the placeholder as is.",
-      "extractionState" : "extracted_with_value",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

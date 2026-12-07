@@ -53,13 +53,13 @@ final class MetadataKitTests: XCTestCase {
             item(genres: ["Animation"]), item(genres: ["Anime"]),
             item(providerIDs: ["AniList": "21"]), item(providerIDs: ["SeriesMal": "1"]), tagged
         ] {
-            XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: animated), .animation)
+            XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: animated), .automatic(isAnimation: true))
             XCTAssertEqual(ContentClassifier.videoUpscaling(.standard, for: animated), .standard)
             XCTAssertEqual(ContentClassifier.videoUpscaling(.off, for: animated), .off)
         }
         let unknown = item(title: "Anime in the title is not metadata")
-        XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: unknown), .standard)
-        XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: item(genres: ["Reanimation"])), .standard)
+        XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: unknown), .automatic(isAnimation: false))
+        XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: item(genres: ["Reanimation"])), .automatic(isAnimation: false))
         XCTAssertEqual(ContentClassifier.videoUpscaling(.animation, for: unknown), .animation)
     }
 
@@ -69,15 +69,15 @@ final class MetadataKitTests: XCTestCase {
         episode.sourceAccountID = "account"
         var series = MediaItem(id: "series", title: "Series", kind: .series, genres: ["Animation"])
         series.sourceAccountID = "account"
-        XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: episode, series: series), .animation)
+        XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: episode, series: series), .automatic(isAnimation: true))
         series.sourceAccountID = "other-account"
-        XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: episode, series: series), .standard)
+        XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: episode, series: series), .automatic(isAnimation: false))
         series.sourceAccountID = "account"
         episode.seriesID = "other-series"
-        XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: episode, series: series), .standard)
+        XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: episode, series: series), .automatic(isAnimation: false))
         episode.seriesID = "series"
         series.kind = .season
-        XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: episode, series: series), .standard)
+        XCTAssertEqual(ContentClassifier.videoUpscaling(.automatic, for: episode, series: series), .automatic(isAnimation: false))
     }
 
     func testOriginalAudioLanguageHeuristic() {

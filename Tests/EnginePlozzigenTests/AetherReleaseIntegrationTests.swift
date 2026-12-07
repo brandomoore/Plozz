@@ -567,7 +567,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
     func testUpscalingSelectionReachesOnDemandAndLiveOptionsWithoutChangingOtherPolicies() {
         for mode in VideoUpscaling.allCases {
             let options = [
-                PlozzigenVideoEngine.onDemandLoadOptions(videoUpscaling: mode),
+                PlozzigenVideoEngine.onDemandLoadOptions(videoUpscaling: PlaybackVideoUpscaling(mode)),
                 PlozzigenVideoEngine.liveLoadOptions(
                     httpHeaders: [:], url: URL(string: "https://media.example/live.ts")!,
                     videoUpscaling: mode
@@ -579,7 +579,8 @@ final class AetherReleaseIntegrationTests: XCTestCase {
             ]
             for value in options {
                 XCTAssertEqual(value.upscalesLowResolutionVideo, mode != .off)
-                XCTAssertEqual(value.upscalesFullHDVideo, mode != .off)
+                XCTAssertEqual(value.upscalesFullHDVideo, mode == .standard || mode == .animation)
+                XCTAssertEqual(value.limitsUpscalingTo720p, mode == .automatic)
                 XCTAssertEqual(value.upscaleScaler, mode == .animation ? .lineArt : .automatic)
                 XCTAssertEqual(value.objectAudioRendering, .off)
                 XCTAssertEqual(value.dolbyVisionHandling, .profile7MELOnly)
@@ -613,6 +614,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
                     liveChoice = mode
                     let options = liveEngine.onDemandLoadOptions(for: request)
                     XCTAssertEqual(options.upscalesLowResolutionVideo, mode != .off)
+                    XCTAssertEqual(options.limitsUpscalingTo720p, mode == .automatic)
                     XCTAssertEqual(
                         options.upscaleScaler,
                         mode == .animation || mode == .automatic ? .lineArt : .automatic
@@ -620,7 +622,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
                 }
                 request.videoUpscaling = .off
                 XCTAssertFalse(liveEngine.onDemandLoadOptions(for: request).upscalesLowResolutionVideo)
-                request.videoUpscaling = .automatic
+                request.videoUpscaling = .automatic(isAnimation: true)
                 XCTAssertTrue(previewEngine.onDemandLoadOptions(for: request).upscalesLowResolutionVideo)
                 request.videoUpscaling = .animation
                 XCTAssertEqual(previewEngine.onDemandLoadOptions(for: request).upscaleScaler, .lineArt)
@@ -634,13 +636,21 @@ final class AetherReleaseIntegrationTests: XCTestCase {
     }
 
     func testUpscalingModesRetainDecodedResolutionAndHDRLimits() {
-        let cases: [(VideoUpscaling, Int, Int, Bool, Bool, UpscaleScaler?)] = [
+        let cases: [(PlaybackVideoUpscaling, Int, Int, Bool, Bool, UpscaleScaler?)] = [
             (.off, 1280, 720, true, false, nil),
             (.off, 1920, 1080, true, false, nil),
             (.standard, 1280, 720, true, false, .automatic),
             (.standard, 1920, 800, true, false, .lanczos),
             (.standard, 1920, 1080, true, false, .lanczos),
-            (.automatic, 1920, 1080, true, true, .lanczos),
+            (.automatic(isAnimation: false), 720, 480, true, false, .automatic),
+            (.automatic(isAnimation: false), 1280, 720, true, false, .automatic),
+            (.automatic(isAnimation: true), 1280, 720, true, true, .lineArt),
+            (.automatic(isAnimation: false), 1282, 720, true, false, nil),
+            (.automatic(isAnimation: true), 1280, 722, true, false, nil),
+            (.automatic(isAnimation: false), 1916, 800, true, false, nil),
+            (.automatic(isAnimation: true), 1920, 800, true, false, nil),
+            (.automatic(isAnimation: false), 1920, 1080, true, true, nil),
+            (.automatic(isAnimation: true), 1920, 1080, true, true, nil),
             (.animation, 1920, 1080, true, false, .lineArt),
             (.animation, 1920, 1080, true, true, .lineArt),
             (.standard, 1280, 720, true, true, nil),
@@ -648,7 +658,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
             (.standard, 3840, 2160, true, false, nil),
             (.animation, 1280, 720, false, true, nil),
             (.standard, 1280, 720, false, false, nil),
-            (.automatic, 1920, 1080, false, true, nil)
+            (.automatic(isAnimation: true), 1280, 720, false, true, nil)
         ]
         for (mode, width, height, sdr, tenBit, expected) in cases {
             let options = PlozzigenVideoEngine.onDemandLoadOptions(videoUpscaling: mode)
@@ -660,11 +670,12 @@ final class AetherReleaseIntegrationTests: XCTestCase {
                 display: CGSize(width: 3840, height: 2160),
                 wirelessAirPlayRoute: false, demuxedAudioLive: false,
                 mlScaleFactors: { _, _ in [2] },
-                scaler: options.upscaleScaler, isTenBit420: tenBit, fullHD: options.upscalesFullHDVideo
+                scaler: options.upscaleScaler, isTenBit420: tenBit, fullHD: options.upscalesFullHDVideo,
+                limitsTo720p: options.limitsUpscalingTo720p
             )
             XCTAssertEqual(decision.plan?.scaler, expected, "\(mode) \(width)x\(height), SDR: \(sdr), 10-bit: \(tenBit)")
         }
-        for mode in [VideoUpscaling.standard, .animation] {
+        for mode in [PlaybackVideoUpscaling.standard, .animation] {
             let options = PlozzigenVideoEngine.onDemandLoadOptions(videoUpscaling: mode)
             XCTAssertEqual(
                 UpscaleRouteDecision.decide(

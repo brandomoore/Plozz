@@ -716,7 +716,8 @@ private struct LiveTVRootFixtureLoader: LiveTVSourceLoading {
     func loadGuide(
         from url: URL, channels: [LiveTVPrototypeChannel], now: Date
     ) async throws -> LiveTVGuideImport {
-        let start = now.addingTimeInterval(-300)
+        let longProgram = ProcessInfo.processInfo.arguments.contains("--long-airing-program")
+        let start = now.addingTimeInterval(longProgram ? -3_600 : -300)
         let end = now.addingTimeInterval(3_600)
         return LiveTVGuideImport(
             programs: channels.map {

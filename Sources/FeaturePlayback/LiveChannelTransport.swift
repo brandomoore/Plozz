@@ -1003,7 +1003,8 @@ struct LiveChannelOverlay: View {
                 guard scrubPanActive, let window = seekWindowSeconds else { return }
                 scrub.change(
                     translationX: Double(translation.x), translationY: Double(translation.y),
-                    speed: speed, windowSeconds: window, canScrub: seekWithoutPausing || phase == .paused,
+                    speed: speed, windowSeconds: window, isArchive: input.isArchive,
+                    canScrub: seekWithoutPausing || phase == .paused,
                     sampleTime: CACurrentMediaTime()
                 )
                 // Undecided or vertical leaves any pending position where it is.
@@ -2366,7 +2367,7 @@ struct LiveChannelTimeline: View {
         let minimumViewportDuration: TimeInterval = 0
         #else
         let clockNow = scrubBehind == nil ? now : scrubClock ?? now
-        let minimumViewportDuration: TimeInterval = 60
+        let minimumViewportDuration: TimeInterval = 3 * 60
         #endif
         let onScreen = clockNow.addingTimeInterval(-behind)
         let layout = LiveChannelTimelineLayout(

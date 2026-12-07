@@ -147,9 +147,11 @@ Keep attribution with the change, not only in a PR comment or the README:
   the original contribution and its integration. Do not silently rewrite
   published history to repair credit.
 
-Update [CONTRIBUTORS.md](../CONTRIBUTORS.md) for newly credited contributors and
-adapted work. Its persistent source references complement Git history; they
-do not replace it. The app-delivery issue rules above still apply.
+Before landing **each merged or adopted community PR**, link it under its author's
+entry in [CONTRIBUTORS.md](../CONTRIBUTORS.md), even if the original commits are
+retained or the author is already listed. Count each PR once. For a first
+contribution, add the README portrait and its provenance; keep the contributor
+order in sync when counts change. The app-delivery issue rules above still apply.
 
 ## Building & running
 
