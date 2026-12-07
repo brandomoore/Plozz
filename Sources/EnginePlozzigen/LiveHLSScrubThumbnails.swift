@@ -20,6 +20,8 @@ final class LiveHLSScrubThumbnails {
         /// EXT-X-MEDIA-SEQUENCE number, the default AES-128 IV.
         var sequence: Int = 0
         var key: Key?
+        /// EXT-X-MAP: the init segment an fMP4 media segment needs to decode.
+        var mapURL: URL? = nil
     }
 
     /// An EXT-X-KEY in force for a segment.
@@ -32,8 +34,6 @@ final class LiveHLSScrubThumbnails {
 
     struct Playlist: Equatable {
         var segments: [Segment]
-        /// EXT-X-MAP: the init segment an fMP4 media segment needs to decode.
-        var mapURL: URL?
     }
 
     private let playlistURL: URL
@@ -46,14 +46,21 @@ final class LiveHLSScrubThumbnails {
     private var mediaPlaylistURL: URL?
     private var playlist: Playlist?
     private var playlistFetchedAt: Date?
-    /// Init segments by URL: each variant has its own, and AVPlayer moves
-    /// between variants as bandwidth changes. One kept across a switch paired
-    /// the new variant's segments with the old variant's init (green frames).
+    /// Init segments by URL: each variant (and discontinuity period) has its
+    /// own, and AVPlayer moves between variants as bandwidth changes. One kept
+    /// across a switch paired the new variant's segments with the old init
+    /// (green frames).
     private var initSegments: [URL: Data] = [:]
+    private var initSegmentOrder: [URL] = []
     private var cache: [URL: CGImage] = [:]
     private var cacheOrder: [URL] = []
 
     static let cacheLimit = 32
+    static let initSegmentCacheLimit = 32
+    static let keyCacheLimit = 64
+    /// Multi-hour live DVR playlists with signed per-segment query strings can
+    /// exceed 1 MB; match `IPTVPlaybackProxy`'s 8 MB manifest bound.
+    static let maximumPlaylistBytes = 8 * 1_024 * 1_024
     /// A live playlist moves on by a segment every few seconds.
     static let playlistLifetime: TimeInterval = 4
 
@@ -92,7 +99,8 @@ final class LiveHLSScrubThumbnails {
             return nil
         }
         if let cached = cache[segment.url] { return cached }
-        if let key = segment.key, !Self.canDecrypt(key, fragmented: playlist.mapURL != nil) {
+        let fragmented = segment.mapURL != nil
+        if let key = segment.key, !Self.canDecrypt(key, fragmented: fragmented) {
             Self.noteUnsupported("\(key.method) \(key.keyFormat ?? "identity")")
             return nil
         }
@@ -106,13 +114,12 @@ final class LiveHLSScrubThumbnails {
             }
             let bytes = data.count
             let lastAttempt = attempt == Self.headLimits.count - 1 || bytes < limit
-            var fileExtension = playlist.mapURL == nil ? "ts" : "mp4"
+            var fileExtension = fragmented ? "mp4" : "ts"
             var decryptedTransportHead = Data()
             var initSegment: Data?
-            if let mapURL = playlist.mapURL {
-                if initSegments[mapURL] == nil {
-                    if initSegments.count >= 8 { initSegments.removeAll() }
-                    initSegments[mapURL] = await whole(mapURL)
+            if let mapURL = segment.mapURL {
+                if initSegments[mapURL] == nil, let fetched = await whole(mapURL) {
+                    rememberInitSegment(fetched, for: mapURL)
                 }
                 initSegment = initSegments[mapURL]
             }
@@ -126,7 +133,7 @@ final class LiveHLSScrubThumbnails {
                 case "AES-128":
                     guard let decrypted = HLSSampleDecryption.cbcDecrypt(data, key: keyData, iv: iv) else { return nil }
                     data = decrypted
-                case _ where playlist.mapURL == nil:
+                case _ where !fragmented:
                     // SAMPLE-AES in MPEG-TS: the decrypted H.264 stream itself.
                     // Packet structure is clear, so completeness reads the TS.
                     decryptedTransportHead = data
@@ -150,14 +157,14 @@ final class LiveHLSScrubThumbnails {
             // A keyframe cut short decodes as a picture going green where its
             // bytes ran out: read further rather than show that.
             if !HLSSampleDecryption.leadingFrameIsComplete(
-                fileExtension == "h264" ? decryptedTransportHead : data, fragmented: playlist.mapURL != nil) {
+                fileExtension == "h264" ? decryptedTransportHead : data, fragmented: fragmented) {
                 guard !lastAttempt else {
                     Self.trace("leading frame incomplete in \(bytes) bytes")
                     return nil
                 }
                 continue
             }
-            if playlist.mapURL != nil {
+            if fragmented {
                 guard let initSegment else { return nil }
                 data = initSegment + data
             }
@@ -183,6 +190,7 @@ final class LiveHLSScrubThumbnails {
     static let headLimits = [256 * 1_024, 768 * 1_024, 2 * 1_024 * 1_024]
 
     private var keys: [URL: Data] = [:]
+    private var keyOrder: [URL] = []
 
     /// Every scheme a plain key URL can open; DRM key formats (FairPlay's
     /// `com.apple.streamingkeydelivery`, Widevine, PlayReady) cannot be.
@@ -211,9 +219,26 @@ final class LiveHLSScrubThumbnails {
         guard let fetched, fetched.count == 16 else {
             return nil
         }
-        if keys.count >= 8 { keys.removeAll() }
-        keys[keyURL] = fetched
+        rememberKey(fetched, for: keyURL)
         return fetched
+    }
+
+    private func rememberKey(_ data: Data, for url: URL) {
+        keys[url] = data
+        keyOrder.removeAll { $0 == url }
+        keyOrder.append(url)
+        while keyOrder.count > Self.keyCacheLimit {
+            keys.removeValue(forKey: keyOrder.removeFirst())
+        }
+    }
+
+    private func rememberInitSegment(_ data: Data, for url: URL) {
+        initSegments[url] = data
+        initSegmentOrder.removeAll { $0 == url }
+        initSegmentOrder.append(url)
+        while initSegmentOrder.count > Self.initSegmentCacheLimit {
+            initSegments.removeValue(forKey: initSegmentOrder.removeFirst())
+        }
     }
 
     /// One quiet line per kind of stream previews can't open (DRM, layouts).
@@ -241,15 +266,35 @@ final class LiveHLSScrubThumbnails {
                     thumbnailVariant = variant
                 } else if text.contains("#EXTINF") {
                     thumbnailVariant = base
+                    mediaPlaylistURL = base
+                    if let parsed = store(Self.parseMediaPlaylist(text, base: base)) {
+                        return parsed
+                    }
                 }
             }
         }
         // A provider that refuses the master (session-bound URLs) still lets
         // previews follow the media playlist AVPlayer is fetching.
         guard let target = thumbnailVariant ?? playingMediaPlaylist() else { return playlist }
+        if let loaded = await loadMediaPlaylist(from: target) {
+            return loaded
+        }
+        guard !Task.isCancelled else { return nil }
+        // A variant read from the master that its origin refuses or cannot be
+        // parsed: fall back immediately to the media playlist AVPlayer plays.
+        if target == thumbnailVariant, let active = playingMediaPlaylist(), active != target {
+            thumbnailVariant = nil
+            if let fallback = await loadMediaPlaylist(from: active) {
+                return fallback
+            }
+        }
+        return playlist
+    }
+
+    private func loadMediaPlaylist(from target: URL) async -> Playlist? {
         if target != mediaPlaylistURL {
-            // A new variant: the cached playlist, its segments and map belong
-            // to the one just left.
+            // A new variant: the cached playlist and its segments belong to the
+            // one just left.
             mediaPlaylistURL = target
             playlist = nil
             playlistFetchedAt = nil
@@ -258,13 +303,7 @@ final class LiveHLSScrubThumbnails {
            Date().timeIntervalSince(playlistFetchedAt) < Self.playlistLifetime {
             return playlist
         }
-        guard let (text, base) = await text(of: target) else {
-            guard !Task.isCancelled else { return nil }
-            // A variant read from the master that its origin refuses: follow
-            // the media playlist AVPlayer plays instead.
-            if target == thumbnailVariant, playingMediaPlaylist() != nil { thumbnailVariant = nil }
-            return playlist
-        }
+        guard let (text, base) = await text(of: target) else { return nil }
         return store(Self.parseMediaPlaylist(text, base: base))
     }
 
@@ -311,7 +350,11 @@ final class LiveHLSScrubThumbnails {
         var mapURL: URL?
         var pendingDuration: TimeInterval?
         var sequence = 0
-        var key: Key?
+        // RFC 8216 §4.3.2.4: multiple EXT-X-KEY tags with distinct KEYFORMATs
+        // apply concurrently to the following segments. Keep each format so a
+        // trailing FairPlay/Widevine tag does not clobber an identity key.
+        var activeKeys: [String: Key] = [:]
+        var activeKeyOrder: [String] = []
         for raw in text.components(separatedBy: .newlines) {
             let line = raw.trimmingCharacters(in: .whitespaces)
             // A URL alone cannot identify one byte-range segment. Until range
@@ -321,29 +364,41 @@ final class LiveHLSScrubThumbnails {
                 sequence = Int(line.dropFirst("#EXT-X-MEDIA-SEQUENCE:".count)) ?? 0
             } else if line.hasPrefix("#EXT-X-KEY:") {
                 let method = attribute("METHOD", in: line) ?? "NONE"
-                key = method == "NONE" ? nil : Key(
-                    method: method,
-                    url: attribute("URI", in: line).flatMap { URL(string: $0, relativeTo: base)?.absoluteURL },
-                    iv: attribute("IV", in: line).flatMap(hexData),
-                    keyFormat: attribute("KEYFORMAT", in: line)
-                )
+                if method == "NONE" {
+                    activeKeys.removeAll()
+                    activeKeyOrder.removeAll()
+                } else {
+                    let parsed = Key(
+                        method: method,
+                        url: attribute("URI", in: line).flatMap { URL(string: $0, relativeTo: base)?.absoluteURL },
+                        iv: attribute("IV", in: line).flatMap(hexData),
+                        keyFormat: attribute("KEYFORMAT", in: line)
+                    )
+                    let format = parsed.keyFormat ?? "identity"
+                    if activeKeys[format] == nil { activeKeyOrder.append(format) }
+                    activeKeys[format] = parsed
+                }
             } else if line.hasPrefix("#EXTINF:") {
                 let value = line.dropFirst("#EXTINF:".count).split(separator: ",").first.map(String.init)
                 pendingDuration = value.flatMap(Double.init).flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
             } else if line.hasPrefix("#EXT-X-MAP:"), let uri = attribute("URI", in: line) {
-                let next = URL(string: uri, relativeTo: base)?.absoluteURL
-                guard attribute("BYTERANGE", in: line) == nil, mapURL == nil || mapURL == next else { return nil }
+                guard attribute("BYTERANGE", in: line) == nil,
+                      let next = URL(string: uri, relativeTo: base)?.absoluteURL else { return nil }
                 mapURL = next
             } else if !line.isEmpty, !line.hasPrefix("#"), let duration = pendingDuration {
                 if let url = URL(string: line, relativeTo: base)?.absoluteURL {
-                    segments.append(Segment(url: url, duration: duration, sequence: sequence, key: key))
+                    let segmentKey = activeKeys["identity"]
+                        ?? activeKeyOrder.first.flatMap { activeKeys[$0] }
+                    segments.append(Segment(
+                        url: url, duration: duration, sequence: sequence, key: segmentKey, mapURL: mapURL
+                    ))
                 }
                 guard sequence < Int.max else { return nil }
                 sequence += 1
                 pendingDuration = nil
             }
         }
-        return Playlist(segments: segments, mapURL: mapURL)
+        return Playlist(segments: segments)
     }
 
     /// A tag attribute, quoted or not (`URI="…"`, `METHOD=AES-128`).
@@ -451,7 +506,9 @@ final class LiveHLSScrubThumbnails {
 
     /// The playlist's text and the URL it was finally served from.
     private func text(of url: URL) async -> (String, URL)? {
-        guard let (data, served) = await Self.fetchServed(request(url), session: session, maximumBytes: 512 * 1_024),
+        guard let (data, served) = await Self.fetchServed(
+            request(url), session: session, maximumBytes: Self.maximumPlaylistBytes
+        ),
               let text = String(data: data, encoding: .utf8) else { return nil }
         return (text, served)
     }
@@ -471,37 +528,22 @@ final class LiveHLSScrubThumbnails {
     }
 
     /// The body, and the URL that served it after any redirects.
+    /// Streams chunk-by-chunk through a per-task delegate so multi-megabyte DVR
+    /// playlists do not spend seconds iterating byte-by-byte through AsyncBytes.
     nonisolated static func fetchServed(
         _ request: URLRequest, session: URLSession, maximumBytes: Int, allowsPrefix: Bool = false
     ) async -> (data: Data, url: URL)? {
         guard let url = request.url, HDR10PlusHTTPRangeSource.sameOrigin(url, url), maximumBytes > 0,
               !Task.isCancelled else { return nil }
-        do {
-            let (bytes, response) = try await session.bytes(for: request, delegate: LiveHLSScrubRedirects())
-            defer { bytes.task.cancel() }
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                  allowsPrefix || response.expectedContentLength <= maximumBytes else {
-                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                trace("\(url.host ?? "?") answered HTTP \(status), \(response.expectedContentLength) bytes")
-                return nil
+        let task = session.dataTask(with: request)
+        let delegate = LiveHLSScrubDataDelegate(url: url, maximumBytes: maximumBytes, allowsPrefix: allowsPrefix)
+        task.delegate = delegate
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                delegate.start(task: task, continuation: continuation)
             }
-            if http.statusCode == 206 {
-                // A prefix must start at zero, not an unrelated cached range.
-                guard http.value(forHTTPHeaderField: "Content-Range")?.lowercased().hasPrefix("bytes 0-") == true else { return nil }
-            }
-            var data = Data()
-            data.reserveCapacity(min(maximumBytes, 256 * 1_024))
-            for try await byte in bytes {
-                guard !Task.isCancelled else { return nil }
-                guard data.count < maximumBytes else { return nil }
-                data.append(byte)
-                if allowsPrefix, data.count == maximumBytes { return (data, response.url ?? url) }
-            }
-            guard !Task.isCancelled else { return nil }
-            return (data, response.url ?? url)
-        } catch {
-            trace("\(url.host ?? "?") failed: \((error as? URLError)?.code.rawValue ?? 0)")
-            return nil
+        } onCancel: {
+            delegate.cancel(task: task)
         }
     }
 
@@ -540,7 +582,7 @@ final class LiveHLSScrubThumbnails {
     }
 }
 
-final class LiveHLSScrubRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+class LiveHLSScrubRedirects: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     func urlSession(
         _ session: URLSession, task: URLSessionTask,
         willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
@@ -578,6 +620,125 @@ final class LiveHLSScrubRedirects: NSObject, URLSessionTaskDelegate, @unchecked 
     ) {
         completionHandler(challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust
             ? .performDefaultHandling : .cancelAuthenticationChallenge, nil)
+    }
+}
+
+private final class LiveHLSScrubDataDelegate: LiveHLSScrubRedirects, URLSessionDataDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private let maximumBytes: Int
+    private let allowsPrefix: Bool
+    private var servedURL: URL
+    private var data = Data()
+    private var finished = false
+    private var continuation: CheckedContinuation<(data: Data, url: URL)?, Never>?
+
+    init(url: URL, maximumBytes: Int, allowsPrefix: Bool) {
+        self.servedURL = url
+        self.maximumBytes = maximumBytes
+        self.allowsPrefix = allowsPrefix
+    }
+
+    func start(task: URLSessionDataTask, continuation: CheckedContinuation<(data: Data, url: URL)?, Never>) {
+        lock.lock()
+        if finished {
+            lock.unlock()
+            continuation.resume(returning: nil)
+            return
+        }
+        self.continuation = continuation
+        lock.unlock()
+        task.resume()
+    }
+
+    func cancel(task: URLSessionDataTask) {
+        finish(nil)
+        task.cancel()
+    }
+
+    private func finish(_ result: (data: Data, url: URL)?) {
+        lock.lock()
+        guard !finished else {
+            lock.unlock()
+            return
+        }
+        finished = true
+        let cont = continuation
+        continuation = nil
+        lock.unlock()
+        cont?.resume(returning: result)
+    }
+
+    func urlSession(
+        _ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void
+    ) {
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+              allowsPrefix || response.expectedContentLength <= maximumBytes else {
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            LiveHLSScrubThumbnails.trace(
+                "\(servedURL.host ?? "?") answered HTTP \(status), \(response.expectedContentLength) bytes"
+            )
+            completionHandler(.cancel)
+            finish(nil)
+            return
+        }
+        if http.statusCode == 206 {
+            // A prefix must start at zero, not an unrelated cached range.
+            guard http.value(forHTTPHeaderField: "Content-Range")?.lowercased().hasPrefix("bytes 0-") == true else {
+                completionHandler(.cancel)
+                finish(nil)
+                return
+            }
+        }
+        lock.lock()
+        if let url = response.url { servedURL = url }
+        data.reserveCapacity(min(maximumBytes, 256 * 1_024))
+        lock.unlock()
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive chunk: Data) {
+        lock.lock()
+        guard !finished else {
+            lock.unlock()
+            return
+        }
+        if allowsPrefix {
+            let remaining = maximumBytes - data.count
+            if chunk.count >= remaining {
+                data.append(chunk.prefix(remaining))
+                let result = (data: data, url: servedURL)
+                lock.unlock()
+                finish(result)
+                dataTask.cancel()
+                return
+            }
+            data.append(chunk)
+            lock.unlock()
+        } else {
+            if data.count + chunk.count > maximumBytes {
+                lock.unlock()
+                finish(nil)
+                dataTask.cancel()
+                return
+            }
+            data.append(chunk)
+            lock.unlock()
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let error {
+            if (error as? URLError)?.code != .cancelled {
+                LiveHLSScrubThumbnails.trace("\(servedURL.host ?? "?") failed: \((error as? URLError)?.code.rawValue ?? 0)")
+            }
+            finish(nil)
+            return
+        }
+        lock.lock()
+        let result = (data: data, url: servedURL)
+        lock.unlock()
+        finish(result)
     }
 }
 #endif
