@@ -249,8 +249,11 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         let search = SearchViewModel(
             accounts: [], debounceMilliseconds: 0,
             seerSearch: { query in
-                .init(items: [MediaItem(id: "movie", title: "Movie", kind: .movie)],
-                      people: query == "Alex Rivera" ? [.init(id: "tmdb:person:42", name: "Alex Rivera")] : [])
+                let movie = MediaItem(id: "movie", title: "Movie", kind: .movie)
+                guard query == "Alex Rivera" else { return .init(items: [movie]) }
+                let person = MediaPerson(id: "tmdb:person:42", name: "Alex Rivera")
+                return .init(items: [movie], people: [person], knownForIDs: [movie.id],
+                             knownForByPerson: [person.id: [movie.id]])
             }
         )
         var selectedPerson: SearchPerson?

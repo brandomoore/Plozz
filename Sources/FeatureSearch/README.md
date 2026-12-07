@@ -70,6 +70,12 @@ catalog query. Recheck the public SDK before claiming full Siri AI support.
   Partial names and ordinary title searches retain normal title ranking. Shares
   use stored credits without starting a scan. Search uses Seerr only when already
   permitted and does not contact a separate online people directory.
+- Person results retain the first visible route. Confirmed person IDs (including
+  Plex role aliases) join across responses. Without a shared person ID, an exact
+  name plus two distinct, matching TMDb film or series credits can link sources.
+  Conflicting person IDs and ambiguous matches stay separate; namesakes show a
+  credited title when available. Search-opened pages query matched native handles
+  and identified external credits, never a popularity-ranked lookup by name.
 - iPhone/iPad mix requestable titles into Top Results, Movies and TV Shows;
   they do not show a separate Not in Your Library filter. Posters stay in full
   color. Requestable titles have a filled plus inset 2 pt from the poster's top

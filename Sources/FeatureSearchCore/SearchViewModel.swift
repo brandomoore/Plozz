@@ -163,7 +163,7 @@ public final class SearchViewModel {
         var discoveryItems = literalDiscovery?.items ?? []
         guard isCurrent() else { return }
         var libraryItems = libraryHits.items
-        let discoveryPeople = literalDiscovery?.people.map { SearchPerson(person: $0, accountID: nil) } ?? []
+        let discoveryPeople = literalDiscovery.map { SearchPerson.candidates(in: $0, accountID: nil) } ?? []
         let people = SearchPerson.matches(libraryHits.people + discoveryPeople, query: searchQuery, limit: limit)
 
         // A successful literal result anywhere (including a provider's alias or
@@ -448,7 +448,7 @@ public final class SearchViewModel {
                         }
                         diagnostic?.finish(resultCount: hits.items.count)
                         return (index, .success(LibraryHits(items: hits.items.map { $0.taggingSource(accountID) },
-                                                            people: hits.people.map { SearchPerson(person: $0, accountID: accountID) })))
+                                                            people: SearchPerson.candidates(in: hits, accountID: accountID))))
                     } catch let error as AppError {
                         diagnostic?.finish(error: error)
                         return (index, .failure(error))

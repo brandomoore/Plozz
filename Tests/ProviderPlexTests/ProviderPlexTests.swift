@@ -2018,13 +2018,13 @@ final class PlexProviderMappingTests: XCTestCase {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/hubs/search", json: """
         {"MediaContainer":{"Hub":[
-          {"type":"director","Directory":[{"type":"tag","id":42,"tag":"Alex Rivera","thumb":"/photo"}]},
+          {"type":"director","Directory":[{"type":"tag","id":42,"tag":"Alex Rivera","thumb":"/photo","tagKey":"global-person"}]},
           {"type":"movie","Metadata":[{"type":"movie","ratingKey":"1","title":"Alex Rivera","librarySectionID":1}]}
         ]}}
         """)
         stub.stub(pathSuffix: "/library/all", json: """
         {"MediaContainer":{"Metadata":[
-          {"type":"movie","ratingKey":"2","title":"Sleep Dealer","librarySectionID":1},
+          {"type":"movie","ratingKey":"2","title":"Sleep Dealer","librarySectionID":1,"Director":[{"id":42,"tag":"Alex Rivera"}]},
           {"type":"movie","ratingKey":"3","title":"Hidden","librarySectionID":9},
           {"type":"movie","ratingKey":"4","title":"Unattributed"}]}}
         """)
@@ -2032,6 +2032,8 @@ final class PlexProviderMappingTests: XCTestCase {
         let items = try await provider.searchIncludingCredits(query: "Alex Rivera", limit: 10, excludingLibraries: ["9"])
         XCTAssertEqual(items.items.map(\.id), ["2", "1"])
         XCTAssertEqual(items.people.first?.id, "director:42")
+        XCTAssertEqual(items.people.first?.externalID, "global-person")
+        XCTAssertEqual(stub.queryItems(forPathSuffix: "/library/all")?.first { $0.name == "includeGuids" }?.value, "1")
         XCTAssertEqual(stub.queryItems(forPathSuffix: "/library/all")?.first { $0.name == "director" }?.value, "42")
     }
 

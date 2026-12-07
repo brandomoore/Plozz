@@ -169,7 +169,7 @@ struct SearchTab: View {
                 seerRequestAvailability: searchesSeerr ? { @Sendable item in await access.searchAvailability(item) } : nil
             ), spoilerSettings: spoilerSettings, isActive: isActiveTab && path.isEmpty, hasBrowse: allowed,
                submittedTerm: $dictatedTerm, onSelectPerson: { hit in
-                   path.append(PersonRoute(person: hit.person, sourceAccountID: hit.accountID))
+                   path.append(PersonRoute(person: hit.person, sourceAccountID: hit.accountID, searchSources: hit.sources))
                }) { browsing in
                 DiscoverBrowseView(model: DiscoverRuntime.makeModel(
                     namespace: libraryPreferencesNamespace, accounts: accounts, identitySources: identitySources,
@@ -286,6 +286,7 @@ struct SearchTab: View {
                         otherSources: accounts
                             .filter { $0.account.id != route.sourceAccountID }
                             .map { .init($0, scope: scope) },
+                        searchSources: route.searchSources,
                         // Only reached when no server stored a biography.
                         // Wikipedia needs no key or account, so this rung
                         // works for every user out of the box.
@@ -315,6 +316,12 @@ struct SearchTab: View {
                     ),
                     onSelectItem: { navigateToItem($0) }
                 )
+                    .onChange(of: discoveryScope) { _, _ in
+                        if route.searchSources != nil { path = NavigationPath() }
+                    }
+                    .onChange(of: homeVisibility.visibility.disabledKeys) { _, _ in
+                        if route.searchSources != nil { path = NavigationPath() }
+                    }
             }
             .navigationDestination(for: EpisodeContextRoute.self) { route in
                 if let model = try? detailEnvironment.makeSeriesContextViewModel(

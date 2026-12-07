@@ -63,6 +63,26 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         XCTAssertEqual(field.value as? String, "Alex Rivera")
     }
 
+    func testNamesakePortraitsOpenDistinctFilmographies() {
+        let field = launch(arguments: ["--search-kids"])
+        focus(field)
+        field.typeText("Steve McQueen")
+        let filter = app.buttons["search-scope-castAndCrew"]
+        XCTAssertTrue(filter.waitForExistence(timeout: 8))
+        filter.tap()
+        for (id, title, unrelated) in [("classic", "Bullitt", "Widows"), ("filmmaker", "Widows", "Bullitt")] {
+            let row = app.buttons["search-person-search-keyboard:\(id)"]
+            XCTAssertTrue(row.label.contains(title))
+            row.tap()
+            XCTAssertTrue(app.staticTexts["Known for"].firstMatch.waitForExistence(timeout: 5))
+            let credits = app.descendants(matching: .any)
+            XCTAssertTrue(credits.matching(NSPredicate(format: "label CONTAINS %@", title)).firstMatch.exists)
+            XCTAssertFalse(credits.matching(NSPredicate(format: "label CONTAINS %@", unrelated)).firstMatch.exists)
+            app.navigationBars.buttons.firstMatch.tap()
+            XCTAssertTrue(row.waitForExistence(timeout: 5))
+        }
+    }
+
     func testCompletedPersonSearchKeepsPlayableCreditBeforeKnownForAndTitleOnlyInMovies() {
         let field = launch(arguments: ["--search-with-discover", "--search-hidden-library"])
         focus(field)

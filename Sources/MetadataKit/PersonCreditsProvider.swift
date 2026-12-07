@@ -32,6 +32,10 @@ public protocol PersonCreditsProviding: Sendable {
     var attribution: String? { get }
 }
 
+public protocol IdentifiedPersonCreditsProviding: PersonCreditsProviding {
+    func localizedCredits(tmdbPersonID: Int, limit: Int, language: String) async -> [PersonCredit]
+}
+
 public extension PersonCreditsProviding {
     func localizedCredits(for name: String, limit: Int, language: String) async -> [PersonCredit] {
         await credits(for: name, limit: limit).map { PersonCredit(item: $0) }
@@ -359,7 +363,7 @@ public struct WikidataPersonCreditsProvider: PersonCreditsProviding {
 /// poor: it offers Zootopia and The Dark Tower for Idris Elba, omits Succession
 /// for Brian Cox, and gives Margo Martindale's as Hannah Montana. The raw
 /// credits are excellent; the precomputed summary of them is not.
-public struct TMDbPersonCreditsProvider: PersonCreditsProviding {
+public struct TMDbPersonCreditsProvider: IdentifiedPersonCreditsProviding {
     private let access: TMDbAccess
 
     public init(access: TMDbAccess) {
@@ -396,6 +400,11 @@ public struct TMDbPersonCreditsProvider: PersonCreditsProviding {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
         guard let personID = await resolvePerson(name: trimmed) else { return [] }
+        return await localizedCredits(tmdbPersonID: personID, limit: limit, language: language)
+    }
+
+    public func localizedCredits(tmdbPersonID personID: Int, limit: Int, language: String) async -> [PersonCredit] {
+        guard access.isEnabled, personID > 0 else { return [] }
         var displayLocale = Locale.Components()
         displayLocale.languageComponents = Locale.Components(identifier: language).languageComponents
         let tag = Locale(components: displayLocale).identifier(.bcp47)

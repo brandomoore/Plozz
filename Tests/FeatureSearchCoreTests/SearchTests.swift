@@ -3,6 +3,37 @@ import CoreModels
 @testable import FeatureSearchCore
 
 final class SearchPolicyTests: XCTestCase {
+    func testCorroboratedLibraryCreditsAndGlobalAliasesOpenOneRoutePerSteveMcQueen() {
+        let query = LibrarySearchQuery("Steve McQueen")
+        let widows = discoveryItem(401469, "Widows", .movie)
+        let slave = discoveryItem(76203, "12 Years a Slave", .movie)
+        let bullitt = discoveryItem(916, "Bullitt", .movie)
+        func hit(_ id: String, _ account: String?, guid: String? = nil, tmdb: Int? = nil,
+                 _ credits: [MediaItem]) -> SearchPerson {
+            .init(person: .init(id: id, name: query.text, imageURL: account == nil ? URL(string: "https://example.invalid/\(id)") : nil,
+                                externalID: guid, creditIdentity: tmdb.map { "tmdb:person:\($0)" }),
+                  accountID: account, credits: credits)
+        }
+        let plex = hit("director:1", "plex", guid: "p", [widows, slave])
+        let role = hit("writer:2", "plex", guid: "p", [])
+        let emby = hit("123", "emby", tmdb: 72757, [slave, widows])
+        let director = hit("tmdb:person:72757", nil, [slave])
+        let actor = hit("tmdb:person:13565", nil, [bullitt])
+        let merged = SearchPerson.matches([plex, director, actor, role, emby], query: query, limit: 40)
+        XCTAssertEqual(merged.map(\.id), [plex.id, actor.id])
+        XCTAssertEqual(merged.map(\.distinguishingCredit), [slave.title, bullitt.title])
+        XCTAssertEqual(merged.first?.person.imageURL, director.person.imageURL)
+        XCTAssertEqual(merged.first?.sources.nativeIDs, ["plex": ["director:1", "writer:2"], "emby": ["123"]])
+        XCTAssertEqual(merged.first?.sources.tmdbID, 72757)
+        XCTAssertEqual(merged.last?.sources.knownFor.map(\.title), ["Bullitt"])
+
+        let ambiguous = hit("tmdb:person:13565", nil, [widows, slave])
+        XCTAssertEqual(SearchPerson.matches([plex, emby, ambiguous], query: query, limit: 40).count, 3)
+        XCTAssertEqual(SearchPerson.matches([plex, hit("local", "other", [widows, widows])], query: query, limit: 40).count, 2)
+        XCTAssertEqual(SearchPerson.matches([plex, hit("local", "other", [widows, discoveryItem(76203, "Different show", .series)])],
+                                            query: query, limit: 40).count, 2)
+    }
+
     func testTyposRequireOneEditInOneLongWordAndPreserveTheWholeTitle() throws {
         for (query, title) in [("Hallwoeen", "halloween"), ("Hallowen II", "halloween ii"),
                                ("beatlejuice", "beetlejuice"), ("Ratatouillle", "ratatouille")] {
@@ -888,7 +919,9 @@ final class SearchViewModelTests: XCTestCase {
         await search.value
         let final = try XCTUnwrap(model.state.value)
         XCTAssertEqual(final.first?.items.map(\.title), films.map(\.title) + [lateFilm.title])
-        XCTAssertEqual(final.first?.people, initial.first?.people, "Keep the original portrait and account route")
+        XCTAssertEqual(final.first?.people.map(\.id), initial.first?.people.map(\.id), "Keep the original account route")
+        XCTAssertEqual(final.first?.people.map(\.person), initial.first?.people.map(\.person), "Keep the original portrait")
+        XCTAssertEqual(final.first?.people.first?.sources.nativeIDs, ["acct-1": ["500"], "slow": ["500"]])
         XCTAssertEqual(final.map(\.kind).firstIndex(of: .castAndCrew), initial.map(\.kind).firstIndex(of: .castAndCrew))
         XCTAssertEqual(SearchSection.results(in: final, scope: .movies).map(\.title), films.map(\.title) + [lateFilm.title, documentaries[0].title])
         XCTAssertEqual(SearchSection.results(in: final, scope: .tvShows).map(\.id), [documentaries[1].id])

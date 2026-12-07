@@ -56,7 +56,7 @@ public final class PersonDetailViewModel {
     private let person: MediaPerson
     public struct LibrarySource: Sendable {
         fileprivate let provider: any MediaProvider
-        private let accountID: String?
+        fileprivate let accountID: String?
         private let disabled: [String]
 
         public init(_ account: ResolvedAccount, scope: LibraryMatchScope) {
@@ -89,6 +89,7 @@ public final class PersonDetailViewModel {
     }
 
     private let owningSource: LibrarySource?
+    private let searchSources: SearchPersonSources?
     /// The viewer's *other* signed-in servers. Empty for the single-server case,
     /// which is most people — and when it is empty this class does exactly what
     /// it did before, one request, no extra latency.
@@ -148,6 +149,7 @@ public final class PersonDetailViewModel {
 
     public init(
         person: MediaPerson, owningSource: LibrarySource?, otherSources: [LibrarySource],
+        searchSources: SearchPersonSources? = nil,
         biographyProviders: [any PersonBiographyProvider] = [],
         creditsProviders: [any PersonCreditsProviding] = [],
         artworkResolver: (any PersonCreditArtworkResolving)? = nil,
@@ -157,9 +159,12 @@ public final class PersonDetailViewModel {
     ) {
         self.person = person
         self.owningSource = owningSource
+        self.searchSources = searchSources
         self.otherSources = otherSources
-        self.biographyProviders = biographyProviders
-        self.creditsProviders = creditsProviders
+        self.biographyProviders = searchSources == nil ? biographyProviders : []
+        self.creditsProviders = searchSources == nil ? creditsProviders : creditsProviders.filter {
+            searchSources?.tmdbID != nil && $0 is any IdentifiedPersonCreditsProviding
+        }
         self.artworkResolver = artworkResolver
         self.includeCredit = includeCredit
         self.librarySources = librarySources
@@ -183,11 +188,27 @@ public final class PersonDetailViewModel {
         var seen = Set(merged.map(Self.dedupeKey))
 
         await withTaskGroup(of: (([MediaItem])?, MediaPerson?).self) { group in
-            for other in otherSources {
-                group.addTask {
-                    async let items = try? other.credits(person, own: false, limit: limit)
-                    async let record = try? other.provider.person(named: name)
-                    return (await items, await record ?? nil)
+            if let searchSources {
+                for source in otherSources + [owningSource].compactMap({ $0 }) {
+                    guard let account = source.accountID else { continue }
+                    for id in searchSources.nativeIDs[account] ?? [] {
+                        if account == owningSource?.accountID && id == person.id { continue }
+                        var alias = person
+                        alias.id = id
+                        group.addTask { [alias] in
+                            async let items = try? source.credits(alias, own: true, limit: limit)
+                            async let record = try? source.provider.person(id: id)
+                            return (await items, await record ?? nil)
+                        }
+                    }
+                }
+            } else {
+                for other in otherSources {
+                    group.addTask {
+                        async let items = try? other.credits(person, own: false, limit: limit)
+                        async let record = try? other.provider.person(named: name)
+                        return (await items, await record ?? nil)
+                    }
                 }
             }
             for await (items, record) in group {
@@ -200,7 +221,7 @@ public final class PersonDetailViewModel {
                     + "bio=\(record?.biography?.isEmpty == false ? "yes" : "no")"
                 )
                 for item in items ?? [] where includeCredit(item)
-                    && seen.insert(Self.dedupeKey(item)).inserted {
+                    && (searchSources != nil || seen.insert(Self.dedupeKey(item)).inserted) {
                     merged.append(item)
                 }
             }
@@ -344,11 +365,17 @@ public final class PersonDetailViewModel {
     private static func creditsBeforeDeadline(
         from provider: any PersonCreditsProviding,
         name: String,
+        tmdbID: Int?,
         limit: Int,
         language: String
     ) async -> [PersonCredit] {
         await withTaskGroup(of: [PersonCredit]?.self) { group in
-            group.addTask { await provider.localizedCredits(for: name, limit: limit, language: language) }
+            group.addTask {
+                if let tmdbID, let identified = provider as? any IdentifiedPersonCreditsProviding {
+                    return await identified.localizedCredits(tmdbPersonID: tmdbID, limit: limit, language: language)
+                }
+                return await provider.localizedCredits(for: name, limit: limit, language: language)
+            }
             group.addTask {
                 try? await Task.sleep(nanoseconds: UInt64(rungDeadline * 1_000_000_000))
                 return nil
@@ -563,7 +590,7 @@ public final class PersonDetailViewModel {
 
         // Render what the home server gave us before consulting anyone else, so
         // time-to-content never depends on how many servers are signed in.
-        if !otherSources.isEmpty {
+        if !otherSources.isEmpty || searchSources != nil {
             let stage = Date()
             await mergeOtherServers()
             PersonDiagnostics.emit(
@@ -614,7 +641,7 @@ public final class PersonDetailViewModel {
         // Sherlock and The Hobbit sat off the end of the row. Ownership is a
         // fact about the viewer's disk, not about the actor, so the ranking
         // below is applied after the merge and independently of it.
-        if !creditsProviders.isEmpty {
+        if !creditsProviders.isEmpty || searchSources != nil {
             serverCredits = Self.collapsingAcrossServers(libraryCredits)
             await refreshKnownFor()
         }
@@ -632,12 +659,13 @@ public final class PersonDetailViewModel {
         let language = metadataLanguage
         let name = person.name
         let limit = self.limit
+        let tmdbID = searchSources?.tmdbID
         let ordered = await withTaskGroup(of: (Int, [PersonCredit]).self) { group in
             for (index, provider) in creditsProviders.enumerated() {
                 group.addTask {
                     let started = Date()
                     let credits = await Self.creditsBeforeDeadline(
-                        from: provider, name: name, limit: limit, language: language
+                        from: provider, name: name, tmdbID: tmdbID, limit: limit, language: language
                     )
                     PersonDiagnostics.emit(
                         "person.credits-rung index=\(index) name=\(name) "
@@ -651,7 +679,8 @@ public final class PersonDetailViewModel {
             return results.flatMap { $0 }.filter { includeCredit($0.item) }
         }
         guard !Task.isCancelled, revision == creditsRevision, language == metadataLanguage else { return }
-        libraryCredits = Self.rankedCredits(owned: serverCredits, external: ordered).map(reconciledWithLibrary)
+        let knownFor = (searchSources?.knownFor ?? []).filter(includeCredit).map { PersonCredit(item: $0) }
+        libraryCredits = Self.rankedCredits(owned: serverCredits, external: ordered + knownFor).map(reconciledWithLibrary)
         if !libraryCredits.isEmpty { state = .loaded }
         creditsAreFinal = true
         onProgress?()

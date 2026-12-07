@@ -1256,10 +1256,11 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProv
                 if !item.people.contains(where: { $0.id == person.id }) { item.people.append(person) }
                 if let index = items.firstIndex(where: { $0.id == item.id }) {
                     if !items[index].people.contains(where: { $0.id == person.id }) { items[index].people.append(person) }
+                    items[index].providerIDs.merge(item.providerIDs) { first, _ in first }
                 } else { items.append(item) }
             }
         }
-        if includeCredits { return .init(candidates: items, query: term, limit: budget) }
+        if includeCredits { return .init(candidates: items, query: term, limit: budget, personRecords: people.map(\.person)) }
         return .init(items: Array(term.ranked(items).prefix(budget)))
     }
 

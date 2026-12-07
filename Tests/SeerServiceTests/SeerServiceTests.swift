@@ -484,6 +484,7 @@ final class SeerServiceTests: XCTestCase {
         XCTAssertEqual(hits.people.first?.imageURL?.lastPathComponent, "portrait.jpg")
         XCTAssertEqual(hits.items.map(\.title), ["Tracked", "A Show"])
         XCTAssertEqual(hits.knownForIDs, ["seer:movie:1", "seer:series:2"])
+        XCTAssertEqual(hits.knownForByPerson, ["tmdb:person:500": ["seer:movie:1", "seer:series:2"]])
         XCTAssertEqual(hits.items.first?.availability, .pending)
         XCTAssertEqual(http.sentPaths.count, 1)
     }

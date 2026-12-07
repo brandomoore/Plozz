@@ -287,7 +287,15 @@ private struct SearchCards: View {
                         diameter: metrics.castTileDiameter, focusPadding: metrics.circleFocusPadding,
                         action: { onSelectPerson(hit) }, nativeName: hit.person.name,
                         avatar: { PersonSearchPortrait(person: hit.person) },
-                        caption: { _ in Text(verbatim: hit.person.name).multilineTextAlignment(.center) }
+                        caption: { _ in
+                            VStack {
+                                Text(verbatim: hit.person.name)
+                                if let credit = hit.distinguishingCredit {
+                                    Text(verbatim: credit).font(.caption).plozzForeground(.secondary)
+                                }
+                            }
+                            .multilineTextAlignment(.center)
+                        }
                     )
                     .plozzCircularFocusStyle()
                     .focused(focusedID, equals: "person:\(hit.id)")

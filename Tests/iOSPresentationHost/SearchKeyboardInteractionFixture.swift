@@ -163,10 +163,17 @@ private actor SearchKeyboardProvider: MediaProvider {
         return [.init(id: "credited", title: "Sleep Dealer", kind: .movie, people: [director], libraryID: "movies"),
                 .init(id: "hidden", title: "Hidden credit", kind: .movie, people: [director], libraryID: "hidden")]
     }
+    private var steveMcQueenCredits: [MediaItem] {
+        [.init(id: "bullitt", title: "Bullitt", kind: .movie,
+               people: [.init(id: "classic", name: "Steve McQueen", creditIdentity: "tmdb:person:13565")]),
+         .init(id: "widows", title: "Widows", kind: .movie,
+               people: [.init(id: "filmmaker", name: "Steve McQueen", creditIdentity: "tmdb:person:72757")])]
+    }
     func items(withPerson personID: String, limit: Int) async throws -> [MediaItem] {
-        personID == "director" ? directorCredits : []
+        personID == "director" ? directorCredits : steveMcQueenCredits.filter { $0.people.contains { $0.id == personID } }
     }
     func search(query: String, limit: Int) async throws -> [MediaItem] {
+        if query == "Steve McQueen" { return steveMcQueenCredits }
         if query == "Alex Rivera" {
             return directorCredits
         }

@@ -376,7 +376,7 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
                 if seen.insert(item.id).inserted { result.append(item) }
             }
         }
-        if includeCredits { return .init(candidates: result, query: term, limit: limit) }
+        if includeCredits { return .init(candidates: result, query: term, limit: limit, personRecords: people) }
         guard result.count > limit else { return .init(items: result) }
         return .init(items: Array(term.ranked(result).prefix(limit)))
     }

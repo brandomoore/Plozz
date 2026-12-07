@@ -7,6 +7,7 @@ import SwiftUI
 
 extension EnvironmentValues {
     @Entry var plozziOSSearchIsFrontmost = true
+    @Entry var openSearchPerson: ((SearchPerson) -> Void)?
 }
 
 struct PlozziOSSearchView: View {
@@ -219,7 +220,7 @@ private struct PlozziOSSearchPage: View {
 }
 
 private struct PlozziOSSearchResults: View {
-    @Environment(\.mediaPersonSourceNavigator) private var openPerson
+    @Environment(\.openSearchPerson) private var openPerson
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.plozzMetrics) private var metrics
@@ -249,13 +250,18 @@ private struct PlozziOSSearchResults: View {
                     ForEach(people) { hit in
                         let diameter = sizeClass == .regular ? metrics.posterWidth * 0.8 : 56 * metrics.scale
                         Button {
-                            openPerson?(hit.person, hit.accountID)
+                            openPerson?(hit)
                         } label: {
                             HStack(spacing: PlozziOSPageHeaderLayout.actionSpacing) {
                                 PersonSearchPortrait(person: hit.person)
                                     .frame(width: diameter, height: diameter)
-                                Text(verbatim: hit.person.name)
-                                    .font(sizeClass == .regular ? .title3.weight(.semibold) : .headline)
+                                VStack(alignment: .leading) {
+                                    Text(verbatim: hit.person.name)
+                                        .font(sizeClass == .regular ? .title3.weight(.semibold) : .headline)
+                                    if let credit = hit.distinguishingCredit {
+                                        Text(verbatim: credit).font(.subheadline).plozzForeground(.secondary)
+                                    }
+                                }
                                 Spacer()
                                 Image(systemName: "chevron.forward").plozzForeground(.secondary).accessibilityHidden(true)
                             }
