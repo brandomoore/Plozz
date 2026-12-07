@@ -22,6 +22,9 @@ Distinguish fixtures/live servers and simulators/physical devices. -->
 
 ## Review
 
+<!-- Maintainer: before merging a community PR, verify its entry in CONTRIBUTORS.md
+per CONTRIBUTING.md#preserving-contribution-credit. -->
+
 <!-- Review the final diff yourself. Independent agent review before submission
 is strongly recommended: name the tool and summarize findings/resolutions,
 or state that it was not run. You remain responsible for the submitted code. -->
