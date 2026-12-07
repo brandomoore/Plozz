@@ -6,7 +6,7 @@ import CoreModels
 /// The in-player subtitle **search + download** screen, extracted from
 /// `PlayerControls`. Shows a spinner while searching, the ranked results (with
 /// Forced/SDH badges) to pick from, or a friendly empty/error state. Picking a
-/// result downloads it server-side and hot-loads it into the running player.
+/// result acquires it from the named source for the running player.
 ///
 /// Pure content: it reads `model.subtitleDownload.state` and drives
 /// `actions.downloadRemoteSubtitle`, threading the shared `@FocusState` so its
@@ -23,7 +23,6 @@ struct SubtitleDownloadScreen: View {
             subtitleDownloadStatus(
                 systemImage: "magnifyingglass",
                 title: "Searching for subtitles…",
-                detail: "Looking through your server's subtitle source.",
                 showSpinner: true
             )
         case .results(let subs):
@@ -31,8 +30,7 @@ struct SubtitleDownloadScreen: View {
         case .empty:
             subtitleDownloadStatus(
                 systemImage: "text.magnifyingglass",
-                title: "No subtitles found",
-                detail: "Nothing matched in your language. Check that a subtitle source, such as OpenSubtitles, is set up on your server."
+                title: "No matching subtitles were found."
             )
         case .downloading:
             subtitleDownloadStatus(
@@ -62,7 +60,7 @@ struct SubtitleDownloadScreen: View {
         }
     }
 
-    private func subtitleDownloadStatus(systemImage: String, title: LocalizedStringResource, detail: LocalizedStringResource, showSpinner: Bool = false) -> some View {
+    private func subtitleDownloadStatus(systemImage: String, title: LocalizedStringResource, detail: LocalizedStringResource? = nil, showSpinner: Bool = false) -> some View {
         VStack(spacing: 12) {
             HStack(spacing: 10) {
                 if showSpinner {
@@ -72,11 +70,13 @@ struct SubtitleDownloadScreen: View {
                 }
                 Text(title).font(.callout.weight(.semibold))
             }
-            Text(detail)
-                .font(.caption)
-                .foregroundStyle(Color.primary.opacity(0.7))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
+            if let detail {
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(Color.primary.opacity(0.7))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(.horizontal, 40)
         // Fill the pinned Download-screen height and centre, so the spinner /
@@ -131,7 +131,7 @@ struct SubtitleDownloadScreen: View {
     private static func remoteSubtitleDetail(_ sub: RemoteSubtitle) -> String {   // l10n:content — subtitle file metadata from the provider
         var parts: [String] = []
         if let provider = sub.providerName, !provider.isEmpty,
-           !provider.lowercased().replacingOccurrences(of: " ", with: "").contains("opensubtitles") {
+           sub.openSubtitlesFile != nil || !provider.lowercased().replacingOccurrences(of: " ", with: "").contains("opensubtitles") {
             parts.append(provider)
         }
         if let language = sub.language,

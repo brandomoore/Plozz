@@ -398,6 +398,7 @@ private struct PlozziOSProfileSettingsPage: View {
             )
         case .subtitles:
             PlozziOSSubtitleSettingsView(
+                profileID: appModel.profiles.activeProfileID,
                 behavior: appModel.settings.subtitleBehavior, policy: appModel.settings.subtitlePolicy,
                 style: appModel.settings.subtitleStyle, playback: appModel.settings.playback
             )
@@ -2780,6 +2781,7 @@ struct PlozziOSPlaybackSettingsView: View {
 }
 
 private struct PlozziOSSubtitleSettingsView: View {
+    let profileID: String
     @Bindable var behavior: SubtitleBehaviorModel
     @Bindable var policy: SubtitlePolicyModel
     @Bindable var style: SubtitleStyleModel
@@ -2846,6 +2848,7 @@ private struct PlozziOSSubtitleSettingsView: View {
                 }
                 Toggle("Remember subtitles per series", isOn: $playback.settings.rememberSubtitleTrackPerSeries)
                     .settingsSearchAnchor("subtitle-remember")
+                OpenSubtitlesControls(profileID: profileID, enabled: $behavior.settings.useOpenSubtitles)
                 Toggle(
                     "Download subtitles automatically",
                     isOn: $behavior.settings.autoDownloadSubtitles

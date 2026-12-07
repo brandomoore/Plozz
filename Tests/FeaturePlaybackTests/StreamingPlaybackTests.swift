@@ -11,6 +11,31 @@ import UIKit
 
 @MainActor
 final class StreamingPlaybackTests: XCTestCase {
+    func testSubtitleFallbackWaitsForVideoAndSkipsExistingLanguage() async {
+        for language in ["fr", "en"] {
+            let engine = QualityEngine()
+            let provider = QualityPlaybackProvider()
+            let model = PlayerViewModel(
+                provider: provider, itemID: "movie",
+                behavior: .init(preferredSubtitleLanguage: language, autoDownloadSubtitles: true),
+                engineFactory: .init(makeNative: { _ in engine })
+            )
+            await model.load()
+            XCTAssertEqual(model.phase, .ready)
+            let beforeFrame = await provider.subtitleSearches
+            XCTAssertEqual(beforeFrame, 0)
+            engine.hasPresentedVideoFrame = true
+            await wait { !model.awaitingFirstFrame }
+            if language == "fr" {
+                let deadline = ContinuousClock.now + .seconds(3)
+                while await provider.subtitleSearches == 0, ContinuousClock.now < deadline { await Task.yield() }
+            }
+            let afterFrame = await provider.subtitleSearches
+            XCTAssertEqual(afterFrame, language == "fr" ? 1 : 0)
+            await model.stop()
+        }
+    }
+
     func testFELOverrideEnablesOrdinaryPlaybackFromProfileOffAndDoesNotReviveAfterStop() async {
         let engine = QualityEngine()
         engine.canChangeDolbyVisionFELConversion = true
@@ -2100,7 +2125,14 @@ private struct GatedQualityScrobbler: TraktScrobbling {
     }
 }
 
-private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessionMaintaining {
+private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessionMaintaining, CapabilityReporting {
+    nonisolated let capabilities: ProviderCapability = [.video, .remoteSubtitles]
+    private(set) var subtitleSearches = 0
+
+    func remoteSubtitleSearch(itemID: String, language: String, preference: SubtitleSearchPreference) async throws -> [RemoteSubtitle] {
+        subtitleSearches += 1
+        return []
+    }
     struct Call: Sendable {
         let item: String
         let source: String?

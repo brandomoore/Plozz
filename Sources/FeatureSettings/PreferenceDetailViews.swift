@@ -486,6 +486,7 @@ struct PlaybackDetailView: View {
     /// Whether the active profile has a server that can download subtitles
     /// (Jellyfin or Plex). SDH selection is independent of this capability.
     var canDownloadSubtitles: Bool = true
+    var subtitleProfileID: String?
     var section: PlaybackSettingsSection = .playback
 
     /// The three classifiable content types the per-type rules apply to, in the
@@ -878,6 +879,9 @@ struct PlaybackDetailView: View {
                 description: "Download subtitles you don't already have."
             ) {
                 SettingsControlRows(nonTVSpacing: 28) {
+                    if let subtitleProfileID {
+                        OpenSubtitlesControls(profileID: subtitleProfileID, enabled: $subtitleBehavior.settings.useOpenSubtitles)
+                    }
                     Toggle("Automatically download", isOn: $subtitleBehavior.settings.autoDownloadSubtitles).settingsSearchAnchor("subtitle-download")
                     SettingsMenuRow(
                         title: "Forced",
@@ -897,7 +901,7 @@ struct PlaybackDetailView: View {
             rows.append(SettingsSplitRow(
                 id: "subtitle-downloading-unavailable",
                 title: "Downloading subtitles",
-                description: "Connect a Plex, Jellyfin, or Emby server to download subtitles."
+                description: "Add a compatible video source to download subtitles."
             ) {
                 Text("Subtitle downloads are unavailable for this profile.")
                     .focusable()

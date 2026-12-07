@@ -255,6 +255,18 @@ public extension Array where Element == MediaTrack {
 /// downloaded onto the server. Provider-agnostic mirror of e.g. Jellyfin's
 /// `RemoteSubtitleInfo`.
 public struct RemoteSubtitle: Equatable, Sendable, Identifiable {
+    public struct OpenSubtitlesFile: Equatable, Sendable {
+        public let id: Int
+        public let matchesRelease: Bool
+
+        public init(id: Int, matchesRelease: Bool) {
+            self.id = id
+            self.matchesRelease = matchesRelease
+        }
+    }
+
+    /// Direct service results never go through the media server's download endpoint.
+    public var openSubtitlesFile: OpenSubtitlesFile?
     public var id: String
     public var name: String
     public var providerName: String?

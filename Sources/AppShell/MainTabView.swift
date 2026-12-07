@@ -2037,6 +2037,7 @@ struct MainTabView: View {
             subtitlePolicy: subtitlePolicyModel.resolvedPolicy(behavior: subtitleBehaviorModel.settings),
             audioPolicy: audioPolicyModel.resolvedPolicy(settings: playbackModel.settings),
             seriesTrackStore: seriesTrackStore,
+            subtitleProfileID: activeProfile.id,
             versionPreferences: VersionPreferenceStore(namespace: liveTVPreferencesNamespace),
             scrobbler: playbackScrobbler,
             watchBridge: watchBridge,

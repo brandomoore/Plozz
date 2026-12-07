@@ -16,9 +16,11 @@ public struct SubtitleBehavior: Codable, Equatable, Sendable {
     /// `nil` means "follow the device language".
     public var preferredSubtitleLanguage: String?
     /// When true, if an item has no suitable subtitle in the preferred language
-    /// Plozz searches subtitle providers and asks the server to download the best
-    /// match (so every client benefits). Off by default.
+    /// Plozz checks the server, then any explicitly enabled direct source.
+    /// Off by default.
     public var autoDownloadSubtitles: Bool
+    /// Direct service access is separate from an existing server-download opt-in.
+    public var useOpenSubtitles: Bool
     /// Accessibility: how hearing-impaired (SDH) subtitles are treated when
     /// automatically selecting tracks and searching/auto-downloading.
     /// Prefer-non-SDH remains the default; saved profile choices are preserved.
@@ -31,12 +33,14 @@ public struct SubtitleBehavior: Codable, Equatable, Sendable {
         subtitleMode: SubtitleMode = .all,
         preferredSubtitleLanguage: String? = nil,
         autoDownloadSubtitles: Bool = false,
+        useOpenSubtitles: Bool = false,
         hearingImpairedPreference: HearingImpairedPreference = .preferNonSDH,
         forcedSearchPreference: ForcedSubtitlePreference = .preferNonForced
     ) {
         self.subtitleMode = subtitleMode
         self.preferredSubtitleLanguage = preferredSubtitleLanguage
         self.autoDownloadSubtitles = autoDownloadSubtitles
+        self.useOpenSubtitles = useOpenSubtitles
         self.hearingImpairedPreference = hearingImpairedPreference
         self.forcedSearchPreference = forcedSearchPreference
     }
@@ -76,7 +80,7 @@ public extension SubtitleBehavior {
 
 extension SubtitleBehavior {
     private enum CodingKeys: String, CodingKey {
-        case subtitleMode, preferredSubtitleLanguage, autoDownloadSubtitles
+        case subtitleMode, preferredSubtitleLanguage, autoDownloadSubtitles, useOpenSubtitles
         case hearingImpairedPreference, forcedSearchPreference
     }
 
@@ -89,6 +93,7 @@ extension SubtitleBehavior {
             subtitleMode: try c.decodeIfPresent(SubtitleMode.self, forKey: .subtitleMode) ?? d.subtitleMode,
             preferredSubtitleLanguage: try c.decodeIfPresent(String.self, forKey: .preferredSubtitleLanguage),
             autoDownloadSubtitles: try c.decodeIfPresent(Bool.self, forKey: .autoDownloadSubtitles) ?? d.autoDownloadSubtitles,
+            useOpenSubtitles: try c.decodeIfPresent(Bool.self, forKey: .useOpenSubtitles) ?? d.useOpenSubtitles,
             hearingImpairedPreference: try c.decodeIfPresent(HearingImpairedPreference.self, forKey: .hearingImpairedPreference) ?? d.hearingImpairedPreference,
             forcedSearchPreference: try c.decodeIfPresent(ForcedSubtitlePreference.self, forKey: .forcedSearchPreference) ?? d.forcedSearchPreference
         )

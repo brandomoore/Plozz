@@ -90,7 +90,7 @@ Live TV is experimental; Plozz supplies no channels or IPTV subscription.
 | **Video playback** | Pick an audio track, change playback speed and resume where you stopped. Enjoy HDR and surround sound with compatible files and equipment. |
 | **Playback shortcuts** | Skip intros and credits yourself or automatically, jump between chapters where available, and choose whether the next episode starts on its own. |
 | **Picture in Picture and AirPlay** | Watch while using other apps on iPhone and iPad, or send video to another screen. Availability depends on how the video plays; separately saved subtitles stay in Plozz. |
-| **Subtitles** | Show two tracks at once and adjust their font, size, color, background and position. Search for subtitles when your server supports it. |
+| **Subtitles** | Show two tracks at once and adjust their font, size, color, background and position. Search during playback using your server or opt in to OpenSubtitles, including for media shares. |
 | **Versions and quality** | Switch between files or editions on the same server without leaving the player. Choose streaming quality on iPhone and iPad. |
 | **Offline downloads** | Save movies and episodes on iPhone and iPad, choose their quality, and browse saved artwork and details without a connection. |
 | **Library details** | Explore cast, ratings, collections, extras and trailers, depending on what your server provides. |

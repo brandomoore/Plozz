@@ -1,5 +1,6 @@
 #if canImport(AVFoundation)
 import Foundation
+import OpenSubtitlesService
 import AVFoundation
 import Observation
 import CoreModels
@@ -369,6 +370,7 @@ public final class PlayerViewModel {
     /// to play when the title has multiple versions; `nil` plays the default.
     private let mediaSourceID: String?
     private let behavior: SubtitleBehavior
+    private let subtitleProfileID: String?
     private var style: SubtitleStyle
     /// The resolved per-content-type subtitle policy for this profile (design
     /// §5.0/§5.3): base mirrors `behavior`, with optional per-category
@@ -614,6 +616,7 @@ public final class PlayerViewModel {
                 != request.map({ RemoteSubtitleContext(request: $0) }) else { return }
             subtitleAcquisition?.cancelAll()
             controls.subtitleDownload.state = .idle
+            controls.subtitleDownload.canSearch = request != nil && !OfflineMode.shared.isEnabled && subtitleAcquisition?.canSearch == true
         }
     }
     @ObservationIgnored private var nowPlaying: VideoNowPlayingCoordinator?
@@ -860,6 +863,7 @@ public final class PlayerViewModel {
         spoilerSettings: SpoilerSettings = .default,
         seriesTrackStore: (any SeriesTrackPreferenceStoring)? = nil,
         seriesAccountFallbackID: String? = nil,
+        subtitleProfileID: String? = nil,
         startPosition: TimeInterval? = nil,
         scrobbler: any TraktScrobbling = DisabledTraktScrobbler(),
         communitySkipMarkers: any CommunitySkipMarkerFetching = CommunitySkipMarkerService(),
@@ -895,6 +899,7 @@ public final class PlayerViewModel {
             ?? ((offlineItem ?? episodeItem)?.discMenuAvailability?.canAttempt == false ? .playVideo : nil)
         self.mediaSourceID = mediaSourceID
         self.behavior = behavior
+        self.subtitleProfileID = subtitleProfileID
         self.style = style
         self.subtitlePolicy = subtitlePolicy ?? .inheriting(from: behavior)
         self.audioPolicy = audioPolicy ?? .inheriting(from: playbackSettings)
@@ -957,9 +962,10 @@ public final class PlayerViewModel {
         // Seed the controls mirror so the in-player appearance editor opens on the
         // viewer's current style rather than the bare default.
         self.controls.subtitleStyle = style
-        // Gate the "Search for subtitles…" row on server-proxied support.
-        self.controls.subtitleDownload.canSearch = (provider as? CapabilityReporting)?.capabilities.contains(.remoteSubtitles) ?? false
-        self.subtitleAcquisition = RemoteSubtitleAcquisition(provider: provider, itemID: itemID, host: self)
+        self.subtitleAcquisition = RemoteSubtitleAcquisition(
+            provider: provider, itemID: itemID, host: self,
+            direct: behavior.useOpenSubtitles ? subtitleProfileID.flatMap { OpenSubtitlesClient.configured?.scoped(to: $0) } : nil
+        )
         self.subtitleOverlay = SubtitleOverlayLoader(host: self)
         self.subtitleController = SubtitleTrackController(host: self)
         self.seekCoordinator = SeekScrubCoordinator(host: self, controls: controls)
@@ -1526,6 +1532,25 @@ public final class PlayerViewModel {
             }
             if request.usesUnidentifiedDiscTimeline { request.suppressOrdinaryWatchReporting = true }
             if request.suppressOrdinaryWatchReporting { suppressesShellProgress = true }
+            if let playback = directSubtitlePlayback(for: request) {
+                do {
+                    let tracks = try await OpenSubtitlesFiles.shared.cachedTracks(scope: playback.scope)
+                    var used = Set(request.subtitleTracks.map(\.id))
+                    var id = 1_000_000
+                    for var track in tracks {
+                        while used.contains(id) { id += 1 }
+                        track.id = id
+                        used.insert(id)
+                        request.subtitleTracks.append(track)
+                    }
+                } catch {
+                    PlozzLog.playback.error("Could not read the local subtitle cache")
+                }
+                guard !Task.isCancelled, !didStop, streamingGeneration == streamingLoadGeneration else {
+                    await releaseStreamingSession(request, reason: .superseded)
+                    return
+                }
+            }
             self.request = request
             if request.usesUnidentifiedDiscTimeline {
                 nextEpisodeCoordinator.cancelPrefetch()
@@ -1593,10 +1618,6 @@ public final class PlayerViewModel {
 
             try Task.checkCancellation()
             await playResolved(request, engineKind: resolved.engineKind, startPosition: startPosition)
-
-            // Best-effort, never blocking play(): (if enabled) fetch a missing
-            // subtitle in the preferred language.
-            if !request.usesUnidentifiedDiscTimeline { startAutoSubtitleDownloadIfNeeded(request: request) }
         } catch is CancellationError {
             // Leave `phase` as `.loading`; the view is dismissing.
             return
@@ -3360,6 +3381,7 @@ public final class PlayerViewModel {
     /// profile's preferred language when `nil`), honouring the SDH/Forced
     /// preference. Publishes results to `controls.subtitleDownload.state`.
     public func searchRemoteSubtitles(language: String? = nil) {
+        guard !didStop, phase == .ready, request != nil, !OfflineMode.shared.isEnabled else { return }
         subtitleAcquisition.search(
             requestedLanguage: language,
             defaultLanguage: behavior.resolvedPreferredLanguage,
@@ -3370,6 +3392,7 @@ public final class PlayerViewModel {
     /// Re-runs the last manual search (used after the viewer flips the per-search
     /// SDH/Forced toggle so the results reflect the new preference).
     public func refreshRemoteSubtitleSearch() {
+        guard !didStop, phase == .ready, request != nil, !OfflineMode.shared.isEnabled else { return }
         subtitleAcquisition.refreshSearch(
             defaultLanguage: behavior.resolvedPreferredLanguage,
             preference: behavior.searchPreference
@@ -3379,6 +3402,7 @@ public final class PlayerViewModel {
     /// Downloads the chosen remote subtitle onto the server, then hot-loads it into
     /// the running player so it appears immediately (no replay needed).
     public func downloadAndLoadRemoteSubtitle(_ subtitle: RemoteSubtitle) {
+        guard !didStop, phase == .ready, request != nil, !OfflineMode.shared.isEnabled else { return }
         subtitleAcquisition.download(subtitle, preference: behavior.searchPreference)
     }
 
@@ -3387,8 +3411,9 @@ public final class PlayerViewModel {
     /// server fetches one — then hot-loads it into the running session if it
     /// arrives in time. Best-effort; never blocks play.
     private func startAutoSubtitleDownloadIfNeeded(request: PlaybackRequest) {
-        // Only providers with a server-side subtitle source can auto-download.
-        guard subtitleAcquisition.providerSupportsRemoteSubtitles else { return }
+        guard !didStop, phase == .ready, !request.usesUnidentifiedDiscTimeline,
+              !request.suppressOrdinaryWatchReporting, !OfflineMode.shared.isEnabled,
+              subtitleAcquisition.canSearch else { return }
         // Per-content-type rule decides whether to auto-download, the language to
         // fetch, and forced-vs-full preference — so "auto-download a missing match
         // for anime only" works. For un-overridden categories the rule already
@@ -3401,12 +3426,8 @@ public final class PlayerViewModel {
         // background download just as it suppresses the on-load selection.
         guard rule.mode != .off, rule.autoDownloadIfMissing else { return }
         let language = rule.preferredLanguage ?? behavior.resolvedPreferredLanguage
-        guard rememberedSubtitle(for: request.item) != .off else { return }
-        guard !request.subtitleTracks.hasSuitableSubtitle(
-            forLanguage: language, mode: rule.mode,
-            hearingImpairedPreference: behavior.hearingImpairedPreference
-        ) else { return }
         guard let language, !language.isEmpty else { return }
+        guard stillNeedsSubtitle(language: language, mode: rule.mode, preference: behavior.searchPreference) else { return }
         // The SDH/Forced accessibility preference applies to auto-download too, with
         // the content-type mode as the source of truth for the forced-only gate.
         subtitleAcquisition.autoDownload(
@@ -3457,6 +3478,23 @@ extension PlayerViewModel: NextEpisodeCoordinatorHost {
 }
 
 extension PlayerViewModel: RemoteSubtitleAcquisitionHost {
+    private func directSubtitlePlayback(for request: PlaybackRequest) -> OpenSubtitlesPlayback? {
+        guard behavior.useOpenSubtitles, let subtitleProfileID, OpenSubtitlesClient.configured != nil else { return nil }
+        return OpenSubtitlesPlayback(request: request, provider: provider, profileID: subtitleProfileID,
+                                     accountID: playbackSourceAccountID)
+    }
+
+    var directSubtitlePlayback: OpenSubtitlesPlayback? { request.flatMap { directSubtitlePlayback(for: $0) } }
+
+    func stillNeedsSubtitle(language: String, mode: SubtitleMode, preference: SubtitleSearchPreference) -> Bool {
+        guard let request, !didStop, phase == .ready, !OfflineMode.shared.isEnabled,
+              request.burnedInSubtitleTrackID == nil, !subtitleController.viewerChangedSubtitleThisSession,
+              rememberedSubtitle(for: request.item) != .off else { return false }
+        return !(request.subtitleTracks + engine.subtitleTracks).hasSuitableSubtitle(
+            forLanguage: language, mode: mode, hearingImpairedPreference: preference.hearingImpaired
+        )
+    }
+
     var subtitlePlaybackContext: RemoteSubtitleContext? {
         request.map { RemoteSubtitleContext(request: $0) }
     }
@@ -3781,7 +3819,9 @@ extension PlayerViewModel: EngineHandoffCoordinatorHost {
     }
 
     func upNextDidPresentFirstFrame() {
-        guard !didStop, request != nil, diagnosticFirstFrameAttempt != diagnosticAttempt else { return }
+        guard !didStop, let request else { return }
+        startAutoSubtitleDownloadIfNeeded(request: request)
+        guard diagnosticFirstFrameAttempt != diagnosticAttempt else { return }
         diagnosticFirstFrameAttempt = diagnosticAttempt
         refreshDiagnosticOutputFacts()
         recordPlayback(.firstFrame, position: engine.isPlaybackPositionReady ? engine.currentTime : nil)
