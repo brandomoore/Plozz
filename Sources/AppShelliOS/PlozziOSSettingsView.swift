@@ -1499,6 +1499,7 @@ private struct PlozziOSSettingsSearchDestination: View {
                 contentRatings: appModel.settings.contentRatings, spoilers: appModel.settings.spoilers
             )
         case .navigation: PlozziOSNavigationSettingsView(appModel: appModel)
+        case .searchScreen: SearchScreenSettingsView().environment(appModel.settings.navigation)
         case .heroTrailers:
             TrailersAndMusicSettingsView(
                 background: appModel.settings.heroBackground, themeMusic: appModel.settings.themeMusic
@@ -2037,13 +2038,14 @@ private struct PlozziOSScreensNavigationSettingsView: View {
     @State private var destination: Page?
 
     private enum Page: String, CaseIterable, Identifiable {
-        case home, libraries, navigation, detail, allScreens
+        case home, libraries, navigation, detail, allScreens, search
         var id: Self { self }
         var title: LocalizedStringResource {
             switch self {
             case .home: "Home"
             case .libraries: "Libraries"
             case .navigation: "App navigation"
+            case .search: "Search"
             case .detail: "Movie & show details"
             case .allScreens: "All screens"
             }
@@ -2065,7 +2067,7 @@ private struct PlozziOSScreensNavigationSettingsView: View {
                 .accessibilityIdentifier("screens-all-screens")
             }
             SettingsSectionGroup {
-                ForEach([Page.home, .libraries, .detail]) { page in
+                ForEach([Page.home, .libraries, .detail] + (appModel.settings.navigation.allowsDiscover ? [.search] : [])) { page in
                     Button { destination = page } label: {
                         SettingsDisclosureLabel { Text(page.title) }
                     }
@@ -2093,6 +2095,8 @@ private struct PlozziOSScreensNavigationSettingsView: View {
                 .id(ObjectIdentifier(appModel.settings.homeVisibility))
             case .navigation:
                 PlozziOSNavigationSettingsView(appModel: appModel)
+            case .search:
+                SearchScreenSettingsView().environment(appModel.settings.navigation)
             case .libraries:
                 LibraryPresentationSettingsView(
                     model: appModel.settings.libraryPresentation, cards: appModel.settings.cardStyle,
@@ -2208,16 +2212,6 @@ private struct PlozziOSNavigationSettingsView: View {
             }
             .settingsSearchAnchor("navigation-order")
             .settingsSearchGroup(["navigation-order"])
-            if appModel.settings.navigation.allowsDiscover {
-                SettingsSectionGroup("Search") {
-                    Toggle("Show Discover in Search", isOn: Binding(
-                        get: { appModel.settings.navigation.showsDiscoverInSearch },
-                        set: { appModel.settings.navigation.showsDiscoverInSearch = $0 }
-                    ))
-                    .settingsSearchAnchor("discover-in-search")
-                }
-                .settingsSearchGroup(["discover-in-search"])
-            }
         }
         .settingsPageSurface()
         .navigationTitle("App navigation")

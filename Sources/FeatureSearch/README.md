@@ -105,7 +105,9 @@ catalog query. Recheck the public SDK before claiming full Siri AI support.
   results do not repeat the filter or its heading. Down enters the filters
   before the posters.
 - **Browsing belongs to empty Search.** Discover is on by default for eligible
-  adult profiles regardless of Seerr configuration. An explicit opt-out is preserved.
+  adult profiles regardless of Seerr configuration or old tab visibility. The
+  opt-out lives in **Settings → Screens & Navigation → Search** and syncs with
+  the profile's content preferences when settings sync is enabled.
   Eligible profiles retain Discover's
   feeds and filters; Search doesn't open a second top-level page. Clearing the
   query returns to browsing. A nonempty query with no matches never shows

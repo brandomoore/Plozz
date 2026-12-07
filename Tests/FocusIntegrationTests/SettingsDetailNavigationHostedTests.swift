@@ -316,6 +316,22 @@ final class SettingsDetailNavigationHostedTests: XCTestCase {
         }
     }
 
+    func testSearchSettingsShowDiscoverEvenWhenTheLegacyTabWasHidden() async throws {
+        let suite = "SearchSettingsHosted.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let layout = NavigationLibraryLayoutStore(defaults: defaults)
+        layout.save(.init(hiddenKeys: [NavigationLibraryLayout.discoverKey]))
+        let model = NavigationStyleSettingsModel(store: NavigationStyleSettingsStore(defaults: defaults), layoutStore: layout)
+        try await withProfileDestination(.searchScreen, direction: .leftToRight) {
+            SearchScreenSettingsView().environment(model)
+        } inspect: { window in
+            let labels = try self.captureLabels(window, name: "search-settings")
+            _ = try self.label("Show Discover in Search", in: labels)
+            XCTAssertTrue(model.showsDiscoverInSearch)
+        }
+    }
+
     func testDiscoveredLibrariesRenderAsEnabledNavigationRowsInEveryTVStyle() async throws {
         let suite = "NavigationLibraryEditorHosted.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

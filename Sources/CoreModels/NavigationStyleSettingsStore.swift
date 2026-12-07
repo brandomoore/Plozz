@@ -13,12 +13,16 @@ public protocol NavigationStyleSettingsStoring: Sendable {
     func save(_ style: NavigationStyle)
     func loadPreventsAccidentalExit() -> Bool
     func savePreventsAccidentalExit(_ preventsExit: Bool)
+    func loadShowsDiscoverInSearch() -> Bool
+    func saveShowsDiscoverInSearch(_ showsDiscover: Bool)
 }
 
 public final class NavigationStyleSettingsStore: NavigationStyleSettingsStoring, @unchecked Sendable {
+    static let discoverInSearchKey = "com.plozz.search.showsDiscover"
     private let defaults: UserDefaults
     private let styleKey: String
     private let preventsAccidentalExitKey: String
+    private let discoverKey: String
 
     /// - Parameter namespace: per-profile scope. `nil` (the default/primary
     ///   profile) uses the legacy un-suffixed key (`NavigationStyle.storageKey`);
@@ -26,6 +30,7 @@ public final class NavigationStyleSettingsStore: NavigationStyleSettingsStoring,
     public init(defaults: UserDefaults = .standard, namespace: String? = nil) {
         self.defaults = defaults
         self.styleKey = SettingsKey.scoped(NavigationStyle.storageKey, namespace: namespace)
+        self.discoverKey = SettingsKey.scoped(Self.discoverInSearchKey, namespace: namespace)
         self.preventsAccidentalExitKey = SettingsKey.scoped(
             "preventsAccidentalExit",
             namespace: namespace
@@ -50,6 +55,14 @@ public final class NavigationStyleSettingsStore: NavigationStyleSettingsStoring,
 
     public func savePreventsAccidentalExit(_ preventsExit: Bool) {
         defaults.set(preventsExit, forKey: preventsAccidentalExitKey)
+    }
+
+    public func loadShowsDiscoverInSearch() -> Bool {
+        defaults.object(forKey: discoverKey) as? Bool ?? true
+    }
+
+    public func saveShowsDiscoverInSearch(_ showsDiscover: Bool) {
+        defaults.set(showsDiscover, forKey: discoverKey)
     }
 }
 
@@ -88,12 +101,14 @@ public final class NavigationStyleSettingsModel {
 
     public var allowsDiscover: Bool { discoveryAllowed() }
 
-    /// Keep the original profile-scoped Show/Hide choice as a Search preference.
+    // Hiding the retired Discover tab was a layout choice, not a Search opt-out.
+    private var discoverInSearchPreference: Bool
     public var showsDiscoverInSearch: Bool {
-        get { resolvedLibraryLayout.isVisible(NavigationLibraryLayout.discoverKey) }
+        get { allowsDiscover && discoverInSearchPreference }
         set {
-            guard allowsDiscover else { return }
-            setDestination(newValue, key: NavigationLibraryLayout.discoverKey)
+            guard allowsDiscover, newValue != discoverInSearchPreference else { return }
+            discoverInSearchPreference = newValue
+            store.saveShowsDiscoverInSearch(newValue)
         }
     }
 
@@ -161,6 +176,7 @@ public final class NavigationStyleSettingsModel {
         self.layoutStore = layoutStore
         self.style = store.load()
         self.preventsAccidentalExit = store.loadPreventsAccidentalExit()
+        self.discoverInSearchPreference = store.loadShowsDiscoverInSearch()
         self.libraryLayout = layoutStore.load()
         self.librariesSnapshotStore = librariesSnapshotStore
         let libraries = librariesSnapshotStore?.load() ?? []
@@ -236,10 +252,6 @@ public final class NavigationStyleSettingsModel {
     /// Restores every destination's default visibility and order.
     public func resetLibraryLayout() {
         var next = NavigationLibraryLayout.default
-        let discover = NavigationLibraryLayout.discoverKey
-        if libraryLayout.hiddenKeys.contains(discover) || libraryLayout.shownKeys.contains(discover) {
-            next.setVisible(libraryLayout.isVisible(discover), for: discover)
-        }
         for (key, name) in libraryLayout.customNames { next.setCustomName(name, for: key) }
         guard libraryLayout != next else { return }
         libraryLayout = next
