@@ -18,6 +18,7 @@ public struct SearchView: View {
     private let hasBrowse: Bool
     private let browse: (Bool) -> AnyView
     private let onSelect: (MediaItem) -> Void
+    private let onSelectPerson: ((SearchPerson) -> Void)?
 
     public init(
         viewModel: SearchViewModel,
@@ -34,6 +35,7 @@ public struct SearchView: View {
         isActive: Bool,
         hasBrowse: Bool,
         submittedTerm: Binding<String?> = .constant(nil),
+        onSelectPerson: ((SearchPerson) -> Void)? = nil,
         @ViewBuilder browse: @escaping (Bool) -> Browse,
         onSelect: @escaping (MediaItem) -> Void
     ) {
@@ -44,6 +46,7 @@ public struct SearchView: View {
         _submittedTerm = submittedTerm
         self.browse = { AnyView(browse($0)) }
         self.onSelect = onSelect
+        self.onSelectPerson = onSelectPerson
     }
 
     private var query: String { SearchPolicy.normalized(viewModel.query) }
@@ -80,7 +83,7 @@ public struct SearchView: View {
                 .accessibilityHidden(true)
         }
         #endif
-        .searchable(text: $viewModel.query, prompt: "Search movies, shows, and episodes")
+        .searchable(text: $viewModel.query, prompt: "Search titles or people")
         #if !os(tvOS)
         .searchScopes($scope) {
             ForEach(scopes, id: \.self) { kind in Text(kind.title).tag(kind) }
@@ -138,7 +141,8 @@ public struct SearchView: View {
         return ScrollView {
             SearchCards(
                 items: items, outside: outside, spoilerSettings: spoilerSettings,
-                focusedID: $focusedResultID, onSelect: onSelect
+                people: sections.first { $0.kind == selected }?.people ?? [],
+                focusedID: $focusedResultID, onSelectPerson: onSelectPerson, onSelect: onSelect
             )
             .padding(.horizontal, PlozzTheme.Metrics.screenPadding)
             .padding(.bottom, PlozzTheme.Metrics.screenVerticalPadding)
@@ -257,7 +261,9 @@ private struct SearchCards: View {
     let items: [MediaItem]
     let outside: Set<String>
     let spoilerSettings: SpoilerSettings
+    let people: [SearchPerson]
     let focusedID: FocusState<String?>.Binding
+    let onSelectPerson: ((SearchPerson) -> Void)?
     let onSelect: (MediaItem) -> Void
     @Environment(\.plozzMetrics) private var metrics
     @State private var focusedOrder: [String] = []
@@ -274,6 +280,18 @@ private struct SearchCards: View {
                     statusCue: cue.map { Text($0) }
                 ) { onSelect(item) }
                 .focused(focusedID, equals: item.stablePresentationID)
+            }
+            if let onSelectPerson {
+                ForEach(people) { hit in
+                    CircularFocusTile(
+                        diameter: metrics.castTileDiameter, focusPadding: metrics.circleFocusPadding,
+                        action: { onSelectPerson(hit) }, nativeName: hit.person.name,
+                        avatar: { PersonSearchPortrait(person: hit.person) },
+                        caption: { _ in Text(verbatim: hit.person.name).multilineTextAlignment(.center) }
+                    )
+                    .plozzCircularFocusStyle()
+                    .focused(focusedID, equals: "person:\(hit.id)")
+                }
             }
         }
         .padding(.vertical, metrics.sectionTitleSpacing)

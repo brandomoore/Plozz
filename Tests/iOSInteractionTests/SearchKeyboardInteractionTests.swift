@@ -43,6 +43,26 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         XCTAssertEqual(field.value as? String, "empty")
     }
 
+    func testPersonResultOpensFromCastFilterAndKeepsQueryOnReturn() {
+        let field = launch(arguments: ["--search-kids", "--search-hidden-library"])
+        focus(field)
+        field.typeText("Alex Rivera")
+        let portrait = app.buttons["search-person-search-keyboard:director"]
+        XCTAssertTrue(result("credited").waitForExistence(timeout: 8))
+        XCTAssertFalse(result("hidden").exists)
+        XCTAssertTrue(portrait.exists)
+        app.buttons["search-scope-castAndCrew"].tap()
+        XCTAssertFalse(result("credited").exists)
+        XCTAssertTrue(portrait.isHittable)
+        portrait.tap()
+        XCTAssertTrue(app.staticTexts["Alex Rivera"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Known for"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Hidden credit")).firstMatch.exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(portrait.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Alex Rivera")
+    }
+
     func testMixedResultsShowTypeYearAndEpisodeAndKeepQueryWhenFiltered() throws {
         let field = launch(arguments: ["--search-with-discover"])
         focus(field)
@@ -165,7 +185,7 @@ final class SearchKeyboardInteractionTests: XCTestCase {
     func testHiddenAndKidsProfilesStayLibraryOnly() {
         for arguments in [[], ["--search-with-discover", "--search-kids"]] {
             let field = launch(arguments: arguments)
-            XCTAssertTrue(app.staticTexts["Find movies, TV shows, and episodes across your servers."].exists)
+            XCTAssertTrue(app.staticTexts["Find titles, cast, and crew across your libraries."].exists)
             XCTAssertFalse(app.buttons["discover-filter-menu"].exists)
             focus(field)
             field.typeText("empty")

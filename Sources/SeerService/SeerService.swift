@@ -734,8 +734,16 @@ public final class SeerService {
 
     /// Multi-search for movies/TV via Seerr's discovery backend.
     public func search(_ query: String) async throws -> [MediaItem] {
+        try await search(query, includePeople: false).items
+    }
+
+    public func searchWithPeople(_ query: String) async throws -> MediaSearchPage {
+        try await search(query, includePeople: true)
+    }
+
+    private func search(_ query: String, includePeople: Bool) async throws -> MediaSearchPage {
         let search = LibrarySearchQuery(query)
-        guard Self.hasUsableEndpoint(config), !search.text.isEmpty else { return [] }
+        guard Self.hasUsableEndpoint(config), !search.text.isEmpty else { return .init() }
         let activeClient = client
         let revision = connectionRevision
         let authorization = requestAuthorizationGeneration
@@ -760,6 +768,16 @@ public final class SeerService {
             }
         }
         append(page, matchingYearOnly: false)
+        var people: [MediaPerson] = []
+        for row in page.results where includePeople && row.mediaType == "person" && row.adult != true && row.id > 0 {
+            guard let name = row.name, search.matchesPerson(name) else { continue }
+            people.append(MediaPerson(id: "tmdb:person:\(row.id)", name: name,
+                                      imageURL: SeerMapper.imageURL(path: row.profilePath, size: "w185")))
+            for credit in row.knownFor ?? [] where !credit.mediaTypeWasOmitted && credit.adult != true {
+                guard let item = SeerMapper.mediaItem(from: credit), seen.insert(item.id).inserted else { continue }
+                items.append(item)
+            }
+        }
         if let stem = search.refinementTitle(after: items) {
             do {
                 let extra = try await activeClient.search(query: stem)
@@ -770,7 +788,7 @@ public final class SeerService {
             }
         }
         try checkScope()
-        return search.ranked(items, popularityByID: popularity)
+        return MediaSearchPage(items: search.ranked(items, popularityByID: popularity), people: people)
     }
 
     /// The current request/availability state for a discovery title, fetched fresh

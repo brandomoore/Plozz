@@ -54,11 +54,45 @@ public final class PersonDetailViewModel {
     public var onProgress: (@MainActor () -> Void)?
 
     private let person: MediaPerson
-    private let provider: (any MediaProvider)?
+    public struct LibrarySource: Sendable {
+        fileprivate let provider: any MediaProvider
+        private let accountID: String?
+        private let disabled: [String]
+
+        public init(_ account: ResolvedAccount, scope: LibraryMatchScope) {
+            provider = account.provider
+            accountID = account.account.id
+            disabled = scope.disabledLibraryIDs(for: account.account.id)
+        }
+
+        fileprivate init(_ provider: any MediaProvider) {
+            self.provider = provider
+            accountID = nil
+            disabled = []
+        }
+
+        fileprivate func credits(_ person: MediaPerson, own: Bool, limit: Int) async throws -> [MediaItem] {
+            let hits: [MediaItem]
+            if disabled.isEmpty {
+                if own { hits = try await provider.items(withPerson: person.id, limit: limit) }
+                else { hits = try await provider.items(withPersonNamed: person.name, limit: limit) }
+            } else {
+                // An unscoped person endpoint can't establish library membership.
+                let page = try await provider.searchIncludingCredits(query: person.name, limit: limit, excludingLibraries: disabled)
+                hits = page.items.filter { item in
+                    item.people.contains { own ? $0.id == person.id : $0.name.localizedCaseInsensitiveCompare(person.name) == .orderedSame }
+                }
+            }
+            guard let accountID else { return hits }
+            return hits.map { $0.taggingSource(accountID) }
+        }
+    }
+
+    private let owningSource: LibrarySource?
     /// The viewer's *other* signed-in servers. Empty for the single-server case,
     /// which is most people — and when it is empty this class does exactly what
     /// it did before, one request, no extra latency.
-    private let otherProviders: [any MediaProvider]
+    private let otherSources: [LibrarySource]
     /// Consulted in order, and only once every server has come back without a
     /// biography. Several rather than one so no single provider is load-bearing:
     /// drop them all and the page still shows who the person is and what the
@@ -96,7 +130,7 @@ public final class PersonDetailViewModel {
     private let librarySources: @Sendable (MediaItem) -> [MediaSourceRef]
     private let limit: Int
 
-    public init(
+    public convenience init(
         person: MediaPerson,
         provider: (any MediaProvider)?,
         otherProviders: [any MediaProvider] = [],
@@ -107,9 +141,23 @@ public final class PersonDetailViewModel {
         librarySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef] = { _ in [] },
         limit: Int = 40
     ) {
+        self.init(person: person, owningSource: provider.map(LibrarySource.init), otherSources: otherProviders.map(LibrarySource.init),
+                  biographyProviders: biographyProviders, creditsProviders: creditsProviders, artworkResolver: artworkResolver,
+                  includeCredit: includeCredit, librarySources: librarySources, limit: limit)
+    }
+
+    public init(
+        person: MediaPerson, owningSource: LibrarySource?, otherSources: [LibrarySource],
+        biographyProviders: [any PersonBiographyProvider] = [],
+        creditsProviders: [any PersonCreditsProviding] = [],
+        artworkResolver: (any PersonCreditArtworkResolving)? = nil,
+        includeCredit: @escaping @Sendable (MediaItem) -> Bool = { _ in true },
+        librarySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef] = { _ in [] },
+        limit: Int = 40
+    ) {
         self.person = person
-        self.provider = provider
-        self.otherProviders = otherProviders
+        self.owningSource = owningSource
+        self.otherSources = otherSources
         self.biographyProviders = biographyProviders
         self.creditsProviders = creditsProviders
         self.artworkResolver = artworkResolver
@@ -126,6 +174,7 @@ public final class PersonDetailViewModel {
     /// first one lacked, which is how a Plex-sourced person gets one without any
     /// third party being involved.
     private func mergeOtherServers() async {
+        let person = self.person
         let name = person.name
         guard !name.isEmpty else { return }
         let limit = self.limit
@@ -134,10 +183,10 @@ public final class PersonDetailViewModel {
         var seen = Set(merged.map(Self.dedupeKey))
 
         await withTaskGroup(of: (([MediaItem])?, MediaPerson?).self) { group in
-            for other in otherProviders {
+            for other in otherSources {
                 group.addTask {
-                    async let items = try? other.items(withPersonNamed: name, limit: limit)
-                    async let record = try? other.person(named: name)
+                    async let items = try? other.credits(person, own: false, limit: limit)
+                    async let record = try? other.provider.person(named: name)
                     return (await items, await record ?? nil)
                 }
             }
@@ -455,12 +504,13 @@ public final class PersonDetailViewModel {
         // person's NAME, not a server-specific id, so they work perfectly well
         // without one.
         var items: [MediaItem]?
-        if let provider {
+        if let owningSource {
+            let provider = owningSource.provider
             // The person's own server, asked by its own exact id. Independent and
             // separately fallible from the biography: a source can list credits and
             // keep no person record, or the reverse, and neither absence should
             // suppress the other.
-            async let credits = try? provider.items(withPerson: person.id, limit: limit)
+            async let credits = try? owningSource.credits(person, own: true, limit: limit)
             async let record = try? provider.person(id: person.id)
 
             // `try?` over an already-Optional return nests the optionals, so flatten
@@ -498,7 +548,7 @@ public final class PersonDetailViewModel {
         // provider that does, and for a Plex-sourced person this is the sole
         // route to a biography — the server itself has no person records at
         // all, only actor tags on titles.
-        if biography == nil, let provider,
+        if biography == nil, let provider = owningSource?.provider,
            let externalID = person.externalID, !externalID.isEmpty {
             let stage = Date()
             let record = await provider.person(externalID: externalID, name: person.name)
@@ -513,11 +563,11 @@ public final class PersonDetailViewModel {
 
         // Render what the home server gave us before consulting anyone else, so
         // time-to-content never depends on how many servers are signed in.
-        if !otherProviders.isEmpty {
+        if !otherSources.isEmpty {
             let stage = Date()
             await mergeOtherServers()
             PersonDiagnostics.emit(
-                "person.others name=\(person.name) servers=\(otherProviders.count) "
+                "person.others name=\(person.name) servers=\(otherSources.count) "
                 + "credits=\(libraryCredits.count) bio=\(biography == nil ? "no" : "yes") "
                 + "ms=\(elapsed(stage))"
             )

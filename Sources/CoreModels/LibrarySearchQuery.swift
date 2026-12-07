@@ -65,6 +65,17 @@ public struct LibrarySearchQuery: Sendable {
 
     private static let backendOnlyRank = 9
 
+    public var canSearchCredits: Bool {
+        words.count >= 2 && titleWithoutYear == nil && words.contains(where: \.isLetter)
+    }
+
+    /// Match the start of a name or surname, not a character name or a substring inside a word.
+    public func matchesPerson(_ name: String) -> Bool {
+        guard canSearchCredits else { return false }
+        let name = Self.words(Self.fold(name))
+        return (" " + name).contains(" " + words)
+    }
+
     /// A voice action must not start a film or change a watchlist on a partial or fuzzy match.
     public func matchesSpokenTitle(_ item: MediaItem) -> Bool {
         !literal.isEmpty && (Self.fold(item.title) == literal || (!words.isEmpty && rank(item) <= 3))

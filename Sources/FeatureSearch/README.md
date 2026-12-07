@@ -10,7 +10,7 @@ ranks them with a shared policy.
   debounced input, per-section results, and `LoadState`-driven
   loading/empty/failure rendering.
 - `SearchSection` — mixed Top Results plus type filters for movies, shows,
-  episodes and other supported video items. Requestable discovery titles retain
+  episodes, cast and crew, and other supported video items. Requestable discovery titles retain
   their own availability and detail route.
 - `SearchDeduplicator` — collapses items that appear on multiple servers
   / accounts (same title + year + content type → one card with merged
@@ -59,6 +59,13 @@ catalog query. Recheck the public SDK before claiming full Siri AI support.
 
 ## Invariants
 
+- Searching a person's name shows credited titles first, then people with round
+  portraits. **Cast & Crew** shows just the people and opens the existing person
+  page. A library person needs a matching credit in an enabled library; matching
+  a character's name alone does not count. Results depend on the provider's credit
+  metadata. Shares use stored credits without starting a scan. When Search already
+  permits Seerr, its matching people and known-for titles can also appear. Search
+  does not contact a separate online people directory.
 - iPhone/iPad mix requestable titles into Top Results, Movies and TV Shows;
   they do not show a separate Not in Your Library filter. Posters stay in full
   color. Requestable titles have a filled plus inset 2 pt from the poster's top

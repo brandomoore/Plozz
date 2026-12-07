@@ -175,6 +175,21 @@ extension SiloProviderTests {
         XCTAssertEqual(requests.map { $0.value(for: "limit") }, ["3", "3"])
     }
 
+    func testCreditSearchAdmitsPeopleFromEnabledLibraryEvenWhenTitlePageIsFull() async throws {
+        let raw = try credential(profileToken: "profile-proof").encoded()
+        let http = SiloSearchHTTP(catalogs: [
+            "1": [#"{"content_id":"movie-tmdb-1","type":"movie","title":"Alex Rivera"}"#], "2": []
+        ], creditCards: [#"{"content_id":"movie-tmdb-2","type":"movie","title":"Sleep Dealer"}"#])
+        let provider = try SiloProvider(context: context(raw), credentials: SiloCredentialStub(raw), http: http)
+        let page = try await provider.searchIncludingCredits(query: "Alex Rivera", limit: 1, excludingLibraries: ["2"])
+        XCTAssertEqual(page.items.map(\.title), ["Alex Rivera"])
+        XCTAssertEqual(page.people.map(\.id), ["p1"])
+        let requests = await http.requests
+        XCTAssertTrue(requests.allSatisfy { $0.headers["X-Profile-Token"] == "profile-proof" })
+        XCTAssertEqual(requests.filter { $0.value(for: "source") == "person" }.map { $0.value(for: "person_id") }, ["p1"])
+        XCTAssertFalse(requests.contains { $0.value(for: "library_id") == "2" })
+    }
+
     func testSearchKeepsCursorPageSizeWhenServerReturnsAShortPage() async throws {
         let raw = try credential().encoded()
         let http = SiloSearchHTTP(catalogs: ["1": searchCards(count: 6)], pageCapacity: 2)
@@ -358,17 +373,22 @@ private actor SiloSearchHTTP: HTTPClient {
     let pageCapacity: Int
     let catalogStatus: Int
     let shortTitleCards: [MediaItemKind: [String]]
+    let creditCards: [String]
 
     init(catalogs: [String: [String]], pageCapacity: Int = 200, catalogStatus: Int = 200,
-         shortTitleCards: [MediaItemKind: [String]] = [:]) {
+         shortTitleCards: [MediaItemKind: [String]] = [:], creditCards: [String] = []) {
         self.catalogs = catalogs
         self.pageCapacity = pageCapacity
         self.catalogStatus = catalogStatus
         self.shortTitleCards = shortTitleCards
+        self.creditCards = creditCards
     }
 
     func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
         requests.append(endpoint)
+        if endpoint.path == "/api/v2/catalog/people" {
+            return try response(#"{"items":[{"id":"p1","name":"Alex Rivera"},{"id":"p2","name":"Not a match"}]}"#, baseURL: baseURL)
+        }
         if endpoint.path == "/api/v2/catalog/query" {
             let body = try XCTUnwrap(try JSONSerialization.jsonObject(with: XCTUnwrap(endpoint.body)) as? [String: Any])
             let kind = try XCTUnwrap((body["type"] as? String).flatMap(MediaItemKind.init(rawValue:)))
@@ -383,12 +403,13 @@ private actor SiloSearchHTTP: HTTPClient {
         }
         guard endpoint.path == "/api/v2/catalog",
               let libraryID = endpoint.value(for: "library_id"),
-              let cards = catalogs[libraryID],
+              let titles = catalogs[libraryID],
               let limit = endpoint.value(for: "limit").flatMap(Int.init),
               (1...200).contains(limit) else { throw AppError.invalidResponse }
         if catalogStatus != 200 {
             return try response("{}", status: catalogStatus, baseURL: baseURL)
         }
+        let cards = endpoint.value(for: "source") == "person" ? creditCards : titles
         var offset = 0
         if let cursor = endpoint.value(for: "cursor") {
             let fields = cursor.split(separator: ":")

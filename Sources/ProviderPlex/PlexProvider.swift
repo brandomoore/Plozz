@@ -1147,9 +1147,17 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProv
     }
 
     public func search(query: String, limit: Int, excludingLibraries disabledLibraryIDs: [String]) async throws -> [MediaItem] {
+        try await search(query: query, limit: limit, excludingLibraries: disabledLibraryIDs, includeCredits: false).items
+    }
+
+    public func searchIncludingCredits(query: String, limit: Int, excludingLibraries disabledLibraryIDs: [String]) async throws -> MediaSearchPage {
+        try await search(query: query, limit: limit, excludingLibraries: disabledLibraryIDs, includeCredits: true)
+    }
+
+    private func search(query: String, limit: Int, excludingLibraries disabledLibraryIDs: [String], includeCredits: Bool) async throws -> MediaSearchPage {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let budget = min(limit, 100)
-        guard !trimmed.isEmpty, budget > 0 else { return [] }
+        guard !trimmed.isEmpty, budget > 0 else { return .init() }
         let disabled = Set(disabledLibraryIDs)
         func eligible(_ dto: PlexMetadata) -> Bool {
             guard dto.type == "movie" || dto.type == "show" || dto.type == "episode",
@@ -1168,8 +1176,17 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProv
         var present = Set<String>()
         var crowded = Set<String>()
         var truncated = false
+        let term = LibrarySearchQuery(trimmed)
+        var people: [(field: String, id: Int, person: MediaPerson)] = []
         if let hubs = try await client.searchHubs(query: trimmed, limitPerHub: perHub) {
             for hub in hubs {
+                if includeCredits, term.canSearchCredits, let type = hub.type, Self.personFilterFields.contains(type) {
+                    for tag in (hub.Directory ?? []).compactMap(\.personTag) {
+                        guard let id = tag.id, id > 0, let name = tag.tag, term.matchesPerson(name) else { continue }
+                        people.append((type, id, MediaPerson(id: "\(type):\(id)", name: name, kind: type,
+                                                             imageURL: personImageURL(tag.thumb), externalID: tag.tagKey)))
+                    }
+                }
                 guard let type = hub.type, ["movie", "show", "episode"].contains(type) else { continue }
                 present.insert(type)
                 var rows = hub.Metadata ?? []
@@ -1228,7 +1245,22 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProv
             }
         }
         try Task.checkCancellation()
-        return Array(LibrarySearchQuery(trimmed).ranked(candidates.map(map(metadata:))).prefix(budget))
+        var items = candidates.map(map(metadata:))
+        for (field, id, person) in people.prefix(4) {
+            try Task.checkCancellation()
+            guard let credits = try await optionalSearchPage({
+                try await client.itemsWithPersonTag(field: field, id: String(id), limit: budget)
+            }) else { continue }
+            for dto in credits where eligible(dto) {
+                var item = map(metadata: dto)
+                if !item.people.contains(where: { $0.id == person.id }) { item.people.append(person) }
+                if let index = items.firstIndex(where: { $0.id == item.id }) {
+                    if !items[index].people.contains(where: { $0.id == person.id }) { items[index].people.append(person) }
+                } else { items.append(item) }
+            }
+        }
+        if includeCredits { return .init(candidates: items, query: term, limit: budget) }
+        return .init(items: Array(term.ranked(items).prefix(budget)))
     }
 
     /// Once the native read succeeds, an unavailable optional capability may

@@ -56,6 +56,9 @@ struct SearchKeyboardInteractionFixture: View {
         model.accountsProviders.tokenResolver = { _ in "fixture" }
         model.accountsProviders.reloadAccounts()
         model.selectProfile(profile.id)
+        if arguments.contains("--search-hidden-library") {
+            model.settings.homeVisibility.setEnabled(false, for: "\(account.id):hidden")
+        }
         model.settings.navigation.showsDiscoverInSearch = arguments.contains("--search-with-discover")
         model.settings.cardStyle.captions = .default
         model.settings.heroBackground.settings.detailMode = .off
@@ -69,6 +72,7 @@ struct SearchKeyboardInteractionFixture: View {
     var body: some View {
         NavigationStack {
             PlozziOSSearchView(appModel: appModel, onShowSettings: { showsSettings = true })
+                .plozziOSItemNavigation(appModel: appModel)
                 .opacity(showsSearch ? 1 : 0)
                 .accessibilityHidden(!showsSearch)
                 .background {
@@ -146,7 +150,18 @@ private actor SearchKeyboardProvider: MediaProvider {
     }
     func item(id: String) async throws -> MediaItem { Self.result(id: id) }
     func children(of itemID: String) async throws -> [MediaItem] { [] }
+    private var directorCredits: [MediaItem] {
+        let director = MediaPerson(id: "director", name: "Alex Rivera", kind: "Director")
+        return [.init(id: "credited", title: "Sleep Dealer", kind: .movie, people: [director], libraryID: "movies"),
+                .init(id: "hidden", title: "Hidden credit", kind: .movie, people: [director], libraryID: "hidden")]
+    }
+    func items(withPerson personID: String, limit: Int) async throws -> [MediaItem] {
+        personID == "director" ? directorCredits : []
+    }
     func search(query: String, limit: Int) async throws -> [MediaItem] {
+        if query == "Alex Rivera" {
+            return directorCredits
+        }
         if query == "indicators" {
             return [.init(id: "counted", title: "Series with remaining episodes", kind: .series, unwatchedEpisodeCount: 12)]
         }

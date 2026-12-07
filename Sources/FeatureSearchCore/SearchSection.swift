@@ -1,6 +1,31 @@
 import Foundation
 import CoreModels
 
+public struct SearchPerson: Identifiable, Equatable, Sendable {
+    public let person: MediaPerson
+    public let accountID: String?
+    public var id: String { "\(accountID ?? ""):\(person.id)" }
+
+    static func matches(_ candidates: [Self], query: LibrarySearchQuery, limit: Int) -> [Self] {
+        guard query.canSearchCredits else { return [] }
+        var result: [Self] = []
+        var seen = Set<String>()
+        for hit in candidates {
+            let person = hit.person
+            guard query.matchesPerson(person.name), !person.id.isEmpty else { continue }
+            // Names aren't identities: two actors on the same server can share a name.
+            var keys: Set<String> = ["local:\(hit.id)"]
+            if let external = person.externalID, !external.isEmpty { keys.insert("external:\(external)") }
+            if let tmdb = person.creditIdentity, tmdb.hasPrefix("tmdb:person:") { keys.insert(tmdb) }
+            if person.id.hasPrefix("tmdb:person:") { keys.insert(person.id) }
+            if seen.isDisjoint(with: keys) { result.append(hit) }
+            seen.formUnion(keys)
+        }
+        let exact: (Self) -> Bool = { $0.person.name.compare(query.text, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+        return Array((result.filter(exact) + result.filter { !exact($0) }).prefix(max(0, limit)))
+    }
+}
+
 /// A titled group of search results (e.g. "Movies", "TV Shows", "Episodes"),
 /// rendered as one section of the results grid.
 public struct SearchSection: Identifiable, Equatable, Sendable {
@@ -17,6 +42,7 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
         case movies
         case tvShows
         case episodes
+        case castAndCrew
         case other
         case notInLibrary
 
@@ -50,6 +76,8 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
                     defaultValue: "Episodes",
                     comment: "Header for the search-results section listing individual episodes."
                 )
+            case .castAndCrew:
+                return "Cast & Crew"
             case .other:
                 return LocalizedStringResource(
                     "search.section.other",
@@ -69,14 +97,16 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
     public var id: Kind { kind }
     public let kind: Kind
     public let items: [MediaItem]
+    public let people: [SearchPerson]
 
     /// The localized section header. Derived from `kind`, never stored, so it can
     /// never disagree with identity or go stale after a language change.
     public var title: LocalizedStringResource { kind.title }
 
-    public init(kind: Kind, items: [MediaItem]) {
+    public init(kind: Kind, items: [MediaItem], people: [SearchPerson] = []) {
         self.kind = kind
         self.items = items
+        self.people = people
     }
 
     public static func scopes(in sections: [SearchSection]) -> [Kind] {
@@ -88,13 +118,15 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
     }
 
     static func rankedSections(library: [MediaItem], discovery: [MediaItem],
-                               query: LibrarySearchQuery, limit: Int, totalLimit: Int? = nil) -> [SearchSection] {
+                               query: LibrarySearchQuery, limit: Int, totalLimit: Int? = nil,
+                               people: [SearchPerson] = []) -> [SearchSection] {
         let outside = notInLibrarySection(discoveryResults: query.ranked(discovery), libraryResults: library, limit: limit)
         var all = query.ranked(library + (outside?.items ?? []))
         if let totalLimit { all = Array(all.prefix(totalLimit)) }
-        guard !all.isEmpty else { return [] }
-        var result = [SearchSection(kind: .topResults, items: all)]
+        guard !all.isEmpty || !people.isEmpty else { return [] }
+        var result = [SearchSection(kind: .topResults, items: all, people: people)]
         result += sections(from: all)
+        if !people.isEmpty { result.append(SearchSection(kind: .castAndCrew, items: [], people: people)) }
         if let outside {
             if totalLimit == nil { result.append(outside) } else {
                 let visible = Set(all.map(\.id))

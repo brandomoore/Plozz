@@ -33,10 +33,13 @@ struct SeerDiscoverResult: Decodable {
     var popularity: Double?
     var mediaInfo: SeerMediaInfo?
     var adult: Bool?
+    var profilePath: String?
+    var knownFor: [SeerDiscoverResult]?
 
     enum CodingKeys: String, CodingKey {
         case id, mediaType, title, name, originalTitle, originalName
         case overview, posterPath, backdropPath, releaseDate, firstAirDate, mediaInfo, adult, popularity
+        case profilePath, knownFor
     }
 
     init(from decoder: Decoder) throws {
@@ -57,6 +60,8 @@ struct SeerDiscoverResult: Decodable {
         popularity = try c.decodeIfPresent(Double.self, forKey: .popularity)
         mediaInfo = try c.decodeIfPresent(SeerMediaInfo.self, forKey: .mediaInfo)
         adult = try c.decodeIfPresent(Bool.self, forKey: .adult)
+        profilePath = try c.decodeIfPresent(String.self, forKey: .profilePath)
+        knownFor = try c.decodeIfPresent([SeerDiscoverResult].self, forKey: .knownFor)
     }
 
     /// Test/mapping convenience initializer (no decoding).

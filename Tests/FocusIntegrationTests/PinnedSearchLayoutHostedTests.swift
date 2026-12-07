@@ -40,8 +40,32 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         try await waitFor {
             fixture.model.submittedTerm == nil && self.searchBar(in: fixture.window)?.text == "A different title"
         }
+
         XCTAssertEqual(fixture.model.search.query, "A different title")
         try await waitFor { self.searchBar(in: fixture.window)?.selectedScopeButtonIndex == 0 }
+    }
+
+    func testCastScopeFiltersTitleCardsWithoutReplacingSearchField() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.close() }
+        let bar = try XCTUnwrap(searchBar(in: fixture.window))
+        fixture.model.search.query = "Alex Rivera"
+        try await waitFor { bar.scopeButtonTitles?.contains("Cast & Crew") == true }
+        func hasMovie(in view: UIView) -> Bool {
+            guard !view.isHidden, view.alpha > 0.01 else { return false }
+            if let card = view as? NativePosterButton, card.accessibilityLabel == "Movie" {
+                let frame = card.convert(card.bounds, to: fixture.window)
+                return card.canBecomeFocused && fixture.window.bounds.intersects(frame)
+            }
+            return view.subviews.contains { hasMovie(in: $0) }
+        }
+        try await waitFor { hasMovie(in: fixture.window) }
+        let index = try XCTUnwrap(bar.scopeButtonTitles?.firstIndex(of: "Cast & Crew"))
+        bar.selectedScopeButtonIndex = index
+        bar.delegate?.searchBar?(bar, selectedScopeButtonIndexDidChange: index)
+        try await waitFor { !hasMovie(in: fixture.window) }
+        XCTAssertEqual(bar.text, "Alex Rivera")
+        XCTAssertIdentical(searchBar(in: fixture.window), bar)
     }
 
     func testSearchHeaderDoesNotMoveTheNavigationContainerWhenChromeHides() async throws {
@@ -224,8 +248,12 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         var submittedTerm: String?
         let search = SearchViewModel(
             accounts: [], debounceMilliseconds: 0,
-            seerSearch: { _ in [MediaItem(id: "movie", title: "Movie", kind: .movie)] }
+            seerSearch: { query in
+                .init(items: [MediaItem(id: "movie", title: "Movie", kind: .movie)],
+                      people: query == "Alex Rivera" ? [.init(id: "tmdb:person:42", name: "Alex Rivera")] : [])
+            }
         )
+        var selectedPerson: SearchPerson?
         @ObservationIgnored weak var detailView: UIView?
         @ObservationIgnored weak var browseView: UIView?
 
@@ -253,7 +281,10 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         private var stack: some View {
             NavigationStack(path: $model.path) {
                 SearchView(viewModel: model.search, isActive: model.path.isEmpty, hasBrowse: hasBrowse,
-                           submittedTerm: $model.submittedTerm) { active in
+                           submittedTerm: $model.submittedTerm, onSelectPerson: { hit in
+                               model.selectedPerson = hit
+                               model.path.append(1)
+                           }) { active in
                     BrowseProbe(model: model, active: active)
                 } onSelect: { _ in model.path.append(1) }
                     .modifier(NavigationRailSearchRootInset())

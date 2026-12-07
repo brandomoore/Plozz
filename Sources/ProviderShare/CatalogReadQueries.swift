@@ -939,14 +939,16 @@ struct CatalogReadQueries {
     /// No stored cast JSON can contain a NUL, so this matches nothing.
     private static let neverMatchesPattern = "\u{0}"
 
-    func itemsWithPerson(id personID: String?, name: String, limit: Int) -> [MediaItem] {
+    func itemsWithPerson(id personID: String?, name: String, limit: Int, searchLibraries: [CatalogLibrary]? = nil) -> [MediaItem] {
         guard db != nil, limit > 0, castColumn == "cast_json" else { return [] }
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty || personID?.isEmpty == false else { return [] }
 
-        var matches: [String] = []
+        let search = searchLibraries.map { _ in LibrarySearchQuery(trimmedName) }
+        let allowed = searchLibraries.map { Set($0.map(ShareCatalogID.library)) }
+        var matches: [MediaItem] = []
         // Ordered by discovery so the newest work leads, matching Recently Added.
-        query("""
+        let complete = connection.cancellableRead("""
         SELECT item_id, cast_json FROM enrichment
         WHERE cast_json IS NOT NULL
           AND (cast_json LIKE ?1 ESCAPE '\\' OR cast_json LIKE ?2 ESCAPE '\\'
@@ -961,19 +963,27 @@ struct CatalogReadQueries {
             // gets such a row into the candidate set; the decode still decides.
             self.bindText(stmt, 3, Self.asciiFoldedProbe(trimmedName))
         }) { stmt in
-            guard matches.count < limit,
-                  let itemID = self.columnText(stmt, 0),
+            guard let itemID = self.columnText(stmt, 0),
                   let json = self.columnText(stmt, 1),
                   let people = CatalogJSON.decode([MediaPerson].self, json)
-            else { return }
+            else { return true }
             let hit = people.contains { person in
                 if let personID, !personID.isEmpty, person.id == personID { return true }
+                if let search { return search.matchesPerson(person.name) }
                 return !trimmedName.isEmpty
                     && person.name.compare(trimmedName, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
             }
-            if hit { matches.append(itemID) }
+            if hit, var item = search == nil ? self.item(id: itemID) : self.browseItems(ids: [itemID])[itemID],
+               allowed.map({ libraries in item.libraryID.map(libraries.contains) == true }) ?? true {
+                if let search {
+                    var known = Set(item.people.map(\.id))
+                    item.people += people.filter { search.matchesPerson($0.name) && known.insert($0.id).inserted }
+                }
+                matches.append(item)
+            }
+            return matches.count < limit
         }
-        return matches.compactMap { item(id: $0) }
+        return complete ? matches : []
     }
 
     func item(id: String) -> MediaItem? {

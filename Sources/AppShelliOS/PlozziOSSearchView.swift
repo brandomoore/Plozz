@@ -76,12 +76,12 @@ private struct PlozziOSSearchPage: View {
         self.audience = audience
         self.onShowSettings = onShowSettings
         self.keepsNavigationBar = keepsNavigationBar
-        let search: (@Sendable (String) async throws -> [MediaItem])?
+        let search: (@Sendable (String) async throws -> MediaSearchPage)?
         let availability: (@Sendable (MediaItem) async -> MediaRequestAvailability?)?
         if audience.allowsDiscovery, appModel.seerService.isConfigured {
             search = { @MainActor [weak appModel] query in
                 guard let appModel, !Task.isCancelled, audience.permitsDiscovery(in: appModel) else { throw CancellationError() }
-                let hits = try await appModel.seerService.search(query)
+                let hits = try await appModel.seerService.searchWithPeople(query)
                 guard !Task.isCancelled, audience.permitsDiscovery(in: appModel) else { throw CancellationError() }
                 return hits
             }
@@ -139,7 +139,7 @@ private struct PlozziOSSearchPage: View {
                     ContentUnavailableView(
                         "Search your libraries",
                         systemImage: "magnifyingglass",
-                        description: Text("Find movies, TV shows, and episodes across your servers.")
+                        description: Text("Find titles, cast, and crew across your libraries.")
                     )
                 }
             }
@@ -219,6 +219,7 @@ private struct PlozziOSSearchPage: View {
 }
 
 private struct PlozziOSSearchResults: View {
+    @Environment(\.mediaPersonSourceNavigator) private var openPerson
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.plozzMetrics) private var metrics
@@ -230,6 +231,7 @@ private struct PlozziOSSearchResults: View {
         let scopes = SearchSection.scopes(in: sections).filter { $0 != .notInLibrary }
         let scope = scopes.contains(selection) ? selection : .topResults
         let items = SearchSection.results(in: sections, scope: scope)
+        let people = sections.first { $0.kind == scope }?.people ?? []
         let outside = Set(sections.first { $0.kind == .notInLibrary }?.items.map(\.stablePresentationID) ?? [])
         ScrollView {
             LazyVStack(alignment: .leading, spacing: metrics.sectionTitleSpacing) {
@@ -242,7 +244,27 @@ private struct PlozziOSSearchResults: View {
                 LazyVGrid(columns: columns, alignment: .leading, spacing: sizeClass == .regular ? metrics.gridSpacing : 0) {
                     ForEach(items, id: \.stablePresentationID) { item in
                         PlozziOSSearchResultRow(item: item, outsideLibrary: outside.contains(item.stablePresentationID),
-                                               hasFollowingRow: item.stablePresentationID != items.last?.stablePresentationID)
+                                               hasFollowingRow: !people.isEmpty || item.stablePresentationID != items.last?.stablePresentationID)
+                    }
+                    ForEach(people) { hit in
+                        let diameter = sizeClass == .regular ? metrics.posterWidth * 0.8 : 56 * metrics.scale
+                        Button {
+                            openPerson?(hit.person, hit.accountID)
+                        } label: {
+                            HStack(spacing: PlozziOSPageHeaderLayout.actionSpacing) {
+                                PersonSearchPortrait(person: hit.person)
+                                    .frame(width: diameter, height: diameter)
+                                Text(verbatim: hit.person.name)
+                                    .font(sizeClass == .regular ? .title3.weight(.semibold) : .headline)
+                                Spacer()
+                                Image(systemName: "chevron.forward").plozzForeground(.secondary).accessibilityHidden(true)
+                            }
+                            .padding(.vertical, PlozziOSPageHeaderLayout.actionSpacing)
+                            .plozzForeground(.primary)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("search-person-\(hit.id)")
                     }
                 }
                 .padding(.horizontal, PlozziOSPageHeaderLayout.horizontalInset)
@@ -319,9 +341,9 @@ private struct PlozziOSSearchHeader: View {
             Image(systemName: "magnifyingglass")
                 .plozzForeground(.secondary)
             TextField(
-                "Movies, shows, and episodes",
+                "Titles or people",
                 text: $query,
-                prompt: Text("Movies, shows, and episodes").foregroundColor(palette.secondaryText)
+                prompt: Text("Titles or people").foregroundColor(palette.secondaryText)
             )
             .focused($isFocused)
             .textFieldStyle(.plain)

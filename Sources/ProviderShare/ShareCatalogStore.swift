@@ -2946,6 +2946,12 @@ actor ShareCatalogStore {
         }
     }
 
+    func searchCreditTitles(query: String, limit: Int, libraries: [CatalogLibrary]) async -> [MediaItem] {
+        await withCatalogRead(unavailable: []) {
+            readQueries.itemsWithPerson(id: nil, name: query, limit: limit, searchLibraries: libraries)
+        }
+    }
+
     /// The best default file to play for a logical movie when no version is named.
     func defaultMovieRelPath(forKey key: String) async -> String? {
         await withCatalogRead(unavailable: nil) {
