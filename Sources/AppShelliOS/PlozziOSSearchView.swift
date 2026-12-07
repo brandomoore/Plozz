@@ -26,7 +26,7 @@ struct PlozziOSSearchView: View {
             )
             .id(audience)
             if #available(iOS 26.0, *) {
-                page.scrollEdgeEffectHidden(true, for: .top)
+                page.scrollEdgeEffectStyle(.soft, for: .top)
             } else {
                 page
             }
@@ -68,6 +68,7 @@ private struct PlozziOSSearchPage: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.openSearchPerson) private var openPerson
     @Environment(\.themePalette) private var palette
+    @Environment(\.plozzReduceTransparency) private var reduceTransparency
     @FocusState private var isSearchFocused: Bool
     @State private var isSearchPresented = false
     @State private var fieldBarHeight: CGFloat = 0
@@ -126,6 +127,7 @@ private struct PlozziOSSearchPage: View {
     }
 
     var body: some View {
+        let hidesNavigationBar = horizontalSizeClass == .compact && !keepsNavigationBar && !usesVerticalToolbar
         let hasQuery = !SearchPolicy.normalized(viewModel.query).isEmpty
         let isEditing = isSearchFocused || isSearchPresented || hasQuery
         let isActive = isFrontmost && isVisible && scenePhase == .active && !appModel.isSettingsPresented
@@ -186,8 +188,17 @@ private struct PlozziOSSearchPage: View {
         .overlayPreferenceValue(SearchHeadingBounds.self) { anchor in
             GeometryReader { proxy in
                 let heading = anchor.map { proxy[$0] } ?? .zero
+                let underlapsHeader = isEditing || heading.minY < -1
+                if hidesNavigationBar && underlapsHeader {
+                    // There is no navigation bar to supply a backdrop in compact Search.
+                    Color.clear.frame(height: 0)
+                        .background(reduceTransparency ? AnyShapeStyle(palette.backgroundBase) : AnyShapeStyle(.bar),
+                                    ignoresSafeAreaEdges: .top)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
                 PlozziOSSearchFieldBar(query: $viewModel.query, isFocused: $isSearchFocused,
-                                       isActive: isEditing, showsGlass: isEditing || heading.minY < -1, cancel: cancelSearch)
+                                       isActive: isEditing, showsGlass: underlapsHeader, cancel: cancelSearch)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fieldBarHeight = $0 }
                     // Move the native text and material together, outside the surface crossfade.
                     .geometryGroup()
@@ -198,10 +209,7 @@ private struct PlozziOSSearchPage: View {
         // Compact tabs do not need a second bar above the explicit Search header.
         // Regular-width iPad keeps the bar so the system sidebar toggle remains
         // reachable when the adaptable tab sidebar is collapsed.
-        .toolbar(
-            horizontalSizeClass == .compact && !keepsNavigationBar && !usesVerticalToolbar ? .hidden : .visible,
-            for: .navigationBar
-        )
+        .toolbar(hidesNavigationBar ? .hidden : .visible, for: .navigationBar)
         .navigationTitle(Text(verbatim: ""))
         .toolbarTitleDisplayMode(.inline)
         .environment(\.plozzCardCaptionView, .search)

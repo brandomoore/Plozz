@@ -443,27 +443,30 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         // A later row stays in the viewport even if SwiftUI discards the first row's AX node.
         let anchor = app.staticTexts["Search Navigation item 05"].firstMatch
         let initialAnchorY = anchor.frame.minY
-        let targetY = UIDevice.current.userInterfaceIdiom == .phone ? 12 : cancel.frame.minY - 13
-        func scroll(_ initialY: CGFloat) -> CGFloat {
+        func scroll(_ initialY: CGFloat, to targetY: CGFloat) -> CGFloat {
             let currentY = initialY + anchor.frame.minY - initialAnchorY
             let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.68))
             start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: targetY - currentY - 8)),
                         withVelocity: .slow, thenHoldForDuration: 0.3)
             return initialY + anchor.frame.minY - initialAnchorY
         }
-        func brightLabelPixels(at y: CGFloat) throws -> Int {
-            try brightPixelCount(in: CGRect(x: filterFrame.midX - 25, y: y - 6, width: 50, height: 12))
+        func brightLabelPixels(at y: CGFloat, screenshot: XCUIScreenshot? = nil) throws -> Int {
+            try brightPixelCount(in: CGRect(x: filterFrame.midX - 25, y: y - 6, width: 50, height: 12),
+                                 screenshot: screenshot)
         }
-        let restingInk = try brightLabelPixels(at: filterFrame.midY)
+        let resting = app.screenshot()
+        let restingInk = try brightLabelPixels(at: filterFrame.midY, screenshot: resting)
         XCTAssertGreaterThan(restingInk, 90)
-        let filterY = scroll(filterFrame.midY)
-        XCTAssertLessThan(filterY + 6, cancel.frame.minY)
-        XCTAssertGreaterThan(filterY, 6)
-        let scrolledInk = try brightLabelPixels(at: filterY)
-        let posterY = scroll(posterCenter.y)
-        XCTAssertLessThan(posterY, cancel.frame.minY)
+        let statusY = scroll(filterFrame.midY, to: 12)
+        XCTAssertGreaterThan(statusY, 6)
+        XCTAssertLessThan(statusY, 20)
+        let statusInk = try brightLabelPixels(at: statusY)
+        let systemInk = try brightLabelPixels(at: statusY, screenshot: resting)
+        XCTAssertLessThan(statusInk, systemInk + restingInk / 4,
+                          "The scrolling label should blur behind the status bar, not compete with its text.")
+        let posterY = max(cancel.frame.maxY + 4, posterCenter.y + anchor.frame.minY - initialAnchorY)
+        XCTAssertLessThan(posterY + 4, first.frame.maxY - 4)
         let rgb = try sampleColor(app.screenshot(), in: CGRect(x: posterCenter.x, y: posterY, width: 4, height: 4))
-        XCTAssertGreaterThan(scrolledInk, restingInk / 3, "The filter label vanished at y=\(filterY)")
         XCTAssertGreaterThan(min(Int(rgb[0]), Int(rgb[2])) - Int(rgb[1]), 90,
                              "The result poster vanished at y=\(posterY): \(rgb)")
         XCTAssertEqual(field.frame.minY, fieldY, accuracy: 1)
@@ -543,10 +546,11 @@ final class SearchKeyboardInteractionTests: XCTestCase {
                                + (opaque ? ["--search-opaque"] : []))
             XCTAssertTrue(app.buttons.containing(.staticText, identifier: "Rail poster 1").firstMatch
                 .wait(for: \.isHittable, toEqual: true, timeout: 10))
+            let restingFrame = field.frame
+            let sample = CGRect(x: restingFrame.midX, y: restingFrame.minY - 7, width: 8, height: 3)
             let resting = try surfaceColor(field, name: "discover-field-rest")
-            let restingY = field.frame.minY
-            try assertDiscoverFilterDrawsAboveDockedField(field)
-            XCTAssertLessThan(field.frame.minY, restingY - 30)
+            try assertDiscoverFilterScrollsBehindHeader(field)
+            XCTAssertLessThan(field.frame.minY, restingFrame.minY - 30)
             let docked = try surfaceColor(field, name: "discover-field-docked")
             if opaque {
                 XCTAssertLessThan(colorDistance(resting, docked), 5)
@@ -554,11 +558,9 @@ final class SearchKeyboardInteractionTests: XCTestCase {
                 XCTAssertGreaterThan(colorDistance(resting, docked), 8)
             }
             app.buttons["Restore Discover position"].tap()
-            XCTAssertEqual(field.frame.minY, restingY, accuracy: 2)
-            let frame = field.frame
-            let sample = CGRect(x: frame.midX, y: frame.minY - 7, width: 8, height: 3)
             let restored = XCTNSPredicateExpectation(predicate: NSPredicate { [self] _, _ in
-                guard let rgb = try? sampleColor(app.screenshot(), in: sample) else { return false }
+                guard abs(field.frame.minY - restingFrame.minY) <= 2,
+                      let rgb = try? sampleColor(app.screenshot(), in: sample) else { return false }
                 return colorDistance(resting, rgb) < 5
             }, object: nil)
             wait(for: [restored], timeout: 10)
@@ -566,22 +568,29 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         }
     }
 
-    private func assertDiscoverFilterDrawsAboveDockedField(_ field: XCUIElement) throws {
+    private func assertDiscoverFilterScrollsBehindHeader(_ field: XCUIElement) throws {
         let filter = app.buttons["discover-filter-menu"]
         func glyph() -> CGRect {
             let frame = filter.frame
             return CGRect(x: frame.midX - 11, y: frame.midY - 7, width: 22, height: 14)
         }
         let resting = glyph()
-        let ink = try brightPixelCount(in: resting)
+        let before = app.screenshot()
+        let ink = try brightPixelCount(in: resting, screenshot: before)
         XCTAssertGreaterThan(ink, 90)
         app.buttons["Position Discover filter"].tap()
         let scrolled = glyph()
         XCTAssertEqual(resting.midY - scrolled.midY, 64, accuracy: 3)
         XCTAssertGreaterThan(scrolled.minY, 0)
         XCTAssertLessThan(scrolled.maxY, field.frame.minY)
-        XCTAssertGreaterThan(try brightPixelCount(in: scrolled), ink / 2,
-                             "The Discover filter faded before reaching the screen edge at \(scrolled)")
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            let systemInk = try brightPixelCount(in: scrolled, screenshot: before)
+            XCTAssertLessThan(try brightPixelCount(in: scrolled), systemInk + ink / 4,
+                              "The filter should no longer draw sharply behind the status bar.")
+        } else {
+            XCTAssertGreaterThan(try brightPixelCount(in: scrolled), ink / 12,
+                                 "The filter can soften under the iPad toolbar, but should not be clipped there.")
+        }
     }
 
     func testPartiallyVisibleDiscoverPosterStillDrawsAndRailKeepsItsPlace() throws {
@@ -693,8 +702,8 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         return Array(try sampledRGBA(crop, side: 1).prefix(3))
     }
 
-    private func brightPixelCount(in rect: CGRect) throws -> Int {
-        let image = try XCTUnwrap(app.screenshot().image.cgImage)
+    private func brightPixelCount(in rect: CGRect, screenshot: XCUIScreenshot? = nil) throws -> Int {
+        let image = try XCTUnwrap((screenshot ?? app.screenshot()).image.cgImage)
         let scale = CGFloat(image.width) / app.frame.width
         let crop = try XCTUnwrap(image.cropping(to: rect.applying(.init(scaleX: scale, y: scale))))
         let bytes = try sampledRGBA(crop, side: 48)
