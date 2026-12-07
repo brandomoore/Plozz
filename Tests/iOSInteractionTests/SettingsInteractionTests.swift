@@ -26,6 +26,39 @@ final class SettingsInteractionTests: XCTestCase {
         verifyNavigationRetention(directPresentation: false)
     }
 
+    func testReselectingSearchFocusesTheExistingField() {
+        for opaque in [false, true] {
+            launchNavigation(arguments: ["--navigation-scroll-fixture"] + (opaque ? ["--opaque-navigation"] : []))
+            let search = app.buttons.matching(NSPredicate(format: "label == %@", "Search")).firstMatch
+            XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 10), app.debugDescription)
+            search.tap()
+            let field = app.textFields["Search your libraries"]
+            XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            XCTAssertFalse(app.keyboards.firstMatch.exists)
+            search.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), app.debugDescription)
+            field.typeText("navigation")
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
+                .withOffset(CGVector(dx: 0, dy: 40)).tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+            search.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+            XCTAssertEqual(field.value as? String, "navigation")
+            // The system keyboard covers the compact native tab bar.
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
+                .withOffset(CGVector(dx: 0, dy: 40)).tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+            app.buttons.matching(NSPredicate(format: "label == %@", "Downloads")).firstMatch.tap()
+            XCTAssertTrue(app.buttons["Download Settings"].waitForExistence(timeout: 5))
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+            search.tap()
+            XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            XCTAssertFalse(app.keyboards.firstMatch.exists)
+            XCTAssertEqual(field.value as? String, "navigation")
+            app.terminate()
+        }
+    }
+
     func testRetappingNavigationScrollsThePageToTopWithoutResettingOtherTabs() throws {
         for opaque in [false, true] {
             launchNavigation(arguments: ["--navigation-scroll-fixture"] + (opaque ? ["--opaque-navigation"] : []))
@@ -65,6 +98,9 @@ final class SettingsInteractionTests: XCTestCase {
             XCTAssertEqual(searchFirst.frame.minY, searchY, accuracy: 2)
             XCTAssertEqual(field.value as? String, "navigation")
 
+            field.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 1))
+                .withOffset(CGVector(dx: 0, dy: 40)).tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
             movies.tap()
             let restored = app.staticTexts[retainedLabel].firstMatch
             XCTAssertTrue(restored.wait(for: \.isHittable, toEqual: true, timeout: 5))
@@ -813,13 +849,12 @@ final class SettingsInteractionTests: XCTestCase {
                 innerBack.tap()
                 XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 5))
             } else {
-                let bar = app.navigationBars[title]
-                let heading = bar.staticTexts[title]
-                let avatar = bar.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Settings for ")).firstMatch
-                XCTAssertTrue(heading.exists && avatar.isHittable, app.debugDescription)
-                XCTAssertEqual(heading.frame.midY, back.frame.midY, accuracy: 6)
-                XCTAssertEqual(avatar.frame.midY, back.frame.midY, accuracy: 6)
-                XCTAssertFalse(app.buttons["search-settings-avatar"].exists)
+                let heading = app.staticTexts[title].firstMatch
+                let field = app.textFields["Search your libraries"]
+                XCTAssertTrue(heading.isHittable && field.isHittable, app.debugDescription)
+                XCTAssertGreaterThan(heading.frame.midY, back.frame.midY)
+                XCTAssertLessThan(heading.frame.maxY, field.frame.minY)
+                XCTAssertFalse(app.keyboards.firstMatch.exists)
             }
             back.tap()
             XCTAssertTrue(app.navigationBars["More"].waitForExistence(timeout: 5), app.debugDescription)

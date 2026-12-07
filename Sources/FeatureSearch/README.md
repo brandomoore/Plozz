@@ -254,7 +254,7 @@ refresh replaces the previous results with the corresponding explicit state.
 
 The mobile presentation lives in `AppShelliOS/PlozziOSSearchView.swift`. Its input
 uses a flat theme-aware capsule at rest, crossfading to native Liquid Glass
-while focused or holding a nonempty query on iOS 26 and later. Both background
+as Discover scrolls, while focused, or with a nonempty query on iOS 26 and later. Both background
 layers stay mounted so editing never replaces the text field. Reduce Transparency
 and older systems retain the flat surface; Reduce Motion skips the crossfade.
 Results start below the transparent header but draw beyond their scroll viewport
@@ -270,23 +270,22 @@ matches. Selecting a result type dismisses the keyboard without clearing the
 query. Discover-only matches carry an availability cue even in mixed results.
 Search results use a standard navigation push rather than an artwork zoom, so
 interactive Back does not scale the Search page into an inset background.
-The title/profile row collapses as search activates, moving that same field up
-and revealing a separate native Cancel button. Cancel clears the query and
-dismisses the keyboard; ending an empty search restores the title and profile.
-When Search is in More, it uses the centered title beside Back from the start
-of the push. When Search is a direct tab, it keeps its large resting heading.
+Discover's title, profile and filter scroll with its feeds. The field follows
+them until it reaches the top, then stays there. Editing brings the same field
+to the top and reveals Cancel. Cancel clears the query and dismisses the
+keyboard without resetting Discover's vertical position or its horizontal
+rails. More keeps its native Back control above the scrolling page heading.
 Theme text colors keep it legible in light, dark, and black appearances. The native
 Settings navigation entry displays the active profile avatar. Search keeps a
 local avatar only when that navigation entry is not visible, including compact
 layouts where Settings is under More.
 
-On iPhone and iPad, opening Search leaves the keyboard dismissed until the
-viewer taps the field. Tapping the Search tab again does not clear the query.
+Opening Search leaves the keyboard dismissed. Tapping the field or reselecting
+the Search tab opens the keyboard without clearing the query.
 Tapping the content below the header dismisses the keyboard without clearing the
 query or consuming result/retry actions; scrolling results dismisses it
 interactively. The full input capsule takes focus, and its clear button keeps
-editing available. Unlike an overlaid search bar, results remain below this
-header, so scrolling alone does not activate glass.
+editing available.
 
 - `SearchViewModel.swift` — the debounced fan-out / merge loop.
 - `SearchDeduplicator.swift` + `SearchPolicy.swift` — the pure logic

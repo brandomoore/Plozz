@@ -9,13 +9,14 @@ separate page-specific top or horizontal padding.
 
 Search uses the same header and action geometry, including its editing Cancel
 button. Its field, section headings, and artwork share the header's horizontal
-inset. The title still collapses while searching, and results scroll behind the
-transparent field header without replacing the text field.
+inset. In Discover, the title and actions scroll away; the same field stays
+at the top while posters scroll behind it. Editing also collapses the title.
 
 On iOS, tapping the selected navigation item returns the current page's vertical
 scroller to the top, including with the opaque tab bar. Switching destinations
-preserves their scroll positions. Horizontal media rows remain untouched, Settings
-remains an action, and native navigation/delegate handling is preserved.
+preserves their scroll positions. Tapping Search a second time also focuses
+the field without clearing the query. Horizontal media rows remain untouched,
+and Settings remains an action.
 On iOS 18, Home keeps the native bottom tab bar background visible over artwork.
 Top tabs and the overlapping sidebar retain their transparent treatment.
 

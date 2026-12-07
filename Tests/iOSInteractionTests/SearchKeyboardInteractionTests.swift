@@ -445,6 +445,76 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         XCTAssertEqual(field.value as? String, "empty")
     }
 
+    func testDiscoverScrollChangesOnlyTheGlassEnabledField() throws {
+        for opaque in [false, true] {
+            let field = launch(arguments: ["--search-with-discover", "--search-poster-rail"] + (opaque ? ["--search-opaque"] : []))
+            XCTAssertTrue(app.buttons.containing(.staticText, identifier: "Rail poster 1").firstMatch
+                .wait(for: \.isHittable, toEqual: true, timeout: 10))
+            let resting = try surfaceColor(field, name: "discover-field-rest")
+            let restingY = field.frame.minY
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.74))
+            let end = start.withOffset(CGVector(dx: 0, dy: -145))
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.35)
+            XCTAssertLessThan(field.frame.minY, restingY - 30)
+            let docked = try surfaceColor(field, name: "discover-field-docked")
+            if opaque {
+                XCTAssertLessThan(colorDistance(resting, docked), 5)
+            } else {
+                XCTAssertGreaterThan(colorDistance(resting, docked), 8)
+            }
+            end.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 80)),
+                      withVelocity: .slow, thenHoldForDuration: 0.35)
+            let restored = try surfaceColor(field, name: "discover-field-restored")
+            XCTAssertLessThan(colorDistance(resting, restored), 5)
+            XCTAssertEqual(field.frame.minY, restingY, accuracy: 2)
+            app.terminate()
+        }
+    }
+
+    func testPartiallyVisibleDiscoverPosterStillDrawsAndRailKeepsItsPlace() throws {
+        let field = launch(arguments: ["--search-with-discover", "--search-poster-rail"])
+        let first = app.buttons.containing(.staticText, identifier: "Rail poster 1").firstMatch
+        let railCards = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Rail poster '"))
+        XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 10), app.debugDescription)
+        let restingY = field.frame.minY
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+            origin.withOffset(CGVector(dx: x, dy: y))
+        }
+        func drag(_ start: XCUICoordinate, to end: XCUICoordinate) {
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.35)
+        }
+        let y = first.frame.midY
+        let firstLabel = first.label
+        drag(point(app.frame.width * 0.9, y), to: point(app.frame.width * 0.15, y))
+        let width = app.frame.width
+        let visible = try XCTUnwrap(railCards.allElementsBoundByIndex.first {
+            let frame = $0.frame
+            return !frame.isEmpty && frame.midX > 25 && frame.midX < width - 25
+        })
+        let label = visible.label
+        XCTAssertNotEqual(label, firstLabel)
+        let poster = railCards.matching(NSPredicate(format: "label == %@", label)).firstMatch
+        let original = poster.frame
+        // Move the top of the artwork behind the field, leaving a strip exposed below it.
+        let distance = original.minY - restingY + 115
+        let start = point(app.frame.midX, app.frame.height * 0.74)
+        drag(start, to: start.withOffset(CGVector(dx: 0, dy: -distance)))
+        XCTAssertLessThan(field.frame.minY, restingY - 30)
+        XCTAssertLessThan(poster.frame.minY, field.frame.maxY)
+        let sampleY = field.frame.maxY + 12
+        XCTAssertLessThan(sampleY, poster.frame.minY + original.width * 1.5)
+        let rgb = try sampleColor(app.screenshot(), in: CGRect(x: poster.frame.midX, y: sampleY, width: 4, height: 4))
+        XCTAssertGreaterThan(Int(rgb[0]) - Int(rgb[1]), 90, "The exposed poster strip must not be culled: \(rgb)")
+        XCTAssertGreaterThan(Int(rgb[2]) - Int(rgb[1]), 90)
+        app.swipeUp()
+        app.swipeUp()
+        XCTAssertTrue(!poster.exists || poster.frame.maxY <= field.frame.minY)
+        for _ in 0..<5 where field.frame.minY < restingY - 2 { app.swipeDown() }
+        XCTAssertEqual(poster.frame.minX, original.minX, accuracy: 3)
+        XCTAssertEqual(poster.frame.minY, original.minY, accuracy: 3)
+    }
+
     func testRestingSearchSeparatesFromEveryThemeAndGradientBackground() throws {
         var failures: [String] = []
         for theme in ["light", "dark", "oled", "system-light", "system-dark"] {

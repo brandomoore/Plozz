@@ -35,10 +35,12 @@ struct SearchKeyboardInteractionFixture: View {
         let profile = profiles.add(name: "Search viewer", isAwaitingSetup: false, isKidsProfile: arguments.contains("--search-kids"))
         profiles.markFirstRunProfileSetupComplete()
         profiles.select(profile.id)
+        let posterRail = arguments.contains("--search-poster-rail")
+        if posterRail { SearchFixtureHTTP.seedPoster() }
         let seer = SeerService(
             connectionStore: InMemorySeerConnectionStore(connection: .init(
                 baseURL: URL(string: "https://search-fixture.invalid")!, apiKey: "fixture"
-            )), http: SearchFixtureHTTP()
+            )), http: SearchFixtureHTTP(posterRail: posterRail)
         )
         let model = PlozziOSAppModel(
             appAdmissionStore: AppAdmissionStore(defaults: defaults),
@@ -102,6 +104,27 @@ struct SearchKeyboardInteractionFixture: View {
 }
 
 private struct SearchFixtureHTTP: HTTPClient {
+    let posterRail: Bool
+    private static let posterPath = "/plozz-discover-scroll-fixture.png"
+
+    @MainActor static func seedPoster() {
+        let bounds = CGRect(x: 0, y: 0, width: 64, height: 96)
+        let renderer = UIGraphicsImageRenderer(bounds: bounds)
+        let data = renderer.pngData { context in
+            UIColor.magenta.setFill()
+            context.fill(bounds)
+        }
+        let source = URL(string: "https://image.tmdb.org/t/p/w500\(posterPath)")!
+        for variant in ArtworkImageVariant.allCases {
+            let url = variant.requestURL(for: source)
+            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                           headerFields: ["Content-Type": "image/png", "Cache-Control": "max-age=3600"])!
+            ArtworkSession.shared.configuration.urlCache!.storeCachedResponse(
+                CachedURLResponse(response: response, data: data), for: URLRequest(url: url)
+            )
+        }
+    }
+
     func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
         let json: String
         switch endpoint.path {
@@ -125,6 +148,11 @@ private struct SearchFixtureHTTP: HTTPClient {
                 {"page":1,"totalPages":1,"totalResults":1,"results":[{"id":91,"mediaType":"movie","title":"Outside movie","releaseDate":"2001-01-01"}]}
                 """
             }
+        case "/api/v1/discover/trending" where posterRail:
+            let cards = (1...18).map {
+                #"{"id":\#(100 + $0),"mediaType":"movie","title":"Rail poster \#($0)","posterPath":"\#(Self.posterPath)"}"#
+            }
+            json = #"{"page":1,"totalPages":1,"totalResults":18,"results":[\#(cards.joined(separator: ","))]}"#
         case let path where path.hasPrefix("/api/v1/discover/"):
             let type = path.contains("/tv") ? "tv" : "movie"
             json = """
