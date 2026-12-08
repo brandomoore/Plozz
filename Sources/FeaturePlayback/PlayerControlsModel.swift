@@ -320,6 +320,11 @@ public final class UpNextModel {
     /// behaviour), so any surface that never sets it advances as it always did.
     public var autoPlayEnabled: Bool = true
 
+    /// Mirrors ``PlaybackSettings/upNextAlwaysShow``: open the card's window at the
+    /// last credits marker or the lead time, whichever comes first, ignoring the
+    /// rules that otherwise withhold it.
+    public var alwaysShow: Bool = false
+
     public init() {}
 }
 
@@ -771,6 +776,8 @@ public final class PlayerControlsModel {
     public var creditsOwnedByUpNext: Bool {
         guard upNextCard.info != nil, let credits = activeCreditsSegment,
               duration.isFinite, duration > 0 else { return false }
+        // Until the card is dismissed: after that a following scene stays reachable.
+        if upNextCard.alwaysShow, !upNextCard.dismissed, credits.id == lastCreditsMarker?.id { return true }
         guard credits.followingSceneStart == nil else { return false }
         if credits.end >= duration { return true }
         // A marker timed in whole seconds can describe the same EOF as a
@@ -812,8 +819,27 @@ public final class PlayerControlsModel {
     /// unaffected — it still triggers exactly on its credits segment.
     public var upNextActive: Bool {
         guard !upNextCard.dismissed, upNextCard.info != nil else { return false }
-        if creditsOwnedByUpNext { return true }
+        if creditsOwnedByUpNext || alwaysShowUpNextWindowOpen { return true }
         return !hasCreditsMarker && isNearEndByTime
+    }
+
+    /// "Always show": the window opens at the last credits marker's start or the
+    /// final lead seconds, whichever comes first, even when those credits stop short
+    /// of the end or a scene follows them.
+    var alwaysShowUpNextWindowOpen: Bool {
+        guard upNextCard.alwaysShow, duration.isFinite, duration > 0,
+              currentSeconds > 0, currentSeconds < duration else { return false }
+        if isNearEndByTime { return true }
+        guard let credits = lastCreditsMarker, currentSeconds >= credits.start else { return false }
+        // A deliberate deep seek into those credits is respected, as without Always show.
+        if let landing = skipSegments.seekLanding, landing.segmentID == credits.id, !landing.isWithinGrace {
+            return false
+        }
+        return true
+    }
+
+    private var lastCreditsMarker: MediaSegment? {
+        skipSegments.segments.filter { $0.kind == .credits }.max { $0.start < $1.start }
     }
 
     var shouldPresentUpNextPassively: Bool {

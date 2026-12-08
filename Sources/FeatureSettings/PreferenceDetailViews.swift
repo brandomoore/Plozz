@@ -1178,13 +1178,21 @@ struct PlaybackDetailView: View {
                     Toggle("Show Up Next card", isOn: $playback.settings.showUpNextCard)
                         .settingsSearchAnchor(
                             "show-up-next-card",
-                            fallbackFor: playback.settings.showUpNextCard ? [] : ["up-next-lead"]
+                            fallbackFor: playback.settings.showUpNextCard ? [] : ["up-next-always-show", "up-next-lead"]
                         )
                     if playback.settings.showUpNextCard {
+                        SettingsDescribedControl {
+                            Toggle("Always show", isOn: $playback.settings.upNextAlwaysShow)
+                                .settingsSearchAnchor("up-next-always-show")
+                        } description: {
+                            Text("Also when credits end early or a scene follows them.")
+                        }
                         SettingsStepper(
                             options: PlaybackSettings.upNextLeadSecondsOptions,
                             selection: $playback.settings.upNextLeadSeconds,
-                            label: "Time before the end", subtitle: "When credits can't be detected",
+                            label: "Time before the end",
+                            subtitle: playback.settings.upNextAlwaysShow
+                                ? "Or when the last credits start, if earlier" : "When credits can't be detected",
                             verbatimTitle: { Duration.seconds($0).formatted(.units(allowed: [.seconds], width: .narrow)) }
                         ).settingsSearchAnchor("up-next-lead")
                     }

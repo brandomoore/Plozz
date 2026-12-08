@@ -957,6 +957,7 @@ public final class PlayerViewModel {
         self.controls.skipGesture.seekWithoutPausing = playbackSettings.seekWithoutPausing
         self.controls.skipGesture.revealsControls = playbackSettings.showsControlsOnSkip
         self.controls.upNextCard.leadSeconds = TimeInterval(playbackSettings.upNextLeadSeconds)
+        self.controls.upNextCard.alwaysShow = playbackSettings.upNextAlwaysShow
         // Seed the overlay with the profile's persisted subtitle appearance so a
         // selected subtitle renders in the user's style from the first cue.
         self.liveSubtitles.style = style
@@ -3034,7 +3035,8 @@ public final class PlayerViewModel {
         // episode even when long credits begin before the percentage cutoff.
         // The provider stop and tracker samples still carry the real clock.
         let finishedAtCredits = episode != nil && episode?.id == nextEpisode?.id
-            && episode?.sourceAccountID == nextEpisode?.sourceAccountID && controls.creditsOwnedByUpNext
+            && episode?.sourceAccountID == nextEpisode?.sourceAccountID
+            && (controls.creditsOwnedByUpNext || controls.alwaysShowUpNextWindowOpen)
         stopSongWatch()
         endTemporarySpeedBoost()
         let suspendedPosition = foregroundReload.preservedPosition

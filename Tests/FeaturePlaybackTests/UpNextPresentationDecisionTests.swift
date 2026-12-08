@@ -45,6 +45,70 @@ final class UpNextPresentationDecisionTests: XCTestCase {
 
 
     @MainActor
+    func testAlwaysShowOpensAtLastCreditsOrLeadTimeWhicheverComesFirst() {
+        let controls = PlayerControlsModel()
+        controls.duration = 300
+        controls.upNextCard.leadSeconds = 30
+        controls.upNextCard.info = UpNextInfo(
+            episode: .init(id: "next", title: "Next", kind: .episode),
+            showName: Text(verbatim: "Show"), metaLine: nil, thumbnailURLs: [], blurThumbnail: false
+        )
+        controls.skipModes = SkipMarkerModes(base: .on)
+        // Credits stop four seconds short of EOF: withheld by default.
+        controls.skipSegments.segments = [
+            .init(id: "first", kind: .credits, start: 100, end: 150),
+            .init(id: "last", kind: .credits, start: 200, end: 296)
+        ]
+        controls.currentSeconds = 210
+        XCTAssertFalse(controls.upNextActive)
+        XCTAssertTrue(controls.skipButtonVisible)
+
+        controls.upNextCard.alwaysShow = true
+        controls.currentSeconds = 120
+        XCTAssertFalse(controls.upNextActive, "An earlier credits window keeps its Skip Credits behavior.")
+        XCTAssertTrue(controls.skipButtonVisible)
+        controls.currentSeconds = 210
+        XCTAssertTrue(controls.upNextActive, "The last credits marker opens the window.")
+        XCTAssertTrue(controls.creditsOwnedByUpNext)
+        XCTAssertFalse(controls.skipButtonVisible)
+        controls.currentSeconds = 298
+        XCTAssertTrue(controls.upNextActive, "The unmarked tail stays covered.")
+
+        // Dismissing the card hands the last credits back to Skip Credits.
+        controls.currentSeconds = 210
+        controls.upNextCard.dismissed = true
+        XCTAssertFalse(controls.upNextActive)
+        XCTAssertFalse(controls.creditsOwnedByUpNext)
+        XCTAssertTrue(controls.skipButtonVisible)
+        controls.upNextCard.dismissed = false
+
+        // A deliberate deep seek into the last credits is respected.
+        controls.skipSegments.seekLanding = SkipSeekLanding(segmentID: "last", isWithinGrace: false)
+        XCTAssertFalse(controls.upNextActive)
+        controls.skipSegments.seekLanding = SkipSeekLanding(segmentID: "last", isWithinGrace: true)
+        XCTAssertTrue(controls.upNextActive, "A grace-window landing still offers the card.")
+        controls.skipSegments.seekLanding = nil
+
+        // Lead time wins when it comes before the last credits marker.
+        controls.skipSegments.segments = [.init(id: "late", kind: .credits, start: 290, end: 296)]
+        controls.currentSeconds = 275
+        XCTAssertTrue(controls.upNextActive)
+
+        // No credits marker at all: lead time only.
+        controls.skipSegments.segments = []
+        controls.currentSeconds = 260
+        XCTAssertFalse(controls.upNextActive)
+        controls.currentSeconds = 275
+        XCTAssertTrue(controls.upNextActive)
+
+        controls.upNextCard.dismissed = true
+        XCTAssertFalse(controls.upNextActive, "A dismissed card stays dismissed.")
+        controls.upNextCard.dismissed = false
+        controls.upNextCard.info = nil
+        XCTAssertFalse(controls.upNextActive, "Movies and final episodes never get the card.")
+    }
+
+    @MainActor
     func testWholeSecondCreditsRecognizeFractionalEOFUnlessContentFollows() {
         let controls = PlayerControlsModel()
         controls.upNextCard.info = UpNextInfo(

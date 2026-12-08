@@ -2612,9 +2612,15 @@ struct PlozziOSPlaybackSettingsView: View {
             } second: {
                 Toggle("Show Up Next card", isOn: $model.settings.showUpNextCard)
                     .settingsSearchAnchor(
-                        "show-up-next-card", fallbackFor: model.settings.showUpNextCard ? [] : ["up-next-lead"]
+                        "show-up-next-card", fallbackFor: model.settings.showUpNextCard ? [] : ["up-next-always-show", "up-next-lead"]
                     )
                 if model.settings.showUpNextCard {
+                    SettingsDescribedControl {
+                        Toggle("Always show", isOn: $model.settings.upNextAlwaysShow)
+                            .settingsSearchAnchor("up-next-always-show")
+                    } description: {
+                        Text("Also when credits end early or a scene follows them.")
+                    }
                     SettingsDescribedControl {
                         Picker("Time before the end", selection: $model.settings.upNextLeadSeconds) {
                             ForEach(PlaybackSettings.upNextLeadSecondsOptions, id: \.self) {
@@ -2623,11 +2629,15 @@ struct PlozziOSPlaybackSettingsView: View {
                         }
                         .settingsSearchAnchor("up-next-lead")
                     } description: {
-                        Text("When credits can't be detected")
+                        if model.settings.upNextAlwaysShow {
+                            Text("Or when the last credits start, if earlier")
+                        } else {
+                            Text("When credits can't be detected")
+                        }
                     }
                 }
             }
-            .settingsSearchGroup(["autoplay-next-episode", "autoplay-next-playlist", "show-up-next-card", "up-next-lead"])
+            .settingsSearchGroup(["autoplay-next-episode", "autoplay-next-playlist", "show-up-next-card", "up-next-always-show", "up-next-lead"])
         case .video:
             connectedCards(section) {
                 VideoUpscalingControl(selection: $model.settings.videoUpscaling)

@@ -1014,6 +1014,13 @@ Exact duplicate ranges collapse, and only directly abutting same-kind pieces
 coalesce; windows with a real gap stay separate, and none of this overrides a
 kind's Off/manual/automatic setting.
 
+**Always show** (off by default) opens the card's window at the start of the
+last credits marker or the final Up Next lead time, whichever comes first, even
+when those credits stop short of the end or a scene follows them. While it is on,
+the last credits marker belongs to Up Next until the card is dismissed, so it
+offers no Skip Credits button before then; a deep seek into those credits is still
+respected. Advancing from that window completes the outgoing episode.
+
 The on-demand and Live touch timelines keep the native glass surface continuous wherever
 segment cuts would strand tiny pieces. Each uses its measured track width, not
 orientation or device type: a cut needs enough room on both sides for the

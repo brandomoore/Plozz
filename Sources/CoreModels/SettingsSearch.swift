@@ -449,6 +449,8 @@ public enum SettingsSearchCatalog {
               keywords: "player tabs show hide continue watching switch title resume another movie show"),
         .init("show-up-next-card", page: .playback, title: "Show Up Next card",
               keywords: "next episode popup countdown end credits"),
+        .init("up-next-always-show", page: .playback, title: "Always show Up Next card",
+              keywords: "next episode credits end early post credits scene card"),
         .init("audio-language", page: .playback, title: "Preferred audio language",
               keywords: "spoken language original dubbed dubbing voices movies anime"),
         .init("remember-audio", page: .playback, title: "Remember audio language per series",

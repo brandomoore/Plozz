@@ -195,6 +195,12 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
     /// Up Next and Infuse behave: a fixed, user-tunable lead time. Default 30s.
     public var upNextLeadSeconds: Int
 
+    /// Offers the Up Next card even when the credits-marker rules would withhold
+    /// it: from the start of the last credits marker or the final
+    /// ``upNextLeadSeconds``, whichever comes first, also when those credits stop
+    /// short of the end or a scene follows them. OFF (default) keeps those rules.
+    public var upNextAlwaysShow: Bool
+
     /// The profile's default audio-language preference: original spoken language
     /// (e.g. Japanese for anime), the viewer's device language (dub-friendly), or
     /// an explicit language. `.original` by default — the maintainer's primary
@@ -266,6 +272,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         autoPlayNextPlaylistItem: Bool = true,
         showUpNextCard: Bool = true,
         upNextLeadSeconds: Int = 30,
+        upNextAlwaysShow: Bool = false,
         audioLanguagePreference: AudioLanguagePreference = .original,
         rememberAudioTrackPerSeries: Bool = true,
         rememberSubtitleTrackPerSeries: Bool = true,
@@ -315,6 +322,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         self.autoPlayNextPlaylistItem = autoPlayNextPlaylistItem
         self.showUpNextCard = showUpNextCard
         self.upNextLeadSeconds = upNextLeadSeconds
+        self.upNextAlwaysShow = upNextAlwaysShow
         self.audioLanguagePreference = audioLanguagePreference
         self.rememberAudioTrackPerSeries = rememberAudioTrackPerSeries
         self.rememberSubtitleTrackPerSeries = rememberSubtitleTrackPerSeries
@@ -503,6 +511,7 @@ public extension PlaybackSettings {
         case autoPlayNextPlaylistItem
         case showUpNextCard
         case upNextLeadSeconds
+        case upNextAlwaysShow
         case audioLanguagePreference
         /// Legacy boolean predecessor of `audioLanguagePreference`, still read for
         /// migration (`true` → `.original`, `false` → `.device`).
@@ -641,6 +650,9 @@ public extension PlaybackSettings {
         self.upNextLeadSeconds =
             (try? container.decodeIfPresent(Int.self, forKey: .upNextLeadSeconds))
             .flatMap { $0 } ?? defaults.upNextLeadSeconds
+        self.upNextAlwaysShow =
+            (try? container.decodeIfPresent(Bool.self, forKey: .upNextAlwaysShow))
+            .flatMap { $0 } ?? defaults.upNextAlwaysShow
         // Prefer the new preference; fall back to the legacy boolean (true →
         // original, false → device) so installs that predate the dropdown keep
         // their prefer-original choice; default to `.original` when neither is set.
@@ -737,6 +749,7 @@ public extension PlaybackSettings {
         try container.encode(autoPlayNextPlaylistItem, forKey: .autoPlayNextPlaylistItem)
         try container.encode(showUpNextCard, forKey: .showUpNextCard)
         try container.encode(upNextLeadSeconds, forKey: .upNextLeadSeconds)
+        try container.encode(upNextAlwaysShow, forKey: .upNextAlwaysShow)
         try container.encode(audioLanguagePreference, forKey: .audioLanguagePreference)
         try container.encode(rememberAudioTrackPerSeries, forKey: .rememberAudioTrackPerSeries)
         try container.encode(rememberSubtitleTrackPerSeries, forKey: .rememberSubtitleTrackPerSeries)
