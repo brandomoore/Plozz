@@ -156,13 +156,8 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
 
     /// Whether a tap on the remote's touch surface brings up the controls. ON
     /// (default) keeps the historic behaviour. OFF ignores the tap, so a click (or
-    /// Up/Down) is needed. Only offered, and only effective, while
-    /// ``seekWithoutPausing`` is on; see ``tapRevealsControls``.
+    /// Up/Down) is needed. Independent of ``seekWithoutPausing``.
     public var showsControlsOnTap: Bool
-
-    /// The effective tap behaviour: the tap option applies only while seeking
-    /// without pausing is on, the only state that offers it.
-    public var tapRevealsControls: Bool { showsControlsOnTap || !seekWithoutPausing }
 
     /// Whether finishing an episode automatically starts the next one.
     ///

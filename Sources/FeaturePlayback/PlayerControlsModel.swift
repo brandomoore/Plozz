@@ -353,7 +353,7 @@ public final class SkipGestureModel {
     /// transport is hidden shows only the side badge.
     public var revealsControls: Bool = true
 
-    /// Mirrors ``PlaybackSettings/tapRevealsControls``: whether a touch-surface
+    /// Mirrors ``PlaybackSettings/showsControlsOnTap``: whether a touch-surface
     /// tap brings up the transport.
     public var revealsControlsOnTap: Bool = true
 

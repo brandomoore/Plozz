@@ -1,20 +1,19 @@
 import XCTest
 @testable import CoreModels
 
-/// "Show controls on tap" defaults ON, round-trips, decodes to ON from older
-/// payloads, and only takes effect while seeking without pausing is on.
+/// "Show controls on tap" defaults ON, round-trips independently of seeking
+/// without pausing, and decodes to ON from older payloads.
 final class ShowControlsOnTapSettingsTests: XCTestCase {
     func testDefaultKeepsCurrentBehaviour() {
         XCTAssertTrue(PlaybackSettings.default.showsControlsOnTap)
-        XCTAssertTrue(PlaybackSettings.default.tapRevealsControls)
     }
 
-    func testTapOptionAppliesOnlyWhileSeekingWithoutPausing() {
+    func testTapOptionIsIndependentOfSeekingWithoutPausing() {
         var settings = PlaybackSettings.default
         settings.showsControlsOnTap = false
-        XCTAssertFalse(settings.tapRevealsControls)
         settings.seekWithoutPausing = false
-        XCTAssertTrue(settings.tapRevealsControls, "A hidden option must not change behaviour.")
+        XCTAssertFalse(settings.showsControlsOnTap)
+        XCTAssertFalse(settings.seekWithoutPausing)
     }
 
     func testRoundTripsAndDecodesLegacyPayloads() throws {

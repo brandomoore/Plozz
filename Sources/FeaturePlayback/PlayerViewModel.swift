@@ -956,7 +956,7 @@ public final class PlayerViewModel {
         self.controls.skipGesture.forwardInterval = playbackSettings.skipForwardInterval
         self.controls.skipGesture.seekWithoutPausing = playbackSettings.seekWithoutPausing
         self.controls.skipGesture.revealsControls = playbackSettings.showsControlsOnSkip
-        self.controls.skipGesture.revealsControlsOnTap = playbackSettings.tapRevealsControls
+        self.controls.skipGesture.revealsControlsOnTap = playbackSettings.showsControlsOnTap
         self.controls.upNextCard.leadSeconds = TimeInterval(playbackSettings.upNextLeadSeconds)
         self.controls.upNextCard.alwaysShow = playbackSettings.upNextAlwaysShow
         // Seed the overlay with the profile's persisted subtitle appearance so a

@@ -2815,8 +2815,7 @@ new count. A skip while the transport is already visible behaves as before.
 
 A stationary tap on the touch surface reveals the transport by default. With
 **Show controls on tap** off, that tap is ignored and a click, Up or Down is needed
-instead. The option sits under **Seek without pausing** and applies only while it
-is on (`PlaybackSettings.tapRevealsControls`).
+instead. The option is independent of **Seek without pausing**.
 
 Scanning moves only the existing scrub timeline and thumbnail preview, not the
 engine's playback rate or seek queue. Select commits once and preserves the
