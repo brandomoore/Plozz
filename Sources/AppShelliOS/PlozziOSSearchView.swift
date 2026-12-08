@@ -128,7 +128,8 @@ private struct PlozziOSSearchPage: View {
     var body: some View {
         let compactHeader = horizontalSizeClass == .compact && !keepsNavigationBar && !usesVerticalToolbar
         let hasQuery = !SearchPolicy.normalized(viewModel.query).isEmpty
-        let isEditing = isSearchFocused || isSearchPresented || hasQuery
+        let isEditing = isSearchPresented || hasQuery
+        let showsRecents = isEditing && !hasQuery
         let isActive = isFrontmost && isVisible && scenePhase == .active && !appModel.isSettingsPresented
         let browse = audience.allowsDiscovery && isActive && !isEditing
             ? browseState.value(forKey: locale.identifier) {
@@ -176,14 +177,6 @@ private struct PlozziOSSearchPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
         .simultaneousGesture(TapGesture().onEnded { isSearchFocused = false })
-        .overlay {
-            ZStack {
-                if isEditing && !hasQuery {
-                    recentSearches.transition(.opacity)
-                }
-            }
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: isEditing && !hasQuery)
-        }
         .overlayPreferenceValue(SearchHeadingBounds.self) { anchor in
             GeometryReader { proxy in
                 let heading = anchor.map { proxy[$0] } ?? .zero
@@ -191,7 +184,16 @@ private struct PlozziOSSearchPage: View {
                 PlozziOSSearchFieldBar(query: $viewModel.query, isFocused: $isSearchFocused,
                                        isActive: isEditing, showsGlass: underlapsHeader, cancel: cancelSearch)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { fieldBarHeight = $0 }
-                    // Move the native text and material together, outside the surface crossfade.
+                    .background(alignment: .top) {
+                        ZStack {
+                            if showsRecents { recentSearches.transition(.identity) }
+                        }
+                        .frame(height: proxy.size.height)
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.16).delay(0.16)) {
+                            $0.opacity(showsRecents ? 1 : 0)
+                        }
+                    }
+                    // Field, Clear and rows travel together; only the history's opacity is delayed.
                     .geometryGroup()
                     .offset(y: isEditing ? 0 : max(0, heading.maxY))
                     .animation(reduceMotion ? nil : .smooth(duration: 0.28), value: isEditing)
@@ -203,8 +205,9 @@ private struct PlozziOSSearchPage: View {
         .environment(\.plozzCardCaptionView, .search)
         .onChange(of: isSearchFocused) { _, focused in
             if focused {
-                isSearchPresented = true
+                // Start docking after the keyboard's focus transaction so the field doesn't snap.
                 loadRecents()
+                isSearchPresented = true
             }
         }
         .onAppear { isVisible = true }

@@ -286,8 +286,10 @@ Discover's title, profile and filter scroll with its feeds. The text, icon and
 capsule move together until the field reaches the top, then stay pinned.
 On focus, the profile, title, filter and browse content fade in place. The same
 field rises and narrows while the circular Cancel appears at its trailing edge.
-Reduce Motion switches directly between the two layouts. Empty focused Search
-shows Recently Searched instead of Discover. Only opening a result records it:
+Empty focused Search shows Recently Searched instead of Discover. The recents
+heading, Clear button, and rows travel with the field and fade in as Discover
+finishes fading out. If the field is already pinned, they appear without sliding.
+Reduce Motion shows the new layout immediately. Only opening a result records it:
 the last 20 title and person selections stay on this device, newest first, with
 namesakes kept distinct. History is private to the profile and shown only for
 the matching server users and library/discovery permissions. Clear removes the

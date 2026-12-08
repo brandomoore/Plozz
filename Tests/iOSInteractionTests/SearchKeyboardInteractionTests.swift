@@ -260,7 +260,14 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Alex Rivera"].firstMatch.exists)
         back.tap()
         XCTAssertTrue(recent.waitForExistence(timeout: 10))
-        focus(field)
+        app.buttons["Cancel search"].tap()
+        XCTAssertTrue(browse.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertFalse(clear.exists)
+        XCTContext.runActivity(named: "Focus Search with populated history") { _ in
+            focus(field)
+            XCTAssertTrue(clear.isHittable)
+            XCTAssertGreaterThanOrEqual(clear.frame.minY, field.frame.maxY)
+        }
         XCTAssertLessThan(person.frame.midY, movie.frame.midY)
         clear.tap()
         XCTAssertFalse(person.exists)
