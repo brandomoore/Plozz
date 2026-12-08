@@ -454,14 +454,41 @@ final class JellyfinPlaybackNegotiationTests: XCTestCase {
         }
     }
 
-    func testAutomaticDoesNotInventAnEncoderWhenNoSupportedCodecWasOffered() throws {
+    func testAutomaticDoesNotInventAnEncoderWhenNoSupportedCodecWasOffered() async throws {
         for offered in ["av1,vp9", "copy", ""] {
             let source = try mediaSource(url: "/master.m3u8?VideoCodec=\(offered)")
-            XCTAssertThrowsError(try source.boundedTranscodingURL(
-                .init(quality: .hd720), supportsHEVC: true
-            )) {
-                XCTAssertEqual($0 as? StreamingQualityError, .noCompatibleStream)
+            let captured = await HTTPResponseDiagnostics.capture {
+                try source.boundedTranscodingURL(.init(quality: .hd720), supportsHEVC: true)
             }
+            XCTAssertThrowsError(try captured.result.get()) { XCTAssertEqual($0 as? StreamingQualityError, .noCompatibleStream) }
+            XCTAssertEqual(captured.validation, [.init(route: .playbackNegotiation, reason: .noOfferedVideoCodec)])
+        }
+    }
+
+    func testNoCompatibleStreamReportDistinguishesServerDecisionFromSourceConversionLimit() async throws {
+        let directOnly = """
+        {"PlaySessionId":"refused","MediaSources":[{"Id":"version","Container":"mp4","Bitrate":30000000,
+        "SupportsDirectPlay":true,"SupportsTranscoding":false}]}
+        """
+        for (response, reason) in [
+            (#"{"PlaySessionId":"refused","ErrorCode":"NoCompatibleStream"}"#, "serverRejected"),
+            (directOnly, "conversionNotSupported")
+        ] {
+            let http = fixtureHTTP(decisions: [response])
+            do {
+                _ = try await request(provider(.jellyfin, http: http), streaming: true)
+                XCTFail("Neither refusal should become a playable request.")
+            } catch {
+                XCTAssertEqual(error as? StreamingQualityError, .noCompatibleStream)
+            }
+            XCTAssertEqual(releasedSessions(http), ["refused"])
+            let data = try JSONEncoder().encode(PlaybackPreparationDiagnostics.export(scope: DiagnosticExportScope()))
+            let report = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let facts = try XCTUnwrap((report["entries"] as? [[String: Any]])?.last?["facts"] as? [String: Any])
+            XCTAssertEqual(facts["operation"] as? String, "negotiation")
+            let validation = try XCTUnwrap((facts["validation"] as? [[String: Any]])?.first)
+            XCTAssertEqual(validation["route"] as? String, "playbackNegotiation")
+            XCTAssertEqual(validation["reason"] as? String, reason)
         }
     }
 

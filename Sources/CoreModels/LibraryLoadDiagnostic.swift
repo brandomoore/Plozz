@@ -7,7 +7,7 @@ public struct ResponseDecodingDiagnostic: Encodable, Equatable, Sendable {
         case collectionCandidates, collectionLibraryScope, collectionMembers
         case continueWatching, continueWatchingItems, continueWatchingHub, onDeck
         case resumeItems, nextUp
-        case itemDetail, playbackInventory, serverDiscovery, serverAuthentication
+        case itemDetail, playbackInventory, playbackNegotiation, serverDiscovery, serverAuthentication
         case search, searchLibraries, searchCatalog, searchAuthentication
         case homeContentPage, homeShelfPage
     }
@@ -164,6 +164,7 @@ public struct ResponseValidationDiagnostic: Encodable, Equatable, Sendable {
     public enum Reason: String, Encodable, Sendable {
         case emptySources, missingSourceID, blankSourceID, duplicateSourceID, unavailablePlaceholder
         case serverRejected, missingMetadata
+        case conversionNotSupported, noOfferedVideoCodec
         case itemIDMismatch, itemKindMismatch, accountMismatch
     }
 

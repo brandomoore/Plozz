@@ -1,10 +1,10 @@
 import CoreModels
 import Foundation
 
-/// Failure-only evidence for the version gate, carried by the existing recent-activity sender.
+/// Failure-only evidence for version selection and playback negotiation.
 public enum PlaybackPreparationDiagnostics {
     public enum Operation: String, Encodable, Sendable {
-        case versions, alternateVersions, detailVersions, episodeVersions
+        case versions, alternateVersions, detailVersions, episodeVersions, negotiation
     }
 
     public static func capture<Value: Sendable>(

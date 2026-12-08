@@ -506,6 +506,12 @@ IDs or payloads. The shared version gate and explicit detail/episode discovery
 capture these facts through `PlaybackPreparationDiagnostics`; failures remain
 visible without converting an unavailable inventory into a playable fallback.
 
+Failed on-demand negotiations are recorded separately from version selection.
+The report distinguishes an HTTP authorization failure, a server refusal, a
+source that cannot transcode to the requested settings, and a rendition with
+no supported video codec. It retains neither media URLs nor credentials. These
+distinctions do not change playback quality, retries, or session cleanup.
+
 Inventory GET does not send a device profile, open a stream, or report playback.
 Its generated `PlaySessionId` is not an owned encoding session and needs no stop
 request. This differs from playback negotiation below; see the pinned
