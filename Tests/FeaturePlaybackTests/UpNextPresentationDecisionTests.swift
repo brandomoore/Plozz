@@ -96,6 +96,12 @@ final class UpNextPresentationDecisionTests: XCTestCase {
         XCTAssertTrue(controls.upNextActive, "A grace-window landing still offers the card.")
         controls.skipSegments.seekLanding = nil
 
+        // A deep seek into the last credits is respected even inside the lead time.
+        controls.currentSeconds = 285
+        controls.skipSegments.seekLanding = SkipSeekLanding(segmentID: "last", isWithinGrace: false)
+        XCTAssertFalse(controls.upNextActive)
+        controls.skipSegments.seekLanding = nil
+
         // Lead time wins when it comes before the last credits marker.
         controls.skipSegments.segments = [.init(id: "late", kind: .credits, start: 290, end: 296)]
         controls.currentSeconds = 275

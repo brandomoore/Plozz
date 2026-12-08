@@ -836,13 +836,15 @@ public final class PlayerControlsModel {
     var alwaysShowUpNextWindowOpen: Bool {
         guard upNextCard.alwaysShow, duration.isFinite, duration > 0,
               currentSeconds > 0, currentSeconds < duration else { return false }
-        if isNearEndByTime { return true }
-        guard let credits = lastCreditsMarker, currentSeconds >= credits.start else { return false }
-        // A deliberate deep seek into those credits is respected, as without Always show.
-        if let landing = skipSegments.seekLanding, landing.segmentID == credits.id, !landing.isWithinGrace {
+        // A deliberate deep seek into the last credits is respected, as without Always
+        // show, including when it lands inside the lead time.
+        if let landing = skipSegments.seekLanding, !landing.isWithinGrace,
+           landing.segmentID == lastCreditsMarker?.id {
             return false
         }
-        return true
+        if isNearEndByTime { return true }
+        guard let credits = lastCreditsMarker else { return false }
+        return currentSeconds >= credits.start
     }
 
     private var lastCreditsMarker: MediaSegment? {
