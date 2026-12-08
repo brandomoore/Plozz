@@ -2782,12 +2782,14 @@ struct PlozziOSPlaybackSettingsView: View {
 
 private struct PlozziOSSubtitleSettingsView: View {
     let profileID: String
+    @Environment(\.locale) private var locale
     @Bindable var behavior: SubtitleBehaviorModel
     @Bindable var policy: SubtitlePolicyModel
     @Bindable var style: SubtitleStyleModel
     @Bindable var playback: PlaybackSettingsModel
     @State private var showsSubtitleStyle = false
     @State private var showsLiveSubtitleStyle = false
+    @State private var showsMoreLanguages = false
 
     private static let policyCategories: [SubtitleContentCategory] =
         [.movie, .tvShow, .anime]
@@ -2848,22 +2850,8 @@ private struct PlozziOSSubtitleSettingsView: View {
                 }
                 Toggle("Remember subtitles per series", isOn: $playback.settings.rememberSubtitleTrackPerSeries)
                     .settingsSearchAnchor("subtitle-remember")
-                SettingsInputRow("Subtitle language", axis: .horizontal) {
-                    TextField(
-                        "Subtitle language",
-                        text: Binding(
-                            get: { behavior.settings.preferredSubtitleLanguage ?? "" },
-                            set: {
-                                behavior.settings.preferredSubtitleLanguage =
-                                    $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                    ? nil
-                                    : $0
-                            }
-                        ),
-                        prompt: Text("e.g. en for English")
-                    )
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
+                SubtitleLanguagePicker(selection: $behavior.settings.preferredSubtitleLanguage) {
+                    showsMoreLanguages = true
                 }
                 .settingsSearchAnchor("subtitle-language")
                 SettingsDescribedControl {
@@ -2905,6 +2893,9 @@ private struct PlozziOSSubtitleSettingsView: View {
         }
         .settingsPageSurface()
         .navigationTitle("Subtitles")
+        .navigationDestination(isPresented: $showsMoreLanguages) {
+            SubtitleLanguageList(locale: locale, selection: $behavior.settings.preferredSubtitleLanguage)
+        }
         .navigationDestination(isPresented: $showsSubtitleStyle) {
             SubtitleStyleSettingsView(style: $style.style)
         }
@@ -2939,6 +2930,80 @@ private struct PlozziOSSubtitleSettingsView: View {
                 policy.overrides[category] = rule
             }
         )
+    }
+}
+
+private struct SubtitleLanguagePicker: View {
+    @Binding var selection: String?
+    let showMoreLanguages: () -> Void
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        Menu {
+            Picker("Subtitle language", selection: $selection) {
+                Text("Device Default").tag(String?.none)
+                ForEach(SubtitleLanguageCatalog.languages, id: \.code) { language in
+                    Text(verbatim: locale.localizedString(forLanguageCode: language.code) ?? language.name)
+                        .tag(Optional(language.code))
+                }
+                if let selection, !SubtitleLanguageCatalog.languages.contains(where: { $0.code == selection }) {
+                    currentLanguage.tag(Optional(selection))
+                }
+            }
+            .pickerStyle(.inline)
+            Button("More languages", action: showMoreLanguages)
+        } label: {
+            SettingsMenuLabel("Subtitle language", value: currentLanguage)
+        }
+        .settingsActionRow()
+        .accessibilityLabel("Subtitle language")
+        .accessibilityValue(currentLanguage)
+    }
+
+    private var currentLanguage: Text {
+        guard let selection else { return Text("Device Default") }
+        return Text(verbatim: locale.localizedString(forIdentifier: selection) ?? selection)
+    }
+}
+
+private struct SubtitleLanguageList: View {
+    @Environment(\.dismiss) private var dismiss
+    @Binding private var selection: String?
+    @State private var query = ""
+    private let languages: [(code: String, name: String)]
+
+    init(locale: Locale, selection: Binding<String?>) {
+        _selection = selection
+        let codes = Set(Locale.LanguageCode.isoLanguageCodes.map(\.identifier))
+            .union(Locale.availableIdentifiers.map { $0.replacingOccurrences(of: "_", with: "-") })
+        languages = codes.compactMap { code in
+            locale.localizedString(forIdentifier: code).map { (code: code, name: $0) }
+        }.sorted { $0.name.compare($1.name, options: .caseInsensitive, locale: locale) == .orderedAscending }
+    }
+
+    var body: some View {
+        let matches = query.isEmpty ? languages : languages.filter {
+            $0.name.localizedStandardContains(query) || $0.code.localizedStandardContains(query)
+        }
+        SettingsGroupedSheetList {
+            ForEach(matches, id: \.code) { language in
+                Button {
+                    selection = language.code
+                    dismiss()
+                } label: {
+                    HStack {
+                        Text(verbatim: language.name)
+                        Spacer()
+                        if selection == language.code { Image(systemName: "checkmark").accessibilityHidden(true) }
+                    }
+                }
+                .accessibilityAddTraits(selection == language.code ? .isSelected : [])
+            }
+        }
+        .overlay { if matches.isEmpty { ContentUnavailableView.search(text: query) } }
+        .navigationTitle("Subtitle language")
+        .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query)
     }
 }
 

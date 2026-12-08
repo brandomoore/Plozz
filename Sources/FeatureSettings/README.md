@@ -1491,7 +1491,10 @@ watch history and planning-list behavior are documented in
   per marker with Movies, TV Shows, and Anime exceptions or **Use default**.
   Subtitles is its own profile category for mode, the shared/Live TV style
   editors, language, downloading and per-series memory; downloading still
-  follows the active profile's provider capabilities. **Downloading subtitles**
+  follows the active profile's provider capabilities. On iPhone and iPad the
+  subtitle language picker offers **Device Default** and the same common languages
+  as Apple TV. **More languages** searches by name or code, and previously entered
+  codes remain selected until the viewer changes them. **Downloading subtitles**
   keeps shared preferences on the parent page. Its **OpenSubtitles** row opens
   the provider's search permission and optional account settings.
   See [playback and download allowances](../FeaturePlayback/README.md#opensubtitles-during-playback).
