@@ -3,7 +3,7 @@ import CoreUI
 import OpenSubtitlesService
 import SwiftUI
 
-public struct OpenSubtitlesControls: View {
+public struct OpenSubtitlesSettingsLink: View {
     private let profileID: String
     @Binding private var enabled: Bool
 
@@ -14,13 +14,40 @@ public struct OpenSubtitlesControls: View {
 
     public var body: some View {
         if let service = OpenSubtitlesClient.configured {
-            SettingsDescribedControl {
-                Toggle("Search OpenSubtitles", isOn: $enabled)
-            } description: {
-                Text("Send the playing title or release name and your subtitle language to OpenSubtitles.")
+            SettingsPageLink {
+                ProviderPage(service: service.scoped(to: profileID), enabled: $enabled)
+                    .id(profileID)
+            } label: {
+                SettingsDisclosureLabel {
+                    Text(verbatim: "OpenSubtitles")
+                } value: {
+                    enabled ? Text("On") : Text("Off")
+                }
             }
-            if enabled {
-                ViewerAccount(service: service.scoped(to: profileID)).id(profileID)
+            #if os(tvOS)
+            .buttonStyle(SettingsFormButtonStyle())
+            #else
+            .settingsActionRow()
+            #endif
+        }
+    }
+
+    private struct ProviderPage: View {
+        let service: OpenSubtitlesClient
+        @Binding var enabled: Bool
+
+        var body: some View {
+            GroupedSettingsPage(verbatim: "OpenSubtitles", backIdentifier: "opensubtitles-back") {
+                SettingsSectionGroup {
+                    SettingsDescribedControl {
+                        Toggle("Search OpenSubtitles", isOn: $enabled)
+                    } description: {
+                        Text("Send the playing title or release name and your subtitle language to OpenSubtitles.")
+                    }
+                    if enabled {
+                        ViewerAccount(service: service)
+                    }
+                }
             }
         }
     }

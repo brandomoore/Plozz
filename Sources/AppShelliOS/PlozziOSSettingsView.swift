@@ -2848,11 +2848,6 @@ private struct PlozziOSSubtitleSettingsView: View {
                 }
                 Toggle("Remember subtitles per series", isOn: $playback.settings.rememberSubtitleTrackPerSeries)
                     .settingsSearchAnchor("subtitle-remember")
-                OpenSubtitlesControls(profileID: profileID, enabled: $behavior.settings.useOpenSubtitles)
-                Toggle(
-                    "Download subtitles automatically",
-                    isOn: $behavior.settings.autoDownloadSubtitles
-                ).settingsSearchAnchor("subtitle-download")
                 SettingsInputRow("Preferred language code") {
                     TextField(
                         "Preferred language code",
@@ -2886,11 +2881,15 @@ private struct PlozziOSSubtitleSettingsView: View {
                 .settingsSearchAnchor("subtitle-sdh")
             }
             .settingsSearchGroup(
-                ["subtitle-default", "subtitle-separate", "subtitle-remember", "subtitle-download", "subtitle-language", "subtitle-sdh"]
+                ["subtitle-default", "subtitle-separate", "subtitle-remember", "subtitle-language", "subtitle-sdh"]
                     + Self.policyCategories.map { "subtitle-default-\($0.rawValue)" }
             )
 
-            SettingsSectionGroup("Subtitle search") {
+            SettingsSectionGroup("Downloading subtitles") {
+                Toggle(
+                    "Download subtitles automatically",
+                    isOn: $behavior.settings.autoDownloadSubtitles
+                ).settingsSearchAnchor("subtitle-download")
                 Picker(
                     "Forced subtitles",
                     selection: $behavior.settings.forcedSearchPreference
@@ -2899,8 +2898,9 @@ private struct PlozziOSSubtitleSettingsView: View {
                         Text($0.displayName).tag($0)
                     }
                 }.settingsSearchAnchor("subtitle-forced-search")
+                OpenSubtitlesSettingsLink(profileID: profileID, enabled: $behavior.settings.useOpenSubtitles)
             }
-            .settingsSearchGroup(["subtitle-forced-search"])
+            .settingsSearchGroup(["subtitle-download", "subtitle-forced-search"])
         }
         .settingsPageSurface()
         .navigationTitle("Subtitles")

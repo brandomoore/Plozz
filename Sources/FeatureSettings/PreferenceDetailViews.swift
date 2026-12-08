@@ -879,9 +879,6 @@ struct PlaybackDetailView: View {
                 description: "Download subtitles you don't already have."
             ) {
                 SettingsControlRows(nonTVSpacing: 28) {
-                    if let subtitleProfileID {
-                        OpenSubtitlesControls(profileID: subtitleProfileID, enabled: $subtitleBehavior.settings.useOpenSubtitles)
-                    }
                     Toggle("Automatically download", isOn: $subtitleBehavior.settings.autoDownloadSubtitles).settingsSearchAnchor("subtitle-download")
                     SettingsMenuRow(
                         title: "Forced",
@@ -894,6 +891,9 @@ struct PlaybackDetailView: View {
                         }
                     }
                     .settingsSearchAnchor("subtitle-forced-search")
+                    if let subtitleProfileID {
+                        OpenSubtitlesSettingsLink(profileID: subtitleProfileID, enabled: $subtitleBehavior.settings.useOpenSubtitles)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             })
