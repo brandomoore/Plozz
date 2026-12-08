@@ -1023390,6 +1023390,238 @@
         }
       }
     },
+    "Show controls on tap" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "إظهار عناصر التحكم عند النقر"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показване на контролите при докосване"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ট্যাপ করলে নিয়ন্ত্রণ দেখান"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostra els controls en tocar"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zobrazit ovládací prvky při klepnutí"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vis afspilningskontroller ved tryk"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Steuerung beim Tippen anzeigen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Εμφάνιση χειριστηρίων με άγγιγμα"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostrar controles al tocar"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "نمایش کنترل‌ها هنگام ضربه زدن"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Näytä toistosäätimet napautettaessa"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afficher les commandes au toucher"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הצג את פקדי הניגון בעת הקשה"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "टैप करने पर कंट्रोल दिखाएं"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prikaži kontrole na dodir"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vezérlők megjelenítése koppintáskor"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tampilkan kontrol saat mengetuk"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostra i controlli al tocco"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "タップ時に再生コントロールを表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "탭할 때 재생 컨트롤 표시"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tunjukkan kawalan apabila mengetik"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vis avspillingskontroller ved lett trykk"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afspeelbediening tonen bij tikken"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pokazuj elementy sterowania po stuknięciu"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostrar controles ao tocar"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afișează comenzile la atingere"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показывать элементы управления при касании"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zobraziť ovládacie prvky po klepnutí"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prikaži kontrolnike ob dotiku"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prikaži kontrole pri dodiru"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Visa uppspelningskontroller vid lätt tryck"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "แสดงตัวควบคุมการเล่นเมื่อแตะ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dokununca oynatma kontrollerini göster"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показувати елементи керування за дотиком"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ٹیپ کرنے پر پلے بیک کنٹرولز دکھائیں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hiện các nút điều khiển khi chạm"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "轻点时显示播放控件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "輕點時顯示播放控制項"
+          }
+        }
+      }
+    },
     "Show controls when skipping" : {
       "localizations" : {
         "ar" : {
@@ -1325850,6 +1326082,238 @@
         }
       }
     },
+    "When off, tapping the touch surface doesn’t bring up the controls. Click, or press up or down, to show them." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "عند تعطيل هذا الخيار، لا يؤدي النقر على سطح اللمس إلى إظهار عناصر التحكم. لإظهارها، اضغط على سطح اللمس أو اضغط لأعلى أو لأسفل."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Когато опцията е изключена, докосването на сензорната повърхност не показва контролите. За да ги покажете, щракнете или натиснете нагоре или надолу."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "এই বিকল্প বন্ধ থাকলে টাচ সারফেসে ট্যাপ করলে নিয়ন্ত্রণ দেখায় না। দেখাতে ক্লিক করুন, অথবা উপরে বা নিচে চাপুন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si es desactiva aquesta opció, tocar la superfície tàctil no mostra els controls. Per mostrar-los, fes clic o prem amunt o avall."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Když je tato volba vypnutá, klepnutí na dotykový povrch nezobrazí ovládací prvky. Zobrazíte je kliknutím nebo stisknutím nahoru či dolů."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Når indstillingen er slået fra, viser et let tryk på touch-overfladen ikke afspilningskontrollerne. Klik, eller tryk op eller ned, for at vise dem."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bei deaktivierter Option blendet Tippen auf die Touch-Oberfläche die Steuerung nicht ein. Klicke oder drücke nach oben oder unten, um sie anzuzeigen."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Όταν η επιλογή είναι ανενεργή, ένα ελαφρύ άγγιγμα στην επιφάνεια αφής δεν εμφανίζει τα χειριστήρια. Για να τα εμφανίσετε, κάντε κλικ ή πατήστε πάνω ή κάτω."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si se desactiva, tocar la superficie táctil no muestra los controles. Para mostrarlos, haz clic o pulsa arriba o abajo."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "در صورت خاموش بودن این گزینه، ضربه زدن روی سطح لمسی کنترل‌ها را نمایش نمی‌دهد. برای نمایش آن‌ها، کلیک کنید یا بالا یا پایین را فشار دهید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jos asetus ei ole käytössä, kosketuspinnan napauttaminen ei tuo toistosäätimiä näkyviin. Tuo ne näkyviin napsauttamalla tai painamalla ylös tai alas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si cette option est désactivée, toucher la surface tactile n’affiche pas les commandes. Pour les afficher, cliquez ou appuyez vers le haut ou vers le bas."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "כשהאפשרות כבויה, הקשה על משטח המגע לא מציגה את פקדי הניגון. כדי להציג אותם, לחצו על משטח המגע או לחצו למעלה או למטה."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "यह विकल्प बंद होने पर, टच सरफ़ेस पर टैप करने से कंट्रोल नहीं दिखते। उन्हें दिखाने के लिए क्लिक करें, या ऊपर या नीचे दबाएं।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kad je opcija isključena, lagani dodir dodirne površine ne prikazuje kontrole. Da biste ih prikazali, kliknite ili pritisnite gore ili dolje."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ha az opció ki van kapcsolva, az érintőfelületre koppintva nem jelennek meg a vezérlők. Megjelenítésükhöz kattintson, vagy nyomjon felfelé vagy lefelé."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jika dinonaktifkan, mengetuk permukaan sentuh tidak menampilkan kontrol. Untuk menampilkannya, klik atau tekan ke atas atau ke bawah."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se l’opzione è disattivata, toccare la superficie Touch non mostra i controlli. Per mostrarli, fai clic o premi su o giù."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "オフにすると、タッチ面をタップしても再生コントロールは表示されません。表示するには、クリックするか、上または下を押します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "끄면 터치 표면을 탭해도 재생 컨트롤이 나타나지 않습니다. 재생 컨트롤을 표시하려면 클릭하거나 위쪽 또는 아래쪽 버튼을 누르세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Apabila dimatikan, mengetik permukaan sentuh tidak memaparkan kawalan. Klik, atau tekan butang atas atau bawah, untuk menunjukkannya."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Når innstillingen er av, får du ikke opp avspillingskontrollene ved å trykke lett på berøringsflaten. Klikk, eller trykk opp eller ned, for å vise dem."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Als dit uitstaat, verschijnt de afspeelbediening niet als je op het aanraakoppervlak tikt. Klik, of druk omhoog of omlaag, om deze te tonen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Po wyłączeniu tej opcji stuknięcie w powierzchnię dotykową nie wyświetla elementów sterowania. Kliknij lub naciśnij przycisk w górę albo w dół, aby je pokazać."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Com a opção desativada, tocar na superfície de toque não exibe os controles. Clique, ou pressione para cima ou para baixo, para mostrá-los."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Când opțiunea este dezactivată, atingerea suprafeței tactile nu afișează comenzile. Fă clic sau apasă în sus ori în jos pentru a le afișa."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "При отключённой настройке касание сенсорной поверхности не вызывает элементы управления. Чтобы их показать, нажмите на сенсорную поверхность или на кнопку вверх либо вниз."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Keď je táto možnosť vypnutá, klepnutie na dotykový povrch nezobrazí ovládacie prvky. Zobrazíte ich kliknutím alebo stlačením tlačidla nahor či nadol."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ko je možnost izklopljena, se kontrolniki ne prikažejo, če tapnete površino na dotik. Prikažete jih s klikom ali pritiskom navzgor ali navzdol."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kada je opcija isključena, kontrole se ne prikazuju ako dodirnete dodirnu površinu. Kliknite ili pritisnite taster gore ili dole da biste ih prikazali."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "När funktionen är avstängd visas inte uppspelningskontrollerna när du trycker lätt på tryckområdet. Klicka, eller tryck uppåt eller nedåt, för att visa dem."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เมื่อปิดไว้ การแตะพื้นผิวสัมผัสจะไม่แสดงตัวควบคุมการเล่น ให้คลิกหรือกดขึ้นหรือลงเพื่อแสดงตัวควบคุม"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bu ayar kapalıyken dokunma yüzeyine dokunmak oynatma kontrollerini göstermez. Göstermek için tıklayın ya da yukarı veya aşağı basın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Коли цей параметр вимкнено, дотик до сенсорної поверхні не показує елементи керування. Щоб показати їх, натисніть на сенсорну поверхню або кнопку вгору чи вниз."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "یہ ترتیب بند ہونے پر ٹچ سطح پر ٹیپ کرنے سے پلے بیک کنٹرولز ظاہر نہیں ہوتے۔ انہیں دکھانے کے لیے کلک کریں، یا اوپر یا نیچے دبائیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Khi tắt tùy chọn này, chạm vào bề mặt cảm ứng sẽ không hiện các nút điều khiển. Nhấp hoặc nhấn lên hay xuống để hiện chúng."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "关闭此设置后，轻点触控表面不会调出播放控件。按下触控表面或按上下键即可显示。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "關閉此設定後，輕點觸控表面不會叫出播放控制項。按下觸控表面或按上下鍵即可顯示。"
+          }
+        }
+      }
+    },
     "When on, Plozz sends an anonymous report if it crashes or freezes, so bugs can be fixed faster. Reports include only the crash itself plus your app version, tvOS version and device model — never your servers, logins, tokens, or what you were watching. On by default during the beta; you can turn it off any time. Applies to this Apple TV." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1490487,6 +1490951,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "關閉"
+          }
+        }
+      }
+    },
+    "touch surface touchpad tap remote hide transport overlay click accidental" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سطح اللمس لوحة اللمس نقر جهاز التحكم إخفاء عناصر التحكم تراكب ضغط عرضي"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "сензорна повърхност сензорна зона тъчпад докосване дистанционно скриване контроли панел щракване натискане случайно"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "টাচ সারফেস টাচপ্যাড ট্যাপ রিমোট লুকানো নিয়ন্ত্রণ ওভারলে ক্লিক ভুল করে"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "superfície tàctil touchpad tocar comandament amagar controls superposició clic accidental"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "dotykový povrch dotyková plocha touchpad klepnutí ovladač skrýt ovládání překryv kliknutí náhodný"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "touch-overflade berøringsoverflade berøringsflade touchpad tryk fjernbetjening skjul afspilningskontroller overlay klik utilsigtet"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Touch-Oberfläche Touchpad tippen Fernbedienung ausblenden Wiedergabesteuerung Overlay klicken versehentlich"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "επιφάνεια αφής touchpad άγγιγμα πάτημα τηλεχειριστήριο απόκρυψη χειριστήρια αναπαραγωγής επικάλυψη κλικ τυχαίο"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "superficie táctil touchpad tocar mando ocultar controles de reproducción superposición clic accidental"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سطح لمسی تاچ‌پد ضربه ریموت کنترل از راه دور پنهان کردن کنترل‌های پخش پوشش کلیک تصادفی"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "kosketuspinta kosketuslevy napautus kaukosäädin piilota toistosäätimet peittokuva napsautus vahingossa"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "surface tactile pavé tactile toucher télécommande masquer commandes de lecture surcouche cliquer accidentel"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "משטח מגע טאצ׳פד הקשה שלט הסתרה פקדי הניגון שכבת על לחיצה בטעות"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "टच सरफ़ेस टचपैड टैप रिमोट छिपाएँ प्लेबैक कंट्रोल ओवरले क्लिक गलती से"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "dodirna površina touchpad dodir daljinski sakrij kontrole reprodukcije prekrivni sloj klik slučajno"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "érintőfelület touch-felület touchpad koppintás távirányító elrejtés lejátszásvezérlők fedvény kattintás véletlen"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "permukaan sentuh touchpad ketuk remote sembunyikan kontrol pemutaran overlay klik tak sengaja"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "superficie touch touchpad tocco telecomando nascondi controlli riproduzione sovrapposizione clic involontario"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "タッチ面 タッチサーフェス タッチパッド タップ リモコン 隠す 非表示 再生コントロール オーバーレイ クリック 誤操作"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "터치 표면 터치패드 탭 리모컨 숨기기 재생 컨트롤 오버레이 클릭 실수"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "permukaan sentuh pad sentuh ketik alat kawalan jauh sembunyikan kawalan main balik lapisan klik tidak sengaja"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "berøringsflate styreflate trykk fjernkontroll skjul avspillingskontroller overlegg klikk utilsiktet"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "aanraakoppervlak touchpad tikken afstandsbediening verbergen afspeelbediening overlay klikken onbedoeld"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "powierzchnia dotykowa gładzik touchpad stuknięcie dotknij pilot ukryj elementy sterowania nakładka kliknij przypadkowy"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "superfície de toque touchpad tocar controle remoto ocultar controles de reprodução sobreposição clicar acidental"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "suprafață tactilă touchpad atingere telecomandă ascunde comenzi de redare suprapunere clic accidental"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "сенсорная поверхность тачпад касание пульт скрыть элементы управления наложение нажатие клик случайный"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "dotykový povrch dotyková plocha touchpad klepnutie ovládač skryť ovládanie prehrávania prekrytie kliknutie náhodný"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "površina na dotik sledilna ploščica dotik tapnite daljinec skrij kontrolniki predvajanja prekrivanje klik naključni"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "dodirna površina tačpad dodir daljinski sakrij kontrole reprodukcije prekrivka klik slučajan"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "tryckområde pekyta styrplatta tryck fjärrkontroll dölj uppspelningskontroller överlägg klicka av misstag"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "พื้นผิวสัมผัส ทัชแพด แตะ รีโมต ซ่อน ตัวควบคุมการเล่น โอเวอร์เลย์ คลิก โดยไม่ตั้งใจ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "dokunma yüzeyi dokunmatik yüzey touchpad dokun kumanda gizle oynatma kontrolleri kaplama tıkla kazara"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "сенсорна поверхня тачпад дотик торкання пульт приховати елементи керування накладка натискання клацання клік випадковий"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ٹچ سطح ٹچ پیڈ ٹیپ ریموٹ کنٹرولز چھپانا اوورلے کلک غلطی سے"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "bề mặt cảm ứng bàn di cảm ứng touchpad chạm điều khiển từ xa ẩn nút điều khiển phát lớp phủ nhấp bấm vô tình"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "触控表面 触控板 轻点 遥控器 隐藏 播放控件 覆盖层 按下 点按 误触"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "觸控表面 觸控板 輕點 遙控器 隱藏 播放控制項 疊層 按下 點按 誤觸"
           }
         }
       }
