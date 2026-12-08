@@ -699,7 +699,7 @@ extension HomeRowArrangementHostedTests {
             heroBackground: HeroBackgroundSettingsModel(store: InMemoryHeroBackgroundSettingsStore()),
             heroTrailerController: HeroTrailerController(), heroIsFrontmost: false,
             heroRuntime: HomeHeroRuntimeState(),
-            onSelectItem: { selected = $0 }, onPlayItem: { _ in XCTFail("Collection cards open details.") },
+            onSelectItem: { selected = $0.item }, onPlayItem: { _ in XCTFail("Collection cards open details.") },
             onSelectLibrary: { _ in }, onBrowse: { _ in }
         )
         let reporter = FocusHeroRowReporter(
@@ -3939,6 +3939,46 @@ final class HomeRowArrangementHostedTests: XCTestCase {
     }
     #endif
 
+    func testReleaseDateStampAlignsTheVisibleEdgesOfMonthOrWeekdayAndDay() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        for (month, day, weekday, rtl) in [(3, 1, false, false), (3, 11, false, false), (2, 19, false, false),
+                                           (3, 21, true, false), (3, 28, false, false), (3, 31, false, false),
+                                           (3, 1, false, true)] {
+            let date = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: 12)))
+            let renderer = ImageRenderer(content: ReleaseDateStamp(date: date)
+                .environment(\.calendar, calendar)
+                .environment(\.timeZone, calendar.timeZone)
+                .environment(\.locale, Self.windowLocale)
+                .environment(\.releaseCardReferenceDate, weekday ? date : .distantPast)
+                .padding(8).background(.black)
+                .environment(\.layoutDirection, rtl ? .rightToLeft : .leftToRight))
+            renderer.scale = 3
+            let bitmap = try XCTUnwrap(renderer.cgImage)
+            let pixels = try rgba(bitmap)
+            var edges: [Int] = []
+            var previousRow = -2
+            for y in 0..<bitmap.height {
+                let columns = 0..<bitmap.width
+                let isInk = { (x: Int) in pixels[(y * bitmap.width + x) * 4] > 128 }
+                if let edge = rtl ? columns.first(where: isInk) : columns.last(where: isInk) {
+                    if previousRow + 1 == y {
+                        let previous = edges[edges.count - 1]
+                        edges[edges.count - 1] = rtl ? min(previous, edge) : max(previous, edge)
+                    } else {
+                        edges.append(edge)
+                    }
+                    previousRow = y
+                }
+            }
+            XCTAssertEqual(edges.count, 2, "Expected two separate lines for \(month)/\(day)")
+            if edges.count == 2 {
+                XCTAssertEqual(CGFloat(edges[0] - edges[1]) / renderer.scale, 0, accuracy: 1,
+                               "Painted date edges for \(month)/\(day) (weekday: \(weekday))")
+            }
+        }
+    }
+
     func testDefaultReleaseRailShowsWordmarkAndCalendarDayOnTheArtwork() async throws {
         let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
         var urls: [URL] = []
@@ -4023,11 +4063,18 @@ final class HomeRowArrangementHostedTests: XCTestCase {
             let beforeDate = CGRect(x: 0, y: 0, width: min(weekday.minX, day.minX) * CGFloat(bitmap.width) - 4,
                                     height: CGFloat(bitmap.height))
             let logoCrop = try XCTUnwrap(bitmap.cropping(to: beforeDate))
-            XCTAssertTrue(try self.recognizedText(in: UIImage(cgImage: logoCrop)).contains { $0.0 == "ORBIT" }, labels)
+            let logo = try XCTUnwrap(try self.recognizedText(in: UIImage(cgImage: logoCrop)).first { $0.0 == "ORBIT" }?.1, labels)
             XCTAssertGreaterThan(weekday.midY, day.midY)
             XCTAssertTrue(labels.contains("Ridgeline"), labels)
             XCTAssertFalse(labels.contains("Unprinted title"), labels)
             let pixels = try self.rgba(bitmap)
+            #if os(iOS)
+            let logoInk = try self.textInkBounds(logo, bitmap: logoCrop, pixels: self.rgba(logoCrop),
+                                                 minimumBrightness: 185, isolatesLine: true)
+            let fallback = try XCTUnwrap(words.first { $0.0 == "Ridgeline" }?.1, labels)
+            let fallbackInk = try self.textInkBounds(fallback, bitmap: bitmap, pixels: pixels,
+                                                     minimumBrightness: 185, isolatesLine: true)
+            #endif
             let nextDay = try XCTUnwrap(words.first { $0.0 == "13" }?.1, labels)
             let monthBox = try XCTUnwrap(words.filter { $0.0 == "DEC" }.map(\.1).min { $0.midX < $1.midX }, labels)
             XCTAssertGreaterThan(monthBox.midY, nextDay.midY)
@@ -4041,6 +4088,9 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 let cueInk = try self.textInkBounds(firstLetter, bitmap: bitmap, pixels: pixels,
                                                     minimumBrightness: 185, isolatesLine: true, horizontalPadding: 0)
                 #if os(iOS)
+                let titleInk = footerInk.isEmpty ? logoInk : fallbackInk
+                XCTAssertGreaterThanOrEqual((cueInk.minY - titleInk.maxY) / shot.scale, 12,
+                                            "Both the wordmark and the fallback title need room above the cue.")
                 let playbackFont = UIFont.systemFont(ofSize: PlozzMetrics.touch(density: .standard).resumeChipFontSize,
                                                      weight: .semibold)
                 XCTAssertEqual(cueInk.height / shot.scale, playbackFont.capHeight, accuracy: 1,

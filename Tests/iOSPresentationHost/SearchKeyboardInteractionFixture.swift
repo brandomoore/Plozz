@@ -8,7 +8,6 @@ import SwiftUI
 @testable import AppShelliOS
 
 struct SearchKeyboardInteractionFixture: View {
-    @State private var appModel: PlozziOSAppModel
     @State private var trailer = HeroTrailerController()
     @State private var sidebar = PlozziOSSidebarGeometryModel()
     @State private var showsSettings = false
@@ -24,7 +23,8 @@ struct SearchKeyboardInteractionFixture: View {
         return .palette(for: theme, systemColorScheme: arguments.contains("--search-system-light") ? .light : .dark)
     }
 
-    init() {
+    // A redraw must not create another viewer and rewrite the observed settings mid-gesture.
+    private static let modelForLaunch: PlozziOSAppModel = {
         SyncSetupFeatureFlag().isEnabled = false
         UserDefaults.standard.set(false, forKey: OfflineMode.preferenceKey)
         let arguments = ProcessInfo.processInfo.arguments
@@ -35,10 +35,12 @@ struct SearchKeyboardInteractionFixture: View {
         let profile = profiles.add(name: "Search viewer", isAwaitingSetup: false, isKidsProfile: arguments.contains("--search-kids"))
         profiles.markFirstRunProfileSetupComplete()
         profiles.select(profile.id)
+        let posterRail = arguments.contains("--search-poster-rail")
+        if posterRail { SearchFixtureHTTP.seedPoster() }
         let seer = SeerService(
             connectionStore: InMemorySeerConnectionStore(connection: .init(
                 baseURL: URL(string: "https://search-fixture.invalid")!, apiKey: "fixture"
-            )), http: SearchFixtureHTTP()
+            )), http: SearchFixtureHTTP(posterRail: posterRail)
         )
         let model = PlozziOSAppModel(
             appAdmissionStore: AppAdmissionStore(defaults: defaults),
@@ -66,10 +68,11 @@ struct SearchKeyboardInteractionFixture: View {
             orderMode: .custom, preferOnlineArtwork: false,
             disabledOrder: MetadataSourceAttribution.all.map(\.id)
         )
-        _appModel = State(initialValue: model)
-    }
+        return model
+    }()
 
     var body: some View {
+        let appModel = Self.modelForLaunch
         NavigationStack {
             PlozziOSSearchView(appModel: appModel, onShowSettings: { showsSettings = true })
                 .plozziOSItemNavigation(appModel: appModel)
@@ -80,7 +83,12 @@ struct SearchKeyboardInteractionFixture: View {
                 }
         }
         .overlay(alignment: .bottom) {
-            if surfaceCheck {
+            if ProcessInfo.processInfo.arguments.contains("--search-scroll-probe") {
+                HStack {
+                    Button("Position Discover filter") { scrollDiscover(to: 64) }
+                    Button("Restore Discover position") { scrollDiscover(to: 0) }
+                }
+            } else if surfaceCheck {
                 Button(showsSearch ? "Hide search fixture" : "Search fixture hidden") { showsSearch = false }
             }
         }
@@ -99,9 +107,44 @@ struct SearchKeyboardInteractionFixture: View {
         .environment(\.locale, Locale(identifier: "en_US"))
         .preferredColorScheme(palette.isLight ? .light : .dark)
     }
+
+    private func scrollDiscover(to offset: CGFloat) {
+        func verticalScroll(in view: UIView) -> UIScrollView? {
+            if let scroll = view as? UIScrollView, scroll.contentSize.height > scroll.bounds.height + 64 {
+                return scroll
+            }
+            return view.subviews.lazy.compactMap { verticalScroll(in: $0) }.first
+        }
+        guard let window = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first,
+              let scroll = verticalScroll(in: window) else {
+            preconditionFailure("Discover fixture has no scrollable page")
+        }
+        scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: offset - scroll.adjustedContentInset.top), animated: false)
+    }
 }
 
-private struct SearchFixtureHTTP: HTTPClient {
+struct SearchFixtureHTTP: HTTPClient {
+    let posterRail: Bool
+    private static let posterPath = "/plozz-discover-scroll-fixture.png"
+    static let posterURL = URL(string: "https://image.tmdb.org/t/p/w500\(posterPath)")!
+
+    @MainActor static func seedPoster() {
+        let bounds = CGRect(x: 0, y: 0, width: 64, height: 96)
+        let renderer = UIGraphicsImageRenderer(bounds: bounds)
+        let data = renderer.pngData { context in
+            UIColor.magenta.setFill()
+            context.fill(bounds)
+        }
+        for variant in ArtworkImageVariant.allCases {
+            let url = variant.requestURL(for: posterURL)
+            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                           headerFields: ["Content-Type": "image/png", "Cache-Control": "max-age=3600"])!
+            ArtworkSession.shared.configuration.urlCache!.storeCachedResponse(
+                CachedURLResponse(response: response, data: data), for: URLRequest(url: url)
+            )
+        }
+    }
+
     func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
         let json: String
         switch endpoint.path {
@@ -125,6 +168,11 @@ private struct SearchFixtureHTTP: HTTPClient {
                 {"page":1,"totalPages":1,"totalResults":1,"results":[{"id":91,"mediaType":"movie","title":"Outside movie","releaseDate":"2001-01-01"}]}
                 """
             }
+        case "/api/v1/discover/trending" where posterRail:
+            let cards = (1...18).map {
+                #"{"id":\#(100 + $0),"mediaType":"movie","title":"Rail poster \#($0)","posterPath":"\#(Self.posterPath)"}"#
+            }
+            json = #"{"page":1,"totalPages":1,"totalResults":18,"results":[\#(cards.joined(separator: ","))]}"#
         case let path where path.hasPrefix("/api/v1/discover/"):
             let type = path.contains("/tv") ? "tv" : "movie"
             json = """

@@ -197,6 +197,28 @@ struct BaseItemDto: Decodable {
     let UserData: UserItemDataDto?
     let MediaSources: [MediaSourceInfo]?
     let MediaStreams: [MediaStreamDto]?
+    let Width: Int?
+    let Height: Int?
+    let Container: String?
+    let SourceType: String?
+    let VideoType: String?
+    let MediaSourceCount: Int?
+    let Path: String?
+    let Etag: String?
+
+    /// A STRM can report FileSystem and VideoFile even after being probed. Check
+    /// the catalog entry itself, not the resolved container or location alone.
+    var isIndexedSingleVideoFile: Bool {
+        guard ["Movie", "Episode", "Video"].contains(`Type` ?? ""),
+              LocationType == "FileSystem", VideoType == "VideoFile",
+              SourceType == nil || SourceType == "Library", (MediaSourceCount ?? 1) == 1,
+              (Width ?? 0) > 0, (Height ?? 0) > 0, Container?.isEmpty == false,
+              let path = Path, !path.contains("://"),
+              path.hasPrefix("/") || path.hasPrefix("\\\\") || path.dropFirst().hasPrefix(":\\")
+        else { return false }
+        return ["mkv", "mp4", "m4v", "mov", "avi", "webm", "ts", "m2ts", "mts",
+                "wmv", "mpg", "mpeg", "flv", "ogv", "3gp"].contains((path as NSString).pathExtension.lowercased())
+    }
     let ImageTags: [String: String]?
     let PrimaryImageAspectRatio: Double?
     let BackdropImageTags: [String]?
@@ -232,6 +254,8 @@ struct BaseItemDto: Decodable {
     /// in `Fields`. These let Plozz surface official trailers with no client-side
     /// metadata key — the key lives on the user's own server.
     let RemoteTrailers: [MediaUrlDto]?
+    let LocalTrailerCount: Int?
+    let SpecialFeatureCount: Int?
 }
 
 /// A named external media link from `BaseItemDto.RemoteTrailers` — typically a

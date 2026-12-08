@@ -73,9 +73,18 @@ catalog query. Recheck the public SDK before claiming full Siri AI support.
 - Person results retain the first visible route. Confirmed person IDs (including
   Plex role aliases) join across responses. Without a shared person ID, an exact
   name plus two distinct, matching TMDb film or series credits can link sources.
+  Credits from enabled libraries still count when their titles fall outside the
+  displayed result limit. A name-only Plex credit stays on the title rather than
+  producing a second person row without a working filmography.
   Conflicting person IDs and ambiguous matches stay separate; namesakes show a
   credited title when available. Search-opened pages query matched native handles
   and identified external credits, never a popularity-ranked lookup by name.
+- In **Cast & Crew**, exact names come first. Among partial matches, Search uses
+  the order from the already-authorized discovery response when available, then
+  the number of distinct identified credits, keeping provider order for ties.
+  On iPhone and iPad, people appear in a single list with round portraits,
+  initials for missing artwork, and separators aligned to the names. The iPad
+  movie and show results keep their grid.
 - iPhone/iPad mix requestable titles into Top Results, Movies and TV Shows;
   they do not show a separate Not in Your Library filter. Posters stay in full
   color. Requestable titles have a filled plus inset 2 pt from the poster's top
@@ -254,12 +263,15 @@ refresh replaces the previous results with the corresponding explicit state.
 
 The mobile presentation lives in `AppShelliOS/PlozziOSSearchView.swift`. Its input
 uses a flat theme-aware capsule at rest, crossfading to native Liquid Glass
-while focused or holding a nonempty query on iOS 26 and later. Both background
+as Discover scrolls, while focused, or with a nonempty query on iOS 26 and later. Both background
 layers stay mounted so editing never replaces the text field. Reduce Transparency
 and older systems retain the flat surface; Reduce Motion skips the crossfade.
-Results start below the transparent header but draw beyond their scroll viewport
-behind its individual glass controls, without a full-width background. The
-header stays above the results for drawing and hit testing.
+The results scroll view fills the page. Its content starts below the field, so
+filters and results can scroll behind the individual glass controls without
+being clipped at the field's lower edge. On iOS 26 and later, the navigation
+bar supplies the system's soft scroll edge. Compact Search places its controls
+in the empty bar's space, without adding a separate blur, mask, or gradient
+behind the status bar. Earlier systems keep the compact navigation bar hidden.
 The resting input reuses `settingsGroupSurface` with a capsule shape, including
 its gradient-aware wash, theme borders/shadows, and Reduce Transparency fallback.
 Compact widths use a single list of artwork-and-text rows. Regular iPad widths
@@ -270,23 +282,31 @@ matches. Selecting a result type dismisses the keyboard without clearing the
 query. Discover-only matches carry an availability cue even in mixed results.
 Search results use a standard navigation push rather than an artwork zoom, so
 interactive Back does not scale the Search page into an inset background.
-The title/profile row collapses as search activates, moving that same field up
-and revealing a separate native Cancel button. Cancel clears the query and
-dismisses the keyboard; ending an empty search restores the title and profile.
-When Search is in More, it uses the centered title beside Back from the start
-of the push. When Search is a direct tab, it keeps its large resting heading.
+Discover's title, profile and filter scroll with its feeds. The text, icon and
+capsule move together until the field reaches the top, then stay pinned.
+On focus, the profile, title, filter and browse content fade in place. The same
+field rises and narrows while the circular Cancel appears at its trailing edge.
+Empty focused Search shows Recently Searched instead of Discover. The recents
+heading, Clear button, and rows travel with the field and fade in as Discover
+finishes fading out. If the field is already pinned, they appear without sliding.
+Reduce Motion shows the new layout immediately. Only opening a result records it:
+the last 20 title and person selections stay on this device, newest first, with
+namesakes kept distinct. History is private to the profile and shown only for
+the matching server users and library/discovery permissions. Clear removes the
+profile's history and leaves the field focused. Cancel clears the query and dismisses the
+keyboard without resetting Discover's vertical position or its horizontal
+rails. More keeps its native Back control above the scrolling page heading.
 Theme text colors keep it legible in light, dark, and black appearances. The native
 Settings navigation entry displays the active profile avatar. Search keeps a
 local avatar only when that navigation entry is not visible, including compact
 layouts where Settings is under More.
 
-On iPhone and iPad, opening Search leaves the keyboard dismissed until the
-viewer taps the field. Tapping the Search tab again does not clear the query.
+Opening Search leaves the keyboard dismissed. Tapping the field or reselecting
+the Search tab opens the keyboard without clearing the query.
 Tapping the content below the header dismisses the keyboard without clearing the
 query or consuming result/retry actions; scrolling results dismisses it
 interactively. The full input capsule takes focus, and its clear button keeps
-editing available. Unlike an overlaid search bar, results remain below this
-header, so scrolling alone does not activate glass.
+editing available.
 
 - `SearchViewModel.swift` — the debounced fan-out / merge loop.
 - `SearchDeduplicator.swift` + `SearchPolicy.swift` — the pure logic

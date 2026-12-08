@@ -44,12 +44,13 @@ private actor RatingsLatencyHTTP: HTTPClient {
     func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
         let body: String
         switch endpoint.path {
-        case "/Users/viewer/Items/\(Self.itemID)":
+        case "/Users/viewer/Items", "/Users/viewer/Items/\(Self.itemID)":
             counts.native += 1
-            body = """
+            let item = """
             {"Id":"\(Self.itemID)","Name":"Title","Type":"Movie","RunTimeTicks":16800000000,
              "CommunityRating":7.2}
             """
+            body = endpoint.path.hasSuffix("/Items") ? #"{"Items":[\#(item)]}"# : item
         case "/Items/\(Self.itemID)/PlaybackInfo":
             counts.playback += 1
             body = """

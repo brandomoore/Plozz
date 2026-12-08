@@ -244,7 +244,7 @@ public struct ItemDetailView: View {
                         switchPreparationSource(source.accountID)
                     },
                     onSelectRelated: onSelectChild,
-                    initialSeasonID: initialSeasonID ?? viewModel.preselectedSeasonID ?? initialEpisode?.seasonID,
+                    initialSeasonID: initialSeasonID ?? viewModel.preselectedSeasonID,
                     initialEpisode: initialEpisode,
                     capabilities: capabilities,
                     versionPreferences: versionPreferences

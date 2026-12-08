@@ -50,13 +50,17 @@ struct PresentationHostApp: App {
         let model: PlozziOSAppModel
         let musicNavigation = ProcessInfo.processInfo.arguments.contains("--music-navigation-fixture")
         if musicNavigation || ProcessInfo.processInfo.arguments.contains("--libraries-in-more")
+            || ProcessInfo.processInfo.arguments.contains("--content-in-more")
             || ProcessInfo.processInfo.arguments.contains("--navigation-scroll-fixture")
             || ProcessInfo.processInfo.arguments.contains("--streaming-settings-source") {
             let accounts = AccountStore(secureStore: InMemorySecureStore())
+            let posterRail = ProcessInfo.processInfo.arguments.contains("--search-poster-rail")
+            if posterRail { SearchFixtureHTTP.seedPoster() }
             let provider = CollectionSettingsProvider(
                 includesAllLibrariesFixture: ProcessInfo.processInfo.arguments.contains("--all-libraries-fixture"),
                 includesNavigationScrollFixture: ProcessInfo.processInfo.arguments.contains("--navigation-scroll-fixture"),
-                includesMusic: musicNavigation
+                includesMusic: musicNavigation,
+                searchPoster: posterRail ? SearchFixtureHTTP.posterURL : nil
             )
             let account = Account(id: "navigation-library", from: provider.session)
             let defaults = UserDefaults(suiteName: "MoreNavigationFixture.\(UUID().uuidString)")!
@@ -503,6 +507,7 @@ struct CollectionSettingsProvider: MediaProvider, CapabilityReporting, Streaming
     var includesAllLibrariesFixture = false
     var includesNavigationScrollFixture = false
     var includesMusic = false
+    var searchPoster: URL?
     let kind: ProviderKind = .plex
     let capabilities: ProviderCapability = [.libraryCollections]
     let session = UserSession(
@@ -557,6 +562,7 @@ struct CollectionSettingsProvider: MediaProvider, CapabilityReporting, Streaming
         return navigationScrollItems.prefix(limit).map {
             var item = $0
             item.title = "Search \(item.title)"
+            item.posterURL = searchPoster
             return item
         }
     }

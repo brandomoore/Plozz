@@ -2024,14 +2024,14 @@ final class PlexProviderMappingTests: XCTestCase {
         """)
         stub.stub(pathSuffix: "/library/all", json: """
         {"MediaContainer":{"Metadata":[
-          {"type":"movie","ratingKey":"2","title":"Sleep Dealer","librarySectionID":1,"Director":[{"id":42,"tag":"Alex Rivera"}]},
+          {"type":"movie","ratingKey":"2","title":"Sleep Dealer","librarySectionID":1,"Director":[{"tag":"Alex Rivera"}]},
           {"type":"movie","ratingKey":"3","title":"Hidden","librarySectionID":9},
           {"type":"movie","ratingKey":"4","title":"Unattributed"}]}}
         """)
         let provider = PlexProvider(session: makeSession(), http: stub)
         let items = try await provider.searchIncludingCredits(query: "Alex Rivera", limit: 10, excludingLibraries: ["9"])
         XCTAssertEqual(items.items.map(\.id), ["2", "1"])
-        XCTAssertEqual(items.people.first?.id, "director:42")
+        XCTAssertEqual(items.people.map(\.id), ["director:42"], "A name-only title credit must not duplicate the routable hub person")
         XCTAssertEqual(items.people.first?.externalID, "global-person")
         XCTAssertEqual(stub.queryItems(forPathSuffix: "/library/all")?.first { $0.name == "includeGuids" }?.value, "1")
         XCTAssertEqual(stub.queryItems(forPathSuffix: "/library/all")?.first { $0.name == "director" }?.value, "42")

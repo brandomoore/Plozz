@@ -465,11 +465,16 @@ final class DownloadsInteractionTests: XCTestCase {
         XCTAssertLessThan(filter.frame.maxY, field.frame.minY)
         XCTAssertFalse(app.buttons["discover-settings-avatar"].exists)
         XCTAssertFalse(app.staticTexts["Discover"].exists)
-        let initialY = heading.frame.minY
+        let restingFieldY = field.frame.minY
         app.swipeUp()
-        XCTAssertEqual(heading.frame.minY, initialY, accuracy: 2)
-        XCTAssertTrue(settings.isHittable)
-        XCTAssertTrue(filter.isHittable)
+        XCTAssertLessThan(field.frame.minY, restingFieldY - 30)
+        XCTAssertFalse(heading.isHittable)
+        XCTAssertFalse(settings.isHittable)
+        XCTAssertFalse(filter.isHittable)
+        let pinnedY = field.frame.minY
+        app.swipeUp()
+        XCTAssertEqual(field.frame.minY, pinnedY, accuracy: 2)
+        XCTAssertTrue(field.isHittable)
         let retained = try XCTUnwrap(["Popular Movies", "Upcoming Movies", "Popular Series", "Upcoming Series"]
             .map { app.staticTexts[$0].firstMatch }.first { $0.isHittable })
         let retainedY = retained.frame.minY
@@ -479,6 +484,12 @@ final class DownloadsInteractionTests: XCTestCase {
         app.buttons["Cancel search"].tap()
         XCTAssertTrue(retained.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertEqual(retained.frame.minY, retainedY, accuracy: 4)
+        XCTAssertEqual(field.frame.minY, pinnedY, accuracy: 2)
+        app.swipeDown()
+        app.swipeDown()
+        XCTAssertTrue(filter.isHittable)
+        XCTAssertTrue(settings.isHittable)
+        XCTAssertEqual(field.frame.minY, restingFieldY, accuracy: 2)
     }
 
     func testAvailableNowCanContinuePastEmptyPagesWithoutScrolling() {

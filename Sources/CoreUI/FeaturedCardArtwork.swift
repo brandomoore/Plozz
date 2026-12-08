@@ -1,9 +1,12 @@
 #if canImport(SwiftUI)
 import CoreModels
+import CoreText
 import MetadataKit
 import SwiftUI
-#if os(tvOS)
+#if canImport(UIKit)
 import UIKit
+#elseif canImport(AppKit)
+import AppKit
 #endif
 
 public enum FeaturedCardLayout {
@@ -235,7 +238,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
             Group {
                 if let release {
                     HStack(alignment: .lastTextBaseline, spacing: size.width * 0.04) {
-                        VStack(alignment: .leading, spacing: 3) {
+                        VStack(alignment: .leading, spacing: 12) {
                             FeaturedCardLogo(item: item, title: title, size: size, artwork: resolvedArtwork,
                                              releasePictureHeight: releasePictureHeight)
                             Text(release.cardCue)
@@ -303,25 +306,40 @@ extension EnvironmentValues {
     @Entry var releaseCardReferenceDate: Date? = nil
 }
 
-private struct ReleaseDateStamp: View {
+struct ReleaseDateStamp: View {
+    #if canImport(UIKit)
+    private typealias SystemFont = UIFont
+    #else
+    private typealias SystemFont = NSFont
+    #endif
     let date: Date
     @Environment(\.calendar) private var calendar
+    @Environment(\.timeZone) private var timeZone
+    @Environment(\.locale) private var locale
+    @Environment(\.layoutDirection) private var direction
     @Environment(\.releaseCardReferenceDate) private var referenceDate
     @Environment(\.plozzMetrics) private var metrics
 
     var body: some View {
         let thisWeek = calendar.isDate(date, equalTo: referenceDate ?? .now, toGranularity: .weekOfYear)
+        let style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: timeZone)
+        let label = date.formatted(thisWeek ? style.weekday(.abbreviated) : style.month(.abbreviated))
         VStack(alignment: .trailing, spacing: 0) {
-            Text(date, format: thisWeek ? .dateTime.weekday(.abbreviated) : .dateTime.month(.abbreviated))
-            Text(date, format: .dateTime.day())
-                .font(.system(size: metrics.cardTitleFontSize * 1.85, weight: .semibold))
-                .monospacedDigit()
+            line(label.uppercased(with: locale), font: .systemFont(ofSize: metrics.cardTitleFontSize * 0.74, weight: .bold))
+            line(date.formatted(style.day()), font: .systemFont(ofSize: metrics.cardTitleFontSize * 1.85, weight: .semibold))
         }
-        .font(.system(size: metrics.cardTitleFontSize * 0.74, weight: .bold))
-        .textCase(.uppercase)
         .foregroundStyle(.white)
         .fixedSize()
         .accessibilityHidden(true)
+    }
+
+    private func line(_ value: String, font: SystemFont) -> some View {
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: value, attributes: [.font: font]))
+        let ink = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+        // The layout box includes the final glyph's side bearing, especially noticeable on a large 1.
+        let bearing = direction == .rightToLeft ? ink.minX : CTLineGetTypographicBounds(line, nil, nil, nil) - ink.maxX
+        return Text(verbatim: value).font(Font(font))
+            .padding(.trailing, -bearing)
     }
 }
 

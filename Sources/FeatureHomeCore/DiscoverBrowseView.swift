@@ -3,7 +3,7 @@ import CoreUI
 import SwiftUI
 
 /// Feed state and controls are shared; each shell supplies its existing media rail.
-public struct DiscoverBrowseView<RowContent: View, PageActions: View>: View {
+public struct DiscoverBrowseView<RowContent: View, PageActions: View, ScrollHeader: View>: View {
     @State private var modelState = LazyViewState<DiscoverBrowseModel>()
     private let makeModel: @MainActor () -> DiscoverBrowseModel
     @State private var libraryRefresh: UUID?
@@ -13,6 +13,7 @@ public struct DiscoverBrowseView<RowContent: View, PageActions: View>: View {
     private let isActive: Bool
     private let embeddedInSearch: Bool
     private let pageActions: PageActions
+    private let scrollHeader: ScrollHeader
     private var navigationTitles = NavigationTitles()
     private let rowContent: (DiscoverFeed, [MediaItem], Bool, (@MainActor () async -> Void)?) -> RowContent
 
@@ -21,22 +22,41 @@ public struct DiscoverBrowseView<RowContent: View, PageActions: View>: View {
         isActive: Bool = true,
         embeddedInSearch: Bool = false,
         @ViewBuilder pageActions: () -> PageActions = { EmptyView() },
+        @ViewBuilder scrollHeader: () -> ScrollHeader = { EmptyView() },
         @ViewBuilder rowContent: @escaping (DiscoverFeed, [MediaItem], Bool, (@MainActor () async -> Void)?) -> RowContent
     ) {
         makeModel = model
         self.isActive = isActive
         self.embeddedInSearch = embeddedInSearch
         self.pageActions = pageActions()
+        self.scrollHeader = scrollHeader()
         self.rowContent = rowContent
     }
 
     public var body: some View {
         let model = modelState.value(makeModel)
-        @Bindable var browse = model
         ScrollView {
+            #if os(iOS)
+            // Only five feeds. Keep their horizontal scroll positions when they leave the
+            // screen; the unbounded lists of posters inside each rail are still lazy.
+            VStack(spacing: 0) {
+                scrollHeader
+                VStack(alignment: .leading, spacing: metrics.rowSpacing) {
+                    if !embeddedInSearch {
+                        @Bindable var browse = model
+                        PlozziOSPageHeader(navigationTitles(NavigationLibraryLayout.discoverKey, default: Text("Discover"))) {
+                            DiscoverFilterMenu(filters: $browse.filters).plozziOSPageAction()
+                            pageActions
+                        }
+                    }
+                    feedRows(model)
+                }
+            }
+            .padding(.bottom, 24)
+            #else
             LazyVStack(alignment: .leading, spacing: metrics.rowSpacing) {
-                #if os(tvOS)
                 if !embeddedInSearch {
+                    @Bindable var browse = model
                     HStack {
                         Text("Discover").font(.largeTitle.bold())
                         Spacer()
@@ -46,53 +66,10 @@ public struct DiscoverBrowseView<RowContent: View, PageActions: View>: View {
                     .padding(.trailing, PlozzTheme.Metrics.screenPadding)
                     .focusSection()
                 }
-                #elseif os(iOS)
-                if !embeddedInSearch {
-                    PlozziOSPageHeader(navigationTitles(NavigationLibraryLayout.discoverKey, default: Text("Discover"))) {
-                        DiscoverFilterMenu(filters: $browse.filters)
-                            .plozziOSPageAction()
-                        pageActions
-                    }
-                }
-                #endif
-                ForEach(model.visibleRows) { row in
-                    let items = row.items.filter(model.filters.includes)
-                    let showsPlaceholders = row.isLoading
-                        || (items.isEmpty && row.nextPage != nil && row.error == nil)
-                    VStack(alignment: .leading, spacing: 12) {
-                        if items.isEmpty && !showsPlaceholders {
-                            MediaRowHeader(title: Text(row.feed.title), leadingInset: horizontalInset)
-                        } else {
-                            DiscoverRailPagination(isActive: isActive, canPaginate: !items.isEmpty) { loadMore in
-                                rowContent(row.feed, items, showsPlaceholders, loadMore)
-                            } load: {
-                                await model.loadMoreVisibleItems(row.feed)
-                            }
-                            .id(model.filters)
-                        }
-                        DiscoverRowFooter(
-                            row: row, isActive: isActive, isEmpty: items.isEmpty,
-                            isFiltered: model.filters.activeCount > 0,
-                            onClearFilters: { model.filters = .init() },
-                            onLoadMore: { await model.loadMore(row.feed) }
-                        )
-                        .padding(.leading, horizontalInset + navigationInset)
-                        .padding(.trailing, horizontalInset)
-                    }
-                    #if os(tvOS)
-                    .environment(\.mediaRowHeaderAccessory,
-                        embeddedInSearch && isActive && row.id == model.visibleRows.first?.id
-                            ? AnyView(BrowseQueryControls { DiscoverFilterMenu(filters: $browse.filters) }) : nil)
-                    #endif
-                    .modifier(EmptyDiscoverPagination(
-                        nextPage: isActive && items.isEmpty && row.error == nil && row.nextPage != 1 ? row.nextPage : nil,
-                        load: { await model.loadMore(row.feed) }
-                    ))
-                    .accessibilityIdentifier("discover-row-\(row.feed.rawValue)")
-                }
+                feedRows(model)
             }
-            .padding(.top, topPadding)
-            .padding(.bottom, 24)
+            .padding(.vertical, 24)
+            #endif
         }
         .scrollClipDisabled()
         .scrollsTopNavigation()
@@ -128,6 +105,44 @@ public struct DiscoverBrowseView<RowContent: View, PageActions: View>: View {
             if let mutation = MediaItemMutation.from(note) { model.applyWatchedState(mutation) }
         }
         .accessibilityIdentifier("discover-page")
+    }
+
+    private func feedRows(_ model: DiscoverBrowseModel) -> some View {
+        ForEach(model.visibleRows) { row in
+            let items = row.items.filter(model.filters.includes)
+            let showsPlaceholders = row.isLoading
+                || (items.isEmpty && row.nextPage != nil && row.error == nil)
+            VStack(alignment: .leading, spacing: 12) {
+                if items.isEmpty && !showsPlaceholders {
+                    MediaRowHeader(title: Text(row.feed.title), leadingInset: horizontalInset)
+                } else {
+                    DiscoverRailPagination(isActive: isActive, canPaginate: !items.isEmpty) { loadMore in
+                        rowContent(row.feed, items, showsPlaceholders, loadMore)
+                    } load: {
+                        await model.loadMoreVisibleItems(row.feed)
+                    }
+                    .id(model.filters)
+                }
+                DiscoverRowFooter(
+                    row: row, isActive: isActive, isEmpty: items.isEmpty,
+                    isFiltered: model.filters.activeCount > 0,
+                    onClearFilters: { model.filters = .init() },
+                    onLoadMore: { await model.loadMore(row.feed) }
+                )
+                .padding(.leading, horizontalInset + navigationInset)
+                .padding(.trailing, horizontalInset)
+            }
+            #if os(tvOS)
+            .environment(\.mediaRowHeaderAccessory,
+                embeddedInSearch && isActive && row.id == model.visibleRows.first?.id
+                    ? AnyView(BrowseQueryControls { DiscoverFilterMenu(filters: Bindable(model).filters) }) : nil)
+            #endif
+            .modifier(EmptyDiscoverPagination(
+                nextPage: isActive && items.isEmpty && row.error == nil && row.nextPage != 1 ? row.nextPage : nil,
+                load: { await model.loadMore(row.feed) }
+            ))
+            .accessibilityIdentifier("discover-row-\(row.feed.rawValue)")
+        }
     }
 
     private var horizontalInset: CGFloat {
@@ -168,13 +183,6 @@ public struct DiscoverBrowseView<RowContent: View, PageActions: View>: View {
         }
     }
 
-    private var topPadding: CGFloat {
-        #if os(iOS)
-        0
-        #else
-        24
-        #endif
-    }
 }
 
 /// A rail can be on screen while the footer under its placeholders is still off screen.

@@ -12,6 +12,12 @@ public struct SearchPerson: Identifiable, Equatable, Sendable {
     private var plexID: String?
     private let nameKey: String
 
+    init(restoring person: MediaPerson, accountID: String?, sources: SearchPersonSources, credit: String?) {
+        self.init(person: person, accountID: accountID)
+        self.sources = sources
+        distinguishingCredit = credit
+    }
+
     init(person: MediaPerson, accountID: String?, credits: [MediaItem] = []) {
         self.person = person
         self.accountID = accountID
@@ -26,11 +32,7 @@ public struct SearchPerson: Identifiable, Equatable, Sendable {
                         knownFor: accountID == nil ? credits : [])
         creditTitle = credits.first?.title
         // Count works, not aliases for one work, alternate copies or episodes of the same series.
-        works = Set(credits.compactMap { item in
-            guard item.kind == .movie || item.kind == .series, !item.isPersonalVideo,
-                  let raw = item.providerID(.tmdb), let id = Int(raw), id > 0 else { return nil }
-            return "\(item.kind.rawValue):\(id)"
-        })
+        works = Set(credits.compactMap(MediaSearchPage.creditWorkID))
     }
 
     static func candidates(in page: MediaSearchPage, accountID: String?) -> [Self] {
@@ -46,7 +48,11 @@ public struct SearchPerson: Identifiable, Equatable, Sendable {
         for item in page.items {
             for id in Set(item.people.map(\.id)) where ids.contains(id) { credits[id, default: []].append(item) }
         }
-        return page.people.map { Self(person: $0, accountID: accountID, credits: credits[$0.id] ?? []) }
+        return page.people.map { person in
+            var hit = Self(person: person, accountID: accountID, credits: credits[person.id] ?? [])
+            if let omitted = page.omittedCreditWorkIDs[person.id] { hit.works.formUnion(omitted) }
+            return hit
+        }
     }
 
     static func matches(_ candidates: [Self], query: LibrarySearchQuery, limit: Int) -> [Self] {
@@ -59,8 +65,17 @@ public struct SearchPerson: Identifiable, Equatable, Sendable {
         for i in result.indices where (names[result[i].nameKey]?.count ?? 0) > 1 {
             result[i].distinguishingCredit = result[i].sources.knownFor.first?.title ?? result[i].creditTitle
         }
-        let exact: (Self) -> Bool = { $0.person.name.compare(query.text, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
-        return Array((result.filter(exact) + result.filter { !exact($0) }).prefix(max(0, limit)))
+        // Keep the first library route, but rank the merged person, not the account that answered first.
+        let catalogOrder = Dictionary(hits.enumerated().compactMap { index, hit -> (Int, Int)? in
+            guard hit.accountID == nil, let id = hit.sources.tmdbID else { return nil }
+            return (id, index)
+        }, uniquingKeysWith: min)
+        let ranked = result.map { hit in
+            let exact = hit.person.name.compare(query.text, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+            let order = hit.sources.tmdbID.flatMap { catalogOrder[$0] } ?? Int.max
+            return (hit, (exact ? 0 : 1, order, -hit.works.count))
+        }.sorted { $0.1 < $1.1 }
+        return ranked.prefix(max(0, limit)).map(\.0)
     }
 
     private static func grouped(_ hits: [Self], byCredits: Bool) -> [Self] {

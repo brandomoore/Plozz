@@ -11,7 +11,9 @@ public struct PersonSearchPortrait: View {
         FallbackAsyncImage(urls: [person.imageURL].compactMap { $0 }, variant: .personHeadshot) {
             ZStack {
                 Circle().fill(.quaternary)
-                Image(systemName: "person.fill").plozzForeground(.secondary)
+                Text(verbatim: person.name.split(whereSeparator: \.isWhitespace).prefix(2)
+                    .compactMap(\.first).map(String.init).joined().uppercased())
+                    .font(.title2.weight(.medium)).plozzForeground(.secondary)
             }
         }
         .clipShape(Circle())

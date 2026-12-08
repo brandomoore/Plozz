@@ -565,6 +565,7 @@ final class ItemDetailViewModelTests: XCTestCase {
         provider.playbackItemHandler = { _ in
             var resolved = item
             resolved.versions = [.init(id: "hd"), .init(id: "4k")]
+            resolved.mediaInfo = .init(video: .init(videoRangeType: "HDR10"))
             return resolved
         }
         let passive = Task { await vm.enrichEpisodeBadgesIfNeeded(item) }
@@ -573,7 +574,41 @@ final class ItemDetailViewModelTests: XCTestCase {
         release.open()
         _ = await passive.value
         XCTAssertEqual(vm.episodeWithEnrichedBadges(item).versions.map(\.id), ["hd", "4k"])
+        XCTAssertEqual(vm.episodeWithEnrichedBadges(item).technicalBadges.map(\.label), ["HDR10"])
         vm.suspendEnrichment()
+    }
+
+    func testReopenedHeroKeepsOnlyMatchingResolvedFileFactsWhileRefreshingProgress() async throws {
+        var known = MediaItem(id: "movie", title: "Movie", kind: .movie, sourceAccountID: "account")
+        known.mediaInfo = .init(video: .init(videoRangeType: "HDR10"))
+        known.versions = [.init(id: "hdr", videoRange: "HDR10"), .init(id: "sdr", videoRange: "SDR"), .init(id: "unknown")]
+        known.filePresentationEvidence = .resolved("viewer-revision")
+        for match in [true, false] {
+            var fresh = known
+            fresh.versions = []
+            fresh.mediaInfo = nil
+            fresh.filePresentationEvidence = .catalog(match ? "viewer-revision" : "different-revision")
+            fresh.resumePosition = 75
+            let provider = FakeMediaProvider(allItems: [fresh], kind: .jellyfin)
+            let vm = ItemDetailViewModel(provider: provider, itemID: fresh.id, initialItem: known,
+                                         sourceAccountID: "account", onlineTrailerResolver: { _ in [] })
+            await vm.load()
+            let item = try XCTUnwrap(vm.state.value?.item)
+            XCTAssertEqual(item.resumePosition, 75)
+            XCTAssertEqual(item.versions.map(\.id), match ? ["hdr", "sdr", "unknown"] : [])
+            if match {
+                let hero = HeroPresentation(item: item, artworkStyle: .landscape, surface: .detail)
+                for (id, labels) in [("sdr", ["SDR"]), ("hdr", ["HDR10"]), ("unknown", [])] {
+                    let chosen = try XCTUnwrap(PlayerVersionSelection.selecting(id, in: item))
+                    XCTAssertEqual(chosen.selectedVersionID, id)
+                    let badges = HeroContentPolicy.fileBadges(
+                        versions: item.versions, selectedID: id, itemBadges: item.technicalBadges
+                    )
+                    XCTAssertEqual(HeroContentPolicy.technicalBadges(focused: hero, root: hero, override: badges).map(\.label), labels)
+                }
+            }
+            vm.suspendEnrichment()
+        }
     }
 
     func testAllProvidersFillDetailGapsAfterHydrationWithoutReplacingServerCrew() async {

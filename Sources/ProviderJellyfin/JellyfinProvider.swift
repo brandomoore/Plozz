@@ -2,6 +2,27 @@ import Foundation
 import CoreModels
 import CoreNetworking
 
+/// Per authenticated provider, never consulted by inventory or playback. Cache
+/// only facts learned on demand; opening a series need not resolve its episodes.
+private actor JellyfinFilePresentations {
+    final class Facts: Sendable {
+        let versions: [MediaVersion]
+        let mediaInfo: MediaSourceMetadata?
+        init(_ versions: [MediaVersion], _ mediaInfo: MediaSourceMetadata?) {
+            self.versions = versions
+            self.mediaInfo = mediaInfo
+        }
+    }
+
+    private let cache = NSCache<NSString, Facts>()
+    init() { cache.countLimit = 64 }
+    func facts(for revision: String) -> Facts? { cache.object(forKey: revision as NSString) }
+    func remove(_ revision: String) { cache.removeObject(forKey: revision as NSString) }
+    func remember(_ revision: String, versions: [MediaVersion], mediaInfo: MediaSourceMetadata?) {
+        cache.setObject(Facts(versions, mediaInfo), forKey: revision as NSString)
+    }
+}
+
 extension JellyfinProvider: ServerProfilePhotoProviding {
     public func currentProfilePhoto() async throws -> ServerProfilePhoto? {
         try await client.currentProfilePhoto(userID: session.userID)
@@ -13,7 +34,7 @@ extension JellyfinProvider: ServerProfilePhotoProviding {
 /// Holds an authenticated `JellyfinClient` and maps Jellyfin DTOs onto the
 /// provider-agnostic `CoreModels` types. Feature modules depend only on
 /// `MediaProvider`; this is the single place Jellyfin specifics live.
-public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProviding, SeriesResumeProviding, SeriesIdentityProviding, SeriesPremiereProviding, AuthenticatedHTTPOriginProviding, ServerAddressUpdating, EpisodeListingEvidenceProviding {
+public struct JellyfinProvider: DownloadVersionBatchProviding, ServerRatingsProviding, SeriesResumeProviding, SeriesIdentityProviding, SeriesPremiereProviding, AuthenticatedHTTPOriginProviding, ServerAddressUpdating, EpisodeListingEvidenceProviding {
     public var playbackInventoryRequiresEnrichment: Bool { true }
 
     public let kind: ProviderKind
@@ -29,6 +50,7 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
     let themeArchiveResolver: @Sendable (String?) async -> URL?
     private let authenticatedStreamProber: (any AuthenticatedHTTPStreamProbing)?
     private let probeDescriptors: MediaBrowserProbeDescriptorStore
+    private let filePresentations = JellyfinFilePresentations()
     private let hybridEngineEnabled: Bool
     public var authenticatedHTTPOrigin: URL { client.baseURL }
 
@@ -616,7 +638,7 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
     /// that has no record for the id simply throws, which surfaces as "no
     /// biography" rather than as a failed page.
     public func person(id: String) async throws -> MediaPerson? {
-        guard let dto = try? await client.item(userID: session.userID, id: id) else { return nil }
+        guard let dto = try? await client.presentationItem(userID: session.userID, id: id) else { return nil }
         guard let name = dto.Name, !name.isEmpty else { return nil }
         let overview = dto.Overview.flatMap { $0.isEmpty ? nil : $0 }
         return MediaPerson(
@@ -781,9 +803,51 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
     }
 
     public func item(id: String) async throws -> MediaItem {
-        let dto = try await client.item(userID: session.userID, id: id)
-        await probeDescriptors.remember(itemID: id, sources: dto.MediaSources)
-        return map(item: dto)
+        let dto = try await HTTPResponseDiagnostics.$route.withValue(.itemDetail) {
+            try await client.presentationItem(userID: session.userID, id: id)
+        }
+        if kind == .emby { await probeDescriptors.remember(itemID: id, sources: dto.MediaSources) }
+        var item = map(item: dto)
+        if let revision = filePresentationRevision(dto) {
+            item.filePresentationEvidence = .catalog(revision)
+            if let facts = await filePresentations.facts(for: revision) {
+                item.versions = facts.versions
+                item.mediaInfo = facts.mediaInfo
+                item.filePresentationEvidence = .resolved(revision)
+                try Task.checkCancellation()
+                return item
+            }
+        }
+        if kind == .jellyfin, dto.isIndexedSingleVideoFile {
+            do {
+                let streams = try await client.primaryFileStreams(userID: session.userID, item: dto)
+                if !streams.isEmpty {
+                    item.mediaInfo = Self.sourceMetadata(container: dto.Container, streams: streams,
+                                                         fileName: dto.Path.flatMap(Self.fileName(fromPath:)))
+                }
+            } catch let error as AppError where !error.deniesLibraryAccess && !error.interruptsAccountReads
+                && error != .notFound && error != .invalidResponse {
+                PlozzLog.networking.debug("Primary file badges unavailable; retaining catalog metadata.")
+            }
+        }
+        try Task.checkCancellation()
+        return item
+    }
+
+    private func filePresentationRevision(_ dto: BaseItemDto) -> String? {
+        guard kind == .jellyfin, let etag = dto.Etag, !etag.isEmpty else { return nil }
+        return [accountID, credentialRevision.rawValue.uuidString, session.server.id, session.userID, dto.Id, etag]
+            .map { "\($0.utf8.count):\($0)" }.joined()
+    }
+
+    public func downloadVersionItem(id: String) async throws -> MediaItem {
+        if kind == .emby { return try await item(id: id) }
+        guard let item = try await downloadVersionItems(ids: [id]).first else { throw AppError.notFound }
+        return item
+    }
+
+    public func downloadVersionItems(ids: [String]) async throws -> [MediaItem] {
+        try await client.downloadItems(userID: session.userID, ids: ids).map(map(item:))
     }
 
     public func serverRatings(for item: MediaItem) async throws -> [ExternalRating]? {
@@ -795,7 +859,13 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
     }
 
     public func playbackItem(id: String) async throws -> MediaItem {
-        var item = try await item(id: id)
+        // The inventory below supplies file facts. Asking for an all-fields
+        // Jellyfin DTO here would resolve the same STRM a second time.
+        let dto = try await HTTPResponseDiagnostics.$route.withValue(.itemDetail) {
+            try await client.presentationItem(userID: session.userID, id: id)
+        }
+        guard dto.Id == id else { throw AppError.invalidResponse }
+        var item = map(item: dto)
         if item.kind == .movie || item.kind == .episode {
             let inventory = try await client.playbackSourceInventory(userID: session.userID, itemID: id)
             try Task.checkCancellation()
@@ -826,6 +896,7 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
             // source's language, codec, or quality facts.
             let sources = inventory.MediaSources.filter { !Self.isUnavailablePlaceholder($0, itemID: id) }
             guard !sources.isEmpty else {
+                if let revision = filePresentationRevision(dto) { await filePresentations.remove(revision) }
                 HTTPResponseDiagnostics.recordValidationFailure(
                     .unavailablePlaceholder, route: .playbackInventory, sourceCount: inventory.MediaSources.count
                 )
@@ -833,14 +904,30 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
                 throw StreamingQualityError.noStreams
             }
             item.versions = Self.versions(from: sources)
+            if kind == .jellyfin, let first = sources.first {
+                item.mediaInfo = Self.sourceMetadata(
+                    container: first.Container, streams: first.MediaStreams ?? [],
+                    sourceRevision: Self.sourceRevision(itemID: id, source: first),
+                    fileSizeBytes: Self.fileSizeBytes(for: first), fileName: first.Path.flatMap(Self.fileName(fromPath:)),
+                    declaredAudioLanguages: Self.declaredAudioLanguages(for: first)
+                )
+                if let revision = filePresentationRevision(dto) {
+                    item.filePresentationEvidence = .resolved(revision)
+                    await filePresentations.remember(revision, versions: item.versions, mediaInfo: item.mediaInfo)
+                }
+            }
             await probeDescriptors.remember(itemID: id, sources: sources)
         }
         return item
     }
 
     public func trailers(for itemID: String) async throws -> [MediaItem] {
-        async let localTask = client.localTrailers(userID: session.userID, id: itemID)
-        async let remoteTask = client.remoteTrailers(userID: session.userID, id: itemID)
+        // Jellyfin's legacy extras routes ignore Fields. Use the catalog counts
+        // to avoid those routes for empty lists; absent counts are not zero.
+        let metadata = kind == .jellyfin ? try await client.extraMetadata(userID: session.userID, id: itemID) : nil
+        try Task.checkCancellation()
+        async let localTask = metadata?.LocalTrailerCount == 0 ? [] : client.localTrailers(userID: session.userID, id: itemID)
+        async let remoteTask = kind == .jellyfin ? metadata?.RemoteTrailers ?? [] : client.embyRemoteTrailers(userID: session.userID, id: itemID)
 
         // Local trailer files play through the normal provider path; server
         // remote trailers are links that open in YouTube. Both are best-effort
@@ -851,6 +938,7 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
             guard let url = link.Url else { return nil }
             return MediaItem.youTubeTrailer(fromURL: url, title: link.Name ?? "Trailer")
         }
+        try Task.checkCancellation()
         return local + remote
     }
 
@@ -869,13 +957,18 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
             }
         }
 
+        let metadata = kind == .jellyfin ? try await client.extraMetadata(userID: session.userID, id: itemID) : nil
+        try Task.checkCancellation()
         async let trailersResult = capture {
-            try await client.localTrailers(userID: session.userID, id: itemID)
+            if metadata?.LocalTrailerCount == 0 { return [] }
+            return try await client.localTrailers(userID: session.userID, id: itemID)
         }
         async let featuresResult = capture {
-            try await client.specialFeatures(userID: session.userID, id: itemID)
+            if metadata?.SpecialFeatureCount == 0 { return [] }
+            return try await client.specialFeatures(userID: session.userID, id: itemID)
         }
         let (resolvedTrailers, resolvedFeatures) = await (trailersResult, featuresResult)
+        try Task.checkCancellation()
         if case let .failure(trailersError) = resolvedTrailers,
            case .failure = resolvedFeatures {
             throw trailersError
@@ -930,7 +1023,7 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
             )
         }
 
-        let item = try? await client.item(userID: session.userID, id: itemID)
+        let item = try? await client.presentationItem(userID: session.userID, id: itemID)
         let tvdbID = item?.ProviderIds?["Tvdb"] ?? item?.ProviderIds?["tvdb"]
         guard let archiveURL = await themeArchiveResolver(tvdbID) else { return nil }
         return ThemeMusic(
@@ -2658,7 +2751,7 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
                 fileSizeBytes: dto.MediaSources?.first.flatMap { Self.fileSizeBytes(for: $0) },
                 fileName: dto.MediaSources?.first?.Path.flatMap(Self.fileName(fromPath:)),
                 declaredAudioLanguages: Self.declaredAudioLanguages(for: dto.MediaSources?.first)
-            ),
+            ) ?? Self.dimensionMetadata(for: dto),
             versions: Self.versions(
                 from: dto.MediaSources,
                 defaultStreams: dto.MediaStreams
@@ -2672,6 +2765,11 @@ public struct JellyfinProvider: LibraryItemBatchProviding, ServerRatingsProvidin
                 watched: dto.UserData?.Played ?? false
             )
         )
+    }
+
+    private static func dimensionMetadata(for dto: BaseItemDto) -> MediaSourceMetadata? {
+        guard dto.Width != nil || dto.Height != nil else { return nil }
+        return MediaSourceMetadata(video: .init(width: dto.Width, height: dto.Height))
     }
 
     private static func technicalSourceSummary(_ sources: [MediaSourceInfo]?) -> String {

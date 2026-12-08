@@ -44,7 +44,8 @@ stable account/item ordering after the normal availability/locality/quality
 rules. An episode card supplies its parent series identity, never an override
 that forces its stale episode onto the hero or Play action. The hydrated series
 owns the title, synopsis, genres and ratings; current provider resume owns the
-playable episode.
+playable episode. The tvOS carousel's More Info action is an explicit exception:
+it opens the series with the advertised episode selected for Play.
 
 Runtime detail preselection preserves an episode or season together with its
 provider-local parent IDs; only the resolved parent enters ordinary series

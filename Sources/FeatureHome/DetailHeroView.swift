@@ -699,37 +699,8 @@ struct DetailHeroView: View, Equatable {
     /// wrapping facts row. The content-rating certificate is rendered separately
     /// beside the genres.
     private var featureBadges: [MediaBadge] {
-        // When the user has picked a non-default version from the picker,
-        // prefer that version's own resolution/HDR/audio badges so the hero
-        // row reflects what Play will actually target (e.g. switching from a
-        // 4K HDR Atmos remux to a 720p SDR WEB-DL flips Dolby Vision / HDR10
-        // / 7.1 off and shows the 720p file's facts). Falls through to the
-        // focused item's own tech badges, then to the series-derived fallback
-        // for a series/season hero whose episode mediaInfo hasn't loaded.
-        //
-        // We ALSO use the selected version when there's only one but it carries
-        // authoritative `sourceMetadata` (a synthesised cross-server version):
-        // for a title merged across servers the loaded `item.mediaInfo` can be a
-        // sparse/low-quality copy (e.g. a 720p SDR stereo file from whichever
-        // server the page opened against) while the effective source's version
-        // holds the real 4K HDR10/Atmos facts. Without this the hero rendered
-        // the sparse item facts even though Play targeted the rich source.
-        // Intrinsic single versions (no `sourceMetadata`) still defer to
-        // `item.technicalBadges`, which is authoritative for a direct full fetch
-        // and can be richer than the version's flattened fields.
-        if let selected = versions.first(where: { $0.id == selectedVersionID }) ?? versions.first,
-           versions.count > 1 || selected.sourceMetadata != nil {
-            // Reflect ONLY the selected version's own facts. If it carries none of
-            // its own (e.g. an SMB file whose header hasn't been probed yet), show
-            // nothing rather than falling back to `item.technicalBadges` — that's
-            // the merged/representative set borrowed from a DIFFERENT source or
-            // version of this title (a Plex/Jellyfin copy), which mislabels the
-            // selected file (e.g. a Dolby Vision file showing the 1080p SDR copy's
-            // "SDR"). Better to show nothing than the wrong thing.
-            return selected.technicalBadges
-        }
-        let ownTech = item.technicalBadges
-        return ownTech.isEmpty ? fallbackTechnicalBadges : ownTech
+        HeroContentPolicy.fileBadges(versions: versions, selectedID: selectedVersionID, itemBadges: item.technicalBadges)
+            ?? fallbackTechnicalBadges
     }
 
     /// The content-rating certificate badge (e.g. `TV-14`). When the focused

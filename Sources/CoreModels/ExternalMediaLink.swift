@@ -6,7 +6,7 @@ public struct ExternalMediaLink: Codable, Hashable, Sendable {
     public let service: Service
 
     public enum Service: String, Codable, Sendable {
-        case appleTV, primeVideo, youTube, moviesAnywhere, fandango
+        case appleTV, primeVideo, youTube, moviesAnywhere, fandango, netflix
 
         public var name: String { // l10n:content — official destination service names
             switch self {
@@ -15,6 +15,7 @@ public struct ExternalMediaLink: Codable, Hashable, Sendable {
             case .youTube: "YouTube"
             case .moviesAnywhere: "Movies Anywhere"
             case .fandango: "Fandango at Home"
+            case .netflix: "Netflix"
             }
         }
     }
@@ -58,6 +59,11 @@ public struct ExternalMediaLink: Codable, Hashable, Sendable {
         case "tv.apple.com":
             return parts.dropLast().contains("movie") || parts.dropLast().contains("show")
                 || parts.dropLast().contains("episode") ? .appleTV : nil
+        case "netflix.com", "www.netflix.com":
+            guard parts.count == 2, parts[0] == "title",
+                  parts[1].utf8.allSatisfy({ (48...57).contains($0) }),
+                  path == "/title/\(parts[1])" || path == "/title/\(parts[1])/" else { return nil }
+            return .netflix
         case "primevideo.com", "www.primevideo.com":
             return parts.dropLast().contains("detail") ? .primeVideo : nil
         case "amazon.com", "www.amazon.com", "amazon.co.uk", "www.amazon.co.uk",

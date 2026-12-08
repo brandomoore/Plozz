@@ -71,6 +71,12 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         let filter = app.buttons["search-scope-castAndCrew"]
         XCTAssertTrue(filter.waitForExistence(timeout: 8))
         filter.tap()
+        let actor = app.buttons["search-person-search-keyboard:classic"]
+        let director = app.buttons["search-person-search-keyboard:filmmaker"]
+        XCTAssertTrue(actor.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertEqual(actor.frame.minX, director.frame.minX, accuracy: 1)
+        XCTAssertGreaterThanOrEqual(director.frame.minY, actor.frame.maxY - 1)
+        XCTAssertGreaterThan(actor.frame.width, results.frame.width * 0.8)
         for (id, title, unrelated) in [("classic", "Bullitt", "Widows"), ("filmmaker", "Widows", "Bullitt")] {
             let row = app.buttons["search-person-search-keyboard:\(id)"]
             XCTAssertTrue(row.label.contains(title))
@@ -220,6 +226,59 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         XCTAssertTrue(app.buttons["Clear Filters"].waitForExistence(timeout: 5))
     }
 
+    func testFocusedSearchRecallsOnlyOpenedTitlesAndPeopleAndClearKeepsEditing() {
+        let field = launch(arguments: ["--search-with-discover"])
+        let browse = app.buttons["discover-filter-menu"]
+        XCTAssertTrue(browse.waitForExistence(timeout: 8))
+        focus(field)
+        XCTAssertTrue(browse.wait(for: \.exists, toEqual: false, timeout: 8))
+        let clear = app.buttons["Clear recent searches"]
+        XCTAssertFalse(clear.exists)
+        field.typeText("Alex Rivera")
+        let personID = "search-person-search-keyboard:director"
+        let movieID = "search-result-account:search-keyboard:credited"
+        let person = app.buttons[personID]
+        XCTAssertTrue(person.waitForExistence(timeout: 8))
+        person.tap()
+        XCTAssertTrue(app.staticTexts["Known for"].firstMatch.waitForExistence(timeout: 5))
+        app.navigationBars.buttons.firstMatch.tap()
+        let movie = app.buttons[movieID]
+        XCTAssertTrue(movie.waitForExistence(timeout: 5))
+        movie.tap()
+        XCTAssertTrue(app.buttons["Play"].firstMatch.waitForExistence(timeout: 8))
+        app.navigationBars.buttons.firstMatch.tap()
+        focus(field)
+        app.buttons["Clear search"].tap()
+        let recent = app.scrollViews["search-recents"]
+        XCTAssertTrue(recent.staticTexts["Recently Searched"].waitForExistence(timeout: 8))
+        XCTAssertEqual(recent.buttons.allElementsBoundByAccessibilityElement.map(\.identifier)
+            .filter { $0.hasPrefix("search-person-") || $0.hasPrefix("search-result-") },
+                       [movieID, personID])
+        recent.buttons[personID].tap()
+        let back = app.navigationBars.buttons.firstMatch
+        XCTAssertTrue(back.wait(for: \.isHittable, toEqual: true, timeout: 15))
+        XCTAssertTrue(app.staticTexts["Alex Rivera"].firstMatch.exists)
+        back.tap()
+        XCTAssertTrue(recent.waitForExistence(timeout: 10))
+        app.buttons["Cancel search"].tap()
+        XCTAssertTrue(browse.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertFalse(clear.exists)
+        XCTContext.runActivity(named: "Focus Search with populated history") { _ in
+            focus(field)
+            XCTAssertTrue(clear.isHittable)
+            XCTAssertGreaterThanOrEqual(clear.frame.minY, field.frame.maxY)
+        }
+        XCTAssertLessThan(person.frame.midY, movie.frame.midY)
+        clear.tap()
+        XCTAssertFalse(person.exists)
+        XCTAssertFalse(movie.exists)
+        XCTAssertFalse(clear.exists)
+        XCTAssertTrue(app.keyboards.firstMatch.exists)
+        XCTAssertFalse(browse.exists)
+        app.buttons["Cancel search"].tap()
+        XCTAssertTrue(browse.wait(for: \.isHittable, toEqual: true, timeout: 10))
+    }
+
     func testHiddenAndKidsProfilesStayLibraryOnly() {
         for arguments in [[], ["--search-with-discover", "--search-kids"]] {
             let field = launch(arguments: arguments)
@@ -351,40 +410,101 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         app.buttons["search-scope-movies"].tap()
         result.tap()
         XCTAssertTrue(app.buttons["Play"].firstMatch.waitForExistence(timeout: 8))
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(
-                withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)
-            ))
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        let back = app.navigationBars.buttons.firstMatch
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            back.isHittable && back.frame.maxX < 80 && !field.exists
+        }, object: nil)
+        wait(for: [ready], timeout: 15)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.25))
+            .press(forDuration: 0.1, thenDragTo: app.coordinate(
+                withNormalizedOffset: CGVector(dx: 0.9, dy: 0.25)
+            ), withVelocity: .slow, thenHoldForDuration: 0.5)
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
         XCTAssertEqual(field.value as? String, "result")
         XCTAssertTrue(app.buttons["search-scope-movies"].isSelected)
         XCTAssertTrue(result.isHittable)
         assertKeyboardDismissed()
     }
 
-    func testResultsScrollUnderTheTransparentHeader() {
-        let field = launch()
+    func testResultsScrollUnderTheTransparentHeader() throws {
+        app.launchArguments = ["--navigation-interaction-fixture", "--navigation-scroll-fixture",
+                               "--search-poster-rail",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let search = app.buttons.matching(NSPredicate(format: "label == %@", "Search")).firstMatch
+        XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        search.tap()
+        let field = app.textFields["Search your libraries"]
+        XCTAssertTrue(field.wait(for: \.isHittable, toEqual: true, timeout: 10))
         focus(field)
-        field.typeText("many")
-        let first = result("01")
+        field.typeText("navigation")
+        let first = app.buttons.containing(.staticText, identifier: "Search Navigation item 01").firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 8))
-        app.buttons["search-scope-movies"].tap()
+        let filter = app.buttons["search-scope-topResults"]
+        filter.tap()
         assertKeyboardDismissed()
-        let headerFrame = field.frame
-        results.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.7))
-            .press(forDuration: 0.05, thenDragTo: app.coordinate(
-                withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)
-            ))
-        XCTAssertEqual(field.frame.minY, headerFrame.minY, accuracy: 1)
-        XCTAssertTrue(app.buttons["Cancel search"].isHittable)
-        let cards = results.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Keyboard result"))
-        XCTAssertTrue(cards.allElementsBoundByIndex.contains {
-            $0.frame.minY < headerFrame.maxY && $0.frame.maxY > headerFrame.minY
-        }, app.debugDescription)
-        let attachment = XCTAttachment(screenshot: app.screenshot())
-        attachment.name = "search-results-behind-header"
-        attachment.lifetime = .keepAlways
-        add(attachment)
+        let cancel = app.buttons["Cancel search"]
+        let fieldY = field.frame.minY
+        if #available(iOS 26, *), UIDevice.current.userInterfaceIdiom == .phone {
+            let bar = app.navigationBars.firstMatch
+            XCTAssertTrue(bar.exists, "The system navigation bar owns the compact scroll edge.")
+            XCTAssertEqual(cancel.frame.minY, bar.frame.minY, accuracy: 2,
+                           "The empty navigation bar must not push the docked field down.")
+        }
+        let filterFrame = filter.frame
+        let posterCenter = CGPoint(x: first.frame.minX + 28, y: first.frame.midY)
+        // A later row stays in the viewport even if SwiftUI discards the first row's AX node.
+        let anchor = app.staticTexts["Search Navigation item 05"].firstMatch
+        let initialAnchorY = anchor.frame.minY
+        func scroll(_ initialY: CGFloat, to targetY: CGFloat) -> CGFloat {
+            let currentY = initialY + anchor.frame.minY - initialAnchorY
+            let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.68))
+            start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: targetY - currentY - 8)),
+                        withVelocity: .slow, thenHoldForDuration: 0.3)
+            return initialY + anchor.frame.minY - initialAnchorY
+        }
+        func brightLabelPixels(at y: CGFloat, screenshot: XCUIScreenshot? = nil) throws -> Int {
+            try brightPixelCount(in: CGRect(x: filterFrame.midX - 25, y: y - 6, width: 50, height: 12),
+                                 screenshot: screenshot)
+        }
+        let resting = app.screenshot()
+        let restingInk = try brightLabelPixels(at: filterFrame.midY, screenshot: resting)
+        XCTAssertGreaterThan(restingInk, 90)
+        let statusY = scroll(filterFrame.midY, to: 12)
+        XCTAssertGreaterThan(statusY, 6)
+        XCTAssertLessThan(statusY, 20)
+        let statusInk = try brightLabelPixels(at: statusY)
+        let systemInk = try brightLabelPixels(at: statusY, screenshot: resting)
+        XCTAssertLessThan(statusInk, systemInk + restingInk / 4,
+                          "The scrolling label should blur behind the status bar, not compete with its text.")
+        let posterY = max(cancel.frame.maxY + 4, posterCenter.y + anchor.frame.minY - initialAnchorY)
+        XCTAssertLessThan(posterY + 4, first.frame.maxY - 4)
+        let rgb = try sampleColor(app.screenshot(), in: CGRect(x: posterCenter.x, y: posterY, width: 4, height: 4))
+        XCTAssertGreaterThan(min(Int(rgb[0]), Int(rgb[2])) - Int(rgb[1]), 90,
+                             "The result poster vanished at y=\(posterY): \(rgb)")
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            let topInset = cancel.frame.minY
+            let center = scroll(posterCenter.y, to: topInset / 2)
+            XCTAssertEqual(center, topInset / 2, accuracy: 5)
+            let screenshot = app.screenshot()
+            let attachment = XCTAttachment(screenshot: screenshot)
+            attachment.name = "Search poster behind status bar"
+            attachment.lifetime = .keepAlways
+            add(attachment)
+            func posterColor(at y: CGFloat) throws -> Int {
+                let pixel = try sampleColor(screenshot, in: CGRect(x: posterCenter.x - 2, y: y, width: 4, height: 2))
+                return min(Int(pixel[0]), Int(pixel[2])) - Int(pixel[1])
+            }
+            // The same solid poster spans the inset; there should be no uniform bar ending at the field.
+            let upper = try posterColor(at: topInset * 0.14)
+            let lower = try posterColor(at: topInset * 0.88)
+            XCTAssertGreaterThan(lower, 150, "Artwork should still show just inside the safe area: \(lower)")
+            XCTAssertGreaterThan(lower - upper, 45, "The backdrop should soften toward the screen edge: \(upper), \(lower)")
+        }
+        XCTAssertEqual(field.frame.minY, fieldY, accuracy: 1)
+        XCTAssertTrue(cancel.isHittable)
+        XCTAssertLessThanOrEqual(results.frame.minY, cancel.frame.minY + 1,
+                                 "The scrolling viewport must include the field, not start below it.")
     }
 
     func testCancelRestoresTheHeaderAndSettingsOpensOnTheFirstTap() {
@@ -392,7 +512,7 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         let profileFrame = app.buttons["search-settings-avatar"].frame
         focus(field)
         field.typeText("empty")
-        XCTAssertFalse(app.buttons["search-settings-avatar"].isHittable)
+        XCTAssertFalse(app.buttons["search-settings-avatar"].exists)
         let cancel = app.buttons["Cancel search"]
         XCTAssertEqual(cancel.frame.width, 44, accuracy: 1)
         XCTAssertEqual(cancel.frame.height, 44, accuracy: 1)
@@ -427,8 +547,15 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         XCTAssertTrue(app.keyboards.firstMatch.exists)
         tapBelowHeader(field)
         assertKeyboardDismissed()
-        let restored = try surfaceColor(field, name: "search-flat-restored")
-        XCTAssertLessThan(colorDistance(resting, restored), 3)
+        let flatAgain = XCTNSPredicateExpectation(predicate: NSPredicate { [self] _, _ in
+            let frame = field.frame
+            guard abs(frame.minY - restingFrame.minY) <= 1,
+                  let rgb = try? sampleColor(app.screenshot(), in: CGRect(
+                    x: frame.midX, y: frame.minY - 7, width: 8, height: 3
+                  )) else { return false }
+            return colorDistance(resting, rgb) < 3
+        }, object: nil)
+        wait(for: [flatAgain], timeout: 10)
         XCTAssertEqual(field.frame.minY, restingFrame.minY, accuracy: 1)
         focus(field)
         field.typeText("result")
@@ -443,6 +570,104 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         XCTAssertLessThan(colorDistance(resting, active), 3)
         field.typeText("empty")
         XCTAssertEqual(field.value as? String, "empty")
+    }
+
+    func testDiscoverScrollChangesOnlyTheGlassEnabledField() throws {
+        for opaque in [false, true] {
+            let field = launch(arguments: ["--search-with-discover", "--search-poster-rail", "--search-scroll-probe"]
+                               + (opaque ? ["--search-opaque"] : []))
+            XCTAssertTrue(app.buttons.containing(.staticText, identifier: "Rail poster 1").firstMatch
+                .wait(for: \.isHittable, toEqual: true, timeout: 10))
+            let restingFrame = field.frame
+            let sample = CGRect(x: restingFrame.midX, y: restingFrame.minY - 7, width: 8, height: 3)
+            let resting = try surfaceColor(field, name: "discover-field-rest")
+            try assertDiscoverFilterScrollsBehindHeader(field)
+            XCTAssertLessThan(field.frame.minY, restingFrame.minY - 30)
+            let docked = try surfaceColor(field, name: "discover-field-docked")
+            if opaque {
+                XCTAssertLessThan(colorDistance(resting, docked), 5)
+            } else {
+                XCTAssertGreaterThan(colorDistance(resting, docked), 8)
+            }
+            app.buttons["Restore Discover position"].tap()
+            let width = app.frame.width
+            let restored = XCTNSPredicateExpectation(predicate: NSPredicate { [self] _, _ in
+                guard abs(field.frame.minY - restingFrame.minY) <= 2,
+                      let rgb = try? sampleColor(XCUIScreen.main.screenshot(), in: sample, screenWidth: width) else { return false }
+                return colorDistance(resting, rgb) < 5
+            }, object: nil)
+            wait(for: [restored], timeout: 60)
+            app.terminate()
+        }
+    }
+
+    private func assertDiscoverFilterScrollsBehindHeader(_ field: XCUIElement) throws {
+        let filter = app.buttons["discover-filter-menu"]
+        func glyph() -> CGRect {
+            let frame = filter.frame
+            return CGRect(x: frame.midX - 11, y: frame.midY - 7, width: 22, height: 14)
+        }
+        let resting = glyph()
+        let before = app.screenshot()
+        let ink = try brightPixelCount(in: resting, screenshot: before)
+        XCTAssertGreaterThan(ink, 90)
+        app.buttons["Position Discover filter"].tap()
+        let scrolled = glyph()
+        XCTAssertEqual(resting.midY - scrolled.midY, 64, accuracy: 3)
+        XCTAssertGreaterThan(scrolled.minY, 0)
+        XCTAssertLessThan(scrolled.maxY, field.frame.minY)
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            let systemInk = try brightPixelCount(in: scrolled, screenshot: before)
+            XCTAssertLessThan(try brightPixelCount(in: scrolled), systemInk + ink / 4,
+                              "The filter should no longer draw sharply behind the status bar.")
+        } else {
+            XCTAssertGreaterThan(try brightPixelCount(in: scrolled), ink / 12,
+                                 "The filter can soften under the iPad toolbar, but should not be clipped there.")
+        }
+    }
+
+    func testPartiallyVisibleDiscoverPosterStillDrawsAndRailKeepsItsPlace() throws {
+        let field = launch(arguments: ["--search-with-discover", "--search-poster-rail"])
+        let first = app.buttons.containing(.staticText, identifier: "Rail poster 1").firstMatch
+        let railCards = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Rail poster '"))
+        XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 10), app.debugDescription)
+        let restingY = field.frame.minY
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+            origin.withOffset(CGVector(dx: x, dy: y))
+        }
+        func drag(_ start: XCUICoordinate, to end: XCUICoordinate) {
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.35)
+        }
+        let y = first.frame.midY
+        let firstLabel = first.label
+        drag(point(app.frame.width * 0.9, y), to: point(app.frame.width * 0.15, y))
+        let width = app.frame.width
+        let visible = try XCTUnwrap(railCards.allElementsBoundByIndex.first {
+            let frame = $0.frame
+            return !frame.isEmpty && frame.midX > 25 && frame.midX < width - 25
+        })
+        let label = visible.label
+        XCTAssertNotEqual(label, firstLabel)
+        let poster = railCards.matching(NSPredicate(format: "label == %@", label)).firstMatch
+        let original = poster.frame
+        // Move the top of the artwork behind the field, leaving a strip exposed below it.
+        let distance = original.minY - restingY + 115
+        let start = point(app.frame.midX, app.frame.height * 0.74)
+        drag(start, to: start.withOffset(CGVector(dx: 0, dy: -distance)))
+        XCTAssertLessThan(field.frame.minY, restingY - 30)
+        XCTAssertLessThan(poster.frame.minY, field.frame.maxY)
+        let sampleY = field.frame.maxY + 12
+        XCTAssertLessThan(sampleY, poster.frame.minY + original.width * 1.5)
+        let rgb = try sampleColor(app.screenshot(), in: CGRect(x: poster.frame.midX, y: sampleY, width: 4, height: 4))
+        XCTAssertGreaterThan(Int(rgb[0]) - Int(rgb[1]), 90, "The exposed poster strip must not be culled: \(rgb)")
+        XCTAssertGreaterThan(Int(rgb[2]) - Int(rgb[1]), 90)
+        app.swipeUp()
+        app.swipeUp()
+        XCTAssertTrue(!poster.exists || poster.frame.maxY <= field.frame.minY)
+        for _ in 0..<5 where field.frame.minY < restingY - 2 { app.swipeDown() }
+        XCTAssertEqual(poster.frame.minX, original.minX, accuracy: 3)
+        XCTAssertEqual(poster.frame.minY, original.minY, accuracy: 3)
     }
 
     func testRestingSearchSeparatesFromEveryThemeAndGradientBackground() throws {
@@ -500,14 +725,22 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         return try sampleColor(screenshot, in: area)
     }
 
-    private func sampleColor(_ screenshot: XCUIScreenshot, in area: CGRect) throws -> [UInt8] {
+    private func sampleColor(_ screenshot: XCUIScreenshot, in area: CGRect, screenWidth: CGFloat? = nil) throws -> [UInt8] {
         let image = try XCTUnwrap(screenshot.image.cgImage)
-        let scale = CGFloat(image.width) / app.frame.width
+        let scale = CGFloat(image.width) / (screenWidth ?? app.frame.width)
         let crop = try XCTUnwrap(image.cropping(to: CGRect(
             x: area.minX * scale, y: area.minY * scale,
             width: area.width * scale, height: area.height * scale
         )))
         return Array(try sampledRGBA(crop, side: 1).prefix(3))
+    }
+
+    private func brightPixelCount(in rect: CGRect, screenshot: XCUIScreenshot? = nil) throws -> Int {
+        let image = try XCTUnwrap((screenshot ?? app.screenshot()).image.cgImage)
+        let scale = CGFloat(image.width) / app.frame.width
+        let crop = try XCTUnwrap(image.cropping(to: rect.applying(.init(scaleX: scale, y: scale))))
+        let bytes = try sampledRGBA(crop, side: 48)
+        return stride(from: 0, to: bytes.count, by: 4).filter { bytes[$0] > 170 }.count
     }
 
     private func sampledRGBA(_ image: CGImage, side: Int) throws -> [UInt8] {
