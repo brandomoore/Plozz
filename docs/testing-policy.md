@@ -160,6 +160,17 @@ file-share coverage. Fresh Silo credentials must outlive the bounded run; an
 unexpected rotation fails rather than changing the broker-owned login.
 The broker owns temporary logins and must close and revoke them after the run.
 
+The separate `PLOZZ_LIVE_DISCOVER_BROKER` opt-in exercises Search and Discover
+on the four video servers, individually and combined. Use the same private
+broker safeguards and per-provider routes; `/catalog` supplies a TMDb read
+credential as a JSON string and `/seerr` a non-admin viewer's `baseURL`,
+`userID`, `permissions` and in-memory session `cookie`. Never log these
+responses. Discover compares ordered titles and scoped playback targets for
+split and unsplit pages, including known-positive and hidden-library controls.
+Search checks an actor surname against real title mentions, the native credits,
+and Seerr's known-for results; it also checks the explicit documentary title.
+Missing required data is not a pass.
+
 The opt-in performance scenarios `home-live-{jellyfin,emby,plex,silo,combined}-queries`
 use that same broker via `PLOZZ_LIVE_HOME_BROKER`. Each sample starts a fresh
 production provider/pager, completes one movie and one TV library per account,

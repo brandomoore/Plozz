@@ -30,10 +30,12 @@ public struct LibrarySearchQuery: Sendable {
     }
 
     /// Equal matches keep provider order unless this catalog supplies comparable popularity scores.
-    public func ranked(_ items: [MediaItem], popularityByID: [String: Double] = [:],
+    public func ranked(_ items: [MediaItem], popularityByID: [String: Double] = [:], preservingWholeTitles: Bool = false,
                        prioritizingCredit: (MediaItem) -> Bool = { _ in false }) -> [MediaItem] {
         let ordered = items.map { item in
-            let strength = prioritizingCredit(item) ? -1 : rank(item)
+            let titleRank = rank(item)
+            let isWhole = (item.kind == .movie || item.kind == .series) && titleRank <= 3
+            let strength = preservingWholeTitles && isWhole ? titleRank - 5 : prioritizingCredit(item) ? -1 : titleRank
             let isEpisode = item.kind == .episode
             // A single common word can be the exact title of dozens of episodes.
             // Prefer title-level word matches; let an exact episode phrase compete.
@@ -80,9 +82,15 @@ public struct LibrarySearchQuery: Sendable {
     }
 
     /// A complete multiword name is strong enough to prefer filmography to title text.
-    /// A surname prefix or a single ambiguous word still uses normal title relevance.
+    /// Unlike a surname alone, it need not compete with an exact title.
     public func matchesFullPersonName(_ name: String) -> Bool {
         tokens.count > 1 && canSearchCredits && Self.words(Self.fold(name)) == key.words
+    }
+
+    public func matchesCompleteSurname(_ name: String) -> Bool {
+        guard tokens.count == 1, canSearchCredits else { return false }
+        let parts = Self.words(Self.fold(name)).split(separator: " ")
+        return parts.count > 1 && parts.last == tokens.first
     }
 
     /// A voice action must not start a film or change a watchlist on a partial or fuzzy match.

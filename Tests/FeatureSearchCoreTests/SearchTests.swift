@@ -3,6 +3,33 @@ import CoreModels
 @testable import FeatureSearchCore
 
 final class SearchPolicyTests: XCTestCase {
+    func testSurnameRanksPlayableAndKnownForCreditsBeforeTitleMentionsWithoutHidingExactTitles() {
+        let query = LibrarySearchQuery("chalamet")
+        let star = MediaPerson(id: "actor", name: "Timothée Chalamet")
+        let dune = discoveryItem(438631, "Dune", .movie)
+        let wonka = discoveryItem(787699, "Wonka", .movie)
+        let person = SearchPerson(person: star, accountID: nil, credits: [dune, wonka])
+        let sibling = MediaPerson(id: "sibling", name: "Pauline Chalamet")
+        let siblingFilm = MediaItem(id: "sibling-film", title: "Another credit", kind: .movie, people: [sibling])
+        let playable = MediaItem(id: "native", title: dune.title, kind: .movie, providerIDs: dune.providerIDs)
+        let otherFilm = MediaItem(id: "other", title: "Another film", kind: .movie, people: [star])
+        let mention = discoveryItem(2, "I Blame Chalamet", .movie)
+        let exact = discoveryItem(3, "Chalamet", .movie)
+        let people = [person, SearchPerson(person: sibling, accountID: "library")]
+        let sections = SearchSection.rankedSections(library: [siblingFilm, otherFilm, playable], discovery: [mention, exact, dune, wonka],
+                                                   query: query, limit: 3, people: people)
+        XCTAssertEqual(sections.first?.items.map(\.id), [exact.id, playable.id, otherFilm.id, siblingFilm.id, wonka.id, mention.id])
+        XCTAssertEqual(sections.first?.people, people)
+        for term in ["Timothée", "Chalam"] {
+            let partial = SearchSection.rankedSections(library: [otherFilm], discovery: [exact],
+                                                      query: .init(term), limit: 4, people: [person])
+            if term == "Chalam" { XCTAssertEqual(partial.first?.items.first?.id, exact.id) }
+            XCTAssertFalse(LibrarySearchQuery(term).matchesCompleteSurname(star.name))
+        }
+        let local = MediaSearchPage(candidates: [mention, otherFilm, exact], query: query, limit: 2)
+        XCTAssertEqual(local.items.map(\.id), [exact.id, otherFilm.id])
+    }
+
     func testBroadPersonSearchRetainsCreditEvidencePastTitleLimitAndUsesCatalogOrder() throws {
         let query = LibrarySearchQuery("Jenna")
         let ortega = MediaPerson(id: "actor:16915", name: "Jenna Ortega")

@@ -74,9 +74,12 @@ catalog query. Recheck the public SDK before claiming full Siri AI support.
   append titles the person is known for, but requestable titles that only mention
   the name stay in the media filters rather than displacing the filmography or
   portrait. **Cast & Crew** stays next to **Top Results** as other filters arrive.
-  Partial names and ordinary title searches retain normal title ranking. Shares
-  use stored credits without starting a scan. Search uses Seerr only when already
-  permitted and does not contact a separate online people directory.
+  Matching the final word of a multiword name (`Chalamet`, not `Chalam`)
+  puts playable credits before catalog credits and incidental title mentions.
+  An exact movie or series title still comes first. Given-name matches alone
+  retain normal title ranking. Shares use stored credits without starting a scan.
+  Search uses Seerr only when already permitted and does not contact a separate
+  online people directory.
 - Person results retain the first visible route. Confirmed person IDs (including
   Plex role aliases) join across responses. Without a shared person ID, an exact
   name plus two distinct, matching TMDb film or series credits can link sources.
