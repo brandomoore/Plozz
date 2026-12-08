@@ -93,6 +93,39 @@ final class SearchPolicyTests: XCTestCase {
                        ["film", "partial", outside.id])
     }
 
+    func testCompactFranchiseSearchPrefersOwnedFilmsButKeepsAnExplicitDiscoveryMatch() {
+        let owned = ["The Amazing Spider-Man", "The Amazing Spider-Man 2", "Spider-Man", "Spider-Man 2", "Spider-Man 3"]
+            .map { MediaItem(id: $0, title: $0, kind: .movie) }
+        let japanese = discoveryItem(2640, "Japanese Spiderman", .series)
+        func top(_ query: String) -> [String] {
+            SearchSection.rankedSections(library: owned, discovery: [japanese], query: .init(query), limit: 40)
+                .first?.items.map(\.title) ?? []
+        }
+        XCTAssertEqual(top("spiderman"), ["Spider-Man", "Spider-Man 2", "Spider-Man 3",
+                                          "The Amazing Spider-Man", "The Amazing Spider-Man 2", "Japanese Spiderman"])
+        XCTAssertEqual(top("spider man").first, "Spider-Man")
+        XCTAssertEqual(top("spiderman 2").first, "Spider-Man 2")
+        XCTAssertEqual(top("Japanese Spider-Man").first, japanese.title)
+        XCTAssertEqual(top("japanese spiderman").first, japanese.title)
+        XCTAssertFalse(LibrarySearchQuery("spiderman").matchesSpokenTitle(owned[2]))
+    }
+
+    func testCompactTitleBoundariesOriginalTitlesAndExplicitEditions() {
+        let items = ["Iron Mankind", "Iron Man 2", "Iron Man", "The Antman", "Ant-Man", "Nine 11", "Rock & Roll"]
+            .map { MediaItem(id: $0, title: $0, kind: .movie) }
+        XCTAssertEqual(LibrarySearchQuery("ironman").ranked(items).prefix(2).map(\.title), ["Iron Man", "Iron Man 2"])
+        XCTAssertEqual(LibrarySearchQuery("antman").ranked(items).first?.title, "Ant-Man")
+        XCTAssertFalse(LibrarySearchQuery("rockroll").matchesWholeDisplayTitle(items[6]))
+        XCTAssertFalse(LibrarySearchQuery("nine11").matchesWholeDisplayTitle(items[5]))
+        let old = MediaItem(id: "old", title: "Spider-Man", kind: .movie, productionYear: 1977)
+        var film = MediaItem(id: "film", title: "El hombre araña", kind: .movie, productionYear: 2002)
+        film.originalTitle = "Spider-Man"
+        let edition = LibrarySearchQuery("spiderman (2002)")
+        XCTAssertEqual(edition.ranked([old, film]).first?.id, film.id)
+        XCTAssertNil(edition.refinementTitle(after: [film]))
+        XCTAssertFalse(edition.matchesSpokenTitle(film))
+    }
+
     func testYearInterpretationPreservesNumericTitlesAndMatchesKnownOriginalTitles() {
         let literal = MediaItem(id: "literal", title: "Blade Runner 2049", kind: .movie)
         let other = MediaItem(id: "other", title: "Blade Runner", kind: .movie, productionYear: 2049)
@@ -323,6 +356,49 @@ final class SearchSectionTests: XCTestCase {
 
 @MainActor
 final class SearchViewModelTests: XCTestCase {
+    func testWeakHitsRecoverOnlyTheConfirmedSpacedTitleFromItsOwnEnabledLibrary() async {
+        let owner = SearchStubProvider(results: [], providerKind: .plex, accountID: "owner")
+        let peer = SearchStubProvider(results: [], accountID: "peer")
+        let denied = SearchStubProvider(results: [], error: .unauthorized, accountID: "denied")
+        let accounts = [owner, peer, denied].map { ResolvedAccount(account: .init(id: $0.accountID, from: $0.session), provider: $0) }
+        let rows = accounts.map { IndexedSource(accountID: $0.account.id, itemID: "m", libraryID: "movies", kind: .movie,
+                                                normalizedTitle: "iron man") }
+        let store = IdentityIndexSnapshotStore(.init(byIdentity: [.external(source: "tmdb", value: "1726"): rows]))
+        let movie = MediaItem(id: "film", title: "Iron Man", kind: .movie)
+        let weak = MediaItem(id: "weak", title: "Ironman Triathlon", kind: .series)
+        owner.onSearch = {
+            owner.lastQuery == "iron man" ? [movie, .init(id: "wrong", title: "Iron Man 2", kind: .movie)] : [weak]
+        }
+        defer { owner.onSearch = nil }
+        let outside = discoveryItem(9, "Japanese Ironman", .series)
+        let model = SearchViewModel(accounts: accounts, debounceMilliseconds: 0, titleIndex: store,
+                                    disabledLibraryKeys: { ["peer:movies"] },
+                                    seerSearch: { term in XCTAssertEqual(term, "ironman"); return .init(items: [outside]) })
+        model.query = "ironman"
+        await model.search()
+        XCTAssertEqual(model.state.value?.first?.items.map(\.id), [movie.id, weak.id, outside.id])
+        XCTAssertEqual([owner.callCount, peer.callCount, denied.callCount], [2, 1, 1])
+        owner.onSearch = { [movie] }
+        await model.search()
+        XCTAssertEqual(owner.callCount, 3, "A whole-title library hit needs no second lookup")
+    }
+
+    func testAmbiguousWordSplitsAreNotGuessedAndStaleIndexHitDoesNotTriggerAThirdLookup() async {
+        let provider = SearchStubProvider(results: [])
+        let account = ResolvedAccount(account: .init(id: provider.accountID, from: provider.session), provider: provider)
+        for titles in [["night shift", "nights hift"], ["night shift"]] {
+            let rows = titles.map { IndexedSource(accountID: account.account.id, itemID: $0, libraryID: "on", kind: .movie, normalizedTitle: $0) }
+            let store = IdentityIndexSnapshotStore(.init(byIdentity: [.sameItemID("fixture"): rows]))
+            let model = SearchViewModel(accounts: [account], debounceMilliseconds: 0, titleIndex: store,
+                                        spellingCorrection: { _ in titles.count == 1 ? "nightshifts" : nil })
+            let before = provider.callCount
+            model.query = "nightshift"
+            await model.search()
+            if case .empty = model.state {} else { XCTFail("Unverified index rows are not results") }
+            XCTAssertEqual(provider.callCount - before, titles.count == 1 ? 2 : 1)
+        }
+    }
+
     func testLibrarySpellingStaysWithinItsAccountAndRequiresAFreshWholeTitle() async {
         let owner = SearchStubProvider(results: [], accountID: "owner")
         let peer = SearchStubProvider(results: [], accountID: "peer")

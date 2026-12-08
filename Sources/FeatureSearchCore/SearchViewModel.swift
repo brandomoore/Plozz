@@ -143,7 +143,7 @@ public final class SearchViewModel {
         }
         let keepExisting = loadedQuery == requested && state.value != nil
         do {
-            (libraryHits, searchedAccounts) = try await aggregatedSearch(accounts: accounts, query: searchQuery, disabledKeys: keys,
+            (libraryHits, searchedAccounts) = try await aggregatedSearch(accounts: accounts, query: searchQuery, disabledKeys: keys, titleIndex: indexedTitles,
                                                                           diagnosticSearch: diagnosticSearch) { hits in
                 guard !keepExisting, !hits.isEmpty, isCurrent() else { return }
                 let partial = SearchSection.rankedSections(
@@ -368,6 +368,7 @@ public final class SearchViewModel {
     private struct LibraryHits: Sendable {
         var items: [MediaItem] = []
         var people: [SearchPerson] = []
+        var usedCompactLookup = false
         var isEmpty: Bool { items.isEmpty && people.isEmpty }
 
         static func combining(_ sources: [Self], keepingFirst accountID: String?) -> Self {
@@ -385,11 +386,12 @@ public final class SearchViewModel {
     /// are simply omitted; only when **every** account fails is the error
     /// surfaced, so a single server being down still shows results from the rest.
     private func aggregatedSearch(
-        accounts: [ResolvedAccount], query: LibrarySearchQuery, disabledKeys: Set<String>,
+        accounts: [ResolvedAccount], query: LibrarySearchQuery, disabledKeys: Set<String>, titleIndex: IdentityIndexSnapshot.SearchTitles? = nil,
         diagnosticSearch: SearchDiagnosticJournal.Search?, lookup: TypoLookup? = nil, onPartial: (LibraryHits) -> Void
-    ) async throws -> (hits: LibraryHits, successful: [ResolvedAccount]) {
+    ) async throws -> (hits: LibraryHits, eligibleForTypo: [ResolvedAccount]) {
         let perAccountLimit = limit
         let delay = debounce
+        let scope = LibraryMatchScope(accountIDs: Set(accounts.map(\.account.id)), disabledKeys: disabledKeys)
         // Keep an already visible filmography (and its portrait's owning route) ahead of slower accounts.
         var firstPersonAccount = loadedQuery == query.text ? state.value?.first?.people.first(where: {
             $0.accountID != nil && query.matchesFullPersonName($0.person.name)
@@ -415,7 +417,7 @@ public final class SearchViewModel {
                         if let interactive = resolved.provider as? any InteractiveBrowseActivityReporting {
                             await interactive.noteInteractiveBrowseActivity()
                         }
-                        let hits = try await SearchDiagnosticJournal.$currentSource.withValue(diagnostic) {
+                        let (hits, usedCompactLookup) = try await SearchDiagnosticJournal.$currentSource.withValue(diagnostic) {
                             try await PerformanceDiagnostics.$provider.withValue(resolved.provider.kind) {
                                 if let lookup {
                                     let correction: String?
@@ -423,32 +425,51 @@ public final class SearchViewModel {
                                         correction = try await index.correction(lookup.typo, accountID: accountID,
                                                                                scope: lookup.scope, otherwise: lookup.spelling)
                                     } else { correction = lookup.spelling }
-                                    guard let correction else { return MediaSearchPage() }
+                                    guard let correction else { return (MediaSearchPage(), false) }
                                     try Task.checkCancellation()
                                     let hits = try await resolved.provider.search(query: correction, limit: perAccountLimit,
                                                                                  excludingLibraries: disabledForAccount)
-                                    return MediaSearchPage(items: lookup.typo.confirmed(hits, correction: correction))
+                                    return (MediaSearchPage(items: lookup.typo.confirmed(hits, correction: correction)), false)
                                 }
-                                let literalHits = try await resolved.provider.searchIncludingCredits(query: query.text, limit: perAccountLimit,
+                                var literalHits = try await resolved.provider.searchIncludingCredits(query: query.text, limit: perAccountLimit,
                                                                                     excludingLibraries: disabledForAccount)
-                                guard !Task.isCancelled, let stem = query.refinementTitle(after: literalHits.items) else { return literalHits }
-                                let yearHits: [MediaItem]
+                                try Task.checkCancellation()
+                                let refinement: String
+                                let compact: Bool
+                                if let stem = query.refinementTitle(after: literalHits.items) {
+                                    (refinement, compact) = (stem, false)
+                                } else if query.compactTitleTerm != nil, let titleIndex, literalHits.people.isEmpty,
+                                          !literalHits.items.contains(where: query.matchesWholeDisplayTitle),
+                                          let spaced = try await titleIndex.spacedTitle(for: query, accountID: accountID, scope: scope) {
+                                    (refinement, compact) = (spaced, true)
+                                } else { return (literalHits, false) }
+                                try Task.checkCancellation()
+                                let extra: [MediaItem]
                                 do {
-                                    yearHits = try await resolved.provider.search(query: stem, limit: perAccountLimit,
-                                                                                 excludingLibraries: disabledForAccount)
+                                    extra = try await resolved.provider.search(query: refinement, limit: perAccountLimit,
+                                                                               excludingLibraries: disabledForAccount)
                                 } catch {
-                                    if Task.isCancelled || (error as? AppError)?.deniesLibraryAccess == true || literalHits.items.isEmpty { throw error }
-                                    diagnostic?.noteYearRefinementFailure(error as? AppError ?? .unknown(""))
-                                    return literalHits
+                                    if Task.isCancelled || error is CancellationError || (error as? AppError) == .cancelled
+                                        || (error as? AppError)?.deniesLibraryAccess == true || literalHits.items.isEmpty { throw error }
+                                    diagnostic?.noteRefinementFailure(error as? AppError ?? .unknown(""))
+                                    return (literalHits, compact)
                                 }
                                 var seen = Set(literalHits.items.map(\.id))
-                                let combined = literalHits.items + yearHits.filter { query.matchesExplicitYear($0) && seen.insert($0.id).inserted }
-                                return MediaSearchPage(items: Array(query.ranked(combined).prefix(perAccountLimit)), people: literalHits.people)
+                                let combined = literalHits.items + extra.filter { item in
+                                    let matches = compact ? query.matchesWholeDisplayTitle(item)
+                                        && (MediaItemIdentity.normalizedTitle(item.title) == refinement
+                                            || item.originalTitle.map(MediaItemIdentity.normalizedTitle) == refinement)
+                                        : query.matchesExplicitYear(item)
+                                    return matches && seen.insert(item.id).inserted
+                                }
+                                literalHits.items = Array(query.ranked(combined).prefix(perAccountLimit))
+                                return (literalHits, compact)
                             }
                         }
                         diagnostic?.finish(resultCount: hits.items.count)
                         return (index, .success(LibraryHits(items: hits.items.map { $0.taggingSource(accountID) },
-                                                            people: SearchPerson.candidates(in: hits, accountID: accountID))))
+                                                            people: SearchPerson.candidates(in: hits, accountID: accountID),
+                                                            usedCompactLookup: usedCompactLookup)))
                     } catch let error as AppError {
                         diagnostic?.finish(error: error)
                         return (index, .failure(error))
@@ -481,18 +502,18 @@ public final class SearchViewModel {
 
         var groups: [LibraryHits] = []
         var firstError: AppError?
-        var successful: [ResolvedAccount] = []
+        var eligibleForTypo: [ResolvedAccount] = []
         for (account, result) in zip(accounts, results) {
             switch result {
             case let .success(hits):
                 groups.append(hits)
-                successful.append(account)
+                if !hits.usedCompactLookup { eligibleForTypo.append(account) }
             case let .failure(error):
                 if firstError == nil { firstError = error }
             }
         }
-        if successful.isEmpty, let firstError { throw firstError }
-        return (LibraryHits.combining(groups, keepingFirst: firstPersonAccount), successful)
+        if groups.isEmpty, let firstError { throw firstError }
+        return (LibraryHits.combining(groups, keepingFirst: firstPersonAccount), eligibleForTypo)
     }
 
     /// Round-robin interleave preserving each account's relevance order.

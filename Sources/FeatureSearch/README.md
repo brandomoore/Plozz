@@ -28,6 +28,13 @@ ranks them with a shared policy.
   displace an unscored slot, or turn a trending title into a search hit.
   No LLM, extra popularity lookup, or personal play-count signal is involved.
 
+For display, `spiderman` matches *Spider-Man* as a whole title, *Spider-Man 2*
+as a leading phrase, and *Japanese Spiderman* as a later word. Searching the
+full show name still puts it first even when it's only available to request.
+Internal hyphens, slashes and middle dots between letters can be omitted.
+A single compact word can also match complete leading words (*Iron Man*, not
+*Iron Mankind*). These comparisons do not change voice actions or merge identity.
+
 Dictated Search shows results rather than starting playback. Separate foreground
 App Intents play an exact library title or its trailer, or add/remove a title
 from the active viewer's **Plozz** watchlist (not the Apple TV app's watchlist).
@@ -155,6 +162,22 @@ and requested edition are both missing. Only exact title or original-title
 matches with the requested year are added. Finding `Blade Runner 2049` on the
 first request therefore does not trigger a second search for `Blade Runner`.
 
+For a single compact word with no whole movie/show or person hit from an
+account, Search can recover an indexed spelling such as `iron man` even when
+the server returned weaker results. It checks up to three missing spaces and
+256 index records, skips ambiguous or disabled-library spellings, and retries
+only that account. The provider must return the whole title again; the index
+alone never produces a card. Search keeps the original hits and sends no
+library-derived term to discovery. Without an indexed spelling, a title absent
+from the provider's page can still be missed.
+
+Server-side search engines are optional candidate sources, not a requirement.
+The [Jellyfin Meilisearch plugin](https://github.com/arnesacnussem/jellyfin-plugin-meilisearch)
+runs on the server and requires a compatible Jellyfin version and Meilisearch
+instance. Plozz continues to use Jellyfin's authenticated item search, not a
+direct connection to that index. Plozz orders the combined library and discovery
+results regardless of which search engine an individual server uses.
+
 ### Misspellings
 
 Only when **all literal results are empty** does the shared Apple TV/iPhone/iPad
@@ -216,6 +239,10 @@ the first TMDB multi-search page for 24 fixed title/year queries, including an
 ordinary bare-title page for year-qualified queries. A separate 12-query
 challenge set covers incomplete, misspelled and original-language titles.
 Additional typo and no-match controls check recovery and unrelated suggestions.
+A separate 12-query compact-title set pins the intended movie or series ID.
+In the December 2026 replay, six of those titles were on the first public
+page. All six ranked in the top three after compact matching, up from three;
+the six absent titles remained absent without a private library index.
 This is TMDB data, not an authenticated Seerr library or an Apple TV storefront. Use only a developer
 credential intended for the official TMDB API; the collector takes no library
 or search-history input. Keep the generated JSON outside Git.

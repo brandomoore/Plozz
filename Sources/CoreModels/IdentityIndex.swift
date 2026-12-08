@@ -222,6 +222,30 @@ public struct IdentityIndexSnapshot: Sendable, Equatable {
             }
             return correction ?? spelling
         }
+
+        /// Find a single attested spacing, not a dictionary guess. Reuse the spelling index;
+        /// the second prefix covers titles whose first word is one letter (e.g. "X Men").
+        public func spacedTitle(for query: LibrarySearchQuery, accountID: String, scope: LibraryMatchScope) throws -> String? {
+            guard let term = query.compactTitleTerm, scope.includesAccount(accountID) else { return nil }
+            try prepare()
+            let prefixes = [String(term.prefix(2)), String(term.prefix(1)) + " "]
+            var title: String?
+            var inspected = 0
+            for prefix in prefixes {
+                for spaces in 1...3 {
+                    try Task.checkCancellation()
+                    guard let rows = indexed?[Bucket(account: accountID, prefix: prefix, length: term.count + spaces)] else { continue }
+                    inspected += rows.count
+                    guard inspected <= 256 else { return nil }
+                    for row in rows where scope.allows(accountID: accountID, libraryID: row.libraryID)
+                        && row.title.replacingOccurrences(of: " ", with: "") == term {
+                        if let title, title != row.title { return nil }
+                        title = row.title
+                    }
+                }
+            }
+            return title
+        }
     }
 
     /// The number of distinct identities indexed — diagnostics only.

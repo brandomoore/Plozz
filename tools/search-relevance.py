@@ -63,6 +63,13 @@ TYPO_CONTROLS = [
     ("ratatouile", [("Ratatouille", "movie", 2007)]),
 ]
 NEGATIVES = [("qzxvplmrt", []), ("zzqqxxzzqq", []), ("qzxv 2097", [])]
+# Keep same-named films and shows distinct and count a missing candidate as a retrieval miss.
+COMPACT = {
+    "spiderman": "movie:557", "antman": "movie:102899", "xmen": "movie:36657",
+    "walle": "movie:10681", "kickass": "movie:23483", "faceoff": "movie:754",
+    "the ateam": "movie:34544", "the xfiles": "tv:4087", "ironman": "movie:1726",
+    "pointbreak": "movie:1089", "meninblack": "movie:607", "backtothefuture": "movie:105",
+}
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -98,7 +105,8 @@ def capture(out):
 
     cases = []
     for split, batch in [("report-and-common", REPORT), ("controls", CONTROL), ("challenge", CHALLENGE),
-                         ("typo-controls", TYPO_CONTROLS), ("no-intended-match", NEGATIVES)]:
+                         ("typo-controls", TYPO_CONTROLS), ("no-intended-match", NEGATIVES),
+                         ("compact-title", [(q, []) for q in COMPACT])]:
         for q, targets in batch:
             rows = candidates(q)
             m = re.fullmatch(r"(.+?)\s+(?:\([0-9]{4}\)|[0-9]{4})", q)
@@ -106,6 +114,8 @@ def capture(out):
                         rows=rows, stemRows=candidates(m[1]) if m else [])
             if q in SPELLING:
                 case.update(spelling=SPELLING[q], correctedRows=candidates(SPELLING[q]))
+            if split == "compact-title":
+                case["targetIDs"] = [COMPACT[q]]
             cases.append(case)
     out.parent.mkdir(parents=True, exist_ok=True)
     with out.open("x") as f:
