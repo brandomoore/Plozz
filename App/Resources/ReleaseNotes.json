@@ -2,6 +2,39 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/076.8",
+      "version": "2026.12.6",
+      "marketingVersion": "2026.11.29",
+      "build": "76.8",
+      "releasedAt": "2026-12-06",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            "Browse Discover before typing in Search. Search results bring the strongest matches together, with filters for movies, shows and more.",
+            "Use Siri or Shortcuts to play a title or trailer, or add and remove titles from your Plozz watchlist.",
+            {"text": "Search Plozz by voice with the Siri Remote.", "platforms": ["tvOS"]}
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            "Search better handles release years and misspelled titles.",
+            "Video upscaling now includes eligible 1080p SDR movies and shows on larger displays.",
+            "Custom Home rows appear as their content becomes ready. Upcoming refreshes unchanged Seerr requests with less data.",
+            {"text": "Move from Featured to the first available Home row while other rows are still loading.", "platforms": ["tvOS"]},
+            {"text": "Preview your theme and turn background gradients on or off during profile setup.", "platforms": ["iOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            {"text": "Switching to an imported Plex Home viewer could leave the Libraries screen unresponsive.", "platforms": ["iOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/076.7",
       "version": "2026.12.5",
       "marketingVersion": "2026.11.29",
