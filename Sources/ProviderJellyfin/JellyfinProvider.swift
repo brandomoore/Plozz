@@ -34,7 +34,7 @@ extension JellyfinProvider: ServerProfilePhotoProviding {
 /// Holds an authenticated `JellyfinClient` and maps Jellyfin DTOs onto the
 /// provider-agnostic `CoreModels` types. Feature modules depend only on
 /// `MediaProvider`; this is the single place Jellyfin specifics live.
-public struct JellyfinProvider: DownloadVersionBatchProviding, ServerRatingsProviding, SeriesResumeProviding, SeriesIdentityProviding, SeriesPremiereProviding, AuthenticatedHTTPOriginProviding, ServerAddressUpdating, EpisodeListingEvidenceProviding {
+public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCandidateProviding, ServerRatingsProviding, SeriesResumeProviding, SeriesIdentityProviding, SeriesPremiereProviding, AuthenticatedHTTPOriginProviding, ServerAddressUpdating, EpisodeListingEvidenceProviding {
     public var playbackInventoryRequiresEnrichment: Bool { true }
 
     public let kind: ProviderKind
@@ -1482,6 +1482,43 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, ServerRatingsProv
     }
 
     // MARK: Search
+
+    public func libraryCandidates(for items: [MediaItem], kind mediaKind: MediaItemKind, excludingLibraries disabled: [String]) async throws -> [MediaItem] {
+        guard items.count <= 20, mediaKind == .movie || mediaKind == .series else { throw AppError.invalidResponse }
+        let ids = Set(items.compactMap { $0.providerID(.tmdb).flatMap(Int.init) }.filter { $0 > 0 }).sorted()
+        guard !items.isEmpty, kind != .emby || !ids.isEmpty else { return [] }
+        let type = mediaKind == .movie ? "Movie" : "Series"
+        let roots: [String?]
+        if disabled.isEmpty {
+            roots = [nil]
+        } else {
+            roots = try await client.userViews(userID: session.userID).filter {
+                !disabled.contains($0.Id) && ["", "mixed", mediaKind == .movie ? "movies" : "tvshows"].contains($0.CollectionType?.lowercased() ?? "")
+            }.map(\.Id)
+        }
+        var records: [MediaItem] = []
+        for root in roots {
+            try Task.checkCancellation()
+            if kind == .emby {
+                records += try await client.embyCatalogCandidates(userID: session.userID, tmdbIDs: ids, type: type, parentID: root)
+                    .map { map(item: $0).taggingLibrary(root) }
+            } else {
+                // Jellyfin ignores Emby's external-ID filter. Its typed title
+                // search provides leads only; stop at the first matching ID.
+                for item in items {
+                    for title in item.catalogLookupTitles {
+                        try Task.checkCancellation()
+                        let hits = try await client.searchItems(userID: session.userID, searchTerm: title, includeItemTypes: [type], limit: 20, parentID: root)
+                            .map { map(item: $0).taggingLibrary(root) }
+                            .filter { $0.locallyValidatedPlayableSource && HeroDiscoveryIdentityVerification.matches(item, $0) }
+                        records += hits
+                        if !hits.isEmpty { break }
+                    }
+                }
+            }
+        }
+        return records
+    }
 
     public func searchIncludingCredits(query: String, limit: Int, excludingLibraries disabled: [String]) async throws -> MediaSearchPage {
         let titles = try await search(query: query, limit: limit, excludingLibraries: disabled)

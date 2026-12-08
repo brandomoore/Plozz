@@ -15,8 +15,9 @@ public struct DiscoverRow: Identifiable {
 @MainActor
 @Observable
 public final class DiscoverBrowseModel {
+    public enum LibraryLookup: Sendable { case catalog, indexUpdate }
     public typealias Loader = @MainActor @Sendable (DiscoverFeed, Int) async throws -> DiscoverPage
-    public typealias LibraryResolver = @MainActor @Sendable ([MediaItem]) async -> [MediaItem]
+    public typealias LibraryResolver = @MainActor @Sendable ([MediaItem], LibraryLookup) async -> [MediaItem]
     public private(set) var rows = DiscoverFeed.defaultOrder.map { DiscoverRow(feed: $0) }
     public var visibleRows: [DiscoverRow] { rows.filter { filters.shows($0.feed) } }
     public var filters: DiscoverFilters {
@@ -44,7 +45,7 @@ public final class DiscoverBrowseModel {
         store: DiscoverFiltersStore,
         isCurrent: @escaping @MainActor @Sendable () -> Bool,
         pendingWatchedStates: @escaping @MainActor @Sendable () async -> [MediaItemMutation] = { [] },
-        resolveLibrarySources: @escaping LibraryResolver = { $0 },
+        resolveLibrarySources: @escaping LibraryResolver = { items, _ in items },
         loadPage: @escaping Loader
     ) {
         self.store = store
@@ -134,7 +135,7 @@ public final class DiscoverBrowseModel {
         }
     }
 
-    public func refreshLibrarySources() async {
+    public func refreshLibrarySources(_ lookup: LibraryLookup = .catalog) async {
         guard !Task.isCancelled, isCurrent() else { return }
         let token = generation
         let snapshot = rows
@@ -143,7 +144,7 @@ public final class DiscoverBrowseModel {
         guard !items.isEmpty else { return }
         let pendingBefore = await pendingWatchedStates()
         guard !Task.isCancelled, token == generation, isCurrent() else { return }
-        let refreshed = await resolveLibrarySources(items)
+        let refreshed = await resolveLibrarySources(items, lookup)
         let pendingAfter = await pendingWatchedStates()
         guard !Task.isCancelled, token == generation, isCurrent() else { return }
         guard refreshed.count == items.count else {

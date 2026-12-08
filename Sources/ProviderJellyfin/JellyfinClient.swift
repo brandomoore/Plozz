@@ -1305,6 +1305,23 @@ public struct JellyfinClient: Sendable {
 
     // MARK: Search
 
+    func embyCatalogCandidates(userID: String, tmdbIDs: [Int], type: String, parentID: String?) async throws -> [BaseItemDto] {
+        guard providerKind == .emby, !tmdbIDs.isEmpty, tmdbIDs.count <= 20 else { throw AppError.invalidResponse }
+        var query = [
+            URLQueryItem(name: "AnyProviderIdEquals", value: tmdbIDs.map { "tmdb.\($0)" }.joined(separator: ",")),
+            URLQueryItem(name: "IncludeItemTypes", value: type),
+            URLQueryItem(name: "Recursive", value: "true"),
+            URLQueryItem(name: "Fields", value: "ProviderIds"),
+            URLQueryItem(name: "EnableImages", value: "false"),
+            URLQueryItem(name: "EnableTotalRecordCount", value: "false"),
+            URLQueryItem(name: "Limit", value: "100")
+        ]
+        if let parentID { query.append(.init(name: "ParentId", value: parentID)) }
+        return try await http.decode(ItemsResponse.self, from: Endpoint(
+            path: "/Users/\(userID)/Items", queryItems: query, headers: authHeaders
+        ), baseURL: baseURL).Items
+    }
+
     /// `GET /Users/{userId}/Items?searchTerm=…` — a recursive, indexed search
     /// across the user's libraries for the given playable content types.
     func searchItems(

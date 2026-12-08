@@ -92,7 +92,7 @@ public struct DiscoverBrowseView<RowContent: View, PageActions: View, ScrollHead
         }
         .task(id: isActive ? libraryRefresh : nil) {
             guard isActive, let revision = libraryRefresh else { return }
-            await model.refreshLibrarySources()
+            await model.refreshLibrarySources(.indexUpdate)
             if !Task.isCancelled, libraryRefresh == revision { libraryRefresh = nil }
         }
         .onChange(of: isActive) {
@@ -139,7 +139,7 @@ public struct DiscoverBrowseView<RowContent: View, PageActions: View, ScrollHead
             #endif
             .modifier(EmptyDiscoverPagination(
                 nextPage: isActive && items.isEmpty && row.error == nil && row.nextPage != 1 ? row.nextPage : nil,
-                load: { await model.loadMore(row.feed) }
+                load: { await model.loadMoreVisibleItems(row.feed) }
             ))
             .accessibilityIdentifier("discover-row-\(row.feed.rawValue)")
         }
@@ -194,7 +194,9 @@ private struct EmptyDiscoverPagination: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onScrollVisibilityChange(threshold: 0.1) { isVisible = $0 }
-            .task(id: isVisible ? nextPage : nil) {
+            // Keep one task until the rail gains a match, fails, or leaves the
+            // viewport. Rekeying at every page can cancel the backfill itself.
+            .task(id: isVisible && nextPage != nil) {
                 if isVisible, nextPage != nil { await load() }
             }
     }

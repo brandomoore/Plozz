@@ -39,6 +39,17 @@ final class NativeSidebarHandoffTests: XCTestCase {
         XCTAssertGreaterThan(filter.frame.minX, heading.frame.maxX)
     }
 
+    func testAvailableNowReachesPopularMovieWithoutFocusingPlaceholders() {
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--discover-fixture", "--embedded-discover", "--sparse-owned-discover",
+                               "--exhausted-trending", "-AppleLanguages", "(en)"]
+        app.launch()
+        defer { app.terminate() }
+        XCTAssertTrue(app.staticTexts["No titles match these filters."].firstMatch.waitForExistence(timeout: 10))
+        let movie = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "popularMovies 61")).firstMatch
+        XCTAssertTrue(movie.waitForExistence(timeout: 10), app.debugDescription)
+    }
+
     func testDictatedSearchOpensNativeResultsFromPushedHomeDetail() throws {
         try verifyDictatedSearch(fromPlayer: false)
     }

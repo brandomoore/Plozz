@@ -127,6 +127,12 @@ records. It does not call PlaybackInfo or request media-source inventory. Missin
 records remain missing so the shared loader can retry/search without inventing
 ownership.
 
+Discover recovers missing library matches through the active viewer. Emby can
+look up a page of TMDb IDs in one request. Jellyfin ignores that filter, so it
+uses typed title searches instead. If any libraries are disabled, the lookup
+searches only eligible library roots. A candidate still needs matching external
+identity and a live, playable library record before it earns an owned badge.
+
 Movie and series `Thumb` images populate the shared `landscapeCard` artwork
 placement, independently of Home/detail backdrop ordering. The same mapping
 applies to Emby. Only advertised images are used; episode thumbnails keep their

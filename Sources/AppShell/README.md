@@ -139,6 +139,8 @@ registry.
   narrow typed library results.
   Available now requires verified access through the
   active profile's enabled libraries, never Seerr's global availability alone.
+  An empty or stale identity index does not prevent Plex, Jellyfin, or Emby
+  from finding a verified local copy on a new Discover page.
   Available now hides both upcoming feeds and suspends their page requests;
   turning it off restores their retained pages or loads their first page.
   Changing filters resets each horizontal rail to its leading edge without

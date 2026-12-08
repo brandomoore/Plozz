@@ -173,7 +173,7 @@ final class DiscoverBrowseModelTests: XCTestCase {
         let probe = Probe()
         let model = DiscoverBrowseModel(
             store: .init(defaults: defaults), isCurrent: { probe.allowed },
-            resolveLibrarySources: { items in
+            resolveLibrarySources: { items, _ in
                 items.map {
                     var item = $0
                     item.locallyValidatedPlayableSource = true
@@ -293,7 +293,7 @@ final class DiscoverBrowseModelTests: XCTestCase {
         let item = MediaItem(id: "movie", title: "Movie", kind: .movie)
         let model = DiscoverBrowseModel(
             store: .init(defaults: defaults), isCurrent: { true },
-            resolveLibrarySources: { _ in [item] }
+            resolveLibrarySources: { _, _ in [item] }
         ) { _, _ in DiscoverPage(items: [item], nextPage: nil) }
         model.filters.hideWatched = true
         await model.loadMore(.trending)
@@ -346,7 +346,7 @@ final class DiscoverBrowseModelTests: XCTestCase {
         serverItem.sources = [.init(accountID: "jellyfin", itemID: "movie", kind: .movie)]
         let model = DiscoverBrowseModel(
             store: .init(defaults: defaults), isCurrent: { true },
-            resolveLibrarySources: { _ in [serverItem] }
+            resolveLibrarySources: { _, _ in [serverItem] }
         ) { _, _ in DiscoverPage(items: [serverItem], nextPage: nil) }
         model.filters.hideWatched = true
         await model.loadMore(.trending)

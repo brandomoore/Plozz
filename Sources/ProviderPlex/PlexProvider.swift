@@ -7,7 +7,7 @@ import CoreNetworking
 /// Holds an authenticated `PlexClient` and maps Plex `Metadata`/`Directory`
 /// onto the provider-agnostic `CoreModels` types. Feature modules depend only on
 /// `MediaProvider`; this is the single place Plex specifics live.
-public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProviding, AuthenticatedHTTPOriginProviding, ServerAddressUpdating {
+public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandidateProviding, AuthenticatedHTTPOriginProviding, ServerAddressUpdating {
     public func downloadVersionItems(ids: [String]) async throws -> [MediaItem] {
         try await libraryItems(ids: ids)
     }
@@ -709,15 +709,19 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryTitleBatchProv
         return await stampExtras(metadata.map { map(metadata: $0) })
     }
 
-    public func libraryCandidates(titles: [String], kind: MediaItemKind) async throws -> [MediaItem] {
-        try Task.checkCancellation()
-        guard !titles.isEmpty else { return [] }
-        guard titles.count <= 20, titles.allSatisfy({ !$0.isEmpty }),
-              kind == .movie || kind == .series,
+    public func libraryCandidates(for items: [MediaItem], kind: MediaItemKind, excludingLibraries: [String]) async throws -> [MediaItem] {
+        guard items.count <= 20, kind == .movie || kind == .series,
               let type = Self.sectionType(forContainerKind: kind) else { throw AppError.invalidResponse }
+        let titles = Set(items.flatMap(\.catalogLookupTitles)).sorted()
         // PMS can report tmdb:// in the record but return nothing for that GUID
         // filter. Its comma-separated title filter finds candidate rating keys.
-        return try await client.libraryCandidates(titles: titles, type: type).map(map(metadata:))
+        var records: [MediaItem] = []
+        for start in stride(from: 0, to: titles.count, by: 20) {
+            try Task.checkCancellation()
+            let batch = Array(titles[start..<min(start + 20, titles.count)])
+            records += try await client.libraryCandidates(titles: batch, type: type).map(map(metadata:))
+        }
+        return records.filter { item in item.libraryID.map { !excludingLibraries.contains($0) } ?? true }
     }
 
     public func item(id: String) async throws -> MediaItem {

@@ -26,6 +26,7 @@ struct DiscoverBrowseFixture: View {
         let shortPage = ProcessInfo.processInfo.arguments.contains("--short-discover")
         let slowPage = ProcessInfo.processInfo.arguments.contains("--slow-page-discover")
         let sparse = ProcessInfo.processInfo.arguments.contains("--sparse-owned-discover")
+        let emptyTrending = ProcessInfo.processInfo.arguments.contains("--exhausted-trending")
         self.sparse = sparse
         if sparse { DiscoverFiltersStore(defaults: defaults).save(.init(availableNow: true)) }
         _model = State(initialValue: DiscoverBrowseModel(
@@ -33,12 +34,12 @@ struct DiscoverBrowseFixture: View {
         ) { feed, page in
             if slowPage && page > 1 { try await Task.sleep(for: .seconds(3)) }
             if failure || (failedPage && page == 2) { throw AppError.serverUnreachable }
-            if empty { return DiscoverPage(items: [], nextPage: nil) }
+            if empty || (emptyTrending && feed == .trending) { return DiscoverPage(items: [], nextPage: nil) }
             let count = shortPage ? 3 : 20
             return DiscoverPage(items: (0..<count).map { index in
                 MediaItem(
                     id: "\(feed.rawValue)-\(page)-\(index)",
-                    title: "Title \((page - 1) * count + index + 1)",
+                    title: "\(emptyTrending ? feed.rawValue : "Title") \((page - 1) * count + index + 1)",
                     kind: feed.kind ?? .movie,
                     isPlayed: index % 3 == 2,
                     availability: index % 3 == 1 ? .unknown : nil,

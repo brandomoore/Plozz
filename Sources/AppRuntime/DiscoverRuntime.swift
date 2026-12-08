@@ -23,9 +23,9 @@ public enum DiscoverRuntime {
         let current: @MainActor @Sendable () -> Bool = {
             isCurrent() && seer.connectionRevision == revision
         }
-        let resolve: DiscoverBrowseModel.LibraryResolver = { items in
+        let resolve: DiscoverBrowseModel.LibraryResolver = { items, lookup in
             await resolveLibrarySources(items, accounts: accounts, identitySources: identitySources,
-                                        visibility: visibility, isCurrent: current)
+                                        visibility: visibility, lookup: lookup, isCurrent: current)
         }
         return DiscoverBrowseModel(
             store: DiscoverFiltersStore(namespace: namespace),
@@ -56,7 +56,7 @@ public enum DiscoverRuntime {
             }
             try Task.checkCancellation()
             guard current() else { throw CancellationError() }
-            let items = await resolve(result.items)
+            let items = await resolve(result.items, .catalog)
             try Task.checkCancellation()
             guard current() else { throw CancellationError() }
             return DiscoverPage(items: items, nextPage: result.nextPage)
@@ -66,44 +66,42 @@ public enum DiscoverRuntime {
     nonisolated static func resolveLibrarySources(
         _ items: [MediaItem], accounts: [ResolvedAccount],
         identitySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef],
-        visibility: HomeLibraryVisibility, isCurrent: @escaping @MainActor @Sendable () -> Bool
+        visibility: HomeLibraryVisibility, lookup: DiscoverBrowseModel.LibraryLookup = .catalog,
+        isCurrent: @escaping @MainActor @Sendable () -> Bool
     ) async -> [MediaItem] {
         guard !Task.isCancelled, await isCurrent() else { return [] }
         let accountIDs = Set(accounts.map(\.account.id))
-        let indexedSources: @Sendable (MediaItem) -> [MediaSourceRef] = { item in
+        let resolver = HeroDiscoveryRuntime(accounts: accounts, identitySources: { item in
             identitySources(item).filter { accountIDs.contains($0.accountID) }
+        }, allowsDiscovery: { await isCurrent() })
+        var result = await resolver.resolveLibrarySources(in: items, visibility: visibility)
+        guard result.count == items.count, !Task.isCancelled, await isCurrent() else { return [] }
+        // On an index update, revalidate the changed index, not every title search
+        // on every previously loaded page. Recover a lost prior copy if necessary.
+        let missing = result.indices.filter {
+            !result[$0].locallyValidatedPlayableSource && (lookup != .indexUpdate || items[$0].locallyValidatedPlayableSource)
+                && MediaItemIdentity.hasStrongRetargetIdentity(items[$0])
         }
+        guard !missing.isEmpty else { return result }
         // This lookup belongs to this page and viewer only. Never publish search
         // suggestions to the shared identity index or cache them as ownership.
         let suggestions = IdentityIndex()
-        var libraryBySource: [String: String] = [:]
-        var titlesByKind: [MediaItemKind: Set<String>] = [:]
-        if accounts.contains(where: { $0.provider is any LibraryTitleBatchProviding }) {
-            for item in items where item.kind == .movie || item.kind == .series {
-                guard MediaItemIdentity.hasStrongRetargetIdentity(item), indexedSources(item).isEmpty else { continue }
-                for title in [item.title, item.originalTitle] {
-                    if let title = title?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
-                        titlesByKind[item.kind, default: []].insert(title)
-                    }
-                }
-            }
-        }
+        let candidates = missing.map { items[$0] }
+        let scope = LibraryMatchScope(accountIDs: accountIDs, disabledKeys: visibility.disabledKeys)
         for account in accounts {
-            guard let provider = account.provider as? any LibraryTitleBatchProviding else { continue }
+            guard let provider = account.provider as? any LibraryCatalogCandidateProviding else { continue }
             do {
                 for kind in [MediaItemKind.movie, .series] {
-                    guard let titles = titlesByKind[kind]?.sorted() else { continue }
+                    let titles = candidates.filter { $0.kind == kind }
                     for start in stride(from: 0, to: titles.count, by: 20) {
                         guard !Task.isCancelled, await isCurrent() else { return [] }
                         let batch = Array(titles[start..<min(start + 20, titles.count)])
-                        let records = try await provider.libraryCandidates(titles: batch, kind: kind)
-                        var eligible: [MediaItem] = []
-                        for item in records where item.kind == kind && !item.id.isEmpty && item.locallyValidatedPlayableSource {
-                            if let library = item.libraryID {
-                                guard visibility.isEnabled("\(account.account.id):\(library)") else { continue }
-                                libraryBySource["\(account.account.id):\(item.id)"] = library
-                            }
-                            eligible.append(item)
+                        let records = try await provider.libraryCandidates(
+                            for: batch, kind: kind, excludingLibraries: scope.disabledLibraryIDs(for: account.account.id)
+                        )
+                        let eligible = records.filter { item in
+                            item.kind == kind && !item.id.isEmpty && item.locallyValidatedPlayableSource
+                                && (item.libraryID.map { visibility.isEnabled("\(account.account.id):\($0)") } ?? true)
                         }
                         await suggestions.ingest(eligible, accountID: account.account.id)
                     }
@@ -114,16 +112,13 @@ public enum DiscoverRuntime {
             }
         }
         let snapshot = await suggestions.snapshot()
-        let resolver = HeroDiscoveryRuntime(accounts: accounts, identitySources: { [libraryBySource] item in
-            let indexed = indexedSources(item)
-            guard indexed.isEmpty else { return indexed }
-            return snapshot.sourceRefs(for: item).map { source in
-                var ref = source
-                ref.libraryID = libraryBySource[source.id]
-                return ref
-            }
+        let recovery = HeroDiscoveryRuntime(accounts: accounts, identitySources: { item in
+            snapshot.sourceRefs(for: item)
         }, allowsDiscovery: { await isCurrent() })
-        return await resolver.resolveLibrarySources(in: items, visibility: visibility)
+        let recovered = await recovery.resolveLibrarySources(in: candidates, visibility: visibility)
+        guard recovered.count == missing.count, !Task.isCancelled, await isCurrent() else { return [] }
+        for (index, item) in zip(missing, recovered) { result[index] = item }
+        return result
     }
 
     static func publicPage(

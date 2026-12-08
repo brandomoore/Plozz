@@ -35,10 +35,10 @@ It participates alongside the other
   A title can return cast names without tag IDs. They remain display credits;
   only role tags that can open a native filmography become Search person rows.
 
-- Discover checks missing index entries against the active Plex viewer's
-  library in batches of titles. A title hit only identifies a candidate rating
-  key: the live local record must still match the catalog ID, media kind and
-  library visibility before the card loses its Add mark or enters Available Now.
+- When the index has no verified copy, Discover checks the active Plex
+  viewer's library in batches of titles. A title hit only identifies a candidate
+  rating key: the live local record must still match the catalog ID, media kind
+  and library visibility before the binoculars disappear or Available now includes it.
 
 - On-demand episode subtitle search keeps Plex's item-specific ranking, excluding
   release names that identify another series or episode. When that leaves no

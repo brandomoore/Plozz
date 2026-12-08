@@ -20,8 +20,21 @@ public extension DownloadVersionBatchProviding {
     func downloadVersionItem(id: String) async throws -> MediaItem { try await item(id: id) }
 }
 
-/// A library can suggest local records for a page of catalog titles in one
-/// request. A title hit is not proof of identity or playback access.
-public protocol LibraryTitleBatchProviding: MediaProvider {
-    func libraryCandidates(titles: [String], kind: MediaItemKind) async throws -> [MediaItem]
+/// Suggest viewer-scoped local records for up to 20 catalog titles of one kind.
+/// The caller still verifies identity, library visibility and playback access.
+public protocol LibraryCatalogCandidateProviding: MediaProvider {
+    func libraryCandidates(for items: [MediaItem], kind: MediaItemKind, excludingLibraries: [String]) async throws -> [MediaItem]
+}
+
+public extension MediaItem {
+    var catalogLookupTitles: [String] {
+        var titles: [String] = []
+        for value in [title, originalTitle].compactMap({ $0 }) {
+            let term = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !term.isEmpty && !titles.contains(where: { $0.caseInsensitiveCompare(term) == .orderedSame }) {
+                titles.append(term)
+            }
+        }
+        return titles
+    }
 }
