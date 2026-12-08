@@ -2,6 +2,7 @@
 import CoreModels
 import CoreNetworking
 import CoreUI
+import FeatureHomeCore
 import FeaturePlayback
 import Observation
 import SwiftUI
@@ -113,6 +114,25 @@ final class PlozziOSPlayerOrientation {
         // Compare independently of rotation while UIKit transitions between coordinate spaces.
         return abs(min(windowSize.width, windowSize.height) - min(screenSize.width, screenSize.height)) < 1
             && abs(max(windowSize.width, windowSize.height) - max(screenSize.width, screenSize.height)) < 1
+    }
+
+    /// An upright phone shows the pre-play version list in portrait, then rotates
+    /// once the viewer chooses. A title known to have one version plays landscape
+    /// at once; an unknown inventory waits in portrait and rotates as soon as no
+    /// choice is needed. Handoffs inside the player never use this.
+    static func opensForVersionChoice(
+        _ request: PlozziOSPlaybackRequest,
+        preference: PlaybackOrientation,
+        versionSelectionMode: PlaybackVersionSelectionMode?,
+        deviceOrientation: UIDeviceOrientation
+    ) -> Bool {
+        let item = request.item
+        return !request.hasResolvedLinkSource
+            && (versionSelectionMode == nil || versionSelectionMode == .askEveryTime)
+            && !mask(for: preference).contains(.portrait)
+            && !deviceOrientation.isLandscape
+            && [.movie, .episode].contains(item.kind) && item.youTubeTrailerVideoID == nil
+            && PlayerVersionSelection.versions(for: item).count != 1
     }
 
     func updatePreference(_ value: PlaybackOrientation) {
@@ -487,12 +507,14 @@ extension View {
     func plozziOSPlayerCover<Content: View>(
         item: Binding<PlozziOSPlaybackRequest?>,
         orientation: PlaybackOrientation,
+        versionSelectionMode: PlaybackVersionSelectionMode?,
         @ViewBuilder content: @escaping (PlozziOSPlaybackRequest, PlozziOSPlayerOrientation) -> Content
     ) -> some View {
         background {
             PlozziOSPlayerPresentation(
                 item: item,
                 preference: UIDevice.current.userInterfaceIdiom == .phone ? orientation : .auto,
+                versionSelectionMode: versionSelectionMode,
                 content: content
             )
                 .frame(width: 0, height: 0)
@@ -641,6 +663,7 @@ struct PlozziOSPlayerPresentation<Content: View>: UIViewControllerRepresentable 
     @Environment(\.self) private var environment
     @Binding var item: PlozziOSPlaybackRequest?
     let preference: PlaybackOrientation
+    let versionSelectionMode: PlaybackVersionSelectionMode?
     let content: (PlozziOSPlaybackRequest, PlozziOSPlayerOrientation) -> Content
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -656,6 +679,7 @@ struct PlozziOSPlayerPresentation<Content: View>: UIViewControllerRepresentable 
         let coordinator = context.coordinator
         coordinator.request = item
         coordinator.preference = preference
+        coordinator.versionSelectionMode = versionSelectionMode
         coordinator.makeContent = { request, orientation in
             AnyView(PresentationContent(request: request, orientation: orientation, content: content)
                 .environment(\.self, environment))
@@ -702,6 +726,8 @@ struct PlozziOSPlayerPresentation<Content: View>: UIViewControllerRepresentable 
         var request: PlozziOSPlaybackRequest?
         var presentedID: UUID?
         var preference: PlaybackOrientation = .auto
+        var versionSelectionMode: PlaybackVersionSelectionMode? = .automatic
+        var deviceOrientation: () -> UIDeviceOrientation = { UIDevice.current.orientation }
         var makeContent: ((PlozziOSPlaybackRequest, PlozziOSPlayerOrientation) -> AnyView)?
         var clearRequest: ((UUID) -> Void)?
         private var transitioning = false
@@ -749,13 +775,20 @@ struct PlozziOSPlayerPresentation<Content: View>: UIViewControllerRepresentable 
             var presenter: UIViewController = anchor
             while let parent = presenter.parent { presenter = parent }
             guard presenter.presentedViewController == nil, !presenter.isBeingDismissed else { return }
-            let orientation = PlozziOSPlayerOrientation(preference: preference, isPlaybackActive: true)
-            if let window = presenter.view.window {
-                orientation.updateAvailability(PlozziOSPlayerOrientation.supportsPreference(
+            let supportsPreference = presenter.view.window.map { window in
+                PlozziOSPlayerOrientation.supportsPreference(
                     idiom: presenter.traitCollection.userInterfaceIdiom,
                     windowSize: window.bounds.size, screenSize: window.screen.bounds.size
-                ))
-            }
+                )
+            } ?? false
+            let choosesVersionFirst = supportsPreference && PlozziOSPlayerOrientation.opensForVersionChoice(
+                request, preference: preference, versionSelectionMode: versionSelectionMode,
+                deviceOrientation: deviceOrientation()
+            )
+            let orientation = PlozziOSPlayerOrientation(
+                preference: preference, isPlaybackActive: !choosesVersionFirst
+            )
+            orientation.updateAvailability(supportsPreference)
             orientation.close = { [weak self] in self?.close(request.id) }
             let host = PlozziOSOrientationHostingController(
                 rootView: makeContent(request, orientation), orientation: orientation

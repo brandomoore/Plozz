@@ -708,7 +708,8 @@ struct PlozziOSHomeView: View {
         .onDisappear { pendingResumeRequest = nil }
         .externalMediaOpeningFailures(externalOpening)
         .plozziOSPlayerCover(
-            item: $playbackRequest, orientation: appModel.settings.playback.settings.orientation
+            item: $playbackRequest, orientation: appModel.settings.playback.settings.orientation,
+            versionSelectionMode: appModel.settings.playback.settings.versionSelectionMode
         ) { request, orientation in
             if let provider = appModel.provider(for: request.item) {
                 PlozziOSPlayerView(request: request, provider: provider, orientation: orientation)

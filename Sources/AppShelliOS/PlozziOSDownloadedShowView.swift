@@ -168,7 +168,8 @@ struct PlozziOSDownloadedShowView: View {
             playbackRequest = request
         }
         .plozziOSPlayerCover(
-            item: $playbackRequest, orientation: appModel.settings.playback.settings.orientation
+            item: $playbackRequest, orientation: appModel.settings.playback.settings.orientation,
+            versionSelectionMode: appModel.settings.playback.settings.versionSelectionMode
         ) { [appModel] request, orientation in
             if let provider = appModel.provider(for: request.item) {
                 PlozziOSPlayerView(request: request, provider: provider, orientation: orientation)
