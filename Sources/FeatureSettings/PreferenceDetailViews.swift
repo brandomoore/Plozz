@@ -1116,6 +1116,17 @@ struct PlaybackDetailView: View {
             ) {
                 Toggle("Seek without pausing", isOn: $playback.settings.seekWithoutPausing)
                     .settingsSearchAnchor("seek-without-pausing")
+            },
+            SettingsSplitRow(
+                id: "show-controls-on-skip",
+                title: "Show controls when skipping"
+            ) {
+                SettingsDescribedControl {
+                    Toggle("Show controls when skipping", isOn: $playback.settings.showsControlsOnSkip)
+                        .settingsSearchAnchor("show-controls-on-skip")
+                } description: {
+                    Text("When off, left and right show only a small arrow with the skipped time.")
+                }
             }
         ]
     }

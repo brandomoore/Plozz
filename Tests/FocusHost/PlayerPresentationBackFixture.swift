@@ -73,6 +73,10 @@ struct PlayerPresentationBackFixture: View {
         .environment(\.locale, Locale(identifier: "en_US"))
         .environment(\.colorScheme, .dark)
         .environment(\.themePalette, .dark)
+        .onChange(of: state.player?.controls.skipGesture.badgeSeconds) { _, seconds in
+            guard let seconds, let gesture = state.player?.controls.skipGesture else { return }
+            state.skipBadgeEvidence = "\(gesture.hintForward ? "forward" : "backward"):\(Int(seconds))"
+        }
         .onReceive(
             NotificationCenter.default.publisher(for: UIFocusSystem.didUpdateNotification)
         ) { notification in
@@ -110,6 +114,9 @@ struct PlayerPresentationBackFixture: View {
             marker("player-back-surface-focus", String(state.surfaceFocused))
             marker("player-back-controls", String(state.player?.controls.controlsVisible == true))
             marker("player-back-panel", String(state.player?.controls.isPanelOpen == true))
+            if let badge = state.skipBadgeEvidence {
+                marker("player-skip-badge", badge)
+            }
             if state.provider.nextEpisode != nil {
                 marker("player-back-selected-version", state.selectedVersion ?? "none")
                 marker("player-up-next-countdown", String(state.player?.controls.upNextCard.advanceAtSeconds != nil))
@@ -159,6 +166,8 @@ private final class PlayerPresentationBackState {
     var rateLimitNextPreparation = ProcessInfo.processInfo.arguments.contains("--player-rate-limited")
     var surfaceFocused = false
     var selectedVersion: String?
+    /// Latest side-badge reading, latched because the badge itself only lasts a second.
+    var skipBadgeEvidence: String?
 
     init() {
         let suite = "com.thatcube.Plozz.FocusHost.PlayerPresentationBack"
@@ -171,6 +180,7 @@ private final class PlayerPresentationBackState {
         settings.settings.useCommunityMarkers = false
         settings.settings.fadeOnDynamicRangeChange = false
         settings.settings.fadeOnFrameRateChange = false
+        settings.settings.showsControlsOnSkip = !arguments.contains("--hide-controls-on-skip")
         self.settings = settings
         preferences = VersionPreferenceStore(defaults: defaults)
         if arguments.contains("--player-up-next-versions") {

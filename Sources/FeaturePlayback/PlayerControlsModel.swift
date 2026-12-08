@@ -344,6 +344,14 @@ public final class SkipGestureModel {
     /// position or pause playback.
     public var seekWithoutPausing: Bool = true
 
+    /// Mirrors ``PlaybackSettings/showsControlsOnSkip``. When false, a skip while the
+    /// transport is hidden shows only the side badge.
+    public var revealsControls: Bool = true
+
+    /// Seconds moved by the current run of skips in the ``hintForward`` direction,
+    /// shown by the side badge while the transport stays hidden; `nil` otherwise.
+    public var badgeSeconds: TimeInterval?
+
     /// Whether the last skip was forward; drives which glyph the hint shows.
     public var hintForward: Bool = true
     /// True while the transient skip indicator is on screen.

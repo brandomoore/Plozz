@@ -28,6 +28,41 @@ final class PlayerInfoRevealRemoteTests: XCTestCase {
                        "focus=\(app.staticTexts["player-marker-focus"].label) skip=\(skip.frame)")
     }
 
+    func testRightArrowSeekRevealsHiddenTransport() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--player-presentation-back-fixture"]
+        app.launch()
+        defer { app.terminate() }
+        expect(app, "player-back-phase", "ready")
+        expect(app, "player-back-surface-focus", "true")
+        expect(app, "player-back-controls", "false")
+        XCUIRemote.shared.press(.right)
+        capture(app, name: "right-arrow-seek")
+        expect(app, "player-back-controls", "true")
+    }
+
+    func testRightArrowWithControlsOffShowsSideBadgeOnly() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--player-presentation-back-fixture", "--hide-controls-on-skip"]
+        app.launch()
+        defer { app.terminate() }
+        expect(app, "player-back-phase", "ready")
+        expect(app, "player-back-surface-focus", "true")
+        expect(app, "player-back-controls", "false")
+        XCUIRemote.shared.press(.right)
+        XCUIRemote.shared.press(.right)
+        // Quick repeats add up; the transport never appears.
+        expect(app, "player-skip-badge", "forward:20")
+        XCTAssertEqual(app.staticTexts["player-back-controls"].label, "false")
+        capture(app, name: "right-arrow-side-badge")
+        let badge = app.descendants(matching: .any)["player-skip-side-badge"]
+        let gone = NSPredicate { _, _ in !badge.exists }
+        XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: gone, object: nil)], timeout: 3), .completed)
+        expect(app, "player-back-controls", "false")
+    }
+
     /// The native focus item is the Skip button itself, not a full-screen host that merely contains it.
     private func nativeFocusIsOn(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
         guard element.exists else { return false }

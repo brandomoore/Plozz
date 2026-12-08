@@ -361,6 +361,7 @@ struct PlayerControls: View {
             // rest of the player uses. In here it shares the cluster's coordinate
             // space, so the same constant means the same thing for both.
             optionsPanelLayer
+            SkipSideBadge(model: model.skipGesture)
         }
         .ignoresSafeArea()
         .animation(.easeInOut(duration: 0.3), value: styleEditing)

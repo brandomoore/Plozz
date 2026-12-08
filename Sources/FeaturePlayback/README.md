@@ -2800,6 +2800,12 @@ reduce the level, then reverse at level 1 without discarding the preview positio
 The timeline shows a directional circle beside the timestamp, with levels 2–8
 outside it; rewind feedback sits on the left and forward feedback on the right.
 
+Short skips reveal the transport by default. With **Show controls when skipping**
+off, a skip while the transport is hidden leaves it hidden and shows
+`SkipSideBadge` for one second: a direction arrow and the time moved, on the side
+being skipped toward. Quick repeats in one direction add up; reversing starts a
+new count. A skip while the transport is already visible behaves as before.
+
 Scanning moves only the existing scrub timeline and thumbnail preview, not the
 engine's playback rate or seek queue. Select commits once and preserves the
 pre-scrub play/pause intent; Play/Pause commits and resumes. Back cancels without

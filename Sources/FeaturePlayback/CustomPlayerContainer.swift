@@ -281,6 +281,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     }
     private var refreshTask: Task<Void, Never>?
     private var skipHintTask: Task<Void, Never>?
+    private var skipBadgeTask: Task<Void, Never>?
     private var scanTask: Task<Void, Never>?
     private var remoteScanActive = false
     private var swipePreviewCadence = ScrubPreviewCadence()
@@ -1654,8 +1655,28 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             let base = model.pendingSeekTarget ?? model.currentSeconds
             let target = min(max(0, base + seconds), model.duration)
             actions.seek(target)
-            flashControls()
-            flashSkipHint(forward: seconds > 0)
+            if model.skipGesture.revealsControls || model.controlsVisible {
+                skipBadgeTask?.cancel()
+                model.skipGesture.badgeSeconds = nil
+                flashControls()
+                flashSkipHint(forward: seconds > 0)
+            } else if target != base {
+                flashSkipBadge(moved: abs(target - base), forward: seconds > 0)
+            }
+        }
+    }
+
+    /// Side badge for "Show controls when skipping" off: quick repeats in one
+    /// direction add up; reversing starts a new count.
+    private func flashSkipBadge(moved: TimeInterval, forward: Bool) {
+        let running = model.skipGesture.hintForward == forward ? (model.skipGesture.badgeSeconds ?? 0) : 0
+        model.skipGesture.hintForward = forward
+        model.skipGesture.badgeSeconds = running + moved
+        skipBadgeTask?.cancel()
+        skipBadgeTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let self, !Task.isCancelled else { return }
+            self.model.skipGesture.badgeSeconds = nil
         }
     }
 
@@ -1906,6 +1927,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         autoHideTask?.cancel()
         refreshTask?.cancel()
         skipHintTask?.cancel()
+        skipBadgeTask?.cancel()
         scanTask?.cancel()
         swipePreviewTask?.cancel()
     }

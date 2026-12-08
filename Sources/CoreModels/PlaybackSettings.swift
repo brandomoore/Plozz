@@ -149,6 +149,11 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
     /// accidental seeks impossible while playing.
     public var seekWithoutPausing: Bool
 
+    /// Whether a left/right skip reveals the transport. ON (default) keeps the
+    /// historic behaviour. OFF leaves hidden controls hidden and shows only a brief
+    /// badge on the side being skipped toward, with the skipped amount.
+    public var showsControlsOnSkip: Bool
+
     /// Whether finishing an episode automatically starts the next one.
     ///
     /// ON by default — that is what the player has always done, and it is what
@@ -256,6 +261,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         discPlayback: DiscPlaybackBehavior = .playVideo,
         syncWatchAcrossServers: Bool = true,
         seekWithoutPausing: Bool = true,
+        showsControlsOnSkip: Bool = true,
         autoPlayNextEpisode: Bool = true,
         autoPlayNextPlaylistItem: Bool = true,
         showUpNextCard: Bool = true,
@@ -304,6 +310,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         self.discPlayback = discPlayback
         self.syncWatchAcrossServers = syncWatchAcrossServers
         self.seekWithoutPausing = seekWithoutPausing
+        self.showsControlsOnSkip = showsControlsOnSkip
         self.autoPlayNextEpisode = autoPlayNextEpisode
         self.autoPlayNextPlaylistItem = autoPlayNextPlaylistItem
         self.showUpNextCard = showUpNextCard
@@ -491,6 +498,7 @@ public extension PlaybackSettings {
         case rememberVersionPerSeries
         case syncWatchAcrossServers
         case seekWithoutPausing
+        case showsControlsOnSkip
         case autoPlayNextEpisode
         case autoPlayNextPlaylistItem
         case showUpNextCard
@@ -616,6 +624,9 @@ public extension PlaybackSettings {
         self.seekWithoutPausing =
             (try? container.decodeIfPresent(Bool.self, forKey: .seekWithoutPausing))
             .flatMap { $0 } ?? defaults.seekWithoutPausing
+        self.showsControlsOnSkip =
+            (try? container.decodeIfPresent(Bool.self, forKey: .showsControlsOnSkip))
+            .flatMap { $0 } ?? defaults.showsControlsOnSkip
         // Defaults ON for upgrading installs, which is the behaviour they already
         // had — this setting only ever takes something away.
         self.autoPlayNextEpisode =
@@ -721,6 +732,7 @@ public extension PlaybackSettings {
         try container.encode(rememberVersionPerSeries, forKey: .rememberVersionPerSeries)
         try container.encode(syncWatchAcrossServers, forKey: .syncWatchAcrossServers)
         try container.encode(seekWithoutPausing, forKey: .seekWithoutPausing)
+        try container.encode(showsControlsOnSkip, forKey: .showsControlsOnSkip)
         try container.encode(autoPlayNextEpisode, forKey: .autoPlayNextEpisode)
         try container.encode(autoPlayNextPlaylistItem, forKey: .autoPlayNextPlaylistItem)
         try container.encode(showUpNextCard, forKey: .showUpNextCard)
