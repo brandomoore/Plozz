@@ -1515,8 +1515,10 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     }
 
     func handleSurfaceTap() {
-        guard focusContext == .surface, !model.isScrubbing, model.skipGesture.revealsControlsOnTap else { return }
+        guard focusContext == .surface, !model.isScrubbing else { return }
         if !model.controlsVisible {
+            // "Show controls on tap" off: a tap never brings them up, but still hides them.
+            guard model.skipGesture.revealsControlsOnTap else { return }
             model.timelineClock.isEnabled = false
             flashControls()
         } else if !model.timelineClock.isEnabled {
@@ -1656,8 +1658,6 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             let target = min(max(0, base + seconds), model.duration)
             actions.seek(target)
             if model.skipGesture.revealsControls || model.controlsVisible {
-                skipBadgeTask?.cancel()
-                model.skipGesture.badgeSeconds = nil
                 flashControls()
                 flashSkipHint(forward: seconds > 0)
             } else if target != base {
@@ -1701,8 +1701,15 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     // MARK: Controls visibility
 
     private func flashControls() {
+        clearSkipBadge()
         model.controlsVisible = true
         scheduleAutoHide()
+    }
+
+    /// The side badge only stands in for hidden controls; drop it once they show.
+    private func clearSkipBadge() {
+        skipBadgeTask?.cancel()
+        model.skipGesture.badgeSeconds = nil
     }
 
     private func hideControls() {
@@ -1839,6 +1846,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         model.controlsVisible = true
         model.controlBar.entry = entry
         model.controlBarVisible = true
+        clearSkipBadge()
         setSurfaceRecognizers(enabled: false)
         controlBarHost?.view.isUserInteractionEnabled = true
         playerInputView.allowsFocus = false
