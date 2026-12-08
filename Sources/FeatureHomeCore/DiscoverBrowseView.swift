@@ -10,6 +10,7 @@ public struct DiscoverBrowseView<RowContent: View, PageActions: View, ScrollHead
     @State private var pendingLoad: Task<Void, Never>?
     @Environment(\.plozzMetrics) private var metrics
     @Environment(\.plozzNavigationContentInset) private var navigationInset
+    @Environment(\.shimmerAnimationsEnabled) private var shimmerEnabled
     private let isActive: Bool
     private let embeddedInSearch: Bool
     private let pageActions: PageActions
@@ -109,14 +110,15 @@ public struct DiscoverBrowseView<RowContent: View, PageActions: View, ScrollHead
 
     private func feedRows(_ model: DiscoverBrowseModel) -> some View {
         ForEach(model.visibleRows) { row in
-            let items = row.items.filter(model.filters.includes)
+            let items = row.displayedItems.filter(model.filters.includes)
             let showsPlaceholders = row.isLoading
                 || (items.isEmpty && row.nextPage != nil && row.error == nil)
             VStack(alignment: .leading, spacing: 12) {
                 if items.isEmpty && !showsPlaceholders {
                     MediaRowHeader(title: Text(row.feed.title), leadingInset: horizontalInset)
                 } else {
-                    DiscoverRailPagination(isActive: isActive, canPaginate: !items.isEmpty) { loadMore in
+                    DiscoverRailPagination(isActive: isActive, endID: items.last?.stablePresentationID,
+                                           pageCommitted: !row.items.isEmpty) { loadMore in
                         rowContent(row.feed, items, showsPlaceholders, loadMore)
                     } load: {
                         await model.loadMoreVisibleItems(row.feed)
@@ -141,6 +143,7 @@ public struct DiscoverBrowseView<RowContent: View, PageActions: View, ScrollHead
                 nextPage: isActive && items.isEmpty && row.error == nil && row.nextPage != 1 ? row.nextPage : nil,
                 load: { await model.loadMoreVisibleItems(row.feed) }
             ))
+            .environment(\.shimmerAnimationsEnabled, shimmerEnabled && isActive && (row.isLoading || !items.isEmpty))
             .accessibilityIdentifier("discover-row-\(row.feed.rawValue)")
         }
     }
@@ -167,18 +170,20 @@ public struct DiscoverBrowseView<RowContent: View, PageActions: View, ScrollHead
     /// Keep the same scrolling rail when Search covers it, but cancel its pending page.
     private struct DiscoverRailPagination<Content: View>: View {
         let isActive: Bool
-        let canPaginate: Bool
+        let endID: String?
+        let pageCommitted: Bool
         @ViewBuilder let content: ((@MainActor () async -> Void)?) -> Content
         let load: @MainActor () async -> Void
-        @State private var request = 0
+        @State private var requestedEnd: String?
 
         var body: some View {
-            content(canPaginate ? { @MainActor in request &+= 1 } : nil)
-                .task(id: isActive && canPaginate && request != 0 ? request : nil) {
-                    guard isActive, canPaginate, request != 0 else { return }
-                    let current = request
-                    await load()
-                    if !Task.isCancelled, current == request { request = 0 }
+            content(endID != nil ? { @MainActor in requestedEnd = endID } : nil)
+                .task(id: isActive && pageCommitted ? requestedEnd : nil) {
+                    guard isActive, pageCommitted, let requestedEnd else { return }
+                    // A filtered first page may still end at the preview's last
+                    // card. Honor that edge after commit, not a stale shorter rail.
+                    if requestedEnd == endID { await load() }
+                    if !Task.isCancelled, self.requestedEnd == requestedEnd { self.requestedEnd = nil }
                 }
         }
     }

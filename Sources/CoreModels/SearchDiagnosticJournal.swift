@@ -56,7 +56,7 @@ public final class SearchDiagnosticJournal: @unchecked Sendable {
         fileprivate let search: Search
         fileprivate let id: UUID
 
-        public func noteYearRefinementFailure(_ error: AppError) {
+        public func noteRefinementFailure(_ error: AppError) {
             update { $0.facts.reason = HandoffDiagnostics.errorCode(error) }
         }
 

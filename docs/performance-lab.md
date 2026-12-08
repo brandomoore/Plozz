@@ -2347,6 +2347,83 @@ shrinking-shelf races were verified with fixtures, not induced on live servers.
 This is a live-server comparison, not a latency guarantee or a fix for the
 earlier intermittent `invalidResponse`.
 
+#### Discover on Search entry
+
+The slow step on a live LAN Jellyfin viewer was checking library ownership,
+not fetching Trending (120 ms). The same 20 titles needed 23 title requests
+and yielded the same four matching ID leads in each run. Interleaving five
+runs per limit, median candidate-search time was 2,782 ms serial, 1,583 ms
+with two concurrent requests, 998 ms with four and 912 ms with six. These
+are leads, not verified playable copies. Four slots are shared across rails
+per provider. With four slots, checking the first two, four or six titles
+first took 347, 383 or 478 ms respectively (three runs per prefix). The
+four-card prefix cost some throughput: 1,235 ms for all 20 vs. 998 ms unsplit.
+
+Separate Debug simulator recordings compared Search against `818cf915e` with
+a 100 ms catalog response, 40 ms Jellyfin title responses and seeded artwork.
+Each run alternated a newly mounted Search and a return to the same mounted
+Search. Times are action-to-visible-pixels medians over five visits per case
+after a warmup pair, using a compositor clock and recorded entry timestamps.
+
+| Simulator | First placeholder, before / after | First Trending poster, before / after | Poster on tab return, before / after |
+| --- | ---: | ---: | ---: |
+| iPhone | 123 / 103 ms | 1,542 / 293 ms | 34 / 26 ms |
+| Apple TV | 92 / 64 ms | 1,250 / 377 ms | 23 / 57 ms |
+
+The largest gain is **time to real posters**. Before limiting shimmer to
+active rows that have started work, first placeholders took 133 ms on iPhone
+and 114 ms on Apple TV. Mounted returns were already fast and did not improve
+consistently. In the mobile controls, using full media rails for empty rows took
+1,017 ms to the first poster; using Home's loading rails took 296 ms.
+Sharing one viewport measurement across those loading rails also took 296 ms
+and was discarded. First entry after launching the fixture process was slower
+than subsequent mounts: the selected build showed its first poster in 2.19 s
+on iPhone and 1.64 s on Apple TV (one observation each). These are not physical
+device timings, cold image downloads or a benchmark of complete app launch.
+
+A separate read-only live check fed one TMDb Trending page (20 films/series)
+through the production ownership resolver, alternating whole-page and 4+16
+verification three times each. These are medians after catalog retrieval,
+**not** Search-to-poster times:
+
+| Internal viewer configuration | Unsplit: verified page | Split: first four verified | Split: verified page |
+| --- | ---: | ---: | ---: |
+| Plex | 150 ms | 47 ms | 197 ms |
+| Emby | 70 ms | 36 ms | 107 ms |
+| Jellyfin | 1,137 ms | 392 ms | 1,380 ms |
+| Plex + Emby + Jellyfin + native Silo | 1,293 ms | 463 ms | 1,605 ms |
+
+Both shapes preserved order, playback targets, source sets, and the same three
+available titles. Silo has no cold catalog-search fallback: without index
+leads the 20 remained external. A separate known library movie verified
+through each provider's index and lost its playable target when its libraries
+were hidden. Silo's empty-index time is not comparable to the three servers
+that did a live candidate search. No personal library contents were exported.
+The split is used only when Jellyfin is present; Plex and Emby alone can
+already verify the full page quickly. Network-share transports and physical
+devices were not measured in this comparison.
+
+Finally, the iPhone 17 Pro and Apple TV 4K simulators opened Search with all
+four real accounts, a non-admin Seerr viewer and unseeded artwork. Each
+revision had three fresh test-host installs per platform. The clock starts at
+Search entry, after account setup. It stops when the pixels inside a Trending
+poster match the settled artwork for three consecutive frames; text, badges
+and placeholders do not count as posters.
+
+| Median time from Search entry (ms), before / after | iPhone | Apple TV |
+| --- | ---: | ---: |
+| First visible rail content, fresh process | 830 / 732 | 667 / 437 |
+| First poster, fresh process | 6,513 / 2,799 | 5,100 / 2,680 |
+| First poster, return to the still-mounted Search | 37 / 54 | 34 / 35 |
+
+After unmounting and reopening Search in the same process, the new median
+was 828 ms on iPhone and 1,170 ms on Apple TV. The old Apple TV median was
+3,873 ms. Two old iPhone remounts showed artwork at 3,914 and 3,981 ms; the
+third still showed placeholders at the end of its 12-second visit. It was
+not counted as a fast return. The main gain is on opening Search, not on
+switching back to an already visible rail. These are small, sequential
+live-network samples, not a physical-device latency guarantee.
+
 #### Selective networking and Jellyfin scheduling comparison
 
 The non-UI adaptation of [#457](https://github.com/brandomoore/Plozz/pull/457)

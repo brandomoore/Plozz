@@ -131,7 +131,8 @@ private struct PlozziOSSearchPage: View {
         let isEditing = isSearchPresented || hasQuery
         let showsRecents = isEditing && !hasQuery
         let isActive = isFrontmost && isVisible && scenePhase == .active && !appModel.isSettingsPresented
-        let browse = audience.allowsDiscovery && isActive && !isEditing
+        // Lay out the first rail with the heading. Only its network work needs onAppear.
+        let browse = audience.allowsDiscovery && isFrontmost && !isEditing && !appModel.isSettingsPresented
             ? browseState.value(forKey: locale.identifier) {
                 audience.makeBrowseModel(appModel: appModel, language: locale.identifier)
             } : browseState.existingValue(forKey: locale.identifier)

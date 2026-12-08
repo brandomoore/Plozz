@@ -2,10 +2,12 @@ import CoreModels
 import CoreNetworking
 import FeatureHomeCore
 import Foundation
+import MetadataKit
 import ProviderJellyfin
 import ProviderPlex
 import ProviderSilo
 import XCTest
+@testable import AppRuntime
 @testable import TestSupportPerformance
 
 private actor LiveQueryPages {
@@ -941,18 +943,9 @@ final class LiveHomeContentTests: XCTestCase {
 
     private enum ConfigurationError: Error { case invalid, unexpectedCredentialRotation }
 
-    private func provider(_ kind: ProviderKind, http: any HTTPClient = URLSessionHTTPClient()) async throws -> any MediaProvider {
-        guard let input = ProcessInfo.processInfo.environment["PLOZZ_LIVE_HOME_BROKER"] else {
-            throw XCTSkip("Set PLOZZ_LIVE_HOME_BROKER for dedicated internal read-only Home checks.")
-        }
-        guard let broker = URL(string: input), broker.scheme == "http", broker.host == "127.0.0.1",
-              broker.user == nil, broker.password == nil, broker.query == nil else {
-            throw ConfigurationError.invalid
-        }
-        let (data, response) = try await URLSession.shared.data(for: URLRequest(
-            url: broker.appendingPathComponent(kind.rawValue), timeoutInterval: 10
-        ))
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw ConfigurationError.invalid }
+    func provider(_ kind: ProviderKind, http: any HTTPClient = URLSessionHTTPClient(),
+                          brokerKey: String = "PLOZZ_LIVE_HOME_BROKER") async throws -> any MediaProvider {
+        let data = try await liveBrokerData(brokerKey, path: kind.rawValue)
         let config = try JSONDecoder().decode(Configuration.self, from: data)
         guard !config.token.isEmpty, ["http", "https"].contains(config.baseURL.scheme),
               config.baseURL.host != nil, config.baseURL.user == nil,
@@ -982,6 +975,79 @@ final class LiveHomeContentTests: XCTestCase {
             return PlexProvider(session: session, http: http)
         }
         return JellyfinProvider(session: session, http: http, playbackRequests: .init())
+    }
+
+    @MainActor
+    func testLiveDiscoverTrendingAcrossVideoServers() async throws {
+        let key = "PLOZZ_LIVE_DISCOVER_BROKER"
+        let data = try await liveBrokerData(key, path: "catalog")
+        let token = try JSONDecoder().decode(String.self, from: data)
+        let page = try await TMDbDiscoveryProvider(access: .directToken(token)).browse(.trending)
+        let catalog = page.items
+        XCTAssertGreaterThan(catalog.count, 4)
+        guard catalog.count > 4 else { return }
+        var accounts: [ResolvedAccount] = []
+        for kind in [ProviderKind.plex, .emby, .jellyfin, .silo] {
+            let provider = try await provider(kind, brokerKey: key)
+            let account = ResolvedAccount(account: .init(id: "live-\(kind.rawValue)", from: provider.session),
+                                          provider: provider)
+            let libraries = try await provider.libraries()
+            let library = try XCTUnwrap(libraries.first { $0.kind == .movie && !$0.isMusic })
+            let sample = try await provider.items(in: library.id, kind: .movie, page: .init(limit: 16))
+            let known = try XCTUnwrap(sample.items.first { $0.providerID(.tmdb) != nil })
+            let external = MediaItem(id: "external:positive", title: known.title, kind: .movie,
+                                     productionYear: known.productionYear, providerIDs: known.providerIDs,
+                                     locallyValidatedPlayableSource: false)
+            let index = IdentityIndex()
+            await index.ingest([known], accountID: account.account.id, libraryID: library.id)
+            let snapshot = await index.snapshot()
+            let visible = await DiscoverRuntime.resolveLibrarySources(
+                [external], accounts: [account], identitySources: { snapshot.sourceRefs(for: $0) },
+                visibility: .default, isCurrent: { true }
+            )
+            XCTAssertTrue(visible.first?.hasPlayableLibraryTarget() == true, "\(kind): indexed positive")
+            let hidden = await DiscoverRuntime.resolveLibrarySources(
+                [external], accounts: [account], identitySources: { snapshot.sourceRefs(for: $0) },
+                visibility: .init(disabledKeys: Set(libraries.map { "\(account.account.id):\($0.id)" })),
+                isCurrent: { true }
+            )
+            XCTAssertFalse(hidden.contains { $0.hasPlayableLibraryTarget() }, "\(kind): hidden roots")
+            let cold = await DiscoverRuntime.resolveLibrarySources(
+                [external], accounts: [account], identitySources: { _ in [] }, visibility: .default, isCurrent: { true }
+            )
+            XCTAssertEqual(cold.first?.hasPlayableLibraryTarget(), kind != .silo, "\(kind): cold index")
+            accounts.append(account)
+        }
+        let mixed = accounts
+        for selection in accounts.map({ [$0] }) + [mixed] {
+            let kinds = selection.map(\.provider.kind.rawValue).joined(separator: "+")
+            let allowed = Set(selection.map(\.account.id))
+            var reference: [MediaItem]?
+            for split in [false, true, true, false, false, true] {
+                let start = ContinuousClock.now
+                func resolve(_ items: [MediaItem]) async -> [MediaItem] {
+                    await DiscoverRuntime.resolveLibrarySources(
+                        items, accounts: selection, identitySources: { _ in [] },
+                        visibility: .default, isCurrent: { true }
+                    )
+                }
+                let first = await resolve(split ? Array(catalog.prefix(4)) : catalog)
+                let firstMS = Self.nanoseconds(start.duration(to: .now)) / 1_000_000
+                let rest = split ? await resolve(Array(catalog.dropFirst(4))) : []
+                let result = first + rest
+                let pageMS = Self.nanoseconds(start.duration(to: .now)) / 1_000_000
+                XCTAssertEqual(result.map { $0.providerID(.tmdb) }, catalog.map { $0.providerID(.tmdb) })
+                func identities(_ rows: [MediaItem]) -> [Set<MediaSourceRef>] { rows.map { Set($0.sources) } }
+                if let reference {
+                    XCTAssertTrue(identities(result) == identities(reference), "\(kinds): scoped source set changed")
+                    XCTAssertTrue(result.map(\.id) == reference.map(\.id), "\(kinds): navigation target changed")
+                } else { reference = result }
+                let owned = result.filter(DiscoverFilters(availableNow: true).includes)
+                XCTAssertTrue(owned.allSatisfy { $0.hasPlayableLibraryTarget() && !$0.sources.isEmpty })
+                XCTAssertTrue(result.flatMap(\.sources).allSatisfy { allowed.contains($0.accountID) })
+                print("DiscoverLive providers=\(kinds) split=\(split) count=\(result.count) owned=\(owned.count) firstMS=\(firstMS) pageMS=\(pageMS)")
+            }
+        }
     }
 
     private func verify(_ kind: ProviderKind) async throws {

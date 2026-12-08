@@ -1259,7 +1259,15 @@ profile-scoped persistence and transfer path.
 The player opens immediately in the saved orientation, before version loading or
 stream preparation. The first-use question and initial version picker use the
 shared chooser directly inside that player, not a second sheet that can rotate
-during presentation or dismissal. There is no extra browsing-screen loading overlay.
+during presentation or dismissal. The exception is an upright iPhone opening a
+movie or episode that is not known to have a single version when the profile asks
+each time (or has not answered the first-use question) and the saved orientation
+is a landscape one: the player opens in portrait so the chooser stays upright,
+fades to black once a version is chosen, then rotates to the saved orientation.
+A title known to have one version opens landscape at once. If an unknown inventory
+needs no chooser (one server version or an offline file), the loading screen
+rotates as soon as preparation finishes. Episode/version handoffs and in-player
+version switching never change orientation. There is no extra browsing-screen loading overlay.
 No stream or engine opens while a version choice is pending. Cancelling the choice
 closes the player; profile/server session checks still gate playback. Episode/version
 handoffs retain the preference. Loading and ready controls share the same top-leading
@@ -1354,7 +1362,8 @@ skip buttons sit above the card when visible. On Apple TV the card likewise
 lifts for the transport overlay; its focus effect grows inward to keep both
 resting margins equal. It still yields to menus that take remote
 focus. When Up Next opens a version picker on Apple TV, the preferred file
-receives remote focus. Back before the current episode ends returns to its
+receives remote focus, including when the episode ends while the card is
+focused and autoplay advances. Back before the current episode ends returns to its
 paused player with Up Next focused and no automatic countdown; Select reopens
 the picker. Back from an initial version choice still closes the player.
 Both platforms change position without sliding when Reduce Motion is on.

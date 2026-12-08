@@ -81,6 +81,14 @@ struct PlayerPresentationBackFixture: View {
             ] as? UIFocusUpdateContext else { return }
             state.surfaceFocused = context.nextFocusedItem is PlayerInputView
         }
+        .onChange(of: state.player?.controls.upNextCard.isPresenting == true) { _, presenting in
+            // The episode runs out while the focused card waits for a manual Play.
+            guard presenting, ProcessInfo.processInfo.arguments.contains("--player-up-next-ends") else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1))
+                state.engine.onEnded?()
+            }
+        }
         .task {
             guard !started else { return }
             started = true
@@ -166,7 +174,8 @@ private final class PlayerPresentationBackState {
         preferences = VersionPreferenceStore(defaults: defaults)
         if arguments.contains("--player-up-next-versions") {
             settings.settings.setSkipMarkersEnabled(true)
-            settings.settings.setConfiguredSkipMode(.autoDelay, for: .credits, category: .tvShow)
+            let endsUnderCard = arguments.contains("--player-up-next-ends")
+            settings.settings.setConfiguredSkipMode(endsUnderCard ? .on : .autoDelay, for: .credits, category: .tvShow)
         }
         let markerKind = arguments.first { $0.hasPrefix("--player-marker=") }
             .flatMap { MediaSegment.Kind(rawValue: String($0.dropFirst("--player-marker=".count))) }

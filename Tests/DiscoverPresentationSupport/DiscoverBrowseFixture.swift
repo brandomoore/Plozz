@@ -10,6 +10,7 @@ import FeatureAuth
 struct DiscoverBrowseFixture: View {
     @State private var model: DiscoverBrowseModel
     @State private var selection: MediaItem?
+    @State private var finishFirstPage: AsyncStream<Void>.Continuation?
     private let sparse: Bool
     #if os(iOS)
     private let appModel: PlozziOSAppModel
@@ -26,11 +27,20 @@ struct DiscoverBrowseFixture: View {
         let shortPage = ProcessInfo.processInfo.arguments.contains("--short-discover")
         let slowPage = ProcessInfo.processInfo.arguments.contains("--slow-page-discover")
         let sparse = ProcessInfo.processInfo.arguments.contains("--sparse-owned-discover")
+        let partial = ProcessInfo.processInfo.arguments.contains("--partial-owned-discover")
+        let tail = partial ? AsyncStream<Void>.makeStream() : nil
+        _finishFirstPage = State(initialValue: tail?.continuation)
         let emptyTrending = ProcessInfo.processInfo.arguments.contains("--exhausted-trending")
-        self.sparse = sparse
-        if sparse { DiscoverFiltersStore(defaults: defaults).save(.init(availableNow: true)) }
+        self.sparse = sparse || partial
+        if sparse || partial { DiscoverFiltersStore(defaults: defaults).save(.init(availableNow: true)) }
         _model = State(initialValue: DiscoverBrowseModel(
-            store: .init(defaults: defaults), isCurrent: { true }
+            store: .init(defaults: defaults), isCurrent: { true }, prioritizesOpeningCards: partial,
+            resolveLibrarySources: { items, _ in
+                if let tail, items.first?.id == "trending-1-4" {
+                    for await _ in tail.stream {}
+                }
+                return items
+            }
         ) { feed, page in
             if slowPage && page > 1 { try await Task.sleep(for: .seconds(3)) }
             if failure || (failedPage && page == 2) { throw AppError.serverUnreachable }
@@ -39,11 +49,11 @@ struct DiscoverBrowseFixture: View {
             return DiscoverPage(items: (0..<count).map { index in
                 MediaItem(
                     id: "\(feed.rawValue)-\(page)-\(index)",
-                    title: "\(emptyTrending ? feed.rawValue : "Title") \((page - 1) * count + index + 1)",
+                    title: "\(emptyTrending || partial ? feed.rawValue : "Title") \((page - 1) * count + index + 1)",
                     kind: feed.kind ?? .movie,
                     isPlayed: index % 3 == 2,
                     availability: index % 3 == 1 ? .unknown : nil,
-                    locallyValidatedPlayableSource: sparse ? page == 4 : index % 3 != 1
+                    locallyValidatedPlayableSource: partial ? index == 0 : (sparse ? page == 4 : index % 3 != 1)
                 )
             }, nextPage: page < (sparse ? 4 : 3) ? page + 1 : nil)
         })
@@ -85,6 +95,12 @@ struct DiscoverBrowseFixture: View {
             }
         }
         .environment(\.themePalette, .dark)
+        .overlay(alignment: .bottomTrailing) {
+            if let finishFirstPage {
+                Button("Finish page") { finishFirstPage.finish() }
+                    .accessibilityIdentifier("finish-first-page")
+            }
+        }
         #if os(iOS)
         .environment(appModel)
         .environment(\.plozzMetrics, .touch(density: .standard))

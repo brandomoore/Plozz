@@ -29,8 +29,9 @@ public struct MediaSearchPage: Sendable {
             people[index].externalID = people[index].externalID ?? record.externalID
             people[index].imageURL = people[index].imageURL ?? record.imageURL
         }
-        let names = Set(people.map(\.name).filter(query.matchesFullPersonName))
-        let items = query.ranked(candidates, prioritizingCredit: { item in
+        let surnames = Set(people.map(\.name).filter(query.matchesCompleteSurname))
+        let names = surnames.union(people.map(\.name).filter(query.matchesFullPersonName))
+        let items = query.ranked(candidates, preservingWholeTitles: !surnames.isEmpty, prioritizingCredit: { item in
             !names.isEmpty && item.people.contains { names.contains($0.name) }
         })
         self.init(items: Array(items.prefix(max(0, limit))), people: people)

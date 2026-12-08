@@ -226,7 +226,15 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
                                query: LibrarySearchQuery, limit: Int, totalLimit: Int? = nil,
                                people: [SearchPerson] = [], knownForIDs: Set<String> = []) -> [SearchSection] {
         let names = Set(people.map(\.person.name).filter(query.matchesFullPersonName))
-        let discoveryRanked = query.ranked(discovery, prioritizingCredit: { knownForIDs.contains($0.id) })
+        let surnamePeople = people.filter { query.matchesCompleteSurname($0.person.name) }
+        let featured = Dictionary(surnamePeople.enumerated().flatMap { order, hit in
+            hit.sources.knownFor.compactMap(MediaSearchPage.creditWorkID).map { ($0, order) }
+        }, uniquingKeysWith: min)
+        func knownForSurname(_ item: MediaItem) -> Bool {
+            !featured.isEmpty && MediaSearchPage.creditWorkID(item).flatMap { featured[$0] } != nil
+        }
+        let discoveryRanked = query.ranked(discovery, preservingWholeTitles: !surnamePeople.isEmpty,
+                                           prioritizingCredit: { knownForIDs.contains($0.id) || knownForSurname($0) })
         let outside = notInLibrarySection(discoveryResults: discoveryRanked, libraryResults: library, limit: limit)
         let requestable = outside?.items ?? []
         let personSearch = !names.isEmpty
@@ -239,6 +247,26 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
             // A late title-text match belongs in its media filter, not ahead of a filmography or portrait.
             top = capped(playable + requestable.filter { knownForIDs.contains($0.id) })
             all = capped(playable + requestable)
+        } else if !surnamePeople.isEmpty {
+            // A surname can also be a movie title. Keep exact titles, then the
+            // person's playable work, without removing incidental catalog matches.
+            let names = Dictionary(surnamePeople.enumerated().map { ($1.person.name, $0) }, uniquingKeysWith: min)
+            func creditOrder(_ item: MediaItem) -> (Int, Int)? {
+                let known = MediaSearchPage.creditWorkID(item).flatMap { featured[$0] }
+                let listed = item.people.compactMap { names[$0.name] }.min()
+                guard let person = [known, listed].compactMap({ $0 }).min() else { return nil }
+                return (person, known == person ? 0 : 1)
+            }
+            let localIDs = Set(library.map(\.stablePresentationID))
+            let ranked = query.ranked(library + requestable).map { item -> (MediaItem, (Int, Int, Int)) in
+                if query.matchesWholeDisplayTitle(item) { return (item, (0, 0, 0)) }
+                if let (person, evidence) = creditOrder(item) {
+                    return (item, (localIDs.contains(item.stablePresentationID) ? 1 : 2, person, evidence))
+                }
+                return (item, (3, 0, 0))
+            }.sorted { $0.1 < $1.1 }
+            all = capped(ranked.map(\.0))
+            top = all
         } else {
             all = capped(query.ranked(library + requestable))
             top = all
