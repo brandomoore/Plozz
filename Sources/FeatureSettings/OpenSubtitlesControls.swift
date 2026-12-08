@@ -101,12 +101,12 @@ public struct OpenSubtitlesSettingsLink: View {
                 GroupedSettingsPage(title: "Sign in to OpenSubtitles", backIdentifier: "opensubtitles-sign-in-back") {
                     SettingsSectionGroup {
                         SettingsInputRow("Username", axis: .horizontal) {
-                            TextField("", text: $username)
+                            TextField(text: $username) { Text(verbatim: "") }
                                 .textInputAutocapitalization(.never).autocorrectionDisabled()
                                 .textContentType(.username)
                         }
                         SettingsInputRow("Password", axis: .horizontal) {
-                            SecureField("", text: $password)
+                            SecureField(text: $password) { Text(verbatim: "") }
                                 .textContentType(.password)
                                 .onSubmit { if canSubmit { submitting = true } }
                         }
