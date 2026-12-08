@@ -1,6 +1,7 @@
 #if os(tvOS)
 import SwiftUI
 import CoreModels
+import OpenSubtitlesService
 import CoreUI
 import FeatureProfiles
 import TraktService
@@ -328,14 +329,12 @@ public struct SettingsView: View {
         self.navigation = navigation
     }
 
-    /// Whether the active profile includes at least one server that can download
-    /// subtitles (Jellyfin, Emby or Plex). A media-share account can't — it only
-    /// surfaces sidecar files already on the share — so download-only settings are
-    /// hidden for a share-only profile.
+    /// Direct service search also works on shares without a server subtitle catalog.
     private var activeProfileCanDownloadSubtitles: Bool {
         accounts.contains { account in
             isAccountIncludedInActiveProfile(account.id)
-                && (account.server.provider.usesMediaBrowserAPI || account.server.provider == .plex)
+                && (account.server.provider.usesMediaBrowserAPI || [.plex, .silo].contains(account.server.provider)
+                    || (OpenSubtitlesClient.configured != nil && [.mediaShare, .iptv].contains(account.server.provider)))
         }
     }
 
@@ -1108,6 +1107,7 @@ public struct SettingsView: View {
                 subtitlePolicy: subtitlePolicy,
                 audioPolicy: audioPolicy,
                 canDownloadSubtitles: activeProfileCanDownloadSubtitles,
+                subtitleProfileID: activeProfile.id,
                 section: route == .subtitles ? .subtitles : .playback
             )
         case .subtitleStyle(let liveTV):

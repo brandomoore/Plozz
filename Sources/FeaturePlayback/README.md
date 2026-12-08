@@ -4,6 +4,29 @@ Aether-primary playback coordination, engine-agnostic playback surface, resume
 reporting back to the server, caption style rules, trickplay scrubbing,
 and the diagnostics overlay.
 
+### OpenSubtitles during playback
+
+**Use OpenSubtitles**, under **Subtitles → Downloading subtitles → OpenSubtitles**, lets the active profile search for a
+different subtitle in the player, including on media shares. Guest access uses
+the app's consumer key; a viewer can sign in to use their own allowance. Only
+the login token and its API host are stored in the profile's device-local Keychain
+entry, not the password. Builds without a consumer key retain server search.
+
+Automatic downloading is a separate opt-in. It runs after a movie or episode
+shows its first frame, not while browsing or preparing Up Next. Embedded,
+adjacent, server-provided and cached tracks take priority. If a subtitle is
+missing, Plozz checks the server first; a direct download requires a matching
+release filename and language. This is not a content hash or a guarantee of sync.
+For movies searched by title, Plozz filters out fuzzy results for other titles
+and checks the release year when it is known.
+
+Search doesn't spend a download. For an uncached direct selection, Plozz requests
+one download ticket, then fetches the SRT without credentials. It caches the file
+on this device for this profile and edition, without writing to the source.
+Replay can reuse that file while the cache is retained. An uncertain automatic
+ticket isn't retried automatically; manually choosing a different file can use
+another download.
+
 The optional tracker-playback callback carries actual engine-clock evidence at
 bounded checkpoints and final stop, independently of server progress reports.
 It retains one viewing identity across engine/request recovery, ignores metadata

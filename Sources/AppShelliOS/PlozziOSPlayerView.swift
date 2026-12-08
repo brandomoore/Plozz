@@ -585,6 +585,7 @@ struct PlozziOSPlayerView: View {
             spoilerSettings: appModel.settings.spoilers.settings,
             seriesTrackStore: appModel.seriesTrackStore,
             seriesAccountFallbackID: item.sourceAccountID,
+            subtitleProfileID: appModel.profiles.activeProfileID,
             startPosition: startPosition,
             scrobbler: session.scrobbler,
             engineFactory: PlozziOSPlaybackEngineComposition.engineFactory(

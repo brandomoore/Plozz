@@ -1,6 +1,7 @@
 import CoreModels
 import CoreNetworking
 import Foundation
+import OpenSubtitlesService
 
 /// Menu/host side effects that ``RemoteSubtitleAcquisition`` drives after a
 /// search or download. Kept as a weak-referenced protocol so the acquisition
@@ -12,6 +13,8 @@ import Foundation
 @MainActor
 protocol RemoteSubtitleAcquisitionHost: AnyObject {
     var subtitlePlaybackContext: RemoteSubtitleContext? { get }
+    var directSubtitlePlayback: OpenSubtitlesPlayback? { get }
+    func stillNeedsSubtitle(language: String, mode: SubtitleMode, preference: SubtitleSearchPreference) -> Bool
     /// Publishes the manual search/download UI state (→ `controls.subtitleDownload.state`).
     func setSubtitleDownloadState(_ state: SubtitleDownloadState)
     /// Registers a freshly downloaded sidecar in the track menu, returning its
@@ -25,6 +28,8 @@ protocol RemoteSubtitleAcquisitionHost: AnyObject {
 
 extension RemoteSubtitleAcquisitionHost {
     var subtitlePlaybackContext: RemoteSubtitleContext? { nil }
+    var directSubtitlePlayback: OpenSubtitlesPlayback? { nil }
+    func stillNeedsSubtitle(language: String, mode: SubtitleMode, preference: SubtitleSearchPreference) -> Bool { true }
 }
 
 /// Owns manual + automatic remote-subtitle **acquisition** for a single playback
@@ -42,6 +47,10 @@ final class RemoteSubtitleAcquisition {
     private let itemID: String
     private weak var host: RemoteSubtitleAcquisitionHost?
     private let pollRetryDelay: Duration
+    private let direct: OpenSubtitlesClient?
+    private let files: OpenSubtitlesFiles
+    private var offeredDirect: [RemoteSubtitle] = []
+    private var automaticItems = Set<String>()
 
     /// The language used for the most recent manual search, so the per-search
     /// SDH/Forced toggle can re-run it (``refreshSearch(defaultLanguage:preference:)``).
@@ -63,12 +72,15 @@ final class RemoteSubtitleAcquisition {
         provider: any MediaProvider,
         itemID: String,
         host: RemoteSubtitleAcquisitionHost,
-        pollRetryDelay: Duration = RemoteSubtitleAcquisition.defaultPollRetryDelay
+        pollRetryDelay: Duration = RemoteSubtitleAcquisition.defaultPollRetryDelay,
+        direct: OpenSubtitlesClient? = nil, files: OpenSubtitlesFiles = .shared
     ) {
         self.provider = provider
         self.itemID = itemID
         self.host = host
         self.pollRetryDelay = pollRetryDelay
+        self.direct = direct
+        self.files = files
     }
 
     /// A real server attaches the downloaded sidecar asynchronously, so the poll
@@ -82,11 +94,48 @@ final class RemoteSubtitleAcquisition {
         (provider as? CapabilityReporting)?.capabilities.contains(.remoteSubtitles) ?? false
     }
 
-    /// Manually search the server's subtitle source for `requestedLanguage` (or
+    var canSearch: Bool {
+        providerSupportsRemoteSubtitles || (direct != nil && host?.directSubtitlePlayback != nil)
+    }
+
+    /// Ask the server first. Only the manual picker combines both catalogs;
+    /// automatic acquisition never tries a second download after issuing the first.
+    private func candidates(context: RemoteSubtitleContext, language: String, preference: SubtitleSearchPreference,
+                            autoMode: SubtitleMode? = nil) async throws -> [RemoteSubtitle] {
+        var server: [RemoteSubtitle] = []
+        var serverError: Error?
+        if providerSupportsRemoteSubtitles {
+            do { server = try await provider.remoteSubtitleSearch(context: context, language: language, preference: preference) }
+            catch { serverError = error }
+        }
+        try Task.checkCancellation()
+        guard self.context == context else { throw CancellationError() }
+        if let mode = autoMode, let best = server.bestMatch(forLanguage: language, mode: mode, preference: preference,
+                                                            requireLanguageMatch: true),
+           !best.id.isEmpty, mode != .forcedOnly || best.isForced { return [best] }
+        guard let direct, let playback = host?.directSubtitlePlayback else {
+            if let serverError { throw serverError }
+            return server
+        }
+        do {
+            let online = try await direct.search(playback.query, language: language)
+            if autoMode != nil { return online.filter { $0.openSubtitlesFile?.matchesRelease == true } }
+            if let serverError, online.isEmpty { throw serverError }
+            if serverError != nil { PlozzLog.playback.debug("Server subtitle search unavailable; using direct results") }
+            return server + online
+        } catch {
+            try Task.checkCancellation()
+            guard autoMode == nil, !server.isEmpty else { throw error }
+            PlozzLog.playback.debug("Direct subtitle search unavailable; using server results")
+            return server
+        }
+    }
+
+    /// Manually search the available subtitle sources for `requestedLanguage` (or
     /// `defaultLanguage` when `nil`), honouring the SDH/Forced `preference`.
     /// Publishes results through the host's download state.
     func search(requestedLanguage: String?, defaultLanguage: String?, preference: SubtitleSearchPreference) {
-        guard providerSupportsRemoteSubtitles else {
+        guard canSearch else {
             host?.setSubtitleDownloadState(.empty)
             return
         }
@@ -96,17 +145,19 @@ final class RemoteSubtitleAcquisition {
             return
         }
         lastSearchLanguage = language
-        let provider = self.provider
         let context = self.context
+        offeredDirect = []
         host?.setSubtitleDownloadState(.searching)
         searchTask?.cancel()
         searchTask = Task { [weak self] in
             do {
-                let raw = try await provider.remoteSubtitleSearch(context: context, language: language, preference: preference)
+                guard let self else { return }
+                let raw = try await self.candidates(context: context, language: language, preference: preference)
                 let ranked = raw.applying(preference)
                 try Task.checkCancellation()
                 await MainActor.run { [weak self] in
                     guard !Task.isCancelled, let self, self.context == context else { return }
+                    self.offeredDirect = ranked.filter { $0.openSubtitlesFile != nil }
                     self.host?.setSubtitleDownloadState(ranked.isEmpty ? .empty : .results(ranked))
                 }
             } catch is CancellationError {
@@ -128,12 +179,18 @@ final class RemoteSubtitleAcquisition {
         search(requestedLanguage: lastSearchLanguage, defaultLanguage: defaultLanguage, preference: preference)
     }
 
-    /// Downloads the chosen remote subtitle onto the server, then hot-loads it into
+    /// Downloads the chosen remote subtitle, then hot-loads it into
     /// the running player so it appears immediately (no replay needed).
     func download(_ subtitle: RemoteSubtitle, preference: SubtitleSearchPreference) {
         guard !subtitle.id.isEmpty, downloadingID != subtitle.id else { return }
+        if subtitle.openSubtitlesFile != nil, !offeredDirect.contains(subtitle) {
+            host?.setSubtitleDownloadState(.unavailable(RemoteSubtitleError.expiredSearch.userMessage))
+            return
+        }
         let provider = self.provider
         let context = self.context
+        let playback = host?.directSubtitlePlayback
+        let direct = self.direct, files = self.files
         let language = subtitle.language ?? lastSearchLanguage
         host?.setSubtitleDownloadState(.downloading(subtitle.id))
         downloadTask?.cancel()
@@ -150,9 +207,15 @@ final class RemoteSubtitleAcquisition {
                 // poll can tell the *newly downloaded* sidecar apart from ones that
                 // were already attached (which would otherwise be mistaken for the
                 // download and duplicated in the menu).
-                let track = try await Self.downloadAndResolveTrack(
-                    provider: provider, context: context, subtitleID: subtitle.id,
-                    language: language, retryDelay: pollRetryDelay)
+                let track: MediaTrack?
+                if subtitle.openSubtitlesFile != nil {
+                    guard let direct, let playback else { throw RemoteSubtitleError.expiredSearch }
+                    track = try await files.acquire(subtitle, scope: playback.scope, automatic: false, client: direct)
+                } else {
+                    track = try await Self.downloadAndResolveTrack(
+                        provider: provider, context: context, subtitleID: subtitle.id,
+                        language: language, retryDelay: pollRetryDelay)
+                }
                 try Task.checkCancellation()
                 await MainActor.run { [weak self] in
                     guard !Task.isCancelled, let self, self.context == context, let host = self.host else { return }
@@ -189,11 +252,14 @@ final class RemoteSubtitleAcquisition {
         let provider = self.provider
         let context = self.context
         let pollRetryDelay = self.pollRetryDelay
-        guard downloadingID == nil else { return }
+        let playback = host?.directSubtitlePlayback
+        let identity = playback?.scope ?? "\(context.itemID.utf8.count):\(context.itemID)\(context.mediaSourceID ?? "")"
+        guard downloadingID == nil, automaticItems.insert(identity).inserted else { return }
         downloadTask?.cancel()
         downloadTask = Task { [weak self] in
             do {
-                let results = try await provider.remoteSubtitleSearch(context: context, language: language, preference: preference)
+                guard let self else { return }
+                let results = try await self.candidates(context: context, language: language, preference: preference, autoMode: mode)
                 // Require a genuine language match so auto-download can never attach
                 // a wrong-language subtitle.
                 guard let best = results.bestMatch(
@@ -201,11 +267,20 @@ final class RemoteSubtitleAcquisition {
                     preference: preference, requireLanguageMatch: true
                 ), !best.id.isEmpty else { return }
                 guard mode != .forcedOnly || best.isForced else { return }
-                // Baseline of already-attached subtitle ids so the poll only picks up
-                // the newly-downloaded one.
-                let track = try await Self.downloadAndResolveTrack(
-                    provider: provider, context: context, subtitleID: best.id,
-                    language: language, retryDelay: pollRetryDelay)
+                try Task.checkCancellation()
+                guard self.context == context, self.host?.stillNeedsSubtitle(language: language, mode: mode, preference: preference) == true else { return }
+                self.downloadingID = best.id
+                let generation = self.downloadGeneration
+                defer { if self.downloadGeneration == generation { self.downloadingID = nil } }
+                let track: MediaTrack?
+                if best.openSubtitlesFile != nil {
+                    guard let direct = self.direct, let playback else { return }
+                    track = try await self.files.acquire(best, scope: playback.scope, automatic: true, client: direct)
+                } else {
+                    track = try await Self.downloadAndResolveTrack(
+                        provider: provider, context: context, subtitleID: best.id,
+                        language: language, retryDelay: pollRetryDelay)
+                }
                 PlozzLog.playback.info("Auto-downloaded subtitle for item")
                 try Task.checkCancellation()
                 await MainActor.run { [weak self] in
@@ -236,6 +311,7 @@ final class RemoteSubtitleAcquisition {
     func cancelAll() {
         downloadGeneration = UUID()
         downloadingID = nil
+        offeredDirect = []
         searchTask?.cancel()
         searchTask = nil
         downloadTask?.cancel()

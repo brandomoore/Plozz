@@ -23,12 +23,13 @@ public struct RemoteSubtitleContext: Hashable, Sendable {
     }
 }
 
-public enum RemoteSubtitleError: Error, Sendable {
+public enum RemoteSubtitleError: Error, Equatable, Sendable {
     case unavailable
     case incompleteSearch
     case expiredSearch
     case unsupportedPlayback
     case uncertainDownload
+    case serviceAccess, downloadAllowance, serviceBusy, viewerExpired
 
     public var userMessage: LocalizedStringResource {
         switch self {
@@ -42,6 +43,14 @@ public enum RemoteSubtitleError: Error, Sendable {
             "Subtitles can't be added to this playback session. Reopen the title and try again."
         case .uncertainDownload:
             "The subtitle download couldn't be confirmed. Check the subtitle list before searching again."
+        case .serviceAccess:
+            "OpenSubtitles denied access. Choose an available subtitle track instead."
+        case .downloadAllowance:
+            "Your OpenSubtitles download allowance is used up. Try again after it resets."
+        case .serviceBusy:
+            "OpenSubtitles is receiving too many requests. Try again shortly."
+        case .viewerExpired:
+            "Sign in to OpenSubtitles again in Subtitle settings."
         }
     }
 }

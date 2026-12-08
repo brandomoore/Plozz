@@ -92,6 +92,8 @@
 	<string>$(TMDB_PROXY_BASE_URL)</string>
 	<key>TVDBAPIKey</key>
 	<string>$(TVDB_API_KEY)</string>
+	<key>OpenSubtitlesAPIKey</key>
+	<string>$(OPENSUBTITLES_API_KEY)</string>
 	<key>TraktClientID</key>
 	<string>$(TRAKT_CLIENT_ID)</string>
 	<key>UIAppFonts</key>

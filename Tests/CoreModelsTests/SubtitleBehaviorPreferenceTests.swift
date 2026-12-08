@@ -16,6 +16,7 @@ final class SubtitleBehaviorPreferenceTests: XCTestCase {
             subtitleMode: .all,
             preferredSubtitleLanguage: "de",
             autoDownloadSubtitles: true,
+            useOpenSubtitles: true,
             hearingImpairedPreference: .onlySDH,
             forcedSearchPreference: .preferForced
         )
@@ -32,6 +33,7 @@ final class SubtitleBehaviorPreferenceTests: XCTestCase {
         let legacy = #"{"subtitleMode":"all","autoDownloadSubtitles":true}"#
         let decoded = try JSONDecoder().decode(SubtitleBehavior.self, from: Data(legacy.utf8))
         XCTAssertTrue(decoded.autoDownloadSubtitles)
+        XCTAssertFalse(decoded.useOpenSubtitles, "Server download consent is not third-party search consent")
         XCTAssertEqual(decoded.hearingImpairedPreference, .preferNonSDH)
         XCTAssertEqual(decoded.forcedSearchPreference, .preferNonForced)
     }

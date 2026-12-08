@@ -2874,6 +2874,20 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertEqual(ratings.value as? String, "1")
     }
 
+    func testSubtitleLanguagePickerSelectsAPresetAndRestoresDeviceDefault() {
+        openSettingsPage("Subtitles", verifyTitleLayout: false)
+        let language = button("Subtitle language")
+        reveal(language, fullyVisible: true)
+        XCTAssertEqual(language.value as? String, "Device Default")
+        language.tap()
+        app.buttons["Spanish"].tap()
+        XCTAssertEqual(language.value as? String, "Spanish")
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        language.tap()
+        app.buttons["Device Default"].tap()
+        XCTAssertEqual(language.value as? String, "Device Default")
+    }
+
     func testSubtitleToggleInsertsOnlyItsOwnNavigationRow() {
         openSettingsPage("Subtitles", verifyTitleLayout: false)
         let liveStyle = app.switches["Use a separate style for Live TV"]

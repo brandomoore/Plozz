@@ -157999,6 +157999,7 @@
       }
     },
     "Actor" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -163811,6 +163812,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "新增分段"
+          }
+        }
+      }
+    },
+    "Add a compatible video source to download subtitles." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "أضف مصدر فيديو متوافقًا لتنزيل الترجمات."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Добавете съвместим видеоизточник, за да изтегляте субтитри."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "সাবটাইটেল ডাউনলোড করতে একটি সামঞ্জস্যপূর্ণ ভিডিও উৎস যোগ করুন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afegeix una font de vídeo compatible per baixar subtítols."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pro stahování titulků přidejte kompatibilní zdroj videa."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tilføj en kompatibel videokilde for at downloade undertekster."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Füge eine kompatible Videoquelle hinzu, um Untertitel herunterzuladen."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Προσθέστε μια συμβατή πηγή βίντεο για να κατεβάσετε υπότιτλους."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Añade una fuente de vídeo compatible para descargar subtítulos."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "برای دانلود زیرنویس، یک منبع ویدیویی سازگار اضافه کنید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lisää yhteensopiva videolähde, jotta voit ladata tekstityksiä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ajoutez une source vidéo compatible pour télécharger des sous-titres."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הוסף מקור וידאו תואם כדי להוריד כתוביות."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "सबटाइटल डाउनलोड करने के लिए संगत वीडियो स्रोत जोड़ें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dodaj kompatibilan videoizvor za preuzimanje titlova."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Adj hozzá kompatibilis videóforrást a feliratok letöltéséhez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tambahkan sumber video yang kompatibel untuk mengunduh subtitle."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aggiungi una fonte video compatibile per scaricare i sottotitoli."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "字幕をダウンロードするには、対応する動画ソースを追加してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "자막을 다운로드하려면 호환되는 동영상 소스를 추가하세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tambah sumber video yang serasi untuk memuat turun sari kata."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Legg til en kompatibel videokilde for å laste ned undertekster."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Voeg een geschikte videobron toe om ondertitels te downloaden."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dodaj obsługiwane źródło wideo, aby pobierać napisy."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Adicione uma fonte de vídeo compatível para baixar legendas."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Adaugă o sursă video compatibilă pentru a descărca subtitrări."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Добавьте совместимый источник видео, чтобы скачивать субтитры."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ak chcete sťahovať titulky, pridajte kompatibilný zdroj videa."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Za prenos podnapisov dodaj združljiv vir videa."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dodaj kompatibilan izvor video-sadržaja za preuzimanje titlova."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lägg till en kompatibel videokälla för att ladda ner undertexter."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เพิ่มแหล่งวิดีโอที่รองรับเพื่อดาวน์โหลดคำบรรยาย"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Altyazı indirmek için uyumlu bir video kaynağı ekleyin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Додайте сумісне джерело відео, щоб завантажувати субтитри."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سب ٹائٹلز ڈاؤن لوڈ کرنے کے لیے مطابقت رکھنے والا ویڈیو ماخذ شامل کریں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Thêm nguồn video tương thích để tải phụ đề."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "添加兼容的视频来源，即可下载字幕。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "加入相容的影片來源，即可下載字幕。"
           }
         }
       }
@@ -171719,6 +171952,7 @@
       }
     },
     "Add this title to your Plozz watchlist?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -228682,6 +228916,7 @@
       }
     },
     "Backdrop" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -324232,6 +324467,7 @@
       }
     },
     "Connect a Plex, Jellyfin, or Emby server to download subtitles." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -346684,6 +346920,238 @@
         }
       }
     },
+    "Couldn't disconnect the OpenSubtitles account." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تعذّر فصل حساب OpenSubtitles."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Връзката с акаунта в OpenSubtitles не можа да бъде прекъсната."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles অ্যাকাউন্টের সংযোগ বিচ্ছিন্ন করা যায়নি।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No s'ha pogut desconnectar el compte d'OpenSubtitles."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Účet OpenSubtitles se nepodařilo odpojit."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kunne ikke afbryde forbindelsen til OpenSubtitles-kontoen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Das OpenSubtitles-Konto konnte nicht getrennt werden."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Δεν ήταν δυνατή η αποσύνδεση του λογαριασμού OpenSubtitles."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pudo desconectar la cuenta de OpenSubtitles."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "قطع اتصال حساب OpenSubtitles ممکن نشد."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles-tilin yhteyden katkaiseminen epäonnistui."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de déconnecter le compte OpenSubtitles."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "לא ניתן לנתק את חשבון OpenSubtitles."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles खाता डिस्कनेक्ट नहीं हो सका।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nije moguće odspojiti račun za OpenSubtitles."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nem sikerült leválasztani az OpenSubtitles-fiókot."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tidak dapat memutuskan koneksi akun OpenSubtitles."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossibile disconnettere l’account OpenSubtitles."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitlesアカウントの連携を解除できませんでした。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles 계정 연결을 해제하지 못했습니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tidak dapat memutuskan sambungan akaun OpenSubtitles."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kunne ikke koble fra OpenSubtitles-kontoen."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Het OpenSubtitles-account kon niet worden losgekoppeld."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nie udało się odłączyć konta OpenSubtitles."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não foi possível desconectar a conta do OpenSubtitles."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nu s-a putut deconecta contul OpenSubtitles."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Не удалось отключить учётную запись OpenSubtitles."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Účet OpenSubtitles sa nepodarilo odpojiť."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Povezave z računom OpenSubtitles ni bilo mogoče prekiniti."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nije bilo moguće prekinuti vezu sa nalogom za OpenSubtitles."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Det gick inte att koppla från OpenSubtitles-kontot."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ไม่สามารถตัดการเชื่อมต่อบัญชี OpenSubtitles ได้"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles hesabının bağlantısı kesilemedi."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Не вдалося від’єднати обліковий запис OpenSubtitles."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles اکاؤنٹ کا کنکشن منقطع نہیں ہو سکا۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Không thể ngắt kết nối tài khoản OpenSubtitles."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "无法断开 OpenSubtitles 账户连接。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "無法中斷 OpenSubtitles 帳號連線。"
+          }
+        }
+      }
+    },
     "Couldn't get that subtitle" : {
       "localizations" : {
         "ar" : {
@@ -352955,6 +353423,238 @@
         }
       }
     },
+    "Couldn't read the OpenSubtitles account." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تعذّرت قراءة بيانات حساب OpenSubtitles."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Данните за акаунта в OpenSubtitles не можаха да бъдат прочетени."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles অ্যাকাউন্টের তথ্য পড়া যায়নি।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No s'han pogut llegir les dades del compte d'OpenSubtitles."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Údaje o účtu OpenSubtitles se nepodařilo načíst."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kunne ikke læse oplysningerne om OpenSubtitles-kontoen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die OpenSubtitles-Kontodaten konnten nicht gelesen werden."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Δεν ήταν δυνατή η ανάγνωση των στοιχείων του λογαριασμού OpenSubtitles."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pudieron leer los datos de la cuenta de OpenSubtitles."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "خواندن اطلاعات حساب OpenSubtitles ممکن نشد."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles-tilin tietojen lukeminen epäonnistui."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de lire les informations du compte OpenSubtitles."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "לא ניתן לקרוא את פרטי חשבון OpenSubtitles."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles खाते की जानकारी नहीं पढ़ी जा सकी।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nije moguće pročitati podatke računa za OpenSubtitles."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nem sikerült beolvasni az OpenSubtitles-fiók adatait."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tidak dapat membaca informasi akun OpenSubtitles."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossibile leggere i dati dell’account OpenSubtitles."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitlesのアカウント情報を読み取れませんでした。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles 계정 정보를 읽지 못했습니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tidak dapat membaca maklumat akaun OpenSubtitles."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kunne ikke lese kontoinformasjonen fra OpenSubtitles."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "De OpenSubtitles-accountgegevens konden niet worden gelezen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nie udało się odczytać danych konta OpenSubtitles."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não foi possível ler os dados da conta do OpenSubtitles."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nu s-au putut citi datele contului OpenSubtitles."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Не удалось прочитать данные учётной записи OpenSubtitles."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Údaje účtu OpenSubtitles sa nepodarilo načítať."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Podatkov računa OpenSubtitles ni bilo mogoče prebrati."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nije bilo moguće pročitati podatke naloga za OpenSubtitles."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Det gick inte att läsa kontouppgifterna för OpenSubtitles."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ไม่สามารถอ่านข้อมูลบัญชี OpenSubtitles ได้"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles hesap bilgileri okunamadı."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Не вдалося прочитати дані облікового запису OpenSubtitles."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles اکاؤنٹ کی معلومات پڑھی نہیں جا سکیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Không thể đọc thông tin tài khoản OpenSubtitles."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "无法读取 OpenSubtitles 账户信息。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "無法讀取 OpenSubtitles 帳號資訊。"
+          }
+        }
+      }
+    },
     "Couldn't read the library response." : {
       "localizations" : {
         "ar" : {
@@ -355040,6 +355740,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "無法傳送 — 當機回報尚未啟用。請於下方開啟「分享當機報告」後再試一次。"
+          }
+        }
+      }
+    },
+    "Couldn't sign in to OpenSubtitles. Check your username and password and try again." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تعذّر تسجيل الدخول إلى OpenSubtitles. تحقّق من اسم المستخدم وكلمة المرور وحاول مجددًا."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Неуспешен вход в OpenSubtitles. Проверете потребителското име и паролата си и опитайте отново."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles-এ সাইন-ইন করা যায়নি। আপনার ব্যবহারকারীর নাম ও পাসওয়ার্ড যাচাই করে আবার চেষ্টা করুন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No s'ha pogut iniciar sessió a OpenSubtitles. Comprova el nom d'usuari i la contrasenya i torna-ho a provar."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Přihlášení k OpenSubtitles se nezdařilo. Zkontrolujte uživatelské jméno a heslo a zkuste to znovu."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kunne ikke logge ind på OpenSubtitles. Tjek dit brugernavn og din adgangskode, og prøv igen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Die Anmeldung bei OpenSubtitles ist fehlgeschlagen. Prüfe deinen Benutzernamen und dein Passwort und versuche es erneut."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Δεν ήταν δυνατή η σύνδεση στο OpenSubtitles. Ελέγξτε το όνομα χρήστη και τον κωδικό πρόσβασής σας και δοκιμάστε ξανά."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pudo iniciar sesión en OpenSubtitles. Comprueba tu nombre de usuario y contraseña e inténtalo de nuevo."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ورود به OpenSubtitles ممکن نشد. نام کاربری و گذرواژهٔ خود را بررسی کنید و دوباره تلاش کنید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kirjautuminen OpenSubtitles-palveluun epäonnistui. Tarkista käyttäjätunnuksesi ja salasanasi ja yritä uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossible de se connecter à OpenSubtitles. Vérifiez votre nom d’utilisateur et votre mot de passe, puis réessayez."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "לא ניתן להתחבר ל-OpenSubtitles. בדוק את שם המשתמש והסיסמה ונסה שוב."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles में साइन इन नहीं हो सका। अपना उपयोगकर्ता नाम और पासवर्ड जाँचें और फिर से कोशिश करें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prijava na OpenSubtitles nije uspjela. Provjeri korisničko ime i lozinku pa pokušaj ponovno."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nem sikerült bejelentkezni az OpenSubtitles szolgáltatásba. Ellenőrizd a felhasználóneved és a jelszavad, majd próbáld újra."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tidak dapat masuk ke OpenSubtitles. Periksa nama pengguna dan kata sandi Anda, lalu coba lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Impossibile accedere a OpenSubtitles. Controlla nome utente e password e riprova."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitlesにサインインできませんでした。ユーザ名とパスワードを確認して、もう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles에 로그인하지 못했습니다. 사용자 이름과 비밀번호를 확인하고 다시 시도하세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tidak dapat log masuk ke OpenSubtitles. Semak nama pengguna dan kata laluan anda, kemudian cuba lagi."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kunne ikke logge på OpenSubtitles. Sjekk brukernavn og passord, og prøv igjen."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aanmelden bij OpenSubtitles is mislukt. Controleer je gebruikersnaam en wachtwoord en probeer het opnieuw."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nie udało się zalogować do OpenSubtitles. Sprawdź nazwę użytkownika i hasło, a następnie spróbuj ponownie."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Não foi possível entrar no OpenSubtitles. Confira seu nome de usuário e senha e tente novamente."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conectarea la OpenSubtitles a eșuat. Verifică numele de utilizator și parola și încearcă din nou."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Не удалось войти в OpenSubtitles. Проверьте имя пользователя и пароль и попробуйте снова."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prihlásenie do OpenSubtitles zlyhalo. Skontrolujte používateľské meno a heslo a skúste to znova."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prijava v OpenSubtitles ni uspela. Preveri uporabniško ime in geslo ter poskusi znova."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prijava na OpenSubtitles nije uspela. Proveri korisničko ime i lozinku i pokušaj ponovo."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Det gick inte att logga in på OpenSubtitles. Kontrollera ditt användarnamn och lösenord och försök igen."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ไม่สามารถลงชื่อเข้าใช้ OpenSubtitles ได้ โปรดตรวจสอบชื่อผู้ใช้และรหัสผ่านแล้วลองอีกครั้ง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles oturumu açılamadı. Kullanıcı adınızı ve parolanızı kontrol edip tekrar deneyin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Не вдалося увійти в OpenSubtitles. Перевірте ім’я користувача й пароль і спробуйте ще раз."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles میں سائن ان نہیں ہو سکا۔ اپنا صارف نام اور پاس ورڈ چیک کریں اور دوبارہ کوشش کریں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Không thể đăng nhập vào OpenSubtitles. Hãy kiểm tra tên người dùng và mật khẩu rồi thử lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "无法登录 OpenSubtitles。请检查用户名和密码后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "無法登入 OpenSubtitles。請檢查使用者名稱和密碼後再試。"
           }
         }
       }
@@ -414459,6 +415391,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "中斷連線"
+          }
+        }
+      }
+    },
+    "Disconnect OpenSubtitles" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "فصل الاتصال بـ OpenSubtitles"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Прекъсване на връзката с OpenSubtitles"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles-এর সংযোগ বিচ্ছিন্ন করুন"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Desconnecta OpenSubtitles"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Odpojit OpenSubtitles"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afbryd forbindelsen til OpenSubtitles"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles trennen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Αποσύνδεση από το OpenSubtitles"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Desconectar OpenSubtitles"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "قطع اتصال OpenSubtitles"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Katkaise OpenSubtitles-yhteys"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Déconnecter OpenSubtitles"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "נתק את OpenSubtitles"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles डिस्कनेक्ट करें"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Odspoji OpenSubtitles"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles leválasztása"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Putuskan koneksi OpenSubtitles"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Disconnetti OpenSubtitles"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitlesの連携を解除"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles 연결 해제"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Putuskan sambungan OpenSubtitles"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Koble fra OpenSubtitles"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles loskoppelen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Odłącz OpenSubtitles"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Desconectar OpenSubtitles"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Deconectează OpenSubtitles"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Отключить OpenSubtitles"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Odpojiť OpenSubtitles"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prekini povezavo z OpenSubtitles"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prekini vezu sa OpenSubtitles"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Koppla från OpenSubtitles"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ตัดการเชื่อมต่อ OpenSubtitles"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles bağlantısını kes"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Від’єднати OpenSubtitles"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles کا کنکشن منقطع کریں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ngắt kết nối OpenSubtitles"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "断开 OpenSubtitles 连接"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "中斷 OpenSubtitles 連線"
           }
         }
       }
@@ -523140,6 +524304,7 @@
       }
     },
     "Headshot" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -621627,6 +622792,7 @@
       }
     },
     "Looking through your server's subtitle source." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -647521,6 +648687,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "更多你喜愛的導演執導的作品"
+          }
+        }
+      }
+    },
+    "More languages" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "المزيد من اللغات"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Още езици"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "আরও ভাষা"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Més idiomes"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Další jazyky"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Flere sprog"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Weitere Sprachen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Περισσότερες γλώσσες"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Más idiomas"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "زبان‌های بیشتر"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lisää kieliä"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plus de langues"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "שפות נוספות"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "और भाषाएँ"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Više jezika"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "További nyelvek"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bahasa lainnya"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Altre lingue"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "その他の言語"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "다른 언어"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bahasa lain"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Flere språk"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Meer talen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Więcej języków"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mais idiomas"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mai multe limbi"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Другие языки"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ďalšie jazyky"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Več jezikov"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Još jezika"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fler språk"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ภาษาเพิ่มเติม"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Diğer diller"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Інші мови"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "مزید زبانیں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ngôn ngữ khác"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "更多语言"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "更多語言"
           }
         }
       }
@@ -702598,6 +703996,7 @@
       }
     },
     "No subtitles found" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -715607,6 +717006,7 @@
       }
     },
     "Nothing matched in your language. Check that a subtitle source, such as OpenSubtitles, is set up on your server." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -735269,6 +736669,7 @@
       }
     },
     "Open a show's missing seasons in Plozz to choose which ones to request." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -738518,6 +739919,470 @@
         }
       }
     },
+    "OpenSubtitles denied access. Choose an available subtitle track instead." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "رفض OpenSubtitles طلب الوصول. اختر مسار ترجمة متاحًا بدلًا من ذلك."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles отказа достъп. Вместо това изберете налична писта със субтитри."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles অ্যাক্সেসের অনুমতি দেয়নি। এর বদলে একটি উপলভ্য সাবটাইটেল ট্র্যাক বেছে নিন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles ha denegat l'accés. Tria una pista de subtítols disponible."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles zamítl přístup. Vyberte místo toho dostupnou titulkovou stopu."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles nægtede adgang. Vælg et tilgængeligt undertekstspor i stedet."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles hat den Zugriff verweigert. Wähle stattdessen eine verfügbare Untertitelspur."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Το OpenSubtitles αρνήθηκε την πρόσβαση. Επιλέξτε αντ’ αυτού μια διαθέσιμη ροή υποτίτλων."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles ha denegado el acceso. Elige una pista de subtítulos disponible en su lugar."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles دسترسی را رد کرد. به‌جای آن یکی از زیرنویس‌های موجود را انتخاب کنید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles esti pääsyn. Valitse sen sijaan jokin käytettävissä olevista tekstitysraidoista."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles a refusé l’accès. Choisissez plutôt une piste de sous-titres disponible."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles דחה את בקשת הגישה. בחר רצועת כתוביות זמינה במקום זאת."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles ने ऐक्सेस की अनुमति नहीं दी। इसके बजाय उपलब्ध सबटाइटल ट्रैक चुनें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles je odbio pristup. Umjesto toga odaberi dostupan zapis titlova."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Az OpenSubtitles megtagadta a hozzáférést. Válassz helyette egy elérhető feliratsávot."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles menolak akses. Pilih trek subtitle yang tersedia sebagai gantinya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles ha negato l’accesso. Scegli una traccia di sottotitoli disponibile."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitlesへのアクセスが拒否されました。代わりに利用可能な字幕トラックを選択してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles에서 접근을 거부했습니다. 대신 사용 가능한 자막 트랙을 선택하세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles menolak akses. Pilih trek sari kata yang tersedia sebagai ganti."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles nektet tilgang. Velg et tilgjengelig undertekstspor i stedet."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles heeft de toegang geweigerd. Kies in plaats daarvan een beschikbaar ondertitelspoor."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Serwis OpenSubtitles odmówił dostępu. Zamiast tego wybierz dostępną ścieżkę napisów."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O OpenSubtitles negou o acesso. Escolha uma faixa de legendas disponível."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles a refuzat accesul. Alege în schimb o pistă de subtitrare disponibilă."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles отказал в доступе. Выберите доступную дорожку субтитров."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles odmietol prístup. Vyberte namiesto toho dostupnú titulkovú stopu."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles je zavrnil dostop. Namesto tega izberi razpoložljivo sled podnapisov."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles je odbio pristup. Umesto toga izaberi dostupnu stazu titlova."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles nekade åtkomst. Välj ett tillgängligt undertextspår i stället."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles ปฏิเสธการเข้าถึง โปรดเลือกแทร็กคำบรรยายที่มีอยู่แทน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles erişimi reddetti. Bunun yerine mevcut bir altyazı parçası seçin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles відхилив запит на доступ. Натомість виберіть доступну доріжку субтитрів."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles نے رسائی مسترد کر دی۔ اس کے بجائے کوئی دستیاب سب ٹائٹل ٹریک منتخب کریں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles đã từ chối quyền truy cập. Hãy chọn một bản phụ đề có sẵn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles 拒绝了访问请求。请改选可用的字幕轨道。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles 拒絕了存取請求。請改選可用的字幕軌道。"
+          }
+        }
+      }
+    },
+    "OpenSubtitles is receiving too many requests. Try again shortly." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "يتلقّى OpenSubtitles طلبات كثيرة جدًا. حاول مجددًا بعد قليل."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles получава твърде много заявки. Опитайте отново след малко."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles-এ অতিরিক্ত অনুরোধ আসছে। কিছুক্ষণ পর আবার চেষ্টা করুন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles està rebent massa sol·licituds. Torna-ho a provar d'aquí a una estona."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles přijímá příliš mnoho požadavků. Zkuste to za chvíli znovu."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles modtager for mange anmodninger. Prøv igen om lidt."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles erhält zu viele Anfragen. Versuche es in Kürze erneut."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Το OpenSubtitles δέχεται πάρα πολλά αιτήματα. Δοκιμάστε ξανά σε λίγο."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles está recibiendo demasiadas solicitudes. Inténtalo de nuevo en unos instantes."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles بیش از حد درخواست دریافت می‌کند. کمی بعد دوباره تلاش کنید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles vastaanottaa liikaa pyyntöjä. Yritä hetken kuluttua uudelleen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles reçoit trop de requêtes. Réessayez dans quelques instants."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles מקבל יותר מדי בקשות. נסה שוב בעוד זמן קצר."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles को बहुत ज़्यादा अनुरोध मिल रहे हैं। थोड़ी देर बाद फिर से कोशिश करें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles prima previše zahtjeva. Pokušaj ponovno uskoro."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Az OpenSubtitles túl sok kérést kap. Próbáld újra rövidesen."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles menerima terlalu banyak permintaan. Coba beberapa saat lagi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles sta ricevendo troppe richieste. Riprova tra poco."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitlesへのリクエストが集中しています。しばらくしてからもう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles에 요청이 너무 많이 들어오고 있습니다. 잠시 후 다시 시도하세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles sedang menerima terlalu banyak permintaan. Cuba sebentar lagi."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles mottar for mange forespørsler. Prøv igjen om litt."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles ontvangt te veel verzoeken. Probeer het zo opnieuw."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles otrzymuje zbyt wiele żądań. Spróbuj ponownie za chwilę."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O OpenSubtitles está recebendo muitas solicitações. Tente novamente em instantes."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles primește prea multe solicitări. Încearcă din nou în scurt timp."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles получает слишком много запросов. Попробуйте чуть позже."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles prijíma príliš veľa požiadaviek. Skúste to znova o chvíľu."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles prejema preveč zahtev. Poskusi znova čez nekaj trenutkov."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles prima previše zahteva. Pokušaj ponovo za nekoliko trenutaka."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles tar emot för många förfrågningar. Försök igen om en stund."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles ได้รับคำขอมากเกินไป โปรดลองอีกครั้งในอีกสักครู่"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles çok fazla istek alıyor. Kısa bir süre sonra tekrar deneyin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles отримує забагато запитів. Спробуйте ще раз трохи згодом."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles کو بہت زیادہ درخواستیں موصول ہو رہی ہیں۔ کچھ دیر بعد دوبارہ کوشش کریں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles đang nhận quá nhiều yêu cầu. Hãy thử lại sau một lát."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles 收到的请求过多。请稍后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles 收到太多請求。請稍後再試。"
+          }
+        }
+      }
+    },
     "Opening %@" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -741303,6 +743168,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "選填備註"
+          }
+        }
+      }
+    },
+    "Optional. Use your account's download allowance instead of the guest limit." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اختياري. استخدم حصة تنزيلات حسابك بدلًا من حدّ الضيوف."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "По избор. Използвайте квотата за изтегляне на акаунта си вместо лимита за гости."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ঐচ্ছিক। অতিথি ব্যবহারকারীর সীমার বদলে আপনার অ্যাকাউন্টের ডাউনলোডের কোটা ব্যবহার করুন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opcional. Fes servir la quota de baixades del teu compte en lloc del límit per a convidats."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Volitelné. Využijte limit stahování svého účtu místo limitu pro hosty."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Valgfrit. Brug din kontos downloadkvote i stedet for downloadgrænsen for gæster."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Optional. Nutze das Downloadkontingent deines Kontos statt des Gastlimits."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Προαιρετικό. Χρησιμοποιήστε το όριο λήψεων του λογαριασμού σας αντί για το όριο επισκέπτη."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opcional. Usa la cuota de descargas de tu cuenta en lugar del límite para invitados."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اختیاری. به‌جای محدودیت مهمان، از سهمیهٔ دانلود حساب خود استفاده کنید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Valinnainen. Käytä tilisi latauskiintiötä vieraskäyttäjän rajoituksen sijaan."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Facultatif. Utilisez le quota de téléchargements de votre compte plutôt que la limite du mode invité."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "אופציונלי. השתמש במכסת ההורדות של החשבון שלך במקום במגבלת האורחים."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "वैकल्पिक। अतिथि सीमा के बजाय अपने खाते का डाउनलोड कोटा इस्तेमाल करें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Neobavezno. Koristi kvotu preuzimanja svojeg računa umjesto ograničenja za goste."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nem kötelező. Használd a fiókod letöltési keretét a vendégekre vonatkozó korlát helyett."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opsional. Gunakan kuota unduhan akun Anda, bukan batas untuk tamu."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Facoltativo. Usa la quota di download del tuo account anziché il limite per gli ospiti."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "任意です。ゲストの上限ではなく、アカウントのダウンロード上限が適用されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "선택 사항입니다. 게스트 한도 대신 계정의 다운로드 한도를 사용합니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tidak wajib. Gunakan kuota muat turun akaun anda dan bukannya had tetamu."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Valgfritt. Bruk kontoens nedlastingskvote i stedet for gjestegrensen."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Optioneel. Gebruik de downloadlimiet van je account in plaats van de gastlimiet."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opcjonalnie. Korzystaj z limitu pobrań swojego konta zamiast limitu dla gości."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opcional. Use a cota de downloads da sua conta em vez do limite para convidados."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opțional. Folosește cota de descărcări a contului tău în locul limitei pentru oaspeți."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Необязательно. Используйте лимит скачиваний своей учётной записи вместо гостевого лимита."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Voliteľné. Použite limit stiahnutí svojho účtu namiesto limitu pre hostí."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Izbirno. Uporabi kvoto prenosov svojega računa namesto omejitve za goste."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opciono. Koristi kvotu preuzimanja svog naloga umesto ograničenja za goste."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Valfritt. Använd ditt kontos nedladdningskvot i stället för gästgränsen."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ไม่บังคับ ใช้โควตาดาวน์โหลดของบัญชีคุณแทนขีดจำกัดสำหรับผู้เยี่ยมชม"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "İsteğe bağlı. Misafir sınırı yerine hesabınızın indirme kotasını kullanın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Необов’язково. Використовуйте ліміт завантажень свого облікового запису замість гостьового ліміту."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اختیاری۔ مہمان کی حد کے بجائے اپنے اکاؤنٹ کا ڈاؤن لوڈ کوٹا استعمال کریں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Không bắt buộc. Dùng hạn mức tải xuống của tài khoản thay vì giới hạn dành cho khách."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "可选。使用账户的下载额度，替代访客额度。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "選填。使用帳號的下載額度，取代訪客額度。"
           }
         }
       }
@@ -805246,6 +807343,7 @@
       }
     },
     "Preferred language code" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -882826,6 +884924,7 @@
       }
     },
     "Remove this title from your Plozz watchlist?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -924739,6 +926838,7 @@
       }
     },
     "Review Missing Seasons" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -992566,6 +994666,238 @@
         }
       }
     },
+    "Send the playing title or release name and your subtitle language to OpenSubtitles." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "أرسل عنوان المحتوى الجاري تشغيله أو اسم الإصدار ولغة الترجمة إلى OpenSubtitles."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Изпращайте заглавието на възпроизвежданото съдържание или името на изданието и езика на субтитрите си до OpenSubtitles."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "বর্তমানে চলা কনটেন্টের শিরোনাম বা রিলিজের নাম এবং আপনার সাবটাইটেলের ভাষা OpenSubtitles-এ পাঠান।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Envia el títol del contingut en reproducció o el nom de la versió i l'idioma dels subtítols a OpenSubtitles."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Odesílat název přehrávaného obsahu nebo vydání a jazyk titulků službě OpenSubtitles."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Send titlen på det, du afspiller, eller udgivelsesnavnet samt dit undertekstsprog til OpenSubtitles."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sende den aktuellen Medientitel oder Release-Namen und deine Untertitelsprache an OpenSubtitles."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Στείλτε στο OpenSubtitles τον τίτλο του περιεχομένου που αναπαράγεται ή το όνομα της έκδοσης και τη γλώσσα υποτίτλων σας."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Envía a OpenSubtitles el título del contenido que se está reproduciendo o el nombre de la versión y tu idioma de subtítulos."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "عنوان محتوای در حال پخش یا نام نسخهٔ منتشرشده و زبان زیرنویس خود را به OpenSubtitles بفرستید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lähetä toistettavan sisällön nimi tai julkaisunimi sekä tekstityskielesi OpenSubtitles-palveluun."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Envoyez à OpenSubtitles le titre du contenu en cours de lecture ou le nom de la version, ainsi que la langue de vos sous-titres."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "שלח ל-OpenSubtitles את שם התוכן שמתנגן או את שם הגרסה, ואת שפת הכתוביות שלך."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "अभी चल रहे वीडियो का शीर्षक या रिलीज़ का नाम और अपनी सबटाइटल भाषा OpenSubtitles को भेजें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pošalji naslov sadržaja koji se reproducira ili naziv izdanja te jezik titlova na OpenSubtitles."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Küldd el az éppen lejátszott tartalom címét vagy a kiadás nevét és a felirat nyelvét az OpenSubtitles szolgáltatásnak."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kirim judul konten yang sedang diputar atau nama rilis beserta bahasa subtitle Anda ke OpenSubtitles."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Invia a OpenSubtitles il titolo del contenuto in riproduzione o il nome della release e la lingua dei sottotitoli."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "再生中の作品のタイトルまたはリリース名と、字幕の言語をOpenSubtitlesに送信します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "재생 중인 콘텐츠의 제목 또는 릴리스 이름과 자막 언어를 OpenSubtitles에 전송합니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hantar tajuk media yang sedang dimainkan atau nama keluaran serta bahasa sari kata anda kepada OpenSubtitles."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Send tittelen på det som spilles av (eller utgivelsesnavnet) og valgt undertekstspråk til OpenSubtitles."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Stuur de titel of releasenaam van wat je afspeelt en je ondertiteltaal naar OpenSubtitles."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wysyłaj do OpenSubtitles tytuł odtwarzanego materiału lub nazwę wydania oraz wybrany język napisów."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Envie ao OpenSubtitles o título da mídia em reprodução ou o nome do lançamento e o idioma das legendas."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Trimite la OpenSubtitles titlul conținutului redat sau numele versiunii și limba subtitrărilor."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Отправляйте в OpenSubtitles название воспроизводимого видео или релиза и язык субтитров."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Odosielať do OpenSubtitles názov prehrávaného titulu alebo vydania a jazyk titulkov."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pošlji storitvi OpenSubtitles naslov trenutno predvajane vsebine ali ime izdaje in jezik podnapisov."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pošalji servisu OpenSubtitles naslov sadržaja koji se reprodukuje ili naziv izdanja i jezik titlova."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Skicka titeln på det som spelas upp eller utgåvans namn samt ditt undertextspråk till OpenSubtitles."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ส่งชื่อสื่อที่กำลังเล่นหรือชื่อรีลีส และภาษาคำบรรยายของคุณไปยัง OpenSubtitles"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Oynatılan içeriğin başlığını veya sürüm adını ve altyazı dilinizi OpenSubtitles'a gönderin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Надсилати назву поточного відео або релізу та мову субтитрів до OpenSubtitles."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اس وقت چلنے والے میڈیا کا عنوان یا ریلیز کا نام اور اپنے سب ٹائٹلز کی زبان OpenSubtitles کو بھیجیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gửi tiêu đề nội dung đang phát hoặc tên bản phát hành cùng ngôn ngữ phụ đề của bạn đến OpenSubtitles."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "将当前播放内容的标题或发行版本名称，以及字幕语言发送给 OpenSubtitles。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "將目前播放內容的標題或發行版本名稱，以及字幕語言傳送至 OpenSubtitles。"
+          }
+        }
+      }
+    },
     "Send to Developer" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1038478,6 +1040810,470 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "請重新登入 %@。"
+          }
+        }
+      }
+    },
+    "Sign in to OpenSubtitles" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تسجيل الدخول إلى OpenSubtitles"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Вход в OpenSubtitles"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles-এ সাইন-ইন করুন"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Inicia sessió a OpenSubtitles"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Přihlásit se k OpenSubtitles"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Log ind på OpenSubtitles"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bei OpenSubtitles anmelden"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Σύνδεση στο OpenSubtitles"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Iniciar sesión en OpenSubtitles"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ورود به OpenSubtitles"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kirjaudu OpenSubtitles-palveluun"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se connecter à OpenSubtitles"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "התחבר ל-OpenSubtitles"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles में साइन इन करें"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prijavi se na OpenSubtitles"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bejelentkezés az OpenSubtitles szolgáltatásba"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Masuk ke OpenSubtitles"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Accedi a OpenSubtitles"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitlesにサインイン"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles에 로그인"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Log masuk ke OpenSubtitles"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Logg på OpenSubtitles"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aanmelden bij OpenSubtitles"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zaloguj się do OpenSubtitles"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Entrar no OpenSubtitles"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conectează-te la OpenSubtitles"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Войти в OpenSubtitles"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prihlásiť sa do OpenSubtitles"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prijava v OpenSubtitles"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prijavi se na OpenSubtitles"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Logga in på OpenSubtitles"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ลงชื่อเข้าใช้ OpenSubtitles"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles oturumu aç"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Увійти в OpenSubtitles"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles میں سائن ان کریں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Đăng nhập vào OpenSubtitles"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "登录 OpenSubtitles"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "登入 OpenSubtitles"
+          }
+        }
+      }
+    },
+    "Sign in to OpenSubtitles again in Subtitle settings." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سجّل الدخول إلى OpenSubtitles مجددًا في إعدادات الترجمات."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Влезте отново в OpenSubtitles от настройките за субтитри."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "সাবটাইটেল সেটিংস থেকে আবার OpenSubtitles-এ সাইন-ইন করুন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Torna a iniciar sessió a OpenSubtitles a la configuració dels subtítols."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "V nastavení titulků se znovu přihlaste k OpenSubtitles."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Log ind på OpenSubtitles igen i indstillingerne for undertekster."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Melde dich in den Untertiteleinstellungen erneut bei OpenSubtitles an."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Συνδεθείτε ξανά στο OpenSubtitles από τις ρυθμίσεις υποτίτλων."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vuelve a iniciar sesión en OpenSubtitles desde los ajustes de subtítulos."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "در تنظیمات زیرنویس دوباره وارد OpenSubtitles شوید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kirjaudu uudelleen OpenSubtitles-palveluun tekstitysasetuksissa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Reconnectez-vous à OpenSubtitles dans les réglages des sous-titres."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "התחבר שוב ל-OpenSubtitles בהגדרות הכתוביות."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "सबटाइटल सेटिंग्स में जाकर OpenSubtitles में फिर से साइन इन करें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ponovno se prijavi na OpenSubtitles u postavkama titlova."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jelentkezz be újra az OpenSubtitles szolgáltatásba a feliratok beállításaiban."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Masuk kembali ke OpenSubtitles di pengaturan Subtitle."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Accedi di nuovo a OpenSubtitles nelle impostazioni dei sottotitoli."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "字幕設定でOpenSubtitlesに再度サインインしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "자막 설정에서 OpenSubtitles에 다시 로그인하세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Log masuk semula ke OpenSubtitles dalam tetapan sari kata."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Logg på OpenSubtitles på nytt i innstillingene for undertekster."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Meld je opnieuw aan bij OpenSubtitles in de ondertitelinstellingen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zaloguj się ponownie do OpenSubtitles w ustawieniach napisów."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Entre novamente no OpenSubtitles nos ajustes de legendas."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Conectează-te din nou la OpenSubtitles în setările pentru subtitrări."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Снова войдите в OpenSubtitles в настройках субтитров."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Znova sa prihláste do OpenSubtitles v nastaveniach titulkov."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Znova se prijavi v OpenSubtitles v nastavitvah podnapisov."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ponovo se prijavi na OpenSubtitles u podešavanjima titlova."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Logga in på OpenSubtitles igen i undertextinställningarna."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ลงชื่อเข้าใช้ OpenSubtitles อีกครั้งในการตั้งค่าคำบรรยาย"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Altyazı ayarlarından OpenSubtitles oturumunu yeniden açın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Увійдіть в OpenSubtitles знову в налаштуваннях субтитрів."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سب ٹائٹلز کی سیٹنگز سے OpenSubtitles میں دوبارہ سائن ان کریں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Đăng nhập lại vào OpenSubtitles trong phần cài đặt phụ đề."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "请前往字幕设置重新登录 OpenSubtitles。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "請前往字幕設定重新登入 OpenSubtitles。"
           }
         }
       }
@@ -1092979,6 +1095775,7 @@
     },
     "Subtitle search" : {
       "comment" : "Section header in iOS subtitle settings for search preferences such as hearing-impaired and forced-subtitle behavior.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1140390,6 +1143187,7 @@
       }
     },
     "The name of the show whose missing seasons you want to review." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1270141,6 +1272939,238 @@
         }
       }
     },
+    "Use OpenSubtitles" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "استخدام OpenSubtitles"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Използване на OpenSubtitles"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles ব্যবহার করুন"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fes servir OpenSubtitles"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Používat OpenSubtitles"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Brug OpenSubtitles"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles verwenden"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Χρήση OpenSubtitles"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Usar OpenSubtitles"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "استفاده از OpenSubtitles"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Käytä OpenSubtitles-palvelua"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Utiliser OpenSubtitles"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "השתמש ב-OpenSubtitles"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles इस्तेमाल करें"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Koristi OpenSubtitles"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles használata"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gunakan OpenSubtitles"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Usa OpenSubtitles"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitlesを使用"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles 사용"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gunakan OpenSubtitles"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bruk OpenSubtitles"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles gebruiken"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Używaj OpenSubtitles"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Usar OpenSubtitles"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Folosește OpenSubtitles"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Использовать OpenSubtitles"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Používať OpenSubtitles"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uporabi OpenSubtitles"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Koristi OpenSubtitles"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Använd OpenSubtitles"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ใช้ OpenSubtitles"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles'ı kullan"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Використовувати OpenSubtitles"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles استعمال کریں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dùng OpenSubtitles"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "使用 OpenSubtitles"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "使用 OpenSubtitles"
+          }
+        }
+      }
+    },
     "Use Original" : {
       "localizations" : {
         "ar" : {
@@ -1325385,6 +1328415,7 @@
       }
     },
     "Wide Poster" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1336302,6 +1339333,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "你的 IPTV 供應商已封鎖這份播放清單的存取權。請確認試用期或訂閱仍然有效，或聯絡供應商。"
+          }
+        }
+      }
+    },
+    "Your OpenSubtitles download allowance is used up. Try again after it resets." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "نفدت حصة تنزيلاتك في OpenSubtitles. حاول مجددًا بعد تجديدها."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Квотата ви за изтегляне в OpenSubtitles е изчерпана. Опитайте отново, след като се поднови."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "আপনার OpenSubtitles ডাউনলোডের কোটা শেষ হয়ে গেছে। কোটা নবায়ন হলে আবার চেষ্টা করুন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Has esgotat la quota de baixades d'OpenSubtitles. Torna-ho a provar quan es renovi."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vyčerpali jste limit stahování na OpenSubtitles. Zkuste to znovu po jeho obnovení."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Din downloadkvote hos OpenSubtitles er brugt op. Prøv igen, når den er nulstillet."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dein OpenSubtitles-Downloadkontingent ist aufgebraucht. Versuche es erneut, sobald es zurückgesetzt wurde."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Εξαντλήσατε το όριο λήψεών σας στο OpenSubtitles. Δοκιμάστε ξανά όταν ανανεωθεί."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Has agotado tu cuota de descargas de OpenSubtitles. Inténtalo de nuevo cuando se restablezca."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سهمیهٔ دانلود شما در OpenSubtitles تمام شده است. پس از بازنشانی سهمیه دوباره تلاش کنید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles-latauskiintiösi on käytetty loppuun. Yritä uudelleen, kun kiintiö uusiutuu."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Votre quota de téléchargements OpenSubtitles est épuisé. Réessayez après sa réinitialisation."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "מכסת ההורדות שלך ב-OpenSubtitles מוצתה. נסה שוב לאחר חידוש המכסה."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "आपका OpenSubtitles डाउनलोड कोटा समाप्त हो गया है। कोटा रीसेट होने के बाद फिर से कोशिश करें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tvoja kvota preuzimanja za OpenSubtitles je potrošena. Pokušaj ponovno kad se obnovi."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Elfogyott a letöltési kereted az OpenSubtitles szolgáltatásban. Próbáld újra a keret megújulása után."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kuota unduhan OpenSubtitles Anda sudah habis. Coba lagi setelah kuota direset."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hai esaurito la quota di download di OpenSubtitles. Riprova quando sarà ripristinata."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitlesのダウンロード上限に達しました。上限がリセットされてからもう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles 다운로드 한도에 도달했습니다. 한도가 초기화되면 다시 시도하세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kuota muat turun OpenSubtitles anda telah habis. Cuba lagi selepas kuota ditetapkan semula."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nedlastingskvoten din hos OpenSubtitles er brukt opp. Prøv igjen når kvoten er tilbakestilt."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Je downloadlimiet bij OpenSubtitles is bereikt. Probeer het opnieuw zodra de limiet is gereset."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Twój limit pobrań w OpenSubtitles został wyczerpany. Spróbuj ponownie po jego odnowieniu."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sua cota de downloads do OpenSubtitles se esgotou. Tente novamente quando ela for renovada."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cota ta de descărcări OpenSubtitles s-a epuizat. Încearcă din nou după resetarea ei."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ваш лимит скачиваний OpenSubtitles исчерпан. Попробуйте снова, когда он обновится."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vyčerpali ste svoj limit stiahnutí v OpenSubtitles. Skúste to znova po jeho obnovení."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tvoja kvota prenosov v OpenSubtitles je porabljena. Poskusi znova, ko se ponastavi."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tvoja kvota preuzimanja na servisu OpenSubtitles je potrošena. Pokušaj ponovo kada se obnovi."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Din nedladdningskvot för OpenSubtitles är slut. Försök igen när den har återställts."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "คุณใช้โควตาดาวน์โหลดของ OpenSubtitles หมดแล้ว โปรดลองอีกครั้งเมื่อโควตารีเซ็ต"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "OpenSubtitles indirme kotanız doldu. Kota sıfırlandıktan sonra tekrar deneyin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ваш ліміт завантажень OpenSubtitles вичерпано. Спробуйте ще раз після його поновлення."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "آپ کا OpenSubtitles ڈاؤن لوڈ کوٹا ختم ہو گیا ہے۔ کوٹا بحال ہونے کے بعد دوبارہ کوشش کریں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bạn đã dùng hết hạn mức tải xuống của OpenSubtitles. Hãy thử lại sau khi hạn mức được đặt lại."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "你的 OpenSubtitles 下载额度已用完。请在额度重置后重试。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "你的 OpenSubtitles 下載額度已用完。請在額度重設後再試。"
           }
         }
       }
@@ -1464420,7 +1467683,7 @@
     },
     "siri.media.providerValue" : {
       "comment" : "Verbatim media title, person name, or server metadata from the viewer's library. Keep the placeholder as is.",
-      "extractionState" : "extracted_with_value",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
