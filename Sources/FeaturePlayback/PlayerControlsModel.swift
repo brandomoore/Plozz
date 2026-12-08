@@ -776,8 +776,11 @@ public final class PlayerControlsModel {
     public var creditsOwnedByUpNext: Bool {
         guard upNextCard.info != nil, let credits = activeCreditsSegment,
               duration.isFinite, duration > 0 else { return false }
-        // Until the card is dismissed: after that a following scene stays reachable.
-        if upNextCard.alwaysShow, !upNextCard.dismissed, credits.id == lastCreditsMarker?.id { return true }
+        // Until the viewer dismisses the card, a following scene stays reachable afterwards.
+        // Advancing is not a dismissal: Skip Credits must not surface before the next episode.
+        if upNextCard.alwaysShow, upNextCard.disposition != .dismissed, credits.id == lastCreditsMarker?.id {
+            return true
+        }
         guard credits.followingSceneStart == nil else { return false }
         if credits.end >= duration { return true }
         // A marker timed in whole seconds can describe the same EOF as a

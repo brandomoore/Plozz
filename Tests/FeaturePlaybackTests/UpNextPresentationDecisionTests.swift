@@ -74,8 +74,15 @@ final class UpNextPresentationDecisionTests: XCTestCase {
         controls.currentSeconds = 298
         XCTAssertTrue(controls.upNextActive, "The unmarked tail stays covered.")
 
-        // Dismissing the card hands the last credits back to Skip Credits.
+        // Advancing keeps the credits: Skip Credits must not flash before the next episode.
         controls.currentSeconds = 210
+        controls.upNextCard.disposition = .advancing
+        XCTAssertFalse(controls.upNextActive)
+        XCTAssertTrue(controls.creditsOwnedByUpNext)
+        XCTAssertFalse(controls.skipButtonVisible)
+        controls.upNextCard.disposition = .available
+
+        // Dismissing the card hands the last credits back to Skip Credits.
         controls.upNextCard.dismissed = true
         XCTAssertFalse(controls.upNextActive)
         XCTAssertFalse(controls.creditsOwnedByUpNext)
