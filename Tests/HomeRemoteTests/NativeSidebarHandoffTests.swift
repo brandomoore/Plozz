@@ -216,6 +216,53 @@ final class NativeSidebarHandoffTests: XCTestCase {
         #endif
     }
 
+    /// Metadata Providers inside Artwork is a nested page: Back returns to Artwork
+    /// and its button rather than to the Settings root.
+    func testMetadataProvidersBackReturnsToArtwork() throws {
+        #if targetEnvironment(simulator)
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--native-sidebar-detail-fixture", "-com.plozz.syncSetup.enabled", "NO",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+        let card = app.buttons["Fixture movie 0"].firstMatch
+        let settings = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 30), app.debugDescription)
+        if hasFocus(app.buttons["Home"].firstMatch, app: app) { XCUIRemote.shared.press(.right) }
+        assertFocused(card, app: app)
+        XCUIRemote.shared.press(.left)
+        for _ in 0..<10 where !hasFocus(settings, app: app) { XCUIRemote.shared.press(.down) }
+        assertFocused(settings, app: app)
+        XCUIRemote.shared.press(.select)
+
+        func moveDown(to element: XCUIElement) {
+            XCTAssertTrue(element.waitForExistence(timeout: 5), app.debugDescription)
+            for _ in 0..<20 where !hasFocus(element, app: app) { XCUIRemote.shared.press(.down) }
+            assertFocused(element, app: app, timeout: 5)
+        }
+        moveDown(to: app.buttons["settings-section-appearance"].firstMatch)
+        XCUIRemote.shared.press(.select)
+        moveDown(to: app.buttons["settings-page-artwork"].firstMatch)
+        XCUIRemote.shared.press(.select)
+        let providers = app.buttons["artwork-metadata-providers"].firstMatch
+        moveDown(to: providers)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.buttons["settings-category-back"].firstMatch.waitForExistence(timeout: 5)
+                      || app.buttons["settings-workspace-back"].firstMatch.waitForExistence(timeout: 5),
+                      app.debugDescription)
+        XCTAssertFalse(providers.isHittable, "Metadata must cover Artwork. \(app.debugDescription)")
+        XCUIRemote.shared.press(.menu)
+        assertFocused(providers, app: app, timeout: 5)
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Back from Metadata Providers"
+        shot.lifetime = .keepAlways
+        add(shot)
+        #else
+        throw XCTSkip("Requires an owned simulator and its FocusHost fixture.")
+        #endif
+    }
+
     func testSearchOpensDirectlyFromPushedTitleDetail() throws {
         try selectFromPushedDetail("Search") { app in
             let field = app.searchFields.firstMatch

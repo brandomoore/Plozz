@@ -224,7 +224,8 @@ struct AppearanceDetailView: View {
 
     private var metadataProviderLink: some View {
         VStack(alignment: .leading, spacing: SettingsFormMetrics.relatedControlSpacing) {
-            Button(action: settingsNavigation.openMetadataProviders) {
+            // Pushed onto the current stack, so Back returns to Artwork and this row.
+            SettingsRouteLink(value: .metadata) {
                 Label("Metadata Providers (TMDB, TheTVDB…)", systemImage: "globe")
             }
             .buttonStyle(SettingsFormButtonStyle())
