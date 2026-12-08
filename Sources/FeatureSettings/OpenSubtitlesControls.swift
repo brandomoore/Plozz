@@ -40,7 +40,7 @@ public struct OpenSubtitlesSettingsLink: View {
             GroupedSettingsPage(verbatim: "OpenSubtitles", backIdentifier: "opensubtitles-back") {
                 SettingsSectionGroup {
                     SettingsDescribedControl {
-                        Toggle("Search OpenSubtitles", isOn: $enabled)
+                        Toggle("Use OpenSubtitles", isOn: $enabled)
                     } description: {
                         Text("Send the playing title or release name and your subtitle language to OpenSubtitles.")
                     }

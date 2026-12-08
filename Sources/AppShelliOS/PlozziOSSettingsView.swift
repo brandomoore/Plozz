@@ -2848,9 +2848,9 @@ private struct PlozziOSSubtitleSettingsView: View {
                 }
                 Toggle("Remember subtitles per series", isOn: $playback.settings.rememberSubtitleTrackPerSeries)
                     .settingsSearchAnchor("subtitle-remember")
-                SettingsInputRow("Preferred language code") {
+                SettingsInputRow("Subtitle language", axis: .horizontal) {
                     TextField(
-                        "Preferred language code",
+                        "Subtitle language",
                         text: Binding(
                             get: { behavior.settings.preferredSubtitleLanguage ?? "" },
                             set: {
@@ -2859,7 +2859,8 @@ private struct PlozziOSSubtitleSettingsView: View {
                                     ? nil
                                     : $0
                             }
-                        )
+                        ),
+                        prompt: Text("e.g. en for English")
                     )
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()

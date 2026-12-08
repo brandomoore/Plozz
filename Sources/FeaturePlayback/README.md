@@ -6,7 +6,7 @@ and the diagnostics overlay.
 
 ### OpenSubtitles during playback
 
-**Search OpenSubtitles**, under **Subtitles → Downloading subtitles → OpenSubtitles**, lets the active profile search for a
+**Use OpenSubtitles**, under **Subtitles → Downloading subtitles → OpenSubtitles**, lets the active profile search for a
 different subtitle in the player, including on media shares. Guest access uses
 the app's consumer key; a viewer can sign in to use their own allowance. Only
 the login token and its API host are stored in the profile's device-local Keychain
