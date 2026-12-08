@@ -412,6 +412,13 @@ public struct LiveChannelPlayerView: View {
                         reflectionIsActive: sourceMatches && model.hasPresentedFrame
                             && model.interruption == nil && model.networkBlock == nil
                     )
+                    #if os(tvOS)
+                    .preference(key: LiveTVPreviewVideoKey.self, value:
+                        showsActivityInHeader && isActive && isAuthorized && sourceMatches
+                            && model.sessionReportingID == reportingID && model.hasPresentedFrame
+                            && model.interruption == nil && model.networkBlock == nil && networkBlock == nil
+                            && !model.continuesExternally ? reportingID : nil)
+                    #endif
 
                     if isMultiview, showsRadio { radioSurface }
 

@@ -10,13 +10,15 @@ public struct LiveTVLoadingSkeleton: View {
     @Environment(\.plozzTopNavigationContentInsets) private var topNavigationInsets
     @Environment(\.dynamicTypeSize) private var typeSize
 
-    public init() {}
+    private let nativeNavigation: Bool
+
+    public init(nativeNavigation: Bool = false) { self.nativeNavigation = nativeNavigation }
 
     public var body: some View {
         GeometryReader { geometry in
             let layout = PrototypePreviewLayout(
                 size: geometry.size, safeAreaInsets: geometry.safeAreaInsets,
-                navigationInset: navigationInset, topNavigationInsets: topNavigationInsets,
+                navigationInset: navigationInset, nativeNavigation: nativeNavigation, topNavigationInsets: topNavigationInsets,
                 largeText: typeSize.isAccessibilitySize
             )
             ZStack {

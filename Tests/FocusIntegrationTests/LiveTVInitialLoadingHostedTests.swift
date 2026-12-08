@@ -11,6 +11,54 @@ import XCTest
 
 @MainActor
 final class LiveTVInitialLoadingHostedTests: XCTestCase {
+    func testGuideMediaUsesOnlyProgrammeArtAndNeverMovesTheText() async throws {
+        let size = CGSize(width: 320, height: 180)
+        func png(_ color: UIColor) throws -> Data {
+            try XCTUnwrap(UIGraphicsImageRenderer(size: size).image { context in
+                color.setFill()
+                context.fill(CGRect(origin: .zero, size: size))
+            }.pngData())
+        }
+        let server = try LibraryArtworkServer(images: ["programme": png(.blue), "logo": png(.red)])
+        defer { server.stop() }
+        let port = try await server.start()
+        let art = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/programme/\(UUID())"))
+        let logo = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/logo/\(UUID())"))
+        for url in [art, logo] {
+            let decoded = await ArtworkImageCache.shared.image(for: url, variant: .heroPreview)
+            XCTAssertNotNil(decoded)
+        }
+        let channel = LiveTVPrototypeChannel(id: "city", number: 1, name: "City News", category: "Local",
+                                             symbol: "tv", accent: 0, source: .iptv, tagline: "", logoURL: logo)
+        let layout = PrototypePreviewLayout(size: CGSize(width: 1920, height: 1080))
+        let now = Date()
+        var firstTextBounds: [CGRect]?
+        for (url, showArtwork) in [(art as URL?, true), (nil, true), (logo, true), (art, false)] {
+            let program = LiveTVPrototypeProgram(id: "news", channelID: channel.id, title: "Evening News", subtitle: "",
+                start: now, end: now.addingTimeInterval(1800), details: .init(artworkURL: url))
+            let hero = PrototypePreviewHero(channel: channel, program: program, layout: layout, watch: {},
+                                            showsProgrammeArtwork: showArtwork)
+                .environment(\.themePalette, .dark).background(.black)
+            let image = try XCTUnwrap(ImageRenderer(content: hero).cgImage)
+            let point = CGPoint(x: layout.guideMediaFrame.midX - layout.contentFrame.minX,
+                                y: layout.guideMediaFrame.height / 2)
+            let pixel = try XCTUnwrap(image.cropping(to: CGRect(origin: point, size: CGSize(width: 1, height: 1))))
+            let context = try XCTUnwrap(CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8,
+                bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(pixel, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            let rgb = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+            XCTAssertLessThan(rgb[0], 10, "A logo must never fill the guide media slot.")
+            if url == art && showArtwork { XCTAssertGreaterThan(rgb[2], 220) }
+            else { XCTAssertLessThan(rgb[2], 10) }
+            let request = VNRecognizeTextRequest()
+            try VNImageRequestHandler(cgImage: image).perform([request])
+            let bounds = try XCTUnwrap(request.results).filter { $0.boundingBox.midX < 0.6 }.map(\.boundingBox)
+            XCTAssertFalse(bounds.isEmpty)
+            if let firstTextBounds { XCTAssertEqual(bounds, firstTextBounds) } else { firstTextBounds = bounds }
+            XCTAssertEqual(CGFloat(image.height), layout.heroHeight, accuracy: 1)
+        }
+    }
+
     func testGuideHeroEndsAtItsLastVisibleLineWithOrWithoutListings() throws {
         let channel = LiveTVPrototypeChannel(id: "city", number: 1, name: "City News", category: "Local",
                                              symbol: "tv", accent: 0, source: .iptv, tagline: "")
