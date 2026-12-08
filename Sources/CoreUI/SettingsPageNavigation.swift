@@ -435,6 +435,11 @@ public struct SettingsPageActionLink<Label: View>: View {
             .onMoveCommand { direction in
                 if eligible, direction == openOnMove { action(sourceID) }
             }
+            // Leaving the page drops any remembered focus, so the claim on return below is
+            // a real change rather than a stale `true` that moves nothing.
+            .onChange(of: context?.isCurrent) { _, current in
+                if current == false { focused = false }
+            }
             // Claim focus in the same update that re-enables the page; a frame later the
             // focus engine has already put it on the page's first control (Back).
             .onChange(of: context?.returnGeneration) {
@@ -442,7 +447,7 @@ public struct SettingsPageActionLink<Label: View>: View {
                 focused = true
             }
             .task(id: context?.returnGeneration) {
-                // Fallback for a stale focus state that the direct claim could not move.
+                // Fallback when the direct claim did not take in that update.
                 guard isReturnSource, !focused else { return }
                 await Task.yield()
                 guard !Task.isCancelled, isReturnSource, !focused else { return }
