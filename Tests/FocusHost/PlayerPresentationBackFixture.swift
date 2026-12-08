@@ -38,7 +38,7 @@ struct PlayerPresentationBackFixture: View {
             PlayerPresentation(
                 request: PlayRequest(
                     item: state.provider.movie,
-                    startPosition: state.provider.nextEpisode == nil ? max(0, (state.provider.marker?.start ?? 0) - 4) : 7195,
+                    startPosition: state.provider.nextEpisode == nil ? max(0, (state.provider.marker?.start ?? 0) - state.markerLead) : 7195,
                     versionPreferences: state.preferences
                 ),
                 make: { request, _, _ in state.makePlayer(request) },
@@ -150,6 +150,7 @@ private final class PlayerPresentationBackState {
     let settings: PlaybackSettingsModel
     let preferences: VersionPreferenceStore
     let provider: PlayerPresentationBackProvider
+    let markerLead: TimeInterval
     let engine = PlayerPresentationBackEngine()
     var player: PlayerViewModel?
     var choice: PlaybackVersionChoiceModel?
@@ -187,6 +188,8 @@ private final class PlayerPresentationBackState {
                 settings.settings.setSkipAutomaticDelay(10, for: markerKind, category: .movie)
             }
         }
+        markerLead = arguments.first { $0.hasPrefix("--player-marker-lead=") }
+            .flatMap { TimeInterval($0.dropFirst("--player-marker-lead=".count)) } ?? 4
         provider = PlayerPresentationBackProvider(
             holdDetails: arguments.contains("--player-back-hold-details"),
             offerVersions: arguments.contains("--player-back-versions"),

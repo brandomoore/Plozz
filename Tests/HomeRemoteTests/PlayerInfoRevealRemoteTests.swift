@@ -10,6 +10,34 @@ final class PlayerInfoRevealRemoteTests: XCTestCase {
         try exerciseSkipDismissal(kind: "intro", label: "Skip Intro", end: 65, delayed: true)
     }
 
+    func testCreditsReachedWithHiddenTransportFocusSkip() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--player-presentation-back-fixture", "--player-marker=credits", "--player-marker-lead=15"]
+        app.launch()
+        defer { app.terminate() }
+        expect(app, "player-back-phase", "ready")
+        expect(app, "player-back-surface-focus", "true")
+        expect(app, "player-back-controls", "false")
+        let skip = app.buttons["Skip Credits"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 30), app.debugDescription)
+        let landed = NSPredicate { [unowned self] _, _ in self.nativeFocusIsOn(skip, in: app) }
+        let result = XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: landed, object: nil)], timeout: 3)
+        capture(app, name: "credits-hidden-transport")
+        XCTAssertEqual(result, .completed,
+                       "focus=\(app.staticTexts["player-marker-focus"].label) skip=\(skip.frame)")
+    }
+
+    /// The native focus item is the Skip button itself, not a full-screen host that merely contains it.
+    private func nativeFocusIsOn(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        guard element.exists else { return false }
+        if element.hasFocus { return true }
+        let rect = NSCoder.cgRect(for: app.staticTexts["player-marker-focus"].label)
+        let target = element.frame
+        guard !rect.isEmpty, rect.width <= target.width * 1.5, rect.height <= target.height * 1.5 else { return false }
+        return target.insetBy(dx: -24, dy: -24).contains(CGPoint(x: rect.midX, y: rect.midY))
+    }
+
     private func exerciseSkipDismissal(kind: String, label: String, end: Int, delayed: Bool = false) throws {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")

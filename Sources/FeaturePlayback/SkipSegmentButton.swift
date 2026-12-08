@@ -53,7 +53,6 @@ struct SkipSegmentButton: View {
         .ignoresSafeArea()
         .animation(.spring(response: 0.32, dampingFraction: 0.82), value: model.skipSegments.isPresentingButton)
         .animation(.spring(response: 0.32, dampingFraction: 0.82), value: model.autoSkipNotice)
-        .onAppear { focused = true }
         .playerPlatformAppearance()
     }
 
@@ -70,6 +69,12 @@ struct SkipSegmentButton: View {
         }
         .buttonStyle(SkipButtonStyle(focused: focused))
         .focused($focused)
+        // The container requests UIKit focus before this button is rendered, so that
+        // request lands on nothing; ask again once the button exists, as the Up Next
+        // card does. A grace-window seek presents passively and keeps the video focused.
+        .onAppear {
+            if !model.activeSkipWasSeekEntered { focused = true }
+        }
         #if os(tvOS)
         button
             .onExitCommand { onDismiss(.surface) }

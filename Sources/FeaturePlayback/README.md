@@ -990,6 +990,11 @@ playback has moved the opening grace window into whatever begins there, so a
 marker starting where the skipped one ended cannot appear as a second press of the
 same gesture.
 
+The container requests focus as it presents a segment-skip button or the Up
+Next card, before SwiftUI has rendered it, so that request finds nothing to focus.
+Each overlay's button therefore asks for focus again when it appears, unless a
+grace-window seek presented it passively.
+
 On tvOS, Down on any focused segment-skip button dismisses that window and
 opens the last-used player tab (initially Info) without seeking. Up or Menu
 dismisses to the video instead. None of these dismissals pause playback or
