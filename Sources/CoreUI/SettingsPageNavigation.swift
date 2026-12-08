@@ -124,11 +124,15 @@ public final class SettingsPageNavigation<Route: Hashable> {
         returnGeneration = 0
     }
 
-    fileprivate func completeFullScreenDismissal() {
-        guard pages.isEmpty, returnSourceID != nil else { return }
+    func completeFullScreenDismissal() {
+        guard pages.isEmpty else { return }
+        // Once the cover is gone the root accepts focus whatever opened the page, rather
+        // than relying on the return animation's completion: a shortcut page has no
+        // source row to hand focus back to.
+        isTransitioning = false
+        guard returnSourceID != nil else { return }
         // The root cannot accept focus until the native cover has finished dismissing.
         transitionGeneration += 1
-        isTransitioning = false
         returnGeneration += 1
     }
 

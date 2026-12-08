@@ -1,6 +1,6 @@
 #if canImport(SwiftUI)
 @testable import FeatureSettings
-import CoreUI
+@testable import CoreUI
 import CoreModels
 import XCTest
 
@@ -137,6 +137,26 @@ final class SettingsWorkspaceNavigationTests: XCTestCase {
         XCTAssertEqual(pages.routes, [.about])
         XCTAssertEqual(pages.returnGeneration, 0)
         XCTAssertNil(pages.returnSourceID)
+    }
+
+    /// A page opened without a source button (Customize Home, an unlock, a
+    /// shortcut) must not leave the root disabled after its full-screen cover goes,
+    /// and a sourced page still hands focus back exactly once.
+    func testFullScreenDismissalReleasesTheRootWithOrWithoutASource() {
+        let pages = SettingsPageNavigation<SettingsRoute>()
+        pages.push(.customizeHome)
+        pages.pop()
+        let sourcelessGeneration = pages.returnGeneration
+        pages.completeFullScreenDismissal()
+        XCTAssertFalse(pages.isTransitioning, "The root must accept focus once the cover is gone.")
+        XCTAssertEqual(pages.returnGeneration, sourcelessGeneration, "There is no source row to return to.")
+
+        pages.push(.about, sourceID: UUID())
+        pages.pop()
+        let sourcedGeneration = pages.returnGeneration
+        pages.completeFullScreenDismissal()
+        XCTAssertFalse(pages.isTransitioning)
+        XCTAssertEqual(pages.returnGeneration, sourcedGeneration + 1)
     }
 
     func testCategoryReturnDoesNotRecloseAnAlreadyRestoredNativeFocusGate() {

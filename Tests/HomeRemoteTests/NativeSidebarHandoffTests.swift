@@ -106,6 +106,116 @@ final class NativeSidebarHandoffTests: XCTestCase {
         }
     }
 
+    /// Reported on device: after backing out of pushed detail pages, opening the
+    /// sidebar with Left and selecting Settings showed Settings without focus, and
+    /// later visits stayed locked until relaunch.
+    func testSettingsAcceptsFocusAfterBackingOutOfDetailRepeatedly() throws {
+        #if targetEnvironment(simulator)
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--native-sidebar-detail-fixture", "-com.plozz.syncSetup.enabled", "NO",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+        let card = app.buttons["Fixture movie 0"].firstMatch
+        let home = app.buttons["Home"].firstMatch
+        let settings = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 30), app.debugDescription)
+        if hasFocus(home, app: app) { XCUIRemote.shared.press(.right) }
+        let settingsContentFocused = NSPredicate { _, _ in
+            app.descendants(matching: .any)
+                .matching(NSPredicate(format: "hasFocus == true AND identifier BEGINSWITH 'settings-section-'"))
+                .firstMatch.exists
+        }
+        for cycle in 1...3 {
+            assertFocused(card, app: app)
+            XCUIRemote.shared.press(.select)
+            assertFocused(app.buttons["detail-hero-play"].firstMatch, app: app)
+            XCUIRemote.shared.press(.menu)
+            assertFocused(card, app: app)
+            XCUIRemote.shared.press(.left)
+            assertFocused(home, app: app)
+            for _ in 0..<10 where !hasFocus(settings, app: app) { XCUIRemote.shared.press(.down) }
+            assertFocused(settings, app: app)
+            XCUIRemote.shared.press(.select)
+            let entered = XCTWaiter.wait(
+                for: [XCTNSPredicateExpectation(predicate: settingsContentFocused, object: nil)], timeout: 5)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "Settings cycle \(cycle)"
+            shot.lifetime = .keepAlways
+            add(shot)
+            XCTAssertEqual(entered, .completed, "Cycle \(cycle): focus must enter Settings. \(app.debugDescription)")
+            XCUIRemote.shared.press(.left)
+            assertFocused(settings, app: app)
+            for _ in 0..<10 where !hasFocus(home, app: app) { XCUIRemote.shared.press(.up) }
+            XCUIRemote.shared.press(.select)
+        }
+        #else
+        throw XCTSkip("Requires an owned simulator and its FocusHost fixture.")
+        #endif
+    }
+
+    /// Settings already built, then a full-screen player covers and leaves the
+    /// shell (the device report followed watching an episode).
+    func testSettingsAcceptsFocusAfterPlayerCoverWhenVisitedBefore() throws {
+        #if targetEnvironment(simulator)
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--native-sidebar-detail-fixture", "-com.plozz.syncSetup.enabled", "NO",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+        let card = app.buttons["Fixture movie 0"].firstMatch
+        let home = app.buttons["Home"].firstMatch
+        let settings = app.buttons["Settings"].firstMatch
+        let play = app.buttons["detail-hero-play"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 30), app.debugDescription)
+        if hasFocus(home, app: app) { XCUIRemote.shared.press(.right) }
+        assertFocused(card, app: app)
+
+        func openSettingsFromSidebar(_ step: String) {
+            XCUIRemote.shared.press(.left)
+            assertFocused(home, app: app)
+            for _ in 0..<10 where !hasFocus(settings, app: app) { XCUIRemote.shared.press(.down) }
+            assertFocused(settings, app: app)
+            XCUIRemote.shared.press(.select)
+            let focusedSection = NSPredicate { _, _ in
+                app.descendants(matching: .any)
+                    .matching(NSPredicate(format: "hasFocus == true AND identifier BEGINSWITH 'settings-section-'"))
+                    .firstMatch.exists
+            }
+            let entered = XCTWaiter.wait(
+                for: [XCTNSPredicateExpectation(predicate: focusedSection, object: nil)], timeout: 5)
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "Settings \(step)"
+            shot.lifetime = .keepAlways
+            add(shot)
+            XCTAssertEqual(entered, .completed, "\(step): focus must enter Settings. \(app.debugDescription)")
+        }
+
+        openSettingsFromSidebar("first visit")
+        XCUIRemote.shared.press(.left)
+        assertFocused(settings, app: app)
+        for _ in 0..<10 where !hasFocus(home, app: app) { XCUIRemote.shared.press(.up) }
+        XCUIRemote.shared.press(.select)
+        assertFocused(card, app: app)
+
+        XCUIRemote.shared.press(.select)
+        assertFocused(play, app: app)
+        XCUIRemote.shared.press(.select)
+        let retry = app.buttons.matching(NSPredicate(format: "label IN %@", ["Retry", "Try Again"])).firstMatch
+        XCTAssertTrue(retry.wait(for: \.isHittable, toEqual: true, timeout: 10), app.debugDescription)
+        XCUIRemote.shared.press(.menu)
+        assertFocused(play, app: app)
+        XCUIRemote.shared.press(.menu)
+        assertFocused(card, app: app)
+
+        openSettingsFromSidebar("after player")
+        #else
+        throw XCTSkip("Requires an owned simulator and its FocusHost fixture.")
+        #endif
+    }
+
     func testSearchOpensDirectlyFromPushedTitleDetail() throws {
         try selectFromPushedDetail("Search") { app in
             let field = app.searchFields.firstMatch
