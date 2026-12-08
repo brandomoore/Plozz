@@ -2,6 +2,48 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/076.9",
+      "version": "2026.12.7",
+      "marketingVersion": "2026.11.29",
+      "build": "76.9",
+      "releasedAt": "2026-12-07",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            "Search for cast and crew to find the movies and shows they worked on.",
+            {"text": "Reopen recently searched titles and people. Tap Search again to bring up the keyboard.", "platforms": ["iOS"]},
+            "Rewind up to 30 minutes on supported live channels. Replay a program from the guide when your provider offers it.",
+            "Search or automatically download missing subtitles from OpenSubtitles, including for videos on network shares. Both options are off by default.",
+            "Choose a layout for Home rows and create separate Upcoming rows for movies, premieres or episodes.",
+            "Choose whether this device syncs its auto-generated Plozz Channels guide with iCloud.",
+            "Open Netflix title links imported from network shares."
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            "You can hide Discover in Search settings.",
+            "Updated Live TV guide navigation, channel switching and radio artwork. Xtream accounts now prefer MPEG-TS unless you chose another format.",
+            "Adjust Volume Boost without restarting the video. For supported spatial audio, choose whether to keep the original mix or use boosted surround.",
+            "Automatic video upscaling now stops at 720p. Select Standard or Animation to upscale eligible 1080p video.",
+            {"text": "Choose subtitle languages by name in Settings.", "platforms": ["iOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            "Discover could mark library titles as unavailable or leave Available now stuck on placeholders.",
+            "Browsing a Jellyfin library could open stream links before you pressed Play.",
+            "Some IPTV channels failed to play after a redirect.",
+            "Changing a profile photo on your server could leave the old photo in Plozz.",
+            {"text": "More Info in the Home carousel could open the wrong episode.", "platforms": ["tvOS"]},
+            {"text": "Imported Apple TV title links could fail to open from network shares.", "platforms": ["tvOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/076.8",
       "version": "2026.12.6",
       "marketingVersion": "2026.11.29",
