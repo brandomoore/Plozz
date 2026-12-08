@@ -132,6 +132,11 @@ catalog query. Recheck the public SDK before claiming full Siri AI support.
   top-trailing Search actions on mobile. Focusing the mobile field replaces
   the browse filter with Cancel; clearing text while editing does not restore
   the filter until editing ends. It does not reserve a separate row.
+  When Jellyfin is among the active accounts, Trending can show its first four
+  verified cards before the rest of page one. Filters and badges use the same
+  ownership checks as the full page. Leaving during that lookup does not advance
+  pagination. Returning to a mounted Search retains its loaded rails while
+  library matches refresh; ownership is not persisted as a shortcut.
 - **Local results need not wait for the slowest server.** Device-only searches
   skip the network debounce. The first nonempty account result can publish
   while the other sources finish. Late requests cannot overwrite a new query.

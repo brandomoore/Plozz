@@ -2347,6 +2347,40 @@ shrinking-shelf races were verified with fixtures, not induced on live servers.
 This is a live-server comparison, not a latency guarantee or a fix for the
 earlier intermittent `invalidResponse`.
 
+#### Discover on Search entry
+
+The slow step on a live LAN Jellyfin viewer was checking library ownership,
+not fetching Trending (120 ms). The same 20 titles needed 23 title requests
+and yielded the same four matching ID leads in each run. Interleaving five
+runs per limit, median candidate-search time was 2,782 ms serial, 1,583 ms
+with two concurrent requests, 998 ms with four and 912 ms with six. These
+are leads, not verified playable copies. Four slots are shared across rails
+per provider. With four slots, checking the first two, four or six titles
+first took 347, 383 or 478 ms respectively (three runs per prefix). The
+four-card prefix cost some throughput: 1,235 ms for all 20 vs. 998 ms unsplit.
+
+Separate Debug simulator recordings compared Search against `818cf915e` with
+a 100 ms catalog response, 40 ms Jellyfin title responses and seeded artwork.
+Each run alternated a newly mounted Search and a return to the same mounted
+Search. Times are action-to-visible-pixels medians over five visits per case
+after a warmup pair, using a compositor clock and recorded entry timestamps.
+
+| Simulator | First placeholder, before / after | First Trending poster, before / after | Poster on tab return, before / after |
+| --- | ---: | ---: | ---: |
+| iPhone | 123 / 103 ms | 1,542 / 293 ms | 34 / 26 ms |
+| Apple TV | 92 / 64 ms | 1,250 / 377 ms | 23 / 57 ms |
+
+The largest gain is **time to real posters**. Before limiting shimmer to
+active rows that have started work, first placeholders took 133 ms on iPhone
+and 114 ms on Apple TV. Mounted returns were already fast and did not improve
+consistently. In the mobile controls, using full media rails for empty rows took
+1,017 ms to the first poster; using Home's loading rails took 296 ms.
+Sharing one viewport measurement across those loading rails also took 296 ms
+and was discarded. First entry after launching the fixture process was slower
+than subsequent mounts: the selected build showed its first poster in 2.19 s
+on iPhone and 1.64 s on Apple TV (one observation each). These are not physical
+device timings, cold image downloads or a benchmark of complete app launch.
+
 #### Selective networking and Jellyfin scheduling comparison
 
 The non-UI adaptation of [#457](https://github.com/brandomoore/Plozz/pull/457)

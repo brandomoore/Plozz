@@ -13,10 +13,17 @@ struct PlozziOSDiscoverView<Header: View>: View {
 
     var body: some View {
         DiscoverBrowseView(model: browseModel, isActive: isActive, embeddedInSearch: true, scrollHeader: header) { feed, items, loading, loadMore in
-            PlozziOSHomeMediaRail(
-                title: Text(feed.title), items: items, style: .poster, appModel: appModel,
-                loadingPlaceholderCount: loading ? 6 : 0, onLoadMore: loadMore
-            )
+            if items.isEmpty && loading {
+                PlozziOSHomeSkeletonRail(
+                    title: Text(feed.title), style: .poster,
+                    showsCaption: appModel.settings.cardStyle.captions.showsLabels(in: .home)
+                )
+            } else {
+                PlozziOSHomeMediaRail(
+                    title: Text(feed.title), items: items, style: .poster, appModel: appModel,
+                    loadingPlaceholderCount: loading ? 6 : 0, onLoadMore: loadMore
+                )
+            }
         }
     }
 }

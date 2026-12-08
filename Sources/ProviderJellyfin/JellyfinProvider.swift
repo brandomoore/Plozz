@@ -43,6 +43,8 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
     public let credentialRevision: CredentialRevision
     let client: JellyfinClient
     let libraryRequests = JellyfinDiscoveryRequests<[MediaLibrary]>()
+    private static let catalogSearchWidth = 4
+    private let catalogSearchLimit = ConcurrencyLimiter(limit: Self.catalogSearchWidth)
     let collectionLibraryCache = MediaBrowserCollectionLibraryCache()
     let videoPlaylistCache = VideoPlaylistSnapshotCache()
     let liveTVLeases = JellyfinLiveTVLeaseStore()
@@ -1503,21 +1505,43 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
                 records += try await client.embyCatalogCandidates(userID: session.userID, tmdbIDs: ids, type: type, parentID: root)
                     .map { map(item: $0).taggingLibrary(root) }
             } else {
-                // Jellyfin ignores Emby's external-ID filter. Its typed title
-                // search provides leads only; stop at the first matching ID.
-                for item in items {
-                    for title in item.catalogLookupTitles {
-                        try Task.checkCancellation()
-                        let hits = try await client.searchItems(userID: session.userID, searchTerm: title, includeItemTypes: [type], limit: 20, parentID: root)
-                            .map { map(item: $0).taggingLibrary(root) }
-                            .filter { $0.locallyValidatedPlayableSource && HeroDiscoveryIdentityVerification.matches(item, $0) }
-                        records += hits
-                        if !hits.isEmpty { break }
+                // Jellyfin ignores Emby's ID filter. Share the server budget across
+                // rails, and let each rail refill only its own four pending slots.
+                records += try await withThrowingTaskGroup(of: (Int, [MediaItem]).self) { group in
+                    var iterator = items.indices.makeIterator()
+                    func enqueue() {
+                        guard let i = iterator.next() else { return }
+                        group.addTask {
+                            let hits = try await catalogSearchLimit.runUnlessCancelled {
+                                try await catalogMatches(for: items[i], type: type, root: root)
+                            }
+                            return (i, hits)
+                        }
                     }
+                    for _ in 0..<Self.catalogSearchWidth { enqueue() }
+                    var ordered = Array(repeating: [MediaItem](), count: items.count)
+                    for try await (index, hits) in group {
+                        try Task.checkCancellation()
+                        ordered[index] = hits
+                        enqueue()
+                    }
+                    return ordered.flatMap { $0 }
                 }
             }
         }
         return records
+    }
+
+    private func catalogMatches(for item: MediaItem, type: String, root: String?) async throws -> [MediaItem] {
+        for title in item.catalogLookupTitles {
+            try Task.checkCancellation()
+            let matches = try await client.searchItems(userID: session.userID, searchTerm: title,
+                includeItemTypes: [type], limit: 20, parentID: root)
+                .map { map(item: $0).taggingLibrary(root) }
+                .filter { $0.locallyValidatedPlayableSource && HeroDiscoveryIdentityVerification.matches(item, $0) }
+            if !matches.isEmpty { return matches }
+        }
+        return []
     }
 
     public func searchIncludingCredits(query: String, limit: Int, excludingLibraries disabled: [String]) async throws -> MediaSearchPage {

@@ -30,6 +30,7 @@ public enum DiscoverRuntime {
         return DiscoverBrowseModel(
             store: DiscoverFiltersStore(namespace: namespace),
             isCurrent: current,
+            prioritizesOpeningCards: accounts.contains { $0.provider.kind == .jellyfin },
             pendingWatchedStates: {
                 await pendingWatchMutations()
                     .sorted { $0.capturedAt < $1.capturedAt }
@@ -56,10 +57,7 @@ public enum DiscoverRuntime {
             }
             try Task.checkCancellation()
             guard current() else { throw CancellationError() }
-            let items = await resolve(result.items, .catalog)
-            try Task.checkCancellation()
-            guard current() else { throw CancellationError() }
-            return DiscoverPage(items: items, nextPage: result.nextPage)
+            return result
         }
     }
 

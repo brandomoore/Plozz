@@ -6,6 +6,8 @@ import Observation
 public struct DiscoverRow: Identifiable {
     public let feed: DiscoverFeed
     public var items: [MediaItem] = []
+    fileprivate var openingCards: [MediaItem] = []
+    public var displayedItems: [MediaItem] { openingCards.isEmpty ? items : openingCards }
     public var isLoading = false
     public var error: DiscoverFeedError?
     public var nextPage: Int? = 1
@@ -36,6 +38,7 @@ public final class DiscoverBrowseModel {
     @ObservationIgnored private var observation: UserDefaultsObservation?
     @ObservationIgnored private let isCurrent: @MainActor @Sendable () -> Bool
     @ObservationIgnored private let loadPage: Loader
+    @ObservationIgnored private let prioritizesOpeningCards: Bool
     @ObservationIgnored private let resolveLibrarySources: LibraryResolver
     @ObservationIgnored private let pendingWatchedStates: @MainActor @Sendable () async -> [MediaItemMutation]
     @ObservationIgnored private var mutations: [MediaItemMutation] = []
@@ -44,6 +47,7 @@ public final class DiscoverBrowseModel {
     public init(
         store: DiscoverFiltersStore,
         isCurrent: @escaping @MainActor @Sendable () -> Bool,
+        prioritizesOpeningCards: Bool = false,
         pendingWatchedStates: @escaping @MainActor @Sendable () async -> [MediaItemMutation] = { [] },
         resolveLibrarySources: @escaping LibraryResolver = { items, _ in items },
         loadPage: @escaping Loader
@@ -53,6 +57,7 @@ public final class DiscoverBrowseModel {
         self.isCurrent = isCurrent
         self.pendingWatchedStates = pendingWatchedStates
         self.loadPage = loadPage
+        self.prioritizesOpeningCards = prioritizesOpeningCards
         self.resolveLibrarySources = resolveLibrarySources
         observation = UserDefaultsObservation { [weak self] in
             guard let self else { return }
@@ -86,22 +91,53 @@ public final class DiscoverBrowseModel {
         let initialMutations = mutations
         rows[index].isLoading = true
         rows[index].error = nil
-        defer { if token == generation { rows[index].isLoading = false } }
+        defer {
+            if token == generation {
+                rows[index].openingCards = []
+                rows[index].isLoading = false
+            }
+        }
         do {
-            let pendingBefore = await pendingWatchedStates()
+            var pending = await pendingWatchedStates()
             try Task.checkCancellation()
             guard token == generation, isCurrent() else { return }
             let result = try await loadPage(feed, page)
-            let pendingAfter = await pendingWatchedStates()
             try Task.checkCancellation()
             guard token == generation, isCurrent() else { return }
             guard result.nextPage == nil || result.nextPage == page + 1 else {
                 throw AppError.invalidResponse
             }
-            retireConfirmedMutations(in: result.items, pending: pendingBefore + pendingAfter, initial: initialMutations)
+            func verified(_ items: [MediaItem]) async throws -> [MediaItem] {
+                let resolved = await resolveLibrarySources(items, .catalog)
+                try Task.checkCancellation()
+                guard token == generation, isCurrent() else { throw CancellationError() }
+                guard resolved.count == items.count else { throw AppError.invalidResponse }
+                return resolved
+            }
+            let items: [MediaItem]
+            let openingCount = 4
+            if prioritizesOpeningCards, feed == .trending, page == 1, result.items.count > openingCount {
+                // Verify a screenful before the rest of the page, without exposing
+                // unverified badges or committing a partial pagination cursor.
+                let prefix = try await verified(Array(result.items.prefix(openingCount)))
+                pending += await pendingWatchedStates()
+                try Task.checkCancellation()
+                guard token == generation, isCurrent() else { return }
+                var seen = Set<String>()
+                rows[index].openingCards = applyingWatchedStates(
+                    prefix.filter { seen.insert($0.stablePresentationID).inserted }, pending: pending
+                )
+                items = prefix + (try await verified(Array(result.items.dropFirst(openingCount))))
+            } else {
+                items = try await verified(result.items)
+            }
+            pending += await pendingWatchedStates()
+            try Task.checkCancellation()
+            guard token == generation, isCurrent() else { return }
+            retireConfirmedMutations(in: items, pending: pending, initial: initialMutations)
             var seen = Set(rows[index].items.map(\.stablePresentationID))
-            let added = result.items.filter { seen.insert($0.stablePresentationID).inserted }
-            rows[index].items += applyingWatchedStates(added, pending: pendingBefore + pendingAfter)
+            let added = items.filter { seen.insert($0.stablePresentationID).inserted }
+            rows[index].items += applyingWatchedStates(added, pending: pending)
             // A repeated upstream page must not become an endless Load More loop.
             rows[index].nextPage = !result.items.isEmpty && added.isEmpty ? nil : result.nextPage
         } catch is CancellationError {
@@ -177,6 +213,9 @@ public final class DiscoverBrowseModel {
         }
         for index in rows.indices {
             rows[index].items = rows[index].items.map { mutation.applied(to: $0) }
+            if !rows[index].openingCards.isEmpty {
+                rows[index].openingCards = rows[index].openingCards.map { mutation.applied(to: $0) }
+            }
         }
     }
 

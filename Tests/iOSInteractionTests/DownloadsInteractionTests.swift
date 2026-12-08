@@ -501,6 +501,19 @@ final class DownloadsInteractionTests: XCTestCase {
         ).firstMatch.waitForExistence(timeout: 10))
     }
 
+    func testVisibleEndOfVerifiedPreviewStillPaginatesAfterPageOneCommits() {
+        app.terminate()
+        app.launchArguments = ["--discover-fixture", "--partial-owned-discover"]
+        app.launch()
+        func card(_ number: Int) -> XCUIElement {
+            app.staticTexts["trending \(number)"].firstMatch
+        }
+        XCTAssertTrue(card(1).wait(for: \.isHittable, toEqual: true, timeout: 10))
+        XCTAssertFalse(card(21).exists)
+        app.buttons["finish-first-page"].tap()
+        XCTAssertTrue(card(21).wait(for: \.isHittable, toEqual: true, timeout: 10))
+    }
+
     func testDownloadsHeadingRemainsVisibleWithoutLibraryContent() {
         for (argument, message) in [
             ("--download-empty", "No Downloads"), ("--download-unavailable", "Downloads Unavailable")

@@ -4,6 +4,57 @@ import XCTest
 
 @MainActor
 final class DiscoverBrowseModelTests: XCTestCase {
+    func testOpeningRailPublishesOnlyVerifiedPrefixBeforeTheRestAndRetriesCancelledPages() async throws {
+        let suite = "DiscoverBrowseModelTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let catalog = (1...10).map {
+            MediaItem(id: "item-\($0)", title: "Title \($0)", kind: .movie, locallyValidatedPlayableSource: false)
+        }
+        var partialIDs: [String] = []
+        var pageRequests: [Int] = []
+        let probe = Probe()
+        let model = DiscoverBrowseModel(
+            store: .init(defaults: defaults), isCurrent: { true }, prioritizesOpeningCards: true,
+            pendingWatchedStates: { [.init(itemIDs: ["item-1"], played: true)] },
+            resolveLibrarySources: { items, _ in
+                if items.first?.id != "item-1" {
+                    probe.onRequest?()
+                    if pageRequests.count == 1 { withUnsafeCurrentTask { $0?.cancel() } }
+                }
+                return items.map { item in
+                    var verified = item
+                    verified.locallyValidatedPlayableSource = true
+                    return verified
+                }
+            }
+        ) { _, page in
+            pageRequests.append(page)
+            return DiscoverPage(items: catalog, nextPage: 2)
+        }
+        model.filters = .init(availableNow: true, hideWatched: true)
+        probe.onRequest = {
+            partialIDs = model.rows[0].displayedItems.filter(model.filters.includes).map(\.id)
+            XCTAssertTrue(model.rows[0].isLoading)
+            XCTAssertEqual(model.rows[0].nextPage, 1)
+            if pageRequests.count > 1 {
+                model.applyWatchedState(.init(itemIDs: ["item-2"], played: true))
+                XCTAssertEqual(model.rows[0].displayedItems.filter(model.filters.includes).map(\.id),
+                               ["item-3", "item-4"])
+            }
+        }
+        defer { probe.onRequest = nil }
+        await Task { await model.loadMore(.trending) }.value
+        XCTAssertEqual(partialIDs, ["item-2", "item-3", "item-4"])
+        XCTAssertTrue(model.rows[0].displayedItems.isEmpty)
+        XCTAssertEqual(model.rows[0].nextPage, 1)
+        await model.loadMore(.trending)
+        XCTAssertEqual(pageRequests, [1, 1])
+        XCTAssertEqual(model.rows[0].items.map(\.id), catalog.map(\.id))
+        XCTAssertEqual(model.rows[0].items.filter(model.filters.includes).first?.id, "item-3")
+        XCTAssertEqual(model.rows[0].nextPage, 2)
+    }
+
     func testAvailableNowHidesAndDefersBothUpcomingFeeds() async throws {
         let suite = "DiscoverBrowseModelTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -173,10 +224,10 @@ final class DiscoverBrowseModelTests: XCTestCase {
         let probe = Probe()
         let model = DiscoverBrowseModel(
             store: .init(defaults: defaults), isCurrent: { probe.allowed },
-            resolveLibrarySources: { items, _ in
+            resolveLibrarySources: { items, lookup in
                 items.map {
                     var item = $0
-                    item.locallyValidatedPlayableSource = true
+                    item.locallyValidatedPlayableSource = lookup == .indexUpdate
                     return item
                 }
             }
@@ -189,7 +240,7 @@ final class DiscoverBrowseModelTests: XCTestCase {
         }
         await model.loadMore(.trending)
         XCTAssertFalse(model.rows[0].items[0].locallyValidatedPlayableSource)
-        await model.refreshLibrarySources()
+        await model.refreshLibrarySources(.indexUpdate)
         XCTAssertTrue(model.rows[0].items[0].locallyValidatedPlayableSource)
         XCTAssertEqual(model.rows[0].nextPage, 2)
         XCTAssertEqual(probe.requests, [.trending])

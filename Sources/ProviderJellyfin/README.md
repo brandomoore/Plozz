@@ -129,7 +129,9 @@ ownership.
 
 Discover recovers missing library matches through the active viewer. Emby can
 look up a page of TMDb IDs in one request. Jellyfin ignores that filter, so it
-uses typed title searches instead. If any libraries are disabled, the lookup
+uses typed title searches instead. Concurrent Discover rails share a budget of
+four title lookups per authenticated provider. Results retain catalog order
+regardless of completion order. If any libraries are disabled, the lookup
 searches only eligible library roots. A candidate still needs matching external
 identity and a live, playable library record before it earns an owned badge.
 
