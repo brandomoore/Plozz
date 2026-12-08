@@ -186,6 +186,27 @@ final class DetailPlaybackSelectionTests: XCTestCase {
         ))
     }
 
+    func testPlayPlaceholderFollowsSeriesPlayResolution() {
+        let show = MediaItem(id: "show", title: "Show", kind: .series)
+        let episode = MediaItem(id: "e1", title: "Pilot", kind: .episode, seriesID: "show")
+
+        XCTAssertTrue(DetailPlaybackSelection.showsPlayPlaceholder(
+            for: show, hasPlayTarget: false, childrenLoaded: false, seriesResolution: .pending
+        ))
+        XCTAssertTrue(DetailPlaybackSelection.showsPlayPlaceholder(
+            for: show, hasPlayTarget: false, childrenLoaded: true, seriesResolution: .pending
+        ))
+        XCTAssertFalse(DetailPlaybackSelection.showsPlayPlaceholder(
+            for: show, hasPlayTarget: true, childrenLoaded: true, seriesResolution: .resolved(episode)
+        ))
+        XCTAssertFalse(DetailPlaybackSelection.showsPlayPlaceholder(
+            for: show, hasPlayTarget: false, childrenLoaded: true, seriesResolution: .empty
+        ))
+        XCTAssertFalse(DetailPlaybackSelection.showsPlayPlaceholder(
+            for: show, hasPlayTarget: false, childrenLoaded: true, seriesResolution: .failed(seasonID: "s1")
+        ))
+    }
+
     func testEpisodeMetadataEnrichmentKeepsTheContinueWatchingProgress() {
         let resume = MediaItem(
             id: "episode", title: "Episode", kind: .episode,
