@@ -272,6 +272,15 @@ SCENARIOS = {
                      "projectionBuilds", "nonemptySourceQueries", "guideDownloads", "guideImports",
                      "firstWindowNanoseconds", "warmWindowsNanoseconds"],
     },
+    "guide-first-viewport": {
+        "suite": "network", "target": "ProviderIPTVTests",
+        "test": "IPTVPerformanceProbeTests/testPerformanceFirstGuideViewport",
+        "file": "Tests/ProviderIPTVTests/IPTVPerformanceProbeTests.swift",
+        "description": "Time to real listings for the first 12 stations and the next 12, using a pinned Xtream-style lineup and a 48,000-programme guide.",
+        "counters": ["guideBytes", "httpRequests", "downloadedBytes", "parseInvocations",
+                     "retainedRows", "requestedChannels", "coldBatchNanoseconds", "warmBatchNanoseconds",
+                     "indexedChannels"],
+    },
     "guide-large-batches": {
         "suite": "network", "target": "ProviderIPTVTests",
         "test": "IPTVPerformanceProbeTests/testPerformanceLargeGuideBatches",

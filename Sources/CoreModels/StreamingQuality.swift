@@ -454,6 +454,8 @@ public enum StreamingQualityError: Error, Equatable, Sendable {
     case invalidQuality(StreamingQualityValidationError)
     case unavailable, unsupported
     case authenticationRequired, permissionDenied, noCompatibleStream, sourceUnavailable, malformedResponse, negotiationFailed
+    /// The selected source cannot convert. Only an explicitly direct-playable version offers recovery.
+    case conversionUnavailable(originalSourceID: String?)
     /// A successful inventory lookup explicitly reported no playable sources.
     case noStreams
     case serverHTTP(Int)
@@ -487,6 +489,8 @@ public enum StreamingQualityError: Error, Equatable, Sendable {
             "The server did not allow playback or conversion of this title."
         case .noCompatibleStream:
             "The server reported that no compatible stream is available."
+        case .conversionUnavailable:
+            "The server can’t convert this version."
         case .sourceUnavailable:
             "The server could not find the requested title or version."
         case .noStreams:
@@ -515,6 +519,7 @@ public enum StreamingQualityError: Error, Equatable, Sendable {
         case .authenticationRequired: "PlaybackAuthorizationFailed"
         case .permissionDenied: "NotAllowed"
         case .noCompatibleStream: "NoCompatibleStream"
+        case .conversionUnavailable: RefusalReason.transcodingDisabled.rawValue
         case .sourceUnavailable: "MediaSourceUnavailable"
         case .noStreams: "NoStreamsFound"
         case .malformedResponse: "InvalidPlaybackResponse"

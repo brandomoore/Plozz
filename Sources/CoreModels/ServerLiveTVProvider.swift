@@ -1,5 +1,8 @@
 import Foundation
 
+/// Already validated listings for this request, not a declaration of complete or empty coverage.
+public typealias ServerLiveTVGuidePreview = @Sendable ([ServerLiveTVProgramme]) async throws -> Void
+
 /// Optional capability of an authenticated media provider. Discovery never
 /// opens a tuner; playback is a separate, explicitly owned operation.
 public protocol ServerLiveTVProviding: Sendable {
@@ -22,6 +25,9 @@ public protocol ServerLiveTVProviding: Sendable {
         from: Date,
         to: Date
     ) async throws -> [ServerLiveTVProgramme]
+    func liveTVGuide(
+        channelIDs: [String], from: Date, to: Date, onPreview: ServerLiveTVGuidePreview?
+    ) async throws -> [ServerLiveTVProgramme]
     /// Require revalidation on the next guide request, retaining usable saved listings.
     func invalidateLiveTVGuideCache() async
     /// Bring a guide that is already saved up to date when the profile's automatic update
@@ -38,6 +44,12 @@ public protocol ServerLiveTVProviding: Sendable {
 }
 
 public extension ServerLiveTVProviding {
+    func liveTVGuide(
+        channelIDs: [String], from: Date, to: Date, onPreview: ServerLiveTVGuidePreview?
+    ) async throws -> [ServerLiveTVProgramme] {
+        try await liveTVGuide(channelIDs: channelIDs, from: from, to: to)
+    }
+
     var usesPerChannelLiveTVGuide: Bool { false }
     func cachedLiveTVCatalog() async throws -> ServerLiveTVCatalogSnapshot? { nil }
     func completeLiveTVGuideDiscovery() async throws -> Bool? { nil }

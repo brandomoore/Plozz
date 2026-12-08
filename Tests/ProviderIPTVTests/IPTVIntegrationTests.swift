@@ -1196,7 +1196,12 @@ final class IPTVIntegrationTests: XCTestCase {
             XCTFail("An indexed account does not use the document loader")
             return []
         }
-        let first = try await provider.liveTVGuide(channelIDs: ["live:10", "live:11"], from: from, to: to)
+        let previews = Mutex<[[String]]>([])
+        let first = try await provider.liveTVGuide(channelIDs: ["live:10", "live:11"], from: from, to: to) { rows in
+            XCTAssertTrue(Self.nativeGuideRequests().isEmpty)
+            previews.withLock { $0.append(rows.map(\.title)) }
+        }
+        XCTAssertEqual(previews.withLock { $0 }, [["Saved"]])
         XCTAssertEqual(first.map(\.title), ["Saved"])
         XCTAssertEqual(listingRequests(), ["11"], "Only the channel absent from the saved guide needs a native request")
         var downloads = await index.downloadsFor
@@ -1210,6 +1215,27 @@ final class IPTVIntegrationTests: XCTestCase {
         XCTAssertEqual(listingRequests(), ["11", "10", "11"])
         downloads = await index.downloadsFor
         XCTAssertEqual(downloads, [["live:10", "live:11"]])
+    }
+
+    func testNativeGuideDenialAfterPreviewRequiresSavedIndexRevalidation() async throws {
+        IPTVFixture.state.handler = { request in
+            if request.url?.query?.contains("get_simple_data_table") == true { return (403, [:], Data()) }
+            return try Self.twoChannelXtream(request)
+        }
+        let from = Date(timeIntervalSince1970: 100), to = Date(timeIntervalSince1970: 500)
+        let index = SavedGuideIndex(saved: [
+            .init(id: "saved", channelID: "live:10", title: "Saved", startDate: from, endDate: to)
+        ])
+        let provider = try await makeXtreamGuideProvider(guideIndex: index) { _, _, _, _, _ in [] }
+        do {
+            _ = try await provider.liveTVGuide(channelIDs: ["live:10", "live:11"], from: from, to: to) { rows in
+                XCTAssertEqual(rows.map(\.title), ["Saved"])
+            }
+            XCTFail("Indexed rows must not mask denied access.")
+        } catch { XCTAssertEqual(error as? ServerLiveTVError, .permissionDenied) }
+        let invalidations = await index.invalidations
+        XCTAssertEqual(invalidations, 1)
+        XCTAssertEqual(listingRequests(), ["11"])
     }
 
     func testSuccessfulEmptyXtreamBatchStillRequestsStreamsWithoutGuideIDs() async throws {
@@ -1679,8 +1705,8 @@ final class IPTVIntegrationTests: XCTestCase {
                 )
                 XCTFail("An incomplete batch must retain its failure.")
             } catch where status == 401 || status == 403 {
-                // A credential failure is reported as itself, never as a partial answer.
-                XCTAssertEqual(error as? IPTVError, .authentication)
+                // Access denial must reach the guide owner, never as a partial answer.
+                XCTAssertEqual(error as? ServerLiveTVError, .permissionDenied)
             } catch {
                 let partial = try XCTUnwrap(error as? ServerLiveTVPartialGuideError, "HTTP \(status): \(error)")
                 XCTAssertEqual(Set(partial.programmes.map(\.channelID)), ["live:10"])
@@ -1830,7 +1856,7 @@ final class IPTVIntegrationTests: XCTestCase {
                 XCTFail("The original error must remain visible")
             } catch {
                 if status == 401 || status == 403 || status == 200 {
-                    XCTAssertEqual(error as? IPTVError, .authentication)
+                    XCTAssertEqual(error as? ServerLiveTVError, .permissionDenied)
                 } else if status == 0 {
                     XCTAssertEqual((error as? URLError)?.code, .timedOut)
                 } else if status == 429 {
@@ -1876,7 +1902,7 @@ final class IPTVIntegrationTests: XCTestCase {
                 XCTFail("A successful native row does not make the whole mixed batch complete.")
             } catch {
                 if status == 401 {
-                    XCTAssertEqual(error as? IPTVError, .authentication)
+                    XCTAssertEqual(error as? ServerLiveTVError, .permissionDenied)
                 } else if status == 429 {
                     guard case AppError.rateLimited = error else { return XCTFail("Expected rate limit") }
                 } else { XCTAssertEqual(error as? IPTVError, .httpStatus(status)) }
@@ -1964,7 +1990,7 @@ final class IPTVIntegrationTests: XCTestCase {
                 channelIDs: ["live:10"], from: Date(timeIntervalSince1970: 100), to: Date(timeIntervalSince1970: 500)
             )
             XCTFail("A failed fallback must not look like an empty successful guide")
-        } catch { XCTAssertEqual(error as? IPTVError, .authentication) }
+        } catch { XCTAssertEqual(error as? ServerLiveTVError, .permissionDenied) }
     }
 
     func testMissingExplicitXtreamGuideTriesOneStandardWholeGuideWithoutPerChannelFanout() async throws {
@@ -2047,7 +2073,7 @@ final class IPTVIntegrationTests: XCTestCase {
                 XCTFail("HTTP \(status) must remain an error")
             } catch {
                 if status < 0 { XCTAssertEqual((error as NSError).code, status) }
-                else if status == 401 || status == 403 { XCTAssertEqual(error as? IPTVError, .authentication) }
+                else if status == 401 || status == 403 { XCTAssertEqual(error as? ServerLiveTVError, .permissionDenied) }
                 else if status == 405 || status == 501 { XCTAssertEqual(error as? IPTVError, .unsupported) }
                 else if status == 429 {
                     guard case AppError.rateLimited = error else { return XCTFail("Expected rate limiting") }
@@ -2181,7 +2207,7 @@ final class IPTVIntegrationTests: XCTestCase {
             } catch {
                 switch status {
                 case 200: XCTAssertEqual(error as? LiveTVSourceImportError, .invalidGuide)
-                case 401: XCTAssertEqual(error as? IPTVError, .authentication)
+                case 401: XCTAssertEqual(error as? ServerLiveTVError, .permissionDenied)
                 case 429:
                     guard case AppError.rateLimited = error else { return XCTFail("Expected rate limiting") }
                 default: XCTAssertEqual(error as? IPTVError, .httpStatus(status))
@@ -2701,7 +2727,7 @@ final class IPTVIntegrationTests: XCTestCase {
         do {
             _ = try await provider.liveTVGuide(channelIDs: ["live:12"], from: Date(timeIntervalSince1970: 100), to: Date(timeIntervalSince1970: 500))
             XCTFail("Batch errors must surface even for an unguided viewport")
-        } catch { XCTAssertEqual(error as? IPTVError, .authentication) }
+        } catch { XCTAssertEqual(error as? ServerLiveTVError, .permissionDenied) }
         XCTAssertTrue(listingRequests().isEmpty)
     }
 

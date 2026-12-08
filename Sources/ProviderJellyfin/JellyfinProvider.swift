@@ -1773,7 +1773,10 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         if mustConvert, source.SupportsTranscoding == false {
             HTTPResponseDiagnostics.recordValidationFailure(.conversionNotSupported, route: .playbackNegotiation)
             PlozzLog.playback.error("Server marked this source as unavailable for transcoding.")
-            throw StreamingQualityError.noCompatibleStream
+            let originalSourceID = source.Id.flatMap {
+                source.SupportsDirectPlay == true && !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? $0 : nil
+            }
+            throw StreamingQualityError.conversionUnavailable(originalSourceID: originalSourceID)
         }
         if streaming != nil, !mustConvert, source.SupportsDirectPlay == true {
             source.TranscodingUrl = nil
@@ -1801,6 +1804,9 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         }
         guard !mustConvert || source.TranscodingUrl != nil else {
             throw StreamingQualityError.unavailable
+        }
+        if streaming != nil, source.SupportsDirectPlay == false, source.TranscodingUrl == nil {
+            throw StreamingQualityError.noCompatibleStream
         }
         if let streaming, source.TranscodingUrl != nil {
             source.TranscodingUrl = try source.boundedTranscodingURL(

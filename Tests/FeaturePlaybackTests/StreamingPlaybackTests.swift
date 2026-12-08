@@ -122,6 +122,7 @@ final class StreamingPlaybackTests: XCTestCase {
     func testForceTranscodingHintDistinguishesConversionRefusalsFromOtherPreparationFailures() async {
         let cases: [(StreamingQualityError, Bool)] = [
             (.unavailable, true), (.unsupported, true), (.noCompatibleStream, true),
+            (.conversionUnavailable(originalSourceID: nil), true),
             (.codecUnavailable(.hevc), true), (.plexDecision(1000), true),
             (.serverRefusal("Conversion refused.", reason: .transcodingDisabled), true),
             (.serverRefusal("Conversion refused.", reason: .conversionToolUnavailable), true),
@@ -144,9 +145,35 @@ final class StreamingPlaybackTests: XCTestCase {
             XCTAssertEqual(model.phase, .failed(.invalidResponse))
             XCTAssertEqual(model.streamingQualityError, error)
             XCTAssertEqual(model.showsForcedTranscodingFailureHint, expected, "\(error)")
+            XCTAssertFalse(model.canRetryOriginalQuality)
             XCTAssertEqual(model.streamingOptions?.forceTranscoding, true)
             await model.stop()
         }
+    }
+
+    func testOriginalQualityRecoveryRequiresConsentAndKeepsTheRefusedVersion() async {
+        let provider = QualityPlaybackProvider()
+        await provider.setPreparationFailure(.conversionUnavailable(originalSourceID: "version"))
+        await provider.setServerResumePosition(90)
+        let (model, engine, _) = make(provider: provider, mediaSourceID: nil)
+        await model.load()
+        let failed = await provider.calls
+        XCTAssertEqual(failed.map(\.options.quality), [.hd720])
+        XCTAssertNil(failed.first?.source)
+        XCTAssertTrue(model.canRetryOriginalQuality)
+        XCTAssertTrue(engine.positions.isEmpty)
+
+        await provider.setPreparationFailure(nil)
+        model.retryOriginalQuality()
+        await wait { model.phase == .ready }
+        let calls = await provider.calls
+        XCTAssertEqual(calls.map(\.options.quality), [.hd720, .original])
+        XCTAssertEqual(calls.last?.source, "version")
+        XCTAssertNil(calls.last?.options.startPosition)
+        XCTAssertEqual(engine.positions.last, 85, "Apply the normal five-second rewind to the server's resume point.")
+        XCTAssertEqual(model.continuationForVersionChange().streamingOptions?.quality, .hd720)
+        XCTAssertFalse(model.canRetryOriginalQuality)
+        await model.stop()
     }
 
     func testForceTranscodingHintFollowsTheCurrentVideoSelection() async {
@@ -1512,11 +1539,12 @@ final class StreamingPlaybackTests: XCTestCase {
     private func make(
         options: StreamingPlaybackOptions? = .init(quality: .hd720),
         provider: QualityPlaybackProvider = QualityPlaybackProvider(),
+        mediaSourceID: String? = "version",
         capabilities: MediaCapabilities = .detected()
     ) -> (PlayerViewModel, QualityEngine, QualityPlaybackProvider) {
         let engine = QualityEngine()
         let model = PlayerViewModel(
-            provider: provider, itemID: "movie", mediaSourceID: "version",
+            provider: provider, itemID: "movie", mediaSourceID: mediaSourceID,
             playbackSettings: .init(resumeRewindInterval: .five, audioLanguagePreference: .device),
             streamingOptions: options,
             engineFactory: .init(makeNative: { _ in engine }),
@@ -2155,6 +2183,7 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
     private var stopReportGate: QualityDecisionGate?
     private var refusesQuality = false
     private var preparationFailure: StreamingQualityError?
+    private var serverResumePosition: TimeInterval = 0
     private var failingPreference: StreamingCodecPreference?
     private var deliversOriginal = false
     private var hevcFailure: (any Error & Sendable)?
@@ -2187,7 +2216,8 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
         }
     }
     func setRefusesQuality() { refusesQuality = true }
-    func setPreparationFailure(_ error: StreamingQualityError, for preference: StreamingCodecPreference? = nil) {
+    func setServerResumePosition(_ position: TimeInterval) { serverResumePosition = position }
+    func setPreparationFailure(_ error: StreamingQualityError?, for preference: StreamingCodecPreference? = nil) {
         preparationFailure = error
         failingPreference = preference
     }
@@ -2218,6 +2248,7 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
         if refusesQuality { throw StreamingQualityError.unavailable }
         if streaming.codec == .preferHEVC, let hevcFailure { throw hevcFailure }
         var request = baseRequest()
+        request.startPosition = serverResumePosition
         request.isTranscoding = !deliversOriginal
             && (streaming.requiresConversionPolicy || compatibilityRendition || forceTranscode)
         request.deliveryMode = request.isTranscoding ? .transcode : .directPlay

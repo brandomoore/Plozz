@@ -313,6 +313,12 @@ public final class IPTVProvider: MediaProvider, CapabilityReporting, MediaSortFi
     }
 
     public func liveTVGuide(channelIDs: [String], from: Date, to: Date) async throws -> [ServerLiveTVProgramme] {
+        try await liveTVGuide(channelIDs: channelIDs, from: from, to: to, onPreview: nil)
+    }
+
+    public func liveTVGuide(
+        channelIDs: [String], from: Date, to: Date, onPreview: ServerLiveTVGuidePreview?
+    ) async throws -> [ServerLiveTVProgramme] {
         guard from < to, to.timeIntervalSince(from) <= 172_800, channelIDs.count <= 2_000 else {
             throw ServerLiveTVError.invalidGuideWindow
         }
@@ -323,7 +329,7 @@ public final class IPTVProvider: MediaProvider, CapabilityReporting, MediaSortFi
         let diagnostics = IPTVGuideDiagnostics(credential: client.credential, channels: channelIDs.count)
         do {
             let programmes = try await IPTVHTTP.$performanceMetrics.withValue(metrics) {
-                try await retrieveGuide(channelIDs: channelIDs, from: from, to: to, diagnostics: diagnostics)
+                try await retrieveGuide(channelIDs: channelIDs, from: from, to: to, diagnostics: diagnostics, onPreview: onPreview)
             }
             try Task.checkCancellation()
             diagnostics.finish(rows: programmes.count)
@@ -341,12 +347,18 @@ public final class IPTVProvider: MediaProvider, CapabilityReporting, MediaSortFi
                 IPTVPerformanceMetrics.outcome(for: error),
                 metrics: .init(bytes: counts?.bytes, rows: partial?.programmes.count, requests: counts?.requests)
             )
+            if let refusal = error as? IPTVError, refusal == .authentication || refusal == .expired {
+                // A fresh saved index must not immediately resurrect listings after denial.
+                await client.discardGuideAnswers()
+                await guideIndex?.invalidate()
+                throw refusal == .authentication ? ServerLiveTVError.permissionDenied : .subscriptionRequired
+            }
             throw error
         }
     }
 
     private func retrieveGuide(
-        channelIDs: [String], from: Date, to: Date, diagnostics: IPTVGuideDiagnostics
+        channelIDs: [String], from: Date, to: Date, diagnostics: IPTVGuideDiagnostics, onPreview: ServerLiveTVGuidePreview?
     ) async throws -> [ServerLiveTVProgramme] {
         let credential = client.credential
         guard credential.mode == .xtream, credential.explicitGuideURLs.isEmpty else {
@@ -376,9 +388,16 @@ public final class IPTVProvider: MediaProvider, CapabilityReporting, MediaSortFi
             requestedIDs.flatMap { byChannel[$0] ?? [] }
         }
         // Native listings use stream IDs, even when the channel has no XMLTV guide ID.
+        var preview = onPreview
         for id in requestedIDs where !covered.contains(id) {
             try Task.checkCancellation()
             if await client.hasEmptyGuideAnswer(id) { continue }
+            if let publish = preview, !batch.isEmpty {
+                guard try await client.guideLineupStillMatches(lineup) else { throw CancellationError() }
+                try await publish(batch)
+                try Task.checkCancellation()
+                preview = nil
+            }
             let request = IPTVGuideDiagnostics.Request()
             do {
                 let rows = try await IPTVGuideDiagnostics.$request.withValue(request) {

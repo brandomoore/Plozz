@@ -408,6 +408,7 @@ public struct PlayerView: View {
                         ?? StreamingPlaybackFailure(kind: .unknown).userMessage,
                     report: viewModel.playbackFailureReport,
                     showsForcedTranscodingHint: viewModel.showsForcedTranscodingFailureHint,
+                    onRetryOriginal: viewModel.canRetryOriginalQuality ? { viewModel.retryOriginalQuality() } : nil,
                     onRetry: { viewModel.retryPlayback() },
                     onDismiss: { dismissPlayer() }
                 )

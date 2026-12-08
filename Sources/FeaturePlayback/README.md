@@ -1488,6 +1488,11 @@ choice is routed, so selecting one file cannot collapse the remaining choices.
 Preparation failures retain their typed message on both platforms and record a
 safe stage/error code in the playback journal; raw server descriptions and URLs
 are not shown.
+When Jellyfin or Emby explicitly refuses conversion but advertises direct play
+for an identified version, the managed player offers **Try original quality**.
+Only that action lifts the current selection's limit. It renegotiates the same
+version and leaves profile defaults and next-item quality unchanged. A generic
+incompatibility or authorization failure does not offer this action.
 
 **Remember series version choices** is an independent, default-on profile setting,
 not a first-use question. It controls reads and writes of episode/series version

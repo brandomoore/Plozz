@@ -3108,6 +3108,15 @@ The older fixture parsed twice without persistence; comparing total time include
 the new full-catalog write cost, not just a warm-cache speedup. It uses loopback,
 not a real provider, and does not measure rendered scrolling or physical devices.
 
+`guide-first-viewport` uses the same guide but asks for 12 stations at a time,
+with a pinned lineup revision and trusted station IDs as in an Xtream account.
+On the tvOS simulator, five-sample medians for the baseline and the optimized
+parser with caller-priority viewport imports were 6.24 s and 2.85 s to the first
+96 rows, then 1.99 ms and 1.78 ms for the next 96. Each sample still required
+one download and one complete index generation. The parser-only experiment took
+9.21 s cold under higher host load; the runs do not isolate either change's share.
+These are index-return times, not provider gap-fill or on-screen timings.
+
 `collection-discovery` runs the production Jellyfin collection provider over
 356 native collections, with 5-ms synthetic request latency. The fixture retains
 10,000 library slots and sparse membership data to expose accidental fanout, but

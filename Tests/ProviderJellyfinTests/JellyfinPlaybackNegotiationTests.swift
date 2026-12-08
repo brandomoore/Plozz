@@ -470,16 +470,18 @@ final class JellyfinPlaybackNegotiationTests: XCTestCase {
         {"PlaySessionId":"refused","MediaSources":[{"Id":"version","Container":"mp4","Bitrate":30000000,
         "SupportsDirectPlay":true,"SupportsTranscoding":false}]}
         """
-        for (response, reason) in [
-            (#"{"PlaySessionId":"refused","ErrorCode":"NoCompatibleStream"}"#, "serverRejected"),
-            (directOnly, "conversionNotSupported")
+        for (response, reason, expected) in [
+            (#"{"PlaySessionId":"refused","ErrorCode":"NoCompatibleStream"}"#, "serverRejected", StreamingQualityError.noCompatibleStream),
+            (directOnly, "conversionNotSupported", .conversionUnavailable(originalSourceID: "version")),
+            (directOnly.replacingOccurrences(of: "\"SupportsDirectPlay\":true", with: "\"SupportsDirectPlay\":false"),
+             "conversionNotSupported", .conversionUnavailable(originalSourceID: nil))
         ] {
             let http = fixtureHTTP(decisions: [response])
             do {
                 _ = try await request(provider(.jellyfin, http: http), streaming: true)
                 XCTFail("Neither refusal should become a playable request.")
             } catch {
-                XCTAssertEqual(error as? StreamingQualityError, .noCompatibleStream)
+                XCTAssertEqual(error as? StreamingQualityError, expected)
             }
             XCTAssertEqual(releasedSessions(http), ["refused"])
             let data = try JSONEncoder().encode(PlaybackPreparationDiagnostics.export(scope: DiagnosticExportScope()))
@@ -489,6 +491,22 @@ final class JellyfinPlaybackNegotiationTests: XCTestCase {
             let validation = try XCTUnwrap((facts["validation"] as? [[String: Any]])?.first)
             XCTAssertEqual(validation["route"] as? String, "playbackNegotiation")
             XCTAssertEqual(validation["reason"] as? String, reason)
+        }
+    }
+
+    func testOriginalRetryHonorsTheNewServerDecisionForThePinnedVersion() async throws {
+        let denied = #"{"PlaySessionId":"denied","MediaSources":[{"Id":"version","SupportsDirectPlay":false}]}"#
+        for kind in [ProviderKind.jellyfin, .emby] {
+            let http = fixtureHTTP(decisions: [denied])
+            do {
+                _ = try await provider(kind, http: http).playbackInfo(
+                    for: "movie", mediaSourceID: "version", forceTranscode: false, streaming: .init(quality: .original)
+                )
+                XCTFail("Direct play was explicitly denied and the server supplied no rendition.")
+            } catch {
+                XCTAssertEqual(error as? StreamingQualityError, .noCompatibleStream)
+            }
+            XCTAssertEqual(releasedSessions(http), ["denied"])
         }
     }
 
