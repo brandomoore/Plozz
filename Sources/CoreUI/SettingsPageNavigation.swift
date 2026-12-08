@@ -435,14 +435,24 @@ public struct SettingsPageActionLink<Label: View>: View {
             .onMoveCommand { direction in
                 if eligible, direction == openOnMove { action(sourceID) }
             }
-            .task(id: context?.returnGeneration) {
-                guard let context, context.isCurrent, context.returnGeneration > 0,
-                      context.returnSourceID == sourceID else { return }
-                focused = false
-                await Task.yield()
-                guard !Task.isCancelled else { return }
+            // Claim focus in the same update that re-enables the page; a frame later the
+            // focus engine has already put it on the page's first control (Back).
+            .onChange(of: context?.returnGeneration) {
+                guard isReturnSource else { return }
                 focused = true
             }
+            .task(id: context?.returnGeneration) {
+                // Fallback for a stale focus state that the direct claim could not move.
+                guard isReturnSource, !focused else { return }
+                await Task.yield()
+                guard !Task.isCancelled, isReturnSource, !focused else { return }
+                focused = true
+            }
+    }
+
+    private var isReturnSource: Bool {
+        guard let context else { return false }
+        return context.isCurrent && context.returnGeneration > 0 && context.returnSourceID == sourceID
     }
 }
 #endif
