@@ -699,7 +699,7 @@ extension HomeRowArrangementHostedTests {
             heroBackground: HeroBackgroundSettingsModel(store: InMemoryHeroBackgroundSettingsStore()),
             heroTrailerController: HeroTrailerController(), heroIsFrontmost: false,
             heroRuntime: HomeHeroRuntimeState(),
-            onSelectItem: { selected = $0 }, onPlayItem: { _ in XCTFail("Collection cards open details.") },
+            onSelectItem: { selected = $0.item }, onPlayItem: { _ in XCTFail("Collection cards open details.") },
             onSelectLibrary: { _ in }, onBrowse: { _ in }
         )
         let reporter = FocusHeroRowReporter(

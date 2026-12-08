@@ -127,9 +127,7 @@ struct PlozziOSPlexHomeUserSettingsView: View {
             select(user)
         } label: {
             HStack(spacing: 12) {
-                AsyncImage(url: user.avatarURL) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
+                FallbackAsyncImage(urls: [account.homePhotoURL(userID: user.id, fallback: user.avatarURL)].compactMap { $0 }, variant: .musicThumbnail) {
                     Image(systemName: "person.crop.circle.fill")
                         .resizable()
                         .plozzForeground(.secondary)

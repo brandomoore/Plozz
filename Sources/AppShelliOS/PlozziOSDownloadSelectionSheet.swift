@@ -130,10 +130,15 @@ struct PlozziOSDownloadSelectionSheet: View {
             guard let batch = provider as? any DownloadVersionBatchProviding else { return items }
             return try await EpisodeDownloadSelection.resolvingBulkVersions(for: items) { ids in
                 guard isCurrent(authorizationID) else { throw CancellationError() }
-                return try await batch.libraryItems(ids: ids)
+                return try await batch.downloadVersionItems(ids: ids)
             }
         }
-        let detail = try await provider.item(id: seed.id)
+        let detail: MediaItem
+        if let batch = provider as? any DownloadVersionBatchProviding {
+            detail = try await batch.downloadVersionItem(id: seed.id)
+        } else {
+            detail = try await provider.item(id: seed.id)
+        }
         try Task.checkCancellation()
         guard isCurrent(authorizationID) else { throw CancellationError() }
         guard detail.id == seed.id, detail.kind == seed.kind,
@@ -154,8 +159,16 @@ struct PlozziOSDownloadSelectionSheet: View {
             copy.sourceAccountID = seed.sourceAccountID
             return copy
         }
-        return EpisodeDownloadSelection.groupedItems(knownItems + candidates)
+        let group = EpisodeDownloadSelection.groupedItems(knownItems + candidates)
             .first { $0.contains(where: { $0.stablePresentationID == item.stablePresentationID }) } ?? [item]
+        guard let batch = provider as? any DownloadVersionBatchProviding else { return group }
+        let siblings = group.filter { $0.stablePresentationID != item.stablePresentationID }
+        let resolved = try await EpisodeDownloadSelection.resolvingBulkVersions(for: siblings) { ids in
+            guard isCurrent(authorizationID) else { throw CancellationError() }
+            return try await batch.downloadVersionItems(ids: ids)
+        }
+        let byID = Dictionary(uniqueKeysWithValues: resolved.map { ($0.stablePresentationID, $0) })
+        return group.map { byID[$0.stablePresentationID] ?? $0 }
     }
 }
 

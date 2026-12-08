@@ -25,6 +25,31 @@ private actor StubAuthenticatedStreamProber: AuthenticatedHTTPStreamProbing {
 }
 
 final class EmbyProviderParityTests: XCTestCase {
+    func testAccountPhotoReadsFreshBytesAtTheSameEndpointAndDistinguishesRemovalFromRefusal() async throws {
+        let path = "/Users/u1/Images/Primary"
+        for kind in [ProviderKind.emby, .jellyfin] {
+            let http = StubHTTPClient()
+            http.stubSequence(pathSuffix: path, jsons: ["first", "replacement"])
+            let provider = JellyfinProvider(session: makeSession(provider: kind), http: http)
+            for expected in ["first", "replacement"] {
+                guard case .bytes(let data) = try await provider.currentProfilePhoto() else {
+                    return XCTFail("Expected the server's current image")
+                }
+                XCTAssertEqual(data, Data(expected.utf8))
+            }
+            XCTAssertEqual(http.sentPaths, [path, path])
+            XCTAssertTrue(http.sentHeaders.allSatisfy { $0["Authorization"] != nil && $0["Cache-Control"] == "no-cache" })
+            http.error = .notFound
+            let removed = try await provider.currentProfilePhoto()
+            XCTAssertNil(removed)
+            http.error = .unauthorized
+            do {
+                _ = try await provider.currentProfilePhoto()
+                XCTFail("Authentication failure is not deletion")
+            } catch { XCTAssertEqual(error as? AppError, .unauthorized) }
+        }
+    }
+
     private func makeSession(provider: ProviderKind = .emby) -> UserSession {
         UserSession(
             server: MediaServer(
@@ -75,7 +100,7 @@ final class EmbyProviderParityTests: XCTestCase {
             """)
             http.stub(pathSuffix: "/Shows/NextUp", json: #"{"Items":[],"TotalRecordCount":0}"#)
             http.stub(pathSuffix: "/Users/u1/Items", requiring: [URLQueryItem(name: "Ids", value: "show")],
-                      json: #"{"Items":[{"Id":"show","Name":"The Show","Type":"Series"}]}"#)
+                      json: #"{"Items":[{"Id":"show","Name":"The Show","Type":"Series","ImageTags":{"Logo":"revision"}}]}"#)
             http.stub(pathSuffix: "/Users/u1/Items/show", json: """
             {"Id":"show","Name":"The Show","Type":"Series","ImageTags":{"Logo":"revision"}}
             """)
@@ -375,14 +400,14 @@ final class EmbyProviderParityTests: XCTestCase {
                  {"Index":2,"Type":"Audio","Codec":"truehd","Channels":8,"Profile":"Atmos","IsDefault":false}]
                 """
                 let stub = StubHTTPClient()
-                stub.stub(pathSuffix: "/Users/u1/Items/dv", json: """
+                stub.stubPresentation("dv", kind: kind, json: """
                 {"Id":"dv","Name":"DV","Type":"Movie","MediaStreams":\(streams),
                  "MediaSources":[{"Id":"dv-file","Container":"mkv","MediaStreams":\(streams)},
                                  {"Id":"sdr-file","Container":"mp4","MediaStreams":[
                    {"Index":0,"Type":"Video","Codec":"h264","Width":1920,"Height":1080,"VideoRangeType":"SDR"}]}]}
                 """)
                 let provider = JellyfinProvider(session: makeSession(provider: kind), http: stub)
-                let item = try await provider.item(id: "dv")
+                let item = try await provider.downloadVersionItem(id: "dv")
                 XCTAssertEqual(item.technicalBadges.map(\.label),
                                ["4K", "Dolby Vision", "Dolby Digital+", "Dolby Atmos"], range)
                 XCTAssertEqual(item.technicalBadges[1].detail, compatibility, range)
@@ -493,7 +518,7 @@ final class EmbyProviderParityTests: XCTestCase {
 
     func testAtmosProbeCapabilityIsEmbyOnly() async throws {
         let stub = StubHTTPClient()
-        stub.stub(pathSuffix: "/Users/u1/Items/plain", json: """
+        stub.stubPresentation("plain", json: """
         {"Id":"plain","Name":"Plain","Type":"Movie",
          "MediaStreams":[{"Index":0,"Type":"Audio","Codec":"eac3","Channels":6}],
          "MediaSources":[{"Id":"source","Container":"mkv",

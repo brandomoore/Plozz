@@ -1,12 +1,12 @@
 {
-  "originHash" : "4d111d75369f3d3abb98e7830a6e6d3b777b18f35bf400540be40e9e639409d8",
+  "originHash" : "bbd72dc95f73e6063b36783dd44e518b7d49913a491201d0b94379e1d04ea715",
   "pins" : [
     {
       "identity" : "aetherengine",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/brandomoore/AetherEngine",
       "state" : {
-        "revision" : "a2e2dcf8f217fbee10df3eda25b07ed53648b3ef"
+        "revision" : "af9cc63b7cb43361bd9a4d612347ce0c13de270c"
       }
     },
     {

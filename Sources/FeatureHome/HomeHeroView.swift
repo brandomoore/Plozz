@@ -53,7 +53,7 @@ struct HomeHeroView: View {
     /// scope so initial focus lands on the hero — not a Continue Watching card —
     /// without the hero having to programmatically grab (and visibly steal) it.
     var focusScope: Namespace.ID
-    let onSelect: (MediaItem) -> Void
+    let onSelect: (HomeDetailSelection) -> Void
     let onPlay: (MediaItem) -> Void
     /// Whether Seerr is currently connected. Gates the featured **Request** CTA:
     /// a not-owned featured title only offers Request (or a request/download
@@ -1434,7 +1434,7 @@ struct HomeHeroView: View {
             // Opens the SHOW, not the episode. "More info" about episode 4 of a
             // series the viewer is midway through is the series — that is where
             // the seasons, the cast and the rest of it live.
-            case .moreInfo: return ("More Info", { onSelect(item.watchlistSubject) })
+            case .moreInfo: return ("More Info", { onSelect(HomeDetailSelection(carouselItem: item)) })
             case .watchlist:
                 let fav = isWatchlistedForHero(item)
                 return (fav ? "Remove from Watchlist" : "Add to Watchlist", { performWatchlist(for: item) })
@@ -1796,7 +1796,7 @@ struct HomeHeroView: View {
         case .request: performRequest(for: item)
         case .downloadStatus: break // informational status pill — no action
         // Same destination as the SwiftUI pill path above: the show.
-        case .moreInfo: onSelect(item.watchlistSubject)
+        case .moreInfo: onSelect(HomeDetailSelection(carouselItem: item))
         case .watchlist: performWatchlist(for: item)
         case .next: advanceForward()
         }

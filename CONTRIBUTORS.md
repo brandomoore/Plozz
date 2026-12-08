@@ -46,17 +46,29 @@ that every change in that PR was adopted.
 
 ## moofone
 
-7 merged or adopted PRs. [Profile](https://github.com/moofone)
+12 merged or adopted PRs. [Profile](https://github.com/moofone)
 
 - Saved guide-index answers for IPTV guide batches:
   [#456](https://github.com/brandomoore/Plozz/pull/456), integrated with
   revision-scoped lineup validation in
   [e4ba4d28af](https://github.com/brandomoore/Plozz/commit/e4ba4d28af12d58208881eb1c42e87ff7fc2b6c1).
+- Opening Live TV from saved rows and a saved lineup:
+  [#458](https://github.com/brandomoore/Plozz/pull/458), integrated in
+  [028557653b](https://github.com/brandomoore/Plozz/commit/028557653bed90b6fd3193c3242029573bb156ba).
+- Reusing the IPTV lineup lookup and guide document across saved guide reads:
+  [#471](https://github.com/brandomoore/Plozz/pull/471), integrated in
+  [e5291c063f](https://github.com/brandomoore/Plozz/commit/e5291c063f576a6f53258cf1a601055d58f265a4).
 - Per-source Xtream live stream format selection from
   [#506](https://github.com/brandomoore/Plozz/pull/506)
   ([original contribution](https://github.com/brandomoore/Plozz/commit/2e17e3492231c637c0b96a0324ba0e2e9f87a68e)),
   adapted for each viewer's Sources settings. This does not include the PR's
   fast-start playback changes.
+- Alternate IPTV server addresses, account-scoped failover and parallel portal warmup:
+  [#507](https://github.com/brandomoore/Plozz/pull/507), integrated in
+  [b7d695714f](https://github.com/brandomoore/Plozz/commit/b7d695714f42735b788121461015e4b6e32e400d).
+- Fixes for races during Live TV startup, teardown, handoff and authentication:
+  [#518](https://github.com/brandomoore/Plozz/pull/518), integrated in
+  [75a1148027](https://github.com/brandomoore/Plozz/commit/75a11480271c58ee0d560d2629f97e732f755f61).
 - Live edge renewal, catalog read caching, channel switching, guide updates,
   and Xtream live format defaults:
   [#548](https://github.com/brandomoore/Plozz/pull/548),
@@ -64,6 +76,10 @@ that every change in that PR was adopted.
   [#551](https://github.com/brandomoore/Plozz/pull/551),
   [#552](https://github.com/brandomoore/Plozz/pull/552),
   [#553](https://github.com/brandomoore/Plozz/pull/553).
+- Single-channel Live TV fast join and direct transport-stream playback:
+  [#554](https://github.com/brandomoore/Plozz/pull/554), built on
+  [AetherEngine#3](https://github.com/brandomoore/AetherEngine/pull/3) and
+  [AetherEngine#4](https://github.com/brandomoore/AetherEngine/pull/4).
 
 ## kristofferR
 
@@ -133,6 +149,22 @@ the published integration commit omitted it. Its history has not been rewritten.
   The integration preserves the source PR and human co-author credit.
 - Restoring Picture in Picture to the player on app return:
   [#398](https://github.com/brandomoore/Plozz/pull/398).
+
+## gbballpack
+
+1 merged or adopted PR. [Profile](https://github.com/gbballpack)
+
+- Preventing an Apple TV crash when opening Playback Info:
+  [#525](https://github.com/brandomoore/Plozz/pull/525), integrated in
+  [0e56040387](https://github.com/brandomoore/Plozz/commit/0e56040387e25f73833590636c563ffc5128b4c1).
+
+## lenisko
+
+1 merged or adopted PR. [Profile](https://github.com/lenisko)
+
+- Smoother transitions into playback and back to the detail page:
+  [#564](https://github.com/brandomoore/Plozz/pull/564), integrated in
+  [d5435cd406](https://github.com/brandomoore/Plozz/commit/d5435cd406dafa2e6fa234663e9434dcc59538e6).
 
 ## teymourb
 

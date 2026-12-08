@@ -58,6 +58,10 @@ final class IPTVContinuityHostedTests: XCTestCase {
         try await exercise(fragmented: false, observationSeconds: 58, localRewind: true, raw: true)
     }
 
+    func testRawTransportStreamKeepsPresentingFramesWithoutLocalRewind() async throws {
+        try await exercise(fragmented: false, raw: true)
+    }
+
     func testConnectionLimitReachesThePlayerWithoutExtraUpstreamRequests() async throws {
         try await assertProviderFailure(
             body: #"{"error":"All active M3U profiles have reached maximum connection limits"}"#,
@@ -186,9 +190,18 @@ final class IPTVContinuityHostedTests: XCTestCase {
 
         let started = ContinuousClock.now
         await model.start()
+        let directFrames: HostedPlaybackFrameProbe?
+        if raw && !localRewind {
+            XCTAssertEqual(engine.liveSnapshot.route, .software)
+            directFrames = try HostedPlaybackFrameProbe(view: video)
+        } else {
+            directFrames = nil
+        }
+        defer { directFrames?.close() }
         var capture: (AVPlayerItem, AVPlayerItemVideoOutput)?
         defer { if let capture { capture.0.remove(capture.1) } }
         func decodedFingerprint() -> UInt64? {
+            if let directFrames { return directFrames.fingerprint() }
             guard let player = engine.nowPlayingPlayer, let item = player.currentItem else { return nil }
             if capture?.0 !== item {
                 if let capture { capture.0.remove(capture.1) }

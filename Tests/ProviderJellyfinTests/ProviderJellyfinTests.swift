@@ -77,10 +77,10 @@ final class JellyfinProviderMappingTests: XCTestCase {
             var session = makeSession()
             session.server.provider = kind
             let stub = StubHTTPClient()
-            stub.stub(pathSuffix: "/Users/u1/Items/show", json: """
+            stub.stubPresentation("show", kind: kind, json: """
             {"Id":"show","Type":"Series","DisplayOrder":"altdvd","ProviderIds":{"Tvdb":"81189"}}
             """)
-            stub.stub(pathSuffix: "/Users/u1/Items/episode", json: """
+            stub.stubPresentation("episode", kind: kind, json: """
             {"Id":"episode","Type":"Episode","SeriesId":"show","ParentIndexNumber":0,"IndexNumber":1,"ProviderIds":{"Tvdb":"349232"}}
             """)
             let provider = JellyfinProvider(session: session, http: stub)
@@ -318,7 +318,7 @@ final class JellyfinProviderMappingTests: XCTestCase {
 
     func testSeriesProgressMapsHistoricalWatchWithoutCompletion() async throws {
         let stub = StubHTTPClient()
-        stub.stub(pathSuffix: "/Users/u1/Items/show1", json: """
+        stub.stubPresentation("show1", json: """
         {"Id":"show1","Name":"Started Show","Type":"Series",
          "UserData":{"PlaybackPositionTicks":0,"PlayedPercentage":20.0,"Played":false}}
         """)
@@ -332,7 +332,7 @@ final class JellyfinProviderMappingTests: XCTestCase {
 
     func testRewatchPreservesResumeWhileRecordingHistoricalWatch() async throws {
         let stub = StubHTTPClient()
-        stub.stub(pathSuffix: "/Users/u1/Items/movie1", json: """
+        stub.stubPresentation("movie1", json: """
         {"Id":"movie1","Name":"Rewatch","Type":"Movie",
          "UserData":{"PlaybackPositionTicks":18000000000,
                      "PlayedPercentage":50.0,"Played":true}}
@@ -352,7 +352,7 @@ final class JellyfinProviderMappingTests: XCTestCase {
         // client-side cache busts when art is replaced server-side. Without the
         // tag, the URL never changes and stale art keeps showing.
         let stub = StubHTTPClient()
-        stub.stub(pathSuffix: "/Users/u1/Items/i1", json: """
+        stub.stubPresentation("i1", json: """
         {"Id":"i1","Name":"Hero","Type":"Movie",
          "ImageTags":{"Primary":"primtag123","Logo":"logotag456"},
          "BackdropImageTags":["backtag789"]}
@@ -373,7 +373,7 @@ final class JellyfinProviderMappingTests: XCTestCase {
         // No advertised tag -> no tag query item (and the gated art fields stay nil
         // so the fallback chain runs instead of pointing at a guaranteed 404).
         let stub = StubHTTPClient()
-        stub.stub(pathSuffix: "/Users/u1/Items/i2", json: """
+        stub.stubPresentation("i2", json: """
         {"Id":"i2","Name":"NoArt","Type":"Movie"}
         """)
         let provider = JellyfinProvider(session: makeSession(), http: stub)
@@ -1030,6 +1030,7 @@ final class JellyfinProviderMappingTests: XCTestCase {
 
     func testTrailersMapLocalTrailers() async throws {
         let stub = StubHTTPClient()
+        stub.stubPresentation("m1", json: #"{"Id":"m1","LocalTrailerCount":1}"#)
         stub.stub(pathSuffix: "/Items/m1/LocalTrailers", json: """
         [{"Id":"t1","Name":"Official Trailer","Type":"Trailer","Container":"mp4"}]
         """)
@@ -1045,6 +1046,7 @@ final class JellyfinProviderMappingTests: XCTestCase {
 
     func testTrailersEmptyWhenNoneReported() async throws {
         let stub = StubHTTPClient()
+        stub.stubPresentation("m1", json: #"{"Id":"m1"}"#)
         stub.stub(pathSuffix: "/Items/m1/LocalTrailers", json: "[]")
         let provider = JellyfinProvider(session: makeSession(), http: stub)
 
@@ -1054,6 +1056,7 @@ final class JellyfinProviderMappingTests: XCTestCase {
 
     func testExtrasCombineLocalTrailersAndSpecialFeatures() async throws {
         let stub = StubHTTPClient()
+        stub.stubPresentation("m1", json: #"{"Id":"m1","LocalTrailerCount":1,"SpecialFeatureCount":2}"#)
         stub.stub(pathSuffix: "/Items/m1/LocalTrailers", json: """
         [{"Id":"t1","Name":"Official Trailer","Type":"Trailer","SupportsResume":false,
           "ImageTags":{"Primary":"trailer-primary"},"BackdropImageTags":["trailer-backdrop"]}]
@@ -1092,6 +1095,7 @@ final class JellyfinProviderMappingTests: XCTestCase {
 
     func testExtrasKeepSpecialFeaturesWhenLocalTrailersEndpointFails() async throws {
         let stub = StubHTTPClient()
+        stub.stubPresentation("m1", json: #"{"Id":"m1"}"#)
         stub.stub(pathSuffix: "/Items/m1/LocalTrailers", json: "{}", status: 404)
         stub.stub(pathSuffix: "/Items/m1/SpecialFeatures", json: """
         [{"Id":"f1","Name":"Making Of","Type":"Video","ExtraType":"Featurette"}]
@@ -1106,6 +1110,7 @@ final class JellyfinProviderMappingTests: XCTestCase {
 
     func testExtrasExcludeAudioOnlySpecialFeatures() async throws {
         let stub = StubHTTPClient()
+        stub.stubPresentation("m1", json: #"{"Id":"m1","LocalTrailerCount":0}"#)
         stub.stub(pathSuffix: "/Items/m1/LocalTrailers", json: "[]")
         stub.stub(pathSuffix: "/Items/m1/SpecialFeatures", json: """
         [
@@ -1132,6 +1137,20 @@ final class JellyfinProviderMappingTests: XCTestCase {
             XCTAssertEqual(error, .serverUnreachable)
         } catch {
             XCTFail("Unexpected error: \(error)")
+        }
+
+    }
+
+    func testDeniedOrRateLimitedParentNeverFansOutToLegacyExtrasRoutes() async {
+        for failure in [AppError.unauthorized, .rateLimited(retryAfter: 30), .cancelled, .notFound] {
+            let stub = StubHTTPClient()
+            stub.error = failure
+            let provider = JellyfinProvider(session: makeSession(), http: stub)
+            do { _ = try await provider.trailers(for: "m1"); XCTFail("Expected failure") }
+            catch { XCTAssertEqual(error as? AppError, failure) }
+            do { _ = try await provider.extras(for: "m1"); XCTFail("Expected failure") }
+            catch { XCTAssertEqual(error as? AppError, failure) }
+            XCTAssertEqual(stub.sentPaths, ["/Users/u1/Items", "/Users/u1/Items"])
         }
     }
 
@@ -1372,7 +1391,7 @@ final class JellyfinProviderMappingTests: XCTestCase {
 
     func testItemMapsNativeRatingsAndProviderIDs() async throws {
         let stub = StubHTTPClient()
-        stub.stub(pathSuffix: "/Users/u1/Items/i1", json: """
+        stub.stubPresentation("i1", json: """
         {"Id":"i1","Name":"Movie","Type":"Movie","RunTimeTicks":0,
         "CommunityRating":7.2,"CriticRating":74,
         "ProviderIds":{"Imdb":"tt0111161","Tmdb":"278"},
@@ -1430,6 +1449,9 @@ final class JellyfinProviderMappingTests: XCTestCase {
             let provider = JellyfinProvider(session: makeSession(provider: kind), http: stub)
             let listing = try await EpisodeChildListing.fetch(from: provider, containerID: "season1", seriesID: "show")
             let episodes = listing.items
+            let fields = try XCTUnwrap(stub.sentQueryItems.first?.first { $0.name == "Fields" }?.value)
+            XCTAssertEqual(fields.contains("MediaSources"), kind == .emby)
+            XCTAssertEqual(fields.contains("MediaStreams"), kind == .emby)
             XCTAssertEqual(listing.evidence.returnedEpisodes, 10)
             XCTAssertEqual(listing.evidence.origin, kind == .jellyfin ? .seasonRequest : .childrenRequest)
 
@@ -1456,7 +1478,7 @@ final class JellyfinProviderMappingTests: XCTestCase {
 
     func testItemCommunityRatingDoesNotInventTMDBProvenance() async throws {
         let stub = StubHTTPClient()
-        stub.stub(pathSuffix: "/Users/u1/Items/i3", json: """
+        stub.stubPresentation("i3", json: """
         {"Id":"i3","Name":"Show","Type":"Series","RunTimeTicks":0,
         "CommunityRating":7.9,
         "ProviderIds":{"Imdb":"tt1234567"},
@@ -1474,7 +1496,7 @@ final class JellyfinProviderMappingTests: XCTestCase {
 
     func testItemWithoutRatingFieldsHasEmptyRatings() async throws {
         let stub = StubHTTPClient()
-        stub.stub(pathSuffix: "/Users/u1/Items/i2", json: """
+        stub.stubPresentation("i2", json: """
         {"Id":"i2","Name":"Movie","Type":"Movie","RunTimeTicks":0,
         "UserData":{"PlaybackPositionTicks":0}}
         """)
@@ -2106,7 +2128,7 @@ final class JellyfinRemoteTrailersTests: XCTestCase {
         [{"Id":"local1","Name":"Local Trailer","Type":"Trailer"}]
         """)
         // Server-resolved remote trailer (YouTube watch URL).
-        stub.stub(pathSuffix: "/Users/u1/Items/i1", json: """
+        stub.stubPresentation("i1", json: """
         {"Id":"i1","Name":"Dune","Type":"Movie",
          "RemoteTrailers":[{"Url":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","Name":"Dune Trailer"}]}
         """)
@@ -2124,7 +2146,7 @@ final class JellyfinRemoteTrailersTests: XCTestCase {
     func testTrailersSurviveLocalFailure() async throws {
         let stub = StubHTTPClient()
         // No LocalTrailers stub -> notFound thrown for that path, but remote still works.
-        stub.stub(pathSuffix: "/Users/u1/Items/i1", json: """
+        stub.stubPresentation("i1", json: """
         {"Id":"i1","Name":"Dune","Type":"Movie",
          "RemoteTrailers":[{"Url":"https://youtu.be/dQw4w9WgXcQ","Name":"Trailer"}]}
         """)
@@ -2137,13 +2159,16 @@ final class JellyfinRemoteTrailersTests: XCTestCase {
 
     func testTrailersEmptyWhenNoneAvailable() async throws {
         let stub = StubHTTPClient()
-        stub.stub(pathSuffix: "/Users/u1/Items/i1", json: """
-        {"Id":"i1","Name":"Dune","Type":"Movie"}
+        stub.stubPresentation("i1", json: """
+        {"Id":"i1","Name":"Dune","Type":"Movie","SpecialFeatureCount":0,"LocalTrailerCount":0}
         """)
         let provider = JellyfinProvider(session: makeSession(), http: stub)
 
         let trailers = try await provider.trailers(for: "i1")
         XCTAssertTrue(trailers.isEmpty)
+        let extras = try await provider.extras(for: "i1")
+        XCTAssertTrue(extras.isEmpty)
+        XCTAssertEqual(stub.sentPaths, ["/Users/u1/Items", "/Users/u1/Items"])
     }
 }
 

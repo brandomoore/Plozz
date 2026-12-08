@@ -432,6 +432,20 @@ pages and episode badges never request PlaybackInfo as background enrichment.
 GET is not proof of a cheap read: Jellyfin can refresh STRM metadata and run
 media probes while producing its playback inventory.
 
+On Jellyfin, browse a title through the viewer's `Items?Ids=…&Fields=…`
+collection, not the legacy single-item route, which returns all fields on
+10.11.11. Season and collection pages do not request file inventory. The title
+projection includes indexed dimensions. Only an individually opened, indexed
+single video file with a native file path may request primary `MediaStreams`;
+STRM, channel, multi-version and ambiguous records never take that path.
+Known version facts remain available for the same viewer, item and catalog
+revision. The hero uses the selected file's facts, not another file's HDR or
+audio. Explicit Version and Play fetch one authoritative inventory after a
+projected title read, rather than asking both endpoints to resolve files.
+Mobile download selection requests file details only for the chosen titles.
+Local trailers and special features use projected counts to skip empty legacy
+routes; an omitted count is not evidence that the list is empty.
+
 Play and explicitly opening Version use `playbackItem(id:)`, which requests this
 inventory for movies and episodes and requires it to succeed. Each version retains
 its original source ID and its own technical/audio-language facts; generic item

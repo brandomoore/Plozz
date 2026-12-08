@@ -1718,6 +1718,8 @@ public final class ItemDetailViewModel {
             )
             if item.id == rootID {
                 detail.item.versions = resolved.versions
+                if provider.kind == .jellyfin { detail.item.mediaInfo = resolved.mediaInfo }
+                detail.item.filePresentationEvidence = resolved.filePresentationEvidence
                 detail.item.sources = updatingInventories(in: detail.item.sources).map {
                     stampedPrimarySource($0, from: detail.item, preservingWatchState: true)
                 }
@@ -1740,6 +1742,10 @@ public final class ItemDetailViewModel {
                 playbackInventoryState.noStreamItemIDs.insert(item.id)
                 if item.id == rootID, var detail = state.value {
                     detail.item.versions = []
+                    if case let .resolved(revision) = detail.item.filePresentationEvidence {
+                        detail.item.filePresentationEvidence = .catalog(revision)
+                        detail.item.mediaInfo = nil
+                    }
                     detail.item.sources = detail.item.sources.map {
                         stampedPrimarySource($0, from: detail.item, preservingWatchState: true)
                     }
@@ -3483,6 +3489,15 @@ public final class ItemDetailViewModel {
         in fresh: MediaItem,
         from cached: MediaItem?
     ) -> MediaItem {
+        if case let .catalog(revision) = fresh.filePresentationEvidence,
+           let cached, cached.id == fresh.id, cached.kind == fresh.kind,
+           cached.filePresentationEvidence == .resolved(revision) {
+            var result = fresh
+            result.versions = cached.versions
+            result.mediaInfo = cached.mediaInfo
+            result.filePresentationEvidence = cached.filePresentationEvidence
+            return result
+        }
         guard let cached,
               fresh.id == cached.id,
               let revision = fresh.mediaInfo?.sourceRevision,

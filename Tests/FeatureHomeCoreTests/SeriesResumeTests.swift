@@ -202,7 +202,8 @@ final class SeriesResumeTests: XCTestCase {
             seasonNumber: 1,
             episodeNumber: 5,
             seriesID: "plex-show",
-            seasonID: "plex-season"
+            seasonID: "plex-season",
+            sourceAccountID: "plex"
         )
         let activeSeason = MediaItem(
             id: "jellyfin-season",
@@ -211,10 +212,11 @@ final class SeriesResumeTests: XCTestCase {
             seasonNumber: 1
         )
         let activeEpisodes = [
-            episode("jellyfin-e4", number: 4),
+            // This server uses the tapped episode's local ID for a different episode.
+            episode(tapped.id, number: 4),
             episode("jellyfin-e5", number: 5),
             episode("jellyfin-e6", number: 6),
-        ]
+        ].map { $0.taggingSource("jellyfin") }
 
         XCTAssertEqual(
             SeriesEpisodeEntry.seasonID(

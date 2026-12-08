@@ -212,16 +212,18 @@ inside it (UTF-8, at most 8 KiB). Files use the existing filename/folder matchin
 and metadata system; multiple movie sources in the same title folder are grouped.
 There is no manual bookmark library or automatic purchase-library import.
 
-Supported destinations are Apple TV, Prime Video, YouTube, Movies Anywhere, and
-Fandango at Home (including legacy Vudu title URLs). Unsupported or malformed
-links produce an error when opened; Plozz does not extract streams from websites.
+Supported destinations are Apple TV, Netflix (`https://www.netflix.com/title/<numeric-id>`),
+Prime Video, YouTube, Movies Anywhere, and Fandango at Home (including legacy
+Vudu title URLs). Unsupported or malformed links produce an error when opened;
+Plozz does not extract streams from websites.
 The detail action reads **Open in [service]**. Ordinary video files remain the
 default when a title also has external sources, which are selectable under
 Sources. External sources are excluded from downloads and in-player switching.
 
 On iPhone/iPad, the operating system opens the official app or its website.
-On Apple TV, the destination must support opening its HTTPS title link in an
-installed app; otherwise Plozz displays an error. Support for a destination's URL
+On Apple TV, Plozz passes Apple TV and Netflix title links to the system URL
+handler. Other services require an installed app that accepts the universal link.
+If the handoff is rejected, Plozz displays an error. Support for a destination's URL
 does not guarantee its app accepts the link on every platform or in every region.
 The destination handles sign-in and viewing access. A link is not proof of
 ownership, and returning to Plozz does not automatically update watch progress.

@@ -803,7 +803,13 @@ evidence until that attempt ends. Recoverable request failures are not latched
 as terminal engine errors. The relay does not automatically retry a provider
 refusal or substitute an unadvertised stream format.
 
-Raw live transport streams (`ts`, `m2ts`, `mts`) use Aether's supported `fastZap`
+Single-channel Live TV requests Aether's fast join when the buffer is Automatic
+and no local rewind window is requested. In that case raw MPEG-TS uses the
+direct sample-buffer host, which can hardware-decode eligible H.264; HLS keeps
+its native route. Multiview, a manual buffer, and local rewind keep their normal
+buffering and routing. A stream probe takes precedence over the URL extension.
+
+On the ingest route, raw live transport streams (`ts`, `m2ts`, `mts`) use Aether's `fastZap`
 join profile. Unlike HLS, these sources have no existing playlist window to
 fetch: the standard full-holdback gate can wait longer than AVPlayer's initial
 playlist timeout on a long-GOP channel. Fast start permits a shallower initial
@@ -861,8 +867,8 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/a2e2dcf8f217fbee10df3eda25b07ed53648b3ef)
-at commit `a2e2dcf8f217fbee10df3eda25b07ed53648b3ef`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/af9cc63b7cb43361bd9a4d612347ce0c13de270c)
+at commit `af9cc63b7cb43361bd9a4d612347ce0c13de270c`, integrating upstream
 **7.78.0** (`be269bb8ce92bd983bb9210636accbbc88060b70`).
 Playback diagnostics show `AetherEngine v7.78.0`, read from the linked engine
 rather than a duplicated version constant. The exact fork commit remains in
@@ -944,13 +950,16 @@ Large offsets do not imply full-range live PCM coverage; unavailable samples
 still require the deferred seek/reload. Advanced on-demand audio reads farther
 ahead without moving the video/subtitle clock or expanding the PCM replay cap.
 
-Automatic selects Animation for anime identities or animation genres/tags,
-otherwise Standard. Episodes can use their exact same-account series metadata;
-the ordinary player uses a two-second cooperative timeout for that lookup and logs a
-Standard fallback if unavailable. Classification uses metadata, not visual
+Automatic enhances only sources at most 1280 pixels wide and 720 pixels tall.
+Higher resolutions (including cropped 1080p movies) use normal display scaling.
+The cap applies to both the initial probe and subsequent decoded size changes.
+Within that limit Automatic uses the animation scaler for anime identities or animation
+genres/tags and the general-purpose scaler otherwise. Episodes can use their exact
+same-account series metadata, with a two-second cooperative timeout. If that lookup
+fails, the player logs the failure and keeps the general-purpose scaler. Classification uses metadata, not visual
 analysis, and cannot reliably distinguish drawn animation from CGI. Explicit
 Standard and Animation override classification. Raw IPTV without item metadata
-uses Standard in Automatic; library channels use the playing item's metadata.
+uses the general-purpose scaler in Automatic; library channels use the playing item's metadata.
 Bitrate is not used as a quality threshold for this selection.
 
 Standard scales eligible 1080p SDR (8- or 10-bit, including cropped movies)

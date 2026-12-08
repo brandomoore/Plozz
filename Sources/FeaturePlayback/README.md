@@ -42,8 +42,10 @@ for the initial compatibility and track-selection limits.
 Automatic video upscaling uses the shared metadata classifier before engine
 load. An episode without animation hints may query its exact series through
 the current provider, with a two-second cooperative timeout and source-account validation.
-Unavailable or unrelated metadata is logged and selects Standard; cancellation
+Unavailable or unrelated metadata is logged and selects the general-purpose scaler; cancellation
 does not continue loading. Explicit Standard/Animation/Off skip this lookup.
+Automatic keeps a 1280x720 source ceiling even when series metadata selects the
+animation scaler. Only explicit Standard or Animation opts in through 1080p.
 Native playback is unchanged. The engine still owns decoded-format, resolution,
 display and route eligibility; metadata never enables HDR or 4K enhancement.
 
@@ -1051,9 +1053,13 @@ clock drives the bar; publishing a whole HLS segment changes the seek limit,
 not the picture position. Channel/source changes and overlay teardown cancel
 pending preview work and discard outgoing frames.
 
-On Apple TV the live timeline keeps the same number of seconds per point while
-the controls are open. New segments and programme changes update the rewind
-limit without zooming the bar. Seeking beyond either visible end scrolls it
+With guide data, the live bar shows the programme's scheduled time span; without
+it, Live is at the right edge. Neither position measures time since tuning in.
+On Apple TV, a seekable timeline shows at least three minutes of context and keeps
+the same number of seconds per point while the controls are open. Only actual
+history is highlighted. Swipes are finer with less than 30 seconds available;
+this does not change button skips or delay rewind. New segments and programme
+changes update the rewind limit without zooming the bar. Seeking beyond either visible end scrolls it
 without changing scale. The playhead, fill and time label follow a swipe
 directly; discrete skips animate together unless Reduce Motion is enabled.
 Drawing intermediate positions does not send additional seeks. A short tick

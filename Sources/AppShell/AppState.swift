@@ -1721,6 +1721,7 @@ public final class AppState {
         // Self-heal any stale server names (older accounts stored the placeholder
         // provider name instead of the server's real name). Shared with iOS.
         accountsProviders.refreshServerNames()
+        accountsProviders.refreshProfilePhotos()
         PlozzLog.boot("bootstrap accountsProviders.accounts=\(accountsProviders.accounts.count) activeIDs=\(accountsProviders.activeAccountIDs.count)")
         // Only a trusted automatic sign-in skips the normal profile/PIN gates.
         // A remembered selection alone sets the picker's focus, not permission.
@@ -2159,7 +2160,11 @@ public final class AppState {
         skipSelectionStep: Bool = false, seedIdentity: Bool = true
     ) {
         if isFirstRun && seedIdentity {
-            profilesModel.seedDefaultProfileIdentity(name: seedName, avatarImageURL: seedAvatar)
+            let owner = pendingLibrarySelectionAccountIDs.first.flatMap { id in
+                accountsProviders.accounts.first { $0.id == id && $0.server.provider.suppliesProfilePhoto }
+            }
+            profilesModel.seedDefaultProfileIdentity(name: seedName, avatarImageURL: seedAvatar,
+                                                     photoSource: owner.map { .init(accountID: $0.id) })
         }
         pendingOnboardingContinuation = PendingOnboardingContinuation(
             isFirstRun: isFirstRun,

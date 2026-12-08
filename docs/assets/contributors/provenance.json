@@ -5,6 +5,16 @@
   "retrievedOn": "2026-11-16",
   "images": [
     {
+      "file": "gbballpack.png",
+      "label": "gbballpack",
+      "profile": "https://github.com/gbballpack",
+      "source": "https://avatars.githubusercontent.com/u/39963341?v=4&s=256",
+      "retrievedOn": "2026-12-07",
+      "sourceSha256": "831c1a794f9899a333e78682a97eebcb3eb986c467ed1405e6fca3e545220012",
+      "sha256": "7ea0ac70b15dbb1332ddd74eaa899f407a9c45897b85e98ccc467f1809dcfafe",
+      "dimensions": [128, 128]
+    },
+    {
       "file": "kristofferR.png",
       "label": "kristofferR",
       "profile": "https://github.com/kristofferR",
@@ -15,6 +25,16 @@
         128,
         128
       ]
+    },
+    {
+      "file": "lenisko.png",
+      "label": "lenisko",
+      "profile": "https://github.com/lenisko",
+      "source": "https://avatars.githubusercontent.com/u/10072920?v=4&s=256",
+      "retrievedOn": "2026-12-07",
+      "sourceSha256": "f403ac647543f4fa9d5b973406c7a85c1e75f7e249ebe1900ef8e541adb35bf8",
+      "sha256": "0aa82a38c69e9137c8b26d340ab4e77ac44a4c27e412a862ee1f83729fd3e232",
+      "dimensions": [128, 128]
     },
     {
       "file": "MargeyShah.png",

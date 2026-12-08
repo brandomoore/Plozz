@@ -22,11 +22,15 @@ final class LiveHLSDesignHostedTests: XCTestCase {
             if let pan = view as? LiveChannelTimelineScrubPan.ObserverView, pan.isEnabled { return pan }
             return view.subviews.lazy.compactMap { observer(in: $0) }.first
         }
-        for (preference, phase, shouldSeek) in [(true, LiveChannelPlaybackPhase.playing, true),
-                                                (false, .playing, false), (false, .paused, true)] {
+        let cases: [(Bool, LiveChannelPlaybackPhase, Bool, TimeInterval, TimeInterval)] = [
+            (true, .playing, true, 10, 0), (true, .playing, true, 3600, 1200),
+            (false, .playing, false, 3600, 1200), (false, .paused, true, 3600, 1200)
+        ]
+        for (preference, phase, shouldSeek, history, behind) in cases {
             var targets: [Double] = []
             host.rootView = AnyView(LiveHLSDesignFixture(input: input, tracks: tracks, showsDiagnostics: false,
-                phase: phase, seekWithoutPausing: preference, onSeek: { targets.append($0) }))
+                phase: phase, seekWithoutPausing: preference, history: history, behind: behind,
+                onSeek: { targets.append($0) }))
             window.layoutIfNeeded()
             let deadline = ContinuousClock.now + .seconds(3)
             while observer(in: host.view) == nil, ContinuousClock.now < deadline {
@@ -43,7 +47,11 @@ final class LiveHLSDesignHostedTests: XCTestCase {
             swipe(100, release: true)
             XCTAssertEqual(targets.count, shouldSeek ? 1 : 0)
             if shouldSeek {
-                XCTAssertGreaterThan(try XCTUnwrap(targets.first), 1200)
+                let movement = try XCTUnwrap(targets.first) - behind
+                XCTAssertGreaterThan(movement, 0)
+                if history == 10 {
+                    XCTAssertLessThan(movement, 0.5, "A modest swipe should allow fine adjustment in a short buffer.")
+                }
                 swipe(1500, release: true)
                 swipe(1500, release: true)
                 XCTAssertEqual(targets.count, 1, "Consecutive flicks do not issue intermediate decoder seeks.")
@@ -58,7 +66,7 @@ final class LiveHLSDesignHostedTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene)
-        func timeline(behind: Double, history: Double = 60, preview: Double? = nil) -> some View {
+        func timeline(behind: Double, history: Double, preview: Double? = nil) -> some View {
             LiveChannelTimeline(
                 program: nil, earlierPrograms: [], seekWindowSeconds: history,
                 behindLiveSeconds: behind, isAtLiveEdge: behind == 0, isPaused: false,
@@ -68,7 +76,7 @@ final class LiveHLSDesignHostedTests: XCTestCase {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(.black)
         }
-        let host = UIHostingController(rootView: timeline(behind: 0))
+        let host = UIHostingController(rootView: timeline(behind: 0, history: 10))
         host.safeAreaRegions = []
         window.rootViewController = host
         window.makeKeyAndVisible()
@@ -111,15 +119,18 @@ final class LiveHLSDesignHostedTests: XCTestCase {
             XCTAssertEqual(try XCTUnwrap(positions.last), target, accuracy: 3)
             return positions
         }
-        host.rootView = timeline(behind: 30, history: 120)
+        host.rootView = timeline(behind: 10, history: 10, preview: 10)
+        _ = try await samples(until: 374) // Ten seconds cover 22 of 400 points, not the whole rail.
+        // History outgrows the 180-second viewport; 90 seconds must still be halfway across.
+        host.rootView = timeline(behind: 90, history: 300)
         let backward = try await samples(until: 196)
-        XCTAssertGreaterThan(Set(backward.filter { (205...385).contains($0) }).count, 1, "\(backward)")
-        host.rootView = timeline(behind: 10, history: 90)
+        XCTAssertGreaterThan(Set(backward.filter { (205...369).contains($0) }).count, 1, "\(backward)")
+        host.rootView = timeline(behind: 30, history: 300)
         let forward = try await samples(until: 329)
         XCTAssertGreaterThan(Set(forward.filter { (205...320).contains($0) }).count, 1, "\(forward)")
-        host.rootView = timeline(behind: 10, history: 90, preview: 45)
+        host.rootView = timeline(behind: 30, history: 310, preview: 135)
         _ = try await samples(until: 96)
-        host.rootView = timeline(behind: 45, history: 150)
+        host.rootView = timeline(behind: 135, history: 320)
         try await Task.sleep(for: .milliseconds(250))
         XCTAssertEqual(try playheadX(), 96, accuracy: 3, "Confirming the preview must not reframe the bar.")
     }
@@ -312,6 +323,8 @@ private struct LiveHLSDesignFixture: View {
     var initialFocus: LiveChannelControl = .timeline
     var phase = LiveChannelPlaybackPhase.playing
     var seekWithoutPausing = true
+    var history: TimeInterval = 3600
+    var behind: TimeInterval = 1200
     var onSeek: (TimeInterval) -> Void = { _ in }
     private let now = Date()
     @FocusState private var focus: LiveChannelControl?
@@ -328,8 +341,8 @@ private struct LiveHLSDesignFixture: View {
                     .init(title: "Weather", start: now.addingTimeInterval(-1800), end: now.addingTimeInterval(-900))
                 ],
                 libraryItem: nil, openLibraryItem: nil, phase: phase,
-                isAtLiveEdge: false, behindLiveSeconds: 1200, canPause: true, canGoLive: canGoLive,
-                seekWindowSeconds: 3600, seekWithoutPausing: seekWithoutPausing,
+                isAtLiveEdge: behind == 0, behindLiveSeconds: behind, canPause: true, canGoLive: canGoLive,
+                seekWindowSeconds: history, seekWithoutPausing: seekWithoutPausing,
                 onSeekBy: { _ in }, onSeekBehindLive: onSeek,
                 focus: $focus, onClose: {}, onPrevious: {}, onPlayPause: {}, onGoLive: {}, onNext: {},
                 onMultiview: {}, guideContent: nil, pendingGuideOpen: false, consumeGuideOpen: {},

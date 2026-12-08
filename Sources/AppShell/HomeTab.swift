@@ -399,7 +399,7 @@ struct HomeTab: View {
                     await requestFromHero(item, seasons: seasons)
                 },
                 navigationStyle: navigationStyle,
-                onSelectItem: {
+                onSelectItem: { selection in
                     // "More Info" opens the detail for the item the user selected —
                     // NOT a play-time best-source retarget. Retargeting here can hop
                     // to a bad cross-server twin (a mis-indexed same-kind source that
@@ -408,20 +408,21 @@ struct HomeTab: View {
                     // own multi-server source resolution (crossServerSourceResolver +
                     // server picker), so best-source selection still happens there and
                     // at play time (requestPlay).
-                    let item = $0
+                    let item = selection.item
+                    let trailerItemID = selection.initialEpisode?.id ?? item.id
                     if heroBackground.settings.detailTrailerEnabled,
-                       heroTrailerController.isShowing(item.id) {
+                       heroTrailerController.isShowing(trailerItemID) {
                         do {
                             let destination = try titleDetailViewModel(for: item, libraryOrigin: nil)
                             heroTrailerController.handoffToDetail(
-                                itemID: item.id,
+                                itemID: trailerItemID,
                                 destinationItemID: destination.state.value?.item.id
                             )
                         } catch {
                             PlozzLog.app.error("Could not prepare hero trailer detail handoff: \(String(describing: error))")
                         }
                     }
-                    let handsOffTrailer = heroTrailerController.isClaimed(by: .detail, itemID: item.id)
+                    let handsOffTrailer = heroTrailerController.isClaimed(by: .detail, itemID: trailerItemID)
                         && heroTrailerController.isPlaying
                     #if os(tvOS)
                     DetailTransitionNavigation.prepare(
@@ -436,7 +437,7 @@ struct HomeTab: View {
                     }
                     // Frame capture must not delay navigation. The shared router
                     // suppresses native motion only for an opted-in zoom.
-                    navigate(item)
+                    selection.open(in: $path) { navigate($0) }
                 },
                 onPlayItem: { requestPlay($0) },
                 onSelectLibrary: { library in
@@ -446,6 +447,7 @@ struct HomeTab: View {
                 configuredServerCount: configuredServerCount,
                 enabledServerCount: accounts.count
             )
+            .externalMediaOpeningFailures(externalOpening)
             .alert(
                 heroRequestConfirmation == nil ? Text("Request Failed") : Text(verbatim: "Seerr"),
                 isPresented: Binding(
@@ -620,8 +622,6 @@ struct HomeTab: View {
                 if phase == .active, isActiveTab { sharedHomeViewModel.upcoming.refreshIfStale() }
             }
             .youTubeTrailerOpeningFailures(trailerOpening)
-            .externalMediaOpeningFailures(externalOpening)
-            .onChange(of: accounts.map(\.account.id)) { _, _ in externalOpening.cancel() }
             .onChange(of: artworkPolicy.forArea(.topShelf).identity) { _, _ in
                 if case .home = root { sharedHomeViewModel.publishCurrentContent() }
             }
@@ -751,9 +751,13 @@ struct HomeTab: View {
                         requestActingName: requestActingName,
                         confirmAdminRequest: confirmAdminRequest
                     )
+                    .externalMediaOpeningFailures(externalOpening)
                 } else {
                     MediaSourceUnavailableView()
                 }
+            }
+            .navigationDestination(for: HomeDetailSelection.self) { selection in
+                titleDetail(for: selection.item, libraryOrigin: nil, initialEpisode: selection.initialEpisode)
             }
             .navigationDestination(for: SeasonContextRoute.self) { route in
                 if let model = try? detailViewModels.value(
@@ -793,6 +797,7 @@ struct HomeTab: View {
                         requestActingName: requestActingName,
                         confirmAdminRequest: confirmAdminRequest
                     )
+                    .externalMediaOpeningFailures(externalOpening)
                 } else {
                     MediaSourceUnavailableView()
                 }
@@ -805,6 +810,9 @@ struct HomeTab: View {
             .environment(\.detailPlaybackPreparationAllowed, playbackPreparationAllowed && isActiveTab)
         }
         .cinematicDetailNavigation(path: $path)
+        .onChange(of: path) { _, _ in externalOpening.cancel() }
+        .onChange(of: accounts.map(\.account.id)) { _, _ in externalOpening.cancel() }
+        .onChange(of: isActiveTab) { _, active in if !active { externalOpening.cancel() } }
         // All pushed pages, including Home row browsers, share this path so
         // custom chrome and Back agree about whether Home is still the root.
         .reportsNavigationDepth(path.count, to: navigationChrome)
@@ -1320,7 +1328,7 @@ struct HomeTab: View {
 
     /// Pushes a detail page for any item — movies get a Movie Details page (with a
     /// Play button); series/seasons get their children list. A tapped episode is
-    /// redirected to its *series* page (fronting that episode) so the user never
+    /// redirected to its *series* page so the user never
     /// lands on a single-episode page unless that is the requested destination.
     /// Playback remains available through the detail page and the optional
     /// Continue Watching Play action.
@@ -1335,7 +1343,7 @@ struct HomeTab: View {
     ///
     /// `asOwnSubject` distinguishes the two ways an episode can be navigated to.
     /// A menu's "Go to Episode" opens the episode's own page. Ordinary browsing,
-    /// including Continue Watching, shows the series page with that episode fronted.
+    /// including Continue Watching, lets the series page resolve its current resume target.
     private func navigate(
         _ item: MediaItem,
         libraryOrigin: String? = nil,
@@ -1471,6 +1479,7 @@ struct HomeTab: View {
     @ViewBuilder
     private func titleDetail(
         for item: MediaItem, libraryOrigin: String?,
+        initialEpisode: MediaItem? = nil,
         playlistOrigin: VideoPlaylistPlaybackOrigin? = nil, mediaLinkScope: PendingPlayRequest.Scope? = nil
     ) -> some View {
         // A discovery (Seerr) title that isn't in the library — e.g. a "More Info"
@@ -1502,6 +1511,7 @@ struct HomeTab: View {
                 heroTrailerResolver: makeHeroTrailerResolver(),
                 preservesHeroTrailerOnDisappear: preservesHeroTrailerOnReturn,
                 initialSeasonID: detailSeed.seasonID,
+                initialEpisode: initialEpisode,
                 linkedPlaybackItem: mediaLinkScope != nil ? item : nil,
                 seerConnected: seer.isConfigured,
                 onRequest: { item in
@@ -1520,6 +1530,7 @@ struct HomeTab: View {
                 requestActingName: requestActingName,
                 confirmAdminRequest: confirmAdminRequest
             )
+            .externalMediaOpeningFailures(externalOpening)
             .alert("Unable to Open Title", isPresented: Binding(
                 get: { linkedPlaybackError != nil }, set: { if !$0 { linkedPlaybackError = nil } }
             ), presenting: linkedPlaybackError) { _ in Button("OK", role: .cancel) {} } message: { Text($0.userMessage) }

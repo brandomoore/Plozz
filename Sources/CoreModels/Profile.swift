@@ -85,6 +85,7 @@ public struct Profile: Codable, Hashable, Identifiable, Sendable {
     /// played as (see `plexHomeUserBindings`). Decoded with `decodeIfPresent`
     /// so older profile JSON without this field migrates to `nil` cleanly.
     public var avatarImageURL: String?
+    public var avatarPhotoSource: ProfilePhotoSource?
 
     /// Optional emoji used as the profile avatar (opt-in). When non-nil the
     /// avatar renders this emoji as text on the colored tile — native Apple
@@ -349,6 +350,7 @@ public struct Profile: Codable, Hashable, Identifiable, Sendable {
         plexHomeUserAvatarURL: String? = nil,
         plexHomeUserBindings: [String: PlexHomeUserBinding]? = nil,
         avatarImageURL: String? = nil,
+        avatarPhotoSource: ProfilePhotoSource? = nil,
         avatarEmoji: String? = nil,
         avatarEmojiColorIndex: Int? = nil,
         seerrUserID: Int? = nil,
@@ -377,6 +379,7 @@ public struct Profile: Codable, Hashable, Identifiable, Sendable {
         self.plexHomeUserAvatarURL = plexHomeUserAvatarURL
         self.plexHomeUserBindings = plexHomeUserBindings
         self.avatarImageURL = avatarImageURL
+        self.avatarPhotoSource = avatarPhotoSource
         self.avatarEmoji = avatarEmoji
         self.avatarEmojiColorIndex = avatarEmojiColorIndex
         self.seerrUserID = seerrUserID

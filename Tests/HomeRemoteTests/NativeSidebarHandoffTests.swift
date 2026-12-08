@@ -3,6 +3,29 @@ import notify
 
 @MainActor
 final class NativeSidebarHandoffTests: XCTestCase {
+    func testUnavailableImportedLinkShowsFailureOnPushedDetail() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--native-sidebar-detail-fixture", "--unavailable-external-title",
+                               "-com.plozz.syncSetup.enabled", "NO", "-AppleLanguages", "(en)"]
+        app.launch()
+        defer { app.terminate() }
+        let card = app.buttons["Fixture movie 0"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 30))
+        if hasFocus(app.buttons["Home"].firstMatch, app: app) { XCUIRemote.shared.press(.right) }
+        assertFocused(card, app: app)
+        XCUIRemote.shared.press(.select)
+        let open = app.buttons["detail-hero-play"].firstMatch
+        assertFocused(open, app: app)
+        XCTAssertTrue(open.label.contains("Open in Apple TV"), open.label)
+        XCUIRemote.shared.press(.select)
+        let alert = app.alerts["Couldn't Open Link"]
+        XCTAssertTrue(alert.waitForExistence(timeout: 8), app.debugDescription)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+        assertFocused(open, app: app)
+    }
+
     func testEmptySearchBrowsePlacesFilterBesideFirstRailTitle() {
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         app.launchArguments = ["--discover-fixture", "--embedded-discover", "-AppleLanguages", "(en)"]

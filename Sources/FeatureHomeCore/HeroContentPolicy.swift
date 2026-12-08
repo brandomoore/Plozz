@@ -105,12 +105,24 @@ public enum HeroContentPolicy {
         return focused.metadataComponents.filter { !genres.contains($0) }
     }
 
+    /// An empty result for a selected file is authoritative. Only nil permits
+    /// the hero to fall back to another presentation of the title.
+    public static func fileBadges(
+        versions: [MediaVersion], selectedID: String?, itemBadges: [MediaBadge]
+    ) -> [MediaBadge]? {
+        if let selected = versions.first(where: { $0.id == selectedID }) ?? versions.first,
+           versions.count > 1 || selected.sourceMetadata != nil {
+            return selected.technicalBadges
+        }
+        return itemBadges.isEmpty ? nil : itemBadges
+    }
+
     public static func technicalBadges(
         focused: HeroPresentation,
         root: HeroPresentation,
         override: [MediaBadge]? = nil
     ) -> [MediaBadge] {
-        if let override, !override.isEmpty {
+        if let override {
             return override
         }
         return focused.technicalBadges.isEmpty

@@ -3,6 +3,53 @@ import CoreNetworking
 import CryptoKit
 import Foundation
 
+extension SubsonicProvider: ServerProfilePhotoProviding {
+    public func currentProfilePhoto() async throws -> ServerProfilePhoto? {
+        var endpoint = Endpoint(path: "/rest/getAvatar.view",
+                                queryItems: client.query([.init(name: "username", value: session.userID)]),
+                                headers: ["Cache-Control": "no-store"], redirectPolicy: .sameOrigin,
+                                allowsAutomaticAddressRetry: false)
+        endpoint.maximumResponseBytes = ServerProfilePhoto.maximumBytes
+        let (data, response) = try await client.http.sendRaw(endpoint, baseURL: client.baseURL)
+        if response.statusCode == 404 { return nil }
+        try response.validateSuccessStatus()
+        let code: Int?
+        switch data.first(where: { ![9, 10, 13, 32].contains($0) }) {
+        case 123: // JSON protocol error
+            let result = try JSONDecoder().decode(SubsonicEnvelope.self, from: data).response
+            guard result.status == "failed" else { throw AppError.invalidResponse }
+            code = result.error?.code
+        case 60: // Some servers always use XML for errors from binary endpoints.
+            guard data.count <= 16_384, data.range(of: Data("<!DOCTYPE".utf8)) == nil else {
+                throw AppError.invalidResponse
+            }
+            let parser = XMLParser(data: data)
+            let failure = SubsonicAvatarFailure()
+            parser.delegate = failure
+            guard parser.parse(), failure.failed else { throw AppError.invalidResponse }
+            code = failure.code
+        default: return .bytes(data)
+        }
+        switch code {
+        case 70: return nil
+        case 40, 44: throw AppError.unauthorized
+        case 50: throw AppError.accessRestricted
+        default: throw AppError.invalidResponse
+        }
+    }
+}
+
+private final class SubsonicAvatarFailure: NSObject, XMLParserDelegate {
+    var failed = false
+    var code: Int?
+
+    func parser(_ parser: XMLParser, didStartElement name: String, namespaceURI: String?,
+                qualifiedName: String?, attributes: [String: String]) {
+        if name == "subsonic-response" { failed = attributes["status"] == "failed" }
+        if failed, name == "error" { code = attributes["code"].flatMap(Int.init) }
+    }
+}
+
 public final class SubsonicProvider: MediaProvider, MusicProvider, CapabilityReporting,
     MusicFeedbackProviding, ProviderHTTPResourceResolving, AuthenticatedArtworkProviding, Sendable {
     public let kind: ProviderKind = .subsonic

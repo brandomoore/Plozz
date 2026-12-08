@@ -314,7 +314,7 @@ private struct MyLibrariesContentView: View {
         return SettingsRouteLink(value: SettingsRoute.plexUser(accountID: account.id)) {
             identityRow(
                 title: identityName(for: binding),
-                avatar: { plexAvatar(for: binding, size: 34) },
+                avatar: { plexAvatar(for: binding, account: account, size: 34) },
                 accessory: .chevron
             )
         }
@@ -338,7 +338,7 @@ private struct MyLibrariesContentView: View {
                 avatar: {
                     AccountAvatar(
                         name: selected?.userName ?? "",
-                        imageURL: selected.flatMap { resolvedAvatarURL(for: $0) },
+                        imageURL: selected?.displayPhotoURL,
                         size: 34
                     )
                 },
@@ -534,16 +534,13 @@ private struct MyLibrariesContentView: View {
         )
     }
 
-    private func plexAvatar(for binding: PlexHomeUserBinding?, size: CGFloat) -> some View {
-        let url = binding?.avatarURL.flatMap(URL.init(string:))
+    private func plexAvatar(for binding: PlexHomeUserBinding?, account: Account, size: CGFloat) -> some View {
+        let url = binding.flatMap { account.homePhotoURL(userID: $0.homeUserID, fallback: $0.avatarURL.flatMap(URL.init(string:))) }
         return ZStack {
             Circle().fill(ProviderIcon.tint(.plex).opacity(0.18))
             if let url {
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case let .success(image): image.resizable().scaledToFill()
-                    default: ProviderIcon(provider: .plex, size: size * 0.55)
-                    }
+                FallbackAsyncImage(urls: [url], variant: .musicThumbnail) {
+                    ProviderIcon(provider: .plex, size: size * 0.55)
                 }
             } else {
                 ProviderIcon(provider: .plex, size: size * 0.55)

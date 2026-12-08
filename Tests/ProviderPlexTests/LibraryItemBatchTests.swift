@@ -61,7 +61,7 @@ final class LibraryItemBatchTests: XCTestCase {
         let source: any DownloadVersionBatchProviding = provider(http: http)
         let children = try await source.children(of: "3")
         XCTAssertFalse(try XCTUnwrap(children.first).hasMultipleVersions)
-        let batch = try await source.libraryItems(ids: ["1", "2"])
+        let batch = try await source.downloadVersionItems(ids: ["1", "2"])
         let exact = try XCTUnwrap(batch.first { $0.id == "1" })
         let detail = try await source.item(id: "1")
         XCTAssertEqual(exact.versions, detail.versions)
