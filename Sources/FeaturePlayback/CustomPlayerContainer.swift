@@ -1515,7 +1515,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     }
 
     func handleSurfaceTap() {
-        guard focusContext == .surface, !model.isScrubbing else { return }
+        guard focusContext == .surface, !model.isScrubbing, model.skipGesture.revealsControlsOnTap else { return }
         if !model.controlsVisible {
             model.timelineClock.isEnabled = false
             flashControls()

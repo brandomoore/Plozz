@@ -471,6 +471,8 @@ public enum SettingsSearchCatalog {
               keywords: "opening ending credits recap automatically skip intro markers"),
         .init("seek-without-pausing", page: .playback, title: "Seek without pausing",
               keywords: "scrub swipe accidentally jump timeline pause seeking"),
+        .init("show-controls-on-tap", page: .playback, title: "Show controls on tap",
+              keywords: "touch surface touchpad tap remote hide transport overlay click accidental", platform: .television),
         .init("show-controls-on-skip", page: .playback, title: "Show controls when skipping",
               keywords: "left right arrow skip seek hide transport overlay badge", platform: .television),
         .init("background-audio", page: .playback, title: "Background Audio",

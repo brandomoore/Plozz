@@ -1115,8 +1115,21 @@ struct PlaybackDetailView: View {
                 id: "seek-without-pausing",
                 title: "Seek without pausing"
             ) {
-                Toggle("Seek without pausing", isOn: $playback.settings.seekWithoutPausing)
-                    .settingsSearchAnchor("seek-without-pausing")
+                SettingsControlRows {
+                    Toggle("Seek without pausing", isOn: $playback.settings.seekWithoutPausing)
+                        .settingsSearchAnchor(
+                            "seek-without-pausing",
+                            fallbackFor: playback.settings.seekWithoutPausing ? [] : ["show-controls-on-tap"]
+                        )
+                    if playback.settings.seekWithoutPausing {
+                        SettingsDescribedControl {
+                            Toggle("Show controls on tap", isOn: $playback.settings.showsControlsOnTap)
+                                .settingsSearchAnchor("show-controls-on-tap")
+                        } description: {
+                            Text("When off, tapping the touch surface doesn’t bring up the controls. Click, or press up or down, to show them.")
+                        }
+                    }
+                }
             },
             SettingsSplitRow(
                 id: "show-controls-on-skip",
