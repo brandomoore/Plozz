@@ -61,6 +61,7 @@ struct PlozziOSPlayerView: View {
     @State private var playbackSession: PlozziOSAppModel.PlaybackSession?
     @State private var playerIdentity = UUID()
     @State private var handoffTask: Task<Void, Never>?
+    @State private var showedPrePlayChooser = false
     @State private var isPresented = false
     @State private var heroPlaybackOwner: UUID?
     @State private var streamingNetwork: StreamingNetwork = .unknown
@@ -108,6 +109,7 @@ struct PlozziOSPlayerView: View {
             if versionChoice.prompt != nil {
                 PlaybackVersionChoiceView(model: versionChoice)
                     .plozzDialogSurface()
+                    .transition(.opacity)
             } else if let viewModel {
                 PlayerView(
                     viewModel: viewModel,
@@ -136,6 +138,8 @@ struct PlozziOSPlayerView: View {
                 closeButton
             }
         }
+        // The portrait pre-play list fades to black before the player rotates.
+        .animation(orientation.isPlaybackActive ? nil : .easeInOut(duration: 0.2), value: versionChoice.prompt?.id)
         .overlay { loadingOverlay }
         .statusBarHidden()
         .playerTouchLevelSession(isActive: viewModel?.externalPlaybackRouteName == nil)
@@ -194,6 +198,12 @@ struct PlozziOSPlayerView: View {
                 showVersionChoiceFailure(error)
                 return
             }
+            if showedPrePlayChooser {
+                showedPrePlayChooser = false
+                // Let the portrait chooser finish fading before the player rotates.
+                try? await Task.sleep(for: .milliseconds(220))
+                guard !Task.isCancelled, isPresented, isCurrentPlaybackSession else { return }
+            }
             guard usesStreamingQuality else {
                 if viewModel == nil {
                     if await openExternalPlayer(item: item) { return }
@@ -226,6 +236,7 @@ struct PlozziOSPlayerView: View {
         }
         .onChange(of: versionChoice.prompt?.id) { _, id in
             if id != nil { viewModel?.setPaused(true) }
+            if id != nil, !orientation.isPlaybackActive { showedPrePlayChooser = true }
         }
         .alert("Couldn't load versions", isPresented: $versionChoiceFailed) {
             Button("Close player") { dismiss() }

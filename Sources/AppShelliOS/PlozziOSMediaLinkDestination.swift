@@ -131,7 +131,10 @@ struct PlozziOSMediaLinkDestination: View {
             resumeRequest = nil
             playback = request
         }
-        .plozziOSPlayerCover(item: $playback, orientation: appModel.settings.playback.settings.orientation) { request, orientation in
+        .plozziOSPlayerCover(
+            item: $playback, orientation: appModel.settings.playback.settings.orientation,
+            versionSelectionMode: appModel.settings.playback.settings.versionSelectionMode
+        ) { request, orientation in
             if isCurrent(), let provider = account(for: request.item)?.provider {
                 PlozziOSPlayerView(request: request, provider: provider, orientation: orientation)
             }

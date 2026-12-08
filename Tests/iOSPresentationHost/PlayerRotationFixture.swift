@@ -114,7 +114,8 @@ struct PlayerRotationFixture: View {
 
     private var playerSurface: some View {
         openButton.plozziOSPlayerCover(
-            item: $request, orientation: model.settings.playback.settings.orientation
+            item: $request, orientation: model.settings.playback.settings.orientation,
+            versionSelectionMode: model.settings.playback.settings.versionSelectionMode
         ) { request, orientation in
             player(request: request, orientation: orientation)
         }

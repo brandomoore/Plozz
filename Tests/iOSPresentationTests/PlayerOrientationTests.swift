@@ -271,6 +271,38 @@ final class PlayerOrientationTests: XCTestCase {
         }
     }
 
+    func testUprightPhoneChoosesVersionsBeforeRotating() {
+        let versions: [MediaVersion] = [
+            .init(id: "hd", width: 1920, height: 1080), .init(id: "uhd", width: 3840, height: 2160)
+        ]
+        func request(_ versions: [MediaVersion]) -> PlozziOSPlaybackRequest {
+            .init(
+                item: .init(id: "versions", title: "Versions", kind: .movie, versions: versions),
+                startPosition: 0, versionPreferences: VersionPreferenceStore(namespace: "versions-fixture")
+            )
+        }
+        func opens(
+            _ request: PlozziOSPlaybackRequest, _ preference: PlaybackOrientation = .landscape,
+            _ mode: PlaybackVersionSelectionMode? = .askEveryTime, _ device: UIDeviceOrientation = .portrait
+        ) -> Bool {
+            PlozziOSPlayerOrientation.opensForVersionChoice(
+                request, preference: preference, versionSelectionMode: mode, deviceOrientation: device
+            )
+        }
+        let multiple = request(versions)
+        for preference in [PlaybackOrientation.landscape, .landscapeLeft, .landscapeRight] {
+            XCTAssertTrue(opens(multiple, preference))
+        }
+        XCTAssertTrue(opens(multiple, .landscape, nil))
+        XCTAssertTrue(opens(multiple, .landscape, .askEveryTime, .unknown))
+        XCTAssertFalse(opens(multiple, .auto))
+        XCTAssertFalse(opens(multiple, .portrait))
+        XCTAssertFalse(opens(multiple, .landscape, .automatic))
+        XCTAssertFalse(opens(multiple, .landscape, .askEveryTime, .landscapeLeft))
+        XCTAssertTrue(opens(request([])), "An unknown inventory may still need a choice.")
+        XCTAssertFalse(opens(request(Array(versions.prefix(1)))))
+    }
+
     func testPrePlayPreferenceUpdatesDoNotActivateRotation() {
         let orientation = PlozziOSPlayerOrientation(preference: .landscape, isPlaybackActive: false)
         orientation.updateAvailability(true)
@@ -991,7 +1023,7 @@ private struct PlayerCloseFixture: View {
         Text("Presenter \(generation)")
             .plozziOSPlayerCover(item: Binding(
                 get: { probe.request }, set: { probe.request = $0 }
-            ), orientation: .auto) { _, orientation in
+            ), orientation: .auto, versionSelectionMode: .automatic) { _, orientation in
                 Color.black
                     .background(PlayerCloseAttachment {
                         probe.orientation = orientation

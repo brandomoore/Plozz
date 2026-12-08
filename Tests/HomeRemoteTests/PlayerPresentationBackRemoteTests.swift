@@ -161,6 +161,21 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
         waitForLoadedSurface(app)
     }
 
+    func testEpisodeEndingUnderUpNextHandsFocusToVersions() {
+        let app = launch(extra: ["--player-up-next-versions", "--player-up-next-ends"])
+        defer { app.terminate() }
+        let next = app.buttons["player-up-next"]
+        waitUntil("Up Next must receive native focus") { next.exists && next.hasFocus }
+        let high = app.buttons["version-choice-high"]
+        waitUntil("Autoplay at the end must move focus from Up Next to the versions") { high.exists && high.hasFocus }
+        XCUIRemote.shared.press(.down)
+        let low = app.buttons["version-choice-low"]
+        waitUntil("Down must stay inside the version choices") { low.exists && low.hasFocus }
+        XCUIRemote.shared.press(.select)
+        expect(app, "player-back-selected-version", "low")
+        waitForLoadedSurface(app)
+    }
+
     func testBackFromUpNextVersionsReturnsToTheCurrentPlayer() {
         let app = launch(extra: ["--player-up-next-versions", "--remember-720p"])
         defer { app.terminate() }

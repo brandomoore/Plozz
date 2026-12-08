@@ -602,7 +602,8 @@ private struct PlozziOSCanonicalItemDetailView: View {
         }
         .onDisappear { pendingResumeRequest = nil }
         .plozziOSPlayerCover(
-            item: $playbackRequest, orientation: appModel.settings.playback.settings.orientation
+            item: $playbackRequest, orientation: appModel.settings.playback.settings.orientation,
+            versionSelectionMode: appModel.settings.playback.settings.versionSelectionMode
         ) { request, orientation in
             if let playbackProvider = appModel.provider(for: request.item) {
                 PlozziOSPlayerView(request: request, provider: playbackProvider, orientation: orientation)
