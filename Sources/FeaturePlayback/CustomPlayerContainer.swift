@@ -129,8 +129,7 @@ struct CustomPlayerContainer: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: PlayerInputViewController, context: Context) {
         controller.actions = actions
         #if os(tvOS)
-        // SwiftUI disables the player behind modal choices; UIKit owns its remote input.
-        controller.view.isUserInteractionEnabled = context.environment.isEnabled
+        controller.setSuspendedByModal(!context.environment.isEnabled)
         #endif
         if showsSharedControls { controller.autoHideMode = autoHideMode }
         controller.fitsInsideSafeArea = fitsInsideSafeArea
@@ -953,6 +952,8 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     /// A grace-window seek into credits presents the card passively (no auto, no
     /// focus-steal); a deep seek suppressed `upNextActive` entirely upstream.
     private func presentUpNextIfNeeded() {
+        // A modal over the player owns focus; the card returns once it closes.
+        guard view.isUserInteractionEnabled else { return }
         let deadlineReached = upNextAdvanceAtSeconds.map { model.currentSeconds >= $0 } ?? false
         switch UpNextPresentationDecision.action(
             skipMode: model.skipMode,
@@ -994,6 +995,16 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         playerInputView.allowsFocus = false
         setNeedsFocusUpdate()
         updateFocusIfNeeded()
+    }
+
+    /// SwiftUI disables the player behind modal choices, but UIKit owns its remote
+    /// input. A card that still holds focus (the episode ended while Up Next was up)
+    /// would pin it there, so the modal's choices could never take it; release it to
+    /// the surface first, as Select on the card already does.
+    func setSuspendedByModal(_ suspended: Bool) {
+        guard view.isUserInteractionEnabled == suspended else { return }
+        if suspended, focusContext == .upNext { exitUpNext() }
+        view.isUserInteractionEnabled = !suspended
     }
 
     /// Returns focus to the scrub surface after the Up Next card is used,

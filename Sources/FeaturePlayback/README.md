@@ -1362,7 +1362,8 @@ skip buttons sit above the card when visible. On Apple TV the card likewise
 lifts for the transport overlay; its focus effect grows inward to keep both
 resting margins equal. It still yields to menus that take remote
 focus. When Up Next opens a version picker on Apple TV, the preferred file
-receives remote focus. Back before the current episode ends returns to its
+receives remote focus, including when the episode ends while the card is
+focused and autoplay advances. Back before the current episode ends returns to its
 paused player with Up Next focused and no automatic countdown; Select reopens
 the picker. Back from an initial version choice still closes the player.
 Both platforms change position without sliding when Reduce Motion is on.
