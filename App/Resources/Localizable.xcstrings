@@ -193777,6 +193777,238 @@
         }
       }
     },
+    "Also when credits end early or a scene follows them." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "حتى عندما تنتهي شارة النهاية مبكرًا أو يليها مشهد."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Също и когато финалните надписи свършат по-рано или след тях има сцена."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ক্রেডিট আগেই শেষ হলে বা তার পরে কোনো দৃশ্য থাকলেও।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "També quan els crèdits acaben abans d’hora o hi ha una escena després."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Také když závěrečné titulky skončí předčasně nebo po nich následuje scéna."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Også når rulleteksterne slutter tidligt, eller der kommer en scene efter dem."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Auch wenn der Abspann früher endet oder danach noch eine Szene folgt."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Επίσης όταν οι τίτλοι τέλους τελειώνουν νωρίτερα ή ακολουθεί σκηνή μετά από αυτούς."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "También cuando los créditos terminan antes o les sigue una escena."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "همچنین وقتی تیتراژ پایانی زودتر تمام شود یا صحنه‌ای پس از آن بیاید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Myös kun lopputekstit päättyvät aikaisin tai niiden jälkeen tulee vielä kohtaus."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Également lorsque le générique se termine plus tôt ou est suivi d’une scène."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "גם כשהקרדיטים מסתיימים מוקדם או כשיש אחריהם סצנה נוספת."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "क्रेडिट जल्दी खत्म होने पर या उनके बाद कोई सीन आने पर भी।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "I kada odjavna špica završi ranije ili nakon nje slijedi scena."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Akkor is, ha a stáblista korábban véget ér, vagy egy jelenet követi."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Juga saat kredit berakhir lebih awal atau ada adegan setelahnya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anche quando i titoli di coda finiscono prima o sono seguiti da una scena."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "クレジットが早く終わる場合や、クレジットの後にシーンが続く場合にも表示します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "크레딧이 일찍 끝나거나 크레딧 뒤에 장면이 이어질 때도 표시합니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Juga apabila kredit tamat lebih awal atau diikuti oleh babak lain."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Også når rulleteksten slutter tidlig eller etterfølges av en scene."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ook als de aftiteling eerder eindigt of er daarna nog een scène volgt."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Także gdy napisy końcowe kończą się wcześniej lub po nich następuje jeszcze scena."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Também quando os créditos terminam antes do fim do vídeo ou há uma cena depois deles."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Și când genericul se termină mai devreme sau este urmat de o scenă."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Также если титры заканчиваются до конца видео или после них идёт сцена."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aj keď záverečné titulky skončia skôr alebo po nich nasleduje ďalšia scéna."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tudi ko se špica konča predčasno ali ji sledi še en prizor."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "I kada se odjavna špica završi ranije ili posle nje sledi scena."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Även när eftertexterna slutar tidigt eller följs av en scen."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "รวมถึงเมื่อเครดิตจบก่อนวิดีโอจบ หรือมีฉากต่อจากเครดิต"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kapanış jeneriği erken bittiğinde veya jenerikten sonra bir sahne geldiğinde de."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Також коли титри закінчуються до кінця відео або після них іде сцена."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اس وقت بھی جب کریڈٹس ویڈیو کے اختتام سے پہلے ختم ہو جائیں یا ان کے بعد کوئی منظر آئے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kể cả khi phần credit kết thúc sớm hoặc có cảnh sau credit."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "在片尾提前结束或片尾后还有剧情时也显示。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "片尾提前結束或片尾後還有劇情時也會顯示。"
+          }
+        }
+      }
+    },
     "Alternate server URL" : {
       "localizations" : {
         "ar" : {
@@ -194702,6 +194934,470 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "永遠開啟。全天以最強效果為螢幕上色。"
+          }
+        }
+      }
+    },
+    "Always show" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "إظهار دائمًا"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Винаги да се показва"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "সবসময় দেখান"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostra sempre"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vždy zobrazit"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vis altid"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Immer anzeigen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Εμφάνιση πάντα"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostrar siempre"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "نمایش همیشگی"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Näytä aina"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Toujours afficher"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הצג תמיד"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "हमेशा दिखाएं"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uvijek prikaži"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mindig jelenjen meg"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Selalu tampilkan"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostra sempre"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "常に表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "항상 표시"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sentiasa tunjukkan"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vis alltid"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Altijd tonen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zawsze pokazuj"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostrar sempre"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afișează întotdeauna"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Всегда показывать"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vždy zobraziť"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vedno prikaži"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uvek prikaži"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Visa alltid"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "แสดงเสมอ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Her zaman göster"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Завжди показувати"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ہمیشہ دکھائیں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Luôn hiện"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "始终显示"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "永遠顯示"
+          }
+        }
+      }
+    },
+    "Always show Up Next card" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "إظهار بطاقة التالي دائمًا"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Винаги да се показва картата „Следва“"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "সবসময় পরবর্তী পর্বের কার্ড দেখান"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostra sempre la targeta «A continuació»"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vždy zobrazit kartu Následuje"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vis altid kortet Op næste"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "„Als Nächstes“-Karte immer anzeigen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Εμφάνιση κάρτας Επόμενο πάντα"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostrar siempre la tarjeta Siguiente"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "نمایش همیشگی کارت «بعدی»"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Näytä Seuraavaksi-kortti aina"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Toujours afficher la carte À suivre"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הצג תמיד את הכרטיס \"בהמשך\""
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "आगे कार्ड हमेशा दिखाएं"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uvijek prikaži karticu Slijedi"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A Következők kártyája mindig jelenjen meg"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Selalu tampilkan kartu Berikutnya"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostra sempre la scheda In coda"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "次に再生するカードを常に表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "다음 카드 항상 표시"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sentiasa tunjukkan kad Seterusnya"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vis alltid kortet Neste"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kaart ‘Volgende’ altijd tonen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zawsze pokazuj kartę Następne"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostrar sempre o cartão “A seguir”"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afișează întotdeauna cardul Următorul"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Всегда показывать карточку «Далее»"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vždy zobraziť kartu Nasleduje"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vedno prikaži kartico Naslednje"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uvek prikaži karticu Sledeće"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Visa alltid kortet Näst på tur"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "แสดงการ์ดรายการถัดไปเสมอ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sıradaki kartı her zaman göster"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Завжди показувати картку «Далі»"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اگلی قسط کا کارڈ ہمیشہ دکھائیں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Luôn hiện thẻ Tiếp theo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "始终显示下一个播放卡片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "永遠顯示「接下來」卡片"
           }
         }
       }
@@ -744799,6 +745495,238 @@
         }
       }
     },
+    "Or when the last credits start, if earlier" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "أو عند بدء شارة النهاية الأخيرة، أيهما أسبق"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Или когато започнат последните финални надписи, ако е по-рано"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "অথবা সর্বশেষ ক্রেডিট শুরু হলে, যদি তা আগে হয়"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O quan comencin els últims crèdits, si és abans"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nebo když začnou poslední závěrečné titulky, je-li to dříve"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Eller når de sidste rulletekster starter, hvis det er tidligere"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Oder wenn der letzte Abspann beginnt, falls das früher ist"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ή όταν ξεκινούν οι τελευταίοι τίτλοι τέλους, αν είναι νωρίτερα"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "O cuando empiecen los últimos créditos, si es antes"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "یا هنگام شروع آخرین تیتراژ پایانی، اگر زودتر باشد"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tai kun viimeiset lopputekstit alkavat, jos se on aiemmin"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ou au début du dernier générique, si c’est plus tôt"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "או כשהקרדיטים האחרונים מתחילים, אם זה מוקדם יותר"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "या आखिरी क्रेडिट शुरू होने पर, अगर वह पहले हो"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ili kada počne posljednja odjavna špica, ako je to ranije"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vagy az utolsó stáblista kezdetekor, ha az korábban van"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Atau saat kredit terakhir dimulai, jika lebih awal"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Oppure quando iniziano gli ultimi titoli di coda, se avviene prima"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "または最後のクレジットが始まったとき（早い方）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "또는 마지막 크레딧이 시작될 때(더 이른 쪽)"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Atau apabila kredit terakhir bermula, jika lebih awal"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Eller når den siste rulleteksten starter, hvis det er tidligere"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Of wanneer de laatste aftiteling begint, als dat eerder is"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lub gdy zaczną się ostatnie napisy końcowe, jeśli nastąpi to wcześniej"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ou quando começarem os últimos créditos, se for antes"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sau când începe ultimul generic, dacă este mai devreme"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Или в начале последних титров, если это раньше"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Alebo keď začnú posledné záverečné titulky, ak je to skôr"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ali ob začetku zadnje špice, če je to prej"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ili kada počne poslednja odjavna špica, ako je to ranije"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Eller när de sista eftertexterna börjar, om det är tidigare"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "หรือเมื่อเครดิตช่วงสุดท้ายเริ่มขึ้น หากมาถึงก่อน"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ya da son kapanış jeneriği başladığında, bu daha erkense"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Або коли починаються останні титри, якщо це раніше"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "یا آخری کریڈٹس شروع ہونے پر، اگر یہ پہلے ہو"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hoặc khi phần credit cuối cùng bắt đầu, nếu sớm hơn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "或在最后一段片尾开始时显示，以较早者为准"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "或在最後一段片尾開始時顯示，以較早者為準"
+          }
+        }
+      }
+    },
     "Orange" : {
       "comment" : "Selectable color name used for profile tile colors and subtitle appearance color presets.",
       "localizations" : {
@@ -1022458,6 +1023386,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "顯示內容分級"
+          }
+        }
+      }
+    },
+    "Show controls when skipping" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "إظهار عناصر التحكم عند التخطي"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показване на контролите при пропускане"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "আগে-পিছে যাওয়ার সময় নিয়ন্ত্রণ দেখান"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostra els controls en saltar"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zobrazit ovládací prvky při přeskakování"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vis afspilningskontroller, når du springer frem eller tilbage"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Steuerung beim Springen anzeigen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Εμφάνιση χειριστηρίων κατά την παράλειψη"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostrar controles al saltar"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "نمایش کنترل‌ها هنگام پرش"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Näytä toistosäätimet siirryttäessä"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afficher les commandes lors des sauts"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הצג את פקדי הניגון בעת דילוג"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "स्किप करते समय कंट्रोल दिखाएं"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prikaži kontrole pri preskakanju"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vezérlők megjelenítése ugráskor"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tampilkan kontrol saat melompat"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostra i controlli durante il salto"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "スキップ時に再生コントロールを表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "건너뛸 때 재생 컨트롤 표시"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tunjukkan kawalan semasa melangkau"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vis avspillingskontroller når du hopper"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afspeelbediening tonen bij springen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pokazuj elementy sterowania przy przeskakiwaniu"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostrar controles ao pular"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afișează comenzile la salt"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показывать элементы управления при перемотке"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zobraziť ovládacie prvky pri preskakovaní"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prikaži kontrolnike pri preskakovanju"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prikaži kontrole pri preskakanju"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Visa uppspelningskontroller vid hopp"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "แสดงตัวควบคุมการเล่นเมื่อกดข้าม"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Atlarken oynatma kontrollerini göster"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показувати елементи керування під час перемотування"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "آگے پیچھے جاتے وقت پلے بیک کنٹرولز دکھائیں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hiện các nút điều khiển khi tua"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "跳转时显示播放控件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "跳轉時顯示播放控制項"
           }
         }
       }
@@ -1324458,6 +1325618,238 @@
         }
       }
     },
+    "When off, left and right show only a small arrow with the skipped time." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "عند تعطيل هذا الخيار، لا يُظهر الضغط على اليسار أو اليمين سوى سهم صغير مع المدة التي تم تخطيها."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Когато опцията е изключена, натискането наляво и надясно показва само малка стрелка с пропуснатото време."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "এই বিকল্প বন্ধ থাকলে বাম ও ডান চাপলে শুধু একটি ছোট তীরচিহ্ন ও কতটা এগোনো বা পেছানো হলো তা দেখায়।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si es desactiva aquesta opció, els botons esquerre i dret només mostren una petita fletxa amb el temps saltat."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Když je tato volba vypnutá, stisknutí vlevo a vpravo zobrazí jen malou šipku s přeskočeným časem."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Når indstillingen er slået fra, viser venstre og højre kun en lille pil med den oversprungne tid."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bei deaktivierter Option zeigen die linke und rechte Taste nur einen kleinen Pfeil mit der übersprungenen Zeit."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Όταν η επιλογή είναι ανενεργή, τα αριστερά και δεξιά κουμπιά εμφανίζουν μόνο ένα μικρό βέλος με τον χρόνο που παραλείφθηκε."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si se desactiva, los botones izquierdo y derecho solo muestran una pequeña flecha con el tiempo saltado."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "در صورت خاموش بودن این گزینه، دکمه‌های چپ و راست فقط یک پیکان کوچک همراه با مدت پرش نشان می‌دهند."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jos asetus ei ole käytössä, vasen ja oikea painike näyttävät vain pienen nuolen ja siirtymän pituuden."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si cette option est désactivée, les boutons gauche et droit n’affichent qu’une petite flèche avec la durée du saut."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "כשהאפשרות כבויה, לחיצה ימינה או שמאלה מציגה רק חץ קטן עם הזמן שדולג."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "यह विकल्प बंद होने पर, बाएं और दाएं दबाने से केवल स्किप किए गए समय वाला एक छोटा तीर दिखता है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kad je opcija isključena, tipke lijevo i desno prikazuju samo malu strelicu s preskočenim vremenom."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ha az opció ki van kapcsolva, a bal és jobb gomb csak egy kis nyilat mutat az átugrott idővel."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jika dinonaktifkan, tombol kiri dan kanan hanya menampilkan panah kecil dengan waktu yang dilewati."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se l’opzione è disattivata, sinistra e destra mostrano solo una piccola freccia con il tempo saltato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "オフにすると、左右ボタンではスキップした時間を示す小さな矢印だけが表示されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "끄면 좌우 버튼을 누를 때 건너뛴 시간이 적힌 작은 화살표만 표시됩니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Apabila dimatikan, butang kiri dan kanan hanya menunjukkan anak panah kecil dengan masa yang dilangkau."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Når innstillingen er av, viser venstre- og høyreknappen bare en liten pil med hvor langt du hoppet."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Als dit uitstaat, tonen de links- en rechtsknoppen alleen een kleine pijl met de overgeslagen tijd."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Po wyłączeniu tej opcji przyciski w lewo i w prawo pokazują tylko małą strzałkę z długością skoku."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Com a opção desativada, os botões esquerdo e direito mostram apenas uma pequena seta com o tempo pulado."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Când opțiunea este dezactivată, butoanele stânga și dreapta afișează doar o săgeată mică cu durata saltului."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "При отключённой настройке кнопки влево и вправо показывают только небольшую стрелку со временем перемотки."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Keď je táto možnosť vypnutá, tlačidlá doľava a doprava zobrazia iba malú šípku s preskočeným časom."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ko je možnost izklopljena, levi in desni gumb prikažeta le majhno puščico s preskočenim časom."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kada je opcija isključena, tasteri levo i desno prikazuju samo malu strelicu sa preskočenim vremenom."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "När funktionen är avstängd visar vänster- och högerknapparna bara en liten pil med tiden som hoppades över."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เมื่อปิดไว้ การกดซ้ายและขวาจะแสดงเพียงลูกศรเล็ก ๆ พร้อมเวลาที่ข้ามไป"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bu ayar kapalıyken sol ve sağ düğmeler yalnızca atlanan süreyle birlikte küçük bir ok gösterir."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Коли цей параметр вимкнено, кнопки ліворуч і праворуч показують лише невелику стрілку з тривалістю перемотування."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "یہ ترتیب بند ہونے پر بائیں اور دائیں بٹن صرف ایک چھوٹا تیر اور چھوڑا گیا وقت دکھاتے ہیں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Khi tắt tùy chọn này, nút trái và phải chỉ hiện một mũi tên nhỏ kèm khoảng thời gian đã tua."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "关闭此设置后，按遥控器左右键只会显示一个标有跳转时长的小箭头。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "關閉此設定後，按遙控器左右鍵只會顯示標示跳轉時間的小箭頭。"
+          }
+        }
+      }
+    },
     "When on, Plozz sends an anonymous report if it crashes or freezes, so bugs can be fixed faster. Reports include only the crash itself plus your app version, tvOS version and device model — never your servers, logins, tokens, or what you were watching. On by default during the beta; you can turn it off any time. Applies to this Apple TV." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1403264,6 +1404656,238 @@
         }
       }
     },
+    "left right arrow skip seek hide transport overlay badge" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "يسار يمين سهم تخطي تنقل إخفاء عناصر التحكم تراكب شارة"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "наляво надясно стрелка пропуск прескачане превъртане скриване контроли панел значка"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "বাম ডান তীর এগোনো পেছানো এড়িয়ে যাওয়া লুকানো নিয়ন্ত্রণ ওভারলে ব্যাজ"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "esquerra dreta fletxa saltar avançar retrocedir amagar controls superposició indicador"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "vlevo vpravo šipka přeskočit posun skrýt ovládání překryv odznak"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "venstre højre pil spring spol skjul afspilningskontroller overlay mærke"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "links rechts Pfeil springen überspringen spulen ausblenden Wiedergabesteuerung Overlay Badge"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "αριστερά δεξιά βέλος παράλειψη μετακίνηση απόκρυψη χειριστήρια αναπαραγωγής επικάλυψη σήμα"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "izquierda derecha flecha saltar avanzar retroceder ocultar controles de reproducción superposición insignia"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "چپ راست پیکان فلش پرش جابه‌جایی پنهان کردن کنترل‌های پخش پوشش نشان"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "vasen oikea nuoli siirry ohita kelaus piilota toistosäätimet peittokuva merkki"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "gauche droite flèche sauter avancer reculer masquer commandes de lecture surcouche badge"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "שמאל ימין חץ דילוג הרצה הסתרה פקדי הניגון שכבת על תג"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "बाएं दाएं तीर स्किप सीक छिपाएँ प्लेबैक कंट्रोल ओवरले बैज"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "lijevo desno strelica preskakanje premotavanje sakrij kontrole reprodukcije prekrivni sloj oznaka"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "bal jobb nyíl ugrás tekerés elrejtés lejátszásvezérlők fedvény jelvény"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "kiri kanan panah lewati lompat geser posisi sembunyikan kontrol pemutaran overlay lencana"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sinistra destra freccia salta spostamento nascondi controlli riproduzione sovrapposizione badge"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "左 右 左右 矢印 スキップ シーク 隠す 非表示 再生コントロール オーバーレイ バッジ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "왼쪽 오른쪽 좌우 화살표 건너뛰기 탐색 숨기기 재생 컨트롤 오버레이 배지"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "kiri kanan anak panah langkau ubah kedudukan cari sembunyikan kawalan main balik lapisan lencana"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "venstre høyre pil hopp over hopp frem tilbake spole skjul avspillingskontroller overlegg merke"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "links rechts pijl springen overslaan spoelen verbergen afspeelbediening overlay badge"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "lewo prawo strzałka skok przeskok przewijanie ukryj elementy sterowania nakładka znacznik"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "esquerda direita seta pular avançar retroceder ocultar controles de reprodução sobreposição selo"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "stânga dreapta săgeată salt derulare ascunde comenzi de redare suprapunere indicator"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "влево вправо стрелка пропуск перемотка скрыть элементы управления воспроизведением наложение значок"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "doľava doprava šípka preskočiť posúvanie skryť ovládanie prehrávania prekrytie odznak"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "levo desno puščica preskok pomikanje skrij kontrolniki predvajanja prekrivanje značka"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "levo desno strelica preskakanje premotavanje sakrij kontrole reprodukcije prekrivka oznaka"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "vänster höger pil hoppa spola dölj uppspelningskontroller överlägg märke"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ซ้าย ขวา ลูกศร ข้าม เลื่อนตำแหน่ง ซ่อน ตัวควบคุมการเล่น โอเวอร์เลย์ ป้าย"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sol sağ ok atla sar gizle oynatma kontrolleri kaplama rozet"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ліворуч праворуч стрілка пропуск перемотування приховати елементи керування накладка позначка"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "بائیں دائیں تیر آگے پیچھے جانا چھوڑنا کنٹرولز چھپانا اوورلے بیج"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "trái phải mũi tên bỏ qua tua ẩn nút điều khiển phát lớp phủ nhãn"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "左 右 箭头 方向键 跳转 快进 快退 隐藏 播放控件 进度条 覆盖层 徽标"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "左 右 箭頭 方向鍵 跳轉 快轉 倒退 隱藏 播放控制項 進度列 疊層 徽章"
+          }
+        }
+      }
+    },
     "library browse recommended collections playlists presentation layout" : {
       "localizations" : {
         "ar" : {
@@ -1427985,6 +1429609,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "頂端分頁列"
+          }
+        }
+      }
+    },
+    "next episode credits end early post credits scene card" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "الحلقة التالية شارة النهاية تنتهي مبكرًا مشهد ما بعد شارة النهاية بطاقة"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "следващ епизод финални надписи свършват рано сцена след надписите карта"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "পরের পর্ব ক্রেডিট আগে শেষ ক্রেডিটের পরের দৃশ্য কার্ড"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "següent episodi crèdits acaben aviat escena postcrèdits targeta"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "další díl epizoda závěrečné titulky skončí předčasně dříve scéna po titulcích karta"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "næste afsnit rulletekster slutter tidligt scene efter rulleteksterne kort"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "nächste Folge Abspann endet früher Post-Credit-Szene Szene nach dem Abspann Karte"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "επόμενο επεισόδιο τίτλοι τέλους τελειώνουν νωρίς σκηνή μετά τους τίτλους τέλους κάρτα"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "siguiente episodio créditos terminan antes escena poscréditos escena post-créditos tarjeta"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "قسمت بعدی تیتراژ پایانی زود تمام شدن صحنه پس از تیتراژ کارت"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "seuraava jakso lopputekstit päättyvät aikaisin lopputekstien jälkeinen kohtaus kortti"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "prochain épisode générique fin anticipée scène post-générique carte"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "פרק הבא קרדיטים כתוביות סיום מסתיימים מוקדם סצנה אחרי הקרדיטים כרטיס"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "अगला एपिसोड क्रेडिट जल्दी खत्म पोस्ट क्रेडिट सीन कार्ड"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sljedeća epizoda odjavna špica završava ranije scena nakon odjavne špice kartica"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "következő rész stáblista korán véget ér stáblista utáni jelenet kártya"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "episode berikutnya kredit berakhir lebih awal adegan setelah kredit pasca kredit kartu"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "episodio successivo titoli di coda finiscono prima scena post-credit dopo i titoli scheda"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "次のエピソード クレジット エンドロール 早く終わる ポストクレジット おまけ シーン カード"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "다음 에피소드 크레딧 엔딩 크레딧 일찍 끝남 쿠키 영상 크레딧 후 장면 카드"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "episod seterusnya kredit tamat awal babak selepas kredit kad"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "neste episode rulletekst slutttekster slutter tidlig ettertekstscene scene etter rulleteksten kort"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "volgende aflevering aftiteling vroeg einde scène na aftiteling post-credits kaart"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "następny odcinek napisy końcowe wcześniejsze zakończenie scena po napisach karta"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "próximo episódio créditos terminam cedo cena pós-créditos cartão a seguir"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "episodul următor generic se termină devreme scenă post-generic card"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "следующая серия титры заканчиваются раньше сцена после титров карточка далее"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ďalšia epizóda záverečné titulky skončia skôr scéna po titulkoch karta nasleduje"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "naslednja epizoda špica konča predčasno prizor po špici kartica sledi"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sledeća epizoda odjavna špica završava ranije scena posle odjavne špice kartica"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "nästa avsnitt eftertexter slutar tidigt scen efter eftertexterna kort härnäst"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ตอนถัดไป เครดิต จบก่อน จบเร็ว ฉากหลังเครดิต การ์ด"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sonraki bölüm jenerik erken bitiş jenerik sonrası sahne kart"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "наступна серія титри закінчуються раніше сцена після титрів картка"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اگلی قسط کریڈٹس جلدی ختم کریڈٹس کے بعد منظر کارڈ"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "tập tiếp theo credit danh đề kết thúc sớm cảnh sau credit thẻ"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "下一集 片尾 片尾字幕 提前结束 片尾彩蛋 场景 卡片"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "下一集 片尾 片尾名單 提前結束 片尾彩蛋 場景 卡片"
           }
         }
       }
