@@ -22,4 +22,14 @@ public struct LiveTVPreviewActivityKey: PreferenceKey {
         value = nextValue() ?? value
     }
 }
+
+#if os(tvOS)
+/// Identifies the prepared stream whose guide preview is actually displaying video.
+public struct LiveTVPreviewVideoKey: PreferenceKey {
+    public static var defaultValue: UUID? { nil }
+    public static func reduce(value: inout UUID?, nextValue: () -> UUID?) {
+        value = nextValue() ?? value
+    }
+}
+#endif
 #endif

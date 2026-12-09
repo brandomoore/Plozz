@@ -55,6 +55,13 @@ struct PrototypePreviewLayout {
         return CGSize(width: (height * 16 / 9).rounded(), height: height.rounded())
     }
 
+    #if os(tvOS)
+    var guideMediaFrame: CGRect {
+        let width = min(heroArtworkSize.width, contentFrame.width * 0.4)
+        return CGRect(x: contentFrame.maxX - width, y: contentFrame.minY, width: width, height: width * 9 / 16)
+    }
+    #endif
+
     var heroAlignment: Alignment {
         #if os(tvOS)
         .topLeading
@@ -147,7 +154,11 @@ struct PrototypePreviewLayout {
         // can change during mounting and must not move or resize the pinned guide.
         let leading = (topNavigationInsets.top > 0 ? topNavigationInsets.leading : 32)
             + (navigationInset > 0 ? PrototypeLayout.inset : 0)
-        let top = max(32, topNavigationInsets.top > 0 ? topNavigationInsets.top : safeAreaInsets.top)
+        // The retained fullscreen host may report zero safe area even under the
+        // native sidebar's collapsed tab. Reserve its header, as Library does.
+        let nativeTop = nativeNavigation && topNavigationInsets.top == 0
+            ? max(120, safeAreaInsets.top) : safeAreaInsets.top
+        let top = max(32, topNavigationInsets.top > 0 ? topNavigationInsets.top : nativeTop)
             + (nativeNavigation || topNavigationInsets.top > 0 ? 16 : 0)
         let bottom = max(0, side - max(0, (viewportBottom ?? bounds.maxY) - bounds.maxY))
         guideSideBleed = 0
@@ -498,6 +509,8 @@ struct PrototypePreviewHero: View {
     var watchTitle: LocalizedStringResource?
     var isLoading = false
     var activityLabel: LocalizedStringResource?
+    var showsProgrammeArtwork = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.themePalette) private var palette
     @Environment(\.locale) private var locale
 
@@ -508,7 +521,8 @@ struct PrototypePreviewHero: View {
             } else if let channel {
                 #if os(tvOS)
                 details(channel)
-                    .frame(maxWidth: layout.metadataWidth, alignment: .topLeading)
+                    .frame(maxWidth: min(layout.metadataWidth, max(0, layout.heroWidth - layout.guideMediaFrame.width
+                        - PrototypeLayout.sectionGap)), alignment: .topLeading)
                 #else
                 if layout.compact {
                     compactBar(channel)
@@ -547,6 +561,23 @@ struct PrototypePreviewHero: View {
         .fixedSize(horizontal: false, vertical: true)
         .frame(width: layout.heroWidth, alignment: .leading)
         .frame(minHeight: layout.heroHeight, alignment: channel != nil && !isLoading ? .bottomLeading : .topLeading)
+        .overlay(alignment: .topTrailing) {
+            let url = showsProgrammeArtwork && !isLoading ? program?.details?.artworkURL : nil
+            ZStack {
+                if let url, url != channel?.logoURL {
+                    FallbackAsyncImage(references: [.remote(url)], variant: .heroPreview) { image in
+                        image.resizable().scaledToFit()
+                    } placeholder: { Color.clear }
+                    .id(url)
+                    .transition(.opacity)
+                }
+            }
+            .frame(width: layout.guideMediaFrame.width, height: layout.guideMediaFrame.height)
+            .clipShape(.rect(cornerRadius: PrototypeLayout.logoRadius))
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: url)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
         #else
         .frame(width: layout.heroWidth, height: layout.heroHeight, alignment: layout.heroAlignment)
         .clipped()

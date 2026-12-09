@@ -81,6 +81,7 @@ public final class ItemDetailViewModel {
     private func publish(_ detail: Detail) {
         guard state.value != detail else { return }
         state = .loaded(detail)
+        reconcileSeriesSelection()
     }
 
     /// True while a cached detail page is being read back from disk. The read is
@@ -192,6 +193,10 @@ public final class ItemDetailViewModel {
     public var serverResumeEpisode: MediaItem? { state.value?.serverResumeEpisode }
     private let resumeResolution = SeriesResumeResolution()
     public var isResolvingServerResume: Bool { resumeResolution.isResolving }
+    /// Page-scoped series selection authority (opening season, browsed season,
+    /// and resting Play target), independent of whether the lazy episode rail
+    /// has mounted.
+    @ObservationIgnored public let seriesSelection = DetailSeriesSelection()
 
 
     /// empty array — cached deliberately, so a season that genuinely cannot be
@@ -645,6 +650,7 @@ public final class ItemDetailViewModel {
     private let snapshotCache: DetailSnapshotCache
     @ObservationIgnored public private(set) var metadataLanguage: String
     @ObservationIgnored private var openingResolver: (@MainActor () async throws -> DetailOpeningResolution)?
+    @ObservationIgnored private var isResolvingOpening = false
     private let discoverySeed: MediaItem?
     private let usesDefaultExternalMetadataResolver: Bool
     @ObservationIgnored private var nativeDetailItem: MediaItem?
@@ -850,7 +856,7 @@ public final class ItemDetailViewModel {
         guard language != metadataLanguage else { return }
         interruptedLanguageSeasonIDs.formUnion(seasonLoads.keys)
         suspendEnrichment()
-        invalidateSourceOperations()
+        invalidateSourceOperations(preservingSeriesSelection: true)
         metadataLanguage = language
         artworkSourceIsReady = false
         if let resolver {
@@ -903,18 +909,21 @@ public final class ItemDetailViewModel {
         openingSeasonPrefetchID = nil
         let loadWatchChangeCount = watchChangeCount
         seasonLoadingSuspended = false
+        defer { isResolvingOpening = false }
         var openingItem: MediaItem?
         if let openingResolver {
             let generation = sourceGeneration
             let account = activeSourceAccountID
             let itemID = activeItemID
+            isResolvingOpening = true
             hasPaintedFreshDetail = false
             startSnapshotRestore()
             do {
                 let resolved = try await openingResolver()
                 guard !Task.isCancelled,
                       isCurrentSource(generation: generation, itemID: itemID, accountID: account) else { return }
-                invalidateSourceOperations()
+                let sameSource = resolved.item.id == itemID && resolved.item.sourceAccountID == account
+                invalidateSourceOperations(preservingSeriesSelection: sameSource)
                 activeProvider = resolved.provider
                 activeItemID = resolved.item.id
                 activeSourceAccountID = resolved.item.sourceAccountID
@@ -925,6 +934,7 @@ public final class ItemDetailViewModel {
                     item: resolved.item, children: [], serverResumeEpisode: resolved.resumeEpisode
                 ))
             } catch {
+                isResolvingOpening = false
                 guard !Task.isCancelled, !(error is CancellationError),
                       isCurrentSource(generation: generation, itemID: itemID, accountID: account) else { return }
                 let failure = error as? AppError ?? .unknown("")
@@ -943,6 +953,7 @@ public final class ItemDetailViewModel {
                        detail.item.id == itemID, detail.item.sourceAccountID == account,
                        detail.childrenLoaded || [.movie, .episode, .video].contains(detail.item.kind) {
                         artworkSourceIsReady = true
+                        reconcileSeriesSelection()
                         return
                     }
                 }
@@ -989,8 +1000,12 @@ public final class ItemDetailViewModel {
             )
         }
         resumeResolution.isResolving = true
+        isResolvingOpening = false
         defer {
-            if isCurrent() { resumeResolution.isResolving = false }
+            if isCurrent() {
+                resumeResolution.isResolving = false
+                reconcileSeriesSelection()
+            }
         }
         if let interactive = loadProvider as? any InteractiveBrowseActivityReporting {
             await interactive.noteInteractiveBrowseActivity()
@@ -1294,6 +1309,7 @@ public final class ItemDetailViewModel {
         owned.hasRequestDownloadActivity = nil
         publish(Detail(item: owned, children: []))
         isDiscoveryItem = false
+        reconcileSeriesSelection()
         PlozzLog.app.info(
             "Detail ownership probe: resolved library source id=\(seed.id) libraryID=\(selected.itemID)"
         )
@@ -1918,6 +1934,7 @@ public final class ItemDetailViewModel {
         relatedTitlesTask?.cancel(); relatedTitlesTask = nil
         relatedTitlesLoader?.cancel()
         seasonLoadingSuspended = true
+        seriesSelection.cancelLoadTask()
         cancelSeasonLoads()
         seasonEpisodeRosters.reset()
     }
@@ -1929,6 +1946,10 @@ public final class ItemDetailViewModel {
     public func resumeEnrichmentIfNeeded() {
         if seasonLoadingResumeSourceGeneration == nil {
             seasonLoadingSuspended = false
+        }
+        if !seasonLoadingSuspended {
+            seriesSelection.retriedFailedSeasonKey = nil
+            reconcileSeriesSelection()
         }
         if !seasonLoadingSuspended, let id = openingSeasonPrefetchID,
            seasonEpisodes[id] == nil, seasonLoads[id] == nil {
@@ -2150,6 +2171,7 @@ public final class ItemDetailViewModel {
             || state.value?.children.contains(where: mutation.targets) == true
             || seasonEpisodes.values.contains(where: { $0.contains(where: mutation.targets) }) {
             watchChangeCount &+= 1
+            seriesSelection.pendingSwitchTargetSE = nil
         }
         if targetsDetail,
            mutation.played != nil || mutation.favorite != nil
@@ -2208,6 +2230,7 @@ public final class ItemDetailViewModel {
             applyUnifiedWatchState()
             persistSnapshot()
         }
+        reconcileSeriesSelection()
     }
 
     private func targetsLoadedEpisodeWatchState(_ mutation: MediaItemMutation) -> Bool {
@@ -2326,10 +2349,6 @@ public final class ItemDetailViewModel {
             provider: provider,
             sourceGeneration: reloadSourceGeneration
         )
-        if seasonLoadingResumeSourceGeneration == reloadSourceGeneration {
-            seasonLoadingSuspended = false
-            seasonLoadingResumeSourceGeneration = nil
-        }
         // Refresh the episode lists that were already loaded for visible seasons.
         var loadedSeasonIDs = Array(seasonEpisodes.keys)
         loadedSeasonIDs.append(contentsOf: seasonLoads.keys.filter { !loadedSeasonIDs.contains($0) })
@@ -2337,6 +2356,11 @@ public final class ItemDetailViewModel {
         seasonEpisodes = [:]
         listEvidence.seasons.removeAll()
         seasonLoadFailures = []
+        if seasonLoadingResumeSourceGeneration == reloadSourceGeneration {
+            seasonLoadingSuspended = false
+            seasonLoadingResumeSourceGeneration = nil
+            reconcileSeriesSelection()
+        }
         for seasonID in loadedSeasonIDs {
             guard !Task.isCancelled, isCurrent() else { return }
             await loadEpisodes(for: seasonID)
@@ -2418,6 +2442,7 @@ public final class ItemDetailViewModel {
         defer {
             if sourceGeneration == generation, returnRefreshGeneration == refreshGeneration, isSeries {
                 resumeResolution.isResolving = false
+                reconcileSeriesSelection()
             }
         }
         do {
@@ -2448,8 +2473,13 @@ public final class ItemDetailViewModel {
                 current.childrenLoaded = true
                 current.childrenLoadFailed = false
                 current.serverResumeEpisode = resume.map(tagged)
+                resumeResolution.isResolving = false
+                seriesSelection.pendingSwitchTargetSE = nil
             }
             publish(current)
+            if isSeries {
+                reconcileSeriesSelection()
+            }
             refreshedWatchChangeCount = max(refreshedWatchChangeCount, refreshWatchChangeCount)
             sources = sources.map { source in
                 guard source.accountID == accountID, source.itemID == fetched.id else { return source }
@@ -2539,6 +2569,20 @@ public final class ItemDetailViewModel {
         // Stop the old server's speculative enrichment so it can't clobber the new
         // server's source list after the switch.
         suspendEnrichment()
+
+        if seriesSelection.isConfigured {
+            let sourceEpisode = seriesSelection.playTarget ?? (
+                seriesSelection.boundSourceGeneration == seriesSelection.initialSourceGeneration
+                    ? seriesSelection.initialEpisode
+                    : nil
+            )
+            if let season = sourceEpisode?.seasonNumber,
+               let episode = sourceEpisode?.episodeNumber {
+                seriesSelection.pendingSwitchTargetSE = (season, episode)
+            } else {
+                seriesSelection.pendingSwitchTargetSE = nil
+            }
+        }
 
         invalidateSourceOperations()
         activeProvider = provider
@@ -2731,6 +2775,7 @@ public final class ItemDetailViewModel {
         detail.serverResumeEpisode = resume.map(tagged)
         resumeResolution.isResolving = false
         publish(detail)
+        reconcileSeriesSelection()
         return answered
     }
 
@@ -2859,15 +2904,24 @@ public final class ItemDetailViewModel {
                           self.sourceGeneration == loadSourceGeneration,
                           self.activeItemID == sourceItemID,
                           self.activeSourceAccountID == sourceAccountID else { return }
+                    let hadAuthoritativeEpisodes = self.seasonEpisodes[seasonID] != nil
+                        && !self.seasonLoadFailures.contains(seasonID)
+                        && !self.snapshotSeasonIDs.contains(seasonID)
                     if listing == nil {
-                        self.seasonLoadFailures.insert(seasonID)
+                        if !hadAuthoritativeEpisodes {
+                            self.seasonLoadFailures.insert(seasonID)
+                            self.listEvidence.seasons[seasonID] = .unknown
+                            self.seasonEpisodes[seasonID] = []
+                            self.snapshotSeasonIDs.remove(seasonID)
+                        }
                     } else {
                         self.seasonLoadFailures.remove(seasonID)
+                        self.listEvidence.seasons[seasonID] = listing?.evidence ?? .unknown
+                        self.seasonEpisodes[seasonID] = self.stampSeriesTMDb(into: episodes.map(self.tagged))
+                        self.snapshotSeasonIDs.remove(seasonID)
+                        self.persistSnapshot()
                     }
-                    self.listEvidence.seasons[seasonID] = listing?.evidence ?? .unknown
-                    self.seasonEpisodes[seasonID] = self.stampSeriesTMDb(into: episodes.map(self.tagged))
-                    self.snapshotSeasonIDs.remove(seasonID)
-                    self.persistSnapshot()
+                    self.reconcileSeriesSelection()
                 }
                 seasonLoads[seasonID] = load
                 superseded?.supersede(with: load)
@@ -3069,7 +3123,7 @@ public final class ItemDetailViewModel {
             ?? item.providerID(.seriesTmdb).flatMap(Int.init)
     }
 
-    private func invalidateSourceOperations() {
+    private func invalidateSourceOperations(preservingSeriesSelection: Bool = false) {
         listEvidence.children = .unknown
         listEvidence.seasons.removeAll()
         presentationReadiness.hasRestoredMetadata = false
@@ -3080,7 +3134,7 @@ public final class ItemDetailViewModel {
         serverRatingsTask = nil
         if var detail = state.value, detail.serverResumeEpisode != nil {
             detail.serverResumeEpisode = nil
-            publish(detail)
+            state = .loaded(detail)
         }
         seasonLoadingResumeSourceGeneration = nil
         snapshotRestoreTask?.cancel()
@@ -3090,6 +3144,15 @@ public final class ItemDetailViewModel {
         episodeBadgeEnrichment.reset()
         playbackInventoryState.reset()
         seasonEpisodeRosters.reset()
+        if seriesSelection.isConfigured {
+            if preservingSeriesSelection {
+                seriesSelection.rebindSameSourceGeneration(sourceGeneration)
+            } else {
+                seriesSelection.resetForSourceGeneration(sourceGeneration)
+            }
+        } else {
+            seriesSelection.cancelLoadTask()
+        }
     }
 
     /// Captures the series-level context (TMDb id + anime ids/genre) used to stamp
@@ -3133,10 +3196,7 @@ public final class ItemDetailViewModel {
         // `maxRestoredEpisodesPerSeason` — the rail is lazy and the live fetch fills
         // the rest on demand. Everything else stays on disk until a page needs it.
         if !snapshot.seasonEpisodes.isEmpty,
-           let openingSeasonID = DetailOpeningSelection.openingSeasonID(
-               children: snapshot.children,
-               resumeSeasonID: nil
-           ) {
+           let openingSeasonID = snapshotOpeningSeasonID(in: snapshot.children) {
             restoreSnapshotEpisodes(from: snapshot, for: openingSeasonID)
         }
         if snapshot.sources.count > 1 {
@@ -3236,9 +3296,8 @@ public final class ItemDetailViewModel {
         // Fill the opening season from the snapshot when the live load has not
         // already produced one; bounded exactly like `applySnapshot`.
         if seasonEpisodes.isEmpty,
-           let openingSeasonID = DetailOpeningSelection.openingSeasonID(
-               children: state.value?.children ?? snapshot.children,
-               resumeSeasonID: serverResumeEpisode?.seasonID
+           let openingSeasonID = snapshotOpeningSeasonID(
+               in: state.value?.children ?? snapshot.children
            ) {
             restoreSnapshotEpisodes(from: snapshot, for: openingSeasonID)
         }
@@ -3251,6 +3310,26 @@ public final class ItemDetailViewModel {
         }
     }
 
+    private func snapshotOpeningSeasonID(in children: [MediaItem]) -> String? {
+        if seriesSelection.isConfigured {
+            let seasons = children.filter { $0.kind == .season }
+            let episodes = children.filter { $0.kind == .episode }
+            return SeriesResume.openingSeasonID(
+                seasons: seasons,
+                episodes: episodes,
+                selectedSeasonID: seriesSelection.selectedSeasonID,
+                preserveSelection: seriesSelection.hasExplicitSeasonSelection,
+                initialSeasonID: seriesSelection.initialSeasonID,
+                initialEpisode: seriesSelection.initialEpisode,
+                resumeEpisode: serverResumeEpisode
+            )
+        }
+        return DetailOpeningSelection.openingSeasonID(
+            children: children,
+            resumeSeasonID: serverResumeEpisode?.seasonID
+        )
+    }
+
     private func restoreSnapshotEpisodes(from snapshot: DetailSnapshotCache.Snapshot, for seasonID: String) {
         guard let episodes = snapshot.seasonEpisodes[seasonID] else { return }
         listEvidence.seasons[seasonID] = .snapshot
@@ -3260,6 +3339,7 @@ public final class ItemDetailViewModel {
             .prefix(Self.maxRestoredEpisodesPerSeason)
             .map(tagged)
         snapshotSeasonIDs.insert(seasonID)
+        reconcileSeriesSelection()
     }
 
     /// Writes the current resolved detail (item + children + schedule + sources) to
@@ -3823,6 +3903,540 @@ public final class ItemDetailViewModel {
         var isPlayed: Bool
         var isFavorite: Bool
         var lastPlayedAt: Date?
+    }
+
+    // MARK: - Page-scoped series selection
+
+    /// Enables page-scoped series target resolution for callers (such as the
+    /// iOS/iPadOS detail page) whose episode browser lives inside a lazy scroll
+    /// stack. Idempotent for repeated calls with the same navigation hints so it
+    /// is safe at ViewModel creation and in `.task` lifecycles.
+    public func configureSeriesSelection(
+        initialSeasonID: String? = nil,
+        initialEpisode: MediaItem? = nil
+    ) {
+        if seriesSelection.isConfigured,
+           seriesSelection.initialSeasonID == initialSeasonID,
+           seriesSelection.initialEpisode?.id == initialEpisode?.id {
+            reconcileSeriesSelection()
+            return
+        }
+        seriesSelection.isConfigured = true
+        seriesSelection.initialSeasonID = initialSeasonID
+        seriesSelection.initialEpisode = initialEpisode
+        if seriesSelection.initialSourceGeneration == nil {
+            seriesSelection.initialSourceGeneration = sourceGeneration
+            seriesSelection.boundSourceGeneration = sourceGeneration
+        }
+        reconcileSeriesSelection()
+    }
+
+    /// Selects a season tab to browse in the episode rail without changing the
+    /// resting hero Play target once resolved.
+    public func selectSeriesSeason(_ seasonID: String) {
+        seriesSelection.isConfigured = true
+        if seriesSelection.initialSourceGeneration == nil {
+            seriesSelection.initialSourceGeneration = sourceGeneration
+            seriesSelection.boundSourceGeneration = sourceGeneration
+        }
+        if !seriesSelection.hasExplicitSeasonSelection {
+            seriesSelection.hasExplicitSeasonSelection = true
+        }
+        seriesSelection.updateSelectedSeasonID(seasonID)
+        reconcileSeriesSelection()
+    }
+
+    /// Retries loading a season whose episode fetch failed.
+    public func retrySeriesSeason(_ seasonID: String) {
+        seriesSelection.isConfigured = true
+        let retryKey = "\(sourceGeneration):\(seasonID)"
+        if seriesSelection.retriedFailedSeasonKey == retryKey {
+            seriesSelection.retriedFailedSeasonKey = nil
+        }
+        seriesSelection.cancelLoadTask(for: seasonID)
+        if seriesSelection.playResolution == .failed(seasonID: seasonID) {
+            seriesSelection.updatePlayResolution(.pending)
+        }
+        ensureSeriesSeasonLoaded(seasonID, forceRefresh: true)
+    }
+
+    /// Reconciles ``seriesSelection`` with the latest loaded detail, resume
+    /// state, cached/live season episodes, and source generation.
+    internal func reconcileSeriesSelection() {
+        guard seriesSelection.isConfigured else { return }
+
+        if seriesSelection.boundSourceGeneration != sourceGeneration {
+            seriesSelection.resetForSourceGeneration(sourceGeneration)
+        }
+
+        guard let detail = state.value, !isDiscoveryItem else {
+            if isDiscoveryItem {
+                seriesSelection.cancelLoadTask()
+                seriesSelection.update(playResolution: .pending, railTargetID: nil)
+                seriesSelection.updateSelectedSeasonID(nil)
+            }
+            return
+        }
+
+        let isInitialSource = seriesSelection.boundSourceGeneration == seriesSelection.initialSourceGeneration
+        let effectiveInitialSeasonID = isInitialSource ? seriesSelection.initialSeasonID : nil
+        let effectiveInitialEpisode = isInitialSource ? seriesSelection.initialEpisode : nil
+
+        switch detail.item.kind {
+        case .season:
+            reconcileStandaloneSeasonSelection(
+                detail: detail,
+                initialEpisode: effectiveInitialEpisode,
+                initialSeasonID: effectiveInitialSeasonID
+            )
+            return
+        case .series:
+            break
+        default:
+            return
+        }
+
+        if !detail.childrenLoaded {
+            if seriesSelection.pendingSwitchTargetSE == nil,
+               seriesSelection.resolvedSeasonID == nil,
+               let seed = SeriesEpisodeEntry.openingSeed(
+                   for: detail.item,
+                   initialEpisode: effectiveInitialEpisode,
+                   initialSeasonID: effectiveInitialSeasonID,
+                   resumeEpisode: detail.serverResumeEpisode
+               ) {
+                seriesSelection.update(playResolution: .resolved(seed), railTargetID: seed.id)
+            }
+            return
+        }
+
+        let seasons = detail.children.filter { $0.kind == .season }
+        let looseEpisodes = detail.children.filter { $0.kind == .episode }
+        let isSnapshotChildren = listEvidence.children == .snapshot
+
+        if seasons.isEmpty {
+            seriesSelection.updateSelectedSeasonID(nil)
+            if !looseEpisodes.isEmpty {
+                let target: MediaItem?
+                if let pendingSE = seriesSelection.pendingSwitchTargetSE {
+                    target = DetailSeriesSelection.resolveSwitchedTarget(
+                        season: pendingSE.season,
+                        episode: pendingSE.episode,
+                        in: looseEpisodes,
+                        series: detail.item,
+                        seasons: []
+                    ) ?? DetailSeriesSelection.resolveTarget(
+                        in: looseEpisodes,
+                        series: detail.item,
+                        seasons: [],
+                        initialEpisode: effectiveInitialEpisode,
+                        initialSeasonID: effectiveInitialSeasonID,
+                        resumeEpisode: detail.serverResumeEpisode
+                    )
+                } else {
+                    target = DetailSeriesSelection.resolveTarget(
+                        in: looseEpisodes,
+                        series: detail.item,
+                        seasons: [],
+                        initialEpisode: effectiveInitialEpisode,
+                        initialSeasonID: effectiveInitialSeasonID,
+                        resumeEpisode: detail.serverResumeEpisode
+                    )
+                }
+                if let target {
+                    seriesSelection.update(playResolution: .resolved(target), railTargetID: target.id)
+                } else if !isSnapshotChildren {
+                    seriesSelection.update(playResolution: .empty, railTargetID: nil)
+                }
+            } else if !isSnapshotChildren {
+                if let resume = detail.serverResumeEpisode,
+                   SeasonEpisodeList.isLibraryEpisode(resume, of: detail.item) {
+                    seriesSelection.update(playResolution: .resolved(resume), railTargetID: resume.id)
+                } else {
+                    seriesSelection.update(playResolution: .empty, railTargetID: nil)
+                }
+            }
+            return
+        }
+
+        let hasPendingSwitch = seriesSelection.pendingSwitchTargetSE != nil
+        let explicitBrowsedSeasonID: String?
+        if seriesSelection.hasExplicitSeasonSelection,
+           let current = seriesSelection.selectedSeasonID,
+           seasons.contains(where: { $0.id == current }) {
+            explicitBrowsedSeasonID = current
+        } else {
+            if seriesSelection.hasExplicitSeasonSelection {
+                seriesSelection.hasExplicitSeasonSelection = false
+            }
+            explicitBrowsedSeasonID = nil
+        }
+
+        let heroWaitingForResume = SeriesEpisodeEntry.waitsForResume(
+            isResolving: isResolvingServerResume || isResolvingOpening,
+            hasResumeSeed: detail.serverResumeEpisode != nil || hasPendingSwitch,
+            hasExplicitSelection: effectiveInitialEpisode != nil || effectiveInitialSeasonID != nil
+        )
+        if heroWaitingForResume {
+            // Load an explicitly browsed season immediately without bypassing
+            // the hero's resume gate or fetching an unrelated default season.
+            if let explicitBrowsedSeasonID {
+                seriesSelection.updateSelectedSeasonID(explicitBrowsedSeasonID)
+                reconcileBrowsedSeason(
+                    browsedSeasonID: explicitBrowsedSeasonID,
+                    detail: detail,
+                    seasons: seasons,
+                    initialEpisode: effectiveInitialEpisode,
+                    initialSeasonID: effectiveInitialSeasonID,
+                    allowPromotingHero: false
+                )
+            }
+            return
+        }
+
+        let switchSeasonID = seriesSelection.pendingSwitchTargetSE.flatMap { target in
+            seasons.first { $0.seasonNumber == target.season }?.id
+        }
+        let heroSeasonID = switchSeasonID ?? SeriesResume.openingSeasonID(
+            seasons: seasons,
+            episodes: looseEpisodes,
+            selectedSeasonID: nil,
+            preserveSelection: false,
+            initialSeasonID: effectiveInitialSeasonID,
+            initialEpisode: effectiveInitialEpisode,
+            resumeEpisode: detail.serverResumeEpisode
+        )
+
+        let browsedSeasonID = explicitBrowsedSeasonID ?? heroSeasonID
+        seriesSelection.updateSelectedSeasonID(browsedSeasonID)
+
+        guard let heroSeasonID else {
+            if !isSnapshotChildren {
+                seriesSelection.update(playResolution: .empty, railTargetID: nil)
+            }
+            return
+        }
+
+        let heroOutcome = reconcileHeroSeason(
+            heroSeasonID: heroSeasonID,
+            browsedSeasonID: browsedSeasonID,
+            isSwitchedTargetSeason: switchSeasonID == heroSeasonID,
+            detail: detail,
+            seasons: seasons,
+            initialEpisode: effectiveInitialEpisode,
+            initialSeasonID: effectiveInitialSeasonID
+        )
+
+        var preservedPromotedHero = false
+        if (heroOutcome == .exhaustedEmpty || heroOutcome.isFailed),
+           let promotedID = seriesSelection.resolvedSeasonID,
+           seasons.contains(where: { $0.id == promotedID }),
+           case .loaded(let promotedList) = seasonLoadState(for: promotedID),
+           let promotedTarget = DetailSeriesSelection.resolveTarget(
+               in: promotedList,
+               series: detail.item,
+               seasons: seasons,
+               initialEpisode: nil,
+               initialSeasonID: nil,
+               resumeEpisode: detail.serverResumeEpisode
+           ) {
+            seriesSelection.updatePlayResolution(.resolved(promotedTarget))
+            preservedPromotedHero = true
+        }
+
+        let allowBrowsedPromotion = !preservedPromotedHero
+            && (heroOutcome == .exhaustedEmpty || heroOutcome.isFailed)
+        if let browsedSeasonID, browsedSeasonID != heroSeasonID {
+            reconcileBrowsedSeason(
+                browsedSeasonID: browsedSeasonID,
+                detail: detail,
+                seasons: seasons,
+                initialEpisode: effectiveInitialEpisode,
+                initialSeasonID: effectiveInitialSeasonID,
+                allowPromotingHero: allowBrowsedPromotion
+            )
+        }
+
+        if heroOutcome == .exhaustedEmpty && !preservedPromotedHero {
+            let promotedFromBrowsed = seriesSelection.resolvedSeasonID != nil
+                && seriesSelection.resolvedSeasonID == browsedSeasonID
+                && seriesSelection.playTarget != nil
+            if !promotedFromBrowsed {
+                seriesSelection.resolvedSeasonID = nil
+                seriesSelection.updatePlayResolution(.empty)
+                if browsedSeasonID == heroSeasonID {
+                    seriesSelection.updateRailTargetID(nil)
+                }
+            }
+        }
+    }
+
+    private enum HeroSeasonReconcileOutcome: Equatable {
+        case resolved
+        case pending
+        case failed(String)
+        case exhaustedEmpty
+
+        var isFailed: Bool {
+            if case .failed = self { return true }
+            return false
+        }
+    }
+
+    private func reconcileStandaloneSeasonSelection(
+        detail: Detail,
+        initialEpisode: MediaItem?,
+        initialSeasonID: String?
+    ) {
+        seriesSelection.updateSelectedSeasonID(nil)
+        if !detail.childrenLoaded {
+            if seriesSelection.pendingSwitchTargetSE == nil,
+               seriesSelection.resolvedSeasonID == nil,
+               let candidate = initialEpisode ?? detail.serverResumeEpisode,
+               DetailSeriesSelection.isPlayableEpisode(candidate, in: detail.item) {
+                seriesSelection.update(playResolution: .resolved(candidate), railTargetID: candidate.id)
+            }
+            return
+        }
+        let looseEpisodes = detail.children.filter { $0.kind == .episode }
+        let isSnapshotChildren = listEvidence.children == .snapshot
+        let target = DetailSeriesSelection.resolveTarget(
+            in: looseEpisodes,
+            series: detail.item,
+            seasons: [],
+            initialEpisode: initialEpisode,
+            initialSeasonID: initialSeasonID,
+            resumeEpisode: detail.serverResumeEpisode
+        )
+        if let target {
+            seriesSelection.update(playResolution: .resolved(target), railTargetID: target.id)
+        } else if !isSnapshotChildren {
+            seriesSelection.update(playResolution: .empty, railTargetID: nil)
+        }
+    }
+
+    private static let maxAutomaticHeroSeasonCandidates = 4
+
+    private func orderedHeroCandidateSeasonIDs(
+        startingWith heroSeasonID: String,
+        in seasons: [MediaItem]
+    ) -> [String] {
+        var candidates = [heroSeasonID]
+        let remaining = seasons.filter { $0.id != heroSeasonID }
+        let regular = remaining.filter { ($0.seasonNumber ?? Int.max) > 0 }
+        let specials = remaining.filter { ($0.seasonNumber ?? Int.max) <= 0 }
+        for season in regular + specials {
+            guard candidates.count < Self.maxAutomaticHeroSeasonCandidates else { break }
+            candidates.append(season.id)
+        }
+        return candidates
+    }
+
+    private func reconcileHeroSeason(
+        heroSeasonID: String,
+        browsedSeasonID: String?,
+        isSwitchedTargetSeason: Bool,
+        detail: Detail,
+        seasons: [MediaItem],
+        initialEpisode: MediaItem?,
+        initialSeasonID: String?
+    ) -> HeroSeasonReconcileOutcome {
+        let candidates = orderedHeroCandidateSeasonIDs(startingWith: heroSeasonID, in: seasons)
+        var firstFailureSeasonID: String?
+
+        for candidateSeasonID in candidates {
+            let isPrimary = candidateSeasonID == heroSeasonID
+            switch seasonLoadState(for: candidateSeasonID) {
+            case .notLoaded:
+                if isPrimary,
+                   let seed = immediateHeroSeed(
+                       for: candidateSeasonID,
+                       detail: detail,
+                       seasons: seasons,
+                       initialEpisode: initialEpisode,
+                       initialSeasonID: initialSeasonID
+                   ) {
+                    seriesSelection.resolvedSeasonID = candidateSeasonID
+                    seriesSelection.updatePlayResolution(.resolved(seed))
+                    if browsedSeasonID == candidateSeasonID {
+                        seriesSelection.updateRailTargetID(seed.id)
+                    }
+                }
+                ensureSeriesSeasonLoaded(candidateSeasonID, forceRefresh: false)
+                return .pending
+
+            case .loaded(let seasonList):
+                let isSnapshot = snapshotSeasonIDs.contains(candidateSeasonID)
+                let target: MediaItem?
+                if isPrimary, isSwitchedTargetSeason, let pendingSE = seriesSelection.pendingSwitchTargetSE {
+                    target = DetailSeriesSelection.resolveSwitchedTarget(
+                        season: pendingSE.season,
+                        episode: pendingSE.episode,
+                        in: seasonList,
+                        series: detail.item,
+                        seasons: seasons
+                    ) ?? DetailSeriesSelection.resolveTarget(
+                        in: seasonList,
+                        series: detail.item,
+                        seasons: seasons,
+                        initialEpisode: initialEpisode,
+                        initialSeasonID: initialSeasonID,
+                        resumeEpisode: detail.serverResumeEpisode
+                    )
+                } else {
+                    target = DetailSeriesSelection.resolveTarget(
+                        in: seasonList,
+                        series: detail.item,
+                        seasons: seasons,
+                        initialEpisode: isPrimary ? initialEpisode : nil,
+                        initialSeasonID: isPrimary ? initialSeasonID : nil,
+                        resumeEpisode: detail.serverResumeEpisode
+                    )
+                }
+
+                if let target {
+                    seriesSelection.resolvedSeasonID = candidateSeasonID
+                    seriesSelection.updatePlayResolution(.resolved(target))
+                    if !isPrimary && !seriesSelection.hasExplicitSeasonSelection {
+                        seriesSelection.updateSelectedSeasonID(candidateSeasonID)
+                        seriesSelection.updateRailTargetID(target.id)
+                    } else if browsedSeasonID == candidateSeasonID {
+                        seriesSelection.updateRailTargetID(target.id)
+                    }
+                    if isSnapshot {
+                        ensureSeriesSeasonLoaded(candidateSeasonID, forceRefresh: false)
+                    }
+                    return .resolved
+                }
+
+                if isSnapshot {
+                    ensureSeriesSeasonLoaded(candidateSeasonID, forceRefresh: false)
+                    return .pending
+                }
+
+                // Authoritatively empty candidate season; continue sequentially to
+                // the next bounded candidate rather than suppressing series Play.
+                continue
+
+            case .failed:
+                if seriesSelection.activeLoadTasks[candidateSeasonID] != nil {
+                    return .pending
+                }
+                if isPrimary {
+                    let retryKey = "\(sourceGeneration):\(candidateSeasonID)"
+                    if !seasonLoadingSuspended, seriesSelection.retriedFailedSeasonKey != retryKey {
+                        seriesSelection.retriedFailedSeasonKey = retryKey
+                        ensureSeriesSeasonLoaded(candidateSeasonID, forceRefresh: true)
+                        return .pending
+                    }
+                    if seriesSelection.playTarget == nil {
+                        seriesSelection.updatePlayResolution(.failed(seasonID: candidateSeasonID))
+                        if browsedSeasonID == candidateSeasonID {
+                            seriesSelection.updateRailTargetID(nil)
+                        }
+                    }
+                    return .failed(candidateSeasonID)
+                }
+                if firstFailureSeasonID == nil {
+                    firstFailureSeasonID = candidateSeasonID
+                }
+            }
+        }
+
+        if let failedID = firstFailureSeasonID {
+            if seriesSelection.playTarget == nil {
+                seriesSelection.updatePlayResolution(.failed(seasonID: failedID))
+            }
+            return .failed(failedID)
+        }
+        return .exhaustedEmpty
+    }
+
+    private func reconcileBrowsedSeason(
+        browsedSeasonID: String,
+        detail: Detail,
+        seasons: [MediaItem],
+        initialEpisode: MediaItem?,
+        initialSeasonID: String?,
+        allowPromotingHero: Bool
+    ) {
+        switch seasonLoadState(for: browsedSeasonID) {
+        case .notLoaded:
+            ensureSeriesSeasonLoaded(browsedSeasonID, forceRefresh: false)
+        case .loaded(let seasonList):
+            let railTarget = DetailSeriesSelection.resolveTarget(
+                in: seasonList,
+                series: detail.item,
+                seasons: seasons,
+                initialEpisode: initialEpisode,
+                initialSeasonID: initialSeasonID,
+                resumeEpisode: detail.serverResumeEpisode
+            )
+            seriesSelection.updateRailTargetID(railTarget?.id)
+            if allowPromotingHero {
+                if let railTarget {
+                    seriesSelection.resolvedSeasonID = browsedSeasonID
+                    seriesSelection.updatePlayResolution(.resolved(railTarget))
+                } else if seriesSelection.resolvedSeasonID == browsedSeasonID {
+                    seriesSelection.resolvedSeasonID = nil
+                }
+            }
+            if snapshotSeasonIDs.contains(browsedSeasonID) {
+                ensureSeriesSeasonLoaded(browsedSeasonID, forceRefresh: false)
+            }
+        case .failed:
+            seriesSelection.updateRailTargetID(nil)
+        }
+    }
+
+    /// Returns a verified same-source episode seed for `heroSeasonID` when one
+    /// is already known (e.g. live server resume or navigation-provided initial
+    /// episode) so the Play button can appear immediately while the full season
+    /// list loads.
+    private func immediateHeroSeed(
+        for heroSeasonID: String,
+        detail: Detail,
+        seasons: [MediaItem],
+        initialEpisode: MediaItem?,
+        initialSeasonID: String?
+    ) -> MediaItem? {
+        guard seriesSelection.pendingSwitchTargetSE == nil,
+              let seed = SeriesEpisodeEntry.openingSeed(
+                  for: detail.item,
+                  initialEpisode: initialEpisode,
+                  initialSeasonID: initialSeasonID,
+                  resumeEpisode: detail.serverResumeEpisode
+              ) else { return nil }
+        let seasonNumber = seasons.first { $0.id == heroSeasonID }?.seasonNumber
+        if let candidateSeasonID = seed.seasonID {
+            return candidateSeasonID == heroSeasonID ? seed : nil
+        }
+        if let seasonNumber, let candidateNumber = seed.seasonNumber {
+            return candidateNumber == seasonNumber ? seed : nil
+        }
+        return seed
+    }
+
+    private func ensureSeriesSeasonLoaded(_ seasonID: String, forceRefresh: Bool) {
+        guard !seasonLoadingSuspended else { return }
+        if !forceRefresh, seriesSelection.activeLoadTasks[seasonID] != nil {
+            return
+        }
+        let generation = sourceGeneration
+        let token = UUID()
+        seriesSelection.cancelLoadTask(for: seasonID)
+        seriesSelection.activeLoadTokens[seasonID] = token
+        let task = Task { [weak self] in
+            guard let self else { return }
+            await self.loadEpisodes(for: seasonID, forceRefresh: forceRefresh)
+            guard !Task.isCancelled,
+                  self.sourceGeneration == generation,
+                  self.seriesSelection.activeLoadTokens[seasonID] == token else { return }
+            self.seriesSelection.activeLoadTasks.removeValue(forKey: seasonID)
+            self.seriesSelection.activeLoadTokens.removeValue(forKey: seasonID)
+            self.reconcileSeriesSelection()
+        }
+        seriesSelection.activeLoadTasks[seasonID] = task
     }
 
     /// Starts best-effort alternate-server enrichment off the critical path with a

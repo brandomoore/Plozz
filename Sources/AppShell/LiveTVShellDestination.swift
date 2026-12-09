@@ -143,7 +143,7 @@ struct LiveTVShellDestination: View {
     private var liveTVContent: some View {
         LiveTVCatalogStorageView(
             load: { try LiveTVCatalogStorage.cache(profileID: profileID) },
-            loading: AnyView(LiveTVLoadingSkeleton())
+            loading: AnyView(LiveTVLoadingSkeleton(nativeNavigation: usesNativeNavigation))
         ) { cache in
             LiveTVLibraryRuntimeView(profileID: profileID, profiles: profiles, accounts: accountsProviders) { library in
                 liveTVContent(cache: cache, library: library)

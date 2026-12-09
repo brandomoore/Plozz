@@ -139,14 +139,25 @@ struct PlozziOSItemDetailView: View {
     @ViewBuilder
     private func canonicalDetail(for resolvedItem: MediaItem) -> some View {
         let contextItem = item
+        let initialSeasonID = contextItem.kind == .season
+            ? contextItem.id
+            : contextItem.kind == .episode ? nil : contextItem.seasonID
+        let initialEpisode = presentsEpisodeAsSubject && contextItem.kind == .episode
+            ? contextItem
+            : nil
         let key = PlozziOSDetailViewModelKey(
             itemID: resolvedItem.stablePresentationID,
             libraryOrigin: originSourceAccountID
         )
         let model = try? detailViewModels.value(forKey: key) {
-            try detailEnvironment.makeViewModel(
+            let created = try detailEnvironment.makeViewModel(
                 for: resolvedItem, libraryOrigin: originSourceAccountID
             )
+            created.configureSeriesSelection(
+                initialSeasonID: initialSeasonID,
+                initialEpisode: initialEpisode
+            )
+            return created
         }
         if let model {
             PlozziOSCanonicalItemDetailView(
@@ -155,12 +166,8 @@ struct PlozziOSItemDetailView: View {
                 openingKind: resolvedItem.kind,
                 seerService: seerService,
                 playlistOrigin: playlistOrigin,
-                initialSeasonID: contextItem.kind == .season
-                    ? contextItem.id
-                    : contextItem.kind == .episode ? nil : contextItem.seasonID,
-                initialEpisode: presentsEpisodeAsSubject && contextItem.kind == .episode
-                    ? contextItem
-                    : nil,
+                initialSeasonID: initialSeasonID,
+                initialEpisode: initialEpisode,
                 presentsEpisodeAsSubject: presentsEpisodeAsSubject,
                 openingArtwork: openingArtwork,
                 linkedItem: linkedItem
@@ -307,8 +314,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
     @State private var requestStatusOverride: MediaAvailabilityStatus?
     @State private var sourceOverride: String?
     @State private var versionOverride: String?
-    @State private var seriesPlayTarget: MediaItem?
-    @State private var hasResolvedSeriesPlayTarget = false
     @State private var seasonSheet: PlozziOSSeasonPickerMode?
     @State private var heroPullDistance: CGFloat = 0
     /// True for the duration of a native edge back-swipe. A small vertical
@@ -355,14 +360,10 @@ private struct PlozziOSCanonicalItemDetailView: View {
         self.openingArtwork = openingArtwork
         self.linkedItem = linkedItem
         _viewModel = State(initialValue: viewModel)
-        if let selectedItem = viewModel.state.value?.item {
-            _seriesPlayTarget = State(initialValue:
-                SeriesEpisodeEntry.openingSeed(
-                    for: selectedItem, initialEpisode: initialEpisode,
-                    initialSeasonID: initialSeasonID, resumeEpisode: viewModel.serverResumeEpisode
-                )
-            )
-        }
+    }
+
+    private var seriesPlayTarget: MediaItem? {
+        viewModel.seriesSelection.playTarget
     }
 
     private var contentRefreshSurfaceID: ContentRefreshSurfaceID? {
@@ -545,6 +546,10 @@ private struct PlozziOSCanonicalItemDetailView: View {
             requestError = nil
         }
         .task(id: locale.identifier) {
+            viewModel.configureSeriesSelection(
+                initialSeasonID: initialSeasonID,
+                initialEpisode: initialEpisode
+            )
             viewModel.updateMetadataLanguage(locale.identifier)
             await viewModel.loadIfNeeded()
         }
@@ -567,15 +572,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
                 && !isPreparationSourceSwitching,
             coordinator: playbackPreparation
         )
-        .onChange(of: viewModel.serverResumeEpisode) { _, resume in
-            guard seriesPlayTarget == nil,
-                  let series = viewModel.state.value?.item,
-                  let seed = SeriesEpisodeEntry.openingSeed(
-                      for: series, initialEpisode: initialEpisode,
-                      initialSeasonID: initialSeasonID, resumeEpisode: resume
-                  ) else { return }
-            seriesPlayTarget = seed
-        }
         .modifier(requestPresentation(inRequestSheet: false))
         .youTubeTrailerOpeningFailures(trailerOpening)
         .externalMediaOpeningFailures(externalOpening)
@@ -620,22 +616,16 @@ private struct PlozziOSCanonicalItemDetailView: View {
     }
 
     private func detailContent(_ detail: ItemDetailViewModel.Detail) -> some View {
-        let versionTarget = viewModel.episodeWithEnrichedBadges(seriesPlayTarget ?? detail.item)
+        let seriesTarget = seriesPlayTarget
+        let versionTarget = viewModel.episodeWithEnrichedBadges(seriesTarget ?? detail.item)
         let heroTarget = HeroContentPolicy.detailSubject(focused: versionTarget, root: detail.item)
-        let playableHeroTarget = seriesPlayTarget.map(playbackItem(for:))
+        let playableHeroTarget = seriesTarget.map(playbackItem(for:))
             ?? detailPlayableItem(for: detail.item)
-        let seasons = detail.children.filter { $0.kind == .season }
-        let openingSeasonID = SeriesResume.openingSeasonID(
-            seasons: seasons, episodes: [],
-            selectedSeasonID: nil, preserveSelection: false,
-            initialSeasonID: initialSeasonID, initialEpisode: initialEpisode,
-            resumeEpisode: viewModel.serverResumeEpisode
-        )
-        let showsPlayPlaceholder = !isDiscoveryItem && !hasResolvedSeriesPlayTarget
+        let showsPlayPlaceholder = !isDiscoveryItem
             && DetailPlaybackSelection.showsPlayPlaceholder(
                 for: detail.item, hasPlayTarget: playableHeroTarget != nil,
                 childrenLoaded: detail.childrenLoaded,
-                seasonLoadState: openingSeasonID.map { viewModel.seasonLoadState(for: $0) }
+                seriesResolution: viewModel.seriesSelection.playResolution
             )
         let request = heroRequest(for: detail, hasPlayAction: playableHeroTarget != nil || showsPlayPlaceholder)
         let options = isDiscoveryItem
@@ -746,10 +736,6 @@ private struct PlozziOSCanonicalItemDetailView: View {
                         looseEpisodes: detail.children.filter { $0.kind == .episode },
                         initialSeasonID: initialSeasonID,
                         initialEpisode: initialEpisode,
-                        onPlayTargetChange: {
-                            seriesPlayTarget = $0
-                            hasResolvedSeriesPlayTarget = true
-                        },
                         onPlay: play
                     ))
                 }
@@ -1415,7 +1401,9 @@ private struct PlozziOSCanonicalItemDetailView: View {
 
     private var preparationItem: MediaItem? {
         guard !isDiscoveryItem, let detail = viewModel.state.value,
-              let target = detail.item.kind == .series ? seriesPlayTarget : detail.item,
+              let target = (detail.item.kind == .series || detail.item.kind == .season)
+                ? seriesPlayTarget
+                : detail.item,
               !target.isUpcomingUnaired, !viewModel.hasNoPlaybackStreams(for: target),
               target.sourceAccountID == viewModel.currentSourceForDisplay?.accountID,
               detail.item.kind != .series || target.seriesID == detail.item.id else { return nil }
@@ -2057,22 +2045,12 @@ private struct PlozziOSDownloadAction: View {
 
 struct PlozziOSInlineSeriesBrowser: View {
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var selectedSeasonID: String?
-    @State private var railTargetID: String?
-    /// The season the resting target was settled from, so browsing elsewhere
-    /// leaves the hero where the viewer actually is.
-    @State private var resolvedSeasonID: String?
-    /// Set only for an explicit opening route or a season-tab tap. Scrolling the
-    /// episode rail is browsing, not a season choice, so a return refresh may
-    /// still move to the server's current resume season.
-    @State private var hasExplicitSeasonSelection: Bool
 
     let viewModel: ItemDetailViewModel
     let seasons: [MediaItem]
     let looseEpisodes: [MediaItem]
     let initialEpisode: MediaItem?
     let initialSeasonID: String?
-    let onPlayTargetChange: (MediaItem?) -> Void
     let onPlay: (MediaItem, Bool) -> Void
 
     init(
@@ -2081,7 +2059,7 @@ struct PlozziOSInlineSeriesBrowser: View {
         looseEpisodes: [MediaItem],
         initialSeasonID: String?,
         initialEpisode: MediaItem?,
-        onPlayTargetChange: @escaping (MediaItem?) -> Void,
+        onPlayTargetChange: ((MediaItem?) -> Void)? = nil,
         onPlay: @escaping (MediaItem, Bool) -> Void
     ) {
         self.viewModel = viewModel
@@ -2089,19 +2067,24 @@ struct PlozziOSInlineSeriesBrowser: View {
         self.looseEpisodes = looseEpisodes
         self.initialEpisode = initialEpisode
         self.initialSeasonID = initialSeasonID
-        self.onPlayTargetChange = onPlayTargetChange
         self.onPlay = onPlay
-        _selectedSeasonID = State(
-            initialValue: SeriesEpisodeEntry.seasonID(
+    }
+
+    private var selectedSeasonID: String? {
+        viewModel.seriesSelection.selectedSeasonID
+            ?? SeriesEpisodeEntry.seasonID(
                 initialEpisode: initialEpisode,
                 initialSeasonID: initialSeasonID,
                 seasons: seasons
             )
-        )
-        _railTargetID = State(initialValue: initialEpisode?.id)
-        _hasExplicitSeasonSelection = State(
-            initialValue: initialSeasonID != nil || initialEpisode != nil
-        )
+    }
+
+    private var isSelectedSeasonFailed: Bool {
+        guard !seasons.isEmpty, let selectedSeasonID else { return false }
+        if case .failed = viewModel.seasonLoadState(for: selectedSeasonID) {
+            return true
+        }
+        return false
     }
 
     var body: some View {
@@ -2129,8 +2112,7 @@ struct PlozziOSInlineSeriesBrowser: View {
                         title: { Text(verbatim: $0.title) },
                         tabIdentifier: { "season-\($0.id)" }
                     ) { season in
-                        hasExplicitSeasonSelection = true
-                        selectedSeasonID = season.id
+                        viewModel.selectSeriesSeason(season.id)
                     }
                     .accessibilityLabel("Season")
                     .accessibilityIdentifier("series-season-tabs")
@@ -2141,9 +2123,11 @@ struct PlozziOSInlineSeriesBrowser: View {
                     isLoading: !seasons.isEmpty
                         && selectedSeasonID != nil
                         && displayedEpisodes == nil
+                        && !isSelectedSeasonFailed
                         // A cached page is being restored from disk: hold rather than
                         // paint a skeleton that would be replaced a moment later.
                         && !viewModel.isRestoringSnapshot,
+                    loadFailed: isSelectedSeasonFailed,
                     // Reserve the rail's height on every load AND paint the
                     // shimmering placeholder cards while the episodes are in flight:
                     // an empty reserved band reads as broken, and the sweep is the
@@ -2151,70 +2135,13 @@ struct PlozziOSInlineSeriesBrowser: View {
                     // present from the rail's first frame, so nothing appears or
                     // disappears mid-page — it is replaced in place by the cards.
                     showsSkeleton: true,
-                    currentEpisodeID: railTargetID,
+                    currentEpisodeID: viewModel.seriesSelection.railTargetID ?? initialEpisode?.id,
                     onInteraction: {},
+                    onRetry: selectedSeasonID.map { seasonID in
+                        { viewModel.retrySeriesSeason(seasonID) }
+                    },
                     onPlay: onPlay
                 )
-            }
-            .onChange(of: openingSelectionKey, initial: true) { _, _ in
-                let ids = seasons.map(\.id)
-                selectedSeasonID = SeriesResume.openingSeasonID(
-                    seasons: seasons,
-                    episodes: looseEpisodes,
-                    selectedSeasonID: selectedSeasonID,
-                    preserveSelection: hasExplicitSeasonSelection,
-                    initialSeasonID: initialSeasonID,
-                    initialEpisode: initialEpisode,
-                    resumeEpisode: viewModel.serverResumeEpisode
-                )
-                // A different set of season ids means a different server backing
-                // this show, so the resume point has to be resolved again against
-                // the new source. Leaving the pin in place left the Play button
-                // stuck on the previous server's target — or missing entirely,
-                // since none of those episode ids exist here.
-                if !ids.contains(resolvedSeasonID ?? "") {
-                    resolvedSeasonID = nil
-                    railTargetID = nil
-                }
-                if !hasExplicitSeasonSelection, initialEpisode == nil {
-                    resolvedSeasonID = nil
-                    if let series = viewModel.state.value?.item,
-                       let seed = SeriesEpisodeEntry.openingSeed(
-                           for: series, initialEpisode: initialEpisode,
-                           initialSeasonID: initialSeasonID, resumeEpisode: viewModel.serverResumeEpisode
-                       ) {
-                        onPlayTargetChange(seed)
-                    } else {
-                        publishPlayTarget()
-                    }
-                }
-            }
-            // Key the load to the season *and* the season list. The first task can
-            // run before the children publish (the browser is mounted as soon as the
-            // hero does), in which case the container check returns without loading;
-            // the id then never changed, so the rail stayed on its skeleton until the
-            // viewer switched seasons and back. Re-run when the season set lands too.
-            .task(id: seasonEpisodeLoadKey) {
-                if let selectedSeasonID {
-                    await viewModel.loadEpisodes(for: selectedSeasonID)
-                    // A transient failed/aborted first request leaves the season
-                    // unloaded with the same task key; retry once so the rail does
-                    // not require switching seasons to recover.
-                    if !Task.isCancelled, viewModel.episodes(for: selectedSeasonID) == nil {
-                        await viewModel.loadEpisodes(for: selectedSeasonID, forceRefresh: true)
-                    }
-                }
-                publishPlayTarget()
-            }
-            .onAppear {
-                // Returning from the player (or any covered state) resumes the model
-                // after a season task may already have exited while suspended.
-                if let selectedSeasonID, viewModel.episodes(for: selectedSeasonID) == nil {
-                    Task { await viewModel.loadEpisodes(for: selectedSeasonID) }
-                }
-            }
-            .onChange(of: displayedEpisodes, initial: true) {
-                publishPlayTarget()
             }
             // Rail telemetry (PLZXFAN-gated; counts only). The detail half of the
             // reported reflow is unmeasured, and this is its gate: the rail paints a
@@ -2242,7 +2169,8 @@ struct PlozziOSInlineSeriesBrowser: View {
             }
             .onChange(
                 of: !seasons.isEmpty && selectedSeasonID != nil && displayedEpisodes == nil
-                    && !viewModel.isRestoringSnapshot && hasExplicitSeasonSelection,
+                    && !isSelectedSeasonFailed && !viewModel.isRestoringSnapshot
+                    && viewModel.seriesSelection.hasExplicitSeasonSelection,
                 initial: true
             ) { _, skeleton in
                 if FanoutDiagnostics.isEnabled {
@@ -2257,15 +2185,6 @@ struct PlozziOSInlineSeriesBrowser: View {
         }
     }
 
-    private var seasonEpisodeLoadKey: String {
-        "\(selectedSeasonID ?? "-")#\(seasons.map(\.id).joined(separator: ","))"
-    }
-
-    private var openingSelectionKey: String {
-        let resume = viewModel.serverResumeEpisode
-        return "\(seasons.map(\.id).joined(separator: ","))#\(resume?.id ?? "")#\(resume?.resumePosition ?? 0)"
-    }
-
     private var displayedEpisodes: [MediaItem]? {
         guard let owned = ownedEpisodes else { return nil }
         return owned + upcomingPlaceholders(after: owned)
@@ -2276,6 +2195,9 @@ struct PlozziOSInlineSeriesBrowser: View {
             return looseEpisodes
         }
         guard let selectedSeasonID else { return nil }
+        if case .failed = viewModel.seasonLoadState(for: selectedSeasonID) {
+            return nil
+        }
         return viewModel.episodes(for: selectedSeasonID)
     }
 
@@ -2301,44 +2223,6 @@ struct PlozziOSInlineSeriesBrowser: View {
 
     private var pageInset: CGFloat {
         PlozziOSPageLayout.horizontalInset(for: horizontalSizeClass)
-    }
-
-    /// Browsing another season does not change the pinned Play/Resume target.
-    private func publishPlayTarget() {
-        // `ownedEpisodes` is nil only while a season is loading — switching
-        // season or server passes through it. Publishing nil there cleared the
-        // Play button, and the pin below then prevented it ever coming back, so
-        // the button stayed gone until the original season was revisited. Hold
-        // the last good target across the gap instead; an *empty* season is a
-        // loaded empty array, which still publishes.
-        guard let ownedEpisodes, let series = viewModel.state.value?.item else { return }
-        let playable = ownedEpisodes.filter { SeasonEpisodeList.isLibraryEpisode($0, of: series) }
-        // An explicitly opened episode outranks the resume point.
-        if let loaded = SeriesEpisodeEntry.resolvedOpeningEpisode(
-            initialEpisode: initialEpisode,
-            initialSeasonID: initialSeasonID,
-            resumeEpisode: viewModel.serverResumeEpisode,
-            in: playable
-        ) {
-            resolvedSeasonID = selectedSeasonID
-            railTargetID = loaded.id
-            onPlayTargetChange(loaded)
-            return
-        }
-        // Already settled from the opening season: a later season change is
-        // browsing, not a new resume point.
-        if let resolvedSeasonID, resolvedSeasonID != selectedSeasonID { return }
-        let hasResumePoint = SeriesResume.hasStarted(seasons: seasons, episodes: playable)
-            && !SeriesResume.isFinished(seasons: seasons, episodes: playable)
-        // Both "never started" and "finished" mean start from the beginning, so
-        // Play takes the first episode rather than `nextUp`, which returns the
-        // finale once everything is played.
-        let target = hasResumePoint
-            ? SeriesResume.nextUp(in: playable)
-            : playable.first
-        resolvedSeasonID = target == nil ? nil : selectedSeasonID
-        railTargetID = target?.id
-        onPlayTargetChange(target)
     }
 }
 
@@ -4006,6 +3890,7 @@ struct PlozziOSInlineEpisodeRail: View {
     @State private var scrollPositionID: String?
     let episodes: [MediaItem]?
     let isLoading: Bool
+    var loadFailed: Bool = false
     /// Whether the reserved rail shows its skeleton or only holds the space.
     ///
     /// A first load holds the geometry invisibly: the cards must not push the page
@@ -4015,21 +3900,26 @@ struct PlozziOSInlineEpisodeRail: View {
     var showsSkeleton: Bool = true
     var currentEpisodeID: String? = nil
     let onInteraction: () -> Void
+    var onRetry: (() -> Void)? = nil
     let onPlay: (MediaItem, Bool) -> Void
 
     init(
         episodes: [MediaItem]?,
         isLoading: Bool,
+        loadFailed: Bool = false,
         showsSkeleton: Bool = true,
         currentEpisodeID: String? = nil,
         onInteraction: @escaping () -> Void = {},
+        onRetry: (() -> Void)? = nil,
         onPlay: @escaping (MediaItem, Bool) -> Void
     ) {
         self.episodes = episodes
         self.isLoading = isLoading
+        self.loadFailed = loadFailed
         self.showsSkeleton = showsSkeleton
         self.currentEpisodeID = currentEpisodeID
         self.onInteraction = onInteraction
+        self.onRetry = onRetry
         self.onPlay = onPlay
         _scrollPositionID = State(initialValue: currentEpisodeID)
     }
@@ -4048,7 +3938,18 @@ struct PlozziOSInlineEpisodeRail: View {
     }
 
     @ViewBuilder private var railContent: some View {
-        if let episodes, episodes.isEmpty {
+        if loadFailed {
+            ContentUnavailableView {
+                Label("Unable to load episodes", systemImage: "exclamationmark.triangle")
+            } description: {
+                EmptyView()
+            } actions: {
+                if let onRetry {
+                    Button("Try Again", action: onRetry)
+                }
+            }
+            .frame(minHeight: 180)
+        } else if let episodes, episodes.isEmpty {
             ContentUnavailableView(
                 "No episodes",
                 systemImage: "play.rectangle"

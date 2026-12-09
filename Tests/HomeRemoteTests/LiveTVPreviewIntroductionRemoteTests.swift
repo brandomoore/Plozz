@@ -148,6 +148,50 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         exerciseNativeSidebar(rtl: false)
     }
 
+    func testNativeSidebarClearsChannelNameAndPreviewStaysInHeaderCorner() throws {
+        let app = launch(suite: "GuideMedia.\(UUID())", reset: true, nativeSidebar: true, videoFixture: true)
+        defer { app.terminate() }
+        assertFocused(app.buttons["live-tv-preview-enable"])
+        XCUIRemote.shared.press(.select)
+        assertStatus("chosen-on; playback=true", in: app)
+        _ = focusFirstGuideContent(in: app)
+
+        let image = try XCTUnwrap(app.screenshot().image.cgImage)
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        try VNImageRequestHandler(cgImage: image).perform([request])
+        let words = try XCTUnwrap(request.results)
+        func topLine(_ text: String) throws -> CGRect {
+            try XCTUnwrap(words.filter { $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains(text) == true }
+                .map(\.boundingBox).max(by: { $0.maxY < $1.maxY }), "Missing visible \(text)")
+        }
+        let pill = try topLine("Live TV")
+        let title = try topLine("Fixture channel one")
+        XCTAssertGreaterThan((pill.minY - title.maxY) * app.frame.height, 16,
+                             "The channel name must clear the collapsed tab, including its padding.")
+        XCTAssertGreaterThan(title.midY, 0.6, "Measure the header, not a row label.")
+
+        let w = 192, h = 108
+        let context = try XCTUnwrap(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8,
+            bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let rgb = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+        var points = CGRect.null
+        for y in 0..<h {
+            for x in 0..<w {
+                let i = (y * w + x) * 4
+                if rgb[i] > 220, rgb[i + 1] < 30, rgb[i + 2] > 220 {
+                    points = points.union(CGRect(x: x, y: y, width: 1, height: 1))
+                }
+            }
+        }
+        XCTAssertGreaterThan(points.width, 15, "A ready preview must be visible.")
+        XCTAssertGreaterThan(points.minX, 0.6 * CGFloat(w))
+        XCTAssertLessThan(points.maxY, 0.55 * CGFloat(h))
+        XCTAssertEqual(points.width / max(1, points.height), 16.0 / 9, accuracy: 0.2)
+    }
+
     func testRTLLeadingEdgeRevealsOnlyCategoriesInsideNativeSidebar() {
         exerciseNativeSidebar(rtl: true)
     }
@@ -392,7 +436,7 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
             if iteration == 2 { XCUIRemote.shared.press(leading, forDuration: 0.6) }
             else { XCUIRemote.shared.press(leading) }
             assertFocused(app.buttons[selectedCategory])
-            assertBrowseAlignment(in: app, fullHeight: false)
+            assertBrowseAlignment(in: app)
             assertNativeNavigationCollapsed(in: app)
             XCTAssertTrue(app.buttons[selectedCategory].isEnabled)
             XCTAssertEqual(app.staticTexts["preview-native-focus-visits"].label, nativeFocusVisits,
@@ -443,7 +487,7 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         }
         assertFocused(app.buttons[selectedCategory])
         XCTAssertTrue(app.buttons[selectedCategory].isSelected)
-        assertBrowseAlignment(in: app, fullHeight: false)
+        assertBrowseAlignment(in: app)
         XCTAssertEqual(app.staticTexts["preview-playback-session"].label, playbackID,
                        "Opening and closing native navigation must not replace playback")
     }
@@ -478,18 +522,12 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         return content
     }
 
-    private func assertBrowseAlignment(in app: XCUIApplication, fullHeight: Bool) {
+    private func assertBrowseAlignment(in app: XCUIApplication) {
         let measurement = app.staticTexts["preview-browse-top-alignment"]
         XCTAssertTrue(measurement.waitForExistence(timeout: 5))
-        let values = measurement.label.split(separator: ",").compactMap { Double($0) }
-        XCTAssertEqual(values.count, 3)
-        guard values.count == 3 else { return }
-        XCTAssertEqual(values[0], values[1], accuracy: 1, "Search and active-channel artwork must align")
-        if fullHeight {
-            XCTAssertLessThanOrEqual(values[1], 40, "Native navigation must not reserve a top band")
-            XCTAssertGreaterThanOrEqual(values[1], 24, "Keep a small intentional screen-edge inset")
-        } else if app.buttons["top-navigation-liveTV"].exists {
-            XCTAssertGreaterThanOrEqual(values[1], app.buttons["top-navigation-liveTV"].frame.maxY + 16,
+        guard let headerY = Double(measurement.label) else { return XCTFail("Missing header position") }
+        if app.buttons["top-navigation-liveTV"].exists {
+            XCTAssertGreaterThanOrEqual(headerY, app.buttons["top-navigation-liveTV"].frame.maxY + 16,
                                         "Guide controls must clear the horizontal navigation strip.")
             let bar = app.descendants(matching: .any)["top-navigation"]
             let lastItem = app.buttons["top-navigation-search"]
@@ -503,8 +541,7 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
             XCTAssertEqual(app.buttons["live-tv-search"].frame.minX, 80, accuracy: 1,
                            "Centering a short bar must not move the guide's title-safe content keyline.")
         } else {
-            XCTAssertEqual(values[1] - values[2], 16, accuracy: 1,
-                           "Keep sixteen points below the actual native content inset")
+            XCTAssertGreaterThanOrEqual(headerY, 136, "The guide must clear the collapsed native tab.")
         }
     }
 
@@ -598,7 +635,8 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
     private func launch(
         suite: String, reset: Bool = false, secondProfile: Bool = false, rtl: Bool = false,
         nativeSidebar: Bool = false, savedMultiviews: Bool = false, nativeTopBar: Bool = false,
-        refreshCatalog: Bool = false, emptySources: Bool = false, changesStartView: Bool = false
+        refreshCatalog: Bool = false, emptySources: Bool = false, changesStartView: Bool = false,
+        videoFixture: Bool = false
     ) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
@@ -614,6 +652,7 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
           + (nativeTopBar ? ["--preview-native-top-bar"] : [])
           + (refreshCatalog ? ["--preview-refresh-catalog"] : [])
           + (emptySources ? ["--preview-empty-sources"] : [])
+          + (videoFixture ? ["--preview-video-fixture"] : [])
         app.launch()
         return app
     }

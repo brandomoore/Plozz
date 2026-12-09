@@ -63,6 +63,10 @@ Time labels start at
 their tick, flush with the corresponding cell edge. While a TV preview connects
 or buffers, its player supplies a small activity indicator beside the matching
 channel's header metadata, without resizing the title or guide.
+On Apple TV, the upper trailing corner shows the focused programme's picture
+until its live preview has video. Missing artwork, a channel logo without a
+programme image, or a failed image leaves the corner empty. These changes do
+not move the channel name or rows; the native sidebar's tab sits above the name.
 The TV logo column is 140 points wide. Artwork has 20-point side
 clearance and four-point vertical clearance, giving compact marks more height
 without letting wide marks crowd the edges. Stacked wordmarks fit within the
@@ -440,8 +444,8 @@ Automatic entry reuses the account's saved channel catalog. Explicit Refresh
 channels, Refresh sources, and retry actions bypass that cache and await the
 replacement, including when the saved playlist has no channels.
 
-Search and the active-channel artwork stay aligned, with an additional 16-point
-clearance below native navigation. Pinned navigation keeps its existing inset.
+Search and the guide keep clearance below native navigation. Pinned navigation
+keeps its existing inset.
 The full-height source/Search/categories pane collapses when focus enters the TV
 guide and returns on a leading-edge move. The pane slides and fades as one unit
 over 0.28 seconds while the guide resizes; Reduce Motion suppresses the animation.

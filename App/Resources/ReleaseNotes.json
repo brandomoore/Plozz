@@ -2,6 +2,31 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/076.10",
+      "version": "2026.12.8",
+      "marketingVersion": "2026.11.29",
+      "build": "76.10",
+      "releasedAt": "2026-12-08",
+      "sections": [
+        {
+          "category": "Updated",
+          "items": [
+            "Search gives better matches for franchise titles and shows a person’s work ahead of unrelated results when you search by last name.",
+            "With Jellyfin, the first Trending posters in Discover appear without waiting for the whole row.",
+            {"text": "On iPhone, choose a version in portrait before the video rotates to landscape.", "platforms": ["iOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            {"text": "The Play button and quality badges on a show’s detail page could stay hidden until you scrolled.", "platforms": ["iOS"]},
+            {"text": "The Live TV guide shows program artwork or a live preview in the corner, and the sidebar no longer covers the channel name.", "platforms": ["tvOS"]},
+            {"text": "When an episode ended, Up Next could prevent you from choosing a version of the next episode.", "platforms": ["tvOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/076.9",
       "version": "2026.12.7",
       "marketingVersion": "2026.11.29",

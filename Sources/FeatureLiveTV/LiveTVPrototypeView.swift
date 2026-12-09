@@ -76,6 +76,9 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     @State private var imports: LiveTVPrototypeImportModel
     @State private var playback: LiveTVPlaybackCoordinator
     @State private var previewActivity: LiveTVPreviewActivity?
+    #if os(tvOS)
+    @State private var previewVideoID: UUID?
+    #endif
     @State private var playbackResolvers: LiveTVPlaybackResolverContext
     @State private var sourceAuthority: LiveTVPlaybackSourceAuthority
     @State private var appliedSourceAuthorizationID: String?
@@ -416,6 +419,12 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             )
             let backgroundFrame = displayFrame ?? layout.bounds
             let expanded = multiviewSelection == nil && (preview.isExpanded || multiview.isEnabled)
+            #if os(tvOS)
+            let inGuide = !expanded && !isMultiviewWorkspace
+            let singleVideoFrame = inGuide ? layout.guideMediaFrame : backgroundFrame
+            #else
+            let singleVideoFrame = expanded ? backgroundFrame : layout.videoFrame
+            #endif
             #if os(iOS)
             let playerTransition: Animation? = reduceMotion ? nil : .smooth(duration: 0.35)
             #else
@@ -442,7 +451,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                                 aspectRatios: LiveTVMultiviewGeometry.aspectRatios(in: multiview.panes)
                             )
                             .offsetBy(dx: layout.bounds.minX, dy: layout.bounds.minY)
-                            : (expanded || displayFrame != nil ? backgroundFrame : layout.videoFrame)
+                            : singleVideoFrame
                         #if os(tvOS)
                         let roundsPicture = usesMultiviewLayout && multiview.expandedPaneID == nil
                         let videoFrame = roundsPicture
@@ -487,12 +496,14 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                     #endif
                     #if os(tvOS)
                     .modifier(PrototypeVideoPlacement(frame:
-                        !usesMultiviewLayout && layoutDirection == .rightToLeft
+                        !usesMultiviewLayout && !inGuide && layoutDirection == .rightToLeft
                             ? CGRect(x: geometry.size.width - videoFrame.maxX, y: videoFrame.minY,
                                      width: videoFrame.width, height: videoFrame.height)
                             : containerFrame, focus: focus))
                     .animation(nil, value: usesMultiviewLayout)
                     .animation(nil, value: multiviewFocusPresented)
+                    .opacity(!inGuide || (showsGuideVideo && previewVideoID == prepared.id) ? 1 : 0)
+                    .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsGuideVideo)
                     .animation(multiview.isEditingLayout ? nil : playerTransition, value: multiview.isEditingLayout)
                     #else
                     .position(
@@ -554,7 +565,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                             ? geometry.size.width - backgroundFrame.midX : backgroundFrame.midX,
                         y: backgroundFrame.midY
                     )
-                    .opacity(expanded || playback.preparation.current == nil ? 0 : 1)
+                    .opacity(expanded || inGuide || playback.preparation.current == nil ? 0 : 1)
                     .animation(isMultiviewWorkspace && expanded ? nil : playerTransition, value: expanded)
                 #endif
 
@@ -672,6 +683,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         }
         #if os(tvOS)
         .onPreferenceChange(LiveTVPreviewActivityKey.self) { previewActivity = $0 }
+        .onPreferenceChange(LiveTVPreviewVideoKey.self) { previewVideoID = $0 }
         #endif
         .environment(\.themePalette, palette)
         .tint(palette.accent)
@@ -1912,7 +1924,8 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 watch: { if let id = heroChannel?.id { tune(id) } },
                 watchTitle: multiviewSelection?.title,
                 isLoading: isInitialCatalogLoading,
-                activityLabel: previewActivity?.channelID == heroChannel?.id ? previewActivity?.label : nil
+                activityLabel: previewActivity?.channelID == heroChannel?.id ? previewActivity?.label : nil,
+                showsProgrammeArtwork: !showsGuideVideo && !isSearching
             )
             .opacity(isSearching ? 0 : 1)
             .allowsHitTesting(!isSearching)
@@ -2208,6 +2221,17 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         if let focusedProgram, focusedProgram.channelID == heroChannel?.id { return focusedProgram }
         return heroChannel.flatMap { model.currentProgram(for: $0.id) }
     }
+
+    #if os(tvOS)
+    private var showsGuideVideo: Bool {
+        guard !isSearching, let current = playback.preparation.current, current.archiveProgram == nil,
+              current.id == previewVideoID,
+              current.channel.id == heroChannel?.id else { return false }
+        guard let focusedProgram else { return true }
+        return focusedProgram.channelID == current.channel.id
+            && focusedProgram.id == model.currentProgram(for: current.channel.id)?.id
+    }
+    #endif
 
     private var heroIsGuideOnly: Bool {
         guard let channel = heroChannel, let reference = imports.serverChannelReferences[channel.id] else {
