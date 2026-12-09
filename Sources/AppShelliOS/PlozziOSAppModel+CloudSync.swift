@@ -173,8 +173,9 @@ extension PlozziOSAppModel {
                 out[SyncRecordKey(kind: .removal, id: id).recordName] = data
             }
         }
+        let photoSources = ProfilePhotoSourceSyncMap(accounts: accountsProviders.accounts)
         for p in profiles.profilesForSync {
-            if let data = CanonicalJSON.encode(ProfileSyncDTO(profile: p)) {
+            if let data = CanonicalJSON.encode(ProfileSyncDTO(profile: p, photoSources: photoSources)) {
                 out[SyncRecordKey(kind: .profile, id: p.id).recordName] = data
             }
             let membershipKey = SyncRecordKey(kind: .membership, id: p.id).recordName
@@ -326,7 +327,9 @@ extension PlozziOSAppModel {
             for profileID in profileDeletes {
                 removeMediaAliases(forProfileID: profileID)
             }
-            profiles.applySyncedProfileDTOs(profileUpserts, deletions: profileDeletes)
+            profiles.applySyncedProfileDTOs(
+                profileUpserts, deletions: profileDeletes,
+                photoSources: ProfilePhotoSourceSyncMap(accounts: accountsProviders.accounts))
             // A profile can arrive in a LATER batch than its membership, so that
             // membership was applied with no profile to record the identity
             // question against — and being already persisted, an identical later

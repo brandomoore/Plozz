@@ -87,8 +87,7 @@ public struct ProfileDraft: Equatable, Sendable {
         // removed) since the editor opened.
         let migratedWhileEditing = avatarPhotoSource == nil && avatarImageURL != nil && profile.avatarPhotoSource != nil
         if !migratedWhileEditing && (avatarPhotoSource == nil || avatarPhotoSource != profile.avatarPhotoSource) {
-            profile.avatarImageURL = avatarImageURL
-            profile.avatarPhotoSource = avatarPhotoSource
+            profile.setAvatarPhoto(avatarImageURL, source: avatarPhotoSource)
         }
         profile.avatarEmoji = avatarEmoji
         profile.avatarEmojiColorIndex = avatarEmojiColorIndex

@@ -446,7 +446,7 @@ public struct ProfileSyncDTO: Codable, Hashable, Sendable {
     public var isAwaitingSetup: Bool?
     public var plexHomeImportIdentity: PlexHomeImportIdentity?
 
-    public init(profile p: Profile) {
+    public init(profile p: Profile, photoSources: ProfilePhotoSourceSyncMap = .identity) {
         self.id = p.id
         self.name = p.name
         self.avatarSymbol = p.avatarSymbol
@@ -454,9 +454,12 @@ public struct ProfileSyncDTO: Codable, Hashable, Sendable {
         self.createdAt = p.createdAt
         // SECURITY: an avatar image URL may embed a bearer token (e.g. Jellyfin
         // `?api_key=…`). Strip it before syncing; never publish a credential.
-        // A selected server identity travels; each device fetches its own pixels.
-        self.avatarImageURL = p.avatarPhotoSource == nil ? SyncURLSanitizer.sanitize(string: p.avatarImageURL) : nil
-        avatarPhotoSource = p.avatarPhotoSource
+        // A selected server identity travels with its public fallback; each device
+        // fetches its own pixels, but older or not-yet-refreshed peers can still
+        // render the photo instead of erasing it.
+        self.avatarImageURL = SyncURLSanitizer.sanitize(
+            string: p.avatarPhotoSource == nil ? p.avatarImageURL : p.avatarPhotoFallbackURL)
+        avatarPhotoSource = photoSources.synced(p.avatarPhotoSource)
         self.avatarEmoji = p.avatarEmoji
         self.avatarEmojiColorIndex = p.avatarEmojiColorIndex
         self.lock = p.lock
@@ -471,7 +474,8 @@ public struct ProfileSyncDTO: Codable, Hashable, Sendable {
 
     /// Merge this DTO's cosmetic fields into an existing profile, preserving ALL
     /// device-local fields (Plex Home / Seerr / bindings / linkedAccountID).
-    public func merged(into existing: Profile) -> Profile {
+    public func merged(into existing: Profile, photoSources: ProfilePhotoSourceSyncMap = .identity) -> Profile {
+        let avatarPhotoSource = photoSources.local(avatarPhotoSource)
         var p = existing
         p.name = name
         p.avatarSymbol = avatarSymbol
@@ -485,7 +489,7 @@ public struct ProfileSyncDTO: Codable, Hashable, Sendable {
         // token, while a genuinely different remote avatar still replaces it. Keeps
         // capture==apply: capture re-strips the local URL back to `cleanIncoming`.
         if let avatarPhotoSource, avatarPhotoSource == existing.avatarPhotoSource {
-            p.avatarImageURL = existing.avatarImageURL
+            p.avatarImageURL = existing.avatarImageURL ?? cleanIncoming
         } else if let local = existing.avatarImageURL,
            SyncURLSanitizer.sanitize(string: local) == cleanIncoming {
             p.avatarImageURL = local
@@ -494,6 +498,7 @@ public struct ProfileSyncDTO: Codable, Hashable, Sendable {
         }
         p.avatarEmoji = avatarEmoji
         p.avatarPhotoSource = avatarPhotoSource
+        p.avatarPhotoFallbackURL = avatarPhotoSource == nil ? nil : cleanIncoming
         p.avatarEmojiColorIndex = avatarEmojiColorIndex
         let localRevision = existing.effectiveLockRevision
         if let incomingRevision = lockRevision {
@@ -534,11 +539,13 @@ public struct ProfileSyncDTO: Codable, Hashable, Sendable {
     }
 
     /// A fresh profile from this DTO (for a profile that doesn't exist locally yet).
-    public func makeProfile() -> Profile {
-        Profile(
+    public func makeProfile(photoSources: ProfilePhotoSourceSyncMap = .identity) -> Profile {
+        let avatarPhotoSource = photoSources.local(avatarPhotoSource)
+        let avatarImageURL = SyncURLSanitizer.sanitize(string: avatarImageURL)
+        var profile = Profile(
             id: id, name: name, avatarSymbol: avatarSymbol, colorIndex: colorIndex,
             createdAt: createdAt,
-            avatarImageURL: SyncURLSanitizer.sanitize(string: avatarImageURL),
+            avatarImageURL: avatarImageURL,
             avatarPhotoSource: avatarPhotoSource,
             avatarEmoji: avatarEmoji, avatarEmojiColorIndex: avatarEmojiColorIndex,
             lock: lock, lockRevision: lockRevision,
@@ -546,5 +553,7 @@ public struct ProfileSyncDTO: Codable, Hashable, Sendable {
             kidsProfileRevision: kidsProfileRevision,
             isKidsProfile: isKidsProfile, isAwaitingSetup: isAwaitingSetup,
             plexHomeImportIdentity: plexHomeImportIdentity)
+        if avatarPhotoSource != nil { profile.avatarPhotoFallbackURL = avatarImageURL }
+        return profile
     }
 }

@@ -852,8 +852,8 @@ public final class PlexHomeUsersModel {
                 var linked = existing
                 if matches[index] == nil && !useNewProfile {
                     linked.name = user.name
-                    linked.avatarImageURL = user.avatarURL?.absoluteString
-                    linked.avatarPhotoSource = .init(accountID: owner.id, homeUserID: user.id)
+                    linked.setAvatarPhoto(user.avatarURL?.absoluteString,
+                                          source: .init(accountID: owner.id, homeUserID: user.id))
                     linked.needsSetup = true
                 }
                 for id in targets where linked.homeUserBinding(forPlexAccount: id) == nil {

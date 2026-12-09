@@ -128,7 +128,16 @@ final class ServerPhotoRefresh {
         }
         try check()
         if let snapshot { try ProfilePhotoCache.shared.save(snapshot) }
-        try profiles.applyServerPhoto(snapshot?.url, source: source, legacySource: aliases.source)
+        var publicURL: URL?
+        if case .publicURL(let url) = photo { publicURL = url }
+        let localAccountIDs = Set(hub.accounts.map(\.id))
+        // Sources written by another device's account record (legacy per-device IDs)
+        // would otherwise never refresh here and stay a placeholder.
+        try profiles.applyServerPhoto(snapshot?.url, source: source, publicURL: publicURL, relinks: { foreign in
+            guard !localAccountIDs.contains(foreign.accountID) else { return false }
+            if foreign.accountID == account.mediaLinkSourceID { return foreign.homeUserID == source.homeUserID }
+            return account.server.provider == .plex && source.homeUserID != nil && foreign.homeUserID == source.homeUserID
+        }, legacySource: aliases.source)
         try hub.applyAccountPhoto(snapshot?.url, homeUserID: source.homeUserID, expected: account)
     }
 }

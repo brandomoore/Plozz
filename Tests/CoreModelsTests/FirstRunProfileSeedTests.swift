@@ -41,7 +41,7 @@ final class FirstRunProfileSeedModelTests: XCTestCase {
         let reopened = ProfilesModel(store: ProfileStore(defaults: defaults)).activeProfile
         XCTAssertEqual(reopened.avatarImageURL, new.absoluteString)
         let portable = ProfileSyncDTO(profile: reopened)
-        XCTAssertNil(portable.avatarImageURL)
+        XCTAssertEqual(portable.avatarImageURL, new.absoluteString)
         XCTAssertEqual(portable.makeProfile().avatarPhotoSource, source)
         XCTAssertEqual(portable.merged(into: reopened).avatarImageURL, new.absoluteString)
         XCTAssertNil(reopened.homeUserBinding(forPlexAccount: source.accountID))
@@ -53,6 +53,21 @@ final class FirstRunProfileSeedModelTests: XCTestCase {
         model.update(emoji)
         try model.applyServerPhoto(new, source: source) { _ in nil }
         XCTAssertEqual(model.activeProfile, emoji)
+    }
+
+    func testRefreshRelinksPhotoSourceWrittenByAnotherDevice() throws {
+        let model = ProfilesModel(store: ProfileStore(defaults: makeDefaults()))
+        var profile = model.activeProfile
+        profile.setAvatarPhoto("https://plex.tv/users/kid/avatar", source: .init(accountID: "other-device", homeUserID: "kid"))
+        model.update(profile)
+        let local = ProfilePhotoSource(accountID: "this-device", homeUserID: "kid")
+        let cached = URL(string: "plozz-profile-photo://owner/revision")!
+        let publicURL = URL(string: "https://plex.tv/users/kid/avatar?v=2")!
+        try model.applyServerPhoto(cached, source: local, publicURL: publicURL,
+                                   relinks: { $0.homeUserID == "kid" }) { _ in nil }
+        XCTAssertEqual(model.activeProfile.avatarPhotoSource, local)
+        XCTAssertEqual(model.activeProfile.avatarImageURL, cached.absoluteString)
+        XCTAssertEqual(ProfileSyncDTO(profile: model.activeProfile).avatarImageURL, publicURL.absoluteString)
     }
 
     private func makeDefaults() -> UserDefaults {

@@ -9,6 +9,46 @@ public struct ProfilePhotoSource: Codable, Hashable, Sendable {
         self.accountID = accountID
         self.homeUserID = homeUserID
     }
+
+    /// Device-local thumbnails written by the app's profile photo cache.
+    public static let cachedPhotoScheme = "plozz-profile-photo"
+
+    public static func isCachedPhotoURL(_ url: String?) -> Bool {
+        guard let url, let scheme = URLComponents(string: url)?.scheme else { return false }
+        return scheme.lowercased() == cachedPhotoScheme
+    }
+}
+
+/// Translates photo sources between this device's account IDs and the
+/// device-independent account identity used in synced profile records.
+/// Unknown accounts pass through unchanged so a round trip is exact.
+public struct ProfilePhotoSourceSyncMap: Sendable {
+    private let toSynced: [String: String]
+    private let toLocal: [String: String]
+
+    public static let identity = Self(accounts: [])
+
+    public init(accounts: [Account]) {
+        var toSynced: [String: String] = [:]
+        var toLocal: [String: String] = [:]
+        for account in accounts {
+            let shared = account.mediaLinkSourceID
+            toSynced[account.id] = shared
+            if toLocal[shared] == nil { toLocal[shared] = account.id }
+        }
+        self.toSynced = toSynced
+        self.toLocal = toLocal
+    }
+
+    public func synced(_ source: ProfilePhotoSource?) -> ProfilePhotoSource? {
+        guard let source, let shared = toSynced[source.accountID] else { return source }
+        return .init(accountID: shared, homeUserID: source.homeUserID)
+    }
+
+    public func local(_ source: ProfilePhotoSource?) -> ProfilePhotoSource? {
+        guard let source, let id = toLocal[source.accountID] else { return source }
+        return .init(accountID: id, homeUserID: source.homeUserID)
+    }
 }
 
 public enum ServerProfilePhoto: Sendable {

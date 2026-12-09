@@ -1087,7 +1087,8 @@ public final class ProfilesModel {
     /// reproduces the exact same canonical bytes (the round-trip invariant). The
     /// original/default profile follows the same deletion rules as every other
     /// profile. A last-known deletion waits for the rest of a split cloud roster.
-    public func applySyncedProfileDTOs(_ upserts: [String: ProfileSyncDTO], deletions: Set<String>) {
+    public func applySyncedProfileDTOs(_ upserts: [String: ProfileSyncDTO], deletions: Set<String>,
+                                       photoSources: ProfilePhotoSourceSyncMap = .identity) {
         // Captured before the apply, so the fall-through below can tell whether
         // the profile leaving was a restricted one.
         let outgoingActive = activeProfile
@@ -1102,10 +1103,10 @@ public final class ProfilesModel {
         for (id, dto) in upserts {
             guard !deletions.contains(id) else { continue }
             if let existing = byID[id] {
-                let merged = dto.merged(into: existing)
+                let merged = dto.merged(into: existing, photoSources: photoSources)
                 if merged != existing { byID[id] = merged; changed = true }
             } else {
-                var profile = dto.makeProfile()
+                var profile = dto.makeProfile(photoSources: photoSources)
                 profile.excludesLegacySourceInheritance = true
                 byID[id] = profile; order.append(id); changed = true
             }
@@ -1168,14 +1169,19 @@ public final class ProfilesModel {
         profiles = updated
     }
 
-    public func applyServerPhoto(_ url: URL?, source: ProfilePhotoSource,
+    /// `relinks` claims a source this device can't resolve (written by another
+    /// device's account) when it names the same server user as `source`.
+    public func applyServerPhoto(_ url: URL?, source: ProfilePhotoSource, publicURL: URL? = nil,
+                                 relinks: (ProfilePhotoSource) -> Bool = { _ in false },
                                  legacySource: (String?) -> ProfilePhotoSource?) throws {
         var updated = profiles
         for index in updated.indices where updated[index].pendingSyncedDeletion != true {
             let current = updated[index]
-            if (current.avatarPhotoSource ?? legacySource(current.avatarImageURL)) == source {
-                updated[index].avatarPhotoSource = source
-                updated[index].avatarImageURL = url?.absoluteString
+            let matches = current.avatarPhotoSource.map { $0 == source || relinks($0) }
+                ?? (legacySource(current.avatarImageURL) == source)
+            if matches {
+                updated[index].setAvatarPhoto(url?.absoluteString, source: source,
+                                              publicURL: url == nil ? nil : publicURL?.absoluteString)
             }
         }
         guard updated != profiles else { return }
@@ -1219,10 +1225,13 @@ public final class ProfilesModel {
         guard var profile = profiles.first else { return nil }
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedName.isEmpty { profile.name = trimmedName }
-        if let photoSource { profile.avatarPhotoSource = photoSource }
-        if let avatarImageURL,
-           !avatarImageURL.trimmingCharacters(in: .whitespaces).isEmpty {
-            profile.avatarImageURL = avatarImageURL
+        let photoURL = avatarImageURL.flatMap {
+            $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0
+        } ?? profile.avatarImageURL
+        if let photoSource {
+            profile.setAvatarPhoto(photoURL, source: photoSource)
+        } else {
+            profile.avatarImageURL = photoURL
         }
         update(profile)
         return profile

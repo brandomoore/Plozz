@@ -86,6 +86,9 @@ public struct Profile: Codable, Hashable, Identifiable, Sendable {
     /// so older profile JSON without this field migrates to `nil` cleanly.
     public var avatarImageURL: String?
     public var avatarPhotoSource: ProfilePhotoSource?
+    /// Credential-free public URL for a source-backed photo. Synced in place of a
+    /// device-local cached thumbnail so peers can render it before their own refresh.
+    public var avatarPhotoFallbackURL: String?
 
     /// Optional emoji used as the profile avatar (opt-in). When non-nil the
     /// avatar renders this emoji as text on the colored tile — native Apple
@@ -380,6 +383,7 @@ public struct Profile: Codable, Hashable, Identifiable, Sendable {
         self.plexHomeUserBindings = plexHomeUserBindings
         self.avatarImageURL = avatarImageURL
         self.avatarPhotoSource = avatarPhotoSource
+        self.avatarPhotoFallbackURL = Self.photoFallback(avatarImageURL, source: avatarPhotoSource, publicURL: nil)
         self.avatarEmoji = avatarEmoji
         self.avatarEmojiColorIndex = avatarEmojiColorIndex
         self.seerrUserID = seerrUserID
@@ -864,6 +868,19 @@ extension Profile {
     /// single-mapping fields are mirrored to the just-written entry so older
     /// readers still see a coherent (most-recent) selection. Clearing the
     /// last entry clears the legacy fields too.
+    /// Sets the photo with its subscription. The fallback comes from `publicURL`,
+    /// or from a public `url`; a device-local cached thumbnail never travels.
+    public mutating func setAvatarPhoto(_ url: String?, source: ProfilePhotoSource?, publicURL: String? = nil) {
+        avatarImageURL = url
+        avatarPhotoSource = source
+        avatarPhotoFallbackURL = Self.photoFallback(url, source: source, publicURL: publicURL)
+    }
+
+    private static func photoFallback(_ url: String?, source: ProfilePhotoSource?, publicURL: String?) -> String? {
+        guard source != nil else { return nil }
+        return SyncURLSanitizer.sanitize(string: publicURL ?? (ProfilePhotoSource.isCachedPhotoURL(url) ? nil : url))
+    }
+
     public func settingHomeUserBinding(_ binding: PlexHomeUserBinding?, forPlexAccount accountID: String) -> Profile {
         var copy = self
         if let origin = copy.plexHomeImportIdentity, binding?.homeUserID != origin.homeUserID {
