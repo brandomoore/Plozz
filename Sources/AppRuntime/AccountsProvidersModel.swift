@@ -858,13 +858,16 @@ public final class AccountsProvidersModel {
             registry.updateServerAddresses(accountID: addressAccountID,
                                            alternatives: account.server.alternateConnectionURLs ?? [])
         } else {
-            // Silo locators refer to grants owned by the instance that negotiated
-            // them. An unchanged login must survive refreshes on either side of start.
+            // Silo locators own playback grants, and share views retain their
+            // provider for browsing and playback. Keep those providers alive
+            // while their full resolution context still matches.
             let retained = updated.compactMap { account -> ProviderResolutionContext? in
-                guard account.server.provider == .silo, viewer == lastReloadedViewer,
+                let isMediaShare = account.server.provider == .mediaShare
+                guard isMediaShare || account.server.provider == .silo, viewer == lastReloadedViewer,
                       localProviders == nil, !accountSelectionIsUnavailable,
                       activeAccountIDs.contains(account.id), selectedIDs.contains(account.id),
-                      let token = tokenResolver(account.id), !token.isEmpty else { return nil }
+                      // Guest shares expose a confirmed, empty credential.
+                      let token = tokenResolver(account.id), isMediaShare || !token.isEmpty else { return nil }
                 return providerResolutionContext(for: account, token: token)
             }
             registry.invalidateCache(preserving: retained)
