@@ -53,6 +53,11 @@ household multi-user UI on top of `CoreModels.ProfileStore`.
   An unchanged URL can return new pixels. Thumbnails are cached locally without
   credentials. Offline or failed requests keep the last photo; a confirmed
   removal restores the fallback without forgetting the selection.
+  When Plex refuses Home roster access with a server-scoped token, saved
+  public Plex thumbnails can refresh without switching users. An untouched
+  suggested avatar follows the linked identity, or a single explicitly selected
+  non-Plex login when there is no other identity. An ambiguous household
+  selection never chooses a photo. Picking a symbol or emoji opts out.
 - `ProfileActionsList` — shared profile management actions. Settings pages use
   separate native groups for appearance/locks/Kids, device-wide automatic sign-in,
   and deletion; mobile groups own row insets rather than wrapping padded rows.

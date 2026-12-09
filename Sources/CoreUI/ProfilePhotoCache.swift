@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 /// One small, atomic thumbnail per server identity. URLs contain no credentials,
 /// local paths or server addresses and change when the actual image bytes change.
 public struct ProfilePhotoCache: Sendable {
-    public static let scheme = "plozz-profile-photo"
+    public static let scheme = ProfilePhotoSource.cachedPhotoScheme
     public static let shared = Self(directory: FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         .appendingPathComponent("ServerProfilePhotos", isDirectory: true))
     let directory: URL

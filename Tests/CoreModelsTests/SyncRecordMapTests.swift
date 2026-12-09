@@ -69,6 +69,45 @@ final class SyncRecordMapTests: XCTestCase {
         ).plexHomeImportIdentity)
     }
 
+    func testSourcedPhotoSyncsPublicFallbackInsteadOfDeviceCache() {
+        let source = ProfilePhotoSource(accountID: "acct", homeUserID: "kid")
+        var local = Profile(id: "P1", name: "Kid")
+        local.setAvatarPhoto("plozz-profile-photo://owner/rev", source: source,
+                             publicURL: "https://plex.tv/users/kid/avatar?X-Plex-Token=secret")
+        let dto = ProfileSyncDTO(profile: local)
+        XCTAssertEqual(dto.avatarImageURL, "https://plex.tv/users/kid/avatar")
+        XCTAssertEqual(ProfileSyncDTO(profile: dto.merged(into: local)), dto)
+        XCTAssertEqual(dto.merged(into: local).avatarImageURL, local.avatarImageURL)
+
+        // A peer that hasn't refreshed yet renders the public photo immediately.
+        let peer = dto.makeProfile()
+        XCTAssertEqual(peer.avatarImageURL, "https://plex.tv/users/kid/avatar")
+        XCTAssertEqual(ProfileSyncDTO(profile: peer), dto)
+
+        // An older peer drops the source but echoes the photo instead of erasing it.
+        var echo = dto
+        echo.avatarPhotoSource = nil
+        let adopted = echo.merged(into: local)
+        XCTAssertEqual(adopted.avatarImageURL, "https://plex.tv/users/kid/avatar")
+        XCTAssertNil(adopted.avatarPhotoSource)
+        XCTAssertEqual(ProfileSyncDTO(profile: adopted), echo)
+    }
+
+    func testPhotoSourceSyncsDeviceIndependentAccountIdentity() {
+        let server = MediaServer(id: "machine", name: "Home", baseURL: URL(string: "http://x")!, provider: .plex)
+        let account = Account(id: "legacy-random", server: server, userID: "7", userName: "Owner", deviceID: "d")
+        let map = ProfilePhotoSourceSyncMap(accounts: [account])
+        var profile = Profile(id: "P1", name: "Kid")
+        profile.setAvatarPhoto("https://plex.tv/a", source: .init(accountID: account.id, homeUserID: "kid"))
+        let dto = ProfileSyncDTO(profile: profile, photoSources: map)
+        XCTAssertEqual(dto.avatarPhotoSource, .init(accountID: "plex|machine|7", homeUserID: "kid"))
+        XCTAssertEqual(dto.makeProfile(photoSources: map).avatarPhotoSource, profile.avatarPhotoSource)
+        XCTAssertEqual(ProfileSyncDTO(profile: dto.merged(into: profile, photoSources: map), photoSources: map), dto)
+        let unknown = ProfilePhotoSource(accountID: "elsewhere")
+        XCTAssertEqual(map.local(unknown), unknown)
+        XCTAssertEqual(map.synced(unknown), unknown)
+    }
+
     func testProfileDTOExcludesDeviceLocalFields() {
         var p = Profile(name: "Kid", avatarSymbol: "star.fill", colorIndex: 3,
                         avatarEmoji: "🦊", avatarEmojiColorIndex: 7)

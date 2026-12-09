@@ -460,7 +460,7 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
         }
         guard existing.isEmpty else { return existing.sorted { $0.createdAt < $1.createdAt } }
 
-        let profile = Profile(
+        var profile = Profile(
             id: Self.defaultProfileID,
             name: defaultName,
             createdAt: Date(timeIntervalSince1970: 0), // sorts first, ahead of any later profile
@@ -469,6 +469,7 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
             // layered on later by `seedDefaultProfileIdentity` and wins).
             avatarEmoji: Profile.randomAvatarEmoji()
         )
+        profile.avatarPhotoDeclined = false
         saveProfilesLocked([profile])
         // Intentionally does *not* persist `activeProfileIDKey`: creating the
         // default profile is not an explicit user pick. The active id is only
@@ -940,6 +941,7 @@ public final class ProfilesModel {
         avatarPhotoSource: ProfilePhotoSource? = nil,
         avatarEmoji: String? = nil,
         avatarEmojiColorIndex: Int? = nil,
+        avatarPhotoDeclined: Bool? = nil,
         /// Set at CREATION, not by a follow-up `update`, so the profile is never
         /// durably present without it. A second write can fail (or the app can be
         /// killed between the two), and a persisted profile with no gate inherits
@@ -966,6 +968,7 @@ public final class ProfilesModel {
             avatarEmojiColorIndex: avatarEmojiColorIndex,
             plexHomeImportIdentity: plexHomeImportIdentity
         )
+        profile.avatarPhotoDeclined = avatarPhotoDeclined
         profile.isAwaitingSetup = isAwaitingSetup
         profile.excludesLegacySourceInheritance = true
         // Through the revisioned setter, so a profile is never born with a Kids
@@ -1087,7 +1090,8 @@ public final class ProfilesModel {
     /// reproduces the exact same canonical bytes (the round-trip invariant). The
     /// original/default profile follows the same deletion rules as every other
     /// profile. A last-known deletion waits for the rest of a split cloud roster.
-    public func applySyncedProfileDTOs(_ upserts: [String: ProfileSyncDTO], deletions: Set<String>) {
+    public func applySyncedProfileDTOs(_ upserts: [String: ProfileSyncDTO], deletions: Set<String>,
+                                       photoSources: ProfilePhotoSourceSyncMap = .identity) {
         // Captured before the apply, so the fall-through below can tell whether
         // the profile leaving was a restricted one.
         let outgoingActive = activeProfile
@@ -1102,10 +1106,10 @@ public final class ProfilesModel {
         for (id, dto) in upserts {
             guard !deletions.contains(id) else { continue }
             if let existing = byID[id] {
-                let merged = dto.merged(into: existing)
+                let merged = dto.merged(into: existing, photoSources: photoSources)
                 if merged != existing { byID[id] = merged; changed = true }
             } else {
-                var profile = dto.makeProfile()
+                var profile = dto.makeProfile(photoSources: photoSources)
                 profile.excludesLegacySourceInheritance = true
                 byID[id] = profile; order.append(id); changed = true
             }
@@ -1168,14 +1172,23 @@ public final class ProfilesModel {
         profiles = updated
     }
 
-    public func applyServerPhoto(_ url: URL?, source: ProfilePhotoSource,
+    /// `relinks` claims a source this device can't resolve (written by another
+    /// device's account) when it names the same server user as `source`.
+    public func applyServerPhoto(_ url: URL?, source: ProfilePhotoSource, publicURL: URL? = nil,
+                                 relinks: (ProfilePhotoSource) -> Bool = { _ in false },
+                                 restores: (Profile) -> Bool = { _ in false },
                                  legacySource: (String?) -> ProfilePhotoSource?) throws {
         var updated = profiles
         for index in updated.indices where updated[index].pendingSyncedDeletion != true {
             let current = updated[index]
-            if (current.avatarPhotoSource ?? legacySource(current.avatarImageURL)) == source {
-                updated[index].avatarPhotoSource = source
-                updated[index].avatarImageURL = url?.absoluteString
+            // A profile whose photo was lost (not removed) still knows its server
+            // user, so that user's current photo is restored.
+            let matches = current.avatarPhotoSource.map { $0 == source || relinks($0) }
+                ?? (legacySource(current.avatarImageURL) == source
+                    || (url != nil && current.awaitsServerPhoto && restores(current)))
+            if matches {
+                updated[index].setAvatarPhoto(url?.absoluteString, source: source,
+                                              publicURL: url == nil ? nil : publicURL?.absoluteString)
             }
         }
         guard updated != profiles else { return }
@@ -1219,10 +1232,11 @@ public final class ProfilesModel {
         guard var profile = profiles.first else { return nil }
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedName.isEmpty { profile.name = trimmedName }
-        if let photoSource { profile.avatarPhotoSource = photoSource }
-        if let avatarImageURL,
-           !avatarImageURL.trimmingCharacters(in: .whitespaces).isEmpty {
-            profile.avatarImageURL = avatarImageURL
+        let photoURL = avatarImageURL.flatMap {
+            $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0
+        }
+        if profile.awaitsServerPhoto || (photoSource != nil && profile.avatarPhotoSource == photoSource && profile.avatarImageURL == nil) {
+            profile.setAvatarPhoto(photoURL, source: photoSource)
         }
         update(profile)
         return profile

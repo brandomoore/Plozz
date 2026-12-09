@@ -622,7 +622,8 @@ public final class ProfileFlowModel {
                 avatarImageURL: draft.avatarImageURL,
                 avatarPhotoSource: draft.avatarPhotoSource,
                 avatarEmoji: draft.avatarEmoji,
-                avatarEmojiColorIndex: draft.avatarEmojiColorIndex
+                avatarEmojiColorIndex: draft.avatarEmojiColorIndex,
+                avatarPhotoDeclined: draft.declinesServerPhoto
             )
             // Switch to the freshly created profile so the per-profile appearance
             // pickers edit *its* namespace, then present them. Mirrors
