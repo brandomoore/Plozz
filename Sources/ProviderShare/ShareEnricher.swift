@@ -70,7 +70,8 @@ actor ShareEnricher {
     /// v18: cast. A share's detail page had no cast at all — the record had no
     /// field for it, so no provider was ever asked — while a Jellyfin/Plex copy of
     /// the same show showed a full one.
-    static let version = 18
+    /// v19: replace namesake matches made before series premiere years reached providers.
+    static let version = 19
 
     private let store: ShareCatalogStore
     private let resolver: ShareMetadataResolving

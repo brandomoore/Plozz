@@ -78,15 +78,7 @@ public struct WikipediaArtworkProvider: ArtworkProvider {
     static func searchTerm(title: String, year: Int?, isTV: Bool) -> String? {  // l10n:content — media title used as a Wikipedia search query, not user-facing prose
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        var search = trimmed
-        if isTV {
-            search += " television series"
-        } else if let year {
-            search += " \(year) film"
-        } else {
-            search += " film"
-        }
-        return search
+        return trimmed + (year.map { " \($0)" } ?? "") + (isTV ? " television series" : " film")
     }
 
     /// Builds the search-generator + pageimages request. A type hint

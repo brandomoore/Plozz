@@ -221,14 +221,18 @@ enum ShareCatalogID {
     /// `tvdb-81797`) when the path carried one, so two genuinely different shows
     /// that share a title but are tagged with distinct ids (One Piece anime
     /// `[tvdb-81797]` vs the live-action reboot) never collapse into one card. When
-    /// no tag is present this is exactly `seriesKey(fromTitle:)`, so ordinary shows
-    /// are unaffected and a show tagged in only some folders errs toward a harmless
-    /// extra card rather than a wrong merge.
-    static func seriesKey(fromTitle title: String, providerTag: String?) -> String {  // l10n:content — media title used to derive a stable grouping key
+    /// no tag is present a year attached to the series title distinguishes remakes;
+    /// unqualified names retain their existing key.
+    static func seriesKey(fromTitle title: String, providerTag: String?, year: Int? = nil) -> String {  // l10n:content — media title used to derive a stable grouping key
         let base = seriesKey(fromTitle: title)
-        guard let tag = providerTag, !tag.isEmpty else { return base }
+        guard let tag = providerTag, !tag.isEmpty else { return year.map { "\(base)@\($0)" } ?? base }
         let safeTag = seriesKey(fromTitle: tag)   // normalize the tag to the same alphabet
         return safeTag.isEmpty ? base : "\(base)-\(safeTag)"
+    }
+
+    static func seriesIdentityYear(_ key: String) -> Int? {
+        guard let separator = key.lastIndex(of: "@") else { return nil }
+        return Int(key[key.index(after: separator)...])
     }
 
     /// Stable, filesystem/id-safe grouping key for a series title (case-,

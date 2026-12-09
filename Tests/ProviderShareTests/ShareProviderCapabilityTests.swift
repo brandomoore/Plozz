@@ -981,6 +981,7 @@ final class ShareProviderCapabilityTests: XCTestCase {
         let coordinator = FakeCatalogCoordinator(reader: reader)
         let fileSystem = CapabilityFakeFileSystem(entries: [
             try RemoteFileEntry(relativePath: "Birthday 2026.mkv", kind: .file),
+            try RemoteFileEntry(relativePath: "Trip SE2.EP03 [tmdb-1998].mov", kind: .file),
         ])
         let provider = ShareProvider(
             session: makeSession(
@@ -998,9 +999,10 @@ final class ShareProviderCapabilityTests: XCTestCase {
         let items = try await provider.children(of: ShareLibraryStore.rootLibraryID)
 
         XCTAssertTrue(reader.browseInputs.isEmpty)
-        XCTAssertEqual(items.map(\.id), ["f:Birthday 2026.mkv"])
-        XCTAssertEqual(items.map(\.kind), [.video])
-        XCTAssertEqual(items.map(\.allowsTitleBasedMetadataMatching), [false])
+        XCTAssertEqual(items.map(\.id), ["f:Birthday 2026.mkv", "f:Trip SE2.EP03 [tmdb-1998].mov"])
+        XCTAssertEqual(items.map(\.title), ["Birthday 2026", "Trip SE2.EP03 [tmdb-1998]"])
+        XCTAssertEqual(items.map(\.kind), [.video, .video])
+        XCTAssertEqual(items.map(\.allowsTitleBasedMetadataMatching), [false, false])
     }
 
     func testPersonalVideoItemIgnoresStaleCatalogMatch() async throws {

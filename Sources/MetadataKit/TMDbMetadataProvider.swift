@@ -690,6 +690,9 @@ public struct TMDbMetadataProvider: ArtworkProvider {
         let wanted = MediaItemIdentity.normalizedTitle(query.title)
         guard !wanted.isEmpty else { return results.first }
         let exact = results.filter { $0.matches(normalizedTitle: wanted) }
+        if query.isTV, let year = query.year {
+            return exact.first { $0.year == year }
+        }
         guard !exact.isEmpty else { return results.first }
         if let year = query.year, let dated = exact.first(where: { $0.year == year }) {
             return dated

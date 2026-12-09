@@ -6,6 +6,11 @@ Configured app-level metadata keys ship with maintainer builds; a user's own
 TMDB key is an optional override, not a prerequisite. No external provider is
 load-bearing.
 
+A series lookup uses the show's premiere year when available. It does not use a
+season or episode's air year as the premiere year. For network shares, the series
+name can carry that year in the folder or before the episode number in the filename;
+an explicit provider ID takes precedence over a name-and-year lookup.
+
 ## Responsibility
 
 - `ArtworkRouter` — the single front door for resolving external art.
