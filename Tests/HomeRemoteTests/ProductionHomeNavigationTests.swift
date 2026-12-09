@@ -2,6 +2,63 @@ import XCTest
 
 @MainActor
 final class ProductionHomeNavigationTests: XCTestCase {
+    func testContinueWatchingContextMenuAcrossCardAndFocusStyles() throws {
+        try exerciseContinueWatchingContextMenu(episode: false, portrait: false)
+    }
+
+    func testContinueWatchingEpisodeContextMenuAcrossLayoutsAndFocusStyles() throws {
+        for portrait in [false, true] {
+            try exerciseContinueWatchingContextMenu(episode: true, portrait: portrait)
+        }
+    }
+
+    private func exerciseContinueWatchingContextMenu(episode: Bool, portrait: Bool) throws {
+        continueAfterFailure = false
+        for focusStyle in ["system", "highlight", "outlined"] {
+            for framed in [false, true] {
+                let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+                app.launchArguments = [
+                    "--production-home-fixture", "--pinned-home", "--five-continue-watching",
+                    "--continue-watching-action-probe",
+                    "--home-menu-control", "--focus-style=\(focusStyle)",
+                    "-AppleLanguages", "(en)", "-AppleLocale", "en_US"
+                ] + (framed ? ["--framed-cards"] : [])
+                    + (episode ? ["--continue-watching-episode"] : [])
+                    + (portrait ? ["--continue-watching-posters"] : [])
+                app.launch()
+                defer { app.terminate() }
+                let configuration = "\(focusStyle), \(framed ? "cards" : "posters"), portrait=\(portrait), episode=\(episode)"
+                func waitForFocus(_ element: XCUIElement) {
+                    XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+                        predicate: NSPredicate { _, _ in element.exists && element.hasFocus }, object: nil
+                    )], timeout: 15), .completed, "\(configuration)\n\(app.debugDescription)")
+                }
+                waitForFocus(app.buttons["home-hero-action-row"])
+                XCUIRemote.shared.press(.down)
+                let card = app.buttons[episode ? "Fixture show" : "Fixture movie 0"].firstMatch
+                waitForFocus(card)
+                for duration in [0.6, 1.2] {
+                    XCUIRemote.shared.press(.select, forDuration: duration)
+                    let watched = app.descendants(matching: .any)
+                        .matching(NSPredicate(format: "label == %@", "Mark as Watched")).firstMatch
+                    XCTAssertTrue(watched.waitForExistence(timeout: 5),
+                                  "\(configuration), hold \(duration)\n\(app.debugDescription)")
+                    XCTAssertTrue(app.descendants(matching: .any)
+                        .matching(NSPredicate(format: "label == %@", "Remove from Continue Watching")).firstMatch.exists)
+                    XCTAssertEqual(app.staticTexts["home-playback-probe"].label, "0:")
+                    XCTAssertEqual(app.staticTexts["home-detail-depth-probe"].label, "0")
+                    XCUIRemote.shared.press(.menu)
+                    waitForFocus(card)
+                }
+                XCUIRemote.shared.press(.select)
+                XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(
+                    predicate: NSPredicate { _, _ in app.staticTexts["home-playback-probe"].label == "1:home-movie-0" },
+                    object: nil
+                )], timeout: 5), .completed, "\(configuration)\n\(app.debugDescription)")
+            }
+        }
+    }
+
     func testPinnedContinueWatchingSmallLastCardKeepsFocusLiftVisible() throws {
         try checkContinueWatchingEnd(density: "compact")
     }

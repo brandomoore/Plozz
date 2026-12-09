@@ -1364,6 +1364,21 @@ spacing. `NativeFocusRequestHostedTests` compares artwork sizes and gaps in
 production `MediaRowView` rows against the pre-caption-separation adapter for
 portrait, landscape, and Continue Watching layouts. It also checks caption
 animation interruption, unchanged layout height, and Reduce Motion.
+`ProductionHomeNavigationTests` exercises Continue Watching press-and-hold with
+actual remote input across System/Highlight/Outline focus and Posters/Cards.
+Movie cards and portrait/landscape episode cards must open the watched-state
+and removal actions at both 0.6- and 1.2-second holds, without playing or
+navigating; dismissing must restore focus, and ordinary Select must still play.
+`LiveJellyfinHomeRemoteTests.testContinueWatchingMenusWithRealPlexLibrary` is an
+opt-in, read-only counterpart using the production Plex provider and action
+coordinator across focus styles and episode layouts. Supply
+`TEST_RUNNER_PLOZZ_JELLYFIN_HOME_BROKER` using the private loopback broker
+protections above, with a `/plex` response and an authorized internal account
+whose first Continue Watching item has a resume point. It opens and dismisses
+menus without selecting actions or starting playback. Simulator success does
+not establish physical Siri Remote behavior. Repeated live-Plex runs have also
+shown intermittent missing menus alongside multi-second simulator rendering
+stalls, so a failed run alone does not establish a physical-device regression.
 `NativeInformationCardHostedTests` covers
 the actual information grid with a long synopsis and four ratings, checking
 bounded, stable card dimensions. `NativeFocusRequestHostedTests` compares the
