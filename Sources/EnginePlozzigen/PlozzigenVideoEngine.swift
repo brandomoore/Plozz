@@ -1032,11 +1032,21 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     public func loadChannel(_ input: LiveChannelInput, localRewind: Bool) async throws {
-        guard case .stream(let url, let headers) = input else { return try await loadChannel(input) }
-        await loadLive(url: url, httpHeaders: headers, localRewind: localRewind)
+        try await loadChannel(input, localRewind: localRewind, preparesRewind: false)
     }
 
-    private func loadLive(url: URL, httpHeaders: [String: String], localRewind: Bool) async {
+    public func promoteLocalRewind() -> Bool {
+        guard liveAttemptGate.activeGeneration != nil, status == .ready, !outputLoadInProgress,
+              outputPolicyReload == nil, engine.promoteSoftwareLiveDVR() else { return false }
+        return true
+    }
+
+    public func loadChannel(_ input: LiveChannelInput, localRewind: Bool, preparesRewind: Bool) async throws {
+        guard case .stream(let url, let headers) = input else { return try await loadChannel(input) }
+        await loadLive(url: url, httpHeaders: headers, localRewind: localRewind, preparesRewind: preparesRewind)
+    }
+
+    private func loadLive(url: URL, httpHeaders: [String: String], localRewind: Bool, preparesRewind: Bool = false) async {
         guard let outputGeneration = await beginOutputLoad() else { return }
         #if PLOZZ_FRAME_ASS
         resetFrameArtwork()
@@ -1090,7 +1100,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             }
             outputPolicy = liveOutputPolicy
             let options = liveLoadOptions(httpHeaders: httpHeaders, url: url, sourceFormat: inspection?.format,
-                                          localRewind: localRewind, ingestHLS: inspection?.localHLS == true,
+                                          localRewind: localRewind, preparesRewind: preparesRewind, ingestHLS: inspection?.localHLS == true,
                                           outputPolicy: outputPolicy)
             // A native HLS video-carriage retry can land on an audio decoder. Its lack
             // of video is not proof of radio, even when the engine skips a known-bad bypass.
@@ -1352,13 +1362,13 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     func liveLoadOptions(
         httpHeaders: [String: String], url: URL? = nil,
         sourceFormat: PlozzigenLiveSourceProbe.Format? = nil,
-        localRewind: Bool = false, ingestHLS: Bool = false, outputPolicy: LiveChannelOutputPolicy = .init()
+        localRewind: Bool = false, preparesRewind: Bool = false, ingestHLS: Bool = false, outputPolicy: LiveChannelOutputPolicy = .init()
     ) -> LoadOptions {
         let buffer = liveBufferPreference()
         liveStartupBuffer = buffer
         return Self.liveLoadOptions(
             httpHeaders: httpHeaders, url: url, sourceFormat: sourceFormat,
-            localRewind: localRewind, ingestHLS: ingestHLS,
+            localRewind: localRewind, preparesRewind: preparesRewind, ingestHLS: ingestHLS,
             buffer: buffer, losslessAudioEnabled: losslessAudioPreference(),
             videoUpscaling: videoUpscalingPreference(), outputPolicy: outputPolicy
         )
@@ -1367,7 +1377,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     nonisolated static func liveLoadOptions(
         httpHeaders: [String: String], url: URL? = nil,
         sourceFormat: PlozzigenLiveSourceProbe.Format? = nil,
-        localRewind: Bool = false, ingestHLS: Bool = false,
+        localRewind: Bool = false, preparesRewind: Bool = false, ingestHLS: Bool = false,
         buffer: LivePlaybackBuffer = .default,
         losslessAudioEnabled: Bool = LosslessAudioSettingsStore.defaultEnabled,
         videoUpscaling: VideoUpscaling = .default, outputPolicy: LiveChannelOutputPolicy = .init()
@@ -1399,9 +1409,14 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         options.foldsDolbyVisionFEL = false
         options.readsContainerAttachmentsAtOpen = true
         options.dolbyVisionHandling = .profile7MELOnly
-        options.liveFastJoin = outputPolicy.allowsFastJoin && buffer == .automatic && !localRewind
+        options.liveFastJoin = outputPolicy.allowsFastJoin && buffer == .automatic
         if options.liveFastJoin && format == .transportStream {
             options.preferredDecodePath = .software
+            if preparesRewind, !localRewind {
+                options.softwareDVRRetention = .init(startupMaximumBytes: 2 << 30,
+                                                     playbackCushionBytes: 24 << 20, playbackCushionSeconds: 6,
+                                                     promotionWindowSeconds: LiveChannelRewindPolicy.maximumLocalSeconds)
+            }
         }
         applyLiveOutputPolicy(outputPolicy, to: &options)
         applyVideoUpscaling(PlaybackVideoUpscaling(videoUpscaling), to: &options)

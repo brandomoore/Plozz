@@ -4,6 +4,28 @@ import XCTest
 @testable import EnginePlozzigen
 
 final class PlozzigenLiveSourceProbeTests: XCTestCase {
+    func testFreshRelayPlaylistClassifiesRewindWithoutOpeningAnotherRequest() async throws {
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:1234/\(UUID())/stream"))
+        let state = PlaybackDeliveryFailure.register(loopbackURL: url)
+        defer { PlaybackDeliveryFailure.unregister(loopbackURL: url) }
+        let data = Data("#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXTINF:4,\nchunk.ts".utf8)
+        let facts = PlaybackDeliveryEvidence.Playlist(
+            hasHeader: true, isMaster: false, targetDurationMilliseconds: 4_000,
+            maximumSegmentMilliseconds: 4_000, mediaSequence: 0, segments: 1, hasEndList: false,
+            hasByteRanges: false, hasMap: false, hasEncryption: false
+        )
+        let probe = PlozzigenLiveSourceProbe(requestBytes: { _, _ in throw URLError(.notConnectedToInternet) })
+        defer { probe.cancel() }
+        state.rememberLivePlaylist(data, facts: facts, for: .seconds(5))
+        let inspection = try await probe.inspect(url: url, headers: [:], forLocalRewind: true)
+        XCTAssertTrue(inspection.localHLS)
+        state.rememberLivePlaylist(data, facts: facts, for: .zero)
+        do {
+            _ = try await probe.inspect(url: url, headers: [:], forLocalRewind: true)
+            XCTFail("Expired relay bytes must not decide the new playback route.")
+        } catch let error as URLError { XCTAssertEqual(error.code, .notConnectedToInternet) }
+    }
+
     func testOnlyShortLiveTransportStreamPlaylistsMoveOffNativeHLS() throws {
         let base = try XCTUnwrap(URL(string: "https://example.test/live.m3u8"))
         let header = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n"

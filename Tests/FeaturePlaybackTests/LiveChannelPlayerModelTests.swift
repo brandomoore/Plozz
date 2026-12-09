@@ -35,6 +35,12 @@ final class LiveChannelPlayerModelTests: XCTestCase {
         engine.liveSnapshot.seekableRange = 50...1850
         model.refreshFromEngine()
         XCTAssertTrue(model.needsLocalRewind)
+        XCTAssertEqual(engine.localRewindLoads, [false])
+        await model.changeSource(channelID: "one", input: input, localRewind: false)
+        XCTAssertEqual(engine.localRewindLoads, [false], "Returning a retained preview must not retune either.")
+        await model.changeSource(channelID: "one", input: input, localRewind: true)
+        await model.changeSource(channelID: "two", input: input)
+        XCTAssertEqual(engine.localRewindLoads, [false, true], "A real tune uses the current fullscreen role.")
     }
 
     func testRetainedPaneRetunesOnlyWhenItsLocalRewindRoleChanges() async throws {

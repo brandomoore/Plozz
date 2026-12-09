@@ -1037,8 +1037,8 @@ and its paused/live-edge indicators. tvOS retains its playhead and segmentation.
 On Apple TV, iPhone, and iPad, the expanded single-channel player asks Aether
 for up to 30 minutes of footage received since tuning. It uses the playback
 connection, not a second recorder. Guide previews and all Multiview panes
-(including the audible or enlarged pane) do not request local history. Moving
-a retained player into or out of those roles reloads it with the new policy.
+(including the audible or enlarged pane) do not request local history. A role
+change reloads the player when it needs to start or stop recording.
 Changing channels, stopping, or tearing down playback on backgrounding releases
 the session; there is no recent-channel recording or persistent archive.
 
@@ -1048,7 +1048,10 @@ bandwidth variant for a master). A clear rolling TS playlist uses local retentio
 unless it offers at least **30 minutes of history before its live holdback**.
 A provider that meets or exceeds that horizon stays native, preserving footage
 from before tune-in, even beyond 30 minutes. Expanding a preview that already
-exposes the full window keeps the same stream open. Fragmented MP4, encrypted media, EVENT
+exposes the full window keeps the same stream open. A native HLS preview also
+keeps playing if its relay's fresh root media playlist confirms fragmented MP4,
+encryption, or an end marker: reopening would not extend its history.
+Fragmented MP4, encrypted media, EVENT
 playlists, masters with separate audio playlists, and unknown carriage stay
 native rather than sacrificing playback.
 These native routes offer only the provider's actual seekable range; turning

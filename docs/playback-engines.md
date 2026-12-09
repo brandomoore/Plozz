@@ -788,12 +788,19 @@ sequential, cancelled-after-inspection GET for opaque addresses, with a 1,024-by
 format-identification cap and 15-second deadline. A watched channel with local
 rewind on can also inspect up to 512 KiB per playlist, at most a master and one
 rendition. Clear rolling TS uses ingest unless the provider already offers
-the full 30-minute rewind horizon beyond holdback.
-It never buffers an entire live stream.
+the full 30-minute rewind horizon beyond holdback. When the authenticated relay
+already has a fresh rewritten root manifest, the probe uses those bytes without
+issuing another root GET. If preconnect finishes while that GET is in flight,
+the probe uses the published bytes when the relay sends its headers, instead
+of reading the playlist byte by byte again. A master may still require one rendition read.
+The probe never buffers an entire live stream.
 The authenticated proxy serializes this request with subsequent root playback;
 redirected account headers remain origin-scoped. Stops and replacement loads
 cancel the inspection, and HTTP refusals remain typed rather than triggering
 decoder retries. Declared raw streams and on-demand playback skip this inspection.
+The live IPTV relay streams finite, identity-encoded HLS child responses with
+their original content length, including byte ranges. Live roots and child bodies
+with unknown or encoded lengths keep chunked transfer.
 
 Authenticated IPTV relay refusals are retained by exact loopback URL for the
 current live attempt. This preserves HTTP 451 access restrictions, authentication
@@ -803,11 +810,14 @@ evidence until that attempt ends. Recoverable request failures are not latched
 as terminal engine errors. The relay does not automatically retry a provider
 refusal or substitute an unadvertised stream format.
 
-Single-channel Live TV requests Aether's fast join when the buffer is Automatic
-and no local rewind window is requested. In that case raw MPEG-TS uses the
-direct sample-buffer host, which can hardware-decode eligible H.264; HLS keeps
-its native route. Multiview, a manual buffer, and local rewind keep their normal
-buffering and routing. A stream probe takes precedence over the URL extension.
+Single-channel Live TV requests Aether's fast join when the buffer is Automatic,
+including when local rewind is on. Raw MPEG-TS uses the direct sample-buffer
+host, which can hardware-decode eligible H.264. With rewind enabled, the host
+plays from its bounded packet ring rather than waiting for loopback HLS segments.
+If the ring runs dry before building its normal audio lead, the first refill can
+resume at the rewind-off startup threshold. Later stalls keep the DVR policy. HLS
+keeps its playlist-based route selection. Multiview and manual buffers do not
+opt into fast join. A stream probe takes precedence over the URL extension.
 
 On the ingest route, raw live transport streams (`ts`, `m2ts`, `mts`) use Aether's `fastZap`
 join profile. Unlike HLS, these sources have no existing playlist window to
@@ -867,8 +877,8 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/af9cc63b7cb43361bd9a4d612347ce0c13de270c)
-at commit `af9cc63b7cb43361bd9a4d612347ce0c13de270c`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/b6c5a0959feb6c9ffc690bd89f1d74b7bf01bb5a)
+at commit `b6c5a0959feb6c9ffc690bd89f1d74b7bf01bb5a`, integrating upstream
 **7.78.0** (`be269bb8ce92bd983bb9210636accbbc88060b70`).
 Playback diagnostics show `AetherEngine v7.78.0`, read from the linked engine
 rather than a duplicated version constant. The exact fork commit remains in

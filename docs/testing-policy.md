@@ -134,6 +134,35 @@ The operator owns provisioning and removal of the temporary tuner/guide and must
 stop its synthetic streams and broker after testing. Virtual tuners exercise
 Plex's real DVR APIs but do not establish hardware-specific HDHomeRun behavior.
 
+### Live channel tune timing (tvOS)
+
+`LiveTuneTimingHostedTests` runs cold, muted player sessions against a fresh
+authenticated IPTV lease for raw TS, rolling TS HLS and fragmented-MP4 HLS.
+The timer starts just before `openLiveTVChannel` on an already discovered
+channel, not at sign-in or on a simulated remote press. The first picture is
+sampled from the render surface. The next four seconds measure changing images
+and the longest gap, including the tail. The raw fixture delivers media in
+two-second bursts: its absolute times are not predictions for real providers.
+
+Select `-only-testing:PlozzFocusTests/LiveTuneTimingHostedTests` in the hosted
+runner. Set `TEST_RUNNER_PLOZZ_TUNE_PAIRS` (1–30) to enable the probe and choose
+the number of rewind-on/off pairs per format; `TEST_RUNNER_PLOZZ_TUNE_FIRST_PAIR` can split
+a long run into blocks. Pair order alternates. For cross-version comparisons
+use the same optimized probe, fixture bytes and destination; keep simulator and
+physical Apple TV results separate. Rotate revision order across blocks and
+exclude pilots. Compare median and p95 startup,
+paired differences, failures, and gaps per format. A fast first still image
+doesn't establish smooth playback or working rewind. `IPTVContinuityHostedTests`
+separately verifies replay of previously seen frames, Go Live, provider
+eviction, and reconnects.
+
+`InternalLiveTuneHostedTests` takes the same private `PLOZZ_LIVE_TV_BROKER`
+contract as above, at `/jellyfin`, with one or two authorized video channel
+IDs. It tunes each channel four times per rewind setting, with twelve seconds
+of frame observation per tune, using the production provider and resolver.
+The operator must close the temporary login and broker. Do not mix these
+samples with the synthetic distribution; missing live sources are not passes.
+
 ## Live watch-state verification
 
 `LiveHomeContentTests` in `AppRuntimeTests` uses the same private broker contract

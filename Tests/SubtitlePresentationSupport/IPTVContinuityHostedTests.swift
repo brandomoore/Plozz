@@ -2,6 +2,7 @@ import AVFoundation
 import CoreModels
 import EnginePlozzigen
 import Foundation
+import ProviderJellyfin
 import UIKit
 import XCTest
 @testable import AppRuntime
@@ -56,6 +57,11 @@ final class IPTVContinuityHostedTests: XCTestCase {
 
     func testExplicitRawTransportStreamRewindsToPreviouslyDecodedFrames() async throws {
         try await exercise(fragmented: false, observationSeconds: 58, localRewind: true, raw: true)
+    }
+
+    func testPlayingRawPreviewExpandsWithoutReopeningAndReplaysPostExpansionFrames() async throws {
+        try await exercise(fragmented: false, observationSeconds: 58, localRewind: true, raw: true,
+                           promotesRawPreview: true)
     }
 
     func testRawTransportStreamKeepsPresentingFramesWithoutLocalRewind() async throws {
@@ -115,7 +121,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
     private func exercise(
         fragmented: Bool, fault: RollingIPTVSource.Fault = .none, observationSeconds: Int = 25,
         buffer: LivePlaybackBuffer = .automatic, localRewind: Bool = false, windowSegments: Int? = nil,
-        raw: Bool = false
+        raw: Bool = false, promotesRawPreview: Bool = false
     ) async throws {
         let verifiesLanding = fault == .evictHistory || (raw && localRewind && fault == .none)
         let verifiesShortNativeSeek = windowSegments.map { Double($0 * 2) < 60 } ?? false
@@ -163,7 +169,9 @@ final class IPTVContinuityHostedTests: XCTestCase {
         let decoder: any LiveChannelEngine = localRewind ? LibraryLiveChannelEngine(engine: engine) : engine
         let model = LiveChannelPlayerModel(
             engine: decoder, channelID: channel.id,
-            input: .stream(url: url, httpHeaders: [:]), localRewind: localRewind,
+            input: .stream(url: url, httpHeaders: [:]),
+            localRewind: localRewind && !verifiesShortNativeSeek && !promotesRawPreview,
+            preparesRewind: promotesRawPreview,
             isAudible: false, allowsDisplayMatching: false
         )
         defer { model.stop() }
@@ -191,7 +199,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
         let started = ContinuousClock.now
         await model.start()
         let directFrames: HostedPlaybackFrameProbe?
-        if raw && !localRewind {
+        if raw {
             XCTAssertEqual(engine.liveSnapshot.route, .software)
             directFrames = try HostedPlaybackFrameProbe(view: video)
         } else {
@@ -245,13 +253,23 @@ final class IPTVContinuityHostedTests: XCTestCase {
                 lastFingerprint = fingerprint
                 changedFrames += 1
                 if verifiesShortNativeSeek { historicalFingerprints.insert(fingerprint) }
-                if verifiesLanding, let firstFrame, now > firstFrame + .seconds(12), now < firstFrame + .seconds(16) {
+                // Sample beyond the transport's oldest-segment margin even when history starts at expansion.
+                let sampleStart = promotesRawPreview ? 22 : 12
+                if verifiesLanding, let firstFrame, now > firstFrame + .seconds(sampleStart),
+                   now < firstFrame + .seconds(sampleStart + 4) {
                     if rewindTarget == nil { rewindTarget = engine.liveSnapshot.position }
                     historicalFingerprints.insert(fingerprint)
                     if fault == .evictHistory { historicalUpperBound = Int(source.publishedEdgeSeconds) / 2 }
                 }
             }
             let nextPosition = engine.liveSnapshot.position
+            if promotesRawPreview, !model.localRewind, let firstFrame, now >= firstFrame + .seconds(6) {
+                XCTAssertNil(engine.liveSnapshot.seekableRange)
+                await model.changeSource(channelID: channel.id, input: .stream(url: url, httpHeaders: [:]),
+                                         localRewind: true)
+                XCTAssertTrue(model.localRewind)
+                XCTAssertEqual(source.counts.opens, 1)
+            }
             if let range = model.transportSeekRange, range.upperBound - range.lowerBound < 45,
                min(nextPosition, range.upperBound) - range.lowerBound >= 5 {
                 couldRewindBeforeOneMinute = true
@@ -309,6 +327,10 @@ final class IPTVContinuityHostedTests: XCTestCase {
         longestGap = max(longestGap, lastFrame.duration(to: .now))
         try await guideCheck?.value
         XCTAssertNotNil(firstFrame, "Readiness or a progressing clock is not a decoded picture.")
+        if raw, fault == .none, let firstFrame {
+            // The fixture's first chunk takes two seconds. Don't wait for two more HLS segments.
+            XCTAssertLessThan(started.duration(to: firstFrame), .seconds(4.5))
+        }
         XCTAssertNil(model.failureReport)
         XCTAssertTrue(model.hasPresentedFrame)
         XCTAssertEqual(model.manualRetryCount, 0)
@@ -349,7 +371,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
         if fault == .guide { XCTAssertNotNil(guideCheck) }
         if verifiesLanding {
             XCTAssertTrue(couldRewindBeforeOneMinute, "Early playable history must not wait for a minute-long window.")
-            XCTAssertEqual(engine.liveSnapshot.route, .localHLS)
+            XCTAssertEqual(engine.liveSnapshot.route, raw ? .software : .localHLS)
             let target = try XCTUnwrap(rewindTarget)
             let upper = try XCTUnwrap(engine.liveSnapshot.seekableRange?.upperBound)
             XCTAssertLessThanOrEqual(try XCTUnwrap(engine.liveSnapshot.seekableRange?.lowerBound), target)
@@ -376,6 +398,8 @@ final class IPTVContinuityHostedTests: XCTestCase {
             XCTAssertEqual(engine.liveSnapshot.position, paused, accuracy: 1)
 
             XCTAssertTrue(model.canSeekWindow, "The on-screen rewind control must be available.")
+            XCTAssertTrue(try XCTUnwrap(model.transportSeekRange).contains(target),
+                          "Sample actual reachable footage, not the oldest-segment eviction margin.")
             model.seek(to: target)
             let seekDeadline = ContinuousClock.now + .seconds(8)
             while abs(engine.liveSnapshot.position - target) > 2, ContinuousClock.now < seekDeadline {
@@ -413,6 +437,12 @@ final class IPTVContinuityHostedTests: XCTestCase {
                 } else {
                     XCTAssertLessThan(range.upperBound - range.lowerBound, 60)
                     let player = try XCTUnwrap(engine.nowPlayingPlayer)
+                    let item = try XCTUnwrap(player.currentItem)
+                    await model.changeSource(channelID: channel.id, input: .stream(url: url, httpHeaders: [:]),
+                                             localRewind: true)
+                    XCTAssertTrue(model.localRewind)
+                    XCTAssertTrue(engine.nowPlayingPlayer?.currentItem === item,
+                                  "Expanding a native-only preview must keep its playing picture and history.")
                     let target = range.lowerBound + 3
                     let departure = player.currentTime().seconds
                     XCTAssertGreaterThan(departure - target, 3)
@@ -443,7 +473,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
                 }
             }
         } else if localRewind {
-            XCTAssertEqual(engine.liveSnapshot.route, .localHLS)
+            XCTAssertEqual(engine.liveSnapshot.route, raw ? .software : .localHLS)
             XCTAssertNotNil(engine.liveSnapshot.seekableRange)
         }
         print("IPTV_CONTINUITY fragmented=\(fragmented) fault=\(fault.rawValue)"
@@ -477,6 +507,196 @@ final class IPTVContinuityHostedTests: XCTestCase {
             }
         }
         return result
+    }
+}
+
+@MainActor
+final class LiveTuneTimingHostedTests: XCTestCase {
+    func testRawTransport() async throws { try await compare("raw-ts", raw: true, fragmented: false) }
+    func testRollingTransportHLS() async throws { try await compare("hls-ts", raw: false, fragmented: false) }
+    func testRollingFragmentedHLS() async throws { try await compare("hls-fmp4", raw: false, fragmented: true) }
+
+    private func compare(_ format: String, raw: Bool, fragmented: Bool) async throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let requested = env["PLOZZ_TUNE_PAIRS"] else {
+            throw XCTSkip("Set PLOZZ_TUNE_PAIRS to run the live tune timing comparison.")
+        }
+        let count = Int(requested)
+        let start = Int(env["PLOZZ_TUNE_FIRST_PAIR"] ?? "0")
+        guard let count, (1...30).contains(count), let start, (0...100).contains(start) else {
+            return XCTFail("Invalid paired tune range")
+        }
+        for pair in start..<(start + count) {
+            for rewind in (pair.isMultiple(of: 2) ? [false, true] : [true, false]) {
+                try await sample(format, raw: raw, fragmented: fragmented, pair: pair, rewind: rewind)
+            }
+        }
+    }
+
+    private func sample(_ format: String, raw: Bool, fragmented: Bool, pair: Int, rewind: Bool) async throws {
+        let source = try RollingIPTVSource(bundle: Bundle(for: Self.self), fragmented: fragmented,
+                                           fault: .none, raw: raw)
+        let server = try IPTVTestHTTPServer { source.response(to: $0) }
+        addTeardownBlock { await server.stop() }
+        let base = try await server.start()
+        source.setBase(base)
+        let cache = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let credential = try IPTVCredential(mode: .playlist, address: base.appendingPathComponent("playlist.m3u"),
+                                            headers: ["X-Fixture-Account": "private"])
+        let session = try await IPTVProvider.signIn(credential: credential, name: "Timing", deviceID: "fixture",
+                                                    cacheDirectory: cache)
+        let provider = try IPTVProvider(context: .init(session: session, accountID: "fixture", credentialRevision: .init(),
+                                                      localMediaContext: .init(accountID: "fixture", profileID: "fixture",
+                                                                               profileNamespace: nil)),
+                                       cacheDirectory: cache, guideLoader: ManagedProviderRegistry.iptvGuideLoader)
+        addTeardownBlock { await provider.teardown() }
+        let channels = try await provider.liveTVChannels()
+        let channel = try XCTUnwrap(channels.first)
+        try await Self.measure(format, channelID: channel.id, pair: pair, rewind: rewind) {
+            let lease = try await provider.openLiveTVChannel(id: channel.id)
+            do {
+                guard case .authenticatedHTTP(let locator) = lease.playbackSource else { throw AppError.invalidResponse }
+                return (lease, try await provider.resolveHTTPResource(locator))
+            } catch {
+                await lease.close()
+                throw error
+            }
+        }
+        XCTAssertEqual(source.counts.opens, 1)
+        await provider.teardown()
+        await server.stop()
+    }
+
+    fileprivate static func measure(
+        _ format: String, channelID: String, pair: Int, rewind: Bool, observeSeconds: Int = 4,
+        open: () async throws -> (any LiveTVStreamLease, URL)
+    ) async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let controller = UIViewController()
+        window.rootViewController = controller
+        window.frame = scene.coordinateSpace.bounds
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+
+        let selected = ContinuousClock.now
+        let (lease, url) = try await open()
+        do {
+            try await observe(format, channelID: channelID, pair: pair, rewind: rewind,
+                              url: url, selected: selected, observeSeconds: observeSeconds, controller: controller)
+        } catch {
+            await lease.close()
+            throw error
+        }
+        await lease.close()
+    }
+
+    private static func observe(_ format: String, channelID: String, pair: Int, rewind: Bool, url: URL,
+                                selected: ContinuousClock.Instant, observeSeconds: Int,
+                                controller: UIViewController) async throws {
+        let engine = try PlozzigenVideoEngine(liveBufferPreference: { .automatic })
+        let model = LiveChannelPlayerModel(engine: LibraryLiveChannelEngine(engine: engine), channelID: channelID,
+                                           input: .stream(url: url, httpHeaders: [:]), localRewind: rewind,
+                                           isAudible: false, allowsDisplayMatching: false)
+        defer { model.stop() }
+        let view = engine.makeVideoOutputView()
+        view.frame = controller.view.bounds
+        controller.view.addSubview(view)
+        let engineStart = ContinuousClock.now
+        await model.start()
+        let probe = try HostedPlaybackFrameProbe(view: view)
+        defer { probe.close() }
+        var first: ContinuousClock.Instant?
+        var last: ContinuousClock.Instant?
+        var lastImage: UInt64?
+        var gap = Duration.zero
+        var frames = 0
+        while ContinuousClock.now < (first.map { $0 + .seconds(observeSeconds) } ?? selected + .seconds(35)),
+              model.failureReport == nil {
+            if let image = probe.fingerprint(), image != lastImage {
+                let now = ContinuousClock.now
+                if first == nil { first = now }
+                if let last { gap = max(gap, last.duration(to: now)) }
+                last = now
+                lastImage = image
+                frames += 1
+            }
+            try await Task.sleep(for: .milliseconds(16))
+        }
+        if let last { gap = max(gap, last.duration(to: .now)) }
+        XCTAssertTrue(model.failureReport == nil, "Playback failed: \(format) pair \(pair), rewind \(rewind)")
+        let picture = try XCTUnwrap(first, "No decoded picture: \(format) pair \(pair), rewind \(rewind)")
+        XCTAssertGreaterThan(frames, 5, "Require moving video")
+        func milliseconds(_ d: Duration) -> Double {
+            Double(d.components.seconds) * 1_000 + Double(d.components.attoseconds) / 1e15
+        }
+        print("LIVE_TUNE format=\(format) pair=\(pair) rewind=\(rewind) route=\(engine.liveSnapshot.route)"
+              + " select_ms=\(milliseconds(selected.duration(to: picture)))"
+              + " engine_ms=\(milliseconds(engineStart.duration(to: picture)))"
+              + " gap_ms=\(milliseconds(gap)) frames=\(frames)")
+        model.stop()
+        await model.engine.drainTransport()
+    }
+}
+
+@MainActor
+final class InternalLiveTuneHostedTests: XCTestCase {
+    func testJellyfinChannelSelectionAndReopen() async throws {
+        guard let address = ProcessInfo.processInfo.environment["PLOZZ_LIVE_TV_BROKER"] else {
+            throw XCTSkip("An authorized internal Live TV broker is required.")
+        }
+        let broker = try XCTUnwrap(URL(string: address))
+        guard broker.scheme == "http", broker.host == "127.0.0.1", broker.user == nil,
+              broker.password == nil, broker.query == nil else { throw AppError.invalidResponse }
+        struct Access: Decodable {
+            let serverID, userID, username, deviceID, token: String
+            let baseURL: URL
+            let itemIDs: [String]
+        }
+        let accessSession = URLSession(configuration: .ephemeral)
+        defer { accessSession.invalidateAndCancel() }
+        let (data, response) = try await accessSession.data(for: URLRequest(
+            url: broker.appendingPathComponent("jellyfin"), timeoutInterval: 10
+        ))
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw AppError.invalidResponse }
+        let access = try JSONDecoder().decode(Access.self, from: data)
+        guard (1...2).contains(access.itemIDs.count), Set(access.itemIDs).count == access.itemIDs.count,
+              ["https", "http"].contains(access.baseURL.scheme), access.baseURL.host != nil,
+              access.baseURL.user == nil, access.baseURL.password == nil, access.baseURL.query == nil,
+              !access.token.isEmpty else { throw AppError.invalidResponse }
+        let provider = JellyfinProvider(session: .init(
+            server: .init(id: access.serverID, name: "Internal Live TV", baseURL: access.baseURL, provider: .jellyfin),
+            userID: access.userID, userName: access.username, deviceID: access.deviceID, accessToken: access.token
+        ))
+        addTeardownBlock { await provider.teardown() }
+        let resolver = ManagedAuthenticatedHTTPResolver()
+        resolver.configure { _ in
+            .init(provider: .jellyfin, accountID: provider.accountID, credentialRevision: provider.credentialRevision,
+                  baseURL: access.baseURL, token: access.token, originProvider: provider)
+        }
+        let channels = try await provider.liveTVChannels()
+        for id in access.itemIDs where !channels.contains(where: { $0.id == id && !$0.isRadio }) {
+            XCTFail("An approved video channel is not available")
+            return
+        }
+        for pair in 0..<4 {
+            for (index, id) in access.itemIDs.enumerated() {
+                for rewind in ((pair + index).isMultiple(of: 2) ? [false, true] : [true, false]) {
+                    try await LiveTuneTimingHostedTests.measure("jellyfin-\(index + 1)", channelID: id,
+                                                               pair: pair, rewind: rewind, observeSeconds: 12) {
+                        let lease = try await provider.openLiveTVChannel(id: id)
+                        do {
+                            guard case .authenticatedHTTP(let locator) = lease.playbackSource else { throw AppError.invalidResponse }
+                            return (lease, try await resolver.resolve(locator))
+                        } catch {
+                            await lease.close()
+                            throw error
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

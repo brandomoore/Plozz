@@ -2,7 +2,7 @@ import AVFoundation
 import AppRuntime
 import CoreModels
 import CoreUI
-import EnginePlozzigen
+@testable import EnginePlozzigen
 import FeaturePlayback
 import Foundation
 import ProviderJellyfin
@@ -14,6 +14,60 @@ import XCTest
 
 @MainActor
 final class IPTVPlaybackHostedTests: XCTestCase {
+    func testColdProbeUsesTheRelayPlaylistPublishedWhileOpening() async throws {
+        let playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\nmedia.ts\n"
+        let server = try IPTVTestHTTPServer { _ in
+            .init(data: Data("#EXTM3U\n".utf8), headers: ["Content-Type": "application/vnd.apple.mpegurl"])
+        }
+        addTeardownBlock { await server.stop() }
+        let root = try await server.start().appendingPathComponent("live.m3u8")
+        for headers in [[:], ["X-Fixture-Identity": "other"]] {
+            let state = PlaybackDeliveryFailure.register(loopbackURL: root)
+            defer { PlaybackDeliveryFailure.unregister(loopbackURL: root) }
+            let probe = PlozzigenLiveSourceProbe(requestBytes: { session, request in
+                let result = try await session.bytes(for: request)
+                state.rememberLivePlaylist(Data(playlist.utf8), facts: IPTVPlaybackProxy.playlistEvidence(playlist),
+                                           for: .seconds(5))
+                return result
+            })
+            defer { probe.cancel() }
+            let result = try await probe.inspect(url: root, headers: headers, forLocalRewind: true)
+            XCTAssertEqual(result.localHLS, headers.isEmpty, "Only the headerless relay request owns the published bytes.")
+        }
+    }
+
+    func testLiveRelayForwardsFiniteSegmentRangesWithoutReframing() async throws {
+        let body = Data(repeating: 0x47, count: 32_768)
+        let server = try IPTVTestHTTPServer { request in
+            if request.hasPrefix("GET /live.m3u8 ") {
+                return .init(data: Data("#EXTM3U\n#EXTINF:2,\n#EXT-X-BYTERANGE:32768@1024\nmedia.ts\n".utf8))
+            }
+            guard request.hasPrefix("GET /media.ts "), request.lowercased().contains("range: bytes=1024-33791")
+            else { return .init(status: 416) }
+            return .init(data: body, status: 206, headers: [
+                "Content-Type": "video/mp2t", "Content-Range": "bytes 1024-33791/65536"
+            ], chunkSize: 1_024)
+        }
+        addTeardownBlock { await server.stop() }
+        let base = try await server.start()
+        let proxy = try IPTVPlaybackProxy(origin: base.appendingPathComponent("live.m3u8"), headers: [:])
+        addTeardownBlock { await proxy.stop() }
+        let root = try await proxy.start()
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let (manifest, _) = try await session.data(from: root)
+        let address = try XCTUnwrap(String(decoding: manifest, as: UTF8.self).split(separator: "\n").last)
+        var request = URLRequest(url: try XCTUnwrap(URL(string: String(address))))
+        request.setValue("bytes=1024-33791", forHTTPHeaderField: "Range")
+        let (bytes, response) = try await session.data(for: request)
+        let http = try XCTUnwrap(response as? HTTPURLResponse)
+        XCTAssertEqual(http.statusCode, 206)
+        XCTAssertEqual(http.value(forHTTPHeaderField: "Content-Range"), "bytes 1024-33791/65536")
+        XCTAssertEqual(http.expectedContentLength, Int64(body.count))
+        XCTAssertNil(http.value(forHTTPHeaderField: "Transfer-Encoding"))
+        XCTAssertEqual(bytes, body)
+    }
+
     func testMutedAudioOnlyStationStartsWithoutAVideoFrame() async throws {
         let file = try XCTUnwrap(Bundle(for: Self.self).url(
             forResource: "radio", withExtension: "aac", subdirectory: "Fixtures"
@@ -775,6 +829,7 @@ final class IPTVPlaybackHostedTests: XCTestCase {
 
     private func render(url: URL, sustainedSeconds: TimeInterval = 0) async throws {
         let engine = try PlozzigenVideoEngine()
+        engine.configureLiveOutput(.init(isAudible: false))
         defer { engine.stop() }
         let sceneDeadline = ContinuousClock.now + .seconds(5)
         while UIApplication.shared.connectedScenes.isEmpty, ContinuousClock.now < sceneDeadline {

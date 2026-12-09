@@ -31,7 +31,6 @@ final class PlozzigenLiveSourceProbe: Sendable {
     private let lifecycle = OSAllocatedUnfairLock(initialState: Lifecycle())
     private let requestBytes: RequestBytes
     static let maximumBytes = 1_024
-    private static let maximumPlaylistBytes = 512 * 1_024
 
     init(configuration: URLSessionConfiguration = .ephemeral, requestBytes: RequestBytes? = nil) {
         configuration.urlCache = nil
@@ -132,7 +131,15 @@ final class PlozzigenLiveSourceProbe: Sendable {
     }
 
     func inspect(url: URL, headers: [String: String], forLocalRewind: Bool) async throws -> Inspection {
-        let (format, route) = try await inspectResource(url, headers: headers, readPlaylist: forLocalRewind, root: true)
+        let format: Format
+        let route: PlaylistRoute
+        try Task.checkCancellation()
+        if headers.isEmpty, let cached = Self.relayPlaylistRoute(url, forLocalRewind: forLocalRewind) {
+            format = .hls
+            route = cached
+        } else {
+            (format, route) = try await inspectResource(url, headers: headers, readPlaylist: forLocalRewind, root: true)
+        }
         guard case let .variant(variant, advertisesVideo) = route else {
             return Inspection(format: format, localHLS: route == .local)
         }
@@ -142,6 +149,13 @@ final class PlozzigenLiveSourceProbe: Sendable {
         let child = try? await inspectResource(variant, headers: childHeaders, readPlaylist: true, root: false)
         try Task.checkCancellation()
         return Inspection(format: format, localHLS: child?.1 == .local, advertisesVideo: advertisesVideo)
+    }
+
+    private static func relayPlaylistRoute(_ url: URL, forLocalRewind: Bool) -> PlaylistRoute? {
+        guard let root = PlaybackDeliveryFailure.state(for: url)?.recentLivePlaylist else { return nil }
+        guard forLocalRewind, !root.nativeOnly, let text = String(data: root.data, encoding: .utf8)
+        else { return .native }
+        return playlistRoute(text, base: url)
     }
 
     private func inspectResource(
@@ -169,6 +183,14 @@ final class PlozzigenLiveSourceProbe: Sendable {
             defer { bytes.task.cancel() }
             guard let response = response as? HTTPURLResponse else { throw AppError.invalidResponse }
             try Self.validate(response)
+            // A cold probe can reach the relay before preconnect finishes. The relay publishes
+            // the rewritten playlist before sending headers, so don't iterate its body again.
+            if root, headers.isEmpty, response.statusCode == 200, response.url == url,
+               response.mimeType == "application/vnd.apple.mpegurl",
+               let cached = Self.relayPlaylistRoute(url, forLocalRewind: readPlaylist) {
+                try Task.checkCancellation()
+                return (.hls, cached)
+            }
             var prefix = Data()
             prefix.reserveCapacity(Self.maximumBytes)
             return try await withTaskCancellationHandler {
@@ -181,7 +203,7 @@ final class PlozzigenLiveSourceProbe: Sendable {
                         hls = true
                     }
                     if hls {
-                        if prefix.count > Self.maximumPlaylistBytes { return (.hls, .native) }
+                        if prefix.count > PlaybackDeliveryFailure.maximumLivePlaylistProbeBytes { return (.hls, .native) }
                     } else if prefix.count == Self.maximumBytes { break }
                 }
                 if hls {

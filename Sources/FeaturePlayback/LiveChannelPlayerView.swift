@@ -978,12 +978,14 @@ public struct LiveChannelPlayerView: View {
     private func updateSource() {
         guard isActive, isAuthorized else { return }
         let changesSource = !sourceMatchesCurrentModel || model?.sessionReportingID != reportingID
-        let localRewind = playbackRequest.localRewind && (changesSource || model?.needsLocalRewind != false)
+        let localRewind = playbackRequest.localRewind
+        model?.preparesRewind = playbackRequest.preparesRewind
         model?.setFastJoinAllowed(playbackRequest.allowsFastJoin)
         model?.onExternalContinuationChanged = onExternalContinuationChanged
         model?.setPermitsExternalPresentation(permitsExternalPresentation)
         if sourceMatchesCurrentModel, model?.sessionReportingID == reportingID {
             model?.setSessionReporting(sessionReporting)
+            if !sourceLoadNeeded { model?.adoptRewindRole(localRewind) }
             if displayTransition.isExiting
                 || (!sourceLoadNeeded && model?.allowsDisplayMatching == allowsDisplayMatching
                     && model?.localRewind == localRewind) { return }
@@ -1050,6 +1052,7 @@ public struct LiveChannelPlayerView: View {
         let playerModel = LiveChannelPlayerModel(
             engine: engine, channelID: channelID, input: input,
             localRewind: localRewind,
+            preparesRewind: playbackRequest.preparesRewind,
             outputGroup: outputGroup, outputID: outputID ?? UUID(), isAudible: isAudible,
             allowsDisplayMatching: allowsDisplayMatching,
             allowsFastJoin: playbackRequest.allowsFastJoin,
@@ -1113,12 +1116,12 @@ public struct LiveChannelPlayerView: View {
     }
 
     private var playbackRequest: LiveChannelPresentationRequest {
-        .init(source: source, reportingID: reportingID, allowsDisplayMatching: allowsDisplayMatching,
+        let enabled = playbackSettingsModel?.settings.localLiveRewind ?? displayTransitionSettings().localLiveRewind
+        return .init(source: source, reportingID: reportingID, allowsDisplayMatching: allowsDisplayMatching,
               allowsFastJoin: !isMultiview,
               localRewind: LiveChannelRewindPolicy.usesLocalRewind(
-                  for: input, expanded: isExpanded, multiview: isMultiview,
-                  preference: playbackSettingsModel?.settings.localLiveRewind ?? displayTransitionSettings().localLiveRewind
-              ))
+                  for: input, expanded: isExpanded, multiview: isMultiview, preference: enabled
+              ), preparesRewind: enabled && !isExpanded && !isMultiview)
     }
 
     private var liveDisplayFadesEnabled: Bool {
@@ -1499,6 +1502,7 @@ private struct LiveChannelPresentationRequest: Equatable {
     let allowsDisplayMatching: Bool
     let allowsFastJoin: Bool
     let localRewind: Bool
+    let preparesRewind: Bool
 }
 
 struct LiveChannelPlaybackStartPolicy<Source: Equatable> {
@@ -2025,6 +2029,7 @@ final class LiveChannelPlayerModel {
 
     private var source: Source
     var localRewind: Bool { playbackState.localRewind }
+    var preparesRewind: Bool
     private let defaultVideoZoom: @MainActor () -> VideoZoomPreference
     private let uptime: @MainActor () -> TimeInterval
     private let idleSleepGuard = DisplayWakeLease()
@@ -2065,6 +2070,7 @@ final class LiveChannelPlayerModel {
         channelID: String = "",
         input: LiveChannelInput,
         localRewind: Bool = false,
+        preparesRewind: Bool = false,
         uptime: @escaping @MainActor () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
         outputGroup: LiveChannelOutputGroup? = nil,
         outputID: UUID = UUID(),
@@ -2076,6 +2082,7 @@ final class LiveChannelPlayerModel {
         playbackJournal: PlaybackDiagnosticJournal = .shared
     ) {
         self.engine = engine
+        self.preparesRewind = preparesRewind
         self.defaultVideoZoom = defaultVideoZoom
         videoZoom.restoreForPlayback(nil, defaultPreference: defaultVideoZoom(),
                                      supportsActivePicture: engine.supportsActivePictureAnalysis)
@@ -2229,10 +2236,28 @@ final class LiveChannelPlayerModel {
         return available > 0 ? available : nil
     }
 
-    /// A preview that already supplies the full DVR window can expand without reopening the stream.
-    /// Once local recording starts, its own growing history must not turn it off.
+    private var retainedPreviewForProviderRewind = false
+
+    @discardableResult
+    func adoptRewindRole(_ enabled: Bool) -> Bool {
+        guard enabled != localRewind, !isLoading, !stopped, !isSuspended, networkBlock == nil,
+              !phase.isTerminal else { return false }
+        let providerOnly = enabled ? !needsLocalRewind : retainedPreviewForProviderRewind
+        guard providerOnly || (enabled && hasPresentedFrame && engine.promoteLocalRewind()) else { return false }
+        // Keep the requested role for any subsequent retry, but don't reopen the current player.
+        playbackState.localRewind = enabled
+        retainedPreviewForProviderRewind = enabled && providerOnly
+        return true
+    }
+
     var needsLocalRewind: Bool {
-        localRewind || (seekableWindow?.duration ?? 0) < LiveChannelRewindPolicy.maximumLocalSeconds
+        if localRewind { return true }
+        if (seekableWindow?.duration ?? 0) >= LiveChannelRewindPolicy.maximumLocalSeconds { return false }
+        // A short fMP4 or encrypted window stays native even if we reopen it.
+        if case .stream(let url, let headers) = source.input, headers.isEmpty,
+           hasPresentedFrame, engine.liveSnapshot.route == .nativeHLS,
+           PlaybackDeliveryFailure.state(for: url)?.recentLivePlaylist?.nativeOnly == true { return false }
+        return true
     }
 
     var archiveSeekRange: ClosedRange<TimeInterval>? {
@@ -2548,8 +2573,10 @@ final class LiveChannelPlayerModel {
         let changed = nextSource != source || sessionReporting?.id != reporting?.id
         setSessionReporting(reporting, reset: changed)
         let rewind = localRewind ?? self.localRewind
+        if !changed, adoptRewindRole(rewind) { return }
         let changesRewind = rewind != self.localRewind
         guard changed || changesRewind else { return }
+        retainedPreviewForProviderRewind = false
         playbackState.localRewind = rewind
 
         if nextSource != source {
@@ -2753,6 +2780,7 @@ final class LiveChannelPlayerModel {
             return
         }
         attemptGeneration += 1
+        retainedPreviewForProviderRewind = false
         let generation = attemptGeneration
         let source = source
         attemptCount += 1
@@ -2779,7 +2807,7 @@ final class LiveChannelPlayerModel {
         bufferingStartedAt = nil
         needsForegroundLoad = false
         do {
-            try await engine.loadChannel(source.input, localRewind: localRewind)
+            try await engine.loadChannel(source.input, localRewind: localRewind, preparesRewind: preparesRewind)
         } catch is CancellationError {
             return
         } catch {

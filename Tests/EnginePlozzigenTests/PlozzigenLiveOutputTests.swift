@@ -194,7 +194,7 @@ final class PlozzigenLiveOutputTests: XCTestCase {
     }
 
     @MainActor
-    func testLocalRewindAndManualCushionTakePrecedenceOverFastJoin() throws {
+    func testAutomaticJoinRetainsLocalHistoryAndManualCushionStillTakesPrecedence() throws {
         let tsURL = try XCTUnwrap(URL(string: "http://127.0.0.1/live/channel.ts"))
         let singleChannelPolicy = LiveChannelOutputPolicy(
             isAudible: true, sharesAudioSession: false, suppressesDisplayMatching: false, allowsFastJoin: true
@@ -218,8 +218,8 @@ final class PlozzigenLiveOutputTests: XCTestCase {
             httpHeaders: [:], url: tsURL, localRewind: true, outputPolicy: singleChannelPolicy
         )
         XCTAssertEqual(dvrOptions.dvrWindowSeconds, LiveChannelRewindPolicy.maximumLocalSeconds)
-        XCTAssertFalse(dvrOptions.liveFastJoin)
-        XCTAssertEqual(dvrOptions.preferredDecodePath, .automatic)
+        XCTAssertTrue(dvrOptions.liveFastJoin)
+        XCTAssertEqual(dvrOptions.preferredDecodePath, .software)
 
         buffer = .tenSeconds
         let manualBufferOptions = engine.liveLoadOptions(httpHeaders: [:], url: tsURL, outputPolicy: singleChannelPolicy)
