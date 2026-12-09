@@ -873797,6 +873797,7 @@
       }
     },
     "Remember audio language per series" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -874029,7 +874030,6 @@
       }
     },
     "Remember audio per series" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1447656,6 +1447656,7 @@
       }
     },
     "remember sound track language episodes" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1447883,6 +1447884,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "記住劇集音軌語言"
+          }
+        }
+      }
+    },
+    "remember sound track language episodes commentary mix surround stereo" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تذكر حفظ مسار صوتي لغة الحوار حلقات تعليق صوتي مكساج مزج صوتي صوت محيطي ستيريو"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "запомняне аудиописта звукова писта език епизоди аудиокоментар аудиомикс съраунд стерео"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "মনে রাখা অডিও ট্র্যাক ভাষা পর্ব অডিও কমেন্টারি অডিও মিক্স সারাউন্ড স্টেরিও"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "recordar desar pista d’àudio idioma episodis comentaris mescla d’àudio so envoltant estèreo"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "zapamatování zvuková stopa jazyk epizody komentář zvukový mix prostorový zvuk stereo"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "huske gemme lydspor sprog afsnit kommentarspor lydmix surround stereo"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "merken speichern Tonspur Sprache Episoden Audiokommentar Tonmischung Surround Stereo"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "απομνημόνευση αποθήκευση κομμάτι ήχου γλώσσα επεισόδια ηχητικός σχολιασμός μίξη ήχου ήχος surround στερεοφωνικός ήχος"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "recordar pista de audio idioma episodios audiocomentarios mezcla de audio sonido envolvente estéreo"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "به خاطر سپردن ذخیره ترک صوتی زبان قسمت‌ها تفسیر صوتی میکس صدا صدای فراگیر استریو"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "muistaminen ääniraita kieli jaksot kommenttiraita äänimiksaus tilaääni stereo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "mémoriser piste audio langue épisodes commentaires audio mixage audio son surround stéréo"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "זכירה שמע רצועת שמע שפה פרקים סדרה רצועת פרשנות מיקס סראונד צליל היקפי סטריאו"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "याद ऑडियो ट्रैक भाषा एपिसोड सीरीज़ कमेंट्री ऑडियो मिक्स सराउंड स्टीरियो"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pamćenje zvuk zvučni zapis jezik epizode serija audiokomentar miks surround prostorni zvuk stereo"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hangsáv megjegyzése hang nyelv epizódok sorozat audiokommentár hangkeverés térhangzás sztereó"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ingat suara trek audio bahasa episode serial komentar audio mix audio surround stereo"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "memorizzazione audio traccia audio lingua episodi serie commento audio mix mixaggio surround stereo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "記憶 保存 音声トラック 音声言語 シリーズ エピソード コメンタリー 音声ミックス サラウンド ステレオ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "기억 저장 오디오 트랙 오디오 언어 시리즈 에피소드 코멘터리 오디오 믹스 서라운드 스테레오"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ingat simpan trek audio bahasa audio bahasa pertuturan siri episod ulasan audio adunan audio bunyi keliling surround stereo"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "huske lagre lydspor talespråk språk serie episoder kommentarspor lydmiks surround stereo"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "onthouden bewaren audiotrack geluidsspoor gesproken taal serie afleveringen commentaarspoor audiomix surround stereo"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "zapamiętywanie ścieżka dźwiękowa język dialogów serial odcinki komentarz audio miks dźwięku dźwięk przestrzenny stereo"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "lembrar faixa de áudio idioma episódios comentários mixagem surround estéreo"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "memorare pistă audio limbă episoade comentariu mixaj sunet surround stereo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "запоминание звуковая дорожка язык серии эпизоды комментарии звуковой микс объёмный звук стерео"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "zapamätanie zvuková stopa jazyk epizódy komentár zvukový mix priestorový zvuk stereo"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pomnjenje zvočna steza jezik epizode komentar zvočni miks prostorski zvok stereo"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pamćenje audio traka jezik epizode komentar audio miks prostorni zvuk stereo"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "kom ihåg ljudspår ljudspråk avsnitt kommentarspår ljudmix surround stereo"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "จดจำ แทร็กเสียง ภาษาเสียง ตอน เสียงบรรยายจากผู้สร้าง มิกซ์เสียง เสียงรอบทิศทาง สเตอริโอ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hatırlama ses parçası ses dili bölümler sesli yorum ses miksajı çevresel ses stereo"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "запам’ятовування звукова доріжка мова серії аудіокоментар звуковий мікс об’ємний звук стерео"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "یاد رکھنا آڈیو ٹریک آڈیو کی زبان اقساط آڈیو کمنٹری آڈیو مکس سراؤنڈ ساؤنڈ سٹیریو"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ghi nhớ rãnh âm thanh ngôn ngữ âm thanh tập phim bình luận bản trộn âm thanh âm thanh vòm stereo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "记住 保留 声音 音频 音轨 配音 语言 剧集 每集 解说音轨 导演评论 混音 环绕声 立体声"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "記住 保留 聲音 音訊 音軌 配音 語言 影集 每集 隨片講評 導演講評 混音 環繞音效 立體聲"
           }
         }
       }
