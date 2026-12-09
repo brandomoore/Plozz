@@ -76,6 +76,10 @@ public struct LibrarySearchQuery: Sendable {
 
     /// Match the start of a name or surname, not a character name or a substring inside a word.
     public func matchesPerson(_ name: String) -> Bool {
+        matchesCreditName(name)
+    }
+
+    public func matchesCreditName(_ name: String) -> Bool {
         guard canSearchCredits else { return false }
         let name = Self.words(Self.fold(name))
         return (" " + name).contains(" " + key.words)

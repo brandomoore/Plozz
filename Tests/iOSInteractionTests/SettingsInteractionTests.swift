@@ -1090,7 +1090,7 @@ final class SettingsInteractionTests: XCTestCase {
             let clear = app.buttons["Clear search"]
             XCTAssertTrue(clear.isHittable)
             clear.tap()
-            XCTAssertEqual(field.value as? String, "Movies, shows, and people")
+            XCTAssertEqual(field.value as? String, "Movies, shows, people, and studios")
             XCTAssertFalse(clear.exists)
         }
     }

@@ -66,7 +66,7 @@ struct KeylessShareResolver: ShareMetadataResolving {
             id: request.itemID,
             title: request.title,
             kind: request.isMovie ? .movie : .series,
-            productionYear: request.isMovie ? request.year : nil,
+            productionYear: request.year,
             genres: request.isAnime ? ["Anime"] : [],
             providerIDs: ids
         )
@@ -282,7 +282,7 @@ struct PipelineShareResolver: ShareMetadataResolving {
             id: request.itemID,
             title: request.title,
             kind: request.isMovie ? .movie : .series,
-            productionYear: request.isMovie ? request.year : nil,
+            productionYear: request.year,
             genres: request.isAnime ? ["Anime"] : [],
             providerIDs: ids
         )

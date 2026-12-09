@@ -106,6 +106,7 @@ actor ShareCatalogStore {
     /// costs one harmless empty-result query, not a correctness issue). Shared with
     /// `CatalogReadQueries` (which lazily populates it) via a reference box.
     private let localMetadataPresence = LocalMetadataPresence()
+    private var studioFacetCache = ShareStudioFacetCache()
     private var activeScanGeneration: UUID?
     private var pendingMergedSeriesLocalRepairs = Set<String>()
     /// Runtime-only credential-safe context used solely to materialize transport
@@ -160,6 +161,7 @@ actor ShareCatalogStore {
     /// transaction via the supplied closure at its original point.
     private func ensureOpen() {
         guard !isSuspended else { return }
+        if connection.isClosed { studioFacetCache = ShareStudioFacetCache() }
         let becameReady = connection.ensureOpen(legacyMetadataMigration: { conn in
             guard !self.enrichmentRepo.metadataMigrationComplete() else { return true }
             guard self.enrichmentRepo.migrateLegacyEnrichmentMetadata(),
@@ -769,9 +771,11 @@ actor ShareCatalogStore {
     }
 
     func libraryAnimeContext() async -> Bool {
-        await withCatalogRead(unavailable: false) {
-            meta(Self.libraryAnimeContextMetaKey) == "1"
-        }
+        await withCatalogRead(unavailable: false) { currentLibraryAnimeContext() }
+    }
+
+    func currentLibraryAnimeContext() -> Bool {
+        meta(Self.libraryAnimeContextMetaKey) == "1"
     }
 
     /// Invalidates every externally resolved catalog projection after a library
@@ -1314,7 +1318,7 @@ actor ShareCatalogStore {
         _ = connection.withImmediateTransaction {
             guard connection.runUpdate("""
             UPDATE local_artwork_files
-            SET probe_status='rejected',
+            SET probe_status='rejected', probe_version=\(ShareLocalArtworkProbeWorker.version),
                 processed_fingerprint=fingerprint,
                 probe_attempts=probe_attempts+1,
                 updated_at=?
@@ -2602,10 +2606,18 @@ actor ShareCatalogStore {
         _ record: EnrichmentRecord,
         version: Int,
         now: Date = Date(),
-        countsTowardRetryBudget: Bool = true
+        countsTowardRetryBudget: Bool = true,
+        matching expected: (pending: PendingEnrichment, request: ShareEnrichRequest)? = nil
     ) -> Bool {
         ensureOpen()
         guard db != nil, normalizedMetadataReady else { return false }
+        // A reclassification can land while the resolver is awaiting the network.
+        // Check the inputs that actually went to the provider on this same actor turn.
+        if let expected, readQueries.enrichmentCandidate(forItemID: itemID) != expected.pending
+            || enrichmentRequest(for: expected.pending) != expected.request {
+            PlozzLog.boot("share.catalog discarded superseded metadata lookup")
+            return false
+        }
         var record = record
         record.inferLegacyProvenanceForMissingFields()
 
@@ -2617,7 +2629,9 @@ actor ShareCatalogStore {
         // that once resolved TAP Portugal's logo would persist under the corrected
         // "The Punisher"). A usable fresh result at a new version is authoritative.
         let prior = enrichmentRepo.enrichmentVersionAndAttempts(itemID: itemID)
-        let isReResolveAfterBump = prior != nil && prior?.version != version && record.isUsable
+        let compatibleVersions = EnrichmentRepository.compatibleVersions(for: version)
+        let compatiblePrior = prior.flatMap { compatibleVersions.contains($0.version) ? $0 : nil }
+        let isReResolveAfterBump = prior != nil && compatiblePrior == nil && record.isUsable
         let merged = isReResolveAfterBump
             ? record
             : EnrichmentRepository.merged(existing: readQueries.enrichmentRow(itemID: itemID), new: record)
@@ -2625,7 +2639,7 @@ actor ShareCatalogStore {
         // mechanism to re-enrich everything with improved sources) resets the budget
         // so a previously-exhausted miss gets the full retry count again, not one.
         // Within the same version the count accrues as before.
-        let priorAttempts = (prior?.version == version) ? (prior?.attempts ?? 0) : 0
+        let priorAttempts = compatiblePrior?.attempts ?? 0
         // The budget belongs to the BACKLOG. The fast-track path deliberately
         // ignores the cap (an item the user opened deserves another look) and is
         // limited instead by its own cooldown, so letting it spend the counter
@@ -2894,6 +2908,20 @@ actor ShareCatalogStore {
         ensureOpen()
         guard db != nil else { throw AppError.invalidResponse }
         return readQueries.libraryQueryFacets(in: library)
+    }
+
+    func movieStudios(matching query: String) async throws -> [LibraryStudio] {
+        guard await waitUntilResumed() else { throw CancellationError() }
+        ensureOpen()
+        guard db != nil else { throw AppError.invalidResponse }
+        return try readQueries.movieStudios(matching: query, cache: studioFacetCache)
+    }
+
+    func studioMovies(_ studio: LibraryStudio, page: PageRequest) async throws -> MediaPage {
+        guard await waitUntilResumed() else { throw CancellationError() }
+        ensureOpen()
+        guard db != nil else { throw AppError.invalidResponse }
+        return try readQueries.studioMovies(studio, page: page)
     }
 
     func libraryQueryEpisodes(in library: CatalogLibrary, offset: Int, limit: Int) async throws -> MediaPage {

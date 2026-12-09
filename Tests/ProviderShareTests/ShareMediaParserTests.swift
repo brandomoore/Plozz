@@ -101,6 +101,25 @@ final class ShareMediaParserTests: XCTestCase {
         XCTAssertNotNil(episode("Downloads/Breaking Bad S01E01.mkv"))
     }
 
+    func testCompactEpisodeMarkersAndNumberFirstSeasonFiles() {
+        for path in [
+            "Harbor SE2.EP03 - Platform 9.mkv",
+            "TV Shows/Harbor/Batch/02.03 Platform 9.mkv",
+            "TV Shows/Harbor/Season 02/2-03 Platform 9.mkv",
+            "Harbor/Season 02/03 Platform 9.mkv",
+            "Harbor/Season 02/Episode 03 - Platform 9.mkv",
+        ] {
+            let ep = episode(path)
+            XCTAssertEqual(ep?.series, "Harbor", path)
+            XCTAssertEqual(ep?.season, 2, path)
+            XCTAssertEqual(ep?.episode, 3, path)
+            XCTAssertEqual(ep?.title, "Platform 9", path)
+        }
+        XCTAssertEqual(episode("TV/30 Rock (2006)/Season 2/30 Rock - 08.mkv")?.episode, 8)
+        XCTAssertNotNil(movie("Movies/Base2.ep03.mkv"))
+        XCTAssertNotNil(movie("Movies/02.03 Platform 9.mkv"))
+    }
+
     // MARK: - Series anchored to the show folder (not filename/nested folders)
 
     func testShowFolderOverridesFilenameVariantPrefix() {
@@ -182,6 +201,23 @@ final class ShareMediaParserTests: XCTestCase {
         let m = movie("Movies/Star Wars (1977)/Star Wars (1977) Bluray-1080p.mkv")
         XCTAssertEqual(m?.title, "Star Wars")
         XCTAssertEqual(m?.year, 1977)
+    }
+
+    func testMovieProviderTagIsNotAReleaseYearOrPartOfTheGroupTitle() {
+        for tag in ["{tmdb-1998}", "[TMDBid-1998]"] {
+            let folder = "North Shore (1987) \(tag)"
+            let path = "Movies/\(folder)/\(folder) - 1080p.mkv"
+            let m = movie(path)
+            XCTAssertEqual(m?.title, "North Shore")
+            XCTAssertEqual(m?.year, 1987)
+            let group = ShareMediaParser.movieGrouping(relPath: path, parsedTitle: "Version", parsedYear: nil)
+            XCTAssertEqual(group.title, "North Shore")
+            XCTAssertEqual(group.year, 1987)
+            XCTAssertEqual(ShareMediaParser.embeddedProviderIDs(relPath: path), ["tmdb": "1998"])
+            XCTAssertNil(movie("Movies/North Shore \(tag).mkv")?.year)
+        }
+        XCTAssertEqual(movie("Movies/1917.mkv"), .init(title: "1917", year: nil))
+        XCTAssertEqual(movie("Movies/1917 (2019).mkv"), .init(title: "1917", year: 2019))
     }
 
     func testYearOnlyFolderDoesNotBecomeMovieIdentity() {
@@ -500,6 +536,7 @@ final class ShareMediaParserTests: XCTestCase {
 
     func testProviderTagDigitsNotParsedAsYear() {
         XCTAssertEqual(ShareMediaParser.extractYear("Show (1990) [tmdb-2019]"), 1990)
+        XCTAssertEqual(ShareMediaParser.extractYear("Show (1990) (tmdb-2019)"), 1990)
         XCTAssertEqual(ShareMediaParser.extractYear("One Piece (1999) [tvdb-81797]"), 1999)
         let ep = episode("TV/Show (1990) [tmdb-2019]/Show.S01E01.mkv")
         XCTAssertEqual(ep?.year, 1990)
@@ -523,6 +560,16 @@ final class ShareMediaParserTests: XCTestCase {
         let ep = episode("TV/Show (2019)/Show.2019.S01E01.The Pilot.mkv")
         XCTAssertEqual(ep?.year, 2019)
         XCTAssertEqual(ep?.title, "The Pilot")
+    }
+
+    func testNamesakeIdentityUsesTheSeriesNameNotTheEpisodeAirYear() {
+        XCTAssertEqual(episode("Dark Matter (2024)/Dark Matter S01E01.mkv")?.identityYear, 2024)
+        XCTAssertEqual(episode("TV/Scrubs.2026.S01E01.mkv")?.identityYear, 2026)
+        XCTAssertEqual(episode("TV/Scrubs (2001)/Season 9/Scrubs.S09E01.2009.mkv")?.year, 2001)
+        XCTAssertNil(episode("TV/Scrubs/Season 9/Scrubs.S09E01.2009.mkv")?.identityYear)
+        XCTAssertNil(episode("Downloads (2025)/Dark Matter S01E01.mkv")?.identityYear)
+        XCTAssertNil(episode("TV/1923/1923.S01E01.mkv")?.year)
+        XCTAssertNil(episode("TV/News/News.2024.02.07.S01E01.mkv")?.identityYear)
     }
 
     func testRealEpisodeTitleAfterMarkerStillKept() {

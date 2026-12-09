@@ -22,7 +22,7 @@ struct ShareArtworkNameFacts: Sendable, Equatable, Hashable {
     var isSpecialsSeason: Bool
 }
 
-/// Pure, listing-only parser for the common Kodi/Jellyfin/Emby/TMM artwork
+/// Pure, listing-only parser for common Infuse/Kodi/Jellyfin/Emby/TMM artwork
 /// conventions. It deliberately does not infer a media owner; that needs the
 /// persisted catalog topology and is handled by the association policy.
 enum ShareArtworkNameParser {
@@ -38,7 +38,7 @@ enum ShareArtworkNameParser {
         guard !stem.isEmpty else { return nil }
 
         var language: String?
-        if let range = stem.range(of: #"(?:[._ -])(en|eng|fr|fra|fre|de|ger|es|spa|it|ita|pt|por|ja|jpn|ko|kor|zh|zho|chi)$"#,
+        if let range = stem.range(of: #"(?:[._ -])(?:en|eng|fr|fra|fre|de|ger|es|spa|it|ita|pt|por|ja|jpn|ko|kor|zh|zho|chi)(?:-(?:[a-z]{2}|[0-9]{3}))?$"#,
                                   options: .regularExpression) {
             language = String(stem[range]).trimmingCharacters(in: CharacterSet(charactersIn: "._ -"))
             stem.removeSubrange(range)
@@ -221,13 +221,17 @@ enum ShareArtworkAssociationPolicy {
                 return .init(id: ShareCatalogID.season(key, number), kind: nil, isSeason: true)
             }
         }
-        let exact = candidate.facts.explicitMediaStem?.lowercased()
-        if let exact {
-            let matching = assets.filter {
-                ($0.relPath as NSString).deletingLastPathComponent == directParent
-                    && ShareMediaParser.videoStem(($0.relPath as NSString).lastPathComponent).lowercased() == exact
-            }
-            if matching.count == 1, let asset = matching.first {
+        if let exact = candidate.facts.explicitMediaStem {
+            let literal = ShareMediaParser.videoStem(candidate.basename).lowercased()
+            let stems = candidate.facts.role == .exactStem && candidate.facts.language != nil
+                ? [literal, exact] : [exact]
+            for stem in stems {
+                let matching = assets.filter {
+                    ($0.relPath as NSString).deletingLastPathComponent == directParent
+                        && ShareMediaParser.videoStem(($0.relPath as NSString).lastPathComponent).lowercased() == stem
+                }
+                guard !matching.isEmpty else { continue }
+                guard matching.count == 1, let asset = matching.first else { return nil }
                 if asset.kind == .movie {
                     return .init(id: asset.movieOwnerID ?? ShareCatalogID.file(asset.relPath), kind: .movie, isSeason: false)
                 }

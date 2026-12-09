@@ -63,11 +63,13 @@ see [supported sources](.github/CONTRIBUTING.md#supported-sources) and
   <a href="https://plozz.app/network-shares/"><img src="docs/assets/integrations/ftp.png" height="40" alt="FTP" /></a>
 </p>
 
-Play directly from your NAS or file server over **SMB, WebDAV, NFS, SFTP or FTP**.
+Play directly from your NAS or file server over **SMB, WebDAV, NFS, SFTP or FTP/FTPS**.
 Windows shared folders use SMB. If your PC doesn't appear in discovery, enter
 its local IP address and use a Windows account that has access to the folder.
 Find artwork and details for your movies and shows, use your own artwork and metadata files,
 or browse personal videos as folders. No media server required.
+
+See [local artwork and metadata](https://docs.plozz.app/metadata-and-ratings/#use-local-metadata-for-network-shares) for filenames and setup.
 
 ## Live TV and IPTV
 

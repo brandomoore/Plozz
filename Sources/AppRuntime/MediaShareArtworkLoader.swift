@@ -31,23 +31,9 @@ struct MediaShareArtworkLoader: ArtworkNetworkFileLoading {
             }
         }
 
-        let size = cursor.byteSize
-        guard size > 0 else { return Data() }
-        guard size <= Int64(maximumBytes) else {
+        guard locator.representation.size <= Int64(maximumBytes) else {
             throw ArtworkNetworkFileLoadError(.tooLarge)
         }
-        var result = Data()
-        result.reserveCapacity(Int(size))
-        var offset: Int64 = 0
-        while offset < size {
-            try Task.checkCancellation()
-            let length = min(256 * 1024, Int(size - offset))
-            let chunk = try await cursor.read(at: offset, length: length)
-            guard !chunk.isEmpty else { break }
-            result.append(chunk)
-            guard result.count <= maximumBytes else { throw ArtworkNetworkFileLoadError(.tooLarge) }
-            offset += Int64(chunk.count)
-        }
-        return result
+        return try await cursor.readPrefix(maximumBytes: maximumBytes, expectedFileSize: locator.representation.size)
     }
 }

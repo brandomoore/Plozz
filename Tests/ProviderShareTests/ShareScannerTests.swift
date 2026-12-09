@@ -419,6 +419,87 @@ final class ShareScannerTests: XCTestCase {
         XCTAssertEqual(movies.first?.productionYear, 2010)
     }
 
+    func testDatedNamesakesKeepSeparateSeriesEpisodesAndEnrichmentRequests() async throws {
+        let store = ShareCatalogStore(accountKey: "namesakes", directory: tempDir())
+        let shows = [("Dark Matter", 2015), ("Dark Matter", 2024), ("Scrubs", 2001), ("Scrubs", 2026)]
+        var tree: [String: [RemoteFileEntry]] = ["": [dir("TV Shows")]]
+        var oldAssets: [CatalogAsset] = []
+        for (title, year) in shows {
+            let folder = "\(title) (\(year))"
+            tree["TV Shows", default: []].append(dir(folder))
+            tree["TV Shows/\(folder)"] = [dir("Season 01")]
+            let entry = file("\(title).S01E01.mkv")
+            tree["TV Shows/\(folder)/Season 01"] = [entry]
+            var old = ShareScanner.asset(relPath: "TV Shows/\(folder)/Season 01/\(entry.name)", entry: entry)
+            old.seriesKey = ShareCatalogID.seriesKey(fromTitle: title)
+            oldAssets.append(old)
+        }
+        await store.upsert(oldAssets, scanID: 1)
+        let legacyID = ShareCatalogID.series("dark-matter")
+        _ = await store.saveEnrichment(itemID: legacyID, .init(posterURL: URL(string: "https://art.test/old.jpg")), version: 18)
+        await store.setMeta("parser_version", "18")
+        await makeScanner(store: store, fake: FakeShare(tree)).scanIfStale()
+        let series = await store.series(in: .tv, offset: 0, limit: 10)
+        XCTAssertEqual(series.count, shows.count)
+        for (title, year) in shows {
+            let item = try XCTUnwrap(series.first { $0.title == title && $0.productionYear == year })
+            XCTAssertNil(item.posterURL, "Neither new series should inherit the ambiguous old poster")
+            let key = try XCTUnwrap(ShareCatalogID.seriesKey(forSeriesID: item.id))
+            let episodes = await store.episodes(seriesKey: key, season: 1)
+            XCTAssertEqual(episodes.map(\.id), [ShareCatalogID.file("TV Shows/\(title) (\(year))/Season 01/\(title).S01E01.mkv")])
+            let pending = await store.pendingEnrichment(forItemID: item.id, version: ShareEnricher.version)
+            XCTAssertEqual(pending?.year, year)
+            // Even a provider assigning the same ID to both must not merge their files.
+            _ = await store.saveEnrichment(itemID: item.id, .init(providerIDs: ["Tvdb": "123"], title: title),
+                                           version: ShareEnricher.version)
+        }
+        let count = await store.seriesCount(in: .tv)
+        XCTAssertEqual(count, shows.count)
+    }
+
+    func testNamesakeSplitDropsTheSurvivingUndatedMatchButKeepsAnUnrelatedSeries() async throws {
+        let store = ShareCatalogStore(accountKey: "split-cache", directory: tempDir())
+        let folders = ["Dark Matter", "Dark Matter (2024)", "Severance", "Scrubs"]
+        var tree: [String: [RemoteFileEntry]] = ["": [dir("TV")], "TV": folders.map(dir)]
+        for folder in folders {
+            let title = folder == "Dark Matter (2024)" ? "Dark Matter" : folder
+            let entry = file(folder == "Scrubs" ? "Scrubs.S09E01.2009.mkv" : "\(title) S01E01.mkv")
+            let path = "TV/\(folder)"
+            tree[path] = [entry]
+            var old = ShareScanner.asset(relPath: "\(path)/\(entry.name)", entry: entry)
+            old.seriesKey = ShareCatalogID.seriesKey(fromTitle: title)
+            await store.upsert([old], scanID: 1)
+        }
+        let poster = try XCTUnwrap(URL(string: "https://art.test/v18.jpg"))
+        let oldScrubs = await store.pendingEnrichment(forItemID: "series:scrubs", version: 18)
+        XCTAssertNil(try XCTUnwrap(oldScrubs).year, "An episode air year is not a series premiere year")
+        let backlog = await store.pendingEnrichment(version: 18, limit: 10)
+        XCTAssertNil(try XCTUnwrap(backlog.first { $0.itemID == "series:scrubs" }).year)
+        for title in ["Dark Matter", "Severance", "Scrubs"] {
+            let id = ShareCatalogID.series(ShareCatalogID.seriesKey(fromTitle: title))
+            _ = await store.saveEnrichment(itemID: id, .init(posterURL: poster), version: 18)
+        }
+        await store.setMeta("parser_version", "18")
+        let scanner = makeScanner(store: store, fake: FakeShare(tree))
+        let result = await scanner.scanIfStale()
+        XCTAssertEqual(result, .completedClean)
+        let pending = await store.pendingEnrichment(version: ShareEnricher.version, limit: 10)
+        XCTAssertEqual(Set(pending.map(\.itemID)), ["series:dark-matter", "series:dark-matter@2024"])
+        let scrubs = await store.item(id: "series:scrubs")
+        XCTAssertEqual(scrubs?.posterURL, poster)
+        let surviving = await store.item(id: "series:dark-matter")
+        let unrelated = await store.item(id: "series:severance")
+        XCTAssertNil(surviving?.posterURL)
+        XCTAssertEqual(unrelated?.posterURL, poster)
+
+        for item in pending {
+            _ = await store.saveEnrichment(itemID: item.itemID, .init(overview: "Corrected"), version: ShareEnricher.version)
+        }
+        _ = await scanner.scan()
+        let next = await store.pendingEnrichmentCount(version: ShareEnricher.version)
+        XCTAssertEqual(next, 0)
+    }
+
     func testBluRayFolderIsOneMovieAndStandaloneTransportStreamsRemainPlayable() async {
         let store = ShareCatalogStore(accountKey: "bdmv", directory: tempDir())
         let fake = FakeShare([

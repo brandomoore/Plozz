@@ -18,7 +18,7 @@ import os
 /// watch-state stamping/writes through `ShareWatchStateService`, and playback
 /// file access (locator, sidecar subtitles, stream probe) through
 /// `SharePlaybackSourceService`. It keeps only browse/playback orchestration.
-public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, ExternalPlaybackProviding, MediaLinkFileProviding, HomeLatestSnapshotProviding, HomeRowInventoryProviding {
+public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding, MediaFileBrowsing, ExternalPlaybackProviding, MediaLinkFileProviding, HomeLatestSnapshotProviding, HomeRowInventoryProviding {
     public let kind: ProviderKind = .mediaShare
     public let session: UserSession
     public let localMediaContext: LocalMediaContext
@@ -200,6 +200,20 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
         await catalogCoordinator.rescan(accountKey: localMediaContext.accountID)
     }
 
+    private var catalogMovieLibrary: MediaLibrary {
+        if libraryConfiguration?.contentType == .movies {
+            return MediaLibrary(id: ShareCatalogID.moviesLibrary, title: libraryConfiguration?.name ?? session.server.name,
+                                kind: .movie)
+        }
+        return MediaLibrary(id: ShareCatalogID.moviesLibrary, title: "Movies", kind: .movie, synthesizedName: .movies)
+    }
+
+    public func studioLibraries() async throws -> [MediaLibrary] {
+        // The studio query itself establishes membership. Don't count unrelated series
+        // or kick the background scanner merely to obtain the one possible movie scope.
+        offersMovieStudios(in: ShareCatalogID.moviesLibrary) ? [catalogMovieLibrary] : []
+    }
+
     public func libraries() async throws -> [MediaLibrary] {
         // Home aggregation calls this at launch, so it must be instant — SQLite
         // reads only (no network) plus a fire-and-forget scan kick. Indexed
@@ -212,11 +226,7 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
         var result: [MediaLibrary] = []
         switch libraryConfiguration?.contentType {
         case .movies:
-            result.append(MediaLibrary(
-                id: ShareCatalogID.moviesLibrary,
-                title: libraryConfiguration?.name ?? session.server.name,
-                kind: .movie
-            ))
+            result.append(catalogMovieLibrary)
         case .tvShows:
             result.append(MediaLibrary(
                 id: libraryConfiguration?.usesAnimeMetadata == true
@@ -227,8 +237,7 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
             ))
         case .automatic, .anime, nil:
             if counts.movies > 0 {
-                result.append(MediaLibrary(id: ShareCatalogID.moviesLibrary, title: "Movies", kind: .movie,
-                                           synthesizedName: .movies))
+                result.append(catalogMovieLibrary)
             }
             if counts.tvSeries > 0 {
                 result.append(MediaLibrary(id: ShareCatalogID.tvLibrary, title: "TV Shows", kind: .series,
@@ -800,6 +809,28 @@ public struct ShareProvider: MediaLibraryQueryProviding, MediaFileBrowsing, Exte
     // MARK: Search
 
     public var searchesOnDevice: Bool { true }
+
+    private func offersMovieStudios(in libraryID: String) -> Bool {
+        libraryID == ShareCatalogID.moviesLibrary
+            && libraryConfiguration?.contentType != .personalVideos
+            && libraryConfiguration?.contentType != .tvShows
+    }
+
+    public func movieStudios(matching query: String, in libraryID: String) async throws -> [LibraryStudio] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard offersMovieStudios(in: libraryID), !term.isEmpty else { return [] }
+        return try await catalogAccessor(false).movieStudios(matching: term)
+    }
+
+    public func studioMovies(_ studio: LibraryStudio, in libraryID: String, page: PageRequest) async throws -> MediaPage {
+        guard offersMovieStudios(in: libraryID) else {
+            return MediaPage(items: [], startIndex: page.startIndex, totalCount: 0)
+        }
+        var result = try await catalogAccessor(false).studioMovies(studio, page: page)
+        result.items = await watchState.stamp(result.items)
+        try Task.checkCancellation()
+        return result
+    }
 
     public func search(query: String, limit: Int) async throws -> [MediaItem] {
         guard libraryConfiguration?.contentType != .personalVideos else { return [] }

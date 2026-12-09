@@ -67,8 +67,8 @@ public struct MetadataQuery: Sendable, Hashable {
     public let providerIDs: [String: String]
     /// On-disk episode titles, when the caller scanned files itself. Lets a provider
     /// settle a same-name collision by content — the only evidence available for a
-    /// show whose year is unknown, which is most of them (a series folder carries no
-    /// year). Empty for a server-backed item, which already resolved its own identity.
+    /// show whose folder and filenames don't identify a premiere year. Empty for
+    /// a server-backed item, which already resolved its own identity.
     public let episodeHints: [SeriesEpisodeHint]
     /// Extra, usually more specific titles to try before ``title`` (a generic folder
     /// "Avatar" alongside the filenames' "Avatar The Last Airbender").
@@ -244,9 +244,9 @@ public struct MetadataQuery: Sendable, Hashable {
             // provider's existing empty-title guard reject fuzzy matching.
             showTitle = ""
         }
-        // TV uses the series' air range, not an episode air date, so only movies
-        // pass a year into title searches.
-        let searchYear: Int? = (item.kind == .movie || item.kind == .video) ? item.productionYear : nil
+        // A series' premiere year distinguishes namesakes; a season or episode's
+        // production year says nothing about when its parent show premiered.
+        let searchYear = [.movie, .video, .series].contains(item.kind) ? item.productionYear : nil
         self.init(
             contentType: type,
             kind: item.kind,
