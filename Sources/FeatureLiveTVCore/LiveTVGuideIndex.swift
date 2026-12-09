@@ -127,10 +127,13 @@ public actor LiveTVGuideIndex {
         if let catalog { loadCatalog = { catalog } } else { loadCatalog = pinnedCatalog }
         let sourceID = Self.sourceID(url)
         let requestEpoch = epoch
+        // The shared import is awaited through continuations, so it does not
+        // inherit priority from a visible request waiting on its result.
+        let priority: TaskPriority = channels.isEmpty ? .utility : Task.currentPriority
         for _ in 0..<2 {
             try checkRequest(requestEpoch)
             let resolution = try await resolution(
-                url: url, catalog: loadCatalog, projection: projection, range: range, download: revalidate
+                url: url, catalog: loadCatalog, projection: projection, range: range, priority: priority, download: revalidate
             )
             try Task.checkCancellation()
             guard epoch == requestEpoch, !closed, !invalidating else { throw CancellationError() }
@@ -153,7 +156,7 @@ public actor LiveTVGuideIndex {
                 let language = language
                 let transientID = UUID()
                 let progress = ServerLiveTVGuideProgress.report
-                let task = Task.detached(priority: .utility) {
+                let task = Task.detached(priority: priority) {
                     try ServerLiveTVGuideProgress.$report.withValue(progress) {
                         let parser = LiveTVXMLTVParser(
                             provider: LiveTVGuideSource.provider(for: url), preferredLanguage: language
@@ -320,7 +323,7 @@ public actor LiveTVGuideIndex {
 
     private func resolution(
         url: URL, catalog: @escaping PinnedCatalog, projection: String,
-        range: DateInterval, download: @escaping Revalidate
+        range: DateInterval, priority: TaskPriority, download: @escaping Revalidate
     ) async throws -> Resolution {
         while let existing = flight,
               existing.url != url || existing.projection != projection || existing.cancelling {
@@ -340,7 +343,7 @@ public actor LiveTVGuideIndex {
                     let cache = cache
                     let language = language
                     let progress = GuideProgressRelay()
-                    let task = Task(priority: .utility) {
+                    let task = Task(priority: priority) {
                         let result: Result<Resolution, any Error>
                         do {
                             result = .success(try await ServerLiveTVGuideProgress.$report.withValue(progress.send) {

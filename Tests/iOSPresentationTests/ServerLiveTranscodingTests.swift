@@ -32,6 +32,14 @@ final class ServerLiveTranscodingTests: XCTestCase {
         try await verifyServer(.jellyfin)
     }
 
+    func testJellyfinAutomatic720pAcrossSignIn() async throws {
+        try await compareSignIn(.jellyfin)
+    }
+
+    func testEmbyAutomatic720pAcrossSignIn() async throws {
+        try await compareSignIn(.emby)
+    }
+
     func testPlexH264RealMediaPlaybackAndPictureInPicture() async throws {
         try await verifyServer(.plex)
     }
@@ -138,9 +146,12 @@ final class ServerLiveTranscodingTests: XCTestCase {
         let token: String
         let itemIDs: [String]
         let audioLanguage: String?
+        let mediaSourceID: String?
     }
 
-    private func authenticatedServer(_ kind: ProviderKind, brokerVariable: String) async throws -> (
+    private func authenticatedServer(
+        _ kind: ProviderKind, brokerVariable: String, signInAgain: Bool = false
+    ) async throws -> (
         configuration: AuthenticatedConfiguration,
         provider: any StreamingQualityProviding & AuthenticatedHTTPOriginProviding,
         resolver: ManagedAuthenticatedHTTPResolver,
@@ -157,9 +168,20 @@ final class ServerLiveTranscodingTests: XCTestCase {
                 + "user=\(broker.user != nil) password=\(broker.password != nil) query=\(broker.query != nil)"
             )
         }
-        let (data, response) = try await URLSession.shared.data(
-            for: URLRequest(url: broker.appendingPathComponent(kind.rawValue), timeoutInterval: 10)
-        )
+        let endpoint = broker.appendingPathComponent(kind.rawValue)
+        var brokerRequest = URLRequest(url: signInAgain ? endpoint.appendingPathComponent("reauth") : endpoint,
+                                       timeoutInterval: 30)
+        if signInAgain { brokerRequest.httpMethod = "POST" }
+        let transport = URLSession(configuration: .ephemeral)
+        defer { transport.finishTasksAndInvalidate() }
+        func read(_ request: URLRequest, stage: String) async throws -> (Data, URLResponse) {
+            do { return try await transport.data(for: request) }
+            catch let error as URLError {
+                // URLError's description can include the private broker path or account URL.
+                throw LivePlaybackConfigurationError("\(stage) transport \(error.code.rawValue)")
+            }
+        }
+        let (data, response) = try await read(brokerRequest, stage: "broker")
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             throw LivePlaybackConfigurationError("broker response \((response as? HTTPURLResponse)?.statusCode ?? -1)")
         }
@@ -197,7 +219,7 @@ final class ServerLiveTranscodingTests: XCTestCase {
                 JellyfinDeviceProfile(deviceID: configuration.deviceID).authorizationHeaderValue(token: configuration.token),
                 forHTTPHeaderField: "Authorization"
             )
-            let (userData, userResponse) = try await URLSession.shared.data(for: userRequest)
+            let (userData, userResponse) = try await read(userRequest, stage: "test identity")
             guard (userResponse as? HTTPURLResponse)?.statusCode == 200 else {
                 throw LivePlaybackConfigurationError("test user response \((userResponse as? HTTPURLResponse)?.statusCode ?? -1)")
             }
@@ -218,6 +240,84 @@ final class ServerLiveTranscodingTests: XCTestCase {
             )
         }
         return (configuration, provider, resolver, accountID)
+    }
+
+    private func compareSignIn(_ kind: ProviderKind) async throws {
+        let broker = "PLOZZ_PLAYBACK_SIGNIN_BROKER"
+        var initial: AuthenticatedConfiguration?
+        for reauth in [false, true] {
+            let phase = reauth ? "after" : "before"
+            let (configuration, provider, resolver, _) = try await authenticatedServer(
+                kind, brokerVariable: broker, signInAgain: reauth
+            )
+            guard configuration.itemIDs.count == 1, let item = configuration.itemIDs.first,
+                  let source = configuration.mediaSourceID, !source.isEmpty else {
+                throw LivePlaybackConfigurationError("missing pinned version")
+            }
+            if let initial {
+                guard initial.baseURL == configuration.baseURL, initial.serverID == configuration.serverID,
+                      initial.userID == configuration.userID, initial.deviceID == configuration.deviceID,
+                      initial.itemIDs == configuration.itemIDs, initial.mediaSourceID == source else {
+                    throw LivePlaybackConfigurationError("matched playback identity changed")
+                }
+            } else {
+                initial = configuration
+            }
+            let started = ContinuousClock.now
+            do {
+                let request = try await provider.playbackInfo(
+                    for: item, mediaSourceID: source, forceTranscode: false, streaming: .init(quality: .hd720)
+                )
+                let negotiated = started.duration(to: .now)
+                let maintenance = StreamingSessionMaintenance()
+                maintenance.start(request: request, provider: provider)
+                do {
+                    guard case .authenticatedHTTP(let locator) = request.playbackSource,
+                          locator.mediaSourceID == source, request.item.id == item else {
+                        throw LivePlaybackConfigurationError("different resolved version")
+                    }
+                    try await presentFirstFrame(request, resolver: resolver)
+                    let evidence = "provider=\(kind.rawValue) phase=\(phase) mode=\(request.deliveryMode.rawValue) "
+                        + "negotiation=\(negotiated) firstFrame=\(started.duration(to: .now))"
+                    XCTContext.runActivity(named: evidence) { _ in }
+                } catch {
+                    await maintenance.cancel()?.value
+                    await provider.releaseStreamingSession(request)
+                    throw error
+                }
+                await maintenance.cancel()?.value
+                await provider.releaseStreamingSession(request)
+            } catch {
+                // Still measure the second session if the first fails; neither URLs nor media IDs belong in XCTest.
+                let reason = (error as? StreamingQualityError).map { PlaybackDiagnosticJournal.Failure($0) }
+                let status = reason?.httpStatus.map(String.init) ?? "none"
+                let code = reason?.code.rawValue ?? (error as? AppError).map(HandoffDiagnostics.errorCode)
+                    ?? (error as? LivePlaybackConfigurationError)?.stage ?? "player"
+                XCTFail("\(kind.rawValue) \(phase) failed: \(code), http=\(status)")
+            }
+        }
+    }
+
+    private func presentFirstFrame(_ request: PlaybackRequest, resolver: ManagedAuthenticatedHTTPResolver) async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let host = UIViewController()
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        let engine = NativeVideoEngine(authenticatedHTTPResolver: resolver, startsMuted: true)
+        defer {
+            engine.stop()
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        let surface = engine.makeVideoOutputView()
+        surface.frame = host.view.bounds
+        host.view.addSubview(surface)
+        await engine.load(request: request, startPosition: 0)
+        try await waitUntil(seconds: 60, stage: "presented video frame") { engine.hasPresentedVideoFrame }
     }
 
     private func verifyServer(_ kind: ProviderKind, codec: StreamingCodecPreference = .preferH264) async throws {

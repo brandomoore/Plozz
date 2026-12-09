@@ -100,7 +100,12 @@ extension LiveTVPrototypeImportModel {
                         do {
                             nativePrograms = try await context.provider.liveTVGuide(
                                 channelIDs: nativeIDs, from: chunkStart, to: end
-                            )
+                            ) { @MainActor rows in
+                                _ = try self.publishGuideRows(
+                                    rows, mode: .preview, window: window, source: source, context: context,
+                                    request: request, sourceRevision: sourceRevision, into: model
+                                )
+                            }
                         } catch let partial as ServerLiveTVPartialGuideError {
                             let failure = LiveTVServerImportError.sanitizedGuide(partial.failure)
                             guard !isCancellation(partial.failure), failure != .permissionDenied,
@@ -108,44 +113,18 @@ extension LiveTVPrototypeImportModel {
                             nativePrograms = partial.programmes
                             partialFailure = failure
                         }
-                        try Task.checkCancellation()
-                        guard activeServerGuideRequests.contains(window.id) else { return .cancelled }
-                        guard acceptServerResult(
-                            source, context: context, request: request, sourceRevision: sourceRevision, into: model
-                        ) else { return .cancelled }
-                        guard var catalog = cachedServerCatalogs[source.id] else { return .cancelled }
-                        let requested = Set(batch)
-                        let programs = try catalog.mapPrograms(nativePrograms, source: source).filter {
-                            requested.contains($0.channelID) && $0.end > chunkStart && $0.start < end
-                        }
-                        // Partial results replace only channels with new listings; failures
-                        // must not erase saved listings or claim empty coverage elsewhere.
-                        let replaced = partialFailure == nil ? requested : Set(programs.map(\.channelID))
-                        var merged = Dictionary(uniqueKeysWithValues: catalog.programs.filter {
-                            !replaced.contains($0.channelID) || $0.end <= chunkStart || $0.start >= end
-                        }.map { ($0.id, $0) })
-                        for program in programs { merged[program.id] = program }
-                        let previous = cachedServerCatalogs[source.id]
-                        catalog.programs = merged.values.sorted {
-                            $0.start == $1.start ? $0.id < $1.id : $0.start < $1.start
-                        }
-                        catalog.pendingGuideChannelIDs.subtract(replaced)
-                        cachedServerCatalogs[source.id] = catalog
-                        do {
-                            try validateCacheBudget()
-                            try publishPlaylists(into: model)
-                        } catch {
-                            cachedServerCatalogs[source.id] = previous
-                            throw LiveTVServerImportError.invalidGuide
-                        }
+                        let count = try publishGuideRows(
+                            nativePrograms, mode: partialFailure == nil ? .complete : .partial, window: window,
+                            source: source, context: context, request: request, sourceRevision: sourceRevision, into: model
+                        )
                         if let partialFailure {
                             result = .failed
                             finishServerGuideWindow(window.id, phase: .failed, failure: partialFailure)
                         } else {
-                            finishServerGuideWindow(window.id, phase: .loaded, isEmpty: programs.isEmpty)
+                            finishServerGuideWindow(window.id, phase: .loaded, isEmpty: count == 0)
                         }
                         updateServerStatus(source.id) {
-                            $0.programCount = catalog.programs.count
+                            $0.programCount = cachedServerCatalogs[source.id]?.programs.count ?? 0
                             if partialFailure == nil { $0.lastGuideRefresh = Date() }
                         }
                     } catch {
@@ -154,16 +133,17 @@ extension LiveTVPrototypeImportModel {
                             finishServerGuideWindow(window.id, phase: .idle)
                             return .cancelled
                         }
+                        guard acceptServerResult(
+                            source, context: context, request: request, sourceRevision: sourceRevision, into: model
+                        ) else { return .cancelled }
                         if isCancellation(error) {
                             finishServerGuideWindow(window.id, phase: .idle)
                             return .cancelled
                         }
-                        guard acceptServerResult(
-                            source, context: context, request: request, sourceRevision: sourceRevision, into: model
-                        ) else { return .cancelled }
                         let failure = LiveTVServerImportError.sanitizedGuide(error)
                         result = .failed
-                        if failure == .permissionDenied {
+                        let accessDenied = failure == .permissionDenied || failure == .subscriptionRequired
+                        if accessDenied {
                             cachedServerCatalogs[source.id]?.programs = []
                             cachedServerCatalogs[source.id]?.pendingGuideChannelIDs = []
                             try? publishPlaylists(into: model)
@@ -175,12 +155,58 @@ extension LiveTVPrototypeImportModel {
                         updateServerStatus(source.id) {
                             $0.programCount = cachedServerCatalogs[source.id]?.programs.count ?? 0
                         }
-                        if failure == .permissionDenied { return .failed }
+                        if accessDenied { return .failed }
                     }
                 }
             }
         }
         return result
+    }
+
+    private enum GuideRowMode { case preview, partial, complete }
+
+    private func publishGuideRows(
+        _ rows: [ServerLiveTVProgramme], mode: GuideRowMode, window: LiveTVServerGuideWindowStatus,
+        source: LiveTVServerSource, context: LiveTVAuthorizedServerProvider,
+        request: Int, sourceRevision: Int, into model: LiveTVPrototypeModel
+    ) throws -> Int {
+        try Task.checkCancellation()
+        guard activeServerGuideRequests.contains(window.id),
+              acceptServerResult(source, context: context, request: request, sourceRevision: sourceRevision, into: model),
+              var catalog = cachedServerCatalogs[source.id] else { throw CancellationError() }
+        var requested = Set(window.channelIDs)
+        if mode == .preview {
+            // Fill blank channels only. A preview must not erase existing listings
+            // or mark the in-flight window (including omitted channels) complete.
+            for row in catalog.programs where row.end > window.from && row.start < window.to {
+                requested.remove(row.channelID)
+            }
+        }
+        let programs = try catalog.mapPrograms(rows, source: source).filter {
+            requested.contains($0.channelID) && $0.end > window.from && $0.start < window.to
+        }
+        if mode == .preview, programs.isEmpty { return 0 }
+        let replaced = mode == .complete ? requested : Set(programs.map(\.channelID))
+        var merged = Dictionary(uniqueKeysWithValues: catalog.programs.filter {
+            !replaced.contains($0.channelID) || $0.end <= window.from || $0.start >= window.to
+        }.map { ($0.id, $0) })
+        for program in programs { merged[program.id] = program }
+        let previous = cachedServerCatalogs[source.id]
+        catalog.programs = merged.values.sorted { ($0.start, $0.id) < ($1.start, $1.id) }
+        if mode != .preview { catalog.pendingGuideChannelIDs.subtract(replaced) }
+        cachedServerCatalogs[source.id] = catalog
+        do {
+            try validateCacheBudget()
+            try publishPlaylists(into: model)
+        } catch {
+            if activeServerGuideRequests.contains(window.id),
+               acceptServerResult(source, context: context, request: request, sourceRevision: sourceRevision, into: model) {
+                cachedServerCatalogs[source.id] = previous
+            }
+            if isCancellation(error) { throw error }
+            throw LiveTVServerImportError.invalidGuide
+        }
+        return programs.count
     }
 
     /// Loaded empty coverage is distinct from a channel/window which has never been requested.
@@ -190,7 +216,8 @@ extension LiveTVPrototypeImportModel {
         }
         guard let reference = serverChannelReferences[channelID],
               let status = serverSources.first(where: { $0.id == reference.sourceID }) else { return .unrequested }
-        if status.failure != nil || status.guideFailure == .permissionDenied { return .failed }
+        if status.failure != nil || status.guideFailure == .permissionDenied
+            || status.guideFailure == .subscriptionRequired { return .failed }
         if status.availability?.supportsGuide == false { return .disabled }
         var state = LiveTVGuideGapState.noListings
         for phase in serverGuideCoveragePhases(channelID: channelID, from: from, to: to) {

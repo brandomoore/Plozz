@@ -57,6 +57,38 @@ both copies and fails. A simulator booted by this invocation is shut down in
 The default whole-run limit is 2,400 seconds (`--timeout`, bounded to 60–7,200).
 Cancellation/timeout stops only the owned process group and preserves evidence.
 
+### Mobile guide visibility while native listings are pending
+
+Select `--scenario guide-first-visible-mobile --platform iOS --sim-id <owned UUID>`
+for the hosted production guide. Run separately on an owned iPhone and iPad.
+Two loopback Xtream accounts each supply 14,000 channels and a real XMLTV index
+(111,992 programmes in total). One channel per account deliberately lacks XMLTV
+listings; its native HTTP response stays held until fixture teardown.
+Channel catalogues are saved during setup; cold means empty guide indexes,
+not first sign-in.
+
+Each iteration measures a fresh provider/index/model opening, a direct configured
+source change, and a fresh component/model opening against the same warmed
+providers and indexes. This is not a cold process, app navigation, a source-menu
+tap, remote-server latency, or physical-device first-pixel timing. Fixture
+creation is outside the stage clock. There is one discarded iteration followed
+by five retained samples.
+The host verifies a foreground-active `UIWindowScene` and supplies SwiftUI's
+active scene environment, which a standalone hosting controller does not inherit
+from an app `Scene`. This keeps the production viewport-request tasks enabled;
+without it, only the explicitly started catalogue reload would be exercised.
+
+The stage counters separate provider entry, index results, provider preview,
+preview publication, model observation, and visible native label observation.
+Visibility requires the label to match a bounded programme belonging to the
+selected source and intersect the window and every clipping ancestor; merely
+finding an offscreen label or a narrow cropped fragment is not success.
+The native response must already be held at that observation.
+Bounds and rendered window captures
+are retained while native HTTP remains pending, with no tap to reveal data.
+A timeout is a failed observation, not a 45-second measurement or a partial pass.
+Model/index timings alone never establish that the programme was visible.
+
 ### Authorized real Jellyfin Home measurement
 
 Select `--scenario home-jellyfin-live` only with permission to query a dedicated
@@ -3107,6 +3139,15 @@ timings. Generation identity verifies one completed import across both queries.
 The older fixture parsed twice without persistence; comparing total time includes
 the new full-catalog write cost, not just a warm-cache speedup. It uses loopback,
 not a real provider, and does not measure rendered scrolling or physical devices.
+
+`guide-first-viewport` uses the same guide but asks for 12 stations at a time,
+with a pinned lineup revision and trusted station IDs as in an Xtream account.
+On the tvOS simulator, five-sample medians for the baseline and the optimized
+parser with caller-priority viewport imports were 6.24 s and 2.85 s to the first
+96 rows, then 1.99 ms and 1.78 ms for the next 96. Each sample still required
+one download and one complete index generation. The parser-only experiment took
+9.21 s cold under higher host load; the runs do not isolate either change's share.
+These are index-return times, not provider gap-fill or on-screen timings.
 
 `collection-discovery` runs the production Jellyfin collection provider over
 356 native collections, with 5-ms synthetic request latency. The fixture retains

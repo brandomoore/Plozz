@@ -61,7 +61,7 @@ final class IPTVGuideDiagnosticsTests: XCTestCase {
                 XCTFail("Failure must not become empty success")
             } catch {
                 if status < 0 { XCTAssertEqual((error as NSError).code, status) }
-                else if status == 401 || status == 403 { XCTAssertEqual(error as? IPTVError, .authentication) }
+                else if status == 401 || status == 403 { XCTAssertEqual(error as? ServerLiveTVError, .permissionDenied) }
                 else if status == 503 { XCTAssertEqual(error as? IPTVError, .httpStatus(503)) }
                 else if case AppError.rateLimited = error {} else { XCTFail("Expected rate limit") }
             }

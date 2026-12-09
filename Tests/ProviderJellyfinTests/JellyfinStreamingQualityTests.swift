@@ -584,7 +584,22 @@ final class JellyfinStreamingQualityTests: XCTestCase {
                 XCTAssertFalse(error.allowsCodecFallback)
             } catch { XCTFail("Unexpected error: \(error)") }
         }
+
     }
+
+    func testNegotiation401KeepsTheHTTPRouteAndIsNotACompatibilityRefusal() async {
+        let client = JellyfinClient(
+            baseURL: URL(string: "https://fixture.test")!, deviceProfile: .init(deviceID: "fixture"),
+            providerKind: .jellyfin, http: StreamingErrorHTTP(status: 401), playbackRequests: .init()
+        )
+        let captured = await HTTPResponseDiagnostics.capture {
+            try await client.playbackInfo(userID: "user", itemID: "movie", streaming: .init(quality: .hd720))
+        }
+        XCTAssertThrowsError(try captured.result.get()) { XCTAssertEqual($0 as? AppError, .unauthorized) }
+        XCTAssertEqual(captured.http, [.init(route: .playbackNegotiation, httpStatus: 401)])
+        XCTAssertTrue(captured.validation.isEmpty)
+    }
+
     func testBackendDecisionCodesSurviveWithoutMediaSourcesAndReleaseTheSession() async {
         for kind in [ProviderKind.emby, .jellyfin] {
             for (code, expected) in [

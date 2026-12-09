@@ -20,6 +20,14 @@ final class IPTVPerformanceProbeTests: XCTestCase {
     }
 
     func testPerformanceLargeGuideBatches() async throws {
+        try await measureGuideBatches(size: 2_000, scenario: "guide-large-batches")
+    }
+
+    func testPerformanceFirstGuideViewport() async throws {
+        try await measureGuideBatches(size: 12, scenario: "guide-first-viewport")
+    }
+
+    private func measureGuideBatches(size: Int, scenario: String) async throws {
         try PerformanceProbe.requireEnabled()
         let channelCount = 6_000
         let now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -45,7 +53,7 @@ final class IPTVPerformanceProbeTests: XCTestCase {
         let payload = body
         XCTAssertGreaterThan(payload.count, 16 * 1_024 * 1_024)
         let batches = (0..<2).map { batch in
-            (batch * 2_000..<(batch + 1) * 2_000).map { channel in
+            (batch * size..<(batch + 1) * size).map { channel in
                 LiveTVPrototypeChannel(
                     id: "channel-\(channel)", number: channel, name: "Channel \(channel)",
                     category: "Live TV", symbol: "tv", accent: 0, source: .iptv, tagline: "",
@@ -60,7 +68,7 @@ final class IPTVPerformanceProbeTests: XCTestCase {
                 guideID: "c\(channel)"
             )
         }
-        try await PerformanceProbe.measure(self, scenario: "guide-large-batches") {
+        try await PerformanceProbe.measure(self, scenario: scenario) {
             let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
             defer {
@@ -92,13 +100,22 @@ final class IPTVPerformanceProbeTests: XCTestCase {
                 var batchNanoseconds: [Int] = []
                 for channels in batches {
                     let start = DispatchTime.now().uptimeNanoseconds
-                    let programs = try await index.programs(
-                        from: guideURL, catalog: catalog, channels: channels,
-                        range: DateInterval(start: now, duration: 8 * 3_600),
-                        download: { try await client.guideDocument(from: guideURL) }
-                    )
+                    let programs: [LiveTVPrototypeProgram]
+                    let range = DateInterval(start: now, duration: 8 * 3_600)
+                    if size == 12 {
+                        programs = try await index.programs(
+                            from: guideURL, channels: channels, range: range, trustsGuideIDs: true,
+                            catalogRevision: "fixture", pinnedCatalog: { catalog },
+                            revalidate: { _ in .document(try await client.guideDocument(from: guideURL)) }
+                        )
+                    } else {
+                        programs = try await index.programs(
+                            from: guideURL, catalog: catalog, channels: channels, range: range,
+                            download: { try await client.guideDocument(from: guideURL) }
+                        )
+                    }
                     batchNanoseconds.append(Int(DispatchTime.now().uptimeNanoseconds - start))
-                    XCTAssertEqual(programs.count, 16_000)
+                    XCTAssertEqual(programs.count, size * 8)
                     XCTAssertEqual(Set(programs.map(\.channelID)), Set(channels.map(\.id)))
                     let state = try await cache.guideIndexState(
                         sourceID: LiveTVGuideIndex.sourceID(guideURL), sourceURL: guideURL

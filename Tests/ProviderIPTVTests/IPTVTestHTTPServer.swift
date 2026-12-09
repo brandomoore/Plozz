@@ -36,6 +36,7 @@ actor IPTVTestHTTPServer {
 
     private let listener: NWListener
     private let respond: @Sendable (String) -> Response
+    private let beforeResponse: (@Sendable (String) async throws -> Void)?
     private let beforeBodyChunk: (@Sendable () async throws -> Void)?
     private var connections: [UUID: (NWConnection, Task<Void, Never>)] = [:]
     private var stopped = false
@@ -46,10 +47,12 @@ actor IPTVTestHTTPServer {
 
     init(
         beforeBodyChunk: (@Sendable () async throws -> Void)? = nil,
+        beforeResponse: (@Sendable (String) async throws -> Void)? = nil,
         respond: @escaping @Sendable (String) -> Response
     ) throws {
         self.respond = respond
         self.beforeBodyChunk = beforeBodyChunk
+        self.beforeResponse = beforeResponse
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
         listener = try NWListener(using: parameters)
@@ -151,6 +154,7 @@ actor IPTVTestHTTPServer {
                 Task { await self?.cancelConnection(id) }
             }
             let text = String(decoding: request, as: UTF8.self)
+            try await beforeResponse?(text)
             let response = respond(text)
             if response.headerDelay != .zero { try await Task.sleep(for: response.headerDelay) }
             let file = try response.file.map { try FileHandle(forReadingFrom: $0) }

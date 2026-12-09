@@ -452,7 +452,7 @@ public final class PlayerViewModel {
         playbackSettings[keyPath: tab.visibilityKeyPath]
     }
     private let streamingQuality = StreamingPlaybackState()
-    public var streamingOptions: StreamingPlaybackOptions? { streamingQuality.options }
+    public var streamingOptions: StreamingPlaybackOptions? { streamingQuality.effectiveOptions }
     public var streamingQualitySupport: StreamingQualitySupport {
         (provider as? any StreamingQualityProviding)?.streamingQualitySupport ?? .standard
     }
@@ -469,7 +469,7 @@ public final class PlayerViewModel {
             ? currentResumePosition()
             : streamingResumePosition ?? startPositionOverride ?? controls.currentSeconds)
         return PlaybackContinuation(
-            position: max(0, position), streamingOptions: streamingOptions,
+            position: max(0, position), streamingOptions: streamingQuality.options,
             intendsPlayback: intendsPlayback, speed: controls.playbackSpeed,
             tracks: phase == .ready ? subtitleController.streamSnapshot()
                 : streamingTrackSnapshot ?? subtitleController.streamSnapshot()
@@ -477,13 +477,29 @@ public final class PlayerViewModel {
     }
     public var streamingQualityError: StreamingQualityError? { streamingQuality.error }
     public var playbackFailureReport: PlaybackDiagnosticReport? { streamingQuality.failureReport }
+    private var recoverableOriginalSource: String? {
+        guard !didStop, case .failed = phase, streamingQualityAvailable,
+              streamingOptions?.requiresConversionPolicy == true,
+              case .conversionUnavailable(let sourceID) = streamingQuality.error else { return nil }
+        return sourceID
+    }
+    var canRetryOriginalQuality: Bool { recoverableOriginalSource != nil }
+
+    func retryOriginalQuality() {
+        guard let sourceID = recoverableOriginalSource else { return }
+        streamingMediaSourceID = sourceID
+        streamingQuality.recoveringOriginal = true
+        streamingQuality.fallbackCodec = nil
+        engineHandoff.resetFallbackState()
+        restartStreamingRendition()
+    }
     public var showsForcedTranscodingFailureHint: Bool {
         guard case .failed = phase, streamingQuality.forceTranscodingSelected,
               streamingOptions?.forceTranscoding == true else { return false }
         if let request { return request.isTranscoding }
         // A conversion can be refused before the server supplies a stream.
         switch streamingQuality.error {
-        case .unavailable, .unsupported, .noCompatibleStream, .codecUnavailable, .plexDecision:
+        case .unavailable, .unsupported, .noCompatibleStream, .conversionUnavailable, .codecUnavailable, .plexDecision:
             return true
         case .serverRefusal(_, let reason):
             return reason == .transcodingDisabled || reason == .conversionToolUnavailable
@@ -1706,7 +1722,8 @@ public final class PlayerViewModel {
             )
         }
         var request: PlaybackRequest
-        if var options = streamingOptions, let provider = provider as? any StreamingQualityProviding {
+        if var options = itemID == self.itemID ? streamingOptions : streamingQuality.options,
+           let provider = provider as? any StreamingQualityProviding {
             try options.quality.validate()
             options.hearingImpairedPreference = behavior.hearingImpairedPreference
             options.subtitleMode = behavior.subtitleMode
@@ -1887,7 +1904,8 @@ public final class PlayerViewModel {
         let failed: Bool
         if case .failed = phase { failed = true } else { failed = false }
         streamingQuality.forceTranscodingSelected = options.forceTranscoding
-        guard streamingOptions?.matchesSelection(options) != true || failed else { return }
+        guard streamingQuality.recoveringOriginal || streamingOptions?.matchesSelection(options) != true || failed else { return }
+        streamingQuality.recoveringOriginal = false
         streamingQuality.options = options
         streamingQuality.fallbackCodec = nil
         restartStreamingRendition()
@@ -1925,11 +1943,13 @@ public final class PlayerViewModel {
             streamingResumePosition = max(0, controls.pendingSeekTarget ?? currentResumePosition())
             streamingTrackSnapshot = replacesTimeline ? nil : tracks ?? subtitleController.streamSnapshot()
         }
-        let position = resumeOverride ?? streamingResumePosition ?? startPositionOverride ?? controls.currentSeconds
+        // No player clock exists after an initial negotiation refusal. Leave the resume
+        // intent unset so the next successful decision can supply the server's position.
+        let position = resumeOverride ?? streamingResumePosition ?? (request == nil ? nil : startPositionOverride ?? controls.currentSeconds)
         streamingResumePosition = position
         let outgoing = request
         let outgoingReport = progressReporter.finishSession(
-            position: replacesTimeline ? currentResumePosition() : position,
+            position: replacesTimeline ? currentResumePosition() : position ?? controls.currentSeconds,
             duration: progressReporter.knownPlaybackDuration(), scrobble: false
         )
         request = nil
@@ -1987,7 +2007,7 @@ public final class PlayerViewModel {
                 alreadyRetried: streamingQuality.fallbackCodec != nil
               ) else { return false }
         streamingMediaSourceID = currentMediaSourceID
-        streamingQuality.options = options
+        if streamingQuality.options == nil { streamingQuality.options = options }
         streamingQuality.fallbackCodec = retry
         recordPlayback(.codecRetry)
         HandoffDiagnostics.emit("streaming CODEC_RETRY requested=\(retry.rawValue) quality=\(options.quality.diagnosticName)")

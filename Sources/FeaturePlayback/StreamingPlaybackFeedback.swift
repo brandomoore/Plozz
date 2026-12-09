@@ -36,16 +36,23 @@ struct StreamingPlaybackFailureView: View {
     let message: LocalizedStringResource
     let report: PlaybackDiagnosticReport?
     var showsForcedTranscodingHint = false
+    var onRetryOriginal: (() -> Void)?
     let onRetry: (() -> Void)?
     let onDismiss: () -> Void
 
     var body: some View {
         PlaybackFailureView(
             message: message, report: report,
-            recoveryHint: showsForcedTranscodingHint
+            recoveryHint: onRetryOriginal != nil ? "Original quality may use more data."
+                : showsForcedTranscodingHint
                 ? "Force transcoding is on. Try turning it off in Streaming quality."
                 : nil
         ) {
+            if let onRetryOriginal {
+                Button("Try original quality", action: onRetryOriginal)
+                    .plozzActionButton(role: .secondary)
+                    .accessibilityIdentifier("playback-failure-original")
+            }
             if let onRetry {
                 Button("Retry", action: onRetry)
                     .plozzActionButton(role: .primary)

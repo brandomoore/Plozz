@@ -83,6 +83,21 @@ on the build host. Then classify frames rather than eyeballing them: a per-frame
 
 ## Real device
 
+**Wake a headless Apple TV before a cold foreground test.** On an explicitly
+authorized, developer-paired TV, build the playback artifacts first, then run:
+
+```bash
+PLOZZ_HOME_DEVICE_ID="$TV_HARDWARE_UDID" PLOZZ_APPROVED_WAKE_DEVICE="$TV_HARDWARE_UDID" \
+  bash tools/run-physical-home-rows-first.sh --wake
+```
+
+The unbound XCTest runner presses Home once via `XCUIRemote`; it neither
+launches Plozz nor needs a separate remote pairing or an HDMI picture. Home
+can interrupt foreground playback, so never use it during a measurement or a
+warm-state test. Start the intended workload immediately and verify its actual
+output. A connected developer tunnel or successful button call is not proof
+that a foreground app can display frames. Do not loop on a failed launch.
+
 **Probe first** — a black frame means the device is asleep/locked and nothing that
 follows will work:
 

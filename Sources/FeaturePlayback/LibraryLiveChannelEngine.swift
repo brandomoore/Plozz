@@ -113,12 +113,23 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
     }
 
     public func loadChannel(_ input: LiveChannelInput, localRewind: Bool) async throws {
-        let result = await loadChannelResult(input, initialErrorsAreThrown: true, localRewind: localRewind)
+        try await loadChannel(input, localRewind: localRewind, preparesRewind: false)
+    }
+
+    public func promoteLocalRewind() -> Bool {
+        guard case .stream = currentInput, hasPresentedVideoFrame else { return false }
+        return underlyingEngine.promoteLocalRewind()
+    }
+
+    public func loadChannel(_ input: LiveChannelInput, localRewind: Bool, preparesRewind: Bool) async throws {
+        let result = await loadChannelResult(input, initialErrorsAreThrown: true, localRewind: localRewind,
+                                             preparesRewind: preparesRewind)
         try result.get()
     }
 
     private func loadChannelResult(
-        _ input: LiveChannelInput, initialErrorsAreThrown: Bool = false, localRewind: Bool = false
+        _ input: LiveChannelInput, initialErrorsAreThrown: Bool = false, localRewind: Bool = false,
+        preparesRewind: Bool = false
     ) async -> Result<Void, Error> {
         if currentInput == input, operation == nil, let session = librarySession {
             isLoading = true
@@ -136,7 +147,7 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
             case .stream:
                 installCallbacks(stamp: stamp, scheduled: false)
                 applyOutputPolicy()
-                try await underlyingEngine.loadChannel(input, localRewind: localRewind)
+                try await underlyingEngine.loadChannel(input, localRewind: localRewind, preparesRewind: preparesRewind)
             case .archive(let url, let headers, let duration):
                 installCallbacks(stamp: stamp, scheduled: false)
                 try await underlyingEngine.loadArchive(url: url, httpHeaders: headers, requestedDuration: duration)

@@ -44,6 +44,7 @@ public final class PlaybackDiagnosticJournal: @unchecked Sendable {
             case .authenticationRequired: code = .authentication
             case .permissionDenied: code = .permission
             case .noCompatibleStream: code = .noCompatibleStream
+            case .conversionUnavailable: code = .serverRefusal; providerReason = .transcodingDisabled
             case .sourceUnavailable: code = .sourceUnavailable
             case .noStreams: code = .noStreams
             case .malformedResponse: code = .malformedResponse

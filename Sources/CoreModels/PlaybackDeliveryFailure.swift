@@ -13,6 +13,30 @@ public final class PlaybackDeliveryFailure: @unchecked Sendable {
     private var failure: AppError?
     private var failureDiagnostic: PlaybackFailureDiagnostic?
     private var deliveryEvidence = PlaybackDeliveryEvidence()
+    private var livePlaylist: (data: Data, nativeOnly: Bool, expires: ContinuousClock.Instant)?
+
+    public static let maximumLivePlaylistProbeBytes = 512 * 1_024
+
+    /// Only the registered relay's rewritten root, never an upstream URL or a different rendition.
+    public var recentLivePlaylist: (data: Data, nativeOnly: Bool)? {
+        lock.withLock {
+            guard failure == nil, let livePlaylist, .now < livePlaylist.expires else { return nil }
+            return (livePlaylist.data, livePlaylist.nativeOnly)
+        }
+    }
+
+    public func rememberLivePlaylist(_ data: Data, facts: PlaybackDeliveryEvidence.Playlist, for lifetime: Duration) {
+        lock.withLock {
+            guard facts.hasHeader, data.count <= Self.maximumLivePlaylistProbeBytes else {
+                livePlaylist = nil
+                return
+            }
+            livePlaylist = (data, !facts.isMaster && (facts.hasMap || facts.hasEncryption || facts.hasEndList),
+                            .now + lifetime)
+        }
+    }
+
+    public func discardLivePlaylist() { lock.withLock { livePlaylist = nil } }
 
     private init() {}
 

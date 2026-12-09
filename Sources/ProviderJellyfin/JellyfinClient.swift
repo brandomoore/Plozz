@@ -1480,7 +1480,9 @@ public struct JellyfinClient: Sendable {
         ))
         let request = endpoint
         return try await playbackRequests.run(server: playbackServerKey) {
-            try await sendPlaybackInfo(request, streaming: streaming != nil)
+            try await HTTPResponseDiagnostics.$route.withValue(.playbackNegotiation) {
+                try await sendPlaybackInfo(request, streaming: streaming != nil)
+            }
         }
     }
 
@@ -1489,6 +1491,7 @@ public struct JellyfinClient: Sendable {
             return try await http.decode(PlaybackInfoResponse.self, from: endpoint, baseURL: baseURL)
         }
         let (data, response) = try await http.sendRaw(endpoint, baseURL: baseURL)
+        HTTPResponseDiagnostics.recordHTTPFailure(status: response.statusCode)
         switch response.statusCode {
         case 200..<300: break
         case 401: throw AppError.unauthorized
