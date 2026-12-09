@@ -10,6 +10,10 @@ A series lookup uses the show's premiere year when available. It does not use a
 season or episode's air year as the premiere year. For network shares, the series
 name can carry that year in the folder or before the episode number in the filename;
 an explicit provider ID takes precedence over a name-and-year lookup.
+The share scanner rechecks existing filenames once after this naming change.
+It keeps unrelated cached matches and their retry budgets. When a movie's parsed
+identity changes or a series splits, only the affected online matches need to be
+looked up again; local artwork and NFO metadata remain authoritative.
 
 ## Responsibility
 

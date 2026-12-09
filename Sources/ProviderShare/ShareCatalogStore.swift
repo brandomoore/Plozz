@@ -2604,10 +2604,17 @@ actor ShareCatalogStore {
         _ record: EnrichmentRecord,
         version: Int,
         now: Date = Date(),
-        countsTowardRetryBudget: Bool = true
+        countsTowardRetryBudget: Bool = true,
+        matching expected: PendingEnrichment? = nil
     ) -> Bool {
         ensureOpen()
         guard db != nil, normalizedMetadataReady else { return false }
+        // A reclassification can land while the resolver is awaiting the network.
+        // Never put a result for the previous title/year back under the same file ID.
+        if let expected, readQueries.enrichmentCandidate(forItemID: itemID) != expected {
+            PlozzLog.boot("share.catalog discarded superseded metadata lookup")
+            return false
+        }
         var record = record
         record.inferLegacyProvenanceForMissingFields()
 
@@ -2619,7 +2626,9 @@ actor ShareCatalogStore {
         // that once resolved TAP Portugal's logo would persist under the corrected
         // "The Punisher"). A usable fresh result at a new version is authoritative.
         let prior = enrichmentRepo.enrichmentVersionAndAttempts(itemID: itemID)
-        let isReResolveAfterBump = prior != nil && prior?.version != version && record.isUsable
+        let compatibleVersions = EnrichmentRepository.compatibleVersions(for: version)
+        let compatiblePrior = prior.flatMap { compatibleVersions.contains($0.version) ? $0 : nil }
+        let isReResolveAfterBump = prior != nil && compatiblePrior == nil && record.isUsable
         let merged = isReResolveAfterBump
             ? record
             : EnrichmentRepository.merged(existing: readQueries.enrichmentRow(itemID: itemID), new: record)
@@ -2627,7 +2636,7 @@ actor ShareCatalogStore {
         // mechanism to re-enrich everything with improved sources) resets the budget
         // so a previously-exhausted miss gets the full retry count again, not one.
         // Within the same version the count accrues as before.
-        let priorAttempts = (prior?.version == version) ? (prior?.attempts ?? 0) : 0
+        let priorAttempts = compatiblePrior?.attempts ?? 0
         // The budget belongs to the BACKLOG. The fast-track path deliberately
         // ignores the cap (an item the user opened deserves another look) and is
         // limited instead by its own cooldown, so letting it spend the counter

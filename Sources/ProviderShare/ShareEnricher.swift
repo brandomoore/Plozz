@@ -70,7 +70,7 @@ actor ShareEnricher {
     /// v18: cast. A share's detail page had no cast at all — the record had no
     /// field for it, so no provider was ever asked — while a Jellyfin/Plex copy of
     /// the same show showed a full one.
-    /// v19: replace namesake matches made before series premiere years reached providers.
+    /// v19: replace ambiguous namesake matches on reclassification; unchanged v18 matches remain valid.
     static let version = 19
 
     private let store: ShareCatalogStore
@@ -240,7 +240,8 @@ actor ShareEnricher {
                 let ok = await store.saveEnrichment(
                     itemID: entry.pending.itemID,
                     record,
-                    version: Self.version
+                    version: Self.version,
+                    matching: entry.pending
                 )
                 if ok {
                     processed += 1
@@ -304,7 +305,8 @@ actor ShareEnricher {
             itemID: pending.itemID,
             record,
             version: Self.version,
-            countsTowardRetryBudget: false
+            countsTowardRetryBudget: false,
+            matching: pending
         )
         if saved,
            isPassActive,

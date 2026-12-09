@@ -1608,6 +1608,10 @@ struct CatalogReadQueries {
     /// grid/detail opens an item. A logical movie enriches its REPRESENTATIVE file
     /// (where movies() reads art); a series enriches its `series:<key>` row.
     func pendingEnrichment(forItemID id: String, version: Int) -> PendingEnrichment? {
+        enrichmentCandidate(forItemID: id, skippingUsableAt: version)
+    }
+
+    func enrichmentCandidate(forItemID id: String, skippingUsableAt version: Int? = nil) -> PendingEnrichment? {
         guard db != nil else { return nil }
 
         // Logical movie → enrich its REPRESENTATIVE file (where movies() reads art),
@@ -1622,13 +1626,13 @@ struct CatalogReadQueries {
             """,
                   bind: { self.bindText($0, 1, groupKey) }) { stmt in rep = self.columnText(stmt, 0) }
             guard let rep else { return nil }
-            return pendingEnrichment(forItemID: ShareCatalogID.file(rep), version: version)
+            return enrichmentCandidate(forItemID: ShareCatalogID.file(rep), skippingUsableAt: version)
         }
 
         // Series → the enrichment row is keyed by `series:<key>`.
         if ShareCatalogID.isSeries(id), let key = ShareCatalogID.seriesKey(forSeriesID: id) {
             let itemID = ShareCatalogID.series(key)
-            if enrichmentRepo.hasUsableEnrichment(itemID: itemID, version: version) { return nil }
+            if let version, enrichmentRepo.hasUsableEnrichment(itemID: itemID, version: version) { return nil }
             var out: PendingEnrichment?
             query("""
             SELECT series_title, library, (
@@ -1655,7 +1659,7 @@ struct CatalogReadQueries {
         // through their series (above), so a bare episode file id is skipped here.
         if let relPath = ShareCatalogID.relPath(forFileID: id) {
             let itemID = ShareCatalogID.file(relPath)
-            if enrichmentRepo.hasUsableEnrichment(itemID: itemID, version: version) { return nil }
+            if let version, enrichmentRepo.hasUsableEnrichment(itemID: itemID, version: version) { return nil }
             var out: PendingEnrichment?
             query("SELECT title, year, kind, first_seen_at FROM assets WHERE rel_path=?;",
                   bind: { self.bindText($0, 1, relPath) }) { stmt in

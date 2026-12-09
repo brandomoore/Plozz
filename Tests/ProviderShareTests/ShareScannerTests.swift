@@ -457,6 +457,44 @@ final class ShareScannerTests: XCTestCase {
         XCTAssertEqual(count, shows.count)
     }
 
+    func testNamesakeSplitDropsTheSurvivingUndatedMatchButKeepsAnUnrelatedSeries() async throws {
+        let store = ShareCatalogStore(accountKey: "split-cache", directory: tempDir())
+        let folders = ["Dark Matter", "Dark Matter (2024)", "Severance", "The Eternaut"]
+        var tree: [String: [RemoteFileEntry]] = ["": [dir("TV")], "TV": folders.map(dir)]
+        for folder in folders {
+            let title = folder == "Dark Matter (2024)" ? "Dark Matter" : folder
+            let suffix = folder == "The Eternaut" ? " 2025" : ""
+            let entry = file("\(title) S01E01\(suffix).mkv")
+            let path = "TV/\(folder)"
+            tree[path] = [entry]
+            var old = ShareScanner.asset(relPath: "\(path)/\(entry.name)", entry: entry)
+            old.seriesKey = ShareCatalogID.seriesKey(fromTitle: title)
+            await store.upsert([old], scanID: 1)
+        }
+        let poster = try XCTUnwrap(URL(string: "https://art.test/v18.jpg"))
+        for title in ["Dark Matter", "Severance", "The Eternaut"] {
+            let id = ShareCatalogID.series(ShareCatalogID.seriesKey(fromTitle: title))
+            _ = await store.saveEnrichment(itemID: id, .init(posterURL: poster), version: 18)
+        }
+        await store.setMeta("parser_version", "18")
+        let scanner = makeScanner(store: store, fake: FakeShare(tree))
+        let result = await scanner.scanIfStale()
+        XCTAssertEqual(result, .completedClean)
+        let pending = await store.pendingEnrichment(version: ShareEnricher.version, limit: 10)
+        XCTAssertEqual(Set(pending.map(\.itemID)), ["series:dark-matter", "series:dark-matter@2024", "series:eternaut"])
+        let surviving = await store.item(id: "series:dark-matter")
+        let unrelated = await store.item(id: "series:severance")
+        XCTAssertNil(surviving?.posterURL)
+        XCTAssertEqual(unrelated?.posterURL, poster)
+
+        for item in pending {
+            _ = await store.saveEnrichment(itemID: item.itemID, .init(overview: "Corrected"), version: ShareEnricher.version)
+        }
+        _ = await scanner.scan()
+        let next = await store.pendingEnrichmentCount(version: ShareEnricher.version)
+        XCTAssertEqual(next, 0)
+    }
+
     func testBluRayFolderIsOneMovieAndStandaloneTransportStreamsRemainPlayable() async {
         let store = ShareCatalogStore(accountKey: "bdmv", directory: tempDir())
         let fake = FakeShare([
