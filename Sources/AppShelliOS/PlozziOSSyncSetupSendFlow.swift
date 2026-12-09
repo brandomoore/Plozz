@@ -1,6 +1,7 @@
 #if os(iOS)
 import CoreModels
 import CoreUI
+import FeatureSettings
 import FeatureSyncSetup
 import SwiftUI
 
@@ -110,6 +111,15 @@ struct PlozziOSSyncSetupSendFlow: View {
                     .padding(24)
             }
             .defaultScrollAnchor(.center, for: .alignment)
+        case .localNetworkDenied:
+            VStack(spacing: 16) {
+                PlozziOSLocalNetworkRecovery()
+                // A Settings round trip isn't consent to send saved credentials.
+                Button("Try Again", action: retrySending)
+                    .disabled(!model.canSend)
+                    .syncPrimaryButtonStyle()
+            }
+            .padding(24)
         case .failed(let message):
             ScrollView {
                 VStack(spacing: 16) {
@@ -119,11 +129,7 @@ struct PlozziOSSyncSetupSendFlow: View {
                     Text(message).plozzForeground(.secondary).multilineTextAlignment(.center)
                     Text("If the other device shows a new setup code, close this screen and start again with the new code.")
                         .font(.footnote).plozzForeground(.secondary).multilineTextAlignment(.center)
-                    Button("Try Again") {
-                        started = false
-                        model.reset()
-                        startSending()
-                    }
+                    Button("Try Again", action: retrySending)
                     .disabled(!model.canSend)
                     .syncPrimaryButtonStyle()
                     .accessibilityIdentifier("setup-send-retry")
@@ -183,6 +189,12 @@ struct PlozziOSSyncSetupSendFlow: View {
             case .link(let invite): await model.send(deepLink: invite)
             }
         }
+    }
+
+    private func retrySending() {
+        started = false
+        model.reset()
+        startSending()
     }
 
     private func close() {

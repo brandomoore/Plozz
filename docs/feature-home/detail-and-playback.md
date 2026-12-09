@@ -20,6 +20,12 @@ still clears the version override, invalidates preparation, and invokes the
 model's existing fenced source switch. Preference persistence stays in the
 profile-scoped version store.
 
+Version lists on iPhone, iPad and Apple TV keep the provider's file order,
+including after a fresh inventory loads. Same-account editions keep their files
+together, with the opened item's list first. File size and automatic or remembered
+selections do not move a row. Locally grouped share files and synthesized
+single-file editions have no server version list and retain their stable fallback order.
+
 Platform inputs deliberately differ: TV item detail uses the model's picker
 sources; mobile uses `playbackSources` and enriches episode metadata on the same
 paths as before. Mobile's runtime best-source adaptation remains after the shared
@@ -389,6 +395,12 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   Home, library, Search, Related, Continue Watching, season/context-menu and
   deep-link entry retain their episode/season selection without changing that
   subject, including the first paint while parent metadata is loading.
+  Media-share episode cards keep their local NFO plots. Opening a season
+  fills missing plots by exact series ID and episode number, in season batches
+  rather than one request per card. TMDb can supply localized text; TVmaze
+  supplies English episode summaries. Changing language keeps the episode list
+  and its local plots in place; only online descriptions are fetched again.
+  This never delays browsing or Play.
   Episode descriptions stay in the browser; explicit Episode Info pages retain
   their own synopsis and ratings. On Apple TV, Episode Info uses the same
   prepared thumbnail as the rail, including series art in spoiler-placeholder

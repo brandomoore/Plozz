@@ -667,6 +667,91 @@ final class ShareEnricherTests: XCTestCase {
         XCTAssertEqual(item?.backdropURL?.absoluteString, "https://img/b.jpg", "backdrop survives")
     }
 
+    func testNamingUpgradeKeepsUnchangedFilmAndRefreshesOnlyCorrectedIdentity() async throws {
+        let store = ShareCatalogStore(accountKey: "upgrade", directory: tempDir())
+        let unchanged = movie("Movies/Arrival (2016).mkv", "Arrival", 2016)
+        var corrected = movie("Movies/1917 (2019) [tmdb-2020].mkv", "1917", 2020)
+        corrected.movieKey = ShareCatalogID.movieKey(fromTitle: corrected.title, year: corrected.year)
+        corrected.explicitProviderIDs = ["tmdb": "2020"]
+        await store.upsert([unchanged, corrected], scanID: 1)
+        await store.materializeFilenameProviderIDs()
+        let stableID = ShareCatalogID.file(unchanged.relPath)
+        let correctedID = ShareCatalogID.file(corrected.relPath)
+        let before = await store.pendingEnrichment(forItemID: correctedID, version: 18)
+        let inFlight = try XCTUnwrap(before)
+        let request = await store.enrichmentRequest(for: inFlight)
+        let poster = try XCTUnwrap(URL(string: "https://art.test/old.jpg"))
+        for id in [stableID, correctedID] {
+            _ = await store.saveEnrichment(itemID: id, .init(posterURL: poster), version: 18)
+        }
+        let localSaved = await store.writeLocalEnrichmentState(itemID: correctedID, version: 7, attempts: 2)
+        XCTAssertTrue(localSaved)
+        corrected.year = 2019
+        corrected.movieKey = ShareCatalogID.movieKey(fromTitle: corrected.title, year: corrected.year)
+        await store.upsert([unchanged, corrected], scanID: 2)
+
+        let version = ShareEnricher.version
+        let backlog = await store.pendingEnrichment(version: version, limit: 10)
+        let count = await store.pendingEnrichmentCount(version: version)
+        let stablePending = await store.pendingEnrichment(forItemID: stableID, version: version)
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(backlog.map(\.itemID), [correctedID])
+        XCTAssertEqual(backlog.first?.year, 2019)
+        XCTAssertNil(stablePending)
+        let lateWrite = await store.saveEnrichment(itemID: correctedID, .init(posterURL: poster), version: version, matching: (inFlight, request))
+        XCTAssertFalse(lateWrite)
+        let stable = await store.item(id: stableID)
+        let changed = await store.item(id: correctedID)
+        let local = await store.localEnrichmentState(itemID: correctedID)
+        XCTAssertEqual(stable?.posterURL, poster)
+        XCTAssertNil(changed?.posterURL)
+        XCTAssertEqual(changed?.providerID(.tmdb), "2020")
+        XCTAssertEqual(local?.attempts, 2)
+    }
+
+    func testCorrectedEpisodeEvidenceRejectsInFlightNamesakeMatch() async throws {
+        let store = ShareCatalogStore(accountKey: "episode-evidence", directory: tempDir())
+        var asset = episode("TV/Harbor/Season 02/2-03 Platform 9.mkv", series: "Harbor", s: 2, e: 9)
+        asset.title = "S2·E09"
+        await store.upsert([asset], scanID: 1)
+        let version = ShareEnricher.version
+        let backlog = await store.pendingEnrichment(version: version, limit: 1)
+        let pending = try XCTUnwrap(backlog.first)
+        let old = await store.enrichmentRequest(for: pending)
+        XCTAssertTrue(old.episodeHints.isEmpty)
+        asset.episode = 3
+        asset.title = "Platform 9"
+        await store.upsert([asset], scanID: 2)
+        let current = await store.pendingEnrichment(forItemID: pending.itemID, version: version)
+        XCTAssertEqual(pending, current, "The series itself has not changed")
+        let record = EnrichmentRecord(overview: "Resolved")
+        let staleWrite = await store.saveEnrichment(itemID: pending.itemID, record, version: version, matching: (pending, old))
+        XCTAssertFalse(staleWrite)
+        let fresh = await store.enrichmentRequest(for: pending)
+        XCTAssertEqual(fresh.episodeHints.map(\.episode), [3])
+        let freshWrite = await store.saveEnrichment(itemID: pending.itemID, record, version: version, matching: (pending, fresh))
+        XCTAssertTrue(freshWrite)
+    }
+
+    func testNamingUpgradePreservesMissCooldownAndRemainingRetryBudget() async {
+        let store = ShareCatalogStore(accountKey: "upgrade-budget", directory: tempDir())
+        let film = movie("Movies/Arrival (2016).mkv", "Arrival", 2016)
+        let id = ShareCatalogID.file(film.relPath)
+        await store.upsert([film], scanID: 1)
+        for _ in 1..<EnrichmentRepository.maxEnrichAttempts {
+            _ = await store.saveEnrichment(itemID: id, .init(), version: 18)
+        }
+        let resolver = CountingResolver(record: .init())
+        let enricher = ShareEnricher(store: store, resolver: resolver)
+        let coolingDown = await store.fastTrackEnrichmentIsCoolingDown(itemID: id, version: ShareEnricher.version)
+        XCTAssertTrue(coolingDown)
+        await enricher.enrichPending()
+        let callsAfter = await resolver.calls
+        let remaining = await store.pendingEnrichmentCount(version: ShareEnricher.version)
+        XCTAssertEqual(callsAfter, 1)
+        XCTAssertEqual(remaining, 0)
+    }
+
     func testVersionBumpReplacesStaleArtworkInsteadOfMerging() async {
         // A re-enrich at a NEW version must REPLACE the row (drop stale artwork from a
         // previous wrong match), not union — the Punisher/"TAP" logo bug.

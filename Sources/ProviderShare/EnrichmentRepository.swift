@@ -34,6 +34,18 @@ struct EnrichmentRepository {
     /// miss (bounded, not retried forever). Gives a transient rate-limit/timeout a
     /// few chances across scans to recover before the item is left blank.
     static let maxEnrichAttempts = 3
+
+    /// v19 changed name matching, not the contents of a successful v18 record.
+    /// The scanner invalidates changed identities in the asset write transaction.
+    /// Other generation bumps still require a fresh resolution.
+    static func compatibleVersions(for version: Int) -> ClosedRange<Int> {
+        (version == 19 ? 18 : version)...version
+    }
+
+    private static func versionPredicate(for version: Int) -> String {
+        "enrich_version BETWEEN \(compatibleVersions(for: version).lowerBound) AND ?"
+    }
+
     /// Sentinel-free retry model: an unusable (empty) enrichment row is stored at
     /// the current `version` like any other, but this predicate (over a
     /// `LEFT JOIN enrichment e`) keeps it *pending* — retried up to
@@ -74,7 +86,7 @@ struct EnrichmentRepository {
         var recent = false
         query("""
         SELECT e.enriched_at FROM enrichment e
-        WHERE e.item_id=? AND e.enrich_version=?
+        WHERE e.item_id=? AND \(Self.versionPredicate(for: version))
           AND \(Self.unusableEnrichmentPredicate(alias: "e")) LIMIT 1;
         """, bind: {
             self.bindText($0, 1, itemID)
@@ -289,7 +301,7 @@ struct EnrichmentRepository {
         guard db != nil else { return false }
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, """
-        SELECT 1 FROM enrichment WHERE item_id=? AND enrich_version=?
+        SELECT 1 FROM enrichment WHERE item_id=? AND \(Self.versionPredicate(for: version))
           AND (provider_ids_json IS NOT NULL OR overview IS NOT NULL OR poster_url IS NOT NULL
                OR backdrop_url IS NOT NULL OR logo_url IS NOT NULL) LIMIT 1;
         """, -1, &stmt, nil) == SQLITE_OK else { return false }
@@ -440,7 +452,7 @@ struct EnrichmentRepository {
         // already attempted during this logical pass.
         query("""
         SELECT a.rel_path, a.title, a.year, a.first_seen_at FROM assets a
-        LEFT JOIN enrichment e ON e.item_id = 'f:' || a.rel_path AND e.enrich_version = ?
+        LEFT JOIN enrichment e ON e.item_id = 'f:' || a.rel_path AND \(Self.versionPredicate(for: version))
         WHERE a.library='movies' AND a.kind='movie'
           AND a.first_seen_at <= ?
           AND (e.item_id IS NULL OR (
@@ -469,12 +481,8 @@ struct EnrichmentRepository {
         let remaining = max(0, limit - out.count)
         if remaining > 0 {
             query("""
-            SELECT a.series_key, a.series_title, a.library, (
-                SELECT b.year FROM assets b
-                WHERE b.series_key = a.series_key AND b.kind='episode' AND b.year IS NOT NULL
-                GROUP BY b.year ORDER BY COUNT(*) DESC, b.year ASC LIMIT 1
-            ), MIN(a.first_seen_at) FROM assets a
-            LEFT JOIN enrichment e ON e.item_id = 'series:' || a.series_key AND e.enrich_version = ?
+            SELECT a.series_key, a.series_title, a.library, MIN(a.first_seen_at) FROM assets a
+            LEFT JOIN enrichment e ON e.item_id = 'series:' || a.series_key AND \(Self.versionPredicate(for: version))
             WHERE a.kind='episode' AND a.series_key IS NOT NULL AND a.first_seen_at <= ?
               AND (e.item_id IS NULL OR (
                 \(Self.unusableEnrichmentPredicate) AND e.attempts < ?
@@ -493,9 +501,9 @@ struct EnrichmentRepository {
                 out.append(PendingEnrichment(
                     itemID: ShareCatalogID.series(key),
                     title: self.columnText(stmt, 1) ?? key,
-                    year: self.columnOptInt(stmt, 3),
+                    year: ShareCatalogID.seriesIdentityYear(key),
                     isMovie: false, isAnime: lib == "anime",
-                    discoveredAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 4))
+                    discoveredAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 3))
                 ))
             }
         }
@@ -514,7 +522,7 @@ struct EnrichmentRepository {
         var movies = 0
         query("""
         SELECT COUNT(*) FROM assets a
-        LEFT JOIN enrichment e ON e.item_id = 'f:' || a.rel_path AND e.enrich_version = ?
+        LEFT JOIN enrichment e ON e.item_id = 'f:' || a.rel_path AND \(Self.versionPredicate(for: version))
         WHERE a.library='movies' AND a.kind='movie'
           AND a.first_seen_at <= ?
           AND (e.item_id IS NULL OR (\(Self.unusableEnrichmentPredicate) AND e.attempts < ?));
@@ -530,7 +538,7 @@ struct EnrichmentRepository {
         query("""
         SELECT COUNT(*) FROM (
           SELECT a.series_key FROM assets a
-          LEFT JOIN enrichment e ON e.item_id = 'series:' || a.series_key AND e.enrich_version = ?
+          LEFT JOIN enrichment e ON e.item_id = 'series:' || a.series_key AND \(Self.versionPredicate(for: version))
           WHERE a.kind='episode' AND a.series_key IS NOT NULL AND a.first_seen_at <= ?
             AND (e.item_id IS NULL OR (\(Self.unusableEnrichmentPredicate) AND e.attempts < ?))
           GROUP BY a.series_key

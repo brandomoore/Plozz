@@ -50,6 +50,7 @@ public struct DetailOpenEnvironment {
     public let detailMetadataResolver: @Sendable (MediaItem) async -> MetadataEnrichment
     public let metadataLanguage: String
     public let localizedDetailMetadataResolver: (@Sendable (MediaItem, String) async -> MetadataEnrichment)?
+    public let seasonOverviewLoader: SeasonOverviewLoader?
     public let onlineTrailerResolver: OnlineTrailerResolving
     public let trailerSettings: HeroBackgroundSettingsModel?
     /// Refreshes a discovery (Seerr) title's request/availability. `nil` when Seerr
@@ -77,6 +78,7 @@ public struct DetailOpenEnvironment {
         detailMetadataResolver: @escaping @Sendable (MediaItem) async -> MetadataEnrichment = { _ in MetadataEnrichment() },
         metadataLanguage: String = "en",
         localizedDetailMetadataResolver: (@Sendable (MediaItem, String) async -> MetadataEnrichment)? = nil,
+        seasonOverviewLoader: SeasonOverviewLoader? = nil,
         onlineTrailerResolver: @escaping OnlineTrailerResolving = ItemDetailViewModel.defaultOnlineTrailerResolver,
         trailerSettings: HeroBackgroundSettingsModel? = nil,
         discoveryStatusRefresh: (@Sendable (MediaItem) async -> MediaRequestAvailability?)? = nil,
@@ -95,6 +97,7 @@ public struct DetailOpenEnvironment {
         self.detailMetadataResolver = detailMetadataResolver
         self.metadataLanguage = metadataLanguage
         self.localizedDetailMetadataResolver = localizedDetailMetadataResolver
+        self.seasonOverviewLoader = seasonOverviewLoader
         self.onlineTrailerResolver = onlineTrailerResolver
         self.trailerSettings = trailerSettings
         self.discoveryStatusRefresh = discoveryStatusRefresh
@@ -348,6 +351,7 @@ public struct DetailOpenEnvironment {
             snapshotCache: snapshotCache,
             openingResolver: openingResolver,
             localizedDetailMetadataResolver: localizedDetailMetadataResolver,
+            seasonOverviewLoader: seasonOverviewLoader,
             // Match upstream: the season rail loads when it is actually shown.
             // Eagerly fetching the opening season's episodes here starts a third
             // server round-trip during the push, competing with the page's first

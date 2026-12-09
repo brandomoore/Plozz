@@ -93,7 +93,7 @@ final class PlaybackVersionChoiceTests: XCTestCase {
                 XCTAssertEqual(selected.selectedVersionID, full.versions[mode == .serverOrder ? 0 : 1].id)
             } else {
                 let prompt = try await pending()
-                XCTAssertEqual(prompt.versions.count, 2)
+                XCTAssertEqual(prompt.versions.map(\.id), full.versions.map(\.id))
                 XCTAssertEqual(prompt.needsIntroduction, mode == nil)
                 model.cancel()
                 await assertCancelled(task)
@@ -347,7 +347,7 @@ final class PlaybackVersionChoiceTests: XCTestCase {
                 video.versions[1], forTitle: DetailPlaybackSelection.versionPreferenceKey(for: video)
             )
             video.selectedVersionID = video.versions[1].id
-            XCTAssertEqual(PlayerVersionSelection.versions(for: video).first?.id, video.versions[1].id)
+            XCTAssertEqual(PlayerVersionSelection.versions(for: video).map(\.id), video.versions.map(\.id))
             let selected = try await start(video).value
             XCTAssertEqual(selected.selectedVersionID, video.versions[0].id)
             XCTAssertFalse(selected.explicitSourceSelection)
@@ -422,7 +422,7 @@ final class PlaybackVersionChoiceTests: XCTestCase {
         let versions = DetailPlaybackSelection.versions(
             for: video, sources: [source], activeAccountID: source.accountID
         )
-        XCTAssertEqual(versions.first?.playbackMediaSourceID, "second")
+        XCTAssertEqual(versions.compactMap(\.playbackMediaSourceID), ["first", "second"])
         let selected = DetailPlaybackSelection.preferredVersionID(
             for: video, versions: versions, versionOverride: nil,
             preferences: preferences, capabilities: .default, sources: [source]

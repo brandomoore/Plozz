@@ -36,6 +36,7 @@ final class DetailPlaybackSelectionTests: XCTestCase {
         ]
         let opened = resolve(item, sources: sources)
         XCTAssertEqual(opened.source?.itemID, "10")
+        XCTAssertEqual(opened.versions.map(\.id), (sources[1].selectableVersions + sources[0].selectableVersions).map(\.id))
         XCTAssertEqual(opened.playItem.id, "10")
         XCTAssertTrue(opened.playItem.explicitSourceSelection)
         XCTAssertFalse(opened.playItem.explicitVersionSelection)
@@ -61,6 +62,17 @@ final class DetailPlaybackSelectionTests: XCTestCase {
         XCTAssertEqual(remaining.playItem.id, "10")
     }
 
+    func testGroupedUnknownDefaultsKeepTheirAutomaticTiebreakWithoutMovingRows() {
+        let item = selectionItem()
+        let sources = [("10", Int64(100)), ("20", Int64(500))].map { id, size in
+            MediaSourceRef(accountID: "plex", itemID: id, kind: .movie,
+                           versions: [MediaVersion(id: "file", sizeBytes: size, isDefault: true)])
+        }
+        let result = resolve(item, sources: sources)
+        XCTAssertEqual(result.versions.compactMap(\.sourceItemID), ["10", "20"])
+        XCTAssertEqual(result.selectedVersionID, sources[1].selectableVersions[0].id)
+    }
+
     func testEpisodeResolutionDoesNotUseSeriesVersionsOrWatchState() {
         var episode = selectionItem()
         episode.kind = .episode
@@ -74,7 +86,7 @@ final class DetailPlaybackSelectionTests: XCTestCase {
         XCTAssertEqual(result.playItem.id, episode.id)
         XCTAssertEqual(result.playItem.kind, .episode)
         XCTAssertEqual(result.playItem.resumePosition, 180)
-        XCTAssertEqual(result.versions.map(\.id), episode.versions.sortedForPicker().map(\.id))
+        XCTAssertEqual(result.versions.map(\.id), episode.versions.map(\.id))
         XCTAssertNotEqual(result.playItem.selectedVersionID, "container-file")
     }
 

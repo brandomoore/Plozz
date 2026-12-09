@@ -27,12 +27,16 @@ public final class SyncSetupPairingModel {
         case confirmingSAS(code: String)                              // source awaiting user match-confirm
         case sending                                                   // source in flight
         case sent                                                      // source done
+        #if os(iOS)
+        case localNetworkDenied
+        #endif
         case failed(LocalizedStringResource)
     }
 
     public private(set) var phase: Phase = .idle
     /// Nearby devices currently waiting to be set up (for tap-to-pair, no code).
     public private(set) var nearbyDevices: [DiscoveredPairingDevice] = []
+    public private(set) var discoveryDenied = false
     public private(set) var sourceInvite: SyncSetupSourceInvite?
     public private(set) var sourceInviteExpired = false
     public private(set) var sourceReceiver: DiscoveredPairingDevice?
@@ -195,6 +199,9 @@ public final class SyncSetupPairingModel {
             } catch {
                 if !isReceiving || generation != receiveGeneration || Task.isCancelled { return }
                 receiveAttempt?.fail(error)
+                #if os(iOS)
+                if error as? BonjourPairingError == .localNetworkDenied { phase = .localNetworkDenied; return }
+                #endif
                 phase = .failed(sourceInvite == nil ? Self.describe(error)
                     : "Setup didn’t finish. Show a new setup code on your Apple TV and scan it again.")
             }
@@ -288,7 +295,12 @@ public final class SyncSetupPairingModel {
             }
         }
         let browser = makeBrowser()
-        browser.start { [weak self] devices in
+        browser.start(onPolicyChange: { [weak self] denied in
+            Task { @MainActor in
+                guard let self, self.discoveryGeneration == generation else { return }
+                self.discoveryDenied = denied
+            }
+        }) { [weak self] devices in
             Task { @MainActor in
                 guard let self, self.discoveryGeneration == generation else { return }
                 self.nearbyDevices = devices.filter { $0.sourceRequestID == nil }
@@ -304,6 +316,7 @@ public final class SyncSetupPairingModel {
 
     public func stopDiscovery() {
         discoveryGeneration += 1
+        discoveryDenied = false
         browser?.stop(); browser = nil
         sourceInviteExpiration?.cancel()
         sourceInviteExpiration = nil
@@ -421,6 +434,9 @@ public final class SyncSetupPairingModel {
                 guard generation == sendGeneration else { return }
                 let failure: Error = sasTimedOut ? BonjourPairingError.timedOut : error
                 sendAttempt?.fail(failure)
+                #if os(iOS)
+                if failure as? BonjourPairingError == .localNetworkDenied { phase = .localNetworkDenied; return }
+                #endif
                 phase = .failed(Self.describe(failure))
             }
         } onCancel: {
@@ -557,7 +573,8 @@ public protocol PairingLinkConnecting: Sendable {
     func connect() async throws -> PairingLink
 }
 public protocol PairingBrowsing: Sendable {
-    func start(onChange: @escaping @Sendable ([DiscoveredPairingDevice]) -> Void)
+    func start(onPolicyChange: @escaping @Sendable (Bool) -> Void,
+               onChange: @escaping @Sendable ([DiscoveredPairingDevice]) -> Void)
     func stop()
 }
 

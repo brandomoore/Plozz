@@ -492285,6 +492285,7 @@
       }
     },
     "Find titles, cast, and crew across your libraries." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -512957,6 +512958,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "前往藝人"
+          }
+        }
+      }
+    },
+    "Go to Settings → Privacy & Security → Local Network and turn on Plozz." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "انتقل إلى الإعدادات ← الخصوصية والأمن ← الشبكة المحلية وفعّل Plozz."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Отворете Настройки → Поверителност и сигурност → Локална мрежа и включете Plozz."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "সেটিংস → গোপনীয়তা ও নিরাপত্তা → স্থানীয় নেটওয়ার্ক-এ গিয়ে Plozz চালু করুন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ves a Configuració → Privacitat i seguretat → Xarxa local i activa Plozz."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Přejděte do Nastavení → Soukromí a zabezpečení → Místní síť a povolte Plozz."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gå til Indstillinger → Anonymitet & sikkerhed → Lokalt netværk, og slå Plozz til."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Öffne Einstellungen → Datenschutz & Sicherheit → Lokales Netzwerk und aktiviere Plozz."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Μεταβείτε στις Ρυθμίσεις → Απόρρητο και ασφάλεια → Τοπικό δίκτυο και ενεργοποιήστε το Plozz."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ve a Ajustes → Privacidad y seguridad → Red local y activa Plozz."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "به تنظیمات ← حریم خصوصی و امنیت ← شبکهٔ محلی بروید و Plozz را فعال کنید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Avaa Asetukset → Tietosuoja ja suojaus → Lähiverkko ja ota Plozz käyttöön."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Accédez à Réglages → Confidentialité et sécurité → Réseau local et activez Plozz."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "יש לעבור אל הגדרות → פרטיות ואבטחה → רשת מקומית ולהפעיל את הגישה של Plozz."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "सेटिंग्ज़ → गोपनीयता और सुरक्षा → स्थानीय नेटवर्क पर जाएँ और Plozz चालू करें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Otvorite Postavke → Privatnost i sigurnost → Lokalna mreža i uključite Plozz."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nyisd meg a Beállítások → Adatvédelem és biztonság → Helyi hálózat menüpontot, és kapcsold be a Plozz hozzáférését."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Buka Pengaturan → Privasi & Keamanan → Jaringan Lokal, lalu nyalakan Plozz."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vai in Impostazioni → Privacy e sicurezza → Rete locale e attiva Plozz."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "「設定」→「プライバシーとセキュリティ」→「ローカルネットワーク」でPlozzをオンにしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "설정 → 개인정보 보호 및 보안 → 로컬 네트워크에서 Plozz를 켜세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pergi ke Tetapan → Privasi & Keselamatan → Rangkaian Setempat dan hidupkan Plozz."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gå til Innstillinger → Personvern og sikkerhet → Lokalt nettverk og slå på Plozz."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ga naar Instellingen → Privacy en beveiliging → Lokaal netwerk en schakel Plozz in."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Otwórz Ustawienia → Prywatność i ochrona → Sieć lokalna i włącz dostęp dla Plozz."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Acesse Ajustes → Privacidade e Segurança → Rede Local e ative o Plozz."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Accesați Configurări → Intimitate și securitate → Rețea locală și activați Plozz."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Откройте «Настройки» → «Конфиденциальность и безопасность» → «Локальная сеть» и включите доступ для Plozz."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Otvorte Nastavenia → Súkromie a bezpečnosť → Lokálna sieť a zapnite prístup pre Plozz."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Odprite Nastavitve → Zasebnost in varnost → Lokalno omrežje in omogočite dostop za Plozz."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Otvorite Podešavanja → Privatnost i bezbednost → Lokalna mreža i omogućite pristup za Plozz."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gå till Inställningar → Integritet och säkerhet → Lokalt nätverk och aktivera Plozz."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ไปที่ การตั้งค่า → ความเป็นส่วนตัวและความปลอดภัย → เครือข่ายเฉพาะที่ แล้วเปิด Plozz"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ayarlar → Gizlilik ve Güvenlik → Yerel Ağ bölümüne gidip Plozz’u açın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Перейдіть у Параметри → Приватність і безпека → Локальна мережа й увімкніть Plozz."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سیٹنگز → رازداری اور سیکیورٹی → مقامی نیٹ ورک میں جا کر Plozz کو آن کریں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vào Cài đặt → Quyền riêng tư & Bảo mật → Mạng cục bộ rồi bật Plozz."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "前往“设置”→“隐私与安全性”→“本地网络”，然后开启 Plozz。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "前往「設定」→「隱私權與安全性」→「區域網路」，並開啟 Plozz。"
           }
         }
       }
@@ -546973,6 +547206,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "若已知共享名稱，請在此輸入（例如 Media）。"
+          }
+        }
+      }
+    },
+    "If you’re on your Plex server’s Wi-Fi, check that Local Network is on in Plozz’s settings." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "إذا كنت على شبكة Wi-Fi نفسها التي يستخدمها خادم Plex الخاص بك، فتحقّق من تفعيل «الشبكة المحلية» في إعدادات Plozz."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ако сте в същата Wi-Fi мрежа като вашия Plex сървър, проверете дали „Локална мрежа“ е включена в настройките на Plozz."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "আপনি ও আপনার Plex সার্ভার একই Wi-Fi নেটওয়ার্কে থাকলে, Plozz-এর সেটিংসে স্থানীয় নেটওয়ার্ক চালু আছে কি না দেখুন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si ets a la mateixa xarxa Wi-Fi que el teu servidor Plex, comprova que «Xarxa local» estigui activada a la configuració de Plozz."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pokud jste ve stejné síti Wi-Fi jako váš server Plex, zkontrolujte, zda je v nastavení aplikace Plozz zapnutá „Místní síť“."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hvis du er på samme Wi-Fi-netværk som din Plex-server, skal du tjekke, at Lokalt netværk er slået til i indstillingerne for Plozz."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wenn du mit dem WLAN deines Plex-Servers verbunden bist, prüfe, ob „Lokales Netzwerk“ in den Einstellungen von Plozz aktiviert ist."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Αν είστε συνδεδεμένοι στο Wi-Fi του διακομιστή Plex σας, ελέγξτε ότι το «Τοπικό δίκτυο» είναι ενεργό στις ρυθμίσεις του Plozz."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si estás en la red Wi-Fi de tu servidor Plex, comprueba que «Red local» esté activada en los ajustes de Plozz."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اگر به وای‌فای سرور Plex خود وصل هستید، بررسی کنید که «شبکهٔ محلی» در تنظیمات Plozz فعال باشد."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jos olet Plex-palvelimesi Wi-Fi-verkossa, tarkista Plozzin asetuksista, että Lähiverkko on käytössä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si vous utilisez le Wi-Fi de votre serveur Plex, vérifiez que « Réseau local » est activé dans les réglages de Plozz."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "אם המכשיר מחובר לרשת ה-Wi-Fi של שרת ה-Plex שלך, יש לבדוק שהגישה לרשת המקומית מופעלת בהגדרות של Plozz."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "अगर आप अपने Plex सर्वर के वाई-फ़ाई से जुड़े हैं, तो देखें कि Plozz की सेटिंग्ज़ में स्थानीय नेटवर्क चालू है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ako ste na Wi-Fi mreži svojeg Plex poslužitelja, provjerite je li opcija Lokalna mreža uključena u postavkama aplikacije Plozz."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ha a Plex-szervered Wi-Fi-hálózatán vagy, ellenőrizd, hogy a Helyi hálózat be van-e kapcsolva a Plozz beállításaiban."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jika Anda terhubung ke Wi-Fi server Plex Anda, pastikan Jaringan Lokal menyala di pengaturan Plozz."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se usi la rete Wi-Fi del tuo server Plex, verifica che Rete locale sia attiva nelle impostazioni di Plozz."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plexサーバーと同じWi-Fiに接続している場合は、Plozzの設定で「ローカルネットワーク」がオンになっているか確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plex 서버와 같은 Wi-Fi에 연결되어 있다면 Plozz 설정에서 로컬 네트워크가 켜져 있는지 확인하세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jika anda menggunakan Wi-Fi yang sama dengan pelayan Plex anda, semak sama ada Rangkaian Setempat dihidupkan dalam tetapan Plozz."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hvis du er koblet til samme Wi-Fi-nettverk som Plex-serveren din, sjekk at Lokalt nettverk er slått på i innstillingene for Plozz."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Als je met hetzelfde wifinetwerk bent verbonden als je Plex-server, controleer dan of Lokaal netwerk is ingeschakeld in de instellingen van Plozz."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jeśli korzystasz z tej samej sieci Wi-Fi co serwer Plex, sprawdź, czy w ustawieniach Plozz włączona jest opcja Sieć lokalna."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se você estiver na mesma rede Wi-Fi do seu servidor Plex, verifique se a opção Rede Local está ativada nos ajustes do Plozz."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dacă sunteți în aceeași rețea Wi-Fi cu serverul dvs. Plex, verificați dacă opțiunea Rețea locală este activată în configurările Plozz."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Если вы подключены к той же сети Wi-Fi, что и ваш сервер Plex, проверьте, включён ли параметр «Локальная сеть» в настройках Plozz."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ak ste v rovnakej sieti Wi-Fi ako váš server Plex, skontrolujte, či je v nastaveniach Plozz zapnutá možnosť Lokálna sieť."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Če ste povezani v isto omrežje Wi-Fi kot vaš strežnik Plex, preverite, ali je v nastavitvah za Plozz vklopljeno Lokalno omrežje."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ako ste na istoj Wi-Fi mreži kao vaš Plex server, proverite da li je opcija Lokalna mreža uključena u podešavanjima za Plozz."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Om du använder samma Wi-Fi-nätverk som din Plex-server, kontrollera att Lokalt nätverk är aktiverat i inställningarna för Plozz."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ถ้าคุณใช้ Wi-Fi เดียวกับเซิร์ฟเวอร์ Plex ให้ตรวจสอบว่าเปิดเครือข่ายเฉพาะที่ในการตั้งค่าของ Plozz แล้ว"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plex sunucunuzla aynı Wi-Fi ağındaysanız Plozz ayarlarında Yerel Ağ’ın açık olduğunu kontrol edin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Якщо ви в тій самій мережі Wi-Fi, що й сервер Plex, перевірте, чи ввімкнено доступ до локальної мережі в параметрах Plozz."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اگر آپ اپنے Plex سرور والے Wi-Fi نیٹ ورک سے جڑے ہیں تو Plozz کی سیٹنگز میں چیک کریں کہ مقامی نیٹ ورک آن ہے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nếu bạn đang dùng cùng mạng Wi-Fi với máy chủ Plex, hãy kiểm tra xem Mạng cục bộ đã được bật trong phần cài đặt của Plozz chưa."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "如果已连接到 Plex 服务器所在的 Wi-Fi，请检查 Plozz 的设置中是否已开启“本地网络”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "如果已連接 Plex 伺服器所在的 Wi-Fi，請檢查 Plozz 的設定中是否已開啟「區域網路」。"
           }
         }
       }
@@ -656467,6 +656932,7 @@
       }
     },
     "Movies, shows, and people" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -656694,6 +657160,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "電影、影集、人物"
+          }
+        }
+      }
+    },
+    "Movies, shows, people, and studios" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "أفلام ومسلسلات وأشخاص وشركات إنتاج"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Филми, сериали, хора и киностудиа"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "সিনেমা, সিরিজ, কলাকুশলী ও প্রযোজনা সংস্থা"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pel·lícules, sèries, persones i productores"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filmy, seriály, herci, tvůrci a studia"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Film, serier, personer og filmselskaber"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filme, Serien, Personen und Studios"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ταινίες, σειρές, συντελεστές και στούντιο"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Películas, series, personas y productoras"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "فیلم‌ها، سریال‌ها، عوامل و استودیوها"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Elokuvat, sarjat, henkilöt ja tuotantoyhtiöt"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Films, séries, personnes et studios"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "סרטים, סדרות, שחקנים, צוות ואולפנים"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "फ़िल्में, सीरीज़, कलाकार, क्रू और स्टूडियो"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filmovi, serije, glumci, članovi ekipe i studiji"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filmek, sorozatok, közreműködők és stúdiók"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Film, serial, pemeran, kru, dan studio"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Film, serie TV, cast, troupe e case di produzione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "映画、TVシリーズ、キャスト・スタッフ、映画製作会社"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "영화, TV 시리즈, 출연진·제작진, 제작사"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filem, siri TV, pelakon, kru dan syarikat penerbitan filem"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filmer, serier, medvirkende og filmselskaper"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Films, series, cast en crew, filmstudio's"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filmy, seriale, obsada, ekipa i wytwórnie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filmes, séries, pessoas e estúdios"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filme, seriale, persoane și studiouri"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Фильмы, сериалы, люди и студии"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filmy, seriály, ľudia a štúdiá"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filmi, serije, ljudje in studii"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filmovi, serije, osobe i studiji"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filmer, serier, medverkande och filmbolag"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ภาพยนตร์ ซีรีส์ นักแสดง ทีมงาน และค่ายภาพยนตร์"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filmler, diziler, oyuncular, ekip ve yapım şirketleri"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Фільми, серіали, актори, знімальна група та кіностудії"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "فلمیں، سیریز، اداکار، عملہ اور فلم ساز ادارے"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Phim lẻ, phim bộ, diễn viên, ê-kíp và hãng phim"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "电影、剧集、演职人员和制片公司"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "電影、影集、演職人員和製片公司"
           }
         }
       }
@@ -970019,6 +970717,238 @@
         }
       }
     },
+    "Search by movie, show, person, or studio." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ابحث عن فيلم أو مسلسل أو شخص أو شركة إنتاج."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Търсете филм, сериал, човек или киностудио."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "সিনেমা, সিরিজ, কলাকুশলী বা প্রযোজনা সংস্থা খুঁজুন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cerca pel·lícules, sèries, persones o productores."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hledejte film, seriál, herce, tvůrce nebo studio."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Søg efter film, serier, personer eller filmselskaber."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nach Film, Serie, Person oder Studio suchen."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Αναζητήστε ταινία, σειρά, συντελεστή ή στούντιο."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Busca una película, serie, persona o productora."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "فیلم، سریال، عوامل یا استودیو را جست‌وجو کنید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hae elokuvaa, sarjaa, henkilöä tai tuotantoyhtiötä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Recherchez un film, une série, une personne ou un studio."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "חפשו סרט, סדרה, שחקן, איש צוות או אולפן."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "फ़िल्म, सीरीज़, कलाकार, क्रू सदस्य या स्टूडियो खोजें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Potražite film, seriju, glumca, člana ekipe ili studio."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Keressen filmet, sorozatot, közreműködőt vagy stúdiót."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cari film, serial, pemeran, anggota kru, atau studio."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cerca film, serie TV, cast, troupe o case di produzione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "映画、TVシリーズ、キャスト・スタッフ、映画製作会社を検索できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "영화, TV 시리즈, 출연진·제작진 또는 제작사를 검색하세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cari filem, siri TV, pelakon, kru atau syarikat penerbitan filem."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Søk etter filmer, serier, medvirkende eller filmselskaper."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zoek op film, serie, cast- of crewlid of filmstudio."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wyszukaj film, serial, osobę z obsady lub ekipy albo wytwórnię."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Busque filmes, séries, pessoas ou estúdios."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Caută filme, seriale, persoane sau studiouri."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ищите фильмы, сериалы, людей или студии."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hľadajte filmy, seriály, ľudí alebo štúdiá."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Iščite filme, serije, ljudi ali studie."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Potražite film, seriju, osobu ili studio."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sök efter film, serie, medverkande eller filmbolag."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ค้นหาภาพยนตร์ ซีรีส์ นักแสดง ทีมงาน หรือค่ายภาพยนตร์"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Film, dizi, oyuncu, ekip üyesi veya yapım şirketi arayın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Шукайте фільми, серіали, акторів, членів знімальної групи або кіностудії."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "فلم، سیریز، اداکار، عملے کا رکن یا فلم ساز ادارہ تلاش کریں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tìm phim lẻ, phim bộ, diễn viên, thành viên ê-kíp hoặc hãng phim."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "搜索电影、剧集、演职人员或制片公司。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "搜尋電影、影集、演職人員或製片公司。"
+          }
+        }
+      }
+    },
     "Search channels" : {
       "localizations" : {
         "ar" : {
@@ -1070327,6 +1071257,7 @@
       }
     },
     "Some servers could not be reached. Their libraries can be configured later in Settings." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1249021,6 +1249952,470 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "關閉即可暫停記錄，不會中斷連線。"
+          }
+        }
+      }
+    },
+    "Turn on Local Network in Settings so Plozz can connect to your Plex server over Wi-Fi." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "فعّل «الشبكة المحلية» في الإعدادات ليتمكّن Plozz من الاتصال بخادم Plex الخاص بك عبر Wi-Fi."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Включете „Локална мрежа“ в Настройки, за да може Plozz да се свърже с вашия Plex сървър през Wi-Fi."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "সেটিংসে স্থানীয় নেটওয়ার্ক চালু করুন, যাতে Plozz Wi-Fi দিয়ে আপনার Plex সার্ভারের সঙ্গে সংযোগ করতে পারে।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activa «Xarxa local» a Configuració perquè Plozz es pugui connectar al teu servidor Plex per Wi-Fi."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "V Nastavení zapněte „Místní síť“, aby se Plozz mohl přes Wi-Fi připojit k vašemu serveru Plex."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Slå Lokalt netværk til i Indstillinger, så Plozz kan oprette forbindelse til din Plex-server via Wi-Fi."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aktiviere „Lokales Netzwerk“ in den Einstellungen, damit Plozz sich über WLAN mit deinem Plex-Server verbinden kann."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ενεργοποιήστε το «Τοπικό δίκτυο» στις Ρυθμίσεις, ώστε το Plozz να μπορεί να συνδεθεί στον διακομιστή Plex σας μέσω Wi-Fi."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activa «Red local» en Ajustes para que Plozz pueda conectarse a tu servidor Plex por Wi-Fi."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "در تنظیمات، «شبکهٔ محلی» را فعال کنید تا Plozz بتواند از طریق وای‌فای به سرور Plex شما وصل شود."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ota Lähiverkko käyttöön Asetuksissa, jotta Plozz voi muodostaa yhteyden Plex-palvelimeesi Wi-Fi-verkon kautta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activez « Réseau local » dans Réglages pour que Plozz puisse se connecter à votre serveur Plex en Wi-Fi."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "יש להפעיל גישה לרשת המקומית בהגדרות כדי ש-Plozz יוכל להתחבר לשרת ה-Plex שלך דרך Wi-Fi."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "सेटिंग्ज़ में स्थानीय नेटवर्क चालू करें, ताकि Plozz वाई-फ़ाई पर आपके Plex सर्वर से कनेक्ट हो सके।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uključite opciju Lokalna mreža u Postavkama kako bi se Plozz mogao povezati s vašim Plex poslužiteljem putem Wi-Fi mreže."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kapcsold be a Helyi hálózatot a Beállításokban, hogy a Plozz Wi-Fi-n keresztül csatlakozhasson a Plex-szerveredhez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nyalakan Jaringan Lokal di Pengaturan agar Plozz dapat terhubung ke server Plex Anda melalui Wi-Fi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Attiva Rete locale in Impostazioni per consentire a Plozz di connettersi al tuo server Plex tramite Wi-Fi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "PlozzがWi-Fi経由でPlexサーバーに接続できるよう、「設定」で「ローカルネットワーク」をオンにしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz가 Wi-Fi로 Plex 서버에 연결할 수 있도록 설정에서 로컬 네트워크를 켜세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hidupkan Rangkaian Setempat dalam Tetapan supaya Plozz boleh menyambung ke pelayan Plex anda melalui Wi-Fi."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Slå på Lokalt nettverk i Innstillinger, slik at Plozz kan koble til Plex-serveren din via Wi-Fi."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Schakel Lokaal netwerk in via Instellingen, zodat Plozz via wifi verbinding kan maken met je Plex-server."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Włącz opcję Sieć lokalna w Ustawieniach, aby aplikacja Plozz mogła łączyć się z serwerem Plex przez Wi-Fi."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ative Rede Local nos Ajustes para que o Plozz possa se conectar ao seu servidor Plex por Wi-Fi."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activați Rețea locală în Configurări pentru ca Plozz să se poată conecta la serverul dvs. Plex prin Wi-Fi."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Включите параметр «Локальная сеть» в «Настройках», чтобы Plozz мог подключиться к вашему серверу Plex по Wi-Fi."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "V Nastaveniach zapnite možnosť Lokálna sieť, aby sa Plozz mohol pripojiť k vášmu serveru Plex cez Wi-Fi."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "V Nastavitvah vklopite Lokalno omrežje, da se Plozz lahko poveže z vašim strežnikom Plex prek omrežja Wi-Fi."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uključite opciju Lokalna mreža u Podešavanjima kako bi Plozz mogao da se poveže sa vašim Plex serverom preko Wi-Fi mreže."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aktivera Lokalt nätverk i Inställningar så att Plozz kan ansluta till din Plex-server via Wi-Fi."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เปิดเครือข่ายเฉพาะที่ในการตั้งค่า เพื่อให้ Plozz เชื่อมต่อกับเซิร์ฟเวอร์ Plex ผ่าน Wi-Fi ได้"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz’un Plex sunucunuza Wi-Fi üzerinden bağlanabilmesi için Ayarlar’da Yerel Ağ’ı açın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Увімкніть доступ до локальної мережі в Параметрах, щоб Plozz міг підключатися до вашого сервера Plex через Wi-Fi."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سیٹنگز میں مقامی نیٹ ورک آن کریں تاکہ Plozz آپ کے Plex سرور سے Wi-Fi کے ذریعے جڑ سکے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bật Mạng cục bộ trong Cài đặt để Plozz có thể kết nối với máy chủ Plex của bạn qua Wi-Fi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "请在“设置”中开启“本地网络”，以便 Plozz 通过 Wi-Fi 连接到您的 Plex 服务器。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "請在「設定」中開啟「區域網路」，讓 Plozz 能透過 Wi-Fi 連接您的 Plex 伺服器。"
+          }
+        }
+      }
+    },
+    "Turn on Local Network in Settings so Plozz can connect to your other device." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "فعّل «الشبكة المحلية» في الإعدادات ليتمكّن Plozz من الاتصال بجهازك الآخر."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Включете „Локална мрежа“ в Настройки, за да може Plozz да се свърже с другото ви устройство."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "সেটিংসে স্থানীয় নেটওয়ার্ক চালু করুন, যাতে Plozz আপনার অন্য ডিভাইসের সঙ্গে সংযোগ করতে পারে।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activa «Xarxa local» a Configuració perquè Plozz es pugui connectar al teu altre dispositiu."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "V Nastavení zapněte „Místní síť“, aby se Plozz mohl připojit k vašemu dalšímu zařízení."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Slå Lokalt netværk til i Indstillinger, så Plozz kan oprette forbindelse til din anden enhed."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aktiviere „Lokales Netzwerk“ in den Einstellungen, damit Plozz sich mit deinem anderen Gerät verbinden kann."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ενεργοποιήστε το «Τοπικό δίκτυο» στις Ρυθμίσεις, ώστε το Plozz να μπορεί να συνδεθεί στην άλλη συσκευή σας."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activa «Red local» en Ajustes para que Plozz pueda conectarse a tu otro dispositivo."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "در تنظیمات، «شبکهٔ محلی» را فعال کنید تا Plozz بتواند به دستگاه دیگرتان وصل شود."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ota Lähiverkko käyttöön Asetuksissa, jotta Plozz voi muodostaa yhteyden toiseen laitteeseesi."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activez « Réseau local » dans Réglages pour que Plozz puisse se connecter à votre autre appareil."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "יש להפעיל גישה לרשת המקומית בהגדרות כדי ש-Plozz יוכל להתחבר למכשיר האחר שלך."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "सेटिंग्ज़ में स्थानीय नेटवर्क चालू करें, ताकि Plozz आपके दूसरे डिवाइस से कनेक्ट हो सके।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uključite opciju Lokalna mreža u Postavkama kako bi se Plozz mogao povezati s vašim drugim uređajem."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kapcsold be a Helyi hálózatot a Beállításokban, hogy a Plozz csatlakozhasson a másik eszközödhöz."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nyalakan Jaringan Lokal di Pengaturan agar Plozz dapat terhubung ke perangkat Anda yang lain."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Attiva Rete locale in Impostazioni per consentire a Plozz di connettersi al tuo altro dispositivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozzが別のデバイスに接続できるよう、「設定」で「ローカルネットワーク」をオンにしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz가 다른 기기에 연결할 수 있도록 설정에서 로컬 네트워크를 켜세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hidupkan Rangkaian Setempat dalam Tetapan supaya Plozz boleh menyambung ke peranti anda yang lain."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Slå på Lokalt nettverk i Innstillinger, slik at Plozz kan koble til den andre enheten din."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Schakel Lokaal netwerk in via Instellingen, zodat Plozz verbinding kan maken met je andere apparaat."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Włącz opcję Sieć lokalna w Ustawieniach, aby aplikacja Plozz mogła połączyć się z twoim drugim urządzeniem."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ative Rede Local nos Ajustes para que o Plozz possa se conectar ao seu outro dispositivo."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activați Rețea locală în Configurări pentru ca Plozz să se poată conecta la celălalt dispozitiv al dvs."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Включите параметр «Локальная сеть» в «Настройках», чтобы Plozz мог подключиться к другому вашему устройству."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "V Nastaveniach zapnite možnosť Lokálna sieť, aby sa Plozz mohol pripojiť k vášmu druhému zariadeniu."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "V Nastavitvah vklopite Lokalno omrežje, da se Plozz lahko poveže z vašo drugo napravo."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uključite opciju Lokalna mreža u Podešavanjima kako bi Plozz mogao da se poveže sa vašim drugim uređajem."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aktivera Lokalt nätverk i Inställningar så att Plozz kan ansluta till din andra enhet."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เปิดเครือข่ายเฉพาะที่ในการตั้งค่า เพื่อให้ Plozz เชื่อมต่อกับอุปกรณ์อีกเครื่องของคุณได้"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz’un diğer aygıtınıza bağlanabilmesi için Ayarlar’da Yerel Ağ’ı açın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Увімкніть доступ до локальної мережі в Параметрах, щоб Plozz міг підключатися до іншого вашого пристрою."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سیٹنگز میں مقامی نیٹ ورک آن کریں تاکہ Plozz آپ کے دوسرے آلے سے جڑ سکے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bật Mạng cục bộ trong Cài đặt để Plozz có thể kết nối với thiết bị khác của bạn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "请在“设置”中开启“本地网络”，以便 Plozz 连接到您的另一台设备。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "請在「設定」中開啟「區域網路」，讓 Plozz 能連接您的另一部裝置。"
           }
         }
       }

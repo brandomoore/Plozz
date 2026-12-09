@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import CoreModels
+import dnssd
 
 // MARK: - Bonjour pairing transport (Network.framework, bidirectional)
 //
@@ -15,8 +16,19 @@ public let kPlozzPairingServiceType = AppInstallation.current.pairingServiceType
 public enum BonjourPairingError: Error, Equatable {
     case listenerFailed
     case connectionFailed
+    case localNetworkDenied
     case framing
     case timedOut
+
+    static func isLocalNetworkDenial(_ error: NWError, path: NWPath? = nil) -> Bool {
+        #if os(iOS)
+        guard !ProcessInfo.processInfo.isiOSAppOnMac else { return false }
+        if case .dns(let code) = error, Int(code) == kDNSServiceErr_PolicyDenied { return true }
+        return path?.unsatisfiedReason == .localNetworkDenied
+        #else
+        return false
+        #endif
+    }
 }
 
 /// A PairingLink backed by a single NWConnection with UInt32-length-prefixed frames.
@@ -65,6 +77,8 @@ public final class BonjourPairingHost: @unchecked Sendable {
     public let displayName: String
     public let sourceRequestID: UUID?
     private let queue = DispatchQueue(label: "plozz.pair.host")
+    private let lock = NSLock()
+    private var stopped = false
     private var listener: NWListener?
 
     public init(serviceName: String, displayName: String = "", sourceRequestID: UUID? = nil) {
@@ -75,7 +89,13 @@ public final class BonjourPairingHost: @unchecked Sendable {
 
     /// Advertise and wait for the first connection, returning a link over it.
     public func awaitConnection() async throws -> PairingLink {
-        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<PairingLink, Error>) in
+        #if os(iOS)
+        // A TCP listener can be ready without its Bonjour service being discoverable.
+        // Observe the policy for our actual pairing service while waiting for a peer.
+        let discovery = BonjourPairingBrowser()
+        defer { discovery.stop() }
+        #endif
+        return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<PairingLink, Error>) in
             let once = Once()
             do {
                 let params = NWParameters.tcp
@@ -87,6 +107,9 @@ public final class BonjourPairingHost: @unchecked Sendable {
                 l.service = NWListener.Service(name: serviceName, type: kPlozzPairingServiceType, txtRecord: txt)
                 l.stateUpdateHandler = { st in
                     switch st {
+                    case .waiting(let error) where BonjourPairingError.isLocalNetworkDenial(error),
+                         .failed(let error) where BonjourPairingError.isLocalNetworkDenial(error):
+                        once.run { cont.resume(throwing: BonjourPairingError.localNetworkDenied) }
                     case .failed, .cancelled:
                         once.run { cont.resume(throwing: BonjourPairingError.listenerFailed) }
                     default: break
@@ -103,15 +126,35 @@ public final class BonjourPairingHost: @unchecked Sendable {
                     }
                     conn.start(queue: queue)
                 }
-                l.start(queue: queue)
-                self.listener = l
+                let started = lock.withLock {
+                    guard !stopped else { return false }
+                    listener = l
+                    l.start(queue: queue)
+                    return true
+                }
+                guard started else {
+                    once.run { cont.resume(throwing: CancellationError()) }
+                    return
+                }
+                #if os(iOS)
+                discovery.start(onPolicyChange: { denied in
+                    if denied { once.run { cont.resume(throwing: BonjourPairingError.localNetworkDenied) } }
+                }, onChange: { _ in })
+                #endif
             } catch {
                 once.run { cont.resume(throwing: BonjourPairingError.listenerFailed) }
             }
         }
     }
 
-    public func stop() { listener?.cancel(); listener = nil }
+    public func stop() {
+        let current = lock.withLock {
+            stopped = true
+            defer { listener = nil }
+            return listener
+        }
+        current?.cancel()
+    }
 }
 
 /// A device currently advertising itself for pairing (waiting to be set up).
@@ -136,10 +179,19 @@ public final class BonjourPairingBrowser: @unchecked Sendable {
 
     public init() {}
 
-    public func start(onChange: @escaping @Sendable ([DiscoveredPairingDevice]) -> Void) {
+    public func start(onPolicyChange: @escaping @Sendable (Bool) -> Void,
+                      onChange: @escaping @Sendable ([DiscoveredPairingDevice]) -> Void) {
         let params = NWParameters()
         params.includePeerToPeer = true
         let browser = NWBrowser(for: .bonjourWithTXTRecord(type: kPlozzPairingServiceType, domain: nil), using: params)
+        browser.stateUpdateHandler = { state in
+            switch state {
+            case .ready: onPolicyChange(false)
+            case .waiting(let error), .failed(let error):
+                if BonjourPairingError.isLocalNetworkDenial(error) { onPolicyChange(true) }
+            default: break
+            }
+        }
         browser.browseResultsChangedHandler = { results, _ in
             let devices: [DiscoveredPairingDevice] = results.compactMap { result in
                 guard case let .service(name, _, _, _) = result.endpoint else { return nil }
@@ -183,6 +235,12 @@ public final class BonjourPairingGuest: @unchecked Sendable {
                         switch st {
                         case .ready:
                             once.run { cont.resume(returning: NWConnectionPairingLink(connection: conn)) }
+                        case .waiting(let error) where BonjourPairingError.isLocalNetworkDenial(error, path: conn.currentPath),
+                             .failed(let error) where BonjourPairingError.isLocalNetworkDenial(error, path: conn.currentPath):
+                            once.run {
+                                conn.cancel()
+                                cont.resume(throwing: BonjourPairingError.localNetworkDenied)
+                            }
                         case .failed, .cancelled:
                             once.run { cont.resume(throwing: BonjourPairingError.connectionFailed) }
                         default: break

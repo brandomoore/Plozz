@@ -121,6 +121,14 @@ same `SeerConnectionsView` and authentication implementation.
   secure store; expiration requires sign-in, never fallback to an administrator key.
   Uninitialized servers must be configured in Seerr itself.
 
+## Season episode lists
+
+Season episode lists use the metadata source selected in Seerr. Its TVDB adapter
+can put the episode count in the season header; Plozz recognizes that response
+only when the episode rows corroborate the requested series and season. TVDB
+episode IDs match TVDB IDs from the library, not TMDb IDs. A conflicting roster
+does not replace the server's own episodes or establish missing-episode counts.
+
 ## Defaults and authorization
 
 The secure ledger is keyed by Plozz profile ID. Legacy API-key settings migrate

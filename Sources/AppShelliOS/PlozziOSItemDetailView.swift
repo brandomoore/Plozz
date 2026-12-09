@@ -210,6 +210,9 @@ struct PlozziOSItemDetailView: View {
             localizedDetailMetadataResolver: {
                 await DetailMetadataResolver.household.resolve($0, language: $1)
             },
+            seasonOverviewLoader: {
+                await DetailMetadataResolver.household.seasonOverviews(for: $0, season: $1, missing: $2, language: $3)
+            },
             onlineTrailerResolver: {
                 guard !OfflineMode.shared.isEnabled else { return [] }
                 return await DetailMetadataResolver.household.trailers(for: $0)
@@ -1784,7 +1787,7 @@ private struct PlozziOSSourceVersionControls: View {
                         .presentationCompactAdaptation(.popover)
                     } else if let selectedVersion {
                         PlozziOSVersionPickerPopover(
-                            versions: versions.sortedForPicker(),
+                            versions: versions,
                             selectedVersionID: selectedVersion.id,
                             onSelectVersion: onSelectVersion
                         )
@@ -1849,7 +1852,7 @@ struct PlozziOSVersionPickerPopover: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
-                ForEach(versions.sortedForPicker()) { version in
+                ForEach(versions) { version in
                     MediaVersionChoiceButton(
                         presentation: .init(version, locale: locale),
                         isSelected: version.id == selectedVersionID
@@ -2089,6 +2092,7 @@ struct PlozziOSInlineSeriesBrowser: View {
 
     var body: some View {
         if !seasons.isEmpty || !looseEpisodes.isEmpty {
+            let overviewRequest = viewModel.seasonOverviewRequest(for: selectedSeasonID)
             VStack(alignment: .leading, spacing: 14) {
                 // Detail-path telemetry anchor (PLZXFAN-gated; counts only). Fires
                 // whenever a series page actually builds its episode browser, which
@@ -2143,6 +2147,7 @@ struct PlozziOSInlineSeriesBrowser: View {
                     onPlay: onPlay
                 )
             }
+            .task(id: overviewRequest) { await viewModel.fillSeasonOverviews(overviewRequest) }
             // Rail telemetry (PLZXFAN-gated; counts only). The detail half of the
             // reported reflow is unmeasured, and this is its gate: the rail paints a
             // skeleton exactly when `displayedEpisodes == nil`, and a return refresh

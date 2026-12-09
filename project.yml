@@ -435,7 +435,7 @@ targets:
           - "OpenDyslexic-Italic.otf"
           - "OpenDyslexic-Bold.otf"
           - "OpenDyslexic-BoldItalic.otf"
-        NSLocalNetworkUsageDescription: "Plozz uses your local network to discover media servers and network shares."
+        NSLocalNetworkUsageDescription: "Plozz uses your local network to connect to your media server or network shares and to find nearby devices for setup."
         NSMotionUsageDescription: "Plozz uses device motion to follow your phone's landscape direction during playback."
         NSBonjourServices:
           - _jellyfin._tcp
@@ -554,6 +554,7 @@ targets:
         basedOnDependencyAnalysis: false
     sources:
       - path: Tests/iOSPresentationHost
+      - path: Tests/DiscoverPresentationSupport/SearchStudioFixture.swift
       - path: Tests/TrackingPresentationSupport/TrackerHistoryImportFixture.swift
       - path: Tests/HomePresentationSupport/UpcomingCaptureFixture.swift
       - path: Tests/HomePresentationSupport/DetailSelectionFixture.swift
@@ -587,6 +588,7 @@ targets:
         NSLocalNetworkUsageDescription: "The live onboarding test discovers the selected media server on your local network."
         NSBonjourServices:
           - _emby._tcp
+          - ${PLOZZ_PAIRING_SERVICE_TYPE}
         NSMotionUsageDescription: "Plozz uses device motion to follow your phone's landscape direction during playback."
         BGTaskSchedulerPermittedIdentifiers:
           - "$(PRODUCT_BUNDLE_IDENTIFIER).downloads.*"
@@ -785,6 +787,7 @@ targets:
     sources:
       - path: Tests/PlaybackPresentationSupport/FLACMusicPlaybackHostedTests.swift
       - path: Tests/FocusIntegrationTests
+      - path: Tests/DiscoverPresentationSupport/SearchStudioFixture.swift
       - path: Tests/EnginePlozzigenTests/HLSSampleDecryptionTests.swift
       - path: Tests/PlaybackPresentationSupport/PlayerSongLayoutPreviewTests.swift
       - path: Tests/PlaybackPresentationSupport/PlayerContinueWatchingPresentationTests.swift

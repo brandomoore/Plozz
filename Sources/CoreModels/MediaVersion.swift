@@ -599,14 +599,18 @@ public extension Array where Element == MediaVersion {
         if let best = assessed.filter({ $0.assessment.hasSupportedInput }).max(by: ranksBefore) {
             return best.version
         }
-        if let serverDefault = first(where: { $0.isDefault }) { return serverDefault }
+        let defaults = filter(\.isDefault)
+        if defaults.count > 1 {
+            // Grouped editions can each have a server default. Keep the existing size/quality
+            // tiebreak for automatic selection without changing the order of the rows.
+            return defaults.sortedForPicker().first
+        }
+        if let serverDefault = defaults.first { return serverDefault }
         return assessed.max(by: ranksBefore)?.version
     }
 
-    /// A deterministic display order for the version picker. Known file sizes
-    /// sort largest-first because they are the clearest scan-friendly proxy for
-    /// source quality; unknown sizes follow, ordered by quality. Stable
-    /// tiebreaks keep the order independent of insertion/arrival order.
+    /// Stable size/quality order when Plozz combines choices without a single server ranking.
+    /// Not the display order for a provider's file inventory.
     func sortedForPicker() -> [MediaVersion] {
         sorted { lhs, rhs in
             if lhs.isExternalSource != rhs.isExternalSource { return !lhs.isExternalSource }

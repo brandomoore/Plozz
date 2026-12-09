@@ -83,7 +83,7 @@ public struct SearchView: View {
                 .accessibilityHidden(true)
         }
         #endif
-        .searchable(text: $viewModel.query, prompt: "Movies, shows, and people")
+        .searchable(text: $viewModel.query, prompt: "Movies, shows, people, and studios")
         #if !os(tvOS)
         .searchScopes($scope) {
             ForEach(scopes, id: \.self) { kind in Text(kind.title).tag(kind) }
@@ -303,7 +303,9 @@ private struct SearchCards: View {
             }
         }
         .padding(.vertical, metrics.sectionTitleSpacing)
+        #if os(tvOS)
         .focusSection()
+        #endif
         .onChange(of: focusedID.wrappedValue) { previous, current in
             if current == nil { focusedOrder = [] }
             else if previous == nil { focusedOrder = items.map(\.stablePresentationID) }

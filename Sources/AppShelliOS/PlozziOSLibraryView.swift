@@ -2,6 +2,7 @@
 import CoreModels
 import CoreUI
 import FeatureHomeCore
+import FeatureSettings
 import Observation
 import SwiftUI
 
@@ -297,9 +298,7 @@ struct PlozziOSLibraryGridView: View {
                viewModel.recommendationState.value != nil {
                 VStack(alignment: .leading, spacing: 12) {
                     InlineErrorMessage(Text(error.userMessage))
-                    ContentFailureActions(report: viewModel.recommendationDiagnostic.map(PlaybackDiagnosticReport.library)) {
-                        Task { await viewModel.loadRecommendations() }
-                    }
+                    recommendationFailureActions
                 }
                 .padding()
                 .background(.regularMaterial)
@@ -311,9 +310,7 @@ struct PlozziOSLibraryGridView: View {
                     }
                     Text(viewModel.queryMessage ?? error.userMessage)
                         .plozzForeground(.secondary)
-                    ContentFailureActions(report: viewModel.browseDiagnostic.map(PlaybackDiagnosticReport.library)) {
-                        Task { await viewModel.retryFailedPages() }
-                    }
+                    libraryFailureActions(error, diagnostic: viewModel.browseDiagnostic, retry: viewModel.retryFailedPages)
                 }
                 .padding()
                 .background(.regularMaterial)
@@ -403,9 +400,7 @@ struct PlozziOSLibraryGridView: View {
                 }
                 Text(error.userMessage)
             } actions: {
-                ContentFailureActions(report: viewModel.recommendationDiagnostic.map(PlaybackDiagnosticReport.library)) {
-                    Task { await viewModel.loadRecommendations() }
-                }
+                recommendationFailureActions
             }
         }
     }
@@ -478,10 +473,25 @@ struct PlozziOSLibraryGridView: View {
                 }
                 Text(viewModel.queryMessage ?? error.userMessage)
             } actions: {
-                ContentFailureActions(report: viewModel.browseDiagnostic.map(PlaybackDiagnosticReport.library)) {
-                    Task { await viewModel.loadFirstPage() }
-                }
+                libraryFailureActions(error, diagnostic: viewModel.browseDiagnostic) { await viewModel.loadFirstPage() }
             }
+        }
+    }
+
+    private var recommendationFailureActions: some View {
+        libraryFailureActions(viewModel.recommendationsServerUnreachable ? .serverUnreachable : nil,
+                              diagnostic: viewModel.recommendationDiagnostic, retry: viewModel.loadRecommendations)
+    }
+
+    @ViewBuilder
+    private func libraryFailureActions(
+        _ error: AppError?, diagnostic: LibraryLoadDiagnostic?, retry: @escaping () async -> Void
+    ) -> some View {
+        if !appModel.isOfflineMode, error == .serverUnreachable, let server = viewModel.singleSourceServer, server.provider == .plex {
+            PlozziOSPlexNetworkRecovery(server: server, failure: .serverUnreachable, retry: retry)
+        }
+        ContentFailureActions(report: diagnostic.map(PlaybackDiagnosticReport.library)) {
+            Task { await retry() }
         }
     }
 

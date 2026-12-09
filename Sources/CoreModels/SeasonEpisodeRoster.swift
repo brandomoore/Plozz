@@ -30,11 +30,16 @@ public struct SeasonEpisodeMetadata: Equatable, Sendable {
 public struct SeasonEpisodeRoster: Equatable, Sendable {
     public let seriesTMDbID: Int
     public let seasonNumber: Int
+    public let episodeIDNamespace: ProviderIDNamespace
     public let episodes: [SeasonEpisodeMetadata]
 
-    public init(seriesTMDbID: Int, seasonNumber: Int, episodes: [SeasonEpisodeMetadata]) {
+    public init(
+        seriesTMDbID: Int, seasonNumber: Int, episodeIDNamespace: ProviderIDNamespace = .tmdb,
+        episodes: [SeasonEpisodeMetadata]
+    ) {
         self.seriesTMDbID = seriesTMDbID
         self.seasonNumber = seasonNumber
+        self.episodeIDNamespace = episodeIDNamespace
         self.episodes = episodes
     }
 }

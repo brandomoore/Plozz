@@ -53,6 +53,8 @@ struct PlexMediaContainer: Decodable {
     let size: Int?
     let totalSize: Int?
     let offset: Int?
+    // Section-scoped lists usually put this on the container instead of each movie.
+    @LenientInt var librarySectionID: Int?
     let Metadata: [PlexMetadata]?
     let Directory: [PlexDirectory]?
     /// Per-library promoted "hubs" (`/hubs/sections/{id}`): Recently Added, On

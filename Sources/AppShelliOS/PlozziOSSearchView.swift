@@ -39,6 +39,7 @@ struct PlozziOSSearchAudience: Hashable {
     let libraryScope: String
     let disabledLibraryKeys: Set<String>
     let allowsDiscovery: Bool
+    let online: Bool
     let isKids: Bool
     let seerRevision: UUID?
 
@@ -46,9 +47,9 @@ struct PlozziOSSearchAudience: Hashable {
         libraryScope = app.navigationLibrariesScopeKey
         disabledLibraryKeys = app.settings.homeVisibility.visibility.disabledKeys
         isKids = app.profiles.activeProfile.isKids
-        allowsDiscovery = app.isActiveProfileAuthorized && !app.isOfflineMode && !app.isChangingOfflineMode
+        online = !app.isOfflineMode && !app.isChangingOfflineMode
             && !OfflineMode.shared.isEnabled && app.offlineMode.hasNetworkConnection != false
-            && !isKids
+        allowsDiscovery = app.isActiveProfileAuthorized && online && !isKids
             && app.settings.navigation.showsDiscoverInSearch
         seerRevision = allowsDiscovery ? app.seerService.connectionRevision : nil
     }
@@ -121,6 +122,11 @@ private struct PlozziOSSearchPage: View {
             identitySources: appModel.identityIndex.identitySourcesProvider,
             titleIndex: appModel.identityIndex.identitySnapshotStore,
             disabledLibraryKeys: { [weak appModel] in appModel?.settings.homeVisibility.visibility.disabledKeys ?? [] },
+            libraryIsCurrent: { [weak appModel] in
+                guard let appModel else { return false }
+                return appModel.isActiveProfileAuthorized && audience == .init(appModel)
+            },
+            searchesStudioCredits: audience.online,
             seerSearch: search, seerRequestAvailability: availability
         ))
     }
@@ -161,7 +167,7 @@ private struct PlozziOSSearchPage: View {
                             ContentUnavailableView(
                                 "Search your libraries",
                                 systemImage: "magnifyingglass",
-                                description: Text("Find titles, cast, and crew across your libraries.")
+                                description: Text("Search by movie, show, person, or studio.")
                             )
                             .padding(.top, fieldBarHeight)
                         } else {
@@ -530,9 +536,9 @@ private struct PlozziOSSearchFieldBar: View {
             Image(systemName: "magnifyingglass")
                 .plozzForeground(.secondary)
             TextField(
-                "Movies, shows, and people",
+                "Movies, shows, people, and studios",
                 text: $query,
-                prompt: Text("Movies, shows, and people").foregroundColor(palette.secondaryText)
+                prompt: Text("Movies, shows, people, and studios").foregroundColor(palette.secondaryText)
             )
             .focused($isFocused)
             .textFieldStyle(.plain)

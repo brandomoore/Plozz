@@ -2680,6 +2680,7 @@ struct PlozziOSDetailHeroForeground: View {
                 stackedActionRows(actions: entries)
             }
             .controlSize(.large)
+            .contextMenu { detailContextMenu }
         }
         .frame(
             maxWidth: PlozziOSPageLayout.heroTextMaxWidth(for: style),
@@ -2699,9 +2700,6 @@ struct PlozziOSDetailHeroForeground: View {
             }
         }
         .multilineTextAlignment(style == .compactPortrait ? .center : .leading)
-        .contextMenu {
-            detailContextMenu
-        }
         .playbackSourceMenu(
             state: sourceMenu, sources: sources, selectedSourceID: selectedSourceAccountID,
             versions: versions, selectedVersionID: selectedVersionID,

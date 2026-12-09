@@ -137,6 +137,9 @@ final class PlayerRotationInteractionTests: XCTestCase {
         ask.tap()
         let version = app.buttons["version-choice-rotation-1080"]
         XCTAssertTrue(version.waitForExistence(timeout: 5), app.debugDescription)
+        let fourK = app.buttons["version-choice-rotation-4k"]
+        XCTAssertTrue(fourK.exists)
+        XCTAssertLessThan(version.frame.midY, fourK.frame.midY)
         assertOrientation(landscape: false, player: false)
         version.tap()
         XCTAssertTrue(app.buttons["Pause"].waitForExistence(timeout: 25), app.debugDescription)
