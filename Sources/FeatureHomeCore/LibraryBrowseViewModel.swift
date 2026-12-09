@@ -128,7 +128,11 @@ public final class LibraryBrowseViewModel {
     public private(set) var recommendationState: LoadState<[LibrarySection]> = .idle
     public private(set) var recommendationDiagnostic: LibraryLoadDiagnostic?
     public var recommendationError: AppError? { recommendationDiagnostic?.failures.first?.error }
-    public private(set) var recommendationsServerUnreachable = false
+    public var recommendationsServerUnreachable: Bool {
+        guard let failures = recommendationDiagnostic?.failures else { return false }
+        return Set(failures.map(\.section)) == [.continueWatching, .recommendations, .recentlyAdded]
+            && failures.allSatisfy { $0.error == .serverUnreachable }
+    }
     public var browseDiagnostic: LibraryLoadDiagnostic? { queryPresentation.failureDiagnostic }
     public var collectionProgress: LibraryCollectionProgress? { queryPresentation.collectionProgress }
     public var collectionScanIncomplete: Bool { queryPresentation.collectionScanIncomplete }
@@ -1280,11 +1284,6 @@ public final class LibraryBrowseViewModel {
         guard !Task.isCancelled, generation == recommendationGeneration,
               watchRevision == recommendationWatchRevision else { return }
         let firstError = failures.first?.error
-        if case (.failure, .failure, .failure) = (latestResult.result, watchingResult.result, hubResult.result) {
-            recommendationsServerUnreachable = failures.allSatisfy { $0.error == .serverUnreachable }
-        } else {
-            recommendationsServerUnreachable = false
-        }
         errorServers = failedServers
         recommendationDiagnostic = failures.isEmpty ? nil : .init(provider: provider.kind, failures: failures)
         if let recommendationDiagnostic {
