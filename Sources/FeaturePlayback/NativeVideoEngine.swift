@@ -843,20 +843,22 @@ public final class NativeVideoEngine: VideoEngine {
     }
 
     #if !os(macOS)
-    /// Re-asserts the active session when the audio route changes (e.g. an AVR or
-    /// TV is switched mid-playback) so multichannel routing follows the new
-    /// output. Best-effort and crash-safe.
+    /// Logs audio route changes without mutating `AVAudioSession`. Calling
+    /// `setActive(true)` on an already-active session is a no-op off AirPlay,
+    /// and on AirPlay 2 (HomePods) firing it during `.routeConfigurationChange`
+    /// races tvOS's own route renegotiation and can silence playback.
     private func observeAudioRouteChanges(_ session: AVAudioSession) {
         guard routeChangeObserver == nil else { return }
         routeChangeObserver = NotificationCenter.default.addObserver(
             forName: AVAudioSession.routeChangeNotification,
             object: session,
             queue: .main
-        ) { [weak self] _ in
+        ) { [weak self] note in
             MainActor.assumeIsolated {
-                guard let self else { return }
-                try? AVAudioSession.sharedInstance().setActive(true)
-                PlozzLog.playback.debug("Audio route changed; re-activated session")
+                guard self != nil else { return }
+                let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt)
+                    .flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
+                PlozzLog.playback.debug("Audio route changed (reason=\(reason.map { String($0.rawValue) } ?? "unknown"))")
             }
         }
     }

@@ -2986,13 +2986,9 @@ public final class PlayerViewModel {
         // This is the one funnel for genuine play/pause intent — record it before
         // anything else so every resume/transport decision has a truthful signal
         // that the engine's transient post-seek pause can't corrupt.
-        let resuming = !paused && !intendsPlayback
         intendsPlayback = !paused
         controls.intendsPause = paused
         if paused { endTemporarySpeedBoost() }
-        // Pause/play is the way back from an AirPlay speaker that went silent
-        // under a still-"playing" AVPlayer: rebuild its stream while paused.
-        if resuming { AirPlayAudioSession.rebuildStreamBeforeResume() }
         if paused {
             engine.pause()
             stopSongWatch(clear: false)
