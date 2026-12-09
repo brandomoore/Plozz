@@ -940,6 +940,7 @@ public final class ProfilesModel {
         avatarPhotoSource: ProfilePhotoSource? = nil,
         avatarEmoji: String? = nil,
         avatarEmojiColorIndex: Int? = nil,
+        avatarPhotoDeclined: Bool? = nil,
         /// Set at CREATION, not by a follow-up `update`, so the profile is never
         /// durably present without it. A second write can fail (or the app can be
         /// killed between the two), and a persisted profile with no gate inherits
@@ -966,6 +967,7 @@ public final class ProfilesModel {
             avatarEmojiColorIndex: avatarEmojiColorIndex,
             plexHomeImportIdentity: plexHomeImportIdentity
         )
+        profile.avatarPhotoDeclined = avatarPhotoDeclined
         profile.isAwaitingSetup = isAwaitingSetup
         profile.excludesLegacySourceInheritance = true
         // Through the revisioned setter, so a profile is never born with a Kids

@@ -45,6 +45,9 @@ public struct ProfileDraft: Equatable, Sendable {
     /// Optional background colour for an emoji avatar (see
     /// `Profile.avatarEmojiColorIndex`). `nil` = neutral disc (default).
     public var avatarEmojiColorIndex: Int?
+    /// Whether the viewer changed the avatar kind or photo in this editor. A
+    /// name or colour edit leaves a photo restored while editing untouched.
+    public var avatarPhotoChanged: Bool
 
     public init(
         id: String?,
@@ -62,7 +65,8 @@ public struct ProfileDraft: Equatable, Sendable {
         avatarImageURL: String? = nil,
         avatarPhotoSource: ProfilePhotoSource? = nil,
         avatarEmoji: String? = nil,
-        avatarEmojiColorIndex: Int? = nil
+        avatarEmojiColorIndex: Int? = nil,
+        avatarPhotoChanged: Bool = true
     ) {
         self.id = id
         self.name = name
@@ -80,17 +84,23 @@ public struct ProfileDraft: Equatable, Sendable {
         self.avatarPhotoSource = avatarPhotoSource
         self.avatarEmoji = avatarEmoji
         self.avatarEmojiColorIndex = avatarEmojiColorIndex
+        self.avatarPhotoChanged = avatarPhotoChanged
+    }
+
+    /// A deliberate symbol or emoji choice that a server refresh must keep.
+    public var declinesServerPhoto: Bool? {
+        avatarPhotoChanged && avatarImageURL == nil && avatarPhotoSource == nil ? true : nil
     }
 
     public func applyAvatar(to profile: inout Profile) {
         // A name or color edit must not restore a thumbnail replaced (or
         // removed) since the editor opened.
         let migratedWhileEditing = avatarPhotoSource == nil && avatarImageURL != nil && profile.avatarPhotoSource != nil
-        let hadPhoto = profile.avatarImageURL != nil || profile.avatarPhotoSource != nil
-        if !migratedWhileEditing && (avatarPhotoSource == nil || avatarPhotoSource != profile.avatarPhotoSource) {
+        if avatarPhotoChanged && !migratedWhileEditing
+            && (avatarPhotoSource == nil || avatarPhotoSource != profile.avatarPhotoSource) {
             profile.setAvatarPhoto(avatarImageURL, source: avatarPhotoSource)
         }
-        if hadPhoto && avatarImageURL == nil && avatarPhotoSource == nil { profile.avatarPhotoDeclined = true }
+        if let declinesServerPhoto { profile.avatarPhotoDeclined = declinesServerPhoto }
         profile.avatarEmoji = avatarEmoji
         profile.avatarEmojiColorIndex = avatarEmojiColorIndex
     }
@@ -152,12 +162,21 @@ public struct ProfileEditorView: View {
     /// nil = neutral disc behind the emoji (default); a value = palette colour.
     @State private var emojiColorIndex: Int?
     @State private var avatarMode: AvatarMode
+    /// The avatar this editor last applied (initially the one it opened with).
+    /// Unlike the `initial…` lets, state survives the host rebuilding the editor
+    /// from a profile whose photo was restored meanwhile.
+    @State private var appliedAvatar: AppliedAvatar
     @State private var photoCandidates: [ProfilePhotoCandidate] = []
     @State private var showDiscardConfirmation = false
     @State private var showDeleteConfirmation = false
     #if os(tvOS)
     @Environment(\.settingsPageBackButton) private var backButton
     #endif
+
+    fileprivate struct AppliedAvatar: Equatable {
+        var mode: AvatarMode
+        var photo: EditorPhoto
+    }
 
     fileprivate enum AvatarMode: Hashable {
         case symbol, emoji, photo
@@ -255,6 +274,8 @@ public struct ProfileEditorView: View {
         _avatarEmoji = State(initialValue: normalizedEmoji)
         _emojiColorIndex = State(initialValue: startEmojiColor)
         _avatarMode = State(initialValue: startMode)
+        _appliedAvatar = State(initialValue: AppliedAvatar(
+            mode: startMode, photo: EditorPhoto(url: normalizedPhoto, source: editingProfile?.avatarPhotoSource)))
     }
 
     private var isEditing: Bool { editingProfile != nil }
@@ -320,7 +341,8 @@ public struct ProfileEditorView: View {
             avatarImageURL: effectiveImageURL,
             avatarPhotoSource: avatarMode == .photo ? photo.source : nil,
             avatarEmoji: effectiveEmoji,
-            avatarEmojiColorIndex: effectiveEmojiColorIndex
+            avatarEmojiColorIndex: effectiveEmojiColorIndex,
+            avatarPhotoChanged: !isEditing || currentAvatar != appliedAvatar
         )
     }
 
@@ -404,7 +426,7 @@ public struct ProfileEditorView: View {
         .task(id: photoSourceAccounts) { await loadPhotoCandidates() }
         // Live auto-save (existing profiles): push every cosmetic change through.
         .onChange(of: currentDraft) { _, draft in
-            if autoSaves { onLiveChange?(draft) }
+            if autoSaves { applyLive(draft) }
         }
         // Menu/back: in auto-save mode nothing is lost, so just close. In the
         // explicit-Save flow, warn before discarding unsaved edits.
@@ -469,6 +491,16 @@ public struct ProfileEditorView: View {
 
     // MARK: Exit / discard / revert
 
+    private var currentAvatar: AppliedAvatar {
+        AppliedAvatar(mode: avatarMode,
+                      photo: EditorPhoto(url: effectiveImageURL, source: avatarMode == .photo ? photo.source : nil))
+    }
+
+    private func applyLive(_ draft: ProfileDraft) {
+        onLiveChange?(draft)
+        if draft.avatarPhotoChanged { appliedAvatar = currentAvatar }
+    }
+
     private func handleExit() {
         // Auto-save mode: work is already persisted, so backing out just closes.
         if autoSaves { onCancel() } else { attemptCancel() }
@@ -476,7 +508,7 @@ public struct ProfileEditorView: View {
 
     private func attemptCancel() {
         if isSetupStep, isEditing, canSave, let onLiveChange {
-            if isDirty { onLiveChange(currentDraft) }
+            if isDirty { applyLive(currentDraft) }
             onCancel()
         } else if isDirty {
             showDiscardConfirmation = true

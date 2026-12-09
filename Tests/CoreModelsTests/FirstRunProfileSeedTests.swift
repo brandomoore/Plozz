@@ -92,6 +92,12 @@ final class FirstRunProfileSeedModelTests: XCTestCase {
         try model.applyServerPhoto(cached, source: source, restores: restores) { _ in nil }
         XCTAssertEqual(model.activeProfile.avatarPhotoSource, source)
         XCTAssertEqual(model.activeProfile.avatarImageURL, cached.absoluteString)
+
+        // A photo cached before fallbacks existed gains one without new pixels.
+        let publicURL = URL(string: "https://plex.tv/users/kid/avatar")!
+        XCTAssertNil(model.activeProfile.avatarPhotoFallbackURL)
+        try model.applyServerPhoto(cached, source: source, publicURL: publicURL, restores: restores) { _ in nil }
+        XCTAssertEqual(ProfileSyncDTO(profile: model.activeProfile).avatarImageURL, publicURL.absoluteString)
     }
 
     private func makeDefaults() -> UserDefaults {
