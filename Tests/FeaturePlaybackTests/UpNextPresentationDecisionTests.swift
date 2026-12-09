@@ -11,7 +11,7 @@ final class UpNextPresentationDecisionTests: XCTestCase {
         let controls = PlayerControlsModel()
         controls.duration = 300
         controls.upNextCard.info = UpNextInfo(
-            episode: .init(id: "next", title: "Next", kind: .episode),
+            item: .init(id: "next", title: "Next", kind: .episode),
             showName: Text(verbatim: "Show"), metaLine: nil, thumbnailURLs: [], blurThumbnail: false
         )
         controls.skipSegments.segments = credits

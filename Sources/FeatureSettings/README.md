@@ -214,6 +214,8 @@ explicit time-zone validation. Shared mutation state blocks double submission,
 cancels on exit and prevents immediate retries of uncertain writes.
 
 Settings search opens **Auto-hide controls** in Playback on TV, iPhone, and iPad.
+Apple TV's **Player** group also contains **Show and hide player controls by tapping the remote**,
+independent of Seeking. It applies to the on-demand player.
 It defaults to **While playing**. **While playing
 or paused** also clears the paused picture after four idle seconds without
 resuming playback. **Never** leaves dismissal to the viewer. VoiceOver and
@@ -772,7 +774,9 @@ them connected, while the section's outer corners retain the standard radius.
 Audio language controls share the first group; Prefer lossless audio occupies
 the second, retaining its device-local preference and helper.
 Autoplay switches share a group, separate from the Up Next card and its
-conditional timing control. These use the existing surfaces and native controls,
+conditional **Show at least** timing control. Credits normally trigger the card;
+the selected time before the end is the latest it can appear when a successor is known.
+These use the existing surfaces and native controls,
 without an enclosing card or changing the independent settings.
 
 **Skip intros, credits & more** uses one profile-scoped master switch on the

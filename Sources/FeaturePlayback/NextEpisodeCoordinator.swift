@@ -404,12 +404,9 @@ final class NextEpisodeCoordinator {
 
     // MARK: - Up Next card
 
-    /// Builds the spoiler-aware Up Next presentation for the resolved next episode
-    /// and publishes it to the controls model — or clears it when there's no next
-    /// episode or the card is disabled. The container only ever shows the card
-    /// during the closing-credits window (see ``PlayerControlsModel/upNextActive``).
-    func updateUpNextCard() {
-        guard playbackSettings.showUpNextCard, let next = host?.nextEpisodeCandidate else {
+    /// Publishes queue metadata only; the stream prefetch candidate remains series-specific.
+    func updateUpNextCard(for next: MediaItem?, playlistIndex: Int? = nil) {
+        guard playbackSettings.showUpNextCard, let next, !next.opensExternalSource, !next.isYouTubeTrailer else {
             controls.upNextCard.info = nil
             return
         }
@@ -420,7 +417,7 @@ final class NextEpisodeCoordinator {
         // it) and reliably readable. Fall back to the (spoiler-aware) episode title
         // only when the series title is unknown.
         let showName: Text
-        if let parentTitle = next.parentTitle {
+        if next.kind == .episode, let parentTitle = next.parentTitle {
             showName = Text(verbatim: parentTitle)
         } else if hideText {
             showName = Text(spoilerSettings.maskedTitle(for: next))
@@ -443,7 +440,7 @@ final class NextEpisodeCoordinator {
         }
 
         controls.upNextCard.info = UpNextInfo(
-            episode: next,
+            item: next, playlistIndex: playlistIndex,
             showName: showName,
             metaLine: metaLine,
             thumbnailURLs: thumbnailURLs,

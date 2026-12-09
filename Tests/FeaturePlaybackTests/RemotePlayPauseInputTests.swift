@@ -100,7 +100,7 @@ final class RemotePlayPauseInputTests: XCTestCase {
         for mode in [SkipIntrosMode.off, .on, .autoInstant, .autoDelay] {
             let model = PlayerControlsModel()
             model.duration = 300
-            model.upNextCard.info = .init(episode: .init(id: "next", title: "Next", kind: .episode),
+            model.upNextCard.info = .init(item: .init(id: "next", title: "Next", kind: .episode),
                                           showName: Text(verbatim: "Show"), metaLine: nil,
                                           thumbnailURLs: [], blurThumbnail: false)
             model.skipSegments.segments = [.init(id: "credits", kind: .credits, start: 280, end: 290)]

@@ -162,6 +162,26 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
         waitForLoadedSurface(app)
     }
 
+    func testPlaylistMovieCardReturnsFromVersionChoiceAndPlaysSelectedFile() {
+        let app = launch(extra: ["--player-up-next-versions", "--playlist-up-next"])
+        defer { app.terminate() }
+        let card = app.buttons["player-up-next"]
+        waitUntil("The next movie must receive focus") { card.exists && card.hasFocus }
+        XCUIRemote.shared.press(.select)
+        let high = app.buttons["version-choice-high"]
+        waitUntil("The version picker owns focus") { high.exists && high.hasFocus }
+        XCUIRemote.shared.press(.menu)
+        waitUntil("Back keeps the current playlist slot") { !high.exists && card.exists && card.hasFocus }
+        expect(app, "player-back-stop-count", "0")
+        XCUIRemote.shared.press(.select)
+        waitUntil("The same movie can be selected again") { high.exists && high.hasFocus }
+        XCUIRemote.shared.press(.select)
+        expect(app, "player-back-selected-version", "high")
+        expect(app, "player-back-make-count", "2")
+        waitForLoadedSurface(app)
+        XCTAssertFalse(card.exists)
+    }
+
     func testSkipCreditsAndUpNextAreSeparatelyReachable() {
         let app = launch(extra: ["--player-up-next-versions", "--up-next-with-preview"])
         defer { app.terminate() }

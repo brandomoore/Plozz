@@ -128,6 +128,24 @@ final class PlayerUpNextInteractionTests: XCTestCase {
         XCTAssertTrue(app.buttons["version-choice-next-1080"].waitForExistence(timeout: 5))
     }
 
+    func testPlaylistMovieCardKeepsItsSlotOnCancelAndPlaysOnSelection() {
+        openPausedPlayer(arguments: ["--version-choice-fixture", "--playlist-up-next"])
+        let next = app.buttons["player-up-next"]
+        XCTAssertTrue(next.label.contains("Playlist movie 2"), next.label)
+        next.tap()
+        let cancel = app.buttons["version-choice-cancel"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts["gesture-rate"].label, "0.0")
+        next.tap()
+        let version = app.buttons["version-choice-next-1080"]
+        XCTAssertTrue(version.waitForExistence(timeout: 5))
+        version.tap()
+        XCTAssertTrue(app.staticTexts["rotation-load-count"].wait(for: \.label, toEqual: "Loads 2", timeout: 10))
+        XCTAssertTrue(card.waitForNonExistence(timeout: 5))
+    }
+
     func testCardFitsPortraitAtAccessibilityTextSize() {
         openPausedPlayer(.portrait, arguments: ["--large-player-text"])
         assertCardClearsTransport()

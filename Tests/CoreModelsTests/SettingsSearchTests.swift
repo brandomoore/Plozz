@@ -39,6 +39,7 @@ final class SettingsSearchTests: XCTestCase {
             "forward skip": "skip-forward",
             "backward skip": "skip-backward",
             "hide player controls": "auto-hide-controls",
+            "show controls on tap": "show-controls-on-tap",
             "show poster titles": "card-labels",
             "show external ratings": "detail-ratings",
             "bottom of video": "subtitle-reference",

@@ -374,6 +374,7 @@ struct PlozziOSPlayerView: View {
                   let outgoing = viewModel,
                   let next = outgoing.pendingPlaylistSelection?.item,
                   handoffTask == nil else { return }
+            let previousCancellation = versionChoice.lastPromptCancelledByViewer
             handoffTask = Task { @MainActor in
                 let selected: MediaItem
                 do {
@@ -381,11 +382,18 @@ struct PlozziOSPlayerView: View {
                     selected = try await prepareVersion(next, session: session)
                 } catch is CancellationError {
                     handoffTask = nil
+                    if versionChoice.lastPromptCancelledByViewer != previousCancellation, !Task.isCancelled,
+                       isPresented, isCurrentPlaybackSession, viewModel === outgoing,
+                       outgoing.restoreUpNextAfterCancelledChoice() { return }
                     if isPresented { dismiss() }
                     return
                 } catch {
                     handoffTask = nil
                     showVersionChoiceFailure(error)
+                    return
+                }
+                guard !Task.isCancelled, isPresented, isCurrentPlaybackSession, viewModel === outgoing else {
+                    handoffTask = nil
                     return
                 }
                 await outgoing.stop()

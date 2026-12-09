@@ -3,8 +3,8 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
-/// The focusable "Up Next" card shown in the lower-right during an episode's
-/// closing credits when a next episode is queued. Hosted in its own UIKit focus
+/// The focusable "Up Next" card shown near the end when another video is
+/// queued. Hosted in its own UIKit focus
 /// context (`PlayerInputViewController`) so it can take Siri-Remote focus the
 /// moment credits begin, like a streaming app's next-episode affordance.
 ///
@@ -163,9 +163,6 @@ struct UpNextCardView: View {
 
     @ViewBuilder
     private func thumbnail(for info: UpNextInfo) -> some View {
-        let source = EpisodeArtworkSource(
-            item: info.episode, spoilerSettings: info.spoilerSettings, policy: model.artworkPolicy
-        )
         // Sized to the measured text-column height at 16:9, so the artwork spans
         // exactly the same vertical extent as the eyebrow/title/subtitle block —
         // top and bottom edges aligned — instead of a fixed height that the larger
@@ -173,11 +170,7 @@ struct UpNextCardView: View {
         Color.clear
             .frame(width: mediaHeight * 16.0 / 9.0, height: mediaHeight)
             .overlay {
-                FallbackAsyncImage(
-                    references: source.references, variant: .landscapeCard,
-                    artworkPolicy: source.policy,
-                    asyncFallbackURL: source.fallbackURL, pinIdentity: source.pinIdentity
-                ) {
+                info.thumbnail(policy: model.artworkPolicy) {
                     ZStack {
                         // Fixed white, NOT palette.fill: over the player's variable
                         // video backdrop (scrim-relative), so it must not track theme.
@@ -321,6 +314,22 @@ private struct UpNextMediaHeightKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())
+    }
+}
+
+public extension UpNextInfo {
+    @MainActor @ViewBuilder
+    func thumbnail(policy: ArtworkPresentationPolicy, @ViewBuilder placeholder: () -> some View) -> some View {
+        let fallback = placeholder()
+        if item.kind == .episode {
+            let source = EpisodeArtworkSource(item: item, spoilerSettings: spoilerSettings, policy: policy)
+            FallbackAsyncImage(references: source.references, variant: .landscapeCard, artworkPolicy: source.policy,
+                               asyncFallbackURL: source.fallbackURL, pinIdentity: source.pinIdentity) { fallback }
+        } else {
+            let source = MediaArtworkSource(item: item, placement: .landscapeCard, policy: policy)
+            FallbackAsyncImage(references: source.references, variant: .landscapeCard, artworkPolicy: source.policy,
+                               asyncFallbackURL: source.fallbackURL, pinIdentity: source.itemIdentity) { fallback }
+        }
     }
 }
 #endif

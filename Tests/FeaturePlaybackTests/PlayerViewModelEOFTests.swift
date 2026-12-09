@@ -1398,6 +1398,52 @@ final class PlayerViewModelEOFTests: XCTestCase {
         await viewModel.stop()
     }
 
+    func testPlaylistCardOffersTheNextSlotAtCreditsWithoutAutoplayOrStreamPrefetch() async throws {
+        let movie = MediaItem(id: "repeat", title: "Movie", kind: .movie, parentTitle: "Library", runtime: 300)
+        let provider = RecordingPlaybackProvider(
+            request: .init(item: movie, streamURL: URL(string: "https://fixture.invalid/movie.mp4")!),
+            playlistMembers: [movie, movie], segments: [.init(kind: .credits, start: 200, end: 260)]
+        )
+        let context = VideoPlaylistPlaybackContext(
+            origin: .init(playlistID: "playlist", accountID: "account", index: 0, totalCount: 2,
+                          item: movie.taggingSource("account")), provider: provider
+        )
+        let engine = SpyVideoEngine()
+        let model = PlayerViewModel(
+            provider: provider, itemID: movie.id,
+            playbackSettings: .init(skipIntros: .off, autoPlayNextPlaylistItem: false),
+            engineFactory: .init(makeNative: { _ in engine }), playlistContext: context
+        )
+        await model.load()
+        let deadline = ContinuousClock.now + .seconds(3)
+        while (model.controls.upNextCard.info == nil || model.controls.skipSegments.segments.isEmpty),
+              ContinuousClock.now < deadline { await Task.yield() }
+        let info = try XCTUnwrap(model.controls.upNextCard.info)
+        XCTAssertEqual(info.playlistIndex, 1)
+        XCTAssertEqual(info.item.sourceAccountID, "account")
+        model.controls.duration = 300
+        model.controls.currentSeconds = 199
+        XCTAssertFalse(model.controls.upNextActive)
+        model.controls.currentSeconds = 200
+        XCTAssertTrue(model.controls.upNextActive)
+        XCTAssertFalse(model.controls.skipButtonVisible)
+        XCTAssertNil(model.pendingPlaylistSelection)
+        let streamRequests = await provider.playbackInfoCallCount
+        XCTAssertEqual(streamRequests, 1)
+
+        model.selectUpNextCard()
+        XCTAssertEqual(model.pendingPlaylistSelection?.index, 1)
+        XCTAssertEqual(context.currentIndex, 0)
+        XCTAssertTrue(model.restoreUpNextAfterCancelledChoice())
+        XCTAssertNil(model.pendingPlaylistSelection)
+        model.selectUpNextCard()
+        engine.onEnded?()
+        XCTAssertFalse(model.shouldDismiss)
+        XCTAssertFalse(model.restoreUpNextAfterCancelledChoice())
+        XCTAssertEqual(model.pendingPlaylistSelection?.index, 1)
+        await model.stop()
+    }
+
     func testPlaylistOrderOverridesEpisodeAutoplayAtNaturalEnd() async {
         let first = MediaItem(id: "first", title: "First", kind: .episode, seriesID: "series", seasonID: "season")
         let second = MediaItem(id: "second", title: "Second", kind: .movie)
@@ -1415,10 +1461,13 @@ final class PlayerViewModelEOFTests: XCTestCase {
             provider: provider, itemID: first.id, episodeItem: first,
             playbackSettings: .init(autoPlayNextEpisode: false, autoPlayNextPlaylistItem: true),
             engineFactory: EngineFactory(makeNative: { _ in engine }),
-            neighborResolver: { (nil, second) },
+            neighborResolver: { (nil, MediaItem(id: "other", title: "Series successor", kind: .episode)) },
             playlistContext: context
         )
         await viewModel.load()
+        let deadline = ContinuousClock.now + .seconds(3)
+        while viewModel.controls.upNextCard.info == nil, ContinuousClock.now < deadline { await Task.yield() }
+        XCTAssertEqual(viewModel.controls.upNextCard.info?.item.id, second.id)
         engine.onEnded?()
         for _ in 0..<100 where viewModel.pendingPlaylistSelection == nil {
             await Task.yield()

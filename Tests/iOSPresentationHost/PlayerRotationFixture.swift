@@ -132,10 +132,15 @@ struct PlayerRotationFixture: View {
     private var openButton: some View {
         VStack {
             Button("Open rotation player") {
+                let playlist = ProcessInfo.processInfo.arguments.contains("--playlist-up-next")
+                    ? VideoPlaylistPlaybackContext(origin: .init(
+                        playlistID: "playlist", accountID: "fixture", index: 0, totalCount: 2,
+                        item: RotationProvider.media.taggingSource("fixture")
+                    ), provider: RotationProvider(probe: probe)) : nil
                 request = .init(
-                    item: RotationProvider.media,
+                    item: playlist?.items[0] ?? RotationProvider.media,
                     startPosition: startPosition,
-                    versionPreferences: model.versionPreferences
+                    versionPreferences: model.versionPreferences, playlist: playlist
                 )
             }
             Text(model.settings.playback.settings.orientation.rawValue)
@@ -268,6 +273,13 @@ private struct RotationProvider: MediaProvider, StreamingQualityProviding {
         )
     }
     private static func episode(index: Int) -> MediaItem {
+        if ProcessInfo.processInfo.arguments.contains("--playlist-up-next") {
+            return MediaItem(
+                id: index == 1 ? "rotation" : "rotation-next", title: "Playlist movie \(index)", kind: .movie,
+                runtime: 180, allowsTitleBasedMetadataMatching: false,
+                versions: index == 2 ? [.init(id: "next-1080", height: 1080), .init(id: "next-720", height: 720)] : []
+            )
+        }
         let seriesTitle = ProcessInfo.processInfo.arguments.contains("--long-up-next-title")
             ? "The exceptionally long series title for thumbnail layout" : "Keyboard fixture"
         return MediaItem(
@@ -293,6 +305,11 @@ private struct RotationProvider: MediaProvider, StreamingQualityProviding {
         )
     }
     func libraries() async throws -> [MediaLibrary] { [] }
+    func videoPlaylistMembers(of playlistID: String, page: PageRequest) async throws -> MediaPage {
+        let members = [Self.media, Self.episode(index: 2)]
+        return MediaPage(items: Array(members.dropFirst(page.startIndex).prefix(page.limit)),
+                         startIndex: page.startIndex, totalCount: members.count)
+    }
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] { [] }
     func item(id: String) async throws -> MediaItem {

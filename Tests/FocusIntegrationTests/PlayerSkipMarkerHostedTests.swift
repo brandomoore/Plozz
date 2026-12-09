@@ -14,7 +14,7 @@ final class PlayerSkipMarkerHostedTests: XCTestCase {
             model.duration = 1_800
             model.currentSeconds = 1_770
             model.upNextCard.info = UpNextInfo(
-                episode: .init(id: "next", title: "After Dark", kind: .episode, allowsTitleBasedMetadataMatching: false),
+                item: .init(id: "next", title: "After Dark", kind: .episode, allowsTitleBasedMetadataMatching: false),
                 showName: Text(verbatim: "Northbound"), metaLine: "S1 · E4",
                 thumbnailURLs: [], blurThumbnail: false
             )

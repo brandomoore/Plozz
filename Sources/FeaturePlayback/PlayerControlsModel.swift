@@ -283,10 +283,8 @@ enum PlaybackOverlayPresentation {
 @MainActor
 @Observable
 public final class UpNextModel {
-    /// Presentation data for the next episode, resolved (with spoiler masking) by
-    /// the view model when a next episode exists and the Up Next setting is on.
-    /// `nil` for movies, the final episode, or when the card is disabled — in which
-    /// case no Up Next card is ever offered and credits behave normally.
+    /// Presentation for the next playlist entry or episode. Absent when the card
+    /// is disabled or playback has no in-player successor.
     public var info: UpNextInfo?
 
     enum Disposition {
@@ -334,6 +332,7 @@ public final class SkipGestureModel {
     /// `beginScrub`, so you must pause first and a stray swipe can't move your
     /// position or pause playback.
     public var seekWithoutPausing: Bool = true
+    public var showsControlsOnTap = true
 
     /// Whether the last skip was forward; drives which glyph the hint shows.
     public var hintForward: Bool = true
@@ -839,15 +838,11 @@ public struct AutoSkipNotice: Equatable, Identifiable, Sendable {
     }
 }
 
-/// Spoiler-aware presentation data for the "Up Next" card shown during an
-/// episode's closing credits. Built once by the view model when the next episode
-/// resolves, so all spoiler masking is decided up front and the view/container
-/// just render it. Equatable so the overlay diffs cheaply.
+/// Spoiler-aware presentation data for the queued video, independent of autoplay.
 public struct UpNextInfo: Equatable, Sendable {
-    /// The episode to advance to when the card is actioned. Passed back through
-    /// `playEpisode` for the in-place VM swap (never a seek-to-end, so the next
-    /// episode never flashes the series page).
-    public let episode: MediaItem
+    public let item: MediaItem
+    /// Ordered slot, not the item's ID, distinguishes repeated videos in a playlist.
+    public let playlistIndex: Int?
     /// Eyebrow line above the title (always "Up Next"). `Text` since this is our
     /// own copy (not content), unlike `showName` above which mixes copy (the
     /// masked-episode fallback) with content (the series/episode title).
@@ -872,7 +867,8 @@ public struct UpNextInfo: Equatable, Sendable {
     public let spoilerSettings: SpoilerSettings
 
     public init(
-        episode: MediaItem,
+        item: MediaItem,
+        playlistIndex: Int? = nil,
         eyebrow: Text = Text("Up Next", comment: "Eyebrow label above the episode name on the in-player Up Next card."),
         showName: Text,
         metaLine: String?,
@@ -880,7 +876,8 @@ public struct UpNextInfo: Equatable, Sendable {
         blurThumbnail: Bool,
         spoilerSettings: SpoilerSettings = .default
     ) {
-        self.episode = episode
+        self.item = item
+        self.playlistIndex = playlistIndex
         self.eyebrow = eyebrow
         self.showName = showName
         self.metaLine = metaLine

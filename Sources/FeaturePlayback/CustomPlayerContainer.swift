@@ -1472,7 +1472,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     }
 
     func handleSurfaceTap() {
-        guard focusContext == .surface, !model.isScrubbing else { return }
+        guard focusContext == .surface, !model.isScrubbing, model.skipGesture.showsControlsOnTap else { return }
         if !model.controlsVisible {
             model.timelineClock.isEnabled = false
             flashControls()
@@ -1500,6 +1500,8 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         }
         if model.isScrubbing {
             commitScrub()
+        } else if !model.controlsVisible && !model.skipGesture.showsControlsOnTap {
+            flashControls()
         } else {
             actions.togglePlayPause()
             flashControls()

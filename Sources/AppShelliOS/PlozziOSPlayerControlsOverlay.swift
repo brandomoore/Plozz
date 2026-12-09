@@ -1512,18 +1512,11 @@ private struct PlozziOSUpNextCard: View {
     }
 
     private var thumbnail: some View {
-        let source = EpisodeArtworkSource(
-            item: info.episode, spoilerSettings: info.spoilerSettings, policy: artworkPolicy
-        )
-        return Color.clear
+        Color.clear
             .frame(width: artworkHeight * 16 / 9)
             .frame(minHeight: artworkHeight, maxHeight: .infinity)
             .overlay {
-                FallbackAsyncImage(
-                    references: source.references, variant: .landscapeCard,
-                    artworkPolicy: source.policy,
-                    asyncFallbackURL: source.fallbackURL, pinIdentity: source.pinIdentity
-                ) {
+                info.thumbnail(policy: artworkPolicy) {
                     ZStack {
                         Rectangle().fill(Color.primary.opacity(0.08))
                         Image(systemName: "play.rectangle.fill")

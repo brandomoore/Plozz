@@ -996,10 +996,13 @@ dismisses to the video instead. None of these dismissals pause playback or
 leave a pending automatic skip.
 
 Separate credits windows remain separate: a mid-credits scene is not a duplicate
-marker. With **Show Up Next card** enabled and another episode queued, the card
+marker. With **Show Up Next card** enabled and another video queued, the card
 appears when the last marked credits start or the configured time before the
 end is reached, whichever comes first (30 seconds by default). Ignoring or
 dismissing the card does not advance playback, even during a post-credits preview.
+In a playlist the card offers the next entry in playlist order, including repeated
+videos, without opening a stream for it. Outside a playlist it offers the next
+episode, if there is one. Standalone movies and final playlist entries have no card.
 Advancing to the queued successor during terminal credits completes the outgoing
 episode even if its credits begin before the usual watched-percentage cutoff.
 A whole-second marker end can match fractional EOF, but never across a known
@@ -1216,7 +1219,9 @@ On tvOS, stationary touchpad taps cycle through controls with playback times,
 current local time at the scrubber and estimated finish time on the right, then
 hidden controls. Clock values replace the two existing numbers in place without
 adding a label or row; the current time keeps following the scrubber.
-Physical clicks retain their transport actions, and swipes begin seeking without waiting for tap
+Turning off the remote tap setting leaves both visible and hidden controls alone
+on a light tap. A center click then reveals hidden controls without pausing.
+Otherwise physical clicks retain their transport actions, and swipes begin seeking without waiting for tap
 recognition. Moving, held, cancelled, or clicked contacts cannot toggle the clock.
 iPhone and iPad use native buttons on the two time labels instead of changing
 the video-tap or scrubber gestures.
@@ -1357,9 +1362,9 @@ through loading and engine handoffs; the visible overlay supplies its current
 actions. Left/Right and Space have been confirmed on a physical iPad; simulated
 full-player key delivery remains an unresolved interaction-test limitation.
 
-Mobile Up Next uses a tappable episode card with spoiler-aware artwork, the show
-name and episode metadata, plus a separate dismiss control. There is no separate
-Play button; selecting the card advances to the next episode. With playback
+Mobile Up Next uses a tappable card with spoiler-aware artwork, the series or video
+title and available metadata, plus a separate dismiss control. There is no separate
+Play button; selecting the card advances to the next video. With playback
 controls hidden, the card rests at the
 bottom trailing corner with equal space to both player edges, clear of the
 camera and home indicator. Revealing the controls lifts the same card

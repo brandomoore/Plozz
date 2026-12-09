@@ -148,6 +148,8 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
     /// paused; it stays paused on landing until you explicitly resume. This makes
     /// accidental seeks impossible while playing.
     public var seekWithoutPausing: Bool
+    /// A light tap on the Apple TV remote controls transport visibility.
+    public var showsControlsOnTap: Bool
 
     /// Whether finishing an episode automatically starts the next one.
     ///
@@ -173,8 +175,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
     /// when the viewer launched playback from a playlist.
     public var autoPlayNextPlaylistItem: Bool
 
-    /// Offers a manual shortcut when another episode is queued. Independent of
-    /// skipping credits within this episode and autoplay at the end.
+    /// Offers the next queued video independently of marker skipping and autoplay.
     public var showUpNextCard: Bool
 
     /// How far before the end to offer Up Next unless the final credits start sooner.
@@ -246,6 +247,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         discPlayback: DiscPlaybackBehavior = .playVideo,
         syncWatchAcrossServers: Bool = true,
         seekWithoutPausing: Bool = true,
+        showsControlsOnTap: Bool = true,
         autoPlayNextEpisode: Bool = true,
         autoPlayNextPlaylistItem: Bool = true,
         showUpNextCard: Bool = true,
@@ -294,6 +296,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         self.discPlayback = discPlayback
         self.syncWatchAcrossServers = syncWatchAcrossServers
         self.seekWithoutPausing = seekWithoutPausing
+        self.showsControlsOnTap = showsControlsOnTap
         self.autoPlayNextEpisode = autoPlayNextEpisode
         self.autoPlayNextPlaylistItem = autoPlayNextPlaylistItem
         self.showUpNextCard = showUpNextCard
@@ -481,6 +484,7 @@ public extension PlaybackSettings {
         case rememberVersionPerSeries
         case syncWatchAcrossServers
         case seekWithoutPausing
+        case showsControlsOnTap
         case autoPlayNextEpisode
         case autoPlayNextPlaylistItem
         case showUpNextCard
@@ -606,6 +610,8 @@ public extension PlaybackSettings {
         self.seekWithoutPausing =
             (try? container.decodeIfPresent(Bool.self, forKey: .seekWithoutPausing))
             .flatMap { $0 } ?? defaults.seekWithoutPausing
+        self.showsControlsOnTap = try container.decodeIfPresent(Bool.self, forKey: .showsControlsOnTap)
+            ?? defaults.showsControlsOnTap
         // Defaults ON for upgrading installs, which is the behaviour they already
         // had — this setting only ever takes something away.
         self.autoPlayNextEpisode =
@@ -711,6 +717,7 @@ public extension PlaybackSettings {
         try container.encode(rememberVersionPerSeries, forKey: .rememberVersionPerSeries)
         try container.encode(syncWatchAcrossServers, forKey: .syncWatchAcrossServers)
         try container.encode(seekWithoutPausing, forKey: .seekWithoutPausing)
+        try container.encode(showsControlsOnTap, forKey: .showsControlsOnTap)
         try container.encode(autoPlayNextEpisode, forKey: .autoPlayNextEpisode)
         try container.encode(autoPlayNextPlaylistItem, forKey: .autoPlayNextPlaylistItem)
         try container.encode(showUpNextCard, forKey: .showUpNextCard)

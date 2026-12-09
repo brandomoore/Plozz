@@ -812,7 +812,7 @@ final class PlaybackSettingsHostedTests: XCTestCase {
                 "Remember series version choices",
                 "Remember audio language per series",
                 "Autoplay next episode", "Autoplay next playlist item",
-                "Show Up Next card", "Time before the end",
+                "Show Up Next card", "Show at least", "Show and hide player controls by tapping the remote",
                 "Skip intros, credits & more",
                 "Video buffer", "Live TV buffer", "Automatic", "temporary storage",
                 "adds live delay"
@@ -852,7 +852,7 @@ final class PlaybackSettingsHostedTests: XCTestCase {
             let text = try await allPageText(in: window, attachment: "Playback-Up-Next-card-\(showCard)-autoplay-off")
             XCTAssertTrue(text.contains("Autoplay next episode"), text)
             XCTAssertTrue(text.contains("Show Up Next card"), text)
-            XCTAssertEqual(text.contains("Time before the end"), showCard, text)
+            XCTAssertEqual(text.contains("Show at least"), showCard, text)
             XCTAssertFalse(playback.settings.autoPlayNextEpisode, "Showing the card must not enable autoplay.")
         }
     }
