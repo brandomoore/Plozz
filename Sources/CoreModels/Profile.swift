@@ -89,10 +89,13 @@ public struct Profile: Codable, Hashable, Identifiable, Sendable {
     /// Credential-free public URL for a source-backed photo. Synced in place of a
     /// device-local cached thumbnail so peers can render it before their own refresh.
     public var avatarPhotoFallbackURL: String?
-    /// The viewer deliberately chose a symbol or emoji, or removed this profile's
-    /// photo. Without it, a lost photo and a chosen avatar look identical, and
-    /// server refresh could not restore one without overriding the other.
+    /// True for an explicit non-photo choice, false for the untouched suggested
+    /// avatar. Legacy profiles have no marker; don't replace their custom tiles.
     public var avatarPhotoDeclined: Bool?
+    // Keep an older peer's wire representation until the next avatar edit.
+    // These are receiver-local, not part of ProfileSyncDTO.
+    var omitsSyncedPhotoChoice: Bool?
+    var omitsSyncedPhotoFallback: Bool?
 
     /// Optional emoji used as the profile avatar (opt-in). When non-nil the
     /// avatar renders this emoji as text on the colored tile — native Apple
@@ -867,24 +870,25 @@ extension Profile {
         )
     }
 
-    /// Writes (or clears) the Plex Home-user binding for `accountID`. Returns
-    /// the updated profile. Authoritative storage is the dict; the legacy
-    /// single-mapping fields are mirrored to the just-written entry so older
-    /// readers still see a coherent (most-recent) selection. Clearing the
-    /// last entry clears the legacy fields too.
     /// Sets the photo with its subscription. The fallback comes from `publicURL`,
     /// or from a public `url`; a device-local cached thumbnail never travels.
     public mutating func setAvatarPhoto(_ url: String?, source: ProfilePhotoSource?, publicURL: String? = nil) {
+        let fallback = Self.photoFallback(url, source: source, publicURL: publicURL)
+        if source != avatarPhotoSource || url != avatarImageURL || fallback != avatarPhotoFallbackURL {
+            omitsSyncedPhotoFallback = nil
+        }
+        omitsSyncedPhotoChoice = nil
         avatarImageURL = url
         avatarPhotoSource = source
-        avatarPhotoFallbackURL = Self.photoFallback(url, source: source, publicURL: publicURL)
+        avatarPhotoFallbackURL = fallback
         if url != nil || source != nil { avatarPhotoDeclined = nil }
     }
 
-    /// Whether a server refresh may restore this profile's photo: it shows no
-    /// photo or emoji, and the viewer never removed one.
+    /// Only an unclaimed tile may start following its linked server user.
     public var awaitsServerPhoto: Bool {
-        avatarImageURL == nil && avatarPhotoSource == nil && avatarEmoji == nil && avatarPhotoDeclined != true
+        guard avatarImageURL == nil, avatarPhotoSource == nil else { return false }
+        if let avatarPhotoDeclined { return !avatarPhotoDeclined }
+        return avatarEmoji == nil && avatarSymbol == Self.defaultAvatarSymbols[0]
     }
 
     private static func photoFallback(_ url: String?, source: ProfilePhotoSource?, publicURL: String?) -> String? {
@@ -892,6 +896,11 @@ extension Profile {
         return SyncURLSanitizer.sanitize(string: publicURL ?? (ProfilePhotoSource.isCachedPhotoURL(url) ? nil : url))
     }
 
+    /// Writes (or clears) the Plex Home-user binding for `accountID`. Returns
+    /// the updated profile. Authoritative storage is the dict; the legacy
+    /// single-mapping fields are mirrored to the just-written entry so older
+    /// readers still see a coherent (most-recent) selection. Clearing the
+    /// last entry clears the legacy fields too.
     public func settingHomeUserBinding(_ binding: PlexHomeUserBinding?, forPlexAccount accountID: String) -> Profile {
         var copy = self
         if let origin = copy.plexHomeImportIdentity, binding?.homeUserID != origin.homeUserID {

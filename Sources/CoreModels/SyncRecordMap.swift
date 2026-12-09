@@ -459,9 +459,10 @@ public struct ProfileSyncDTO: Codable, Hashable, Sendable {
         // fetches its own pixels, but older or not-yet-refreshed peers can still
         // render the photo instead of erasing it.
         self.avatarImageURL = SyncURLSanitizer.sanitize(
-            string: p.avatarPhotoSource == nil ? p.avatarImageURL : p.avatarPhotoFallbackURL)
+            string: p.avatarPhotoSource == nil ? p.avatarImageURL
+                : p.omitsSyncedPhotoFallback == true ? nil : p.avatarPhotoFallbackURL)
         avatarPhotoSource = photoSources.synced(p.avatarPhotoSource)
-        avatarPhotoDeclined = p.avatarPhotoDeclined
+        avatarPhotoDeclined = p.omitsSyncedPhotoChoice == true ? nil : p.avatarPhotoDeclined
         self.avatarEmoji = p.avatarEmoji
         self.avatarEmojiColorIndex = p.avatarEmojiColorIndex
         self.lock = p.lock
@@ -502,6 +503,20 @@ public struct ProfileSyncDTO: Codable, Hashable, Sendable {
         p.avatarPhotoSource = avatarPhotoSource
         p.avatarPhotoFallbackURL = avatarPhotoSource == nil ? nil : cleanIncoming
         p.avatarPhotoDeclined = avatarPhotoDeclined
+        p.omitsSyncedPhotoChoice = nil
+        p.omitsSyncedPhotoFallback = nil
+        if avatarPhotoDeclined == nil, avatarPhotoSource == nil, cleanIncoming == nil,
+           existing.avatarPhotoSource == nil, existing.avatarImageURL == nil,
+           avatarSymbol == existing.avatarSymbol, avatarEmoji == existing.avatarEmoji,
+           let previous = existing.avatarPhotoDeclined {
+            p.avatarPhotoDeclined = previous
+            p.omitsSyncedPhotoChoice = true
+        }
+        if let avatarPhotoSource, avatarPhotoSource == existing.avatarPhotoSource, cleanIncoming == nil,
+           let previous = existing.avatarPhotoFallbackURL {
+            p.avatarPhotoFallbackURL = previous
+            p.omitsSyncedPhotoFallback = true
+        }
         p.avatarEmojiColorIndex = avatarEmojiColorIndex
         let localRevision = existing.effectiveLockRevision
         if let incomingRevision = lockRevision {

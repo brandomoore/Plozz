@@ -64,17 +64,42 @@ final class ServerPhotoRefresh {
                     if account.server.provider == .plex {
                         guard let token = hub.accountStore.token(for: account.id) else { throw AppError.unauthorized }
                         let client = plexClient(account.deviceID)
+                        var needsSavedAccountPhoto = false
                         do {
                             let owner = try await client.user(authToken: token)
                             guard owner.id == account.userID else { throw AppError.conflict }
                             try await refresh(owner.avatarURL.map(ServerProfilePhoto.publicURL),
                                               source: .init(accountID: account.id), account: account,
                                               aliases: aliases, hub: hub, profiles: profiles, check: check)
+                        } catch AppError.conflict {
+                            throw AppError.conflict
+                        } catch AppError.unauthorized {
+                            try check()
+                            needsSavedAccountPhoto = true
                         } catch {
                             try check()
                             PlozzLog.auth.info("Plex owner photo refresh unavailable")
                         }
-                        let users = try await client.homeUsers(authToken: token)
+                        let users: [PlexHomeUser]
+                        do {
+                            users = try await client.homeUsers(authToken: token)
+                        } catch AppError.unauthorized {
+                            // A working PMS token can be refused by plex.tv. Imported Home
+                            // bindings still have their public thumbnails; no switch or PIN
+                            // is needed to refresh those. A refused roster proves no removals.
+                            try check()
+                            for (source, url) in Self.savedPlexPhotos(account: account, profiles: profiles.profiles)
+                                where source.homeUserID != nil || needsSavedAccountPhoto {
+                                do {
+                                    try await refresh(.publicURL(url), source: source, account: account, aliases: aliases,
+                                                      hub: hub, profiles: profiles, check: check)
+                                } catch {
+                                    try check()
+                                    PlozzLog.auth.info("Saved Plex profile photo unavailable")
+                                }
+                            }
+                            return
+                        }
                         try check()
                         var homeAliases = aliases
                         for user in users {
@@ -113,6 +138,30 @@ final class ServerPhotoRefresh {
         return Array(tasks.values)
     }
 
+    static func savedPlexPhotos(account: Account, profiles: [Profile]) -> [ProfilePhotoSource: URL] {
+        var candidates: [ProfilePhotoSource: Set<URL>] = [:]
+        func add(_ url: URL?, for source: ProfilePhotoSource) {
+            guard let url, url.scheme == "https", url.host?.lowercased() == "plex.tv", url.port == nil,
+                  url.pathComponents == ["/", "users", source.homeUserID ?? account.userID, "avatar"],
+                  SyncURLSanitizer.sanitize(url) == url else { return }
+            candidates[source, default: []].insert(url)
+        }
+        add(account.avatarURL, for: .init(accountID: account.id))
+        for profile in profiles {
+            if let binding = profile.homeUserBinding(forPlexAccount: account.id) {
+                add(binding.avatarURL.flatMap(URL.init(string:)),
+                    for: .init(accountID: account.id, homeUserID: binding.homeUserID))
+            }
+        }
+        let bound = Set(candidates.keys)
+        for profile in profiles {
+            if let source = profile.avatarPhotoSource, source.accountID == account.id, !bound.contains(source) {
+                add(profile.avatarPhotoFallbackURL.flatMap(URL.init(string:)), for: source)
+            }
+        }
+        return candidates.compactMapValues { $0.count == 1 ? $0.first : nil }
+    }
+
     private func refresh(_ photo: ServerProfilePhoto?, source: ProfilePhotoSource, account: Account,
                          aliases: PhotoAliases, hub: AccountsProvidersModel, profiles: ProfilesModel,
                          check: @MainActor () throws -> Void) async throws {
@@ -141,7 +190,14 @@ final class ServerPhotoRefresh {
             let binding = account.server.provider == .plex ? profile.homeUserBinding(forPlexAccount: account.id) : nil
             let imported = account.server.provider == .plex ? profile.plexHomeImportIdentity : nil
             guard let homeUserID = source.homeUserID else {
-                return binding == nil && imported == nil && profile.linkedAccountID == account.id
+                guard binding == nil, imported == nil else { return false }
+                if let linked = profile.linkedAccountID { return linked == account.id }
+                // New local viewers choose sources during setup, not in the avatar editor.
+                // Don't guess between logins, inherit household accounts, or assume a Plex owner.
+                return profile.avatarPhotoDeclined == false && account.server.provider != .plex
+                    && profile.plexHomeUserBindings?.isEmpty != false && profile.plexHomeUserID == nil
+                    && profile.plexHomeImportIdentity == nil
+                    && profiles.storedActiveAccountIDs(for: profile.id) == [account.id]
             }
             if let binding { return binding.homeUserID == homeUserID }
             return imported?.ownerUserID == account.userID && imported?.homeUserID == homeUserID

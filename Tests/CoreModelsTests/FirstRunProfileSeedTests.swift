@@ -12,6 +12,34 @@ final class FirstRunProfileSeedStoreTests: XCTestCase {
         return defaults
     }
 
+    @MainActor
+    func testLegacyRenameDoesNotUndoAvatarChoiceOrEchoStrippedPhotoFields() throws {
+        let model = ProfilesModel(store: ProfileStore(defaults: makeDefaults()))
+        var profile = model.activeProfile
+        profile.avatarEmoji = nil
+        profile.avatarPhotoDeclined = true
+        var legacy = ProfileSyncDTO(profile: profile)
+        legacy.name = "Renamed"
+        legacy.avatarPhotoDeclined = nil
+        let renamed = legacy.merged(into: profile)
+        XCTAssertFalse(renamed.awaitsServerPhoto)
+        XCTAssertEqual(ProfileSyncDTO(profile: renamed), legacy)
+
+        let source = ProfilePhotoSource(accountID: "plex", homeUserID: "viewer")
+        let cached = URL(string: "plozz-profile-photo://viewer/one")!
+        let thumb = URL(string: "https://plex.tv/users/viewer/avatar")!
+        profile.setAvatarPhoto(cached.absoluteString, source: source, publicURL: thumb.absoluteString)
+        legacy = ProfileSyncDTO(profile: profile)
+        legacy.avatarImageURL = nil
+        model.update(legacy.merged(into: profile))
+        try model.applyServerPhoto(cached, source: source, publicURL: thumb) { _ in nil }
+        XCTAssertEqual(model.activeProfile.avatarImageURL, cached.absoluteString)
+        XCTAssertEqual(ProfileSyncDTO(profile: model.activeProfile), legacy)
+        let moved = thumb.appending(queryItems: [.init(name: "v", value: "2")])
+        try model.applyServerPhoto(cached, source: source, publicURL: moved) { _ in nil }
+        XCTAssertEqual(ProfileSyncDTO(profile: model.activeProfile).avatarImageURL, moved.absoluteString)
+    }
+
     func testFirstRunSetupFlagDefaultsFalseAndPersists() {
         let defaults = makeDefaults()
         let store = ProfileStore(defaults: defaults)

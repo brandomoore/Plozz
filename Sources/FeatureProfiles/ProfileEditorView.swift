@@ -89,7 +89,8 @@ public struct ProfileDraft: Equatable, Sendable {
 
     /// A deliberate symbol or emoji choice that a server refresh must keep.
     public var declinesServerPhoto: Bool? {
-        avatarPhotoChanged && avatarImageURL == nil && avatarPhotoSource == nil ? true : nil
+        guard avatarImageURL == nil, avatarPhotoSource == nil else { return nil }
+        return avatarPhotoChanged ? true : (id == nil ? false : nil)
     }
 
     public func applyAvatar(to profile: inout Profile) {
@@ -166,6 +167,7 @@ public struct ProfileEditorView: View {
     /// Unlike the `initial…` lets, state survives the host rebuilding the editor
     /// from a profile whose photo was restored meanwhile.
     @State private var appliedAvatar: AppliedAvatar
+    @State private var pickedAvatar = false
     @State private var photoCandidates: [ProfilePhotoCandidate] = []
     @State private var showDiscardConfirmation = false
     @State private var showDeleteConfirmation = false
@@ -342,13 +344,13 @@ public struct ProfileEditorView: View {
             avatarPhotoSource: avatarMode == .photo ? photo.source : nil,
             avatarEmoji: effectiveEmoji,
             avatarEmojiColorIndex: effectiveEmojiColorIndex,
-            avatarPhotoChanged: !isEditing || currentAvatar != appliedAvatar
+            avatarPhotoChanged: pickedAvatar || currentAvatar != appliedAvatar
         )
     }
 
     /// Whether any saveable field differs from what the editor opened with.
     private var isDirty: Bool {
-        trimmedName != initialName
+        pickedAvatar || trimmedName != initialName
             || avatarSymbol != initialSymbol
             || colorIndex != initialColorIndex
             || effectiveImageURL != initialImageURL
@@ -496,9 +498,19 @@ public struct ProfileEditorView: View {
                       photo: EditorPhoto(url: effectiveImageURL, source: avatarMode == .photo ? photo.source : nil))
     }
 
+    private func avatarSelection<Value>(_ binding: Binding<Value>) -> Binding<Value> {
+        Binding(get: { binding.wrappedValue }, set: {
+            pickedAvatar = true
+            binding.wrappedValue = $0
+        })
+    }
+
     private func applyLive(_ draft: ProfileDraft) {
         onLiveChange?(draft)
-        if draft.avatarPhotoChanged { appliedAvatar = currentAvatar }
+        if draft.avatarPhotoChanged {
+            appliedAvatar = currentAvatar
+            pickedAvatar = false
+        }
     }
 
     private func handleExit() {
@@ -637,7 +649,7 @@ public struct ProfileEditorView: View {
             // even options — instead of the old low-contrast segmented control.
             SettingsOptionPicker(
                 options: [AvatarMode.emoji, AvatarMode.photo, AvatarMode.symbol],
-                selection: $avatarMode,
+                selection: avatarSelection($avatarMode),
                 icon: { mode in
                     switch mode {
                     case .emoji: return "face.dashed"
@@ -710,6 +722,7 @@ public struct ProfileEditorView: View {
         let isSelected = symbol == avatarSymbol
         let diameter: CGFloat = 92
         return Button {
+            pickedAvatar = true
             avatarSymbol = symbol
         } label: {
             ZStack {
@@ -803,6 +816,7 @@ public struct ProfileEditorView: View {
         let isSelected = emoji == avatarEmoji
         let diameter: CGFloat = 92
         return Button {
+            pickedAvatar = true
             avatarEmoji = emoji
         } label: {
             ZStack {
@@ -1085,11 +1099,11 @@ extension ProfileEditorView {
                 )
                 IOSProfileNameSection(name: $name)
                 IOSProfileAvatarSection(
-                    avatarMode: $avatarMode,
-                    avatarSymbol: $avatarSymbol,
+                    avatarMode: avatarSelection($avatarMode),
+                    avatarSymbol: avatarSelection($avatarSymbol),
                     colorIndex: colorIndex,
-                    avatarEmoji: $avatarEmoji,
-                    photo: $photo,
+                    avatarEmoji: avatarSelection($avatarEmoji),
+                    photo: avatarSelection($photo),
                     photoCandidates: photoCandidates,
                     osMajorVersion: osVersion.majorVersion,
                     osMinorVersion: osVersion.minorVersion

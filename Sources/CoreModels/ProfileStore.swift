@@ -460,7 +460,7 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
         }
         guard existing.isEmpty else { return existing.sorted { $0.createdAt < $1.createdAt } }
 
-        let profile = Profile(
+        var profile = Profile(
             id: Self.defaultProfileID,
             name: defaultName,
             createdAt: Date(timeIntervalSince1970: 0), // sorts first, ahead of any later profile
@@ -469,6 +469,7 @@ public final class ProfileStore: ProfilePersisting, @unchecked Sendable {
             // layered on later by `seedDefaultProfileIdentity` and wins).
             avatarEmoji: Profile.randomAvatarEmoji()
         )
+        profile.avatarPhotoDeclined = false
         saveProfilesLocked([profile])
         // Intentionally does *not* persist `activeProfileIDKey`: creating the
         // default profile is not an explicit user pick. The active id is only
@@ -1233,11 +1234,9 @@ public final class ProfilesModel {
         if !trimmedName.isEmpty { profile.name = trimmedName }
         let photoURL = avatarImageURL.flatMap {
             $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0
-        } ?? profile.avatarImageURL
-        if let photoSource {
+        }
+        if profile.awaitsServerPhoto || (photoSource != nil && profile.avatarPhotoSource == photoSource && profile.avatarImageURL == nil) {
             profile.setAvatarPhoto(photoURL, source: photoSource)
-        } else {
-            profile.avatarImageURL = photoURL
         }
         update(profile)
         return profile

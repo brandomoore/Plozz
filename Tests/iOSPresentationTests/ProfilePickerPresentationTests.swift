@@ -494,6 +494,49 @@ final class ProfilePickerPresentationTests: XCTestCase {
         }
     }
 
+    func testVisiblePickerKeepsChosenPhotoUntilReplacementIsReady() async throws {
+        let source = ProfilePhotoSource(accountID: UUID().uuidString, homeUserID: "viewer")
+        let cache = ProfilePhotoCache.shared
+        func revision(_ color: UIColor, source: ProfilePhotoSource) async throws -> ProfilePhotoCache.Snapshot {
+            let bytes = UIGraphicsImageRenderer(size: .init(width: 8, height: 8)).pngData { context in
+                color.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+            }
+            return try await cache.prepare(.bytes(bytes), source: source)
+        }
+        let first = try await revision(.red, source: source)
+        let unavailable = try await revision(.blue, source: source)
+        let next = try await revision(.green, source: source)
+        try cache.save(first)
+        var profile = Profile(name: "Viewer")
+        let model = PickerArrivalFixtureModel()
+        func display(_ snapshot: ProfilePhotoCache.Snapshot) {
+            profile.setAvatarPhoto(snapshot.url.absoluteString, source: source)
+            model.profiles = [profile]
+        }
+        display(first)
+        try await withWindow(
+            PickerArrivalFixture(model: model, activeProfileID: profile.id, isSwitcher: false)
+                .environment(\.themePalette, .pureBlack)
+                .environment(\.gradientBackgroundsEnabled, false),
+            size: .init(width: 390, height: 844)
+        ) { window in
+            try await Task.sleep(for: .seconds(1))
+            XCTAssertGreaterThan(try self.redPixelCount(self.capture(window)), 500)
+            display(unavailable)
+            try await Task.sleep(for: .milliseconds(150))
+            XCTAssertGreaterThan(try self.redPixelCount(self.capture(window)), 500, "Same viewer must not flash a placeholder")
+            try cache.save(next)
+            display(next)
+            let deadline = ContinuousClock.now + .seconds(3)
+            repeat {
+                if try self.dominantPixelCount(self.capture(window), channel: 1) > 500 { return }
+                try await Task.sleep(for: .milliseconds(50))
+            } while ContinuousClock.now < deadline
+            XCTFail("The replacement photo did not reach the visible picker")
+        }
+    }
+
     func testEntranceContinuesWhileMainThreadIsBusy() async throws {
         let model = PickerMotionFixtureModel()
         try await withWindow(
@@ -833,6 +876,10 @@ final class ProfilePickerPresentationTests: XCTestCase {
     }
 
     private func redPixelCount(_ image: UIImage) throws -> Int {
+        try dominantPixelCount(image, channel: 0)
+    }
+
+    private func dominantPixelCount(_ image: UIImage, channel: Int) throws -> Int {
         let cg = try XCTUnwrap(image.cgImage)
         var rgba = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
         let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
@@ -843,7 +890,8 @@ final class ProfilePickerPresentationTests: XCTestCase {
         ))
         context.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
         return stride(from: 0, to: rgba.count, by: 4).reduce(0) { count, offset in
-            count + (rgba[offset] > 150 && Int(rgba[offset]) > Int(rgba[offset + 1]) * 2 ? 1 : 0)
+            let value = Int(rgba[offset + channel])
+            return count + (value > 150 && value > Int(rgba[offset + (1 - channel)]) * 2 ? 1 : 0)
         }
     }
 }

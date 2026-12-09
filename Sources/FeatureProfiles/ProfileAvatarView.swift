@@ -33,6 +33,8 @@ public struct ProfileAvatarView: View {
                 FallbackAsyncImage(
                     references: [.remote(url)],
                     variant: Self.variant(for: size),
+                    pinIdentity: url.scheme == ProfilePhotoCache.scheme
+                        ? url.host.map { "\(profile.id)/\($0)" } : nil,
                     content: { image in
                         if rendersAsImage {
                             nativePhotoImage(image)

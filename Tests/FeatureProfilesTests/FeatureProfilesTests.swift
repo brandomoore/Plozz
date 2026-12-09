@@ -104,6 +104,30 @@ final class ProfilePhotoCandidateTests: XCTestCase {
         XCTAssertNil(restored.avatarPhotoDeclined)
     }
 
+    @MainActor
+    func testUntouchedSuggestedEmojiCanAcquirePhotoButPickedEmojiCannot() throws {
+        let suite = "ProfilePhotoSuggestion.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = ProfilesModel(store: ProfileStore(defaults: defaults))
+        var draft = ProfileDraft(id: nil, name: "Viewer", avatarSymbol: "person.fill", colorIndex: 1,
+                                 linkedAccountID: "server", avatarEmoji: "X", avatarPhotoChanged: false)
+        let suggested = model.addAwaitingSetup(draft, isKids: false)
+        draft.avatarPhotoChanged = true
+        let picked = model.addAwaitingSetup(draft, isKids: false)
+        let source = ProfilePhotoSource(accountID: "server")
+        try model.applyServerPhoto(URL(string: "plozz-profile-photo://server/one"), source: source,
+                                   restores: { $0.linkedAccountID == "server" }) { _ in nil }
+        XCTAssertEqual(model.profiles.first { $0.id == suggested.id }?.avatarPhotoSource, source)
+        XCTAssertEqual(model.profiles.first { $0.id == picked.id }, picked)
+        var customized = model.activeProfile
+        draft.applyAvatar(to: &customized)
+        model.update(customized)
+        model.seedDefaultProfileIdentity(name: "Viewer", avatarImageURL: "https://example.test/owner", photoSource: source)
+        XCTAssertNil(model.activeProfile.avatarPhotoSource)
+        XCTAssertEqual(model.activeProfile.avatarEmoji, "X")
+    }
+
     func testGravatarDefaultsAreRecognized() {
         XCTAssertEqual(ServerProfilePhoto.gravatarPhotoProbe(url("https://gravatar.com/avatar/abc?s=240&default=mm")),
                        url("https://gravatar.com/avatar/abc?s=240&d=404"))
