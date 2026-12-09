@@ -177,7 +177,11 @@ public final class ItemDetailViewModel {
     public private(set) var seasonEpisodes: [String: [MediaItem]] = [:]
     @Observable @MainActor fileprivate final class EpisodeListEvidence {
         var seasons: [String: EpisodeRailDiagnostic.List] = [:]
-        var overviewRevisions: [String: UUID] = [:]
+        struct SeasonOverviews {
+            let revision: UUID
+            var filledEpisodeIDs: Set<String> = []
+        }
+        var overviews: [String: SeasonOverviews] = [:]
         var children: EpisodeRailDiagnostic.List = .unknown
     }
     private let listEvidence = EpisodeListEvidence()
@@ -869,7 +873,19 @@ public final class ItemDetailViewModel {
         guard language != metadataLanguage else { return }
         interruptedLanguageSeasonIDs.formUnion(seasonLoads.keys)
         suspendEnrichment()
+        let retainedOverviews = listEvidence.overviews
         invalidateSourceOperations(preservingSeriesSelection: true)
+        for (seasonID, previous) in retainedOverviews {
+            guard var episodes = seasonEpisodes[seasonID], !snapshotSeasonIDs.contains(seasonID) else { continue }
+            if !previous.filledEpisodeIDs.isEmpty {
+                for index in episodes.indices where previous.filledEpisodeIDs.contains(episodes[index].id) {
+                    episodes[index].overview = nil
+                    episodes[index].metadataProvenance[.overview] = nil
+                }
+                seasonEpisodes[seasonID] = episodes
+            }
+            listEvidence.overviews[seasonID] = .init(revision: UUID())
+        }
         metadataLanguage = language
         artworkSourceIsReady = false
         if let resolver {
@@ -2932,7 +2948,7 @@ public final class ItemDetailViewModel {
                         self.listEvidence.seasons[seasonID] = listing?.evidence ?? .unknown
                         self.seasonEpisodes[seasonID] = self.stampSeriesTMDb(into: episodes.map(self.tagged))
                         if provider.kind == .mediaShare, self.seasonOverviewLoader != nil {
-                            self.listEvidence.overviewRevisions[seasonID] = token
+                            self.listEvidence.overviews[seasonID] = .init(revision: token)
                         }
                         self.snapshotSeasonIDs.remove(seasonID)
                         self.persistSnapshot()
@@ -3000,7 +3016,7 @@ public final class ItemDetailViewModel {
     }
 
     public func seasonOverviewRequest(for seasonID: String?) -> SeasonOverviewRequest? {
-        guard !seasonLoadingSuspended, let seasonID, let revision = listEvidence.overviewRevisions[seasonID],
+        guard !seasonLoadingSuspended, let seasonID, let revision = listEvidence.overviews[seasonID]?.revision,
               let detail = state.value, detail.item.kind == .series, !detail.item.providerIDs.isEmpty,
               let number = detail.children.first(where: { $0.kind == .season && $0.id == seasonID })?.seasonNumber
         else { return nil }
@@ -3028,14 +3044,15 @@ public final class ItemDetailViewModel {
         let plots = await seasonOverviewLoader(series, request.number, missing, request.language)
         guard !Task.isCancelled, !plots.isEmpty, seasonOverviewRequest(for: request.seasonID) == request,
               var current = seasonEpisodes[request.seasonID] else { return }
-        var changed = false
+        var filledEpisodeIDs: Set<String> = []
         for index in current.indices {
             guard let n = missingNumber(current[index]), let plot = plots[n] else { continue }
             current[index].overview = plot.value
             current[index].metadataProvenance.set(plot, for: .overview)
-            changed = true
+            filledEpisodeIDs.insert(current[index].id)
         }
-        if changed {
+        if !filledEpisodeIDs.isEmpty {
+            listEvidence.overviews[request.seasonID]?.filledEpisodeIDs.formUnion(filledEpisodeIDs)
             seasonEpisodes[request.seasonID] = current
             persistSnapshot()
         }
@@ -3182,7 +3199,7 @@ public final class ItemDetailViewModel {
     }
 
     private func invalidateSourceOperations(preservingSeriesSelection: Bool = false) {
-        listEvidence.overviewRevisions.removeAll()
+        listEvidence.overviews.removeAll()
         listEvidence.children = .unknown
         listEvidence.seasons.removeAll()
         presentationReadiness.hasRestoredMetadata = false

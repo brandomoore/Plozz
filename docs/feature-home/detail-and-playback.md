@@ -398,7 +398,9 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   Media-share episode cards keep their local NFO plots. Opening a season
   fills missing plots by exact series ID and episode number, in season batches
   rather than one request per card. TMDb can supply localized text; TVmaze
-  supplies English episode summaries. This never delays browsing or Play.
+  supplies English episode summaries. Changing language keeps the episode list
+  and its local plots in place; only online descriptions are fetched again.
+  This never delays browsing or Play.
   Episode descriptions stay in the browser; explicit Episode Info pages retain
   their own synopsis and ratings. On Apple TV, Episode Info uses the same
   prepared thumbnail as the rail, including series art in spoiler-placeholder

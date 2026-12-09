@@ -3653,8 +3653,9 @@ final class ItemDetailViewModelTests: XCTestCase {
                 XCTAssertEqual(parent.id, series.id)
                 XCTAssertEqual(number, 1)
                 XCTAssertEqual(missing, [1])
-                XCTAssertEqual(language, "fr")
-                return [1: .init(value: "First plot", source: .tmdb), 2: .init(value: "Online plot", source: .tmdb)]
+                XCTAssertTrue(["fr", "en"].contains(language))
+                return [1: .init(value: language == "fr" ? "Premier épisode" : "First episode", source: .tmdb),
+                        2: .init(value: "Online plot", source: .tmdb)]
             }
         )
         defer { vm.suspendEnrichment() }
@@ -3665,10 +3666,22 @@ final class ItemDetailViewModelTests: XCTestCase {
         await vm.fillSeasonOverviews(request)
         let rail = try XCTUnwrap(vm.episodes(for: season.id))
         XCTAssertEqual(rail.map(\.id), episodes.map(\.id))
-        XCTAssertEqual(rail.map(\.overview), ["First plot", "Local plot", nil, nil])
+        XCTAssertEqual(rail.map(\.overview), ["Premier épisode", "Local plot", nil, nil])
         XCTAssertEqual(rail[0].metadataProvenance[.overview]?.source, .tmdb)
-        XCTAssertEqual(EpisodeColumnPresentation(item: rail[0], spoilerSettings: .init()).visibleOverview, "First plot")
+        XCTAssertEqual(EpisodeColumnPresentation(item: rail[0], spoilerSettings: .init()).visibleOverview, "Premier épisode")
         XCTAssertEqual(vm.state.value?.item.overview, "Show plot")
+
+        vm.updateMetadataLanguage("en")
+        vm.resumeEnrichmentIfNeeded()
+        let retained = try XCTUnwrap(vm.episodes(for: season.id))
+        XCTAssertEqual(retained.map(\.id), episodes.map(\.id))
+        XCTAssertEqual(retained.map(\.overview), [nil, "Local plot", nil, nil])
+        XCTAssertNil(retained[0].metadataProvenance[.overview])
+        await vm.fillSeasonOverviews(request)
+        XCTAssertNil(vm.episodes(for: season.id)?.first?.overview)
+        let english = try XCTUnwrap(vm.seasonOverviewRequest(for: season.id))
+        await vm.fillSeasonOverviews(english)
+        XCTAssertEqual(vm.episodes(for: season.id)?.map(\.overview), ["First episode", "Local plot", nil, nil])
     }
 
     func testSeriesWatchMutationCascadesToLoadedEpisodes() async {
