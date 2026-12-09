@@ -59,10 +59,12 @@ final class IPTVContinuityHostedTests: XCTestCase {
         try await exercise(fragmented: false, observationSeconds: 58, localRewind: true, raw: true)
     }
 
+    #if os(tvOS)
     func testPlayingRawPreviewExpandsWithoutReopeningAndReplaysPostExpansionFrames() async throws {
         try await exercise(fragmented: false, observationSeconds: 58, localRewind: true, raw: true,
                            promotesRawPreview: true)
     }
+    #endif
 
     func testRawTransportStreamKeepsPresentingFramesWithoutLocalRewind() async throws {
         try await exercise(fragmented: false, raw: true)
@@ -198,13 +200,18 @@ final class IPTVContinuityHostedTests: XCTestCase {
 
         let started = ContinuousClock.now
         await model.start()
-        let directFrames: HostedPlaybackFrameProbe?
+        #if os(tvOS)
+        let expectedRawRoute = LiveChannelEngineRoute.software
+        #else
+        let expectedRawRoute = LiveChannelEngineRoute.localHLS
+        #endif
         if raw {
-            XCTAssertEqual(engine.liveSnapshot.route, .software)
-            directFrames = try HostedPlaybackFrameProbe(view: video)
-        } else {
-            directFrames = nil
+            XCTAssertEqual(engine.liveSnapshot.route, expectedRawRoute)
+            if expectedRawRoute == .localHLS {
+                XCTAssertNotNil(engine.nowPlayingPlayer, "The native player must be available before selecting AirPlay.")
+            }
         }
+        let directFrames = raw && expectedRawRoute == .software ? try HostedPlaybackFrameProbe(view: video) : nil
         defer { directFrames?.close() }
         var capture: (AVPlayerItem, AVPlayerItemVideoOutput)?
         defer { if let capture { capture.0.remove(capture.1) } }
@@ -327,7 +334,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
         longestGap = max(longestGap, lastFrame.duration(to: .now))
         try await guideCheck?.value
         XCTAssertNotNil(firstFrame, "Readiness or a progressing clock is not a decoded picture.")
-        if raw, fault == .none, let firstFrame {
+        if directFrames != nil, fault == .none, let firstFrame {
             // The fixture's first chunk takes two seconds. Don't wait for two more HLS segments.
             XCTAssertLessThan(started.duration(to: firstFrame), .seconds(4.5))
         }
@@ -371,7 +378,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
         if fault == .guide { XCTAssertNotNil(guideCheck) }
         if verifiesLanding {
             XCTAssertTrue(couldRewindBeforeOneMinute, "Early playable history must not wait for a minute-long window.")
-            XCTAssertEqual(engine.liveSnapshot.route, raw ? .software : .localHLS)
+            XCTAssertEqual(engine.liveSnapshot.route, raw ? expectedRawRoute : .localHLS)
             let target = try XCTUnwrap(rewindTarget)
             let upper = try XCTUnwrap(engine.liveSnapshot.seekableRange?.upperBound)
             XCTAssertLessThanOrEqual(try XCTUnwrap(engine.liveSnapshot.seekableRange?.lowerBound), target)

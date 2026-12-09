@@ -811,8 +811,11 @@ as terminal engine errors. The relay does not automatically retry a provider
 refusal or substitute an unadvertised stream format.
 
 Single-channel Live TV requests Aether's fast join when the buffer is Automatic,
-including when local rewind is on. Raw MPEG-TS uses the direct sample-buffer
-host, which can hardware-decode eligible H.264. With rewind enabled, the host
+including when local rewind is on. On tvOS, probed SDR H.264 in raw MPEG-TS
+takes the direct sample-buffer route. Other codecs keep their normal routing,
+including native playback for Dolby Vision Profile 5. iPhone and iPad keep
+automatic routing so a native-capable channel can send video over AirPlay even
+when the receiver is selected after tuning. With rewind enabled, the direct host
 plays from its bounded packet ring rather than waiting for loopback HLS segments.
 If the ring runs dry before building its normal audio lead, the first refill can
 resume at the rewind-off startup threshold. Later stalls keep the DVR policy. HLS
@@ -877,8 +880,8 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/b6c5a0959feb6c9ffc690bd89f1d74b7bf01bb5a)
-at commit `b6c5a0959feb6c9ffc690bd89f1d74b7bf01bb5a`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/25f828b346d8d45fc2124191116bbed26c870cb8)
+at commit `25f828b346d8d45fc2124191116bbed26c870cb8`, integrating upstream
 **7.78.0** (`be269bb8ce92bd983bb9210636accbbc88060b70`).
 Playback diagnostics show `AetherEngine v7.78.0`, read from the linked engine
 rather than a duplicated version constant. The exact fork commit remains in

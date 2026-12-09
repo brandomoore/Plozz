@@ -1411,7 +1411,10 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         options.dolbyVisionHandling = .profile7MELOnly
         options.liveFastJoin = outputPolicy.allowsFastJoin && buffer == .automatic
         if options.liveFastJoin && format == .transportStream {
-            options.preferredDecodePath = .software
+            #if os(tvOS)
+            // Mobile must keep native video available even if AirPlay is selected after tuning.
+            options.prefersDirectLiveH264 = true
+            #endif
             if preparesRewind, !localRewind {
                 options.softwareDVRRetention = .init(startupMaximumBytes: 2 << 30,
                                                      playbackCushionBytes: 24 << 20, playbackCushionSeconds: 6,
