@@ -2,6 +2,47 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/076.11",
+      "version": "2026.12.9",
+      "marketingVersion": "2026.11.29",
+      "build": "76.11",
+      "releasedAt": "2026-12-09",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            "Search by studio name to find its movies in your libraries.",
+            "Up Next now offers the next video in a playlist, in playlist order.",
+            "Remember audio per series can carry your chosen dub or mix into the next episode when it’s available.",
+            "If Jellyfin or Emby refuses to convert a video, you can try the same version at original quality when it supports direct play."
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            "Choose when Up Next appears, even with Skip Credits turned off.",
+            "The version picker keeps files in the order your server provides.",
+            "Live TV shows channels and guide listings as they arrive. Opening one channel can start playback without waiting for rewind.",
+            {"text": "The remote tap setting is now under Controls. Turn it off to leave the controls unchanged when you tap.", "platforms": ["tvOS"]},
+            {"text": "If Local Network access blocks setup or a Plex library, Plozz shows where to turn it on.", "platforms": ["iOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            "Scrub previews could be missing or show green frames on some live channels.",
+            "Video or music could resume without sound on HomePod or AirPlay.",
+            "Linked profile photos could disappear after a refresh or relaunch.",
+            "Marking a title as watched now removes it from the Unwatched list.",
+            "On network shares, shows with the same name could get the wrong artwork or episode descriptions. Missing episode plots and local artwork are also handled more reliably.",
+            "Browsing or replaying a video on an unchanged network share could stop working after an account refresh. SMB playback can also recover from a dropped read connection.",
+            {"text": "The detail page menu no longer covers the synopsis.", "platforms": ["iOS"]},
+            {"text": "Some seasons failed to open when Seerr used TVDB episode data.", "platforms": ["iOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/076.10",
       "version": "2026.12.8",
       "marketingVersion": "2026.11.29",
