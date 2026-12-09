@@ -42,6 +42,35 @@ final class SyncSetupSourceInviteTests: XCTestCase {
 
 @MainActor
 final class SourceSetupPairingTests: XCTestCase {
+    func testRestartingDiscoveryDiscardsOldPermissionDenial() async throws {
+        let browser = SourceSetupBrowser()
+        let model = SyncSetupPairingModel(service: try service(), makeBrowser: { browser })
+        model.startDiscovery()
+        defer { model.stopDiscovery() }
+        let oldPolicy = try XCTUnwrap(browser.policy)
+        oldPolicy(true)
+        try await waitUntil { model.discoveryDenied }
+        model.startDiscovery()
+        XCTAssertFalse(model.discoveryDenied)
+        oldPolicy(true)
+        browser.publish([DiscoveredPairingDevice(serviceName: "NEW", displayName: "New receiver")])
+        try await waitUntil { model.nearbyDevices.count == 1 }
+        XCTAssertFalse(model.discoveryDenied)
+        XCTAssertEqual(model.phase, .idle)
+    }
+
+    func testStoppedReceiverCannotStartAnotherListener() async {
+        let host = BonjourPairingHost(serviceName: "unused")
+        host.stop()
+        do {
+            let link = try await withPairingTimeout(seconds: 2, onTimeout: { host.stop() }) {
+                try await host.awaitConnection()
+            }
+            link.close()
+            XCTFail("A retired listener must not accept a peer.")
+        } catch { XCTAssertTrue(error is CancellationError) }
+    }
+
     func testScanFindsOnlyItsTVAndRequiresMatchingCodeBeforeCredentials() async throws {
         let links = await InMemoryPairingLink.makePair()
         let browser = SourceSetupBrowser()
@@ -225,11 +254,14 @@ final class SourceSetupPairingTests: XCTestCase {
 private final class SourceSetupBrowser: PairingBrowsing, @unchecked Sendable {
     private let lock = NSLock()
     private var callback: (@Sendable ([DiscoveredPairingDevice]) -> Void)?
-    func start(onChange: @escaping @Sendable ([DiscoveredPairingDevice]) -> Void) {
-        lock.withLock { callback = onChange }
+    private var policyCallback: (@Sendable (Bool) -> Void)?
+    var policy: (@Sendable (Bool) -> Void)? { lock.withLock { policyCallback } }
+    func start(onPolicyChange: @escaping @Sendable (Bool) -> Void,
+               onChange: @escaping @Sendable ([DiscoveredPairingDevice]) -> Void) {
+        lock.withLock { callback = onChange; policyCallback = onPolicyChange }
     }
 
-    func stop() { lock.withLock { callback = nil } }
+    func stop() { lock.withLock { callback = nil; policyCallback = nil } }
     func publish(_ devices: [DiscoveredPairingDevice]) {
         let callback = lock.withLock { callback }
         callback?(devices)

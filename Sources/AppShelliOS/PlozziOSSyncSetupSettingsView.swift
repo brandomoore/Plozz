@@ -42,6 +42,11 @@ struct PlozziOSSyncSetupSettingsView: View {
                 successView
             case .confirmingSAS(let code):
                 sasConfirm(code)
+            case .localNetworkDenied:
+                centered {
+                    PlozziOSLocalNetworkRecovery(retry: restartDiscovery)
+                    Button("Try Again", action: restartDiscovery).syncPrimaryButtonStyle()
+                }
             case .failed(let message):
                 centered {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -49,7 +54,7 @@ struct PlozziOSSyncSetupSettingsView: View {
                     Text("Setup didn’t finish").font(.title3.bold())
                     Text(message).plozzForeground(.secondary)
                         .multilineTextAlignment(.center).padding(.horizontal)
-                    Button("Try Again") { handled = false; model.reset(); model.startDiscovery() }
+                    Button("Try Again", action: restartDiscovery)
                         .syncPrimaryButtonStyle()
                 }
             default:
@@ -138,6 +143,13 @@ struct PlozziOSSyncSetupSettingsView: View {
 
     // MARK: Success
 
+    private func restartDiscovery() {
+        guard model.canSend else { return }
+        handled = false
+        model.reset()
+        model.startDiscovery()
+    }
+
     @ViewBuilder
     private func sasConfirm(_ code: String) -> some View {
         SyncSetupSASConfirmView(code: code) { model.confirmSASMatch($0) }
@@ -198,7 +210,9 @@ struct PlozziOSSyncSetupSettingsView: View {
             }
 
             SettingsSectionGroup("Set Up Another Device") {
-                if model.nearbyDevices.isEmpty {
+                if model.discoveryDenied {
+                    PlozziOSLocalNetworkRecovery(retry: restartDiscovery)
+                } else if model.nearbyDevices.isEmpty {
                     HStack(spacing: 12) {
                         ProgressView()
                         Text("Looking for nearby devices…")

@@ -587,6 +587,7 @@ targets:
         NSLocalNetworkUsageDescription: "The live onboarding test discovers the selected media server on your local network."
         NSBonjourServices:
           - _emby._tcp
+          - ${PLOZZ_PAIRING_SERVICE_TYPE}
         NSMotionUsageDescription: "Plozz uses device motion to follow your phone's landscape direction during playback."
         BGTaskSchedulerPermittedIdentifiers:
           - "$(PRODUCT_BUNDLE_IDENTIFIER).downloads.*"

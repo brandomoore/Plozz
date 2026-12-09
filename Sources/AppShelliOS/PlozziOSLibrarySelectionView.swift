@@ -138,6 +138,7 @@ struct PlozziOSLibrarySelectionView: View {
                         : "rectangle.stack"
                 )
                 if loadFailed {
+                    failedServers
                     Button("Try Again", systemImage: "arrow.clockwise") {
                         Task { await loadLibraries() }
                     }
@@ -173,11 +174,23 @@ struct PlozziOSLibrarySelectionView: View {
 
             if loadFailed {
                 Section {
-                    Label(
-                        "Some servers could not be reached. Their libraries can be configured later in Settings.",
-                        systemImage: "exclamationmark.triangle"
-                    )
-                    .plozzForeground(.secondary)
+                    failedServers
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var failedServers: some View {
+        ForEach(appModel.accounts.filter { accountIDs.contains($0.id) }) { account in
+            if let failure = failures[account.id] {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(verbatim: appModel.profiles.activeProfile.sourceDisplayName(for: account))
+                        .font(.headline)
+                    Text(failure.userMessage).plozzForeground(.secondary)
+                    PlozziOSPlexNetworkRecovery(server: account.server, failure: failure) {
+                        await loadLibraries()
+                    }
+                    .id(loadID)
                 }
             }
         }

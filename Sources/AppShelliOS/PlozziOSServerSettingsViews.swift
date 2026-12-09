@@ -292,7 +292,19 @@ private struct PlozziOSMyLibrariesContent: View {
     private func libraryFailure(for group: ServerAccountGroup) -> some View {
         let account = activeAccount(in: group)
         let failure = account.flatMap { libraryFailures[$0.id] } ?? .serverUnreachable
-        return HStack {
+        return VStack(alignment: .leading) {
+            libraryFailureActions(account: account, failure: failure)
+            if let account {
+                PlozziOSPlexNetworkRecovery(server: account.server, failure: failure) {
+                    await loadLibraries()
+                }
+                .id(appModel.navigationLibrariesScopeKey)
+            }
+        }
+    }
+
+    private func libraryFailureActions(account: Account?, failure: AppError) -> some View {
+        HStack {
             Label {
                 if failure == .serverUnreachable {
                     Text("Can't reach this server — it may be offline.")

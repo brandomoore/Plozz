@@ -397,6 +397,24 @@ struct PlozziOSHomeView: View {
         }
     }
 
+    private var failedPlexAccount: Account? {
+        let accounts = appModel.accountsProviders.navigationAccounts
+        let failures = appModel.settings.discoveredLibraries.failures
+        return accounts.first { account in
+            account.server.provider == .plex && (failures[account.id] == .serverUnreachable
+                || (accounts.count == 1 && failures[account.id] == nil))
+        }
+    }
+
+    @ViewBuilder private var plexLibraryRecovery: some View {
+        if homeIsFrontmost, homePageIsVisible, !appModel.isOfflineMode, let account = failedPlexAccount {
+            PlozziOSPlexNetworkRecovery(server: account.server, failure: .serverUnreachable) {
+                await viewModel.load()
+            }
+            .id(appModel.navigationLibrariesScopeKey)
+        }
+    }
+
     var body: some View {
         let displayState = HomePresentationRow.displayState(
             viewModel.state, liveTV: liveTV,
@@ -430,6 +448,7 @@ struct PlozziOSHomeView: View {
                     Text(error.userMessage)
                 } actions: {
                     ProfileUnlockButton(error)
+                    if error == .serverUnreachable { plexLibraryRecovery }
                     Button("Try Again") {
                         Task { await viewModel.load() }
                     }
@@ -957,6 +976,10 @@ struct PlozziOSHomeView: View {
                 }
             }
         } rows: {
+            if viewModel.rowFailures[.libraries] == .serverUnreachable {
+                plexLibraryRecovery
+                    .padding(.horizontal, PlozziOSPageLayout.horizontalInset(for: horizontalSizeClass))
+            }
             // Trending row intentionally NOT shown on iOS/iPadOS (2026-07-25).
             // It came from Seerr (`seerService.trending`) and had no tvOS
             // counterpart, so the two platforms disagreed about what Home
