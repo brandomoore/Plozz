@@ -2007,7 +2007,7 @@ public final class PlayerViewModel {
                 alreadyRetried: streamingQuality.fallbackCodec != nil
               ) else { return false }
         streamingMediaSourceID = currentMediaSourceID
-        streamingQuality.options = options
+        if streamingQuality.options == nil { streamingQuality.options = options }
         streamingQuality.fallbackCodec = retry
         recordPlayback(.codecRetry)
         HandoffDiagnostics.emit("streaming CODEC_RETRY requested=\(retry.rawValue) quality=\(options.quality.diagnosticName)")

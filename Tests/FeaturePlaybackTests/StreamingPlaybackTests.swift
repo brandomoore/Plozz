@@ -176,6 +176,39 @@ final class StreamingPlaybackTests: XCTestCase {
         await model.stop()
     }
 
+    func testCodecFallbackAfterOriginalRecoveryPreservesTheLimitForAnotherVersion() async {
+        let provider = QualityPlaybackProvider()
+        await provider.setPreparationFailure(.conversionUnavailable(originalSourceID: "version"))
+        await provider.setCompatibilityRendition()
+        await provider.setNegotiatedCodec(.hevc)
+        let (model, engine, _) = make(provider: provider, mediaSourceID: nil)
+        await model.load()
+        await provider.setPreparationFailure(nil)
+        model.retryOriginalQuality()
+        await wait { model.phase == .ready }
+
+        engine.onFailure?(.invalidResponse)
+        await wait { model.phase == .ready && engine.positions.count == 2 }
+        let calls = await provider.calls
+        XCTAssertEqual(calls.map(\.options.quality), [.hd720, .original, .original])
+        XCTAssertEqual(calls.last?.options.codec, .preferH264)
+        XCTAssertEqual(calls.last?.source, "version")
+        let continuation = model.continuationForVersionChange()
+        await model.stop()
+
+        let incoming = PlayerViewModel(
+            provider: provider, itemID: "movie", mediaSourceID: "other-version",
+            continuation: continuation, streamingOptions: .init(quality: .original),
+            engineFactory: .init(makeNative: { _ in QualityEngine() })
+        )
+        await incoming.load()
+        let nextCall = await provider.calls.last
+        XCTAssertEqual(nextCall?.source, "other-version")
+        XCTAssertEqual(nextCall?.options.quality, .hd720)
+        XCTAssertEqual(nextCall?.options.codec, .automatic)
+        await incoming.stop()
+    }
+
     func testForceTranscodingHintFollowsTheCurrentVideoSelection() async {
         let provider = QualityPlaybackProvider()
         let engine = QualityEngine()

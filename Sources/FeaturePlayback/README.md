@@ -1491,7 +1491,8 @@ are not shown.
 When Jellyfin or Emby explicitly refuses conversion but advertises direct play
 for an identified version, the managed player offers **Try original quality**.
 Only that action lifts the current selection's limit. It renegotiates the same
-version and leaves profile defaults and next-item quality unchanged. A generic
+version. Even after an automatic codec retry, another version or the next item
+uses the original quality limit; profile defaults do not change. A generic
 incompatibility or authorization failure does not offer this action.
 
 **Remember series version choices** is an independent, default-on profile setting,
