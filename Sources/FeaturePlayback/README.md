@@ -747,12 +747,13 @@ preferences are not track-language details. This preserves metadata actually
 supplied by the provider/engine, not distinctions missing from that metadata.
 With **Remember audio per series** enabled, a manual selection also carries its
 role (regular, commentary, or audio description), name, channel count, and codec.
-Each episode matches its own tracks, including during autoplay. Untagged tracks
-need a distinguishable match; falling back for one episode does not change the
-saved choice.
-An authored dub name takes precedence over its old channel count. If another
-server supplies the preference after playback starts, the player rechecks it
-when more tracks appear, unless the viewer has picked a track in the meantime.
+Each episode matches its own tracks, including during autoplay. A named dub
+must match by name; channel count and codec can distinguish versions of the
+same dub. If the dub is missing or the best candidates tie, the episode uses
+normal audio selection without replacing the saved choice. Only a manual pick
+changes what later episodes remember. If another server supplies the preference
+during playback, the player waits for an identifiable match rather than switching
+to another dub of the same language.
 
 Primary and secondary subtitle menus retain these distinctions together with
 localized Forced, SDH, Commentary, and auto-detection qualifiers and bitmap format

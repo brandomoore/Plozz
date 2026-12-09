@@ -397,10 +397,11 @@ final class SubtitleTrackController {
         #endif
         let played = engine.audioTracks
         let tracks = host.trackRequest?.enrichedAudioTracks(played, engine: host.trackEngineKind) ?? played
-        guard tracks != lastImportedAudioInventory,
-              let track = choice.match(in: tracks)
-                ?? choice.language.flatMap({ AudioLanguagePolicy.matchingTrack($0, in: tracks) }) else { return }
+        guard tracks != lastImportedAudioInventory else { return }
         lastImportedAudioInventory = tracks
+        let match = choice.hasMix ? choice.match(in: tracks)
+            : choice.language.flatMap { AudioLanguagePolicy.matchingTrack($0, in: tracks) }
+        guard let track = match else { return }
         if track.id != activeAudioTrackID, track.id != pendingAudioTrackID {
             guard let actual = played.first(where: { $0.id == track.id }), host.trackSelectAudioTrack(actual) else {
                 lastImportedAudioInventory = nil

@@ -63,7 +63,11 @@ public struct RememberedSeriesAudio: Codable, Hashable, Sendable {
 
         init(_ track: MediaTrack) {
             let names = [track.sourceTitle, track.displayTitle].compactMap(Self.normalized)
-            title = names.first { !TrackLabeling.isGenericTitle($0) }
+            title = names.first {
+                !TrackLabeling.isGenericTitle($0) && TrackLabeling.isDistinctiveAudioTitle(
+                    $0, language: track.language, codec: track.codec, channels: track.channels,
+                    profile: track.profile, isAtmos: track.isAtmos, isDTSX: track.isDTSX)
+            }
             let words = names.joined(separator: " ")
             commentary = track.isCommentary || words.split { !$0.isLetter }.contains("commentary")
             described = track.isVisualImpaired || words.contains("audio description") || words.contains("descriptive audio")
@@ -77,10 +81,14 @@ public struct RememberedSeriesAudio: Codable, Hashable, Sendable {
         }
     }
 
-    /// Keep the language (including regional dub) and role first. Without a language,
-    /// require positive, unique evidence rather than treating an ordinal as a name.
+    /// Only a unique best match can override the episode's ordinary audio selection.
     public func match(in tracks: [MediaTrack]) -> MediaTrack? {
         guard let mix else { return nil }
+        // Earlier mixes also stored generated labels such as "English AAC". Those
+        // describe the previous file's format, not a dub that must be present.
+        let dub = mix.title.flatMap {
+            TrackLabeling.isDistinctiveAudioTitle($0, language: language, codec: mix.codec, channels: mix.channels) ? $0 : nil
+        }
         var best: MediaTrack?
         var bestRank: [Int]?
         for track in tracks where track.kind == .audio {
@@ -95,15 +103,13 @@ public struct RememberedSeriesAudio: Codable, Hashable, Sendable {
             }
             let candidate = Mix(track)
             guard candidate.commentary == mix.commentary, candidate.described == mix.described else { continue }
-            let named = mix.title != nil && mix.title == candidate.title
+            if let dub, candidate.title != dub { continue }
             let layout = mix.channels != nil && mix.channels == candidate.channels
-            guard language != nil || named || layout || mix.commentary || mix.described else { continue }
-            let sameDub = named && candidate.title.map { TrackLabeling.isDistinctiveAudioTitle($0, for: track) } == true
-            let rank = [languageRank, sameDub ? 0 : 1, layout ? 0 : 1, named ? 0 : 1,
+            guard language != nil || dub != nil || layout || mix.commentary || mix.described else { continue }
+            let rank = [languageRank, layout ? 0 : 1,
                         mix.codec != nil && mix.codec == candidate.codec ? 0 : 1]
             if bestRank == rank {
-                if language == nil { best = nil }
-                else if track.isDefault { best = track }
+                best = nil
             } else if bestRank.map({ rank.lexicographicallyPrecedes($0) }) ?? true {
                 bestRank = rank
                 best = track

@@ -139,6 +139,28 @@ final class NativeAudioSelectionHostedTests: XCTestCase {
         XCTAssertNotEqual(active.id, old.id)
     }
 
+    func testMissingNamedCommentaryLeavesTheActualNativeDefaultSelected() async throws {
+        let url = try fixtureDirectory().appendingPathComponent("soundtracks.mp4")
+        let main = MediaTrack(id: 91, kind: .audio, displayTitle: "Main Mix", sourceTitle: "Main Mix", language: "en")
+        let director = MediaTrack(id: 37, kind: .audio, displayTitle: "Director Commentary",
+                                  sourceTitle: "Director Commentary", language: "en")
+        let missing = MediaTrack(id: director.id, kind: .audio, displayTitle: "Cast Commentary", language: "en", channels: 1)
+        var request = PlaybackRequest(item: .init(id: "e2", title: "Next", kind: .episode, seriesID: "show"),
+                                      streamURL: url, audioTracks: [director, main])
+        request.rememberedSeriesAudio = try XCTUnwrap(RememberedSeriesAudio(track: missing))
+        let engine = NativeVideoEngine(startsMuted: true)
+        defer { engine.stop() }
+        await engine.load(request: request, startPosition: 0)
+        try await wait { engine.currentAudioTrackID != nil && engine.probedSourceFacts?.activeAudioTrack?.channels != nil }
+        let item = try XCTUnwrap(engine.underlyingPlayer?.currentItem)
+        let audible = try await item.asset.loadMediaSelectionGroup(for: .audible)
+        let group = try XCTUnwrap(audible)
+        let reading = await NativeMediaSelectionReader.shared.read(item: item, group: group)
+        XCTAssertEqual(engine.currentAudioTrackID, main.id)
+        XCTAssertEqual(try XCTUnwrap(reading?.option), group.options.first)
+        XCTAssertEqual(engine.probedSourceFacts?.activeAudioTrack?.channels, 2)
+    }
+
     func testAmbiguousProviderRowsDoNotGuessByOrderOrDeselectCurrentOption() async throws {
         let url = try fixtureDirectory().appendingPathComponent("soundtracks.mp4")
         let indistinguishable = [1, 0].map {

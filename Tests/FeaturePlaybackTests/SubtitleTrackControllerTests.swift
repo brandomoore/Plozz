@@ -560,6 +560,20 @@ final class SubtitleTrackControllerTests: XCTestCase {
 
     // MARK: - Cross-server audio import
 
+    func testLateNamedDubImportDoesNotSwitchAwayFromPlaybackUntilTheDubIsIdentifiable() throws {
+        let (sut, _, engine) = makeSUT(engineKind: .plozzigen)
+        let current = audio(1, language: "en")
+        let redub = MediaTrack(id: 2, kind: .audio, displayTitle: "Redub", language: "en", isDefault: true, channels: 2)
+        let original = MediaTrack(id: 7, kind: .audio, displayTitle: "Original dub", language: "en", channels: 2)
+        engine.audioTracks = [redub, current]
+        engine.currentAudioTrackID = current.id
+        sut.queueImportedAudio(try XCTUnwrap(.init(track: original)))
+        XCTAssertTrue(engine.audioSelections.isEmpty)
+        engine.audioTracks.append(original)
+        sut.applyImportedAudioIfPossible()
+        XCTAssertEqual(engine.audioSelections.compactMap { $0?.id }, [original.id])
+    }
+
     func testImportedMixReconsidersProvisionalEnglishUnlessViewerMakesANewPick() throws {
         for manual in [false, true] {
             for namedDub in [false, true] {

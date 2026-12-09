@@ -1837,6 +1837,58 @@ final class StreamingPlaybackTests: XCTestCase {
         }
     }
 
+    func testMissingDubFallsBackForOneEpisodeAndOnlyAManualPickChangesTheNextEpisode() async throws {
+        let broadcast = MediaTrack(id: 3, kind: .audio, displayTitle: "Broadcast mix", language: "en",
+                                   codec: "aac", isDefault: true, channels: 6)
+        let original = MediaTrack(id: 4, kind: .audio, displayTitle: "Original dub", language: "en", codec: "aac", channels: 2)
+        var redub = original
+        redub.displayTitle = "Anniversary redub"
+        var returning = original, returningRedub = redub
+        returning.id = 9
+        returning.channels = 6
+        returningRedub.id = 7
+
+        for manual in [false, true] {
+            let suite = "MissingDub-\(UUID().uuidString)"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let provider = QualityPlaybackProvider()
+            func play(_ id: String, _ tracks: [MediaTrack]) async -> (PlayerViewModel, QualityEngine) {
+                let item = MediaItem(id: id, title: id, kind: .episode, seriesID: "show")
+                await provider.setEpisode(item, tracks: tracks)
+                let engine = QualityEngine()
+                let model = PlayerViewModel(provider: provider, itemID: id, episodeItem: item,
+                                            playbackSettings: .init(audioLanguagePreference: .language("en")),
+                                            streamingOptions: .init(quality: .original),
+                                            seriesTrackStore: SeriesTrackPreferenceStore(defaults: defaults),
+                                            seriesAccountFallbackID: "test", engineFactory: .init(makeNative: { _ in engine }))
+                await model.load()
+                XCTAssertEqual(model.phase, .ready)
+                return (model, engine)
+            }
+            let (first, _) = await play("e1", [broadcast, original])
+            first.selectAudioOption(id: original.id)
+            await first.stop()
+
+            let middleTracks = [redub, broadcast]
+            let (middle, middleEngine) = await play("e2", middleTracks)
+            let middleCall = await provider.calls.last
+            XCTAssertEqual(middleCall?.options.selectedAudio(in: middleTracks)?.id, broadcast.id)
+            XCTAssertNil(middleEngine.loadedRequests.last?.preferredAudioTrackID)
+            XCTAssertFalse(middleEngine.localAudioSelections.contains(redub.id))
+            if manual { middle.selectAudioOption(id: redub.id) }
+            await middle.stop()
+
+            let lastTracks = [broadcast, returningRedub, returning]
+            let (last, lastEngine) = await play("e3", lastTracks)
+            let lastCall = await provider.calls.last
+            let expected = manual ? returningRedub.id : returning.id
+            XCTAssertEqual(lastCall?.options.selectedAudio(in: lastTracks)?.id, expected)
+            XCTAssertEqual(lastEngine.loadedRequests.last?.preferredAudioTrackID, expected)
+            await last.stop()
+        }
+    }
+
     func testLateDecoderInventoryRestoresNamedUntaggedMixUnlessViewerChangedIt() async throws {
         let suite = "LateSeriesMix-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

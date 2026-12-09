@@ -199,6 +199,42 @@ final class SeriesTrackMemoryTests: XCTestCase {
         }
     }
 
+    func testNamedPickRequiresItsOwnDubEvenIfAnUnnamedTrackMatchesTheFormat() throws {
+        let picked = MediaTrack(id: 1, kind: .audio, displayTitle: "Original dub", language: "en", codec: "aac", channels: 2)
+        let redub = MediaTrack(id: 1, kind: .audio, displayTitle: "Anniversary redub", language: "en", codec: "aac", channels: 2)
+        let unnamed = MediaTrack(id: 5, kind: .audio, displayTitle: "English AAC", language: "en", codec: "aac", channels: 2)
+        let choice = try XCTUnwrap(RememberedSeriesAudio(track: picked))
+        for tracks in [[redub], [unnamed], [redub, unnamed], [unnamed, redub]] {
+            XCTAssertNil(choice.match(in: tracks))
+        }
+    }
+
+    func testPreviouslySavedFormatLabelDoesNotBecomeARequiredDubName() throws {
+        let json = #"{"language":"en","mix":{"title":"english aac","commentary":false,"described":false,"channels":2,"codec":"aac"}}"#
+        let choice = try JSONDecoder().decode(RememberedSeriesAudio.self, from: Data(json.utf8))
+        let stereo = MediaTrack(id: 8, kind: .audio, displayTitle: "English", language: "en", codec: "aac", channels: 2)
+        let surround = MediaTrack(id: 3, kind: .audio, displayTitle: "English AAC", language: "en", codec: "aac",
+                                  isDefault: true, channels: 6)
+        XCTAssertEqual(choice.match(in: [surround, stereo])?.id, stereo.id)
+    }
+
+    func testTiedBestMixesAreNotIdentifiedByOrderOrDefault() throws {
+        let picked = MediaTrack(id: 2, kind: .audio, displayTitle: "Original dub", language: "en", channels: 2)
+        var first = picked, second = picked, surround = picked
+        first.id = 7
+        second.isDefault = true
+        surround.id = 8
+        surround.channels = 6
+        let choice = try XCTUnwrap(RememberedSeriesAudio(track: picked))
+        for tracks in [[first, second, surround], [first, surround, second], [surround, first, second],
+                       [second, first, surround], [second, surround, first], [surround, second, first]] {
+            XCTAssertNil(choice.match(in: tracks))
+        }
+        var otherSurround = surround
+        otherSurround.id = 9
+        XCTAssertEqual(choice.match(in: [otherSurround, surround, first])?.id, first.id)
+    }
+
     func testSeriesRoleSurvivesReorderingAndNeverCrossesLanguageOrProfileToggle() throws {
         let store = FakeStore()
         let memory = memory(store)

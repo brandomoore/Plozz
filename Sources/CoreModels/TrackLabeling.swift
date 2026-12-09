@@ -451,14 +451,15 @@ public enum TrackLabeling {
     }
 
     /// Generated language and format labels are weaker mix identifiers than an authored dub name.
-    static func isDistinctiveAudioTitle(_ title: String, for track: MediaTrack) -> Bool {
-        let language = languageName(forCode: track.language, in: Locale(identifier: "en"))
-        let format = audioFormatHint(codec: track.codec, channels: track.channels, isAtmos: track.isAtmos,
-                                     profile: track.profile, isDTSX: track.isDTSX)
-        return ![language, track.language, channelLayoutName(track.channels), "Commentary", "Audio Description", "Default"]
+    static func isDistinctiveAudioTitle(
+        _ title: String, language: String?, codec: String?, channels: Int?,
+        profile: String? = nil, isAtmos: Bool = false, isDTSX: Bool = false
+    ) -> Bool {
+        let name = languageName(forCode: language, in: Locale(identifier: "en"))
+        let format = audioFormatHint(codec: codec, channels: channels, isAtmos: isAtmos, profile: profile, isDTSX: isDTSX)
+        return ![name, language, channelLayoutName(channels), "Commentary", "Audio Description", "Default"]
             .contains { $0?.caseInsensitiveCompare(title) == .orderedSame }
-            && !isAudioFormatTitle(title, languageName: language, codec: track.codec, channels: track.channels,
-                                   format: format, profile: track.profile)
+            && !isAudioFormatTitle(title, languageName: name, codec: codec, channels: channels, format: format, profile: profile)
     }
 
     private static func retainingSourceTitle(
