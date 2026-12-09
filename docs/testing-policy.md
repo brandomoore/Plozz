@@ -116,6 +116,23 @@ environment variables, command arguments, configuration files or attachments.
 The broker endpoint must use an unguessable run-specific path and bind only to
 `127.0.0.1`; never publish it as a preview or expose it to the LAN.
 
+### Playback before and after signing in again
+
+The iOS presentation tests `testJellyfinAutomatic720pAcrossSignIn` and
+`testEmbyAutomatic720pAcrossSignIn` use `PLOZZ_PLAYBACK_SIGNIN_BROKER` with the
+same loopback and credential protections. `GET /<provider>` supplies an existing
+dedicated test login, exactly one `itemIDs` entry and its nonempty `mediaSourceID`.
+Only after the first playback attempt and encoding cleanup, `POST /<provider>/reauth`
+signs the same test user in again and returns the same server, device, item and
+version. The broker owns both sessions; never log out a household or tester session.
+
+Both attempts request Automatic codec at 720p / 2 Mbps without forcing a codec
+or changing the saved quality. Each records negotiation time, delivery mode and
+time from request to the first video frame on a muted native surface. Choose
+an above-limit source to exercise conversion. Record whether the first token
+was long-lived or created for the experiment: a successful fresh-login pair
+cannot establish why signing in again helped a particular tester.
+
 ### Plex Live TV
 
 `ServerLiveTranscodingTests.testPlexLiveTVChannelSwitchAndReopenRealPlayback`

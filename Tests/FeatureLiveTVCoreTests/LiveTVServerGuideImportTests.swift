@@ -519,6 +519,47 @@ final class LiveTVServerGuideImportTests: XCTestCase {
         XCTAssertEqual(calls[0].channelIDs, ["one", "two"])
     }
 
+    func testPendingFirstSourceGuideDoesNotBlockSecondSourceCatalogueOrViewport() async throws {
+        let first = serverSource
+        let second = LiveTVServerSource(id: "second", name: "Second", accountID: "other-account")
+        let firstProvider = WindowGuideProvider(channels: channels, usesPerChannelLiveTVGuide: true)
+        let secondProvider = WindowGuideProvider(channels: channels, programs: [program("second-now")],
+                                                 usesPerChannelLiveTVGuide: true)
+        let started = expectation(description: "First source native guide is pending")
+        await firstProvider.suspendNextGuide(started)
+        let contexts = [
+            first.accountID: context(firstProvider, kind: .iptv),
+            second.accountID: LiveTVAuthorizedServerProvider(
+                accountID: second.accountID, authorizationID: "other-profile", kind: .iptv, provider: secondProvider
+            )
+        ]
+        let imports = LiveTVPrototypeImportModel(
+            configuration: .init(servers: [first, second]), serverProviderResolver: { contexts[$0] }
+        )
+        let model = LiveTVPrototypeModel(now: now, channels: [])
+        let load = Task { await imports.reload(into: model) }
+        await fulfillment(of: [started], timeout: 2)
+        do {
+            let secondID = try XCTUnwrap(imports.serverChannelReferences.first {
+                $0.value.sourceID == second.id && $0.value.channelID == "one"
+            }?.key, "Admit all source catalogues before waiting on any guide.")
+            XCTAssertEqual(model.channels.count, channels.count * 2)
+            await imports.reloadServerGuides(channelIDs: [secondID], from: now,
+                                            to: now.addingTimeInterval(21_600), into: model)
+            XCTAssertEqual(model.currentProgram(for: secondID)?.title, "second-now")
+            XCTAssertEqual(imports.serverSources.first { $0.id == first.id }?.guidePhase, .loading)
+        } catch {
+            await firstProvider.resume()
+            await load.value
+            throw error
+        }
+        await firstProvider.resume()
+        await load.value
+        let warmup = await secondProvider.guideCalls
+        XCTAssertEqual(warmup.map(\.channelIDs), [["one"], ["two"]],
+                       "The later warmup must not refetch the second source's already visible channel.")
+    }
+
     func testFailureIsWindowSpecificAndDoesNotLabelLoadedEarlierGuideAsFailed() async throws {
         let provider = WindowGuideProvider(channels: channels, programs: [program("current")])
         let (imports, model) = makeImport(provider)

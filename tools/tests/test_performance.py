@@ -239,6 +239,19 @@ class EvidenceTests(unittest.TestCase):
             "requestedChannels", "coldBatchNanoseconds", "warmBatchNanoseconds", "indexedChannels",
         })
 
+    def test_mobile_guide_requires_visible_timings_for_every_phase(self):
+        name = "guide-first-visible-mobile"
+        self.assertEqual(performance.select(None, [name], "iOS"), [name])
+        with self.assertRaises(performance.Failure):
+            performance.select(None, [name], "tvOS")
+        sample = report(name)
+        performance.validate_report(sample, performance.SCENARIOS[name])
+        for phase in ("cold", "switch", "warm"):
+            incomplete = copy.deepcopy(sample)
+            incomplete["samples"][0]["counters"].pop(phase + "VisibleUs")
+            with self.subTest(phase=phase), self.assertRaises(performance.Failure):
+                performance.validate_report(incomplete, performance.SCENARIOS[name])
+
     def test_selection_is_explicit_and_narrow_by_default(self):
         self.assertEqual(set(performance.select(None, None)), {
             "sync-unchanged", "library-unchanged", "multi-share-scanning", "catalog-import", "watchlist-artwork-rehydration",

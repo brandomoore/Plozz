@@ -867,6 +867,10 @@ count, so another refusal continues the exponential sequence rather than
 restarting at five minutes. Cancellation does not record a new refusal. Guide
 backoff does not affect playback or lineup requests.
 
+Server lineups are published before startup guide requests. A pending listing
+request from one account must not prevent switching to another account's
+channels or requesting its visible listings.
+
 Xtream without an explicit XMLTV URL advertises per-channel guide loading.
 Startup discovery and guide preparation warm only the first 12 channels, then
 browsing requests its bounded neighborhood. Preparation counts describe that
