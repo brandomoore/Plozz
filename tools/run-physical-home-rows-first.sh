@@ -29,8 +29,9 @@ if [[ ! "$REPEATS" =~ ^[1-3]$ ]]; then
   echo "PLOZZ_HOME_REPEATS must be 1, 2, or 3." >&2
   exit 2
 fi
-if [[ $# -ne 1 || ( "$MODE" != "--build-runner" && "$MODE" != "--run" && "$MODE" != "--run-hero-off" && "$MODE" != "--run-vertical-only" && "$MODE" != "--run-horizontal-only" && "$MODE" != "--sweep-down" && "$MODE" != "--sweep-up" && "$MODE" != "--measure-right" && "$MODE" != "--measure-left" && "$MODE" != "--measure-down" && "$MODE" != "--measure-up" && "$MODE" != "--measure-hero-down" && "$MODE" != "--measure-hero-up" && "$MODE" != "--run-vertical-roundtrip" && "$MODE" != "--observe-home" && "$MODE" != "--measure-vertical-burst" && "$MODE" != "--run-showcase-mixed" && "$MODE" != "--measure-multirow-up" && "$MODE" != "--run-pinned-navigation" ) ]]; then
+if [[ $# -ne 1 || ( "$MODE" != "--build-runner" && "$MODE" != "--wake" && "$MODE" != "--run" && "$MODE" != "--run-hero-off" && "$MODE" != "--run-vertical-only" && "$MODE" != "--run-horizontal-only" && "$MODE" != "--sweep-down" && "$MODE" != "--sweep-up" && "$MODE" != "--measure-right" && "$MODE" != "--measure-left" && "$MODE" != "--measure-down" && "$MODE" != "--measure-up" && "$MODE" != "--measure-hero-down" && "$MODE" != "--measure-hero-up" && "$MODE" != "--run-vertical-roundtrip" && "$MODE" != "--observe-home" && "$MODE" != "--measure-vertical-burst" && "$MODE" != "--run-showcase-mixed" && "$MODE" != "--measure-multirow-up" && "$MODE" != "--run-pinned-navigation" ) ]]; then
   echo "Usage: bash tools/run-physical-home-rows-first.sh --build-runner"
+  echo "For an approved wake only: PLOZZ_APPROVED_WAKE_DEVICE=$DEVICE bash tools/run-physical-home-rows-first.sh --wake"
   echo "Then: PLOZZ_HOME_ROWS_FIRST=$DEVICE PLOZZ_HOME_RELEASE_APP_INSTALLED=1 bash tools/run-physical-home-rows-first.sh --run-hero-off"
   echo "--run is also a hero-off alias."
   echo "Use --run-vertical-only for two vertical steps and their reverse, with no horizontal input."
@@ -48,7 +49,12 @@ if [[ $# -ne 1 || ( "$MODE" != "--build-runner" && "$MODE" != "--run" && "$MODE"
   echo "Use --run-showcase-mixed for deep mixed-speed Continue Watching and multi-row traversal."
   exit 2
 fi
-if [[ "$MODE" != "--build-runner" && ( "${PLOZZ_HOME_ROWS_FIRST:-}" != "$DEVICE" || "${PLOZZ_HOME_RELEASE_APP_INSTALLED:-}" != "1" ) ]]; then
+if [[ "$MODE" == "--wake" ]]; then
+  if [[ ! "$DEVICE" =~ ^([[:xdigit:]]{40}|[[:xdigit:]]{8}-[[:xdigit:]]{16})$ || "${PLOZZ_APPROVED_WAKE_DEVICE:-}" != "$DEVICE" ]]; then
+    echo "Wake requires the physical hardware UDID and matching PLOZZ_APPROVED_WAKE_DEVICE." >&2
+    exit 2
+  fi
+elif [[ "$MODE" != "--build-runner" && ( "${PLOZZ_HOME_ROWS_FIRST:-}" != "$DEVICE" || "${PLOZZ_HOME_RELEASE_APP_INSTALLED:-}" != "1" ) ]]; then
   echo "Requires exact physical-device opt-in and parent-confirmed running optimized app." >&2
   exit 2
 fi
@@ -61,24 +67,28 @@ source tools/lib/swift-package-storage.sh
 configure_plozz_package_resolution "$PWD/.build/package-workspaces/physical-home-paging"
 
 DERIVED_DATA="$PWD/build/physical-home-paging-release-derived"
+BUILD_DESTINATION="platform=tvOS,id=$DEVICE"
+if [[ "$MODE" == "--wake" ]]; then BUILD_DESTINATION="generic/platform=tvOS"; fi
 OUT="$PWD/build/physical-home-rows-first/$(date -u +%Y%m%dT%H%M%SZ)-${MODE#--}-$$"
 mkdir -p "$OUT"
 COMMON=(
   -project Plozz.xcodeproj -scheme PlozzPhysicalHomeRowsTests -configuration Release
-  -destination "platform=tvOS,id=$DEVICE" -destination-timeout 30
+  -destination "$BUILD_DESTINATION" -destination-timeout 30
   -derivedDataPath "$DERIVED_DATA" -parallel-testing-enabled NO
   "${PACKAGE_RESOLUTION_ARGS[@]}" DEVELOPMENT_TEAM=N8Z5T4AK3X
 )
 echo "Artifacts: $OUT"
 
-if [[ "$MODE" == "--build-runner" ]]; then
+if [[ "$MODE" == "--build-runner" || "$MODE" == "--wake" ]]; then
   if [[ ! -f Plozz.xcodeproj/xcshareddata/xcschemes/PlozzPhysicalHomeRowsTests.xcscheme ]]; then
     tools/generate-project.sh
   fi
-  python3 tools/run-bounded.py 900 "warm rows XCTest runner build" -- \
-    xcodebuild build-for-testing "${COMMON[@]}" -allowProvisioningUpdates \
+  SIGNING_ARGS=()
+  if [[ "$MODE" == "--build-runner" ]]; then SIGNING_ARGS=(-allowProvisioningUpdates); fi
+  python3 tools/run-bounded.py 900 "physical remote XCTest runner build" -- \
+    xcodebuild build-for-testing "${COMMON[@]}" "${SIGNING_ARGS[@]+"${SIGNING_ARGS[@]}"}" \
     2>&1 | tee "$OUT/runner-build.log"
-  exit 0
+  if [[ "$MODE" == "--build-runner" ]]; then exit 0; fi
 fi
 
 # Refuse AUT-bound metadata: XCTest installation must not replace the warm app.
@@ -95,11 +105,13 @@ data = plistlib.loads(files[0].read_bytes())
 targets = [t for c in data.get("TestConfigurations", []) for t in c.get("TestTargets", [])]
 if not targets:
     targets = [v for k, v in data.items() if not k.startswith("__") and isinstance(v, dict)]
-target = next((t for t in targets if t.get("BlueprintName") == "PlozzHomeRemoteTests"), None)
+target = targets[0] if len(targets) == 1 and targets[0].get("BlueprintName") == "PlozzHomeRemoteTests" else None
 if target is None or target.get("UITargetAppPath") or target.get("UITargetAppBundleIdentifier"):
     raise SystemExit("Refusing AUT-bound runner: existing warm Plozz must not be installed/relaunched.")
-if any(path.endswith("/Plozz.app") for path in target.get("DependentProductPaths", [])):
-    raise SystemExit("Unexpected Plozz app dependency; refusing warm run.")
+if not target.get("TestHostPath", "").endswith("/PlozzHomeRemoteTests-Runner.app") or any(
+    path.endswith(".app") and path != target["TestHostPath"] for path in target.get("DependentProductPaths", [])
+):
+    raise SystemExit("Unexpected app dependency; refusing the remote run.")
 if target.get("PreferredScreenCaptureFormat") != "screenshots" or target.get("SystemAttachmentLifetime") != "keepNever":
     raise SystemExit("Refusing automatic screen capture during physical performance measurement; rebuild the runner scheme.")
 Path(sys.argv[2]).write_text(json.dumps({
@@ -111,6 +123,23 @@ Path(sys.argv[2]).write_text(json.dumps({
 print(files[0])
 PY
 )"
+
+if [[ "$MODE" == "--wake" ]]; then
+  export TEST_RUNNER_PLOZZ_HOME_TARGET_DEVICE="$DEVICE" TEST_RUNNER_PLOZZ_APPROVED_WAKE_DEVICE="$DEVICE"
+  python3 tools/run-bounded.py 120 "one physical Apple TV Home press" -- \
+    xcodebuild test-without-building -xctestrun "$RUN_FILE" \
+    -destination "platform=tvOS,id=$DEVICE" -destination-timeout 35 -parallel-testing-enabled NO \
+    -only-testing:PlozzHomeRemoteTests/PhysicalDeviceWakeTests/testWakePhysicalAppleTVWithOneHomePress \
+    -collect-test-diagnostics never -resultBundlePath "$OUT/Wake.xcresult" 2>&1 | tee "$OUT/test.log"
+  xcrun xcresulttool get test-results summary --path "$OUT/Wake.xcresult" > "$OUT/summary.json"
+  python3 tools/xcresult-summary.py verdict "$OUT/summary.json"
+  if [[ $(grep -c '^PLZREMOTE_WAKE home.returned count=1' "$OUT/test.log") != 1 ]]; then
+    echo "Cannot confirm exactly one Home press. Do not retry blindly." >&2
+    exit 1
+  fi
+  echo "Home press returned. Verify the next foreground workload; this is not playback evidence."
+  exit 0
+fi
 
 export TEST_RUNNER_PLOZZ_HOME_ROWS_FIRST="$DEVICE"
 export TEST_RUNNER_PLOZZ_HOME_TARGET_DEVICE="$DEVICE"
