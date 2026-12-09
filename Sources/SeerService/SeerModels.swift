@@ -270,8 +270,15 @@ struct SeerSeasonSummary: Decodable {
 /// intentionally required: a missing/null list is not an authoritative empty
 /// season and must fail the whole response.
 struct SeerSeasonDetails: Decodable {
-    var seasonNumber: Int
-    var episodes: [SeerEpisodeDetails]
+    struct ExternalIDs: Decodable {
+        let tvdbId: Int?
+    }
+
+    let id: Int?
+    let name: String?
+    let externalIds: ExternalIDs?
+    let seasonNumber: Int
+    let episodes: [SeerEpisodeDetails]
 }
 
 /// Episode fields needed by Plozz's metadata-only season roster. Identity and
@@ -279,6 +286,7 @@ struct SeerSeasonDetails: Decodable {
 /// silently dropped from a supposedly complete list.
 struct SeerEpisodeDetails: Decodable {
     var id: Int
+    var showId: Int?
     var name: String?
     var airDate: String?
     var episodeNumber: Int

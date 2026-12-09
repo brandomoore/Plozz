@@ -168,6 +168,22 @@ final class SeasonEpisodeListTests: XCTestCase {
         XCTAssertEqual(result.rows[0].libraryEpisodes[0].id, "episode-1")
     }
 
+    func testTVDBRosterDoesNotMatchOrRejectEpisodesByTheirTMDbIDs() {
+        let roster = SeasonEpisodeRoster(seriesTMDbID: 100, seasonNumber: 8, episodeIDNamespace: .tvdb,
+                                        episodes: [metadata(1), metadata(2)])
+        var first = owned(1, tmdbID: 1002)
+        first.providerIDs["Tvdb"] = "1001"
+        let second = owned(2, tmdbID: 1001) // Only coordinates are comparable for this episode.
+        let matched = SeasonEpisodeList(series: series, seasonNumber: 8, libraryEpisodes: [first, second], roster: roster)
+        XCTAssertEqual(matched.coverage?.inLibrary, 2)
+        XCTAssertEqual(matched.rows.map { $0.libraryEpisodes.first?.id }, [first.id, second.id])
+
+        first.providerIDs["Tvdb"] = "999"
+        let conflicting = SeasonEpisodeList(series: series, seasonNumber: 8, libraryEpisodes: [first], roster: roster)
+        XCTAssertTrue(conflicting.hasNumberingConflict)
+        XCTAssertNil(conflicting.coverage)
+    }
+
     func testUnknownAndAlternateNumberingRetainLibraryWithoutFalseMissingRows() {
         var unknown = owned(1)
         unknown.episodeNumber = nil

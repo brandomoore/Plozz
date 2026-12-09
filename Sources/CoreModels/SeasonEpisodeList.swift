@@ -147,7 +147,7 @@ public struct SeasonEpisodeList: Equatable, Sendable {
         var matched: [Int: [MediaItem]] = [:]
         for episode in library {
             let metadataID: Int?
-            if let rawID = episode.providerID(.tmdb), let externalID = Int(rawID), externalID > 0 {
+            if let rawID = episode.providerID(roster.episodeIDNamespace), let externalID = Int(rawID), externalID > 0 {
                 metadataID = byID[externalID]?.id
             } else if episode.seasonNumber == seasonNumber, let number = episode.episodeNumber {
                 metadataID = byNumber[number]
@@ -186,7 +186,7 @@ public struct SeasonEpisodeList: Equatable, Sendable {
         let merged = byID.values.sorted { $0.episodeNumber < $1.episodeNumber }.map { metadata in
             let owned = matched[metadata.id] ?? []
             return SeasonEpisodeRow(
-                id: "metadata:\(roster.seriesTMDbID):\(seasonNumber):\(metadata.id)",
+                id: "metadata:\(roster.episodeIDNamespace.rawValue):\(roster.seriesTMDbID):\(seasonNumber):\(metadata.id)",
                 metadata: metadata,
                 libraryEpisodes: owned,
                 availability: owned.isEmpty

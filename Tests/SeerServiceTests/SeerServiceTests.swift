@@ -103,6 +103,14 @@ final class SeerMapperTests: XCTestCase {
         )
     }
 
+    func testEpisodeStillsKeepAbsoluteProviderURLsWithoutAcceptingArbitraryHosts() {
+        for path in ["https://artworks.thetvdb.com/banners/episode.jpg", "https://image.tmdb.org/t/p/w500/still.jpg"] {
+            XCTAssertEqual(SeerMapper.episodeStillURL(path: path)?.absoluteString, path)
+        }
+        XCTAssertNil(SeerMapper.episodeStillURL(path: "https://example.com/still.jpg"))
+        XCTAssertNil(SeerMapper.episodeStillURL(path: "//example.com/still.jpg"))
+    }
+
     func testYearParsing() {
         XCTAssertEqual(SeerMapper.year(from: "2021-06-01"), 2021)
         XCTAssertNil(SeerMapper.year(from: "bad"))
@@ -791,6 +799,7 @@ final class SeerServiceTests: XCTestCase {
         }
         XCTAssertEqual(roster.seriesTMDbID, 1396)
         XCTAssertEqual(roster.seasonNumber, 2)
+        XCTAssertEqual(roster.episodeIDNamespace, .tmdb)
         XCTAssertEqual(roster.episodes.map(\.id), [62085, 62086, 62087])
         XCTAssertEqual(roster.episodes.map(\.episodeNumber), [1, 2, 3])
         XCTAssertEqual(roster.episodes.map(\.title), ["Seven Thirty-Seven", "Future Episode", nil])
@@ -820,11 +829,82 @@ final class SeerServiceTests: XCTestCase {
         XCTAssertNil(sent?.body, "GET season metadata has no request body")
     }
 
+    func testTVDBSeasonUsesEpisodeCoordinatesInsteadOfTheCountHeader() async {
+        // 3 Body Problem S1: real TVDB episode IDs, in Seerr 3.5.2's wire format.
+        let ids = [9009579, 9931618, 9931619, 9931620, 9931621, 9931622, 9931623, 9931624]
+        let episodes = ids.enumerated().map { index, id in
+            #"{"id":\#(id),"seasonNumber":1,"episodeNumber":\#(index + 1),"showId":108545,"airDate":"2024-03-21"}"#
+        }.joined(separator: ",")
+        let http = SeerRecordingHTTPClient()
+        http.stub(pathSuffix: "/tv/108545/season/1", json: """
+            {"id":1964999,"name":"","externalIds":{"tvdbId":411959},"seasonNumber":8,"episodes":[\(episodes)]}
+            """)
+        let service = makeConnectedService(http)
+        for providerIDs in [["Tmdb": "108545"], ["Tmdb": "108545", "Tvdb": "411959"]] {
+            let series = MediaItem(id: "show", title: "3 Body Problem", kind: .series, providerIDs: providerIDs)
+            let result = await service.seasonEpisodeRoster(for: series, seasonNumber: 1)
+            guard case .loaded(let roster) = result else { return XCTFail("Expected season 1, got \(result)") }
+            XCTAssertEqual(roster.seriesTMDbID, 108545)
+            XCTAssertEqual(roster.seasonNumber, 1)
+            XCTAssertEqual(roster.episodeIDNamespace, .tvdb)
+            XCTAssertEqual(roster.episodes.map(\.id), ids)
+            XCTAssertEqual(roster.episodes.map(\.episodeNumber), Array(1...8))
+        }
+    }
+
+    func testSeasonNumberEqualToEpisodeCountDoesNotDetermineEpisodeIDSource() async {
+        let http = SeerRecordingHTTPClient()
+        let path = "/tv/1396/season/1"
+        let episode = #"{"id":10,"showId":1396,"seasonNumber":1,"episodeNumber":1}"#
+        http.enqueueStub(pathSuffix: path, json: """
+            {"name":"","externalIds":{"tvdbId":81189},"seasonNumber":1,"episodes":[\(episode)]}
+            """)
+        http.enqueueStub(pathSuffix: path, json: """
+            {"name":"Season 1","externalIds":{"tvdbId":30272},"seasonNumber":1,"episodes":[\(episode)]}
+            """)
+        let service = makeConnectedService(http)
+        let series = MediaItem(id: "show", title: "Series", kind: .series, providerIDs: ["Tmdb": "1396", "Tvdb": "81189"])
+        for namespace: ProviderIDNamespace in [.tvdb, .tmdb] {
+            let result = await service.seasonEpisodeRoster(for: series, seasonNumber: 1)
+            guard case .loaded(let roster) = result else { return XCTFail("Expected roster, got \(result)") }
+            XCTAssertEqual(roster.episodeIDNamespace, namespace)
+        }
+    }
+
+    func testTVDBCountHeaderCannotOverrideContradictoryOrMissingEvidence() async {
+        let http = SeerRecordingHTTPClient()
+        let service = makeConnectedService(http)
+        let series = MediaItem(id: "show", title: "Series", kind: .series, providerIDs: ["Tmdb": "1396", "Tvdb": "81189"])
+        let path = "/tv/1396/season/2"
+        let first = #"{"id":10,"showId":1396,"seasonNumber":2,"episodeNumber":1}"#
+        let cases: [(header: Int, tvdb: Int, rows: String, failure: SeasonEpisodeRosterFailure)] = [
+            (1, 81189, #"{"id":10,"showId":123,"seasonNumber":2,"episodeNumber":1}"#, .wrongSeason),
+            (1, 81189, #"{"id":10,"seasonNumber":2,"episodeNumber":1}"#, .wrongSeason),
+            (1, 81189, #"{"id":10,"showId":1396,"seasonNumber":1,"episodeNumber":1}"#, .wrongSeason),
+            (1, 999, first, .wrongSeason),
+            (3, 81189, first, .wrongSeason),
+            (0, 81189, "", .wrongSeason),
+            (2, 81189, first + "," + first, .episodeNumbering),
+            (2, 81189, first + #",{"id":11,"showId":1396,"seasonNumber":3,"episodeNumber":2}"#, .wrongSeason)
+        ]
+        for value in cases {
+            http.stub(pathSuffix: path, json: """
+                {"name":"","externalIds":{"tvdbId":\(value.tvdb)},"seasonNumber":\(value.header),"episodes":[\(value.rows)]}
+                """)
+            let result = await service.seasonEpisodeRoster(for: series, seasonNumber: 2)
+            XCTAssertEqual(result, .failed(value.failure))
+        }
+    }
+
     func testSeasonEpisodeRosterAllowsExplicitEmptyEpisodeListAndSeasonZero() async {
         let http = SeerRecordingHTTPClient()
-        http.stub(
+        http.enqueueStub(
             pathSuffix: "/tv/1396/season/0",
             json: #"{"seasonNumber":0,"episodes":[]}"#
+        )
+        http.enqueueStub(
+            pathSuffix: "/tv/1396/season/0",
+            json: #"{"id":0,"name":"","externalIds":{"tvdbId":1396},"seasonNumber":0,"episodes":[]}"#
         )
         let service = makeConnectedService(http)
         let item = MediaItem(
@@ -846,6 +926,8 @@ final class SeerServiceTests: XCTestCase {
                 )
             )
         )
+        let absentSpecials = await service.seasonEpisodeRoster(for: item, seasonNumber: 0)
+        XCTAssertEqual(absentSpecials, .failed(.notFound))
     }
 
     func testSeasonEpisodeRosterTreatsBlankAirDatesAsUnknown() async {
