@@ -183,7 +183,7 @@ public struct MediaVersionPicker: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     MediaVersionInventoryContent(versions: versions, loadVersions: loadVersions) { inventory in
-                        ForEach(inventory.sortedForPicker()) { version in
+                        ForEach(inventory) { version in
                             MediaVersionChoiceButton(
                                 presentation: .init(version, locale: locale),
                                 isSelected: version.id == selectedVersionID,
@@ -196,7 +196,7 @@ public struct MediaVersionPicker: View {
                             .accessibilityIdentifier("version-choice-\(version.id)")
                         }
                         #if os(tvOS)
-                        .onAppear { focusedID = selectedVersionID ?? inventory.sortedForPicker().first?.id }
+                        .onAppear { focusedID = selectedVersionID ?? inventory.first?.id }
                         #endif
                     }
                     if let footer {
@@ -225,7 +225,7 @@ public struct MediaVersionPicker: View {
                 #endif
             }
             #if os(tvOS)
-            .defaultFocus($focusedID, selectedVersionID ?? versions.sortedForPicker().first?.id)
+            .defaultFocus($focusedID, selectedVersionID ?? versions.first?.id)
             #endif
         }
     }

@@ -20,6 +20,12 @@ still clears the version override, invalidates preparation, and invokes the
 model's existing fenced source switch. Preference persistence stays in the
 profile-scoped version store.
 
+Version lists on iPhone, iPad and Apple TV keep the provider's file order,
+including after a fresh inventory loads. Same-account editions keep their files
+together, with the opened item's list first. File size and automatic or remembered
+selections do not move a row. Locally grouped share files and synthesized
+single-file editions have no server version list and retain their stable fallback order.
+
 Platform inputs deliberately differ: TV item detail uses the model's picker
 sources; mobile uses `playbackSources` and enriches episode metadata on the same
 paths as before. Mobile's runtime best-source adaptation remains after the shared

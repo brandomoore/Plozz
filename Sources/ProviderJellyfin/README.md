@@ -411,7 +411,7 @@ and Emby. Universal-profile syntax is defined by released Jellyfin's
 Remote-source descriptions can explicitly declare a file size while the bridge's
 structured `Size` field contains a conflicting value derived from another field.
 For remote sources only, one unambiguous byte-unit size in the source description
-owns the displayed/mapped file size and version sorting. Decimal GB/MB and French
+owns the displayed/mapped file size without changing `MediaSources` order. Decimal GB/MB and French
 Go/Mo are distinct from bitrate tokens such as Mb/Mbps; binary GiB/MiB keep their
 binary multipliers. Filenames, locators, and conflicting size declarations are not
 size evidence. Local sources retain the structured byte count, and raw source
