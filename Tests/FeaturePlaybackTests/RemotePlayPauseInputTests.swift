@@ -96,6 +96,42 @@ final class RemotePlayPauseInputTests: XCTestCase {
         XCTAssertEqual(toggles.count, 0, "The view model already applied the command")
     }
 
+    func testUpNextNeverAdvancesAndOnlyActualCreditsCanAutoSkip() {
+        for mode in [SkipIntrosMode.off, .on, .autoInstant, .autoDelay] {
+            let model = PlayerControlsModel()
+            model.duration = 300
+            model.upNextCard.info = .init(item: .init(id: "next", title: "Next", kind: .episode),
+                                          showName: Text(verbatim: "Show"), metaLine: nil,
+                                          thumbnailURLs: [], blurThumbnail: false)
+            model.skipSegments.segments = [.init(id: "credits", kind: .credits, start: 280, end: 290)]
+            model.skipModes = .init(base: mode, automaticDelay: 3)
+            var skippedTo: [TimeInterval] = []
+            func skip() {
+                if let segment = model.activeSkipSegment {
+                    skippedTo.append(segment.end)
+                    model.skipSegments.dismissedSegmentID = segment.id
+                }
+            }
+            var actions = PlayerActions()
+            actions.skipSegment = skip
+            actions.autoSkipSegment = skip
+            actions.playUpNext = { XCTFail("An offer or a skip must not start another episode") }
+            let controller = PlayerInputViewController(engine: RemoteInputSpyEngine(), model: model, actions: actions)
+            controller.loadViewIfNeeded()
+            defer { controller.viewDidDisappear(false) }
+            model.currentSeconds = 270
+            controller.evaluateSkipPresentation()
+            XCTAssertTrue(model.upNextCard.isPresenting)
+            XCTAssertTrue(skippedTo.isEmpty)
+            for time in [280.0, 283, 295] {
+                model.currentSeconds = time
+                controller.evaluateSkipPresentation()
+            }
+            XCTAssertEqual(skippedTo, mode == .autoInstant || mode == .autoDelay ? [290] : [])
+            XCTAssertTrue(model.upNextCard.isPresenting, "The preview still offers Play Next")
+        }
+    }
+
     func testContainerWithoutSharedTransportLeavesSystemPlayPauseToItsOverlay() {
         // iOS mounts the container without the shared transport and draws its
         // own overlay, which follows the paused intent directly.

@@ -148,6 +148,8 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
     /// paused; it stays paused on landing until you explicitly resume. This makes
     /// accidental seeks impossible while playing.
     public var seekWithoutPausing: Bool
+    /// A light tap on the Apple TV remote controls transport visibility.
+    public var showsControlsOnTap: Bool
 
     /// Whether finishing an episode automatically starts the next one.
     ///
@@ -173,21 +175,10 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
     /// when the viewer launched playback from a playlist.
     public var autoPlayNextPlaylistItem: Bool
 
-    /// Whether the "Up Next" card is offered during an episode's closing credits
-    /// when a next episode is queued. ON (default) shows a spoiler-safe card with
-    /// the next episode's thumbnail so you can advance with one press (and it
-    /// supersedes the Skip Credits button, since skipping to a black final frame
-    /// is pointless when intent is "play next"). OFF never shows the card; credits
-    /// fall back to the normal Skip Credits / natural-end auto-advance behaviour.
-    /// Only ever applies to episodes with a next episode — movies are unaffected.
+    /// Offers the next queued video independently of marker skipping and autoplay.
     public var showUpNextCard: Bool
 
-    /// How many seconds before the end the Up Next card appears for content with
-    /// **no** closing-credits marker — local/SMB files (and anything the server
-    /// never analysed for segments). Server-marker content (Jellyfin/Plex) still
-    /// triggers on its real credits segment and ignores this. There's no reliable
-    /// way to detect where credits start in a bare file, so this mirrors how Kodi's
-    /// Up Next and Infuse behave: a fixed, user-tunable lead time. Default 30s.
+    /// How far before the end to offer Up Next unless the final credits start sooner.
     public var upNextLeadSeconds: Int
 
     /// The profile's default audio-language preference: original spoken language
@@ -256,6 +247,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         discPlayback: DiscPlaybackBehavior = .playVideo,
         syncWatchAcrossServers: Bool = true,
         seekWithoutPausing: Bool = true,
+        showsControlsOnTap: Bool = true,
         autoPlayNextEpisode: Bool = true,
         autoPlayNextPlaylistItem: Bool = true,
         showUpNextCard: Bool = true,
@@ -304,6 +296,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         self.discPlayback = discPlayback
         self.syncWatchAcrossServers = syncWatchAcrossServers
         self.seekWithoutPausing = seekWithoutPausing
+        self.showsControlsOnTap = showsControlsOnTap
         self.autoPlayNextEpisode = autoPlayNextEpisode
         self.autoPlayNextPlaylistItem = autoPlayNextPlaylistItem
         self.showUpNextCard = showUpNextCard
@@ -491,6 +484,7 @@ public extension PlaybackSettings {
         case rememberVersionPerSeries
         case syncWatchAcrossServers
         case seekWithoutPausing
+        case showsControlsOnTap
         case autoPlayNextEpisode
         case autoPlayNextPlaylistItem
         case showUpNextCard
@@ -616,6 +610,8 @@ public extension PlaybackSettings {
         self.seekWithoutPausing =
             (try? container.decodeIfPresent(Bool.self, forKey: .seekWithoutPausing))
             .flatMap { $0 } ?? defaults.seekWithoutPausing
+        self.showsControlsOnTap = try container.decodeIfPresent(Bool.self, forKey: .showsControlsOnTap)
+            ?? defaults.showsControlsOnTap
         // Defaults ON for upgrading installs, which is the behaviour they already
         // had — this setting only ever takes something away.
         self.autoPlayNextEpisode =
@@ -721,6 +717,7 @@ public extension PlaybackSettings {
         try container.encode(rememberVersionPerSeries, forKey: .rememberVersionPerSeries)
         try container.encode(syncWatchAcrossServers, forKey: .syncWatchAcrossServers)
         try container.encode(seekWithoutPausing, forKey: .seekWithoutPausing)
+        try container.encode(showsControlsOnTap, forKey: .showsControlsOnTap)
         try container.encode(autoPlayNextEpisode, forKey: .autoPlayNextEpisode)
         try container.encode(autoPlayNextPlaylistItem, forKey: .autoPlayNextPlaylistItem)
         try container.encode(showUpNextCard, forKey: .showUpNextCard)

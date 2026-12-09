@@ -148,6 +148,10 @@ struct PlozziOSPlayerControlsOverlay: View {
                         .playerCameraSafeRow()
                     }
                     Spacer(minLength: 0)
+                    if showsUpNext && showsSegmentSkip {
+                        segmentSkipButton.frame(maxWidth: .infinity, alignment: .trailing)
+                            .padding(.bottom, 8)
+                    }
                     PlozziOSPlayerTransport(
                         viewModel: viewModel,
                         showsTransport: controlsVisible || touchGestures.skip != nil,
@@ -216,31 +220,10 @@ struct PlozziOSPlayerControlsOverlay: View {
                 PlayerTouchGestureFeedbackView(state: touchGestures)
             }
 
-            if viewModel.controls.skipButtonVisible, !touchGestures.isActive, !isScrubbing {
-                Button {
-                    let canSkip = viewModel.controls.activeSkipSegment != nil
-                    viewModel.skipActiveSegment()
-                    if canSkip { TouchFeedback.shared.emit(.impact) }
-                    noteInteraction()
-                } label: {
-                    Text(skipTitle)
-                        .font(.headline)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 12)
-                        .background(
-                            GeometryReader { proxy in
-                                Color.clear.preference(
-                                    key: SkipButtonFramePreference.self,
-                                    value: proxy.frame(in: .named(playerTouchSurfaceSpace))
-                                )
-                            }
-                        )
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.white)
-                .foregroundStyle(.black)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                .padding(24)
+            if !showsUpNext && showsSegmentSkip {
+                segmentSkipButton
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .padding(24)
             }
 
         }
@@ -428,8 +411,31 @@ struct PlozziOSPlayerControlsOverlay: View {
         .shadow(color: .black.opacity(0.4), radius: 8, y: 2)
     }
 
-    private var skipTitle: LocalizedStringResource {
-        viewModel.controls.activeSkipSegment?.kind.skipActionLabel ?? "Skip"
+    private var showsSegmentSkip: Bool {
+        viewModel.controls.skipButtonVisible && !touchGestures.isActive && !isScrubbing
+    }
+
+    private var segmentSkipButton: some View {
+        Button {
+            let canSkip = viewModel.controls.activeSkipSegment != nil
+            viewModel.skipActiveSegment()
+            if canSkip { TouchFeedback.shared.emit(.impact) }
+            noteInteraction()
+        } label: {
+            Text(viewModel.controls.activeSkipSegment?.kind.skipActionLabel ?? "Skip")
+                .font(.headline)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+                .background {
+                    GeometryReader { proxy in
+                        Color.clear.preference(key: SkipButtonFramePreference.self,
+                                               value: proxy.frame(in: .named(playerTouchSurfaceSpace)))
+                    }
+                }
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(.white)
+        .foregroundStyle(.black)
     }
 
     private var showsUpNext: Bool {
@@ -809,11 +815,7 @@ struct PlozziOSPlayerTransport<PlaybackControls: View>: View {
                 PlozziOSUpNextCard(
                     info: info,
                     artworkPolicy: viewModel.controls.artworkPolicy,
-                    countdownRemaining: viewModel.controls.upNextCard.advanceAtSeconds.map {
-                        max($0 - viewModel.controls.currentSeconds, 0)
-                    },
-                    countdownDuration: viewModel.controls.automaticUpNextDelay,
-                    onPlay: { viewModel.playEpisode(info.episode) },
+                    onPlay: { viewModel.selectUpNextCard() },
                     onDismiss: { viewModel.dismissUpNextCard() }
                 )
                 .reportSubtitleControlsFrame(in: viewModel.controls.subtitleLayout, region: .card)
@@ -1454,8 +1456,6 @@ private struct PlozziOSAudioSyncSheet: View {
 private struct PlozziOSUpNextCard: View {
     let info: UpNextInfo
     let artworkPolicy: ArtworkPresentationPolicy
-    let countdownRemaining: TimeInterval?
-    let countdownDuration: TimeInterval
     let onPlay: () -> Void
     let onDismiss: () -> Void
     @Environment(\.plozzMetrics) private var metrics
@@ -1487,10 +1487,6 @@ private struct PlozziOSUpNextCard: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-
-                    if let countdownRemaining, countdownRemaining > 0.05 {
-                        countdown(remaining: countdownRemaining)
-                    }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .padding([.leading, .vertical], metrics.cardInset)
@@ -1516,18 +1512,11 @@ private struct PlozziOSUpNextCard: View {
     }
 
     private var thumbnail: some View {
-        let source = EpisodeArtworkSource(
-            item: info.episode, spoilerSettings: info.spoilerSettings, policy: artworkPolicy
-        )
-        return Color.clear
+        Color.clear
             .frame(width: artworkHeight * 16 / 9)
             .frame(minHeight: artworkHeight, maxHeight: .infinity)
             .overlay {
-                FallbackAsyncImage(
-                    references: source.references, variant: .landscapeCard,
-                    artworkPolicy: source.policy,
-                    asyncFallbackURL: source.fallbackURL, pinIdentity: source.pinIdentity
-                ) {
+                info.thumbnail(policy: artworkPolicy) {
                     ZStack {
                         Rectangle().fill(Color.primary.opacity(0.08))
                         Image(systemName: "play.rectangle.fill")
@@ -1539,20 +1528,6 @@ private struct PlozziOSUpNextCard: View {
             .blur(radius: info.blurThumbnail ? 18 : 0)
             .clipShape(RoundedRectangle(cornerRadius: metrics.landscapeArtworkCornerRadius))
             .accessibilityHidden(true)
-    }
-
-    private func countdown(remaining: TimeInterval) -> some View {
-        ZStack {
-            Circle()
-                .stroke(Color.primary.opacity(0.25), lineWidth: 3)
-            Circle()
-                .trim(from: 0, to: min(max(remaining / max(countdownDuration, 1), 0), 1))
-                .stroke(Color.primary, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-            Text(Int(ceil(remaining)), format: .number)
-                .font(.caption.monospacedDigit().bold())
-        }
-        .frame(width: 32, height: 32)
     }
 }
 #endif
