@@ -60,6 +60,7 @@ final class UpNextPresentationDecisionTests: XCTestCase {
         model.currentSeconds = 280
         model.skipSegments.seekLanding = .init(segmentID: "credits", isWithinGrace: false)
         XCTAssertFalse(model.upNextActive)
+        XCTAssertFalse(model.isInTerminalCredits)
         model.skipSegments.seekLanding = .init(segmentID: "credits", isWithinGrace: true)
         XCTAssertTrue(model.upNextActive)
         XCTAssertTrue(model.shouldPresentUpNextPassively)

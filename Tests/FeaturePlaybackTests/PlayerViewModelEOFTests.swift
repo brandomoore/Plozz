@@ -2316,7 +2316,14 @@ final class PlayerViewModelEOFTests: XCTestCase {
             model.controls.currentSeconds = engine.currentTime
             model.controls.skipSegments.segments = [.init(kind: .credits, start: 745, end: 900)]
             XCTAssertTrue(model.controls.isInTerminalCredits)
-            await model.stop(advancingTo: advancing ? next : nil)
+            model.dismissActiveSkipSegment()
+            XCTAssertNil(model.controls.activeSkipSegment)
+            XCTAssertTrue(model.controls.upNextActive)
+            if advancing {
+                model.selectUpNextCard()
+                XCTAssertEqual(model.pendingNextEpisode, next)
+            }
+            await model.stop(advancingTo: model.pendingNextEpisode)
             XCTAssertEqual(stopped.onlyCall?.percent ?? 0, advancing ? 100 : 750 / 900.75 * 100, accuracy: 0.001)
             let reports = await provider.reports
             XCTAssertEqual(reports.last?.progress.positionSeconds, 750)

@@ -688,6 +688,13 @@ public final class PlayerControlsModel {
     /// as a deliberate jump into the segment and therefore respect by offering no
     /// button at all. Drives whether the in-player Skip button is shown/focusable.
     public var activeSkipSegment: MediaSegment? {
+        guard let segment = seekEligibleSegment,
+              segment.id != skipSegments.dismissedSegmentID,
+              skipSegments.dismissedWindow?.overlaps(segment) != true else { return nil }
+        return segment
+    }
+
+    private var seekEligibleSegment: MediaSegment? {
         // A skip's own landing offers nothing until playback has actually moved
         // into whatever window begins there.
         if let landing = skipSegments.skippedLanding,
@@ -696,8 +703,6 @@ public final class PlayerControlsModel {
             return nil
         }
         guard let segment = skipSegments.segments.activeSkippable(at: currentSeconds) else { return nil }
-        if segment.id == skipSegments.dismissedSegmentID { return nil }
-        if skipSegments.dismissedWindow?.overlaps(segment) == true { return nil }
         // Deep-seek suppression: a seek that landed beyond the grace window of
         // this exact segment means the viewer jumped *into* it on purpose — honor
         // the seek and surface nothing. (Grace-window landings keep the segment so
@@ -736,11 +741,10 @@ public final class PlayerControlsModel {
 
     // MARK: Up Next presentation
 
-    /// The active skippable segment when it is the closing **credits** (not an
-    /// intro). Factors in deep-seek suppression via ``activeSkipSegment``, so a
-    /// deliberate deep seek into credits returns `nil` (the seek is respected).
+    /// Dismissing the Skip button does not move playback out of the credits.
+    /// Deliberate deep seeks and a skip's own landing still suppress the handoff.
     public var activeCreditsSegment: MediaSegment? {
-        guard let segment = activeSkipSegment, segment.kind == .credits else { return nil }
+        guard let segment = seekEligibleSegment, segment.kind == .credits else { return nil }
         return segment
     }
 

@@ -1005,6 +1005,7 @@ videos, without opening a stream for it. Outside a playlist it offers the next
 episode, if there is one. Standalone movies and final playlist entries have no card.
 Advancing to the queued successor during terminal credits completes the outgoing
 episode even if its credits begin before the usual watched-percentage cutoff.
+Dismissing Skip Credits does not change that result or mark an ordinary exit as watched.
 A whole-second marker end can match fractional EOF, but never across a known
 following scene, chapter or marker.
 A finite earlier window retains its normal Skip Credits behavior and
