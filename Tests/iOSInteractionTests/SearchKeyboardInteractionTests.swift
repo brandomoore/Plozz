@@ -33,7 +33,7 @@ final class SearchKeyboardInteractionTests: XCTestCase {
 
     func testBlankSpaceDismissesKeyboardBeforeEnteringQuery() {
         let field = launch()
-        XCTAssertEqual(field.placeholderValue, "Movies, shows, and people")
+        XCTAssertEqual(field.placeholderValue, "Titles, people, and studios")
         assertKeyboardDismissed()
         focus(field)
         tapBelowHeader(field)
@@ -62,6 +62,23 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(portrait.waitForExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, "Alex Rivera")
+    }
+
+    func testStudioOpensCreditedMovieWithoutTitleMatchAndKeepsQueryOnReturn() {
+        let field = launch(arguments: ["--studio-search", "--search-kids"])
+        focus(field)
+        field.typeText("Pixar")
+        let studios = app.buttons["search-scope-studios"]
+        XCTAssertTrue(studios.waitForExistence(timeout: 8))
+        studios.tap()
+        let studio = app.buttons["search-studio-studio:pixar"]
+        XCTAssertTrue(studio.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        studio.tap()
+        XCTAssertTrue(result("up").wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(result("up").label.contains("Up"))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(studio.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Pixar")
     }
 
     func testNamesakePortraitsOpenDistinctFilmographies() {
@@ -282,7 +299,7 @@ final class SearchKeyboardInteractionTests: XCTestCase {
     func testHiddenAndKidsProfilesStayLibraryOnly() {
         for arguments in [[], ["--search-with-discover", "--search-kids"]] {
             let field = launch(arguments: arguments)
-            XCTAssertTrue(app.staticTexts["Find titles, cast, and crew across your libraries."].exists)
+            XCTAssertTrue(app.staticTexts["Find titles, people, and studios across your libraries."].exists)
             XCTAssertFalse(app.buttons["discover-filter-menu"].exists)
             focus(field)
             field.typeText("empty")

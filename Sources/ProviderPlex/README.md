@@ -91,6 +91,18 @@ It participates alongside the other
   Home-user token, never the server-scoped token, and rechecks identity after
   the cloud response before publishing an empty inventory.
 
+## Studio search
+
+The local server advertises `studio` as a string filter. Search the section's
+`/studio` facet with `type=1` and its **begins with** operator (query item
+`studio<`); `studio*` is not a supported filter. Use the facet's literal
+`title`, not its encoded `key`, with the **is** operator (`studio=` as the
+query item name) on the section's `/all` endpoint. A suggestion requires an
+actual movie from the signed-in user's server session with that exact credit
+and section. Both routes use `X-Plex-Container-Start` and
+`X-Plex-Container-Size` headers. A mismatched movie is never displayed or
+counted toward further pages.
+
 ## Related card batches
 
 Related card reads support `LibraryItemBatchProviding` through the server's

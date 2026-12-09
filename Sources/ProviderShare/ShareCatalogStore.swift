@@ -106,6 +106,7 @@ actor ShareCatalogStore {
     /// costs one harmless empty-result query, not a correctness issue). Shared with
     /// `CatalogReadQueries` (which lazily populates it) via a reference box.
     private let localMetadataPresence = LocalMetadataPresence()
+    private var studioFacetCache = ShareStudioFacetCache()
     private var activeScanGeneration: UUID?
     private var pendingMergedSeriesLocalRepairs = Set<String>()
     /// Runtime-only credential-safe context used solely to materialize transport
@@ -160,6 +161,7 @@ actor ShareCatalogStore {
     /// transaction via the supplied closure at its original point.
     private func ensureOpen() {
         guard !isSuspended else { return }
+        if connection.isClosed { studioFacetCache = ShareStudioFacetCache() }
         let becameReady = connection.ensureOpen(legacyMetadataMigration: { conn in
             guard !self.enrichmentRepo.metadataMigrationComplete() else { return true }
             guard self.enrichmentRepo.migrateLegacyEnrichmentMetadata(),
@@ -2894,6 +2896,20 @@ actor ShareCatalogStore {
         ensureOpen()
         guard db != nil else { throw AppError.invalidResponse }
         return readQueries.libraryQueryFacets(in: library)
+    }
+
+    func movieStudios(matching query: String) async throws -> [LibraryStudio] {
+        guard await waitUntilResumed() else { throw CancellationError() }
+        ensureOpen()
+        guard db != nil else { throw AppError.invalidResponse }
+        return try readQueries.movieStudios(matching: query, cache: studioFacetCache)
+    }
+
+    func studioMovies(_ studio: LibraryStudio, page: PageRequest) async throws -> MediaPage {
+        guard await waitUntilResumed() else { throw CancellationError() }
+        ensureOpen()
+        guard db != nil else { throw AppError.invalidResponse }
+        return try readQueries.studioMovies(studio, page: page)
     }
 
     func libraryQueryEpisodes(in library: CatalogLibrary, offset: Int, limit: Int) async throws -> MediaPage {

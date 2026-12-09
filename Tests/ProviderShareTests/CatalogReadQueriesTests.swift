@@ -106,6 +106,55 @@ final class CatalogReadQueriesTests: XCTestCase {
             """))
     }
 
+    func testStudioLookupAndPagesUseOnlyVisibleLogicalMovieMetadata() throws {
+        let (conn, url) = openConnection()
+        defer { try? FileManager.default.removeItem(at: url) }
+        seedMovie(conn, relPath: "a.mkv", title: "Cars", movieKey: "cars-1080")
+        seedMovie(conn, relPath: "b.mkv", title: "Cars", movieKey: "cars-2160")
+        XCTAssertTrue(conn.exec("UPDATE assets SET movie_group_key='cars' WHERE title='Cars';"))
+        seedMovie(conn, relPath: "u.mkv", title: "Up")
+        seedMovie(conn, relPath: "l.mkv", title: "Legacy")
+        XCTAssertTrue(conn.exec("UPDATE assets SET movie_key=NULL WHERE rel_path='l.mkv';"))
+        seedMovie(conn, relPath: "other.mkv", title: "Other")
+        seedMovie(conn, relPath: "bad.mkv", title: "Corrupt field")
+        seedSeries(conn, key: "show", title: "Unrelated Show", firstSeen: 1, year: nil)
+
+        seedLocalField(conn, itemID: "f:a.mkv", field: .studios, valueJSON: #"["Pixar","Pixar"]"#)
+        seedLocalField(conn, itemID: "f:u.mkv", field: .studios, valueJSON: #"["Pixar"]"#)
+        seedLocalField(conn, itemID: "f:b.mkv", field: .studios, valueJSON: #"["Hidden version"]"#)
+        seedLocalField(conn, itemID: "series:show", field: .studios, valueJSON: #"["Hidden show"]"#)
+        seedLocalField(conn, itemID: "f:gone.mkv", field: .studios, valueJSON: #"["Hidden orphan","Pixar"]"#)
+        seedLocalField(conn, itemID: "f:other.mkv", field: .studios, valueJSON: #"["Other company"]"#)
+        seedLocalField(conn, itemID: "f:bad.mkv", field: .studios, valueJSON: #"["Hidden malformed",3]"#)
+        XCTAssertTrue(conn.exec("""
+            INSERT INTO metadata_values (item_id, field, source, value_json) VALUES
+            ('f:other.mkv','studios','filename','["Hidden fallback","Pixar"]'),
+            ('f:l.mkv','studios','filename','["Pixar"]');
+            """))
+
+        let queries = makeQueries(conn)
+        XCTAssertEqual(queries.search(query: "Pixar", limit: 10), [])
+        let studio = LibraryStudio(id: "Pixar", name: "Pixar")
+        let cache = ShareStudioFacetCache()
+        XCTAssertEqual(try queries.movieStudios(matching: "PIX", cache: cache), [studio])
+        XCTAssertEqual(try queries.movieStudios(matching: "Hidden", cache: cache), [])
+        XCTAssertEqual(try makeQueries(conn, normalizedReady: false).movieStudios(matching: "Pix", cache: cache), [])
+        let first = try queries.studioMovies(studio, page: .init(limit: 2))
+        let next = try queries.studioMovies(studio, page: .init(startIndex: first.endIndex, limit: 2))
+        XCTAssertEqual([first.startIndex, next.startIndex], [0, 2])
+        XCTAssertEqual([first.totalCount, next.totalCount], [3, 3])
+        let cards = first.items + next.items
+        XCTAssertEqual(cards.map(\.id), ["movie:cars", "f:l.mkv", "movie:up"])
+        XCTAssertTrue(cards.allSatisfy { $0.kind == .movie && $0.libraryID == ShareCatalogID.moviesLibrary })
+        XCTAssertEqual(first.items.first?.versions.count, 2)
+        XCTAssertFalse(next.hasMore)
+        XCTAssertTrue(conn.exec("DELETE FROM assets WHERE title='Cars';"))
+        let refreshed = try queries.studioMovies(studio, page: .init())
+        XCTAssertEqual(refreshed.items.map(\.id), ["f:l.mkv", "movie:up"])
+        XCTAssertTrue(conn.exec("DELETE FROM assets;"))
+        XCTAssertEqual(try queries.movieStudios(matching: "Pix", cache: cache), [])
+    }
+
 
     // MARK: - Recently Added ordering
 

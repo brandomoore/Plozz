@@ -281,7 +281,7 @@ final class SearchSectionTests: XCTestCase {
     func testSectionTitlesCarryExpectedEnglishDefaults() {
         let titles = SearchSection.Kind.allCases.map { resolved($0.title, in: "en") }
 
-        XCTAssertEqual(titles, ["Top Results", "Movies", "TV Shows", "Episodes", "Cast & Crew", "Other", "Not in Your Library"])
+        XCTAssertEqual(titles, ["Top Results", "Movies", "TV Shows", "Episodes", "Cast & Crew", "Studios", "Other", "Not in Your Library"])
     }
 
     func testAvailabilityCueCarriesExpectedEnglishDefault() {
@@ -383,6 +383,120 @@ final class SearchSectionTests: XCTestCase {
 
 @MainActor
 final class SearchViewModelTests: XCTestCase {
+    func testStudioOnlySearchPagesMoviesAcrossEnabledLibrariesWithoutTitleMatches() async throws {
+        let providers = ["one", "two"].map { StudioSearchStub(results: [], accountID: $0) }
+        let accounts = providers.map { ResolvedAccount(account: .init(id: $0.accountID, from: $0.session), provider: $0) }
+        for provider in providers {
+            provider.onPage = { studio, library, start in
+                XCTAssertEqual(studio.id, "native-\(provider.accountID)")
+                XCTAssertEqual(library, "films")
+                let movie = MediaItem(id: "\(provider.accountID)-\(start)", title: start == 0 ? "Up" : "Coco",
+                                      kind: .movie, providerIDs: ["Tmdb": start == 0 ? "14160" : "354912"], libraryID: library)
+                return .init(items: [movie], startIndex: start, totalCount: 2)
+            }
+        }
+        defer { for provider in providers { provider.onPage = nil } }
+        let model = SearchViewModel(accounts: accounts, debounceMilliseconds: 0,
+                                    disabledLibraryKeys: { ["one:hidden", "two:hidden"] })
+        model.query = "Pixar"
+        await model.search()
+        let sections = try XCTUnwrap(model.state.value)
+        XCTAssertEqual(sections.map(\.kind), [.topResults, .studios])
+        XCTAssertEqual(sections[0].studios, sections[1].studios)
+        let hit = try XCTUnwrap(sections[0].studios.first)
+        XCTAssertEqual(hit.name, "Pixar")
+        XCTAssertEqual(hit.sources.count, 2)
+        let movies = model.studioMovies(for: hit)
+        await movies.loadMore()
+        XCTAssertTrue(movies.hasMore)
+        XCTAssertEqual(movies.items.map(\.title), ["Up"])
+        await movies.loadMore()
+        XCTAssertEqual(movies.items.map(\.title), ["Up", "Coco"])
+        XCTAssertFalse(movies.hasMore)
+    }
+
+    func testStudioPageCannotPublishAfterLibraryIsHidden() async throws {
+        let provider = StudioSearchStub(results: [])
+        var hidden = Set<String>()
+        let account = ResolvedAccount(account: .init(id: provider.accountID, from: provider.session), provider: provider)
+        let model = SearchViewModel(accounts: [account], debounceMilliseconds: 0, disabledLibraryKeys: { hidden })
+        hidden.insert("\(provider.accountID):hidden")
+        model.query = "Pixar"
+        await model.search()
+        let hit = try XCTUnwrap(model.state.value?.first?.studios.first)
+        let movies = model.studioMovies(for: hit)
+        provider.onPage = { _, library, start in
+            hidden.insert("\(provider.accountID):\(library)")
+            return .init(items: [.init(id: "m", title: "Up", kind: .movie, libraryID: library)], startIndex: start, totalCount: 1)
+        }
+        defer { provider.onPage = nil }
+        await movies.loadMore()
+        XCTAssertFalse(movies.isAuthorized)
+        XCTAssertTrue(movies.items.isEmpty)
+        XCTAssertNil(model.state.value?.first?.studios.first)
+        XCTAssertFalse(model.studioMovies(for: hit).isAuthorized)
+    }
+
+    func testCombinedStudiosKeepNativeLabelsAndRemoveEarlierPagesAfterDeniedAccess() async throws {
+        let provider = StudioSearchStub(results: [])
+        provider.names = ["Pixar", "Pixar Animation Studios"]
+        let account = ResolvedAccount(account: .init(id: provider.accountID, from: provider.session), provider: provider)
+        let model = SearchViewModel(accounts: [account], debounceMilliseconds: 0,
+                                    disabledLibraryKeys: { ["\(provider.accountID):hidden"] })
+        model.query = "Pixar"
+        await model.search()
+        let hits = try XCTUnwrap(model.state.value?.first { $0.kind == .studios }?.studios)
+        XCTAssertEqual(model.state.value?.first?.studios, Array(hits.prefix(1)))
+        XCTAssertEqual(hits.filter { !$0.isCombined }.map(\.name), provider.names)
+        XCTAssertEqual(Set(hits.map(\.id)).count, 3)
+        let browse = model.studioMovies(for: try XCTUnwrap(hits.first(where: \.isCombined)))
+        provider.onPage = { studio, library, start in
+            if studio.name != "Pixar" { throw AppError.unauthorized }
+            return .init(items: [.init(id: "m", title: "Up", kind: .movie, libraryID: library)], startIndex: start, totalCount: 1)
+        }
+        await browse.loadMore()
+        XCTAssertEqual(browse.error, .unauthorized)
+        XCTAssertTrue(browse.items.isEmpty)
+        provider.onPage = { studio, library, start in
+            XCTAssertEqual(start, 0)
+            let movie = MediaItem(id: studio.id, title: studio.name == "Pixar" ? "Up" : "Coco", kind: .movie, libraryID: library)
+            return .init(items: [movie], startIndex: start, totalCount: 1)
+        }
+        await browse.loadMore()
+        XCTAssertNil(browse.error)
+        XCTAssertEqual(browse.items.map(\.title), ["Up", "Coco"])
+    }
+
+    func testTitleIsUsableWhileStudiosLoadAndLateFacetIsDiscardedAfterViewerChange() async {
+        let provider = StudioSearchStub(results: [.init(id: "m", title: "Pixar Shorts", kind: .movie, libraryID: "films")])
+        let account = ResolvedAccount(account: .init(id: provider.accountID, from: provider.session), provider: provider)
+        let release = AsyncStream<Void>.makeStream()
+        let waiting = expectation(description: "Studio lookup in flight")
+        provider.beforeLookup = {
+            waiting.fulfill()
+            for await _ in release.stream {}
+        }
+        var current = true
+        let model = SearchViewModel(accounts: [account], debounceMilliseconds: 0,
+                                    disabledLibraryKeys: { ["\(provider.accountID):hidden"] }, libraryIsCurrent: { current })
+        let visible = expectation(description: "Title published independently")
+        @MainActor func observe() {
+            if model.state.value?.first?.items.first?.id == "m" { visible.fulfill() }
+            else {
+                withObservationTracking { _ = model.state } onChange: { Task { @MainActor in observe() } }
+            }
+        }
+        model.query = "Pixar"
+        observe()
+        let search = Task { await model.search() }
+        await fulfillment(of: [visible, waiting], timeout: 5)
+        current = false
+        release.continuation.finish()
+        await search.value
+        current = true
+        XCTAssertFalse(model.state.value?.contains { $0.kind == .studios } == true)
+    }
+
     func testWeakHitsRecoverOnlyTheConfirmedSpacedTitleFromItsOwnEnabledLibrary() async {
         let owner = SearchStubProvider(results: [], providerKind: .plex, accountID: "owner")
         let peer = SearchStubProvider(results: [], accountID: "peer")
@@ -1146,7 +1260,25 @@ final class SearchViewModelTests: XCTestCase {
 }
 
 /// Minimal `MediaProvider` stub that only implements `search`.
-private final class SearchStubProvider: MediaProvider, @unchecked Sendable {
+private final class StudioSearchStub: SearchStubProvider, LibraryStudioProviding, @unchecked Sendable {
+    @MainActor var names = ["Pixar"]
+    @MainActor var beforeLookup: (@MainActor @Sendable () async -> Void)?
+    @MainActor var onPage: ((LibraryStudio, String, Int) throws -> MediaPage)?
+    func studioLibraries() async throws -> [MediaLibrary] {
+        [.init(id: "films", title: "Films", kind: .mixedLibrary), .init(id: "hidden", title: "Hidden", kind: .movie),
+         .init(id: "shows", title: "Shows", kind: .series)]
+    }
+    func movieStudios(matching query: String, in libraryID: String) async throws -> [LibraryStudio] {
+        XCTAssertEqual(libraryID, "films")
+        if let beforeLookup = await beforeLookup { await beforeLookup() }
+        return await names.map { .init(id: $0 == "Pixar" ? "native-\(accountID)" : $0, name: $0) }
+    }
+    func studioMovies(_ studio: LibraryStudio, in libraryID: String, page: PageRequest) async throws -> MediaPage {
+        try await MainActor.run { try XCTUnwrap(onPage)(studio, libraryID, page.startIndex) }
+    }
+}
+
+private class SearchStubProvider: MediaProvider, @unchecked Sendable {
     let kind: ProviderKind
     let session: UserSession
     /// The app account id this stub stands in for; the test pins it as the

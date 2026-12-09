@@ -419,19 +419,11 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
     }
 
     private func shortTitleMatches(_ title: String, kind: MediaItemKind, libraryID: String, limit: Int) async throws -> [MediaItem] {
-        struct Rule: Encodable { let field = "title"; let op = "contains"; let value: String }
-        struct Group: Encodable { let match = "all"; let rules: [Rule] }
-        struct Query: Encodable {
-            let source = "query"
-            let library_id: String
-            let type: String
-            let limit: Int
-            let skip_total = true
-            let groups: [Group]
-        }
         struct Page: Decodable { let items: [SiloItem] }
-        let budget = min(limit, 200)
-        let query = Query(library_id: libraryID, type: kind.rawValue, limit: budget, groups: [Group(rules: [Rule(value: title)])])
+        let budget = min(limit, SiloCatalogRuleQuery.maximumLimit)
+        let query = SiloCatalogRuleQuery(library_id: libraryID, type: kind.rawValue, limit: budget,
+                                         groups: [.init(rules: [.init(field: "title", op: "contains", value: title)])],
+                                         skip_total: true)
         let page: Page = try await client.request("/catalog/query", method: .post, body: JSONEncoder().encode(query))
         return page.items.prefix(budget).map { mapCatalogItem($0, libraryID: libraryID) }
     }
@@ -506,7 +498,7 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
         try await catalogDTOs(query, limit: limit).map { mapCatalogItem($0, libraryID: libraryID) }
     }
 
-    private func mapCatalogItem(_ dto: SiloItem, libraryID: String?) -> MediaItem {
+    func mapCatalogItem(_ dto: SiloItem, libraryID: String?) -> MediaItem {
         var item = map(dto, libraryID: libraryID)
         // Native catalog ID fields carry the same available IDs as detail.
         // An encoded content-ID anchor alone still needs the legacy fallback.

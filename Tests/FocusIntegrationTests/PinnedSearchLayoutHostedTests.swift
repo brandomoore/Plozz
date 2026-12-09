@@ -57,6 +57,7 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
                 let frame = card.convert(card.bounds, to: fixture.window)
                 return card.canBecomeFocused && fixture.window.bounds.intersects(frame)
             }
+
             return view.subviews.contains { hasMovie(in: $0) }
         }
         try await waitFor { hasMovie(in: fixture.window) }
@@ -66,6 +67,23 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         try await waitFor { !hasMovie(in: fixture.window) }
         XCTAssertEqual(bar.text, "Alex Rivera")
         XCTAssertIdentical(searchBar(in: fixture.window), bar)
+    }
+
+    func testStudioRouteShowsFocusableMovieAndReturnsToSearch() async throws {
+        let fixture = try await makeFixture()
+        defer { fixture.close() }
+        fixture.model.search.query = "Pixar"
+        try await waitFor { self.searchBar(in: fixture.window)?.scopeButtonTitles?.contains("Studios") == true }
+        let hit = try XCTUnwrap(fixture.model.search.state.value?.first?.studios.first)
+        fixture.model.path.append(hit)
+        func hasMovie(_ view: UIView) -> Bool {
+            if let card = view as? NativePosterButton, card.accessibilityLabel == "Up",
+               card.canBecomeFocused, fixture.window.bounds.intersects(card.convert(card.bounds, to: fixture.window)) { return true }
+            return view.subviews.contains(where: hasMovie)
+        }
+        try await waitFor { hasMovie(fixture.window) }
+        fixture.model.path.removeLast()
+        try await waitFor { self.searchBar(in: fixture.window)?.text == "Pixar" }
     }
 
     func testSearchHeaderDoesNotMoveTheNavigationContainerWhenChromeHides() async throws {
@@ -247,7 +265,8 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         var path = NavigationPath()
         var submittedTerm: String?
         let search = SearchViewModel(
-            accounts: [], debounceMilliseconds: 0,
+            accounts: [.init(account: .init(id: "fixture", from: SearchStudioFixture().session), provider: SearchStudioFixture())],
+            debounceMilliseconds: 0,
             seerSearch: { query in
                 let movie = MediaItem(id: "movie", title: "Movie", kind: .movie)
                 guard query == "Alex Rivera" else { return .init(items: [movie]) }

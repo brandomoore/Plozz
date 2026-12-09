@@ -836,6 +836,24 @@ public struct PlexClient: Sendable {
         ).MediaContainer.Directory ?? []
     }
 
+    func studioPage(sectionID: String, value: String, prefix: Bool, start: Int, limit: Int,
+                    sort: CoreModels.SortDescriptor = .default) async throws -> PlexMediaContainer {
+        var pageHeaders = headers
+        pageHeaders["X-Plex-Container-Start"] = String(start)
+        pageHeaders["X-Plex-Container-Size"] = String(limit)
+        // PMS advertises string operators `<=` (begins with) and `==` (is).
+        // The last `=` is the query separator, not part of the query item name.
+        var query: [URLQueryItem] = [.init(name: "type", value: "1"),
+                                     .init(name: prefix ? "studio<" : "studio=", value: value)]
+        if !prefix {
+            query += [.init(name: "sort", value: try Self.sortQuery(for: sort) + ",id:asc"),
+                      .init(name: "includeCollections", value: "0"), .init(name: "includeGuids", value: "1")]
+        }
+        let endpoint = Endpoint(path: "/library/sections/\(sectionID)/\(prefix ? "studio" : "all")",
+                                queryItems: query, headers: pageHeaders)
+        return try await decode(PlexMediaContainerResponse.self, endpoint).MediaContainer
+    }
+
     /// `GET /hubs/sections/{id}` — the library's promoted "hubs" (Recently Added,
     /// On Deck, "More in <Genre>", "Because you watched…", Top Rated, …).
     ///

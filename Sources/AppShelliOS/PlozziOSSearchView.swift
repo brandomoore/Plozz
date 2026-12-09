@@ -4,6 +4,7 @@ import CoreNetworking
 import CoreUI
 import FeatureHomeCore
 import FeatureSearchCore
+import FeatureSearch
 import SwiftUI
 
 extension EnvironmentValues {
@@ -121,6 +122,12 @@ private struct PlozziOSSearchPage: View {
             identitySources: appModel.identityIndex.identitySourcesProvider,
             titleIndex: appModel.identityIndex.identitySnapshotStore,
             disabledLibraryKeys: { [weak appModel] in appModel?.settings.homeVisibility.visibility.disabledKeys ?? [] },
+            libraryIsCurrent: { [weak appModel] in
+                guard let appModel else { return false }
+                return appModel.isActiveProfileAuthorized && audience == .init(appModel)
+                    && !appModel.isOfflineMode && !appModel.isChangingOfflineMode && !OfflineMode.shared.isEnabled
+                    && appModel.offlineMode.hasNetworkConnection != false
+            },
             seerSearch: search, seerRequestAvailability: availability
         ))
     }
@@ -161,7 +168,7 @@ private struct PlozziOSSearchPage: View {
                             ContentUnavailableView(
                                 "Search your libraries",
                                 systemImage: "magnifyingglass",
-                                description: Text("Find titles, cast, and crew across your libraries.")
+                                description: Text("Find titles, people, and studios across your libraries.")
                             )
                             .padding(.top, fieldBarHeight)
                         } else {
@@ -347,7 +354,7 @@ private struct PlozziOSSearchPage: View {
             .padding(.top, fieldBarHeight)
         case let .loaded(sections):
             PlozziOSSearchResults(sections: sections, selection: selection, headerHeight: fieldBarHeight,
-                                  recordItem: { record(.item($0)) }, openPerson: open) { scope in
+                                  recordItem: { record(.item($0)) }, openPerson: open, studioModel: viewModel.studioMovies) { scope in
                 selection = scope
                 isSearchFocused = false
             }
@@ -389,6 +396,7 @@ private struct PlozziOSSearchResults: View {
     let headerHeight: CGFloat
     let recordItem: (MediaItem) -> Void
     let openPerson: (SearchPerson) -> Void
+    let studioModel: (SearchStudio) -> StudioMoviesModel
     let onSelect: (SearchSection.Kind) -> Void
 
     var body: some View {
@@ -408,6 +416,23 @@ private struct PlozziOSSearchResults: View {
                 let peopleList = scope == .castAndCrew
                 LazyVGrid(columns: peopleList ? [GridItem(.flexible())] : columns, alignment: .leading,
                           spacing: sizeClass == .regular && !peopleList ? metrics.gridSpacing : 0) {
+                    ForEach(sections.first { $0.kind == scope }?.studios ?? []) { studio in
+                        NavigationLink {
+                            StudioMoviesView(studio: studio, model: studioModel(studio)) { movies in
+                                LazyVGrid(columns: columns, alignment: .leading) {
+                                    ForEach(movies, id: \.stablePresentationID) { movie in
+                                        PlozziOSSearchResultRow(item: movie, outsideLibrary: false,
+                                                                hasFollowingRow: movie != movies.last) { recordItem(movie) }
+                                    }
+                                }
+                            }
+                        } label: {
+                            SearchStudioLabel(studio)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("search-studio-\(studio.id)")
+                    }
                     ForEach(items, id: \.stablePresentationID) { item in
                         PlozziOSSearchResultRow(item: item, outsideLibrary: outside.contains(item.stablePresentationID),
                                                hasFollowingRow: !people.isEmpty || item.stablePresentationID != items.last?.stablePresentationID) {
@@ -530,9 +555,9 @@ private struct PlozziOSSearchFieldBar: View {
             Image(systemName: "magnifyingglass")
                 .plozzForeground(.secondary)
             TextField(
-                "Movies, shows, and people",
+                "Titles, people, and studios",
                 text: $query,
-                prompt: Text("Movies, shows, and people").foregroundColor(palette.secondaryText)
+                prompt: Text("Titles, people, and studios").foregroundColor(palette.secondaryText)
             )
             .focused($isFocused)
             .textFieldStyle(.plain)

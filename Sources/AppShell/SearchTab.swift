@@ -165,6 +165,9 @@ struct SearchTab: View {
                 identitySources: identitySources,
                 titleIndex: searchTitleIndex,
                 disabledLibraryKeys: { homeVisibility.visibility.disabledKeys },
+                libraryIsCurrent: {
+                    isProfileAuthorized() && profilesModel?.activeProfileID == profileID && discoveryScope == scope
+                },
                 seerSearch: searchesSeerr ? { @Sendable query in try await access.search(query) } : nil,
                 seerRequestAvailability: searchesSeerr ? { @Sendable item in await access.searchAvailability(item) } : nil
             ), spoilerSettings: spoilerSettings, isActive: isActiveTab && path.isEmpty, hasBrowse: allowed,

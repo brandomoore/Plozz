@@ -69,32 +69,7 @@ its local IP address and use a Windows account that has access to the folder.
 Find artwork and details for your movies and shows, use your own artwork and metadata files,
 or browse personal videos as folders. No media server required.
 
-### Naming local artwork
-
-The same filenames work on **all of the network shares listed above** when Plozz
-scans movies and TV shows. If you already organize files for Infuse, the common
-movie, series, season, and episode names below work without renaming them.
-
-| Artwork | Where to put it | Example |
-|---|---|---|
-| Movie poster | Beside the video, with the same filename before the extension | `Night Train (2024).mkv` + `Night Train (2024).jpg` |
-| Movie backdrop or logo | Beside the video, with `-fanart`, `-logo`, or `-clearlogo` after its name | `Night Train (2024)-fanart.jpg`, `Night Train (2024)-clearlogo.png` |
-| Series poster, backdrop, or logo | In the show folder, above its season folders | `Harbor Lights/poster.jpg`, `Harbor Lights/fanart.jpg`, `Harbor Lights/logo.png` |
-| Season poster | In the show folder, named for the season; or inside the season folder | `Harbor Lights/season 1-poster.jpg` or `Harbor Lights/Season 1/poster.jpg` |
-| Episode thumbnail | Beside the episode, with its filename before the extension, optionally followed by `-thumb` | `Harbor Lights S01E01.mkv` + `Harbor Lights S01E01.jpg` |
-
-In a folder for one movie, `poster.jpg` (or `folder.jpg`), `fanart.jpg`, and
-`clearlogo.png` work too. If several movies share a folder, use each video's
-filename so the image can't be assigned to the wrong title. Names are
-case-insensitive. Use JPEG, PNG, or WebP images. These rules describe scanned
-library titles, not custom icons for arbitrary folders in **Personal Videos**,
-or artwork supplied by a media server.
-
-To use your files before online artwork, choose **Settings → Appearance →
-Artwork → Prefer my library's artwork**. Check **Customize by view** if only
-one screen shows a different image. Refresh the share after adding or renaming
-files; you shouldn't need to refresh each time you open Plozz. An online image
-can still fill a missing or unreadable local image.
+See [local artwork and metadata](https://docs.plozz.app/metadata-and-ratings/#use-local-metadata-for-network-shares) for filenames and setup.
 
 ## Live TV and IPTV
 

@@ -10,7 +10,10 @@ ranks them with a shared policy.
   debounced input, per-section results, and `LoadState`-driven
   loading/empty/failure rendering.
 - `SearchSection` — mixed Top Results plus type filters for movies, shows,
-  episodes, cast and crew, and other supported video items. Requestable discovery titles retain
+  episodes, cast and crew, studios, and other supported video items. Studio hits
+  open movies credited to that studio in the viewer's enabled libraries, even
+  when the studio name isn't in the title. Discovery doesn't supply studio credits.
+  Requestable discovery titles retain
   their own availability and detail route.
 - `SearchDeduplicator` — collapses items that appear on multiple servers
   / accounts (same title + year + content type → one card with merged

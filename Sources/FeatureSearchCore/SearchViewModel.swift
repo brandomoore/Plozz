@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import CoreModels
+import CoreNetworking
 
 /// Drives the Search screen: holds the live query, debounces input, runs the
 /// provider search, and guards against stale (out-of-order) responses.
@@ -13,7 +14,31 @@ import CoreModels
 @Observable
 public final class SearchViewModel {
     public var query: String = ""
-    public private(set) var state: LoadState<[SearchSection]> = .idle
+    private var titleState: LoadState<[SearchSection]> = .idle
+    private var studioResults: [SearchStudio] = []
+    private var studioQuery = ""
+    private var studioLibraryKeys = Set<String>()
+    private var studioError: AppError?
+    private var lookingForStudios = false
+    public var state: LoadState<[SearchSection]> {
+        guard !studioResults.isEmpty, libraryIsCurrent(), studioLibraryKeys == disabledLibraryKeys(),
+              SearchPolicy.isCurrent(requestedQuery: studioQuery, liveQuery: query) else {
+            if case .empty = titleState {
+                if lookingForStudios { return .loading }
+                if let studioError { return .failed(studioError) }
+            }
+            return titleState
+        }
+        var sections = titleState.value ?? []
+        let top = sections.first ?? SearchSection(kind: .topResults, items: [])
+        // A broad prefix can match many companies. Keep a single browse entry
+        // in mixed results; the Studios scope owns the individual credits.
+        sections = [.init(kind: .topResults, items: top.items, people: top.people, studios: Array(studioResults.prefix(1)))]
+            + sections.dropFirst()
+        sections.insert(.init(kind: .studios, items: [], studios: studioResults),
+                        at: sections.dropFirst().first?.kind == .castAndCrew ? 2 : 1)
+        return .loaded(sections)
+    }
     private var loadedQuery: String?
     private var generation = 0
 
@@ -33,6 +58,7 @@ public final class SearchViewModel {
     /// Called only on the main actor (its `Set` result — `Sendable` — is what the
     /// per-account search tasks capture), so it needn't be `@Sendable` itself.
     private let disabledLibraryKeys: () -> Set<String>
+    private let libraryIsCurrent: @MainActor () -> Bool
     /// Optional Seerr (Overseerr/Jellyseerr) discovery search. When set, its hits
     /// are folded into a trailing "Not in Your Library" section — titles the user
     /// can request rather than play. Runs concurrently with the library search and
@@ -56,6 +82,7 @@ public final class SearchViewModel {
         titleIndex: IdentityIndexSnapshotStore? = nil,
         spellingCorrection: (@MainActor (SearchTitleTypo) -> String?)? = nil,
         disabledLibraryKeys: @escaping () -> Set<String> = { [] },
+        libraryIsCurrent: @escaping @MainActor () -> Bool = { true },
         seerSearch: (@Sendable (String) async throws -> MediaSearchPage)? = nil,
         seerRequestAvailability: (@Sendable (MediaItem) async -> MediaRequestAvailability?)? = nil,
         diagnostics: PerformanceDiagnostics = .shared,
@@ -68,6 +95,7 @@ public final class SearchViewModel {
         self.titleIndex = titleIndex
         self.spellingCorrection = spellingCorrection ?? SearchSpelling.correction
         self.disabledLibraryKeys = disabledLibraryKeys
+        self.libraryIsCurrent = libraryIsCurrent
         self.seerSearch = seerSearch
         self.seerRequestAvailability = seerRequestAvailability
         self.diagnostics = diagnostics
@@ -87,16 +115,61 @@ public final class SearchViewModel {
         generation += 1
         let currentGeneration = generation
         let searchQuery = LibrarySearchQuery(query)
+        let keys = disabledLibraryKeys()
+        studioResults = []
+        studioError = nil
+        lookingForStudios = libraryIsCurrent() && searchQuery.canSearchCredits
+            && accounts.contains { $0.provider is any LibraryStudioProviding }
+        async let studios: Void = updateStudios(query: searchQuery, keys: keys, generation: currentGeneration)
+        await searchTitles(searchQuery, keys: keys, currentGeneration: currentGeneration)
+        await studios
+    }
+
+    private func updateStudios(query: LibrarySearchQuery, keys: Set<String>, generation request: Int) async {
+        guard lookingForStudios else { return }
+        let current: @MainActor @Sendable () -> Bool = { [self] in
+            !Task.isCancelled && generation == request && libraryIsCurrent() && disabledLibraryKeys() == keys
+                && SearchPolicy.isCurrent(requestedQuery: query.text, liveQuery: self.query)
+        }
+        defer { if generation == request { lookingForStudios = false } }
+        do {
+            try await Task.sleep(for: debounce)
+            guard current() else { return }
+            let scope = LibraryMatchScope(accountIDs: Set(accounts.map(\.account.id)), disabledKeys: keys)
+            let studios = try await SearchStudio.find(query, accounts: accounts, scope: scope, current: current)
+            guard current() else { return }
+            studioQuery = query.text
+            studioLibraryKeys = keys
+            studioResults = studios.count > 1 ? [.combined(studios, query: query.text)] + studios : studios
+        } catch {
+            guard current(), !(error is CancellationError) else { return }
+            studioResults = []
+            studioError = error as? AppError ?? .unknown("")
+            PlozzLog.networking.debug("Could not search movie studios in the current libraries.")
+        }
+    }
+
+    public func studioMovies(for studio: SearchStudio) -> StudioMoviesModel {
+        let keys = disabledLibraryKeys()
+        let scope = LibraryMatchScope(accountIDs: Set(accounts.map(\.account.id)), disabledKeys: keys)
+        let allowed = studioLibraryKeys == keys && studioResults.contains(studio) && studio.sources.allSatisfy {
+            scope.allows(accountID: $0.accountID, libraryID: $0.libraryID)
+        }
+        return .init(studio: studio, accounts: accounts) { [disabledLibraryKeys, libraryIsCurrent] in
+            allowed && libraryIsCurrent() && disabledLibraryKeys() == keys
+        }
+    }
+
+    private func searchTitles(_ searchQuery: LibrarySearchQuery, keys: Set<String>, currentGeneration: Int) async {
         let indexedTitles = titleIndex?.titleLookup()
         let requested = searchQuery.text
-        let keys = disabledLibraryKeys()
         func isCurrent() -> Bool {
             !Task.isCancelled && generation == currentGeneration && keys == disabledLibraryKeys()
                 && SearchPolicy.isCurrent(requestedQuery: requested, liveQuery: query)
         }
 
         guard SearchPolicy.shouldSearch(requested) else {
-            state = .idle
+            titleState = .idle
             return
         }
 
@@ -106,11 +179,11 @@ public final class SearchViewModel {
         var metrics = PerformanceDiagnostics.Metrics()
         defer { span?.finish(Task.isCancelled ? .cancelled : outcome, metrics: metrics) }
         // Background refreshes must not remove the card owning an open menu or focus.
-        switch state {
+        switch titleState {
         case .loaded where loadedQuery == requested:
             break
         default:
-            state = .loading
+            titleState = .loading
         }
 
         // Start the discovery (Seerr) search concurrently with the library search
@@ -151,7 +224,7 @@ public final class SearchViewModel {
                     people: SearchPerson.matches(hits.people, query: searchQuery, limit: limit)
                 )
                 loadedQuery = requested
-                state = .loaded(partial)
+                titleState = .loaded(partial)
             }
         } catch let error as AppError {
             libraryError = error
@@ -199,7 +272,7 @@ public final class SearchViewModel {
 
         if !sections.isEmpty {
             loadedQuery = requested
-            state = .loaded(sections)
+            titleState = .loaded(sections)
             scheduleAvailabilityCueEnrichment(
                 requestedQuery: requested,
                 discoveryResults: discoveryItems,
@@ -208,9 +281,9 @@ public final class SearchViewModel {
         } else if let libraryError {
             // Nothing to show and the library search failed outright — surface the
             // error (matches prior behaviour). A Seerr-only failure just reads empty.
-            state = .failed(libraryError)
+            titleState = .failed(libraryError)
         } else {
-            state = .empty
+            titleState = .empty
         }
     }
 
@@ -218,8 +291,8 @@ public final class SearchViewModel {
     /// so affected cards just flip their watched badge, keeping the grid and the
     /// user's focus stable (no re-search).
     public func applyWatchedState(_ mutation: MediaItemMutation) {
-        guard case let .loaded(sections) = state else { return }
-        state = .loaded(sections.map { section in
+        guard case let .loaded(sections) = titleState else { return }
+        titleState = .loaded(sections.map { section in
             SearchSection(kind: section.kind, items: section.items.map { item in
                 mutation.applied(to: item)
             }, people: section.people)
@@ -248,9 +321,9 @@ public final class SearchViewModel {
             )
             guard !Task.isCancelled, !requestableSeriesKeys.isEmpty, let self else { return }
             guard SearchPolicy.isCurrent(requestedQuery: requestedQuery, liveQuery: self.query),
-                  case let .loaded(currentSections) = self.state
+                  case let .loaded(currentSections) = self.titleState
             else { return }
-            self.state = .loaded(currentSections.map { section in
+            self.titleState = .loaded(currentSections.map { section in
                 SearchSection(
                     kind: section.kind,
                     items: SearchSection.mergingDiscoveryAvailability(

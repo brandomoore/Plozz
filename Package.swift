@@ -516,7 +516,7 @@ let package = Package(
         ),
         .target(
             name: "FeatureSearchCore",
-            dependencies: ["CoreModels"]
+            dependencies: ["CoreModels", "CoreNetworking"]
         ),
         .target(
             name: "FeatureSearch",
@@ -986,6 +986,7 @@ let package = Package(
                 "FeaturePlayback",
                 "FeatureProfiles",
                 "FeatureSearchCore",
+                "FeatureSearch",
                 "FeatureSettings",
                 "FeatureWatchlistCore",
                 "MetadataKit",

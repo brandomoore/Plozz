@@ -179,6 +179,10 @@ final class CatalogConnection {
         """)
         apply("CREATE INDEX IF NOT EXISTS idx_metadata_values_item ON metadata_values(item_id);")
         apply("""
+        CREATE INDEX IF NOT EXISTS idx_movie_studio_candidates ON metadata_values(item_id)
+        WHERE field='studios' AND source IN ('localNFO','filename');
+        """)
+        apply("""
         CREATE TABLE IF NOT EXISTS metadata_enrichment_state(
             item_id TEXT PRIMARY KEY,
             local_version INTEGER,

@@ -204,6 +204,28 @@ final class ShareProviderCapabilityTests: XCTestCase {
         XCTAssertFalse(libraries.contains { $0.id == ShareCatalogID.tvLibrary })
     }
 
+    func testStudioLookupNeverStartsScanOrReadsHiddenMovieCatalog() async throws {
+        let coordinator = FakeCatalogCoordinator(reader: FakeCatalogReader())
+        let movies = ShareCatalogID.moviesLibrary
+        let studio = LibraryStudio(id: "Pixar", name: "Pixar")
+        for type: MediaShareLibraryConfiguration.ContentType in [.tvShows, .personalVideos, .movies] {
+            let provider = ShareProvider(session: makeSession(configuration: .init(name: "NAS", contentType: type)),
+                                         catalogCoordinator: coordinator)
+            let scope = type == .movies ? ShareCatalogID.tvLibrary : movies
+            let studios = try await provider.movieStudios(matching: "Pix", in: scope)
+            let page = try await provider.studioMovies(studio, in: scope, page: .init(startIndex: 2))
+            XCTAssertTrue(studios.isEmpty)
+            XCTAssertEqual(page, MediaPage(items: [], startIndex: 2, totalCount: 0))
+        }
+        XCTAssertTrue(coordinator.catalogReaderRequests.isEmpty)
+        let provider = ShareProvider(session: makeSession(configuration: .init(name: "NAS", contentType: .movies)),
+                                     catalogCoordinator: coordinator)
+        let available = try await provider.studioLibraries()
+        XCTAssertEqual(available.map(\.id), [movies])
+        _ = try await provider.movieStudios(matching: "Pix", in: movies)
+        XCTAssertEqual(coordinator.catalogScanRequests, [false])
+    }
+
     func testAnimeWorkScopeRequiresAnEnabledMovieOrAnimeLibrary() {
         let configuration = MediaShareLibraryConfiguration(name: "Anime", contentType: .anime)
         let movies = "share:\(ShareCatalogID.moviesLibrary)"

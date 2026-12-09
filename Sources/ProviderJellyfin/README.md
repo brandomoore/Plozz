@@ -355,6 +355,16 @@ covers full Int64 boundaries, exact IDs above 2^53, malformed IDs, library scope
 stable category identity after rows are reordered, and strict empty-envelope
 compatibility with refresh and cancellation.
 
+## Studio search
+
+`JellyfinLibraryStudios` searches `/Studios` by name in the signed-in user's
+movie library. Emby can return a zero facet total on a nonempty page, and can
+serialize studio IDs as strings in the index but integers in movie credits.
+Each suggestion requires a scoped `StudioIds` movie result with the same ID and
+name. When `ParentId` identifies a nested folder, the movie's user-scoped
+ancestors must include the library. A page with unrelated rows ends browsing
+at the verified subset; its server total no longer describes that subset.
+
 ## Library alphabet navigation
 
 The A–Z index first requests the library's total with `Limit=0`. A valid response

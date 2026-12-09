@@ -83,7 +83,15 @@ public struct SearchView: View {
                 .accessibilityHidden(true)
         }
         #endif
-        .searchable(text: $viewModel.query, prompt: "Movies, shows, and people")
+        .navigationDestination(for: SearchStudio.self) { hit in
+            let model = viewModel.studioMovies(for: hit)
+            StudioMoviesView(studio: hit, model: model) { items in
+                SearchCards(items: items, outside: [], spoilerSettings: spoilerSettings,
+                            people: [], studios: [], focusedID: $focusedResultID, onSelectPerson: nil,
+                            onSelect: { if model.isAuthorized { onSelect($0) } })
+            }
+        }
+        .searchable(text: $viewModel.query, prompt: "Titles, people, and studios")
         #if !os(tvOS)
         .searchScopes($scope) {
             ForEach(scopes, id: \.self) { kind in Text(kind.title).tag(kind) }
@@ -142,6 +150,7 @@ public struct SearchView: View {
             SearchCards(
                 items: items, outside: outside, spoilerSettings: spoilerSettings,
                 people: sections.first { $0.kind == selected }?.people ?? [],
+                studios: sections.first { $0.kind == selected }?.studios ?? [],
                 focusedID: $focusedResultID, onSelectPerson: onSelectPerson, onSelect: onSelect
             )
             .padding(.horizontal, PlozzTheme.Metrics.screenPadding)
@@ -262,6 +271,7 @@ private struct SearchCards: View {
     let outside: Set<String>
     let spoilerSettings: SpoilerSettings
     let people: [SearchPerson]
+    let studios: [SearchStudio]
     let focusedID: FocusState<String?>.Binding
     let onSelectPerson: ((SearchPerson) -> Void)?
     let onSelect: (MediaItem) -> Void
@@ -270,6 +280,10 @@ private struct SearchCards: View {
 
     var body: some View {
         LazyVGrid(columns: metrics.posterColumns, alignment: .leading, spacing: metrics.gridSpacing) {
+            ForEach(studios) { studio in
+                NavigationLink(value: studio) { SearchStudioLabel(studio) }
+                    .focused(focusedID, equals: studio.id)
+            }
             ForEach(presentedItems, id: \.stablePresentationID) { item in
                 let subtitle = subtitle(for: item)
                 let cue = outside.contains(item.stablePresentationID)
@@ -303,7 +317,9 @@ private struct SearchCards: View {
             }
         }
         .padding(.vertical, metrics.sectionTitleSpacing)
+        #if os(tvOS)
         .focusSection()
+        #endif
         .onChange(of: focusedID.wrappedValue) { previous, current in
             if current == nil { focusedOrder = [] }
             else if previous == nil { focusedOrder = items.map(\.stablePresentationID) }

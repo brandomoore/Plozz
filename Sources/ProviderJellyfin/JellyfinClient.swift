@@ -1305,6 +1305,41 @@ public struct JellyfinClient: Sendable {
 
     // MARK: Search
 
+    func studioNames(userID: String, libraryID: String, prefix: String, start: Int,
+                     limit: Int) async throws -> JellyfinStudioPage<NamedReferenceDto> {
+        let query: [URLQueryItem] = [
+            .init(name: "UserId", value: userID), .init(name: "ParentId", value: libraryID),
+            .init(name: "Recursive", value: "true"), .init(name: "IncludeItemTypes", value: "Movie"),
+            .init(name: "SearchTerm", value: prefix), .init(name: "NameStartsWith", value: prefix),
+            .init(name: "StartIndex", value: String(start)), .init(name: "Limit", value: String(limit)),
+            .init(name: "SortBy", value: "SortName,Id"), .init(name: "SortOrder", value: "Ascending")
+        ]
+        return try await http.decode(JellyfinStudioPage<NamedReferenceDto>.self,
+            from: Endpoint(path: "/Studios", queryItems: query, headers: authHeaders), baseURL: baseURL)
+    }
+
+    func studioMovies(userID: String, libraryID: String, studioID: String, page: PageRequest,
+                      limit: Int) async throws -> JellyfinStudioPage<BaseItemDto> {
+        let query: [URLQueryItem] = [
+            .init(name: "ParentId", value: libraryID), .init(name: "Recursive", value: "true"),
+            .init(name: "IncludeItemTypes", value: "Movie"), .init(name: "StudioIds", value: studioID),
+            .init(name: "Fields", value: "Studios,ParentId,ProviderIds,OriginalTitle,PrimaryImageAspectRatio"),
+            .init(name: "StartIndex", value: String(page.startIndex)), .init(name: "Limit", value: String(limit)),
+            .init(name: "SortBy", value: try Self.sortBy(for: page.sort.field) + ",Id"),
+            .init(name: "SortOrder", value: Self.sortOrder(for: page.sort.direction)),
+            .init(name: "EnableTotalRecordCount", value: "true")
+        ]
+        return try await http.decode(JellyfinStudioPage<BaseItemDto>.self,
+            from: Endpoint(path: "/Users/\(userID)/Items", queryItems: query, headers: authHeaders), baseURL: baseURL)
+    }
+
+    func studioMovie(_ movieID: String, belongsTo libraryID: String, userID: String) async throws -> Bool {
+        struct Ancestor: Decodable { let Id: String }
+        let endpoint = Endpoint(path: "/Items/\(movieID)/Ancestors", queryItems: [.init(name: "UserId", value: userID)],
+                                headers: authHeaders)
+        return try await http.decode([Ancestor].self, from: endpoint, baseURL: baseURL).contains { $0.Id == libraryID }
+    }
+
     func embyCatalogCandidates(userID: String, tmdbIDs: [Int], type: String, parentID: String?) async throws -> [BaseItemDto] {
         guard providerKind == .emby, !tmdbIDs.isEmpty, tmdbIDs.count <= 20 else { throw AppError.invalidResponse }
         var query = [
