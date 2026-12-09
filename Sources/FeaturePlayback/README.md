@@ -745,6 +745,12 @@ requested variant ahead of other tracks in the same language; subtitle
 preferences and selection IDs are independent. Locale extensions such as calendar
 preferences are not track-language details. This preserves metadata actually
 supplied by the provider/engine, not distinctions missing from that metadata.
+With **Remember audio per series** enabled, a manual selection also carries its
+role (regular, commentary, or audio description), name, channel count, and codec.
+Each episode matches its own tracks, including during autoplay. Untagged tracks
+need a distinguishable match; falling back for one episode does not change the
+saved choice.
+
 Primary and secondary subtitle menus retain these distinctions together with
 localized Forced, SDH, Commentary, and auto-detection qualifiers and bitmap format
 hints. For example, two forced French tracks titled `French (VFF)` and

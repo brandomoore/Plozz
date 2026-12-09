@@ -34,6 +34,84 @@ public struct RememberedMovieAudio: Codable, Hashable, Sendable {
     private static func digest(_ value: String) -> Data { Data(SHA256.hash(data: Data(value.utf8))) }
 }
 
+/// Episode-local stream indices are deliberately not part of a series preference.
+public struct RememberedSeriesAudio: Codable, Hashable, Sendable {
+    public let language: String?
+    private let mix: Mix?
+    public var hasMix: Bool { mix != nil }
+
+    public init(language: String) {
+        self.language = AudioLanguagePolicy.tag(language)
+        mix = nil
+    }
+
+    public init?(track: MediaTrack) {
+        guard track.kind == .audio else { return nil }
+        let tag = AudioLanguagePolicy.trackLanguage(track)
+        language = tag == "und" ? nil : tag
+        let mix = Mix(track)
+        guard language != nil || mix.title != nil || mix.commentary || mix.described || mix.channels != nil else { return nil }
+        self.mix = mix
+    }
+
+    private struct Mix: Codable, Hashable, Sendable {
+        let title: String?
+        let commentary: Bool
+        let described: Bool
+        let channels: Int?
+        let codec: String?
+
+        init(_ track: MediaTrack) {
+            let names = [track.sourceTitle, track.displayTitle].compactMap(Self.normalized)
+            title = names.first { !TrackLabeling.isGenericTitle($0) }
+            let words = names.joined(separator: " ")
+            commentary = track.isCommentary || words.split { !$0.isLetter }.contains("commentary")
+            described = track.isVisualImpaired || words.contains("audio description") || words.contains("descriptive audio")
+            channels = track.channels.flatMap { $0 > 0 ? $0 : nil }
+            codec = Self.normalized(track.codec)
+        }
+
+        private static func normalized(_ value: String?) -> String? {
+            guard let text = value?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+            return text.lowercased()
+        }
+    }
+
+    /// Keep the language (including regional dub) and role first. Without a language,
+    /// require positive, unique evidence rather than treating an ordinal as a name.
+    public func match(in tracks: [MediaTrack]) -> MediaTrack? {
+        guard let mix else { return nil }
+        var best: MediaTrack?
+        var bestRank: [Int]?
+        for track in tracks where track.kind == .audio {
+            let languageRank: Int
+            if let language {
+                guard let rank = AudioLanguagePolicy.rank(track, for: language) else { continue }
+                languageRank = rank
+            } else {
+                let tag = AudioLanguagePolicy.trackLanguage(track)
+                guard tag == nil || tag == "und" else { continue }
+                languageRank = 0
+            }
+            let candidate = Mix(track)
+            guard candidate.commentary == mix.commentary, candidate.described == mix.described else { continue }
+            let named = mix.title != nil && mix.title == candidate.title
+            let layout = mix.channels != nil && mix.channels == candidate.channels
+            guard language != nil || named || layout || mix.commentary || mix.described else { continue }
+            let rank = [languageRank, layout ? 0 : 1, named ? 0 : 1,
+                        mix.codec != nil && mix.codec == candidate.codec ? 0 : 1]
+            if bestRank == rank {
+                if language == nil { best = nil }
+                else if track.isDefault { best = track }
+            } else if bestRank.map({ rank.lexicographicallyPrecedes($0) }) ?? true {
+                bestRank = rank
+                best = track
+            }
+        }
+        return best
+    }
+}
+
 /// A remembered subtitle decision for a series: either a concrete language to
 /// re-match on each episode, or an explicit **Off** (the viewer turned subtitles
 /// off and wants that to stick for the show). `nil` at the call sites means "no
@@ -57,12 +135,11 @@ public enum RememberedSubtitleSelection: Codable, Equatable, Sendable {
 }
 
 /// Remembered title choices for one profile; the legacy series type/key is retained.
-/// Audio and subtitles are stored by
-/// **language** (not track id, which differs per episode/file) so it re-resolves
-/// to a concrete track on each episode.
+/// Episode preferences describe a soundtrack or subtitle, never another episode's stream ID.
 public struct SeriesTrackPreference: Codable, Equatable, Sendable {
     /// Remembered audio language (ISO-639), or `nil` if the viewer never set one.
     public var audioLanguage: String?
+    public var seriesAudio: RememberedSeriesAudio?
     public var movieAudio: RememberedMovieAudio?
     /// Remembered subtitle decision, or `nil` if never set.
     public var subtitle: RememberedSubtitleSelection?
@@ -77,7 +154,7 @@ public struct SeriesTrackPreference: Codable, Equatable, Sendable {
 
     /// `true` when nothing is remembered, so the store can drop the entry instead
     /// of persisting empties.
-    public var isEmpty: Bool { audioLanguage == nil && movieAudio == nil && subtitle == nil && videoZoom == nil }
+    public var isEmpty: Bool { audioLanguage == nil && seriesAudio == nil && movieAudio == nil && subtitle == nil && videoZoom == nil }
 }
 
 /// Builds the per-series store keys. A profile can hold several servers (Plex +

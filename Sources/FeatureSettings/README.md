@@ -762,8 +762,10 @@ The former height-channel switch and **Rendering layout** picker are also remove
 including their Settings search results. Legacy profile flags and device layout
 values cannot enable conversion.
 
-**Remember audio language per series** stores only the selected language, not a
-specific audio track or format. Its label needs no explanatory footer.
+**Remember audio per series** matches a manual pick against each episode's
+language, commentary or audio-description role, track name, channel count and
+codec. Stream numbers never carry between files. An untagged track needs a
+distinguishable match; otherwise playback uses the usual audio defaults.
 **Preferred audio language** keeps generic French, Spanish, Portuguese and
 Chinese, alongside common regional dubs and explicitly identified Mandarin and
 Cantonese. It does not change the app language or subtitle preference.

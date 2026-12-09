@@ -106,7 +106,7 @@ final class SubtitleTrackControllerTests: XCTestCase {
         sut.selectAudioOption(id: 2)
         XCTAssertTrue(host.recordedAudioLanguage.isEmpty)
         XCTAssertEqual(sut.selectedAudioTrackID, 1, "Disc controls reflect confirmed playback, not an optimistic pick")
-        sut.queueImportedAudio(language: "ja")
+        sut.queueImportedAudio(.init(language: "ja"))
         XCTAssertEqual(engine.audioSelections.count, 1, "Series memory must not override disc navigation")
     }
     #endif
@@ -122,7 +122,7 @@ final class SubtitleTrackControllerTests: XCTestCase {
             sut.loadTrackOptions()
             switch action {
             case 0: sut.selectAudioOption(id: 4)
-            case 1: sut.queueImportedAudio(language: "jpn")
+            case 1: sut.queueImportedAudio(.init(language: "jpn"))
             default:
                 _ = sut.restoreStreamSnapshot(.init(audio: target, primary: nil, secondary: nil))
             }
@@ -564,7 +564,7 @@ final class SubtitleTrackControllerTests: XCTestCase {
         let (sut, host, engine) = makeSUT(engineKind: .plozzigen)
         engine.audioTracks = [audio(1, language: "en"), audio(2, language: "de")]
         engine.currentAudioTrackID = 1
-        sut.queueImportedAudio(language: "de")
+        sut.queueImportedAudio(.init(language: "de"))
         XCTAssertEqual(sut.selectedAudioTrackID, 2)
         XCTAssertEqual(engine.lastSelectedAudioID, 2)
         _ = host  // silence unused in some configs
@@ -574,7 +574,7 @@ final class SubtitleTrackControllerTests: XCTestCase {
         let (sut, _, engine) = makeSUT(engineKind: .plozzigen)
         engine.audioTracks = [audio(1, language: "en")]  // no German track yet
         engine.currentAudioTrackID = 1
-        sut.queueImportedAudio(language: "de")
+        sut.queueImportedAudio(.init(language: "de"))
         XCTAssertNil(sut.selectedAudioTrackID, "no match → nothing applied")
         XCTAssertTrue(engine.audioSelections.isEmpty)
         // The German track demuxes in later; the retry now applies it.

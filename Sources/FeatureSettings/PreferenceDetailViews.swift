@@ -990,7 +990,7 @@ struct PlaybackDetailView: View {
                         }
                     }
 
-                    Toggle("Remember audio language per series", isOn: $playback.settings.rememberAudioTrackPerSeries)
+                    Toggle("Remember audio per series", isOn: $playback.settings.rememberAudioTrackPerSeries)
                         .settingsSearchAnchor("remember-audio")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

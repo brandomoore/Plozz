@@ -192,10 +192,8 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
     /// `.original`, `false` → `.device`), migrated in the decoder below.
     public var audioLanguagePreference: AudioLanguagePreference
 
-    /// Remember the chosen **audio language** per series: switching audio on any
-    /// episode makes that language stick for every other episode of that series
-    /// (per profile). Stored by language, re-resolved to a concrete track per
-    /// episode. ON by default (mirrors Plex/Jellyfin).
+    /// Remember a manual soundtrack choice per series and profile; match the next
+    /// episode by language, role and mix rather than a file-local stream index.
     public var rememberAudioTrackPerSeries: Bool
 
     /// Remember the chosen **subtitle language (or Off)** per series, the subtitle

@@ -468,6 +468,7 @@ public struct PlaybackRequest: Hashable, Sendable {
     /// Opaque identity of the provider's selected physical source (not its playback session).
     public var audioSourceID: String?
     public var rememberedMovieAudio: RememberedMovieAudio?
+    public var rememberedSeriesAudio: RememberedSeriesAudio?
     /// Explicit stream for a verified manual choice, a regional match, or an untagged default.
     public var preferredAudioTrackID: Int?
     /// Silo identifies audio rows by audio-only ordinal, not the container stream index.
@@ -491,6 +492,7 @@ public struct PlaybackRequest: Hashable, Sendable {
     }
     public func preferredAudioTrack(in tracks: [MediaTrack]) -> MediaTrack? {
         rememberedMovieAudio?.match(in: tracks, copyID: audioSourceID)
+            ?? rememberedSeriesAudio?.match(in: tracks)
             ?? AudioLanguagePolicy.regionalTrack(preferredAudioLanguages, in: tracks)
     }
     /// Ordered ISO-639 subtitle languages to steer the engine's initial subtitle

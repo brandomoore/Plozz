@@ -182,7 +182,7 @@ final class SubtitleTrackController {
     /// A cross-server-imported audio language awaiting application — set when
     /// reconcile finds a remembered choice from another server but the engine's
     /// audio tracks aren't known yet. Applied on the next tracks arrival.
-    private var crossServerAudioImportLanguage: String?
+    private var crossServerAudioImport: RememberedSeriesAudio?
 
     /// Content-detected subtitle languages, keyed by track id. Filled when a text
     /// subtitle with no provider language tag is parsed for the overlay, so the
@@ -385,7 +385,7 @@ final class SubtitleTrackController {
 
     func recordManualAudioSelection(_ track: MediaTrack, request: PlaybackRequest?) {
         viewerChangedAudioThisSession = true
-        crossServerAudioImportLanguage = nil
+        crossServerAudioImport = nil
         host?.trackRecordAudioSelection(track, request: request)
     }
 
@@ -394,18 +394,19 @@ final class SubtitleTrackController {
     /// arrival) and at the end of `playResolved` (native). No-ops when the
     /// matching track is already active or no pending import is set.
     func applyImportedAudioIfPossible() {
-        guard let host, let language = crossServerAudioImportLanguage else { return }
+        guard let host, let choice = crossServerAudioImport else { return }
         let engine = host.trackEngine
         #if canImport(UIKit)
         guard engine.discMenu == nil else { return }
         #endif
-        guard let track = AudioLanguagePolicy.matchingTrack(language, in: engine.audioTracks) else { return }
+        guard let track = choice.match(in: engine.audioTracks)
+                ?? choice.language.flatMap({ AudioLanguagePolicy.matchingTrack($0, in: engine.audioTracks) }) else { return }
         guard track.id != activeAudioTrackID, track.id != pendingAudioTrackID else {
-            crossServerAudioImportLanguage = nil
+            crossServerAudioImport = nil
             return
         }
         guard host.trackSelectAudioTrack(track) else { return }
-        crossServerAudioImportLanguage = nil
+        crossServerAudioImport = nil
         pendingAudioTrackID = track.id
         selectedAudioTrackID = track.id
         loadTrackOptions()
@@ -413,8 +414,8 @@ final class SubtitleTrackController {
 
     /// Queue a cross-server audio import (from series-memory reconcile) and try
     /// to apply it immediately.
-    func queueImportedAudio(language: String) {
-        crossServerAudioImportLanguage = language
+    func queueImportedAudio(_ choice: RememberedSeriesAudio) {
+        crossServerAudioImport = choice
         applyImportedAudioIfPossible()
     }
 

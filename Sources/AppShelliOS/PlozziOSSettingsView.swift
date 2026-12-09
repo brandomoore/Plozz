@@ -2736,7 +2736,7 @@ struct PlozziOSPlaybackSettingsView: View {
                 .settingsSearchAnchor(category == .other ? "audio-language" : "audio-language-\(category.rawValue)")
             }
         }
-        Toggle("Remember audio language per series", isOn: $model.settings.rememberAudioTrackPerSeries)
+        Toggle("Remember audio per series", isOn: $model.settings.rememberAudioTrackPerSeries)
             .settingsSearchAnchor("remember-audio")
     }
 
