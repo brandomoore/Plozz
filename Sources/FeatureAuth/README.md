@@ -145,6 +145,10 @@ in the default suite.
   for Plozz's **Local Network** switch. This is not required for Plex sign-in or
   for a working remote or relay route. A denied local TCP path gets explicit
   instructions; a local timeout gets a conditional hint, not a permission diagnosis.
+  A restored account needs no separate startup permission check: iOS can prompt
+  when the phone first connects to its saved local server. Opening a configured
+  Plex library directly offers the same recovery on failed browse or recommendation
+  requests without sending the user back through setup.
   Nearby setup uses the Bonjour policy error for the same recovery. Returning
   from Settings retries the library load or nearby discovery/receiving; sending
   saved sign-ins still requires an explicit action.

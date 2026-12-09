@@ -3,6 +3,7 @@ import CoreModels
 import CoreNetworking
 import CoreUI
 import FeatureHomeCore
+@testable import FeatureSettings
 import Observation
 import SwiftUI
 import UIKit
@@ -13,6 +14,31 @@ import XCTest
 @MainActor
 final class LibraryPresentationTests: XCTestCase {
     private var capturedImage: CGImage?
+
+    func testConfiguredPlexLibraryShowsSettingsOnlyAfterAFailedLocalConnection() async throws {
+        let app = PlozziOSAppModel()
+        let local = try XCTUnwrap(URL(string: "http://192.168.1.2:32400"))
+        for (outcome, localRoutes, hubError, expectsSettings) in [
+            (LibraryPresentationProvider.Outcome.failed, [local], nil as AppError?, true),
+            (.failed, [], nil, false),
+            (.loaded, [local], nil, false),
+            (.loaded, [local], .serverUnreachable, false)
+        ] {
+            let provider = LibraryPresentationProvider(artwork: nil, outcome: outcome, hubError: hubError, kind: .plex, localRoutes: localRoutes)
+            try await withLibrary(provider: provider, appModel: app, size: .init(width: 390, height: 844),
+                                  sizeClass: .compact) { window, model in
+                for mode in [LibraryContentMode.titles, .recommended] {
+                    await model.setContentMode(mode)
+                    try await self.settle(window)
+                    let text = try self.capture(window, name: "configured-plex-\(mode)-\(outcome)-\(localRoutes.count)", scale: 2)
+                        .compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+                    XCTAssertEqual(text.contains("Try Again"), outcome == .failed || (mode == .recommended && hubError != nil), text)
+                    XCTAssertEqual(text.contains("Open Settings"), expectsSettings, text)
+                    XCTAssertEqual(text.contains("Turn on Local Network"), expectsSettings, text)
+                }
+            }
+        }
+    }
 
     func testSettingsScanCardGivesEachLibraryVerticalRowInsets() throws {
         let first = ShareScanState(name: "Movies", isScanning: true, directoriesScanned: 185, directoriesPending: 400)
@@ -978,7 +1004,7 @@ final class LibraryPresentationTests: XCTestCase {
         try await withPresentation(
             PlozziOSLibraryGridView(
                 viewModel: model, title: library.title, provider: provider, settings: appModel.settings
-            ),
+            ).environment(\.plexLocalNetworkProbe, { _ in .denied }),
             appModel: appModel, size: size, sizeClass: sizeClass, dynamicTypeSize: dynamicTypeSize,
             light: light, cardStyle: cardStyle, pushed: pushed
         ) { window in
@@ -1132,12 +1158,14 @@ private struct LibraryPresentationProvider: MediaProvider, CapabilityReporting, 
     var hubError: AppError?
     var collectionGate: LibraryPresentationCollectionGate?
     var kind: ProviderKind = .jellyfin
+    var localRoutes: [URL] = []
     var watchlistItems: [MediaItem] = []
     var titleItems: [MediaItem]?
     let capabilities: ProviderCapability = [.video, .libraryCollections, .videoPlaylists]
     var session: UserSession {
         UserSession(
-            server: MediaServer(id: "fixture", name: "Cinema", baseURL: URL(string: "https://library.example.test")!, provider: kind),
+            server: MediaServer(id: "fixture", name: "Cinema", baseURL: URL(string: "https://library.example.test")!,
+                                provider: kind, connectionURLs: localRoutes),
             userID: "viewer", userName: "Viewer", deviceID: "fixture", accessToken: "fixture"
         )
     }

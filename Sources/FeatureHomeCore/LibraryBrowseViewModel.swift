@@ -128,6 +128,7 @@ public final class LibraryBrowseViewModel {
     public private(set) var recommendationState: LoadState<[LibrarySection]> = .idle
     public private(set) var recommendationDiagnostic: LibraryLoadDiagnostic?
     public var recommendationError: AppError? { recommendationDiagnostic?.failures.first?.error }
+    public private(set) var recommendationsServerUnreachable = false
     public var browseDiagnostic: LibraryLoadDiagnostic? { queryPresentation.failureDiagnostic }
     public var collectionProgress: LibraryCollectionProgress? { queryPresentation.collectionProgress }
     public var collectionScanIncomplete: Bool { queryPresentation.collectionScanIncomplete }
@@ -212,6 +213,13 @@ public final class LibraryBrowseViewModel {
     public var isMediaShare: Bool { provider.kind == .mediaShare }
     /// Stable share id used to select this grid's status from ShareScanStatusModel.
     public var sourceServerID: String { provider.session.server.id }
+    /// An aggregate's session represents its first source, not necessarily the one that failed.
+    public var singleSourceServer: MediaServer? {
+        if let aggregate = provider as? AggregatedLibraryProvider,
+           let first = aggregate.sources.first,
+           aggregate.sources.contains(where: { $0.accountID != first.accountID }) { return nil }
+        return provider.session.server
+    }
     public private(set) var errorServers: [MediaServer] = []
 
     private func failureServers(for error: Error) -> [MediaServer] {
@@ -1272,6 +1280,11 @@ public final class LibraryBrowseViewModel {
         guard !Task.isCancelled, generation == recommendationGeneration,
               watchRevision == recommendationWatchRevision else { return }
         let firstError = failures.first?.error
+        if case (.failure, .failure, .failure) = (latestResult.result, watchingResult.result, hubResult.result) {
+            recommendationsServerUnreachable = failures.allSatisfy { $0.error == .serverUnreachable }
+        } else {
+            recommendationsServerUnreachable = false
+        }
         errorServers = failedServers
         recommendationDiagnostic = failures.isEmpty ? nil : .init(provider: provider.kind, failures: failures)
         if let recommendationDiagnostic {

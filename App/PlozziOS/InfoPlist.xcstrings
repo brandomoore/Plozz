@@ -242,7 +242,7 @@
       }
     },
     "NSLocalNetworkUsageDescription" : {
-      "comment" : "Shown when iOS asks permission to use the local network, which is how servers and shares are discovered.",
+      "comment" : "Shown when iOS asks to connect to a local media server or network share, or discover nearby devices for setup.",
       "extractionState" : "manual",
       "localizations" : {
         "ar" : {
@@ -290,7 +290,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Plozz uses your local network to discover media servers and network shares."
+            "value" : "Plozz uses your local network to connect to your media server or network shares and to find nearby devices for setup."
           }
         },
         "es" : {

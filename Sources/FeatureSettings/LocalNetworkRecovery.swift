@@ -78,11 +78,15 @@ enum PlexLocalNetworkCheck {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var plexLocalNetworkProbe: @Sendable (NWEndpoint) async -> PlexLocalNetworkCheck.Result = PlexLocalNetworkCheck.probe
+}
+
 package struct PlozziOSPlexNetworkRecovery: View {
     let server: MediaServer
     let failure: AppError
     let retry: () async -> Void
-    var probe = PlexLocalNetworkCheck.probe
+    @Environment(\.plexLocalNetworkProbe) private var probe
     @State private var outcome = PlexLocalNetworkCheck.Result.other
     @State private var revision = 0
 

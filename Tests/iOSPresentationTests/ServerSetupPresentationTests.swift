@@ -35,8 +35,8 @@ final class ServerSetupPresentationTests: XCTestCase {
         XCTAssertEqual(alternative, .other, "Don't ask for permission when a local connection succeeded.")
 
         for result: PlexLocalNetworkCheck.Result in [.denied, .timedOut, .other] {
-            var recovery = PlozziOSPlexNetworkRecovery(server: server, failure: .serverUnreachable) {}
-            recovery.probe = { _ in result }
+            let recovery = PlozziOSPlexNetworkRecovery(server: server, failure: .serverUnreachable) {}
+                .environment(\.plexLocalNetworkProbe, { _ in result })
             let image = try await render(VStack { Text("Server unavailable"); recovery }.padding(),
                                          size: .init(width: 390, height: 844), light: true)
             let text = try recognize(image).joined(separator: " ")
