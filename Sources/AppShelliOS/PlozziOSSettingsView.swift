@@ -2623,7 +2623,7 @@ struct PlozziOSPlaybackSettingsView: View {
                         }
                         .settingsSearchAnchor("up-next-lead")
                     } description: {
-                        Text("When credits can't be detected")
+                        Text("If the credits start earlier, the card appears then.")
                     }
                 }
             }

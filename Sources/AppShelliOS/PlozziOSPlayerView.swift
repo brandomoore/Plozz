@@ -106,11 +106,7 @@ struct PlozziOSPlayerView: View {
                 onPlayPause: { keyboardActions.playPause?() }
             )
 
-            if versionChoice.prompt != nil {
-                PlaybackVersionChoiceView(model: versionChoice)
-                    .plozzDialogSurface()
-                    .transition(.opacity)
-            } else if let viewModel {
+            if let viewModel {
                 PlayerView(
                     viewModel: viewModel,
                     showDiagnostics: appModel.settings.diagnostics.settings.isEnabled,
@@ -119,7 +115,9 @@ struct PlozziOSPlayerView: View {
                     onDismiss: orientation.close
                 )
                 .id(playerIdentity)
-                if viewModel.phase == .ready, !viewModel.showBringUpSpinner,
+                .disabled(versionChoice.prompt != nil)
+                .accessibilityHidden(versionChoice.prompt != nil)
+                if versionChoice.prompt == nil, viewModel.phase == .ready, !viewModel.showBringUpSpinner,
                    (!viewModel.isDiscMenuPlayback ||
                     viewModel.videoEngine.discMenu.map({ !$0.presentsMenu }) ?? true) {
                     PlozziOSPlayerControlsOverlay(
@@ -131,11 +129,15 @@ struct PlozziOSPlayerView: View {
                         onClose: { dismiss() }
                     )
                     .id(playerIdentity)
-                } else {
+                } else if versionChoice.prompt == nil {
                     closeButton
                 }
-            } else {
+            } else if versionChoice.prompt == nil {
                 closeButton
+            }
+            if versionChoice.prompt != nil {
+                PlayerVersionChoiceOverlay(model: versionChoice)
+                    .transition(.opacity)
             }
         }
         // The portrait pre-play list fades to black before the player rotates.
@@ -270,6 +272,7 @@ struct PlozziOSPlayerView: View {
                   handoffTask == nil else {
                 return
             }
+            let previousCancellation = versionChoice.lastPromptCancelledByViewer
             handoffTask = Task { @MainActor in
                 let next: MediaItem
                 do {
@@ -277,6 +280,9 @@ struct PlozziOSPlayerView: View {
                     next = try await prepareVersion(candidate, session: session)
                 } catch is CancellationError {
                     handoffTask = nil
+                    if versionChoice.lastPromptCancelledByViewer != previousCancellation, !Task.isCancelled,
+                       isPresented, isCurrentPlaybackSession, viewModel === outgoing,
+                       outgoing.restoreUpNextAfterCancelledChoice() { return }
                     if isPresented { dismiss() }
                     return
                 } catch {

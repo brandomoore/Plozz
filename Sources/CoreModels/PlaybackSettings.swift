@@ -173,21 +173,11 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
     /// when the viewer launched playback from a playlist.
     public var autoPlayNextPlaylistItem: Bool
 
-    /// Whether the "Up Next" card is offered during an episode's closing credits
-    /// when a next episode is queued. ON (default) shows a spoiler-safe card with
-    /// the next episode's thumbnail so you can advance with one press (and it
-    /// supersedes the Skip Credits button, since skipping to a black final frame
-    /// is pointless when intent is "play next"). OFF never shows the card; credits
-    /// fall back to the normal Skip Credits / natural-end auto-advance behaviour.
-    /// Only ever applies to episodes with a next episode — movies are unaffected.
+    /// Offers a manual shortcut when another episode is queued. Independent of
+    /// skipping credits within this episode and autoplay at the end.
     public var showUpNextCard: Bool
 
-    /// How many seconds before the end the Up Next card appears for content with
-    /// **no** closing-credits marker — local/SMB files (and anything the server
-    /// never analysed for segments). Server-marker content (Jellyfin/Plex) still
-    /// triggers on its real credits segment and ignores this. There's no reliable
-    /// way to detect where credits start in a bare file, so this mirrors how Kodi's
-    /// Up Next and Infuse behave: a fixed, user-tunable lead time. Default 30s.
+    /// How far before the end to offer Up Next unless the final credits start sooner.
     public var upNextLeadSeconds: Int
 
     /// The profile's default audio-language preference: original spoken language

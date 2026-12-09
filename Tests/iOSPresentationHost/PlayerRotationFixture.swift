@@ -84,6 +84,14 @@ struct PlayerRotationFixture: View {
             model.settings.playback.settings.autoPlayNextEpisode = false
             model.settings.playback.settings.showUpNextCard = true
             model.settings.playback.settings.upNextLeadSeconds = 90
+            if arguments.contains("--up-next-with-preview") {
+                model.settings.playback.settings.resumeRewindInterval = .off
+                model.settings.playback.settings.setSkipMarkersEnabled(true)
+                model.settings.playback.settings.setConfiguredSkipMode(.on, for: .credits, category: .tvShow)
+            }
+            if arguments.contains("--version-choice-fixture") {
+                model.settings.playback.settings.versionSelectionMode = .askEveryTime
+            }
         }
         if arguments.contains("--auto") { model.settings.playback.settings.orientation = .auto }
         if arguments.contains("--portrait") { model.settings.playback.settings.orientation = .portrait }
@@ -267,7 +275,10 @@ private struct RotationProvider: MediaProvider, StreamingQualityProviding {
             title: "Keyboard episode \(index)", kind: .episode, parentTitle: seriesTitle,
             seasonNumber: 1, episodeNumber: index,
             seriesID: "keyboard-series", seasonID: "keyboard-season", runtime: 180,
-            allowsTitleBasedMetadataMatching: false
+            allowsTitleBasedMetadataMatching: false,
+            versions: index == 2 && versionChoice ? [
+                .init(id: "next-1080", height: 1080), .init(id: "next-720", height: 720)
+            ] : []
         )
     }
     let probe: RotationLoadProbe
@@ -328,6 +339,9 @@ private struct RotationProvider: MediaProvider, StreamingQualityProviding {
     /// production overlay shows "Skip Intro" and the press must seek past the
     /// WHOLE window, not a ±skip interval.
     func mediaSegments(for itemID: String) async throws -> [MediaSegment] {
+        if itemID == "rotation", ProcessInfo.processInfo.arguments.contains("--up-next-with-preview") {
+            return [.init(kind: .credits, start: 135, end: 165)]
+        }
         guard ProcessInfo.processInfo.arguments.contains("--skip-player-fixture") else { return [] }
         return [MediaSegment(id: "fixture-intro", kind: .intro, start: 60, end: 90)]
     }

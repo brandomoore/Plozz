@@ -1173,7 +1173,7 @@ struct PlaybackDetailView: View {
                         SettingsStepper(
                             options: PlaybackSettings.upNextLeadSecondsOptions,
                             selection: $playback.settings.upNextLeadSeconds,
-                            label: "Time before the end", subtitle: "When credits can't be detected",
+                            label: "Time before the end", subtitle: "If the credits start earlier, the card appears then.",
                             verbatimTitle: { Duration.seconds($0).formatted(.units(allowed: [.seconds], width: .narrow)) }
                         ).settingsSearchAnchor("up-next-lead")
                     }

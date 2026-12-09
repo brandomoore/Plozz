@@ -81,13 +81,10 @@ struct PlayerPresentationBackFixture: View {
             ] as? UIFocusUpdateContext else { return }
             state.surfaceFocused = context.nextFocusedItem is PlayerInputView
         }
-        .onChange(of: state.player?.controls.upNextCard.isPresenting == true) { _, presenting in
-            // The episode runs out while the focused card waits for a manual Play.
-            guard presenting, ProcessInfo.processInfo.arguments.contains("--player-up-next-ends") else { return }
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(1))
-                state.engine.onEnded?()
-            }
+        .task {
+            guard ProcessInfo.processInfo.environment["PLOZZ_UP_NEXT_END_NOTIFICATION"] != nil else { return }
+            await state.endGate.wait()
+            if !Task.isCancelled { state.engine.onEnded?() }
         }
         .task {
             guard !started else { return }
@@ -112,7 +109,6 @@ struct PlayerPresentationBackFixture: View {
             marker("player-back-panel", String(state.player?.controls.isPanelOpen == true))
             if state.provider.nextEpisode != nil {
                 marker("player-back-selected-version", state.selectedVersion ?? "none")
-                marker("player-up-next-countdown", String(state.player?.controls.upNextCard.advanceAtSeconds != nil))
             }
             if state.provider.marker != nil, let player = state.player {
                 marker("player-marker-playhead", String(Int(player.controls.currentSeconds)))
@@ -151,6 +147,7 @@ private final class PlayerPresentationBackState {
     let preferences: VersionPreferenceStore
     let provider: PlayerPresentationBackProvider
     let engine = PlayerPresentationBackEngine()
+    let endGate = FixtureLoadGate(notificationKey: "PLOZZ_UP_NEXT_END_NOTIFICATION")
     var player: PlayerViewModel?
     var choice: PlaybackVersionChoiceModel?
     var makeCount = 0
@@ -174,6 +171,7 @@ private final class PlayerPresentationBackState {
         preferences = VersionPreferenceStore(defaults: defaults)
         if arguments.contains("--player-up-next-versions") {
             settings.settings.setSkipMarkersEnabled(true)
+            settings.settings.resumeRewindInterval = .off
             let endsUnderCard = arguments.contains("--player-up-next-ends")
             settings.settings.setConfiguredSkipMode(endsUnderCard ? .on : .autoDelay, for: .credits, category: .tvShow)
         }
@@ -281,7 +279,13 @@ private struct PlayerPresentationBackProvider: MediaProvider, CapabilityReportin
         )
     }
 
-    func mediaSegments(for itemID: String) async throws -> [MediaSegment] { marker.map { [$0] } ?? [] }
+    func mediaSegments(for itemID: String) async throws -> [MediaSegment] {
+        if offersNextEpisode, itemID == movie.id,
+           ProcessInfo.processInfo.arguments.contains("--up-next-with-preview") {
+            return [.init(kind: .credits, start: 7195, end: 7198)]
+        }
+        return marker.map { [$0] } ?? []
+    }
 
     func remoteSubtitleSearch(
         itemID: String, language: String, preference: SubtitleSearchPreference

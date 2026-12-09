@@ -91,6 +91,39 @@ public struct PlaybackVersionChoiceView: View {
     }
 }
 
+#if os(iOS)
+/// The full-screen player can inherit a browsing NavigationStack. Keep its Close
+/// action inside the player rather than installing it on that stack's toolbar.
+public struct PlayerVersionChoiceOverlay: View {
+    let model: PlaybackVersionChoiceModel
+    @Environment(\.themePalette) private var palette
+
+    public init(model: PlaybackVersionChoiceModel) { self.model = model }
+
+    public var body: some View {
+        if let prompt = model.prompt {
+            PlaybackVersionChoiceContent(model: model, prompt: prompt)
+                .safeAreaInset(edge: .top) {
+                    HStack {
+                        Button("Close", systemImage: "xmark") { model.cancelPrompt(prompt.id) }
+                            .plozziOSPageAction()
+                            .accessibilityIdentifier("version-choice-cancel")
+                        if !prompt.needsIntroduction {
+                            Text("Choose a version")
+                                .font(.headline)
+                                .accessibilityAddTraits(.isHeader)
+                        }
+                        Spacer()
+                    }
+                    .padding(.horizontal)
+                }
+                .background(palette.backgroundBase.ignoresSafeArea())
+                .tint(palette.accent)
+        }
+    }
+}
+#endif
+
 private struct PlaybackVersionChoiceContent: View {
     let model: PlaybackVersionChoiceModel
     let prompt: PlaybackVersionChoiceModel.Prompt

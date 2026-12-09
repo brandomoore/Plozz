@@ -1,4 +1,5 @@
 import XCTest
+import notify
 
 @MainActor
 final class PlayerPresentationBackRemoteTests: XCTestCase {
@@ -161,11 +162,31 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
         waitForLoadedSurface(app)
     }
 
+    func testSkipCreditsAndUpNextAreSeparatelyReachable() {
+        let app = launch(extra: ["--player-up-next-versions", "--up-next-with-preview"])
+        defer { app.terminate() }
+        let card = app.buttons["player-up-next"]
+        let skip = app.buttons["Skip Credits"]
+        waitUntil("Both controls must appear") { card.exists && skip.exists }
+        XCTAssertFalse(card.frame.intersects(skip.frame))
+        if skip.hasFocus { XCUIRemote.shared.press(.right) }
+        waitUntil("Play Next must be reachable") { card.hasFocus }
+        XCUIRemote.shared.press(.left)
+        waitUntil("Skip Credits must be reachable without dismissing the card") { skip.hasFocus && card.exists }
+        XCUIRemote.shared.press(.select)
+        waitUntil("Skipping to the preview must leave Play Next available") { !skip.exists && card.exists }
+        expect(app, "player-back-make-count", "1")
+        XCTAssertFalse(app.buttons["version-choice-high"].exists)
+    }
+
     func testEpisodeEndingUnderUpNextHandsFocusToVersions() {
-        let app = launch(extra: ["--player-up-next-versions", "--player-up-next-ends"])
+        let signal = "com.thatcube.Plozz.up-next.end.\(UUID().uuidString)"
+        let app = launch(extra: ["--player-up-next-versions", "--player-up-next-ends"],
+                         environment: ["PLOZZ_UP_NEXT_END_NOTIFICATION": signal])
         defer { app.terminate() }
         let next = app.buttons["player-up-next"]
         waitUntil("Up Next must receive native focus") { next.exists && next.hasFocus }
+        XCTAssertEqual(notify_post(signal), UInt32(NOTIFY_STATUS_OK))
         let high = app.buttons["version-choice-high"]
         waitUntil("Autoplay at the end must move focus from Up Next to the versions") { high.exists && high.hasFocus }
         XCUIRemote.shared.press(.down)
@@ -181,7 +202,6 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
         defer { app.terminate() }
         let next = app.buttons["player-up-next"]
         waitUntil("Up Next must receive native focus") { next.exists && next.hasFocus }
-        expect(app, "player-up-next-countdown", "true")
         XCUIRemote.shared.press(.select)
         let version = app.buttons["version-choice-low"]
         waitUntil("The remembered second row must own focus before Back") { version.exists && version.hasFocus }
@@ -191,7 +211,6 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
         }
         expect(app, "player-back-make-count", "1")
         expect(app, "player-back-stop-count", "0")
-        expect(app, "player-up-next-countdown", "false")
         XCUIRemote.shared.press(.select)
         waitUntil("The same episode's picker can be reopened") { version.exists && version.hasFocus }
     }
@@ -242,9 +261,10 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
         XCTAssertFalse(app.staticTexts["player-back-dismissed"].exists)
     }
 
-    private func launch(extra: [String] = []) -> XCUIApplication {
+    private func launch(extra: [String] = [], environment: [String: String] = [:]) -> XCUIApplication {
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
         app.launchArguments = ["--player-presentation-back-fixture"] + extra
+        app.launchEnvironment.merge(environment) { _, new in new }
         app.launch()
         return app
     }

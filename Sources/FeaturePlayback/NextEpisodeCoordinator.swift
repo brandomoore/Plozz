@@ -85,9 +85,8 @@ final class NextEpisodeCoordinator {
     @ObservationIgnored private var lastUpNextDiagAt = Date.distantPast
 
     /// How long before the end to prefetch the next episode when the provider's
-    /// `playbackInfo` is NOT idempotent (Jellyfin) and no closing-credits marker
-    /// opened the Up Next window — a safety net for marker-less servers so the
-    /// hand-off is still resolved ahead of time without orphaning a session early.
+    /// `playbackInfo` is NOT idempotent (Jellyfin) and we are not already
+    /// in terminal credits. An early manual offer must not mint a session.
     static let windowedNextPrefetchLeadTime: TimeInterval = 90
 
     init(
@@ -206,8 +205,7 @@ final class NextEpisodeCoordinator {
     }
 
     /// Starts the next-episode prefetch for a NON-idempotent provider (Jellyfin)
-    /// once the hand-off window has opened — the closing-credits marker (Up Next
-    /// active) or, as a fallback for marker-less servers, the last
+    /// once the hand-off window has opened — terminal credits or the last
     /// ``windowedNextPrefetchLeadTime`` seconds. Keeps the minted session fresh.
     /// Called on the progress cadence and when neighbor resolution completes.
     /// Idempotent providers use the eager path.
@@ -218,7 +216,7 @@ final class NextEpisodeCoordinator {
         let engine = host.upNextEngine
         let duration = engine.duration
         let remaining = duration - engine.currentTime
-        let windowOpen = controls.upNextActive
+        let windowOpen = (!controls.upNextCard.dismissed && controls.isInTerminalCredits)
             || (duration > 0 && remaining > 0 && remaining <= Self.windowedNextPrefetchLeadTime)
         guard windowOpen else { return }
         startNextEpisodePrefetch(trigger: trigger)
@@ -237,7 +235,7 @@ final class NextEpisodeCoordinator {
         guard durUnknown || (remaining > 0 && remaining <= 60) else { return }
         guard Date().timeIntervalSince(lastUpNextDiagAt) >= 8 else { return }
         lastUpNextDiagAt = Date()
-        let creditsStart = controls.skipSegments.segments.first { $0.kind == .credits }?.start
+        let creditsStart = controls.skipSegments.segments.last { $0.kind == .credits }?.start
         HandoffDiagnostics.emit("upnext-state cDur=\(Int(cDur)) cCur=\(Int(cCur)) eDur=\(Int(host.upNextEngine.duration)) remaining=\(Int(remaining)) creditsStart=\(creditsStart.map { Int($0) }.map(String.init) ?? "none") card=\(controls.upNextCard.info != nil) show=\(playbackSettings.showUpNextCard) marker=\(controls.hasCreditsMarker) nearEndByTime=\(controls.isNearEndByTime) active=\(controls.upNextActive) presenting=\(controls.upNextCard.isPresenting) lead=\(Int(controls.upNextCard.leadSeconds))")
     }
 

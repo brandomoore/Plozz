@@ -18,12 +18,12 @@ final class PlayerSkipMarkerHostedTests: XCTestCase {
                 showName: Text(verbatim: "Northbound"), metaLine: "S1 · E4",
                 thumbnailURLs: [], blurThumbnail: false
             )
-            model.upNextCard.isPresenting = true
+            model.upNextCard.presentation = .focused
             window.rootViewController = UIHostingController(rootView: ZStack {
                 Color.black
                 PlayerControls(model: model, palette: .dark, actions: .init(), onExitToSurface: {})
                     .allowsHitTesting(false)
-                UpNextCardView(model: model, palette: .dark, onPlayNext: {}, onDismiss: {}, onPlayPause: {})
+                UpNextCardView(model: model, palette: .dark, onPlayNext: {}, onDismiss: { _ in }, onPlayPause: {})
             })
             window.makeKeyAndVisible()
             window.layoutIfNeeded()

@@ -1370,11 +1370,18 @@ public final class PlayerViewModel {
         nextEpisodeCoordinator.expectsUnchangedDisplayMode(forNext: next)
     }
 
-    /// Advances to the resolved next episode (Up Next card Play / auto-advance).
+    /// Advances to the resolved next episode from the player's episode controls.
     /// Routes through ``playEpisode`` so the full-screen cover stays up (no flash).
     public func playNextEpisode() {
         guard let next = nextEpisode else { return }
         playEpisode(next)
+    }
+
+    public func selectUpNextCard() {
+        guard let info = controls.upNextCard.info, !controls.upNextCard.dismissed,
+              !didStop, pendingNextEpisode == nil, pendingContinueWatching == nil else { return }
+        controls.upNextCard.disposition = .advancing
+        playEpisode(info.episode)
     }
 
     /// Dismisses the Up Next card for the current episode without advancing
@@ -2525,10 +2532,6 @@ public final class PlayerViewModel {
     /// markers always win. Failures degrade silently to fewer markers. Runs once
     /// per load.
     private func loadSkipSegmentsIfEnabled() {
-        // Mirrored before the marker guard, not after: it describes the profile,
-        // not the segments, and a viewer with skipping and the Up Next card off
-        // would otherwise leave the container reading a stale default.
-        controls.upNextCard.autoPlayEnabled = playbackSettings.autoPlayNextEpisode
         let category = request.map { ContentClassifier.classify($0.item).subtitleCategory } ?? .other
         let modes = playbackSettings.skipMarkerModes(for: category)
         controls.skipModes = modes
@@ -3049,7 +3052,7 @@ public final class PlayerViewModel {
         // episode even when long credits begin before the percentage cutoff.
         // The provider stop and tracker samples still carry the real clock.
         let finishedAtCredits = episode != nil && episode?.id == nextEpisode?.id
-            && episode?.sourceAccountID == nextEpisode?.sourceAccountID && controls.creditsOwnedByUpNext
+            && episode?.sourceAccountID == nextEpisode?.sourceAccountID && controls.isInTerminalCredits
         stopSongWatch()
         endTemporarySpeedBoost()
         let suspendedPosition = foregroundReload.preservedPosition

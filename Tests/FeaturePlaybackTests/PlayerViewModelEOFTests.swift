@@ -409,10 +409,17 @@ final class PlayerViewModelEOFTests: XCTestCase {
                 XCTAssertEqual(model.controls.skipSegments.segments.first?.end, 250)
                 XCTAssertEqual(model.nextEpisode?.id, next.id)
                 model.controls.currentSeconds = 120
-                XCTAssertFalse(model.controls.upNextActive)
+                XCTAssertTrue(model.controls.upNextActive)
+                XCTAssertNil(model.pendingNextEpisode)
                 model.controls.currentSeconds = 275
-                XCTAssertFalse(model.controls.upNextActive)
+                XCTAssertTrue(model.controls.upNextActive)
+                XCTAssertNil(model.pendingNextEpisode)
                 XCTAssertNil(model.controls.activeSkipSegment)
+                model.selectUpNextCard()
+                XCTAssertEqual(model.pendingNextEpisode?.id, next.id)
+                XCTAssertTrue(model.restoreUpNextAfterCancelledChoice())
+                XCTAssertNil(model.pendingNextEpisode)
+                XCTAssertTrue(model.controls.upNextActive)
                 engine.currentTime = 300
                 engine.onEnded?()
                 XCTAssertEqual(model.pendingNextEpisode?.id, autoplay ? next.id : nil)
@@ -1056,7 +1063,7 @@ final class PlayerViewModelEOFTests: XCTestCase {
         }
     }
 
-    func testAutomaticSkipAndCreditsCountdownUseTheirOwnConfiguredDurations() {
+    func testAutomaticSkipUsesTheActiveMarkerDuration() {
         let controls = PlayerControlsModel()
         controls.skipModes = SkipMarkerModes(
             base: .autoDelay, automaticDelay: 13, automaticDelayOverrides: [.credits: 27]
@@ -1067,7 +1074,6 @@ final class PlayerViewModelEOFTests: XCTestCase {
         ]
         controls.currentSeconds = 20
         XCTAssertEqual(controls.automaticSkipDelay, 13)
-        XCTAssertEqual(controls.automaticUpNextDelay, 27)
         controls.currentSeconds = 110
         XCTAssertEqual(controls.automaticSkipDelay, 27)
     }
@@ -2260,7 +2266,7 @@ final class PlayerViewModelEOFTests: XCTestCase {
             model.controls.duration = engine.duration
             model.controls.currentSeconds = engine.currentTime
             model.controls.skipSegments.segments = [.init(kind: .credits, start: 745, end: 900)]
-            XCTAssertTrue(model.controls.creditsOwnedByUpNext)
+            XCTAssertTrue(model.controls.isInTerminalCredits)
             await model.stop(advancingTo: advancing ? next : nil)
             XCTAssertEqual(stopped.onlyCall?.percent ?? 0, advancing ? 100 : 750 / 900.75 * 100, accuracy: 0.001)
             let reports = await provider.reports

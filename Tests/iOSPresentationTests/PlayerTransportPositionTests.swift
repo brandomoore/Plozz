@@ -51,7 +51,7 @@ final class PlayerTransportPositionTests: XCTestCase {
             episode: .init(id: "next", title: "After Dark", kind: .episode, allowsTitleBasedMetadataMatching: false),
             showName: Text(verbatim: "Northbound"), metaLine: "S1 · E4", thumbnailURLs: [], blurThumbnail: false
         )
-        controls.upNextCard.isPresenting = true
+        controls.upNextCard.presentation = .passive
         let keyboard = PlozziOSPlayerKeyboardActions()
         let host = UIHostingController(rootView: PlozziOSPlayerControlsOverlay(
             viewModel: model, keyboardActions: keyboard,

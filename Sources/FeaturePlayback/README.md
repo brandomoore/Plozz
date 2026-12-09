@@ -962,8 +962,8 @@ choices remain exceptions. **Use default** removes a selected exception without
 changing other content rules, so subsequent shared-default edits reach it again.
 Disabled categories do not present skip buttons, skip automatically, or request
 community markers. Server markers can still load for the independently enabled
-Up Next card. Each automatic marker uses its configured immediate or 1–30-second
-delay, including the credits-based Up Next countdown when autoplay is enabled.
+Up Next card. Each automatic marker skip uses its configured immediate or 1–30-second
+delay and seeks only to that marker's end.
 Countdown deadlines and rings share that duration and remain tied to playback
 time, preserving pause, seek-entry, dismissal and focus behavior.
 
@@ -976,7 +976,7 @@ Every marker passes one coverage policy before it can drive the player
 (`SegmentPlausibility`, shared by server and community lists): a segment may
 cover at most half the known runtime, only an opening (`intro`, `recap`) may sit
 inside the opening, and an opening may not reach the final frame. A marker that
-fails is absent entirely — no button, no automatic skip and no Up Next window —
+fails cannot trigger a button, an automatic skip, or an early credits-based offer,
 so a server outro running from an intro's end to EOF cannot turn Skip into a jump
 through the episode. Contiguous same-kind pieces are coalesced (a server can split
 an intro at a chapter boundary), while exact duplicates collapse and windows with
@@ -996,11 +996,14 @@ dismisses to the video instead. None of these dismissals pause playback or
 leave a pending automatic skip.
 
 Separate credits windows remain separate: a mid-credits scene is not a duplicate
-marker. Up Next owns only a credits window that reaches the known playback
-duration, including an end reported at the whole second containing fractional
-EOF. A known following scene, chapter or marker prevents that rounding.
+marker. With **Show Up Next card** enabled and another episode queued, the card
+appears when the last marked credits start or the configured time before the
+end is reached, whichever comes first (30 seconds by default). Ignoring or
+dismissing the card does not advance playback, even during a post-credits preview.
 Advancing to the queued successor during terminal credits completes the outgoing
 episode even if its credits begin before the usual watched-percentage cutoff.
+A whole-second marker end can match fractional EOF, but never across a known
+following scene, chapter or marker.
 A finite earlier window retains its normal Skip Credits behavior and
 lands at its own end; neither a short unmarked tail nor a missing scene marker
 justifies skipping to the next item. Natural EOF still follows episode/playlist
@@ -1356,8 +1359,8 @@ full-player key delivery remains an unresolved interaction-test limitation.
 
 Mobile Up Next uses a tappable episode card with spoiler-aware artwork, the show
 name and episode metadata, plus a separate dismiss control. There is no separate
-Play button; selecting the card advances to the next episode. Its countdown still
-follows playback time. With playback controls hidden, the card rests at the
+Play button; selecting the card advances to the next episode. With playback
+controls hidden, the card rests at the
 bottom trailing corner with equal space to both player edges, clear of the
 camera and home indicator. Revealing the controls lifts the same card
 above the title and timeline; hiding them lowers it again. Play/pause and both
@@ -1366,9 +1369,10 @@ lifts for the transport overlay; its focus effect grows inward to keep both
 resting margins equal. It still yields to menus that take remote
 focus. When Up Next opens a version picker on Apple TV, the preferred file
 receives remote focus, including when the episode ends while the card is
-focused and autoplay advances. Back before the current episode ends returns to its
-paused player with Up Next focused and no automatic countdown; Select reopens
-the picker. Back from an initial version choice still closes the player.
+focused and autoplay advances. Cancelling the card's version choice before the
+current episode ends returns to the paused player on both platforms. On Apple TV,
+Up Next regains focus and Select reopens the picker. Cancelling an initial
+version choice still closes the player.
 Both platforms change position without sliding when Reduce Motion is on.
 The mobile thumbnail fills its content row, preserving equal outer insets even
 when the adjacent title wraps. Open player menus, expanded information cards
