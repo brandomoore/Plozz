@@ -86,9 +86,11 @@ public struct ProfileDraft: Equatable, Sendable {
         // A name or color edit must not restore a thumbnail replaced (or
         // removed) since the editor opened.
         let migratedWhileEditing = avatarPhotoSource == nil && avatarImageURL != nil && profile.avatarPhotoSource != nil
+        let hadPhoto = profile.avatarImageURL != nil || profile.avatarPhotoSource != nil
         if !migratedWhileEditing && (avatarPhotoSource == nil || avatarPhotoSource != profile.avatarPhotoSource) {
             profile.setAvatarPhoto(avatarImageURL, source: avatarPhotoSource)
         }
+        if hadPhoto && avatarImageURL == nil && avatarPhotoSource == nil { profile.avatarPhotoDeclined = true }
         profile.avatarEmoji = avatarEmoji
         profile.avatarEmojiColorIndex = avatarEmojiColorIndex
     }

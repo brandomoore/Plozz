@@ -89,6 +89,10 @@ public struct Profile: Codable, Hashable, Identifiable, Sendable {
     /// Credential-free public URL for a source-backed photo. Synced in place of a
     /// device-local cached thumbnail so peers can render it before their own refresh.
     public var avatarPhotoFallbackURL: String?
+    /// The viewer deliberately removed this profile's photo. Without it, a lost
+    /// photo and a chosen symbol look identical, and server refresh could not
+    /// restore one without overriding the other.
+    public var avatarPhotoDeclined: Bool?
 
     /// Optional emoji used as the profile avatar (opt-in). When non-nil the
     /// avatar renders this emoji as text on the colored tile — native Apple
@@ -874,6 +878,13 @@ extension Profile {
         avatarImageURL = url
         avatarPhotoSource = source
         avatarPhotoFallbackURL = Self.photoFallback(url, source: source, publicURL: publicURL)
+        if url != nil || source != nil { avatarPhotoDeclined = nil }
+    }
+
+    /// Whether a server refresh may restore this profile's photo: it shows no
+    /// photo or emoji, and the viewer never removed one.
+    public var awaitsServerPhoto: Bool {
+        avatarImageURL == nil && avatarPhotoSource == nil && avatarEmoji == nil && avatarPhotoDeclined != true
     }
 
     private static func photoFallback(_ url: String?, source: ProfilePhotoSource?, publicURL: String?) -> String? {

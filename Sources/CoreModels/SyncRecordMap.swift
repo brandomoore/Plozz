@@ -418,6 +418,7 @@ public struct ProfileSyncDTO: Codable, Hashable, Sendable {
     public var createdAt: Date
     public var avatarImageURL: String?
     public var avatarPhotoSource: ProfilePhotoSource?
+    public var avatarPhotoDeclined: Bool?
     public var avatarEmoji: String?
     public var avatarEmojiColorIndex: Int?
     /// The profile's PIN gate, if any. Synced on purpose: a lock that only
@@ -460,6 +461,7 @@ public struct ProfileSyncDTO: Codable, Hashable, Sendable {
         self.avatarImageURL = SyncURLSanitizer.sanitize(
             string: p.avatarPhotoSource == nil ? p.avatarImageURL : p.avatarPhotoFallbackURL)
         avatarPhotoSource = photoSources.synced(p.avatarPhotoSource)
+        avatarPhotoDeclined = p.avatarPhotoDeclined
         self.avatarEmoji = p.avatarEmoji
         self.avatarEmojiColorIndex = p.avatarEmojiColorIndex
         self.lock = p.lock
@@ -499,6 +501,7 @@ public struct ProfileSyncDTO: Codable, Hashable, Sendable {
         p.avatarEmoji = avatarEmoji
         p.avatarPhotoSource = avatarPhotoSource
         p.avatarPhotoFallbackURL = avatarPhotoSource == nil ? nil : cleanIncoming
+        p.avatarPhotoDeclined = avatarPhotoDeclined
         p.avatarEmojiColorIndex = avatarEmojiColorIndex
         let localRevision = existing.effectiveLockRevision
         if let incomingRevision = lockRevision {
@@ -554,6 +557,7 @@ public struct ProfileSyncDTO: Codable, Hashable, Sendable {
             isKidsProfile: isKidsProfile, isAwaitingSetup: isAwaitingSetup,
             plexHomeImportIdentity: plexHomeImportIdentity)
         if avatarPhotoSource != nil { profile.avatarPhotoFallbackURL = avatarImageURL }
+        profile.avatarPhotoDeclined = avatarPhotoDeclined
         return profile
     }
 }

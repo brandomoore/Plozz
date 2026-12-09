@@ -137,6 +137,14 @@ final class ServerPhotoRefresh {
             guard !localAccountIDs.contains(foreign.accountID) else { return false }
             if foreign.accountID == account.mediaLinkSourceID { return foreign.homeUserID == source.homeUserID }
             return account.server.provider == .plex && source.homeUserID != nil && foreign.homeUserID == source.homeUserID
+        }, restores: { profile in
+            let binding = account.server.provider == .plex ? profile.homeUserBinding(forPlexAccount: account.id) : nil
+            let imported = account.server.provider == .plex ? profile.plexHomeImportIdentity : nil
+            guard let homeUserID = source.homeUserID else {
+                return binding == nil && imported == nil && profile.linkedAccountID == account.id
+            }
+            if let binding { return binding.homeUserID == homeUserID }
+            return imported?.ownerUserID == account.userID && imported?.homeUserID == homeUserID
         }, legacySource: aliases.source)
         try hub.applyAccountPhoto(snapshot?.url, homeUserID: source.homeUserID, expected: account)
     }

@@ -70,6 +70,30 @@ final class FirstRunProfileSeedModelTests: XCTestCase {
         XCTAssertEqual(ProfileSyncDTO(profile: model.activeProfile).avatarImageURL, publicURL.absoluteString)
     }
 
+    func testRefreshRestoresLostPhotoButNotRemovedPhoto() throws {
+        let model = ProfilesModel(store: ProfileStore(defaults: makeDefaults()))
+        var profile = model.activeProfile
+        profile.setAvatarPhoto(nil, source: nil)
+        profile.avatarEmoji = nil
+        profile.plexHomeImportIdentity = PlexHomeImportIdentity(ownerUserID: "owner", homeUserID: "kid")
+        model.update(profile)
+        let source = ProfilePhotoSource(accountID: "plex", homeUserID: "kid")
+        let cached = URL(string: "plozz-profile-photo://kid/revision")!
+        let restores: (Profile) -> Bool = { $0.plexHomeImportIdentity?.homeUserID == "kid" }
+
+        profile.avatarPhotoDeclined = true
+        model.update(profile)
+        try model.applyServerPhoto(cached, source: source, restores: restores) { _ in nil }
+        XCTAssertNil(model.activeProfile.avatarImageURL)
+        XCTAssertEqual(ProfileSyncDTO(profile: model.activeProfile).merged(into: profile).avatarPhotoDeclined, true)
+
+        profile.avatarPhotoDeclined = nil
+        model.update(profile)
+        try model.applyServerPhoto(cached, source: source, restores: restores) { _ in nil }
+        XCTAssertEqual(model.activeProfile.avatarPhotoSource, source)
+        XCTAssertEqual(model.activeProfile.avatarImageURL, cached.absoluteString)
+    }
+
     private func makeDefaults() -> UserDefaults {
         let suite = "FirstRunProfileSeedModelTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

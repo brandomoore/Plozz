@@ -1173,12 +1173,16 @@ public final class ProfilesModel {
     /// device's account) when it names the same server user as `source`.
     public func applyServerPhoto(_ url: URL?, source: ProfilePhotoSource, publicURL: URL? = nil,
                                  relinks: (ProfilePhotoSource) -> Bool = { _ in false },
+                                 restores: (Profile) -> Bool = { _ in false },
                                  legacySource: (String?) -> ProfilePhotoSource?) throws {
         var updated = profiles
         for index in updated.indices where updated[index].pendingSyncedDeletion != true {
             let current = updated[index]
+            // A profile whose photo was lost (not removed) still knows its server
+            // user, so that user's current photo is restored.
             let matches = current.avatarPhotoSource.map { $0 == source || relinks($0) }
-                ?? (legacySource(current.avatarImageURL) == source)
+                ?? (legacySource(current.avatarImageURL) == source
+                    || (url != nil && current.awaitsServerPhoto && restores(current)))
             if matches {
                 updated[index].setAvatarPhoto(url?.absoluteString, source: source,
                                               publicURL: url == nil ? nil : publicURL?.absoluteString)
