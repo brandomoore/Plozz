@@ -560,6 +560,25 @@ final class SubtitleTrackControllerTests: XCTestCase {
 
     // MARK: - Cross-server audio import
 
+    func testImportedMixReconsidersProvisionalEnglishUnlessViewerMakesANewPick() throws {
+        for manual in [false, true] {
+            for namedDub in [false, true] {
+                let (sut, _, engine) = makeSUT(engineKind: .plozzigen)
+                let regular = audio(1, language: "en", isDefault: true)
+                let target = MediaTrack(id: 7, kind: .audio, displayTitle: namedDub ? "Original dub" : "Director Commentary",
+                                        language: "en", isCommentary: !namedDub)
+                engine.audioTracks = [regular]
+                engine.currentAudioTrackID = regular.id
+                sut.queueImportedAudio(try XCTUnwrap(.init(track: target)))
+                if manual { sut.selectAudioOption(id: regular.id) }
+                engine.audioTracks.append(target)
+                sut.applyImportedAudioIfPossible()
+                sut.applyImportedAudioIfPossible()
+                XCTAssertEqual(engine.audioSelections.compactMap { $0?.id }, [manual ? regular.id : target.id])
+            }
+        }
+    }
+
     func testQueuedAudioImportAppliesWhenMatchingTrackExists() {
         let (sut, host, engine) = makeSUT(engineKind: .plozzigen)
         engine.audioTracks = [audio(1, language: "en"), audio(2, language: "de")]

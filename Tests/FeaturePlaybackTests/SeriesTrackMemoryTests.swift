@@ -187,6 +187,18 @@ final class SeriesTrackMemoryTests: XCTestCase {
         XCTAssertNil(RememberedSeriesAudio(track: .init(id: 9, kind: .audio, displayTitle: "Track 9")))
     }
 
+    func testNamedDubOutranksItsOldChannelCountButGeneratedLanguageAndFormatLabelsDoNot() throws {
+        for (oldName, keepName) in [("Original dub", true), ("English", false), ("English AAC", false)] {
+            let pick = MediaTrack(id: 2, kind: .audio, displayTitle: oldName, language: "en", codec: "aac", channels: 2)
+            let sameName = MediaTrack(id: 7, kind: .audio, displayTitle: oldName, language: "eng", codec: "aac", channels: 6)
+            let sameLayout = MediaTrack(id: 9, kind: .audio, displayTitle: "Redub", language: "en", codec: "aac", channels: 2)
+            let choice = try XCTUnwrap(RememberedSeriesAudio(track: pick))
+            for tracks in [[sameLayout, sameName], [sameName, sameLayout]] {
+                XCTAssertEqual(choice.match(in: tracks)?.id, keepName ? sameName.id : sameLayout.id, oldName)
+            }
+        }
+    }
+
     func testSeriesRoleSurvivesReorderingAndNeverCrossesLanguageOrProfileToggle() throws {
         let store = FakeStore()
         let memory = memory(store)

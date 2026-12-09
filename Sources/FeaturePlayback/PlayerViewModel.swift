@@ -2200,11 +2200,7 @@ public final class PlayerViewModel {
             lastSeriesAudioInventory = tracks
             // Provisional tracks may arrive before the full decoder inventory. Match again
             // only when it changes, and use the decoder's IDs, not provider ordinals.
-            let enriched = tracks.map { row in
-                var source = request.providerAudioTrack(for: row, in: tracks, engine: currentEngineKind)
-                source?.id = row.id
-                return row.enriched(withProvider: source)
-            }
+            let enriched = request.enrichedAudioTracks(tracks, engine: currentEngineKind)
             if let track = choice.match(in: enriched), track.id != active,
                let actual = tracks.first(where: { $0.id == track.id }) { engine.selectAudioTrack(actual) }
             return
@@ -2262,6 +2258,7 @@ public final class PlayerViewModel {
             viewerChangedVideoZoom: changedZoom
         )
         if let choice = outcome.importedAudio {
+            awaitsDiscoveredAudio = false
             subtitleController.queueImportedAudio(choice)
         }
         if outcome.shouldReapplyInitialSubtitle {

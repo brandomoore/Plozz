@@ -98,7 +98,8 @@ public struct RememberedSeriesAudio: Codable, Hashable, Sendable {
             let named = mix.title != nil && mix.title == candidate.title
             let layout = mix.channels != nil && mix.channels == candidate.channels
             guard language != nil || named || layout || mix.commentary || mix.described else { continue }
-            let rank = [languageRank, layout ? 0 : 1, named ? 0 : 1,
+            let sameDub = named && candidate.title.map { TrackLabeling.isDistinctiveAudioTitle($0, for: track) } == true
+            let rank = [languageRank, sameDub ? 0 : 1, layout ? 0 : 1, named ? 0 : 1,
                         mix.codec != nil && mix.codec == candidate.codec ? 0 : 1]
             if bestRank == rank {
                 if language == nil { best = nil }

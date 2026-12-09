@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreModels
+import EnginePlozzigen
 @testable import FeaturePlayback
 import XCTest
 
@@ -82,6 +83,60 @@ final class NativeAudioSelectionHostedTests: XCTestCase {
         let reading = await NativeMediaSelectionReader.shared.read(item: item, group: group)
         XCTAssertEqual(group.options.count, 2)
         XCTAssertEqual(reading?.option, group.options.last)
+    }
+
+    func testRememberedEpisodeCommentarySelectsNativeOptionAfterProviderIDsSwap() async throws {
+        let url = try fixtureDirectory().appendingPathComponent("soundtracks.mp4")
+        var main = MediaTrack(id: 37, kind: .audio, displayTitle: "Main Mix", sourceTitle: "Main Mix", language: "en")
+        var commentary = MediaTrack(id: 91, kind: .audio, displayTitle: "Director Commentary",
+                                    sourceTitle: "Director Commentary", language: "en")
+        let first = NativeVideoEngine(startsMuted: true)
+        defer { first.stop() }
+        await first.load(request: .init(item: .init(id: "e1", title: "First", kind: .episode, seriesID: "show"),
+                                        streamURL: url, audioTracks: [main, commentary]), startPosition: 0)
+        try await wait { first.currentAudioTrackID == main.id }
+        first.selectAudioTrack(commentary)
+        try await wait { first.currentAudioTrackID == commentary.id }
+        let selected = try XCTUnwrap(first.audioTracks.first { $0.id == first.currentAudioTrackID })
+        let choice = try XCTUnwrap(RememberedSeriesAudio(track: selected))
+        first.stop()
+
+        swap(&main.id, &commentary.id)
+        var request = PlaybackRequest(item: .init(id: "e2", title: "Next", kind: .episode, seriesID: "show"),
+                                      streamURL: url, audioTracks: [commentary, main])
+        request.rememberedSeriesAudio = choice
+        let next = NativeVideoEngine(startsMuted: true)
+        defer { next.stop() }
+        await next.load(request: request, startPosition: 0)
+        try await wait { next.currentAudioTrackID == commentary.id }
+        let item = try XCTUnwrap(next.underlyingPlayer?.currentItem)
+        let audible = try await item.asset.loadMediaSelectionGroup(for: .audible)
+        let group = try XCTUnwrap(audible)
+        let reading = await NativeMediaSelectionReader.shared.read(item: item, group: group)
+        XCTAssertEqual(group.options.count, 2)
+        XCTAssertEqual(reading?.option, group.options.last)
+        XCTAssertNotEqual(next.currentAudioTrackID, selected.id)
+    }
+
+    func testRememberedSeriesMixOpensTheMatchingDemuxedStream() async throws {
+        let url = try fixtureDirectory().appendingPathComponent("soundtracks.mp4")
+        let main = MediaTrack(id: 1, kind: .audio, displayTitle: "Main Mix", language: "en", channels: 2)
+        let commentary = MediaTrack(id: 2, kind: .audio, displayTitle: "Director Commentary", language: "en", channels: 1)
+        var old = commentary
+        old.id = main.id
+        var request = PlaybackRequest(item: .init(id: "e2", title: "Next", kind: .episode, seriesID: "show"),
+                                      streamURL: url, audioTracks: [commentary, main])
+        request.rememberedSeriesAudio = try XCTUnwrap(RememberedSeriesAudio(track: old))
+        request.preferredAudioLanguages = ["en"]
+        request.preferredAudioTrackID = request.preferredAudioTrack(in: request.decoderIndexedAudioTracks)?.id
+        let engine = try PlozzigenVideoEngine()
+        engine.configureLiveOutput(.init(isAudible: false, sharesAudioSession: true, suppressesDisplayMatching: true))
+        defer { engine.stop() }
+        await engine.load(request: request, startPosition: 0)
+        try await wait { engine.isPlaybackPositionReady && engine.currentAudioTrackID == commentary.id }
+        let active = try XCTUnwrap(engine.audioTracks.first { $0.id == engine.currentAudioTrackID })
+        XCTAssertEqual(active.channels, 1)
+        XCTAssertNotEqual(active.id, old.id)
     }
 
     func testAmbiguousProviderRowsDoNotGuessByOrderOrDeselectCurrentOption() async throws {

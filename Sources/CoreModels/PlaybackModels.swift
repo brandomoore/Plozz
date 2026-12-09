@@ -485,6 +485,16 @@ public struct PlaybackRequest: Hashable, Sendable {
               let j = AudioLanguagePolicy.counterpart(i, in: playedTracks, other: audioTracks) else { return nil }
         return audioTracks[j]
     }
+
+    /// Keep selectable engine IDs while filling metadata from verified provider counterparts.
+    public func enrichedAudioTracks(_ played: [MediaTrack], engine: PlaybackEngineKind) -> [MediaTrack] {
+        played.map { row in
+            var source = providerAudioTrack(for: row, in: played, engine: engine)
+            source?.id = row.id
+            return row.enriched(withProvider: source)
+        }
+    }
+
     public func decoderAudioTrack(for track: MediaTrack, in discovered: [MediaTrack]) -> MediaTrack? {
         guard let i = audioTracks.firstIndex(of: track),
               let j = AudioLanguagePolicy.counterpart(i, in: audioTracks, other: discovered) else { return nil }
