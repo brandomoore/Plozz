@@ -1545,6 +1545,9 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         }
         if model.isScrubbing {
             commitScrub()
+        } else if !model.controlsVisible && !model.skipGesture.revealsControlsOnTap {
+            // With taps ignored the click is how the controls come up, so it only reveals them.
+            flashControls()
         } else {
             actions.togglePlayPause()
             flashControls()

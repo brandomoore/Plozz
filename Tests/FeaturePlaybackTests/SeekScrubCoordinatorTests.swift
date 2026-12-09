@@ -755,6 +755,27 @@ final class PlayerScrubInputTests: XCTestCase {
         XCTAssertFalse(model.isPaused)
     }
 
+    func testSelectOnlyRevealsHiddenControlsWhenTapsAreIgnored() {
+        let (controller, model, _) = makeInput()
+        defer { controller.viewDidDisappear(false) }
+        model.isPaused = false
+        model.skipGesture.revealsControlsOnTap = false
+        controller.handleSelect()
+        XCTAssertTrue(model.controlsVisible)
+        XCTAssertFalse(model.isPaused, "The click that brings up the controls must not pause.")
+        controller.handleSelect()
+        XCTAssertTrue(model.isPaused, "Once the controls are up, a click toggles playback.")
+    }
+
+    func testSelectTogglesHiddenControlsWhenTapsReveal() {
+        let (controller, model, _) = makeInput()
+        defer { controller.viewDidDisappear(false) }
+        model.isPaused = false
+        controller.handleSelect()
+        XCTAssertTrue(model.controlsVisible)
+        XCTAssertTrue(model.isPaused)
+    }
+
     func testScanCancellationRestoresPlaybackWithoutSeeking() {
         for interruption in [false, true] {
             let (controller, model, recorder) = makeInput()
