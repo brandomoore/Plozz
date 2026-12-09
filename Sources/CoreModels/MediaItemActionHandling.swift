@@ -94,6 +94,9 @@ public extension Notification.Name {
     /// in place. Read the payload via `Notification.mediaItemMutation`.
     static let mediaItemDidMutate = Notification.Name("PlozzMediaItemDidMutate")
 
+    /// A title's watch history was written. Only library queries need to reread it.
+    static let libraryTitleWatchStateDidCommit = Notification.Name("PlozzLibraryTitleWatchStateDidCommit")
+
     /// Posted each time the cross-server identity index warms a little more (a new
     /// account finishes indexing, so the shared source-of-truth membership grows).
     /// Screens that merged their rows against an earlier, sparser snapshot observe
@@ -151,6 +154,30 @@ public extension Notification.Name {
     /// is ask again. Nothing recomputes a row, nothing touches disk.
     static let watchlistIntentDidChange =
         Notification.Name("PlozzWatchlistIntentDidChange")
+}
+
+public struct LibraryTitleWatchCommit: Sendable {
+    public let kind: MediaItemKind
+    public let accountIDs: Set<String>
+
+    public init?(confirmed mutation: WatchMutation) {
+        guard let kind = mutation.kind, kind == .movie || kind == .video,
+              mutation.played != nil || mutation.resumePosition != nil || mutation.clearResume,
+              !mutation.targets.isEmpty else { return nil }
+        self.kind = kind
+        accountIDs = Set(mutation.targets.map(\.accountID))
+    }
+}
+
+public extension WatchMutation {
+    /// Called only for successfully written targets, after the shell rechecks authorization.
+    func postConfirmedWatchRefresh() {
+        if let commit = LibraryTitleWatchCommit(confirmed: self) {
+            NotificationCenter.default.post(name: .libraryTitleWatchStateDidCommit, object: commit)
+        } else {
+            MediaItemMutation(confirmedWatchMutation: self)?.post()
+        }
+    }
 }
 
 /// The payload of a `.mediaItemDidMutate` notification: which items changed and
