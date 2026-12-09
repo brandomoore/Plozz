@@ -2029,7 +2029,7 @@ final class LiveChannelPlayerModel {
 
     private var source: Source
     var localRewind: Bool { playbackState.localRewind }
-    var preparesRewind: Bool
+    @ObservationIgnored var preparesRewind: Bool
     private let defaultVideoZoom: @MainActor () -> VideoZoomPreference
     private let uptime: @MainActor () -> TimeInterval
     private let idleSleepGuard = DisplayWakeLease()
@@ -2236,7 +2236,7 @@ final class LiveChannelPlayerModel {
         return available > 0 ? available : nil
     }
 
-    private var retainedPreviewForProviderRewind = false
+    @ObservationIgnored private var retainedPreviewForProviderRewind = false
 
     @discardableResult
     func adoptRewindRole(_ enabled: Bool) -> Bool {
