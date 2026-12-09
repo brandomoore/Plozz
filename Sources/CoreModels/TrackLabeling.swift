@@ -452,7 +452,7 @@ public enum TrackLabeling {
 
     /// Generated language and format labels are weaker mix identifiers than an authored dub name.
     static func isDistinctiveAudioTitle(
-        _ title: String, language: String?, codec: String?, channels: Int?,
+        _ title: String, language: String?, codec: String?, channels: Int?, // l10n:content - provider or container track title.
         profile: String? = nil, isAtmos: Bool = false, isDTSX: Bool = false
     ) -> Bool {
         let name = languageName(forCode: language, in: Locale(identifier: "en"))

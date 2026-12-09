@@ -1926,6 +1926,48 @@ final class StreamingPlaybackTests: XCTestCase {
         }
     }
 
+    func testDecoderStartupDoesNotUndoASeriesPreferenceImportedDuringLoad() async throws {
+        let local = MediaTrack(id: 4, kind: .audio, displayTitle: "Local dub", language: "en")
+        let imported = MediaTrack(id: 3, kind: .audio, displayTitle: "Imported dub", language: "fr")
+        let localChoice = try XCTUnwrap(RememberedSeriesAudio(track: local))
+        let namedChoice = try XCTUnwrap(RememberedSeriesAudio(track: imported))
+        for choice in [namedChoice, RememberedSeriesAudio(language: "fr")] {
+            let suite = "StartupSeriesImport-\(UUID().uuidString)"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let store = SeriesTrackPreferenceStore(defaults: defaults)
+            store.setSeriesAudio(localChoice, forKey: "test:show")
+            store.setSeriesAudio(choice, forKey: "show:tvdb:123")
+            let episode = MediaItem(id: "e2", title: "Next", kind: .episode, seriesID: "show")
+            let provider = QualityPlaybackProvider()
+            await provider.setEpisode(episode, tracks: [])
+            let engine = QualityEngine(), gate = QualityDecisionGate()
+            engine.loadGate = gate
+            engine.didLoad = { [weak engine] in
+                engine?.audioTracks = [local, imported]
+                engine?.currentAudioTrackID = imported.id
+            }
+            let model = PlayerViewModel(provider: provider, itemID: episode.id, episodeItem: episode,
+                                        streamingOptions: .init(quality: .original), seriesTrackStore: store,
+                                        seriesAccountFallbackID: "test",
+                                        engineFactory: .init(makeNative: { _ in engine }, makePlozzigen: { engine }),
+                                        seriesIDResolver: { ["Tvdb": "123"] })
+            let loading = Task { await model.load() }
+            await gate.waitUntilEntered()
+            await wait { store.preference(forKey: "test:show")?.seriesAudio == choice }
+            await gate.release()
+            await loading.value
+            XCTAssertEqual(model.phase, .ready)
+            XCTAssertEqual(model.trackEngineKind, .plozzigen)
+            XCTAssertEqual(model.handoffRequest?.rememberedSeriesAudio, choice)
+            XCTAssertEqual(model.handoffRequest?.preferredAudioLanguages, ["fr"])
+            engine.onTracksChanged?()
+            XCTAssertEqual(engine.currentAudioTrackID, imported.id)
+            XCTAssertFalse(engine.localAudioSelections.contains(local.id))
+            await model.stop()
+        }
+    }
+
     func testFreshPlayerRestoresManualSameLanguageMovieDubBeforeRenditionNegotiation() async throws {
         let suite = "MovieDub-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

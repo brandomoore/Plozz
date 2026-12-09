@@ -752,8 +752,9 @@ must match by name; channel count and codec can distinguish versions of the
 same dub. If the dub is missing or the best candidates tie, the episode uses
 normal audio selection without replacing the saved choice. Only a manual pick
 changes what later episodes remember. If another server supplies the preference
-during playback, the player waits for an identifiable match rather than switching
-to another dub of the same language.
+during startup or playback, it supersedes the older local choice. The player
+waits for an identifiable match rather than switching to another dub of the same
+language.
 
 Primary and secondary subtitle menus retain these distinctions together with
 localized Forced, SDH, Commentary, and auto-detection qualifiers and bitmap format

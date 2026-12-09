@@ -2258,6 +2258,13 @@ public final class PlayerViewModel {
             viewerChangedVideoZoom: changedZoom
         )
         if let choice = outcome.importedAudio {
+            var updated = request
+            if choice.language != request.rememberedSeriesAudio?.language {
+                updated.preferredAudioLanguages = preferredAudioLanguages(
+                    for: item, originalLanguage: ContentClassifier.originalAudioLanguage(for: item))
+            }
+            resolveAudioTrack(in: &updated)
+            self.request = updated
             awaitsDiscoveredAudio = false
             subtitleController.queueImportedAudio(choice)
         }
@@ -2480,6 +2487,8 @@ public final class PlayerViewModel {
         readySpeedBoostLoadGeneration = rangeLoadGeneration
         phase = .ready
         awaitsDiscoveredAudio = actualEngineKind == .plozzigen
+            // A cross-server import during load now owns track selection.
+            && request.rememberedSeriesAudio == self.request?.rememberedSeriesAudio
             && (!request.isTranscoding || request.independentAudioIDs(engine: actualEngineKind))
             && !request.usesUnidentifiedDiscTimeline
             && (request.rememberedSeriesAudio?.hasMix == true
