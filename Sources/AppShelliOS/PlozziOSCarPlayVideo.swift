@@ -135,7 +135,7 @@ final class PlozziOSCarPlayVideoBrowser: NSObject, CPSearchTemplateDelegate {
         var cached: [MediaItem]?
         weak var recent: CPListItem?
         return pagedList(String(localized: "Home"), empty: String(localized: "Nothing to continue watching."), sections: { rows in
-            let hasMusic = rows.first === recent
+            let hasMusic = recent != nil && rows.first === recent
             guard !hasMusic || CPListTemplate.maximumSectionCount > 1 else { return [CPListSection(items: rows)] }
             let videos = hasMusic ? Array(rows.dropFirst()) : rows
             return (hasMusic ? [CPListSection(items: [rows[0]])] : []) + (videos.isEmpty ? [] : [

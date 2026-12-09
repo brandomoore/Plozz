@@ -1,4 +1,5 @@
 #if os(iOS)
+import CarPlay
 import CoreModels
 import CoreNetworking
 import CoreUI
@@ -12,6 +13,20 @@ import XCTest
 
 @MainActor
 final class HomeMultiServerLoadingTests: XCTestCase {
+    @available(iOS 26.4, *)
+    func testCarPlayVideoBrowsingUsesDisplaySupportNotKeyboardOrListLimits() {
+        final class Display: CPSessionConfiguration {
+            var video = false
+            override var supportsVideoPlayback: Bool { video }
+            override var limitedUserInterfaces: CPLimitableUserInterface { [.keyboard, .lists] }
+        }
+        let scene = PlozziOSCarPlaySceneDelegate()
+        let display = Display(delegate: scene)
+        XCTAssertFalse(PlozziOSCarPlaySceneDelegate.allowsVideo(in: display))
+        display.video = true
+        XCTAssertTrue(PlozziOSCarPlaySceneDelegate.allowsVideo(in: display))
+    }
+
     func testCarPlayRowsExpireOnReconnectOrProfileSwitchAndCannotOpenBehindPIN() throws {
         let suite = "CarPlayScope.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

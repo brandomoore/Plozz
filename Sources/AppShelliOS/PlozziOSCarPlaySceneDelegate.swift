@@ -27,8 +27,13 @@ public final class PlozziOSCarPlaySceneDelegate: UIResponder, CPTemplateApplicat
     private(set) var model: PlozziOSAppModel?
 
     var videoAllowed: Bool {
+        Self.allowsVideo(in: configuration)
+    }
+
+    static func allowsVideo(in configuration: CPSessionConfiguration?) -> Bool {
         guard #available(iOS 26.4, *), let configuration else { return false }
-        return configuration.supportsVideoPlayback && configuration.limitedUserInterfaces.isEmpty
+        // Keyboard/list limits aren't video capability. CarPlay controls when it renders video.
+        return configuration.supportsVideoPlayback
     }
 
     var authorization: String? {
@@ -55,6 +60,7 @@ public final class PlozziOSCarPlaySceneDelegate: UIResponder, CPTemplateApplicat
         connection = UUID()
         interface = interfaceController
         configuration = CPSessionConfiguration(delegate: self)
+        PlozzLog.app.info("CarPlay connected: video supported=\(videoAllowed)")
         watch(connection)
     }
 
@@ -69,12 +75,6 @@ public final class PlozziOSCarPlaySceneDelegate: UIResponder, CPTemplateApplicat
         configuration = nil
         rendered = nil
         model = nil
-    }
-
-    public func sessionConfiguration(_ sessionConfiguration: CPSessionConfiguration,
-                                     limitedUserInterfacesChanged limitedUserInterfaces: CPLimitableUserInterface) {
-        guard configuration === sessionConfiguration else { return }
-        updateMenu()
     }
 
     private struct Menu: Equatable {
