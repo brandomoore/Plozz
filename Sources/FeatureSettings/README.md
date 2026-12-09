@@ -214,7 +214,7 @@ explicit time-zone validation. Shared mutation state blocks double submission,
 cancels on exit and prevents immediate retries of uncertain writes.
 
 Settings search opens **Auto-hide controls** in Playback on TV, iPhone, and iPad.
-Apple TV's **Player** group also contains **Show and hide player controls by tapping the remote**,
+Apple TV's **Player** group also contains **Show and hide controls by tapping the remote**,
 independent of Seeking. It applies to the on-demand player.
 It defaults to **While playing**. **While playing
 or paused** also clears the paused picture after four idle seconds without

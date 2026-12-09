@@ -430,7 +430,7 @@ public enum SettingsSearchCatalog {
         .init("auto-hide-controls", page: .playback, title: "Auto-hide controls",
               keywords: "hide player controls fade keep visible while playing paused",
               preferredQueries: ["hide player controls"]),
-        .init("show-controls-on-tap", page: .playback, title: "Show and hide player controls by tapping the remote",
+        .init("show-controls-on-tap", page: .playback, title: "Show and hide controls by tapping the remote",
               keywords: "show controls on tap touch surface touchpad transport overlay click", platform: .television),
         .init("version-selection", page: .playback, title: "Version selection",
               keywords: "choose select version edition video file quality ask automatically multiple versions"),

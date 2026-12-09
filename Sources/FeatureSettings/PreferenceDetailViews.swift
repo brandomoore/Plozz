@@ -716,8 +716,8 @@ struct PlaybackDetailView: View {
             .settingsSearchAnchor("auto-hide-controls")
         }.labeledControl()]
         #if os(tvOS)
-        rows.append(SettingsSplitRow(id: "show-controls-on-tap", title: "Show and hide player controls by tapping the remote") {
-            Toggle("Show and hide player controls by tapping the remote", isOn: $playback.settings.showsControlsOnTap)
+        rows.append(SettingsSplitRow(id: "show-controls-on-tap", title: "Show and hide controls by tapping the remote") {
+            Toggle("Show and hide controls by tapping the remote", isOn: $playback.settings.showsControlsOnTap)
                 .settingsSearchAnchor("show-controls-on-tap")
         }.labeledControl())
         #endif

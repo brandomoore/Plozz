@@ -812,7 +812,7 @@ final class PlaybackSettingsHostedTests: XCTestCase {
                 "Remember series version choices",
                 "Remember audio language per series",
                 "Autoplay next episode", "Autoplay next playlist item",
-                "Show Up Next card", "Show at least", "Show and hide player controls by tapping the remote",
+                "Show Up Next card", "Show at least", "Show and hide controls by tapping the remote",
                 "Skip intros, credits & more",
                 "Video buffer", "Live TV buffer", "Automatic", "temporary storage",
                 "adds live delay"
