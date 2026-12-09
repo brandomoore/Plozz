@@ -257,6 +257,7 @@ extension MediaSourceInfo {
         } else if let codec = offeredCodecs.first(where: { $0 == "h264" || $0 == "hevc" }) {
             set("VideoCodec", codec)
         } else {
+            HTTPResponseDiagnostics.recordValidationFailure(.noOfferedVideoCodec, route: .playbackNegotiation)
             throw StreamingQualityError.noCompatibleStream
         }
         let selectedCodec = query.first { $0.name.caseInsensitiveCompare("VideoCodec") == .orderedSame }?.value?.lowercased()

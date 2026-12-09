@@ -307,6 +307,31 @@ final class LiveTVServerGuideImportTests: XCTestCase {
         XCTAssertEqual(imports.programCount, 4)
     }
 
+    func testGuidePreviewFillsBlankChannelsBeforeNativeCompletionAndClearsOnDenial() async throws {
+        let provider = WindowGuideProvider(channels: channels, programs: [program("saved", channelID: "two")])
+        let (imports, model) = makeImport(provider, kind: .iptv)
+        await imports.reload(into: model)
+        let one = try globalID("one", in: imports), two = try globalID("two", in: imports)
+        let end = now.addingTimeInterval(21_600)
+        await provider.setPreview([program("indexed"), program("incomplete", channelID: "two")])
+        await provider.failNextGuide(.permissionDenied)
+        let started = expectation(description: "Native guide suspended after publishing indexed listings")
+        await provider.suspendNextGuide(started)
+        let task = Task {
+            await imports.reloadServerGuidesResult(channelIDs: [one, two], from: now, to: end, into: model, force: true)
+        }
+        await fulfillment(of: [started], timeout: 3)
+        XCTAssertEqual(model.currentProgram(for: one)?.title, "indexed")
+        XCTAssertEqual(model.currentProgram(for: two)?.title, "saved")
+        XCTAssertEqual(imports.serverGuideState(channelID: one, from: now, to: end), .loading)
+        await provider.resume()
+        let result = await task.value
+        XCTAssertEqual(result, .failed)
+        XCTAssertNil(model.currentProgram(for: one))
+        XCTAssertNil(model.currentProgram(for: two))
+        XCTAssertEqual(imports.serverSources[0].guideFailure, .permissionDenied)
+    }
+
     func testPartialGuidePublishesNewListingsPreservesMissingChannelsAndRemainsRetryable() async throws {
         let provider = WindowGuideProvider(channels: channels, programs: [
             program("old-one"), program("old-two", channelID: "two")
@@ -492,6 +517,47 @@ final class LiveTVServerGuideImportTests: XCTestCase {
         let calls = await secondProvider.guideCalls
         XCTAssertEqual(calls.count, 1)
         XCTAssertEqual(calls[0].channelIDs, ["one", "two"])
+    }
+
+    func testPendingFirstSourceGuideDoesNotBlockSecondSourceCatalogueOrViewport() async throws {
+        let first = serverSource
+        let second = LiveTVServerSource(id: "second", name: "Second", accountID: "other-account")
+        let firstProvider = WindowGuideProvider(channels: channels, usesPerChannelLiveTVGuide: true)
+        let secondProvider = WindowGuideProvider(channels: channels, programs: [program("second-now")],
+                                                 usesPerChannelLiveTVGuide: true)
+        let started = expectation(description: "First source native guide is pending")
+        await firstProvider.suspendNextGuide(started)
+        let contexts = [
+            first.accountID: context(firstProvider, kind: .iptv),
+            second.accountID: LiveTVAuthorizedServerProvider(
+                accountID: second.accountID, authorizationID: "other-profile", kind: .iptv, provider: secondProvider
+            )
+        ]
+        let imports = LiveTVPrototypeImportModel(
+            configuration: .init(servers: [first, second]), serverProviderResolver: { contexts[$0] }
+        )
+        let model = LiveTVPrototypeModel(now: now, channels: [])
+        let load = Task { await imports.reload(into: model) }
+        await fulfillment(of: [started], timeout: 2)
+        do {
+            let secondID = try XCTUnwrap(imports.serverChannelReferences.first {
+                $0.value.sourceID == second.id && $0.value.channelID == "one"
+            }?.key, "Admit all source catalogues before waiting on any guide.")
+            XCTAssertEqual(model.channels.count, channels.count * 2)
+            await imports.reloadServerGuides(channelIDs: [secondID], from: now,
+                                            to: now.addingTimeInterval(21_600), into: model)
+            XCTAssertEqual(model.currentProgram(for: secondID)?.title, "second-now")
+            XCTAssertEqual(imports.serverSources.first { $0.id == first.id }?.guidePhase, .loading)
+        } catch {
+            await firstProvider.resume()
+            await load.value
+            throw error
+        }
+        await firstProvider.resume()
+        await load.value
+        let warmup = await secondProvider.guideCalls
+        XCTAssertEqual(warmup.map(\.channelIDs), [["one"], ["two"]],
+                       "The later warmup must not refetch the second source's already visible channel.")
     }
 
     func testFailureIsWindowSpecificAndDoesNotLabelLoadedEarlierGuideAsFailed() async throws {
@@ -852,6 +918,7 @@ private actor WindowGuideProvider: ServerLiveTVProviding {
     var guideFailure: ServerLiveTVError?
     private var nextGuideFailure: ServerLiveTVError?
     private var partialFailure: (any Error)?
+    private var preview: [ServerLiveTVProgramme]?
     private(set) var guideCalls: [GuideCall] = []
     private(set) var catalogLoads = 0
     private(set) var opens = 0
@@ -871,6 +938,7 @@ private actor WindowGuideProvider: ServerLiveTVProviding {
     func setGuideFailure(_ value: ServerLiveTVError?) { guideFailure = value }
     func failNextGuide(_ value: ServerLiveTVError) { nextGuideFailure = value }
     func setPartialFailure(_ value: (any Error)?) { partialFailure = value }
+    func setPreview(_ rows: [ServerLiveTVProgramme]) { preview = rows }
     func suspendNextGuide(_ expectation: XCTestExpectation) { suspended = expectation }
 
     func liveTVAvailability() async throws -> ServerLiveTVAvailability {
@@ -880,6 +948,16 @@ private actor WindowGuideProvider: ServerLiveTVProviding {
     func liveTVChannels() async throws -> [ServerLiveTVChannel] {
         catalogLoads += 1
         return channels
+    }
+
+    func liveTVGuide(
+        channelIDs: [String], from: Date, to: Date, onPreview: ServerLiveTVGuidePreview?
+    ) async throws -> [ServerLiveTVProgramme] {
+        if let rows = preview {
+            preview = nil
+            try await onPreview?(rows)
+        }
+        return try await liveTVGuide(channelIDs: channelIDs, from: from, to: to)
     }
 
     func liveTVGuide(channelIDs: [String], from: Date, to: Date) async throws -> [ServerLiveTVProgramme] {

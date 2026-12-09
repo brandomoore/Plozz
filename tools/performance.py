@@ -101,6 +101,15 @@ SCENARIOS = {
         "description": "Restore and revalidate 4,000 unchanged titles across twenty Plex/Jellyfin accounts; require complete membership and every catalog request.",
         "counters": ["accounts", "items", "providerRequests", "publications"],
     },
+    "guide-first-visible-mobile": {
+        "suite": "ui", "platforms": ["iOS"],
+        "test": "LiveTVGuideFirstVisibleTests/testPerformanceFirstVisibleLargeAccountGuide",
+        "file": "Tests/iOSPresentationTests/LiveTVGuideFirstVisibleTests.swift",
+        "description": "Hosted production guide with 28,000 channels across two real IPTV providers and XMLTV indexes; cold open, source switch and warm component reopen while native gap HTTP remains held. Not full app navigation or first-pixel timing.",
+        "counters": ["channels", "sources", "xmltvProgrammes",
+                     *[phase + stage + "Us" for phase in ("cold", "switch", "warm")
+                       for stage in ("Provider", "Index", "Preview", "Published", "Model", "Visible")]],
+    },
     "mobile-home-startup-diagnostics": {
         "suite": "ui", "platforms": ["iOS"],
         "test": "HomeMultiServerLoadingTests/testPerformanceScrollingWhileTwentyServersLoadWithDiagnostics",
@@ -271,6 +280,15 @@ SCENARIOS = {
         "counters": ["rows", "httpRequests", "fullClientMaps", "providerIDMaps", "adapterMaps",
                      "projectionBuilds", "nonemptySourceQueries", "guideDownloads", "guideImports",
                      "firstWindowNanoseconds", "warmWindowsNanoseconds"],
+    },
+    "guide-first-viewport": {
+        "suite": "network", "target": "ProviderIPTVTests",
+        "test": "IPTVPerformanceProbeTests/testPerformanceFirstGuideViewport",
+        "file": "Tests/ProviderIPTVTests/IPTVPerformanceProbeTests.swift",
+        "description": "Time to real listings for the first 12 stations and the next 12, using a pinned Xtream-style lineup and a 48,000-programme guide.",
+        "counters": ["guideBytes", "httpRequests", "downloadedBytes", "parseInvocations",
+                     "retainedRows", "requestedChannels", "coldBatchNanoseconds", "warmBatchNanoseconds",
+                     "indexedChannels"],
     },
     "guide-large-batches": {
         "suite": "network", "target": "ProviderIPTVTests",

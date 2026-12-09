@@ -871,14 +871,7 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         if item.kind == .movie || item.kind == .episode {
             let inventory = try await client.playbackSourceInventory(userID: session.userID, itemID: id)
             try Task.checkCancellation()
-            do {
-                try validateStreamingDecision(inventory)
-            } catch {
-                HTTPResponseDiagnostics.recordValidationFailure(
-                    .serverRejected, route: .playbackInventory, sourceCount: inventory.MediaSources.count
-                )
-                throw error
-            }
+            try validateStreamingDecision(inventory, route: .playbackInventory)
             let ids = inventory.MediaSources.compactMap(\.Id)
             guard !ids.isEmpty, ids.count == inventory.MediaSources.count,
                   ids.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
@@ -1697,8 +1690,11 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         try await resolvePlayback(for: itemID, mediaSourceID: mediaSourceID, forceTranscode: forceTranscode)
     }
 
-    private func validateStreamingDecision(_ info: PlaybackInfoResponse) throws {
+    private func validateStreamingDecision(
+        _ info: PlaybackInfoResponse, route: ResponseDecodingDiagnostic.Route
+    ) throws {
         guard let error = info.streamingError else { return }
+        HTTPResponseDiagnostics.recordValidationFailure(.serverRejected, route: route, sourceCount: info.MediaSources.count)
         PlozzLog.playback.error("Server rejected streaming negotiation: \(error.diagnosticCode ?? "unspecified")")
         throw error
     }
@@ -1706,6 +1702,16 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
     func resolvePlayback(
         for itemID: String, mediaSourceID: String?, forceTranscode: Bool,
         streaming: StreamingPlaybackOptions? = nil
+    ) async throws -> PlaybackRequest {
+        try await PlaybackPreparationDiagnostics.capture(provider: kind, operation: .negotiation) {
+            try await negotiatePlayback(for: itemID, mediaSourceID: mediaSourceID,
+                                        forceTranscode: forceTranscode, streaming: streaming)
+        }
+    }
+
+    private func negotiatePlayback(
+        for itemID: String, mediaSourceID: String?, forceTranscode: Bool,
+        streaming: StreamingPlaybackOptions?
     ) async throws -> PlaybackRequest {
         try streaming?.quality.validate()
         try Task.checkCancellation()
@@ -1749,7 +1755,7 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         try Task.checkCancellation()
         var info = initialInfo
         var streaming = streaming
-        try validateStreamingDecision(info)
+        try validateStreamingDecision(info, route: .playbackNegotiation)
         guard var source = Self.selectSource(mediaSourceID, for: itemID, in: info.MediaSources) else {
             PlozzLog.playback.error("The server did not return a playable matching source.")
             if streaming != nil || !info.MediaSources.isEmpty { throw StreamingQualityError.sourceUnavailable }
@@ -1765,8 +1771,12 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         }
         let mustConvert = forceTranscode || (streaming.map { $0.forceTranscoding || !source.fits($0.quality) } ?? false)
         if mustConvert, source.SupportsTranscoding == false {
+            HTTPResponseDiagnostics.recordValidationFailure(.conversionNotSupported, route: .playbackNegotiation)
             PlozzLog.playback.error("Server marked this source as unavailable for transcoding.")
-            throw StreamingQualityError.noCompatibleStream
+            let originalSourceID = source.Id.flatMap {
+                source.SupportsDirectPlay == true && !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? $0 : nil
+            }
+            throw StreamingQualityError.conversionUnavailable(originalSourceID: originalSourceID)
         }
         if streaming != nil, !mustConvert, source.SupportsDirectPlay == true {
             source.TranscodingUrl = nil
@@ -1783,7 +1793,7 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
             )
             pendingSessionID = info.PlaySessionId
             try Task.checkCancellation()
-            try validateStreamingDecision(info)
+            try validateStreamingDecision(info, route: .playbackNegotiation)
             guard let converted = Self.selectSource(source.Id ?? mediaSourceID, for: itemID, in: info.MediaSources),
                   converted.Id == source.Id, converted.TranscodingUrl != nil else {
                 PlozzLog.playback.error("Server did not provide the requested bounded transcode.")
@@ -1794,6 +1804,9 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         }
         guard !mustConvert || source.TranscodingUrl != nil else {
             throw StreamingQualityError.unavailable
+        }
+        if streaming != nil, source.SupportsDirectPlay == false, source.TranscodingUrl == nil {
+            throw StreamingQualityError.noCompatibleStream
         }
         if let streaming, source.TranscodingUrl != nil {
             source.TranscodingUrl = try source.boundedTranscodingURL(

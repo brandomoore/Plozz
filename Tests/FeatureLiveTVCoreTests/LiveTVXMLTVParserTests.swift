@@ -203,6 +203,21 @@ final class LiveTVXMLTVParserTests: XCTestCase {
         XCTAssertFalse(message.contains("secret.invalid"))
     }
 
+    func testWhitespaceNormalizationPreservesTitlesSubtitlesAndDescriptions() throws {
+        let xml = """
+        <tv><programme channel="g" start="20260101000000" stop="20260101010000">
+        <title>  Evening News  </title><sub-title> \t World   Report\n</sub-title>
+        <desc>Cafe\u{301}\u{00a0}\u{2003}news</desc><title>   </title>
+        </programme></tv>
+        """
+        for rows in try programsAcrossParserPaths(xml, preferredLanguage: nil) {
+            let row = try XCTUnwrap(rows.first)
+            XCTAssertEqual(row.title, "Evening News")
+            XCTAssertEqual(row.subtitle, "World Report")
+            XCTAssertEqual(row.details?.description, "Cafe\u{301} news")
+        }
+    }
+
     func testProgrammeTextPrefersRequestedLanguageRegardlessOfVariantOrder() throws {
         let variants = [
             "<title>Default</title><sub-title>Default episode</sub-title><desc>Default synopsis</desc>",
