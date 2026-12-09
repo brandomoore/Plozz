@@ -12,6 +12,11 @@ workloads once, keeps five measured repetitions, checks work-count invariants,
 and compares source-identified baseline/candidate evidence without hardware
 deployment or automatic retries. Normal suites skip those opt-in probes.
 
+When available, supplement fixtures with an automated run on physical hardware
+using representative media or an authorized real provider. This is optional,
+not a merge gate. Record the device model, data source, and what was observable;
+keep device identifiers, credentials, and private media URLs out of shared results.
+
 State/lifecycle coordination follows [state management](state-management.md).
 Drive it with a deterministic harness (fake clock and synthetic foreground/
 surface transitions), not UI timing. Run the same scenario matrix for each

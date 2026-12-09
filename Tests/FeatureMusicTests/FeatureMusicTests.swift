@@ -121,6 +121,47 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
         XCTAssertEqual(scrobbles, ["old:start", "old:stop", "new:start"])
     }
 
+    func testPauseCancelsInFlightResumeWithoutResurrectingPlayback() async throws {
+        let publisher = MusicPublisherSpy()
+        let controller = AudioPlaybackController(nowPlayingPublisher: publisher)
+        let started = expectation(description: "Track started")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".caf")
+        defer {
+            controller.stop()
+            try? FileManager.default.removeItem(at: file)
+        }
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 441_000))
+        buffer.frameLength = 441_000
+        let audio = try AVAudioFile(forWriting: file, settings: format.settings)
+        try audio.write(from: buffer)
+
+        controller.play(
+            tracks: [MusicTrack(id: "track", title: "Track", duration: 10)],
+            startIndex: 0,
+            resolveStreamURL: { _ in .init(url: file) },
+            reportPlayback: { _, event, _, _ in
+                if event == .start { started.fulfill() }
+            }
+        )
+        await fulfillment(of: [started], timeout: 3)
+        let player = try XCTUnwrap(publisher.player)
+
+        controller.pause()
+        XCTAssertFalse(controller.isPlaying)
+        XCTAssertEqual(player.rate, 0)
+
+        controller.resume()
+        let pendingResume = controller.resumeTask
+        XCTAssertTrue(controller.isPlaying)
+        controller.pause()
+        XCTAssertFalse(controller.isPlaying)
+
+        await pendingResume?.value
+        XCTAssertFalse(controller.isPlaying)
+        XCTAssertEqual(player.rate, 0)
+    }
+
     func testDeferredReportsKeepOutgoingSinksAndLifecycleOrder() async throws {
         let controller = AudioPlaybackController(nowPlayingPublisher: MusicPublisherSpy())
         let gate = MusicResolveGate()

@@ -1082,7 +1082,7 @@ struct LiveChannelOverlay: View {
                 scrubThumbnailWanted = nil
                 let image = await tracks.scrubThumbnail(behindLive: target, maxWidth: Self.scrubThumbnailPixels)
                 guard !Task.isCancelled else { return }
-                if scrubBehind != nil, let image { scrubThumbnail = image }
+                if scrubBehind != nil { scrubThumbnail = image }
             }
             guard !Task.isCancelled else { return }
             scrubThumbnailTask = nil

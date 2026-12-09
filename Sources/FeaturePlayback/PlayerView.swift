@@ -456,7 +456,7 @@ public struct PlayerView: View {
                 skipSegment: { viewModel.skipActiveSegment() },
                 autoSkipSegment: { viewModel.autoSkipActiveSegment() },
                 dismissSkip: { viewModel.dismissActiveSkipSegment() },
-                playUpNext: { viewModel.playNextEpisode() },
+                playUpNext: { viewModel.selectUpNextCard() },
                 dismissUpNext: { viewModel.dismissUpNextCard() },
                 dismiss: { dismissSmoothly() }
             ),

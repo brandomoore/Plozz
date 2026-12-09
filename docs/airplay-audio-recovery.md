@@ -174,7 +174,7 @@ The same root cause applies wherever we drive audio through **`AVPlayer`**:
   HLS-fMP4 → `AVPlayer`) both output audio via `AVAudioSession` and are subject to
   the same HomePod renegotiation on **seek** and on any player-item swap.
 
-### What video does now (October 2026)
+### What video does now
 
 Measured on an Apple TV 4K with a HomePod stereo pair as its speakers:
 
@@ -186,41 +186,42 @@ Measured on an Apple TV 4K with a HomePod stereo pair as its speakers:
   land there.
 - **Native AVPlayer reading a progressive MP4** over HTTP lost audio mid-title
   with no event at all (still `playing`, same route, no stall or interruption),
-  while system sounds carried on. **Plozzigen** (local HLS-fMP4 to AVPlayer, as
-  Rivulet uses) held up across skips, seeks and long stretches. So on an AirPlay
-  route, `EngineSelection` sends direct play to Plozzigen; server transcodes are
-  HLS already and stay native.
+  while system sounds carried on. **Plozzigen** (AetherEngine: local HLS-fMP4 to
+  AVPlayer or software decode, as Rivulet uses) held up across skips, seeks and
+  long stretches. Direct-play VOD now routes to Plozzigen by default
+  (`EngineSelection`), while server transcodes and `.movpkg` downloads are HLS
+  already and stay native.
 - **Seeks stuttered and ended paused** because the post-seek resume check kicked
   (pause → play) every ~350 ms while the buffered route refilled, making AirPlay
   resync each time, then gave up and paused. It now kicks only a player that has
   actually stopped (`timeControlStatus == .paused`) and waits on one that reports
   playing or waiting, within a ~15 s cap (`SeekScrubCoordinator`).
-- **Resume from pause** on AirPlay runs the deactivate → reactivate cycle
-  (`AirPlayAudioSession`), so pause/play brings back a silent stream.
+- **Resume from pause on VOD leaves `AVAudioSession` alone.** Previously,
+  `PlayerViewModel` ran a synchronous `setActive(false)` → `setActive(true)`
+  cycle right before `engine.play()` on AirPlay routes. On `AetherEngine` VOD,
+  tearing down a healthy AirPlay 2 link and firing `play()` immediately into
+  the renegotiation window (with no preroll, and flushing
+  `AVSampleBufferAudioRenderer` on the software path) caused intermittent
+  silence on unpause until a seek re-armed the pipeline. Leaving the session
+  untouched on pause/resume matches Rivulet and AetherEngine's session
+  ownership contract.
+- **`NativeVideoEngine.observeAudioRouteChanges` is logging-only.** Calling
+  `setActive(true)` on every `routeChangeNotification` was a no-op off AirPlay
+  and raced `.routeConfigurationChange` during AirPlay 2 transitions.
 
-### Earlier note on the video path
+### Music resume
 
-`NativeVideoEngine.observeAudioRouteChanges` currently recovers with
-`setActive(true)` **alone** — the exact no-op that failed for music:
+In `Sources/FeatureMusic/AudioPlaybackController.swift`, `resume()` on buffered
+AirPlay routes (`requiresBufferedRouteTransition`) now uses the same
+deactivate→reactivate + `preroll(atRate:)` cycle (`reactivateAndStart`) proven
+for seeks and manual skips, because Music plays progressive HTTP items where a
+plain `setActive(true)` + `playImmediately` can fail to revive a parked HomePod
+stream.
 
-```swift
-// Sources/FeaturePlayback/NativeVideoEngine.swift (route-change observer)
-try? AVAudioSession.sharedInstance().setActive(true)   // ← no-op on an active session
-```
-
-If video exhibits the HomePod drop on **seek** (the most likely trigger for a
-single long video), port the proven techniques:
-
-1. **On seek**, wrap the seek in the deactivate→reactivate cycle (§1): `pause()` →
-   `setActive(false, .notifyOthersOnDeactivation)` → `setActive(true)` → resume
-   (preroll-gated if using a queued item). A brief scrub gap is expected and fine.
-2. **Replace the route-change nudge** with the full deactivate→reactivate cycle so
-   it actually re-negotiates the stream.
-3. **Handle `.failed` items + a stranded player** the same way (§5–§7): don't sit
-   on `AVPlayerWaitingWithNoItemToPlayReason`; re-resolve/reload with backoff.
-4. Video is mostly a **single long item**, so the track-skip/treadmill machinery
-   (§2–§4) is less relevant — **seek** and **mid-stream network drop** are the
-   cases to cover.
+Play while music is already playing leaves the session alone. A pause, seek,
+track change, or video takeover cancels a pending resume: if preparation has
+not started it must not reset the session, and if preroll is already underway
+its completion must not start playback.
 
 ### Reference code (music)
 

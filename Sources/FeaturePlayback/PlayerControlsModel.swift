@@ -269,6 +269,10 @@ public final class InfoCardModel {
     public init() {}
 }
 
+enum PlaybackOverlayPresentation {
+    case hidden, passive, focused
+}
+
 /// The closing-credits **Up Next** card's stored state.
 ///
 /// Split out of `PlayerControlsModel` (a known god object under a decreasing-only
@@ -279,10 +283,8 @@ public final class InfoCardModel {
 @MainActor
 @Observable
 public final class UpNextModel {
-    /// Presentation data for the next episode, resolved (with spoiler masking) by
-    /// the view model when a next episode exists and the Up Next setting is on.
-    /// `nil` for movies, the final episode, or when the card is disabled — in which
-    /// case no Up Next card is ever offered and credits behave normally.
+    /// Presentation for the next playlist entry or episode. Absent when the card
+    /// is disabled or playback has no in-player successor.
     public var info: UpNextInfo?
 
     enum Disposition {
@@ -301,24 +303,11 @@ public final class UpNextModel {
     /// raw `upNextActive` — so it renders in lockstep with the container's focus
     /// state and never draws on top of an open menu (the root cause of Back exiting
     /// the whole player instead of dismissing the card).
-    public var isPresenting: Bool = false
+    public var isPresenting: Bool { presentation != .hidden }
+    var presentation: PlaybackOverlayPresentation = .hidden
 
-    /// In `.autoDelay`, the playback position (seconds) at which the card
-    /// auto-advances to the next episode. Drives the countdown ring; `nil` when not
-    /// counting down.
-    public var advanceAtSeconds: TimeInterval?
-
-    /// How long before the end the card may appear when there's no credits marker.
-    /// Set from the profile's `PlaybackSettings.upNextLeadSeconds`; default 30s.
+    /// Show the card this far before the end unless the final credits start sooner.
     public var leadSeconds: TimeInterval = 30
-
-    /// The profile's autoplay switch, mirrored beside `leadSeconds` so the
-    /// container's Up Next policy can read it. Lives on this facet rather than on
-    /// `PlayerControlsModel` because that type is a god object under a
-    /// decreasing-only property budget (`tools/arch-guard.py`) — and this belongs
-    /// with the rest of the next-episode state anyway. Defaults true (the historic
-    /// behaviour), so any surface that never sets it advances as it always did.
-    public var autoPlayEnabled: Bool = true
 
     public init() {}
 }
@@ -343,6 +332,7 @@ public final class SkipGestureModel {
     /// `beginScrub`, so you must pause first and a stray swipe can't move your
     /// position or pause playback.
     public var seekWithoutPausing: Bool = true
+    public var showsControlsOnTap = true
 
     /// Whether the last skip was forward; drives which glyph the hint shows.
     public var hintForward: Bool = true
@@ -367,7 +357,7 @@ public final class SkipGestureModel {
 /// Split out of `PlayerControlsModel` for the same reason as its siblings. Only the
 /// stored values live here — `activeSkipSegment`, `skipButtonVisible` and
 /// `activeSkipWasSeekEntered` stay on `PlayerControlsModel`, since they also weigh
-/// the live playhead and whether Up Next has claimed the credits.
+/// the live playhead.
 @MainActor
 @Observable
 public final class SkipSegmentsModel {
@@ -414,7 +404,8 @@ public final class SkipSegmentsModel {
     /// grace-seek present). The SwiftUI `SkipSegmentButton` renders on this — not
     /// the raw `skipButtonVisible` — so it can never draw on top of an open menu or
     /// claim the lower-right slot the container hasn't handed it.
-    public var isPresentingButton: Bool = false
+    public var isPresentingButton: Bool { presentation != .hidden }
+    var presentation: PlaybackOverlayPresentation = .hidden
 
     /// Set when a committed seek lands inside a skippable segment, describing how
     /// the landing relates to that segment so the presentation layer can respect the
@@ -647,7 +638,7 @@ public final class PlayerControlsModel {
     // MARK: Up Next (closing-credits next-episode card)
     /// The closing-credits next-episode card's own state. A facet for the stored
     /// values only — the decisions that read them (`upNextActive`,
-    /// `creditsOwnedByUpNext`, …) stay on this type, because they also weigh the
+    /// `isInTerminalCredits`, …) stay on this type, because they also weigh the
     /// skippable segments and the live playhead. Computed properties don't count
     /// against the observable surface, so they cost nothing here.
     public let upNextCard = UpNextModel()
@@ -697,6 +688,13 @@ public final class PlayerControlsModel {
     /// as a deliberate jump into the segment and therefore respect by offering no
     /// button at all. Drives whether the in-player Skip button is shown/focusable.
     public var activeSkipSegment: MediaSegment? {
+        guard let segment = seekEligibleSegment,
+              segment.id != skipSegments.dismissedSegmentID,
+              skipSegments.dismissedWindow?.overlaps(segment) != true else { return nil }
+        return segment
+    }
+
+    private var seekEligibleSegment: MediaSegment? {
         // A skip's own landing offers nothing until playback has actually moved
         // into whatever window begins there.
         if let landing = skipSegments.skippedLanding,
@@ -705,8 +703,6 @@ public final class PlayerControlsModel {
             return nil
         }
         guard let segment = skipSegments.segments.activeSkippable(at: currentSeconds) else { return nil }
-        if segment.id == skipSegments.dismissedSegmentID { return nil }
-        if skipSegments.dismissedWindow?.overlaps(segment) == true { return nil }
         // Deep-seek suppression: a seek that landed beyond the grace window of
         // this exact segment means the viewer jumped *into* it on purpose — honor
         // the seek and surface nothing. (Grace-window landings keep the segment so
@@ -731,11 +727,9 @@ public final class PlayerControlsModel {
     /// rendering gate the overlay uses: shown whenever a segment is active and the
     /// mode offers a manual button (On / Auto-delay), or the segment was
     /// seek-entered (which always offers a manual button regardless of mode). The
-    /// Up Next card supersedes the Skip Credits button, so it's hidden whenever
-    /// the Up Next card owns the lower-right slot — the two never co-occur.
+    /// Up Next card does not change the profile's skip preferences.
     public var skipButtonVisible: Bool {
         guard activeSkipSegment != nil else { return false }
-        if creditsOwnedByUpNext { return false }
         // Skip OFF (for this segment's kind) must never surface a button — even
         // after a grace-window seek. Markers are fetched when the Up Next card is
         // enabled or another kind is on, so without this guard a seek near a
@@ -747,20 +741,15 @@ public final class PlayerControlsModel {
 
     // MARK: Up Next presentation
 
-    /// The active skippable segment when it is the closing **credits** (not an
-    /// intro). Factors in deep-seek suppression via ``activeSkipSegment``, so a
-    /// deliberate deep seek into credits returns `nil` (the seek is respected).
+    /// Dismissing the Skip button does not move playback out of the credits.
+    /// Deliberate deep seeks and a skip's own landing still suppress the handoff.
     public var activeCreditsSegment: MediaSegment? {
-        guard let segment = activeSkipSegment, segment.kind == .credits else { return nil }
+        guard let segment = seekEligibleSegment, segment.kind == .credits else { return nil }
         return segment
     }
 
-    /// Terminal credits with a queued next episode are "owned" by Up Next: the Skip
-    /// Credits button is never offered for that window — the card, an auto-advance,
-    /// or a dismissal handles it — so the two affordances can never both appear.
-    /// (A deep seek into credits clears ``activeCreditsSegment``, so a deliberate
-    /// jump still falls through to normal handling.)
-    public var creditsOwnedByUpNext: Bool {
+    /// A handoff here can complete the outgoing episode even before its percentage cutoff.
+    public var isInTerminalCredits: Bool {
         guard upNextCard.info != nil, let credits = activeCreditsSegment,
               duration.isFinite, duration > 0 else { return false }
         guard credits.followingSceneStart == nil else { return false }
@@ -772,40 +761,26 @@ public final class PlayerControlsModel {
             && !skipSegments.segments.contains { $0.start >= credits.end && $0.start < duration }
     }
 
-    /// Seconds before the end at which the Up Next card appears when there is NO
-    /// closing-credits marker to anchor it — marker-less servers (SMB shares) or
-    /// content the server never analysed for segments. Marker-based content still
-    /// triggers on its real credits segment (usually earlier / more accurate).
-
-    /// Whether playback is in its final stretch by time alone — the fallback
-    /// trigger for the Up Next card when there's no credits marker. Guarded on a
-    /// known duration and real forward progress so it never fires at position 0 or
-    /// on a live / unknown-duration stream. `duration`/`currentSeconds` are kept
-    /// live from the engine each tick, so this works even for SMB items that carry
-    /// no server-provided runtime until played.
+    /// Based on the engine clock, including for files with no server-provided runtime.
     public var isNearEndByTime: Bool {
         guard duration > 0, currentSeconds > 0 else { return false }
         let remaining = duration - currentSeconds
         return remaining > 0 && remaining <= upNextCard.leadSeconds
     }
 
-    /// Whether this content has a closing-credits marker at all. When it does, the
-    /// Up Next card waits for that (accurate) marker rather than the time fallback;
-    /// when it doesn't (SMB shares, unanalysed content), the time fallback applies.
+    /// Used for near-end playback diagnostics.
     public var hasCreditsMarker: Bool {
         skipSegments.segments.contains { $0.kind == .credits }
     }
 
-    /// Whether the Up Next card should own the lower-right slot right now: there's
-    /// a queued next episode, the user hasn't dismissed the card, and we've reached
-    /// the hand-off window — the server's closing-credits marker (accurate, when
-    /// provided) OR, only for content with NO credits marker (SMB shares), the
-    /// final ``markerlessUpNextLeadSeconds`` by time. Marker-based content is
-    /// unaffected — it still triggers exactly on its credits segment.
+    /// An invitation, not a playback action. A preview after the credits does not cancel it.
     public var upNextActive: Bool {
-        guard !upNextCard.dismissed, upNextCard.info != nil else { return false }
-        if creditsOwnedByUpNext { return true }
-        return !hasCreditsMarker && isNearEndByTime
+        guard !upNextCard.dismissed, upNextCard.info != nil, duration.isFinite,
+              currentSeconds > 0, currentSeconds < duration else { return false }
+        let lastCredits = skipSegments.segments.last { $0.kind == .credits }
+        if let landing = skipSegments.seekLanding, !landing.isWithinGrace,
+           landing.segmentID == lastCredits?.id { return false }
+        return isNearEndByTime || lastCredits.map { currentSeconds >= $0.start } == true
     }
 
     var shouldPresentUpNextPassively: Bool {
@@ -816,21 +791,13 @@ public final class PlayerControlsModel {
     /// (instant)), per the per-profile settings; set when markers load.
     public var skipModes: SkipMarkerModes = .allOff
 
-    /// The mode in force right now: the active segment's kind decides it. With
-    /// no active segment it's the credits mode — the only time it's read then is
-    /// for the Up Next card, which stands in for credits (including the
-    /// time-based fallback on marker-less content). Drives whether the Skip
-    /// button is surfaced, auto-skipped after a delay, or skipped instantly.
+    /// Whether to offer or automatically skip the active marker.
     public var skipMode: SkipIntrosMode {
         skipModes.mode(for: activeSkipSegment?.kind ?? .credits)
     }
 
     public var automaticSkipDelay: TimeInterval {
         skipModes.delay(for: activeSkipSegment?.kind ?? .credits)
-    }
-
-    public var automaticUpNextDelay: TimeInterval {
-        skipModes.delay(for: .credits)
     }
 
     /// In `.autoDelay`, the playback position (seconds) at which the active
@@ -875,15 +842,11 @@ public struct AutoSkipNotice: Equatable, Identifiable, Sendable {
     }
 }
 
-/// Spoiler-aware presentation data for the "Up Next" card shown during an
-/// episode's closing credits. Built once by the view model when the next episode
-/// resolves, so all spoiler masking is decided up front and the view/container
-/// just render it. Equatable so the overlay diffs cheaply.
+/// Spoiler-aware presentation data for the queued video, independent of autoplay.
 public struct UpNextInfo: Equatable, Sendable {
-    /// The episode to advance to when the card is actioned. Passed back through
-    /// `playEpisode` for the in-place VM swap (never a seek-to-end, so the next
-    /// episode never flashes the series page).
-    public let episode: MediaItem
+    public let item: MediaItem
+    /// Ordered slot, not the item's ID, distinguishes repeated videos in a playlist.
+    public let playlistIndex: Int?
     /// Eyebrow line above the title (always "Up Next"). `Text` since this is our
     /// own copy (not content), unlike `showName` above which mixes copy (the
     /// masked-episode fallback) with content (the series/episode title).
@@ -908,7 +871,8 @@ public struct UpNextInfo: Equatable, Sendable {
     public let spoilerSettings: SpoilerSettings
 
     public init(
-        episode: MediaItem,
+        item: MediaItem,
+        playlistIndex: Int? = nil,
         eyebrow: Text = Text("Up Next", comment: "Eyebrow label above the episode name on the in-player Up Next card."),
         showName: Text,
         metaLine: String?,
@@ -916,7 +880,8 @@ public struct UpNextInfo: Equatable, Sendable {
         blurThumbnail: Bool,
         spoilerSettings: SpoilerSettings = .default
     ) {
-        self.episode = episode
+        self.item = item
+        self.playlistIndex = playlistIndex
         self.eyebrow = eyebrow
         self.showName = showName
         self.metaLine = metaLine

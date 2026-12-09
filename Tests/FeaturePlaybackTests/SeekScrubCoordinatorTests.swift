@@ -361,6 +361,24 @@ final class PlayerScrubInputTests: XCTestCase {
         XCTAssertFalse(model.isPaused)
     }
 
+    func testDisablingRemoteTapsLeavesHiddenAndVisibleControlsAlone() {
+        let (controller, model, _) = makeInput()
+        defer { controller.viewDidDisappear(false) }
+        model.isPaused = false
+        model.skipGesture.showsControlsOnTap = false
+        controller.handleSurfaceTap()
+        XCTAssertFalse(model.controlsVisible)
+        controller.handleSelect()
+        XCTAssertTrue(model.controlsVisible)
+        XCTAssertFalse(model.isPaused)
+        controller.handleSurfaceTap()
+        controller.handleSurfaceTap()
+        XCTAssertTrue(model.controlsVisible)
+        XCTAssertFalse(model.timelineClock.isEnabled)
+        controller.handleSelect()
+        XCTAssertTrue(model.isPaused)
+    }
+
     func testClockModeDoesNotDelayFirstScrubSampleOrAllowTapDuringTraversal() {
         let (controller, model, recorder) = makeInput()
         defer { controller.viewDidDisappear(false) }

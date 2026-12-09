@@ -37,9 +37,9 @@ struct PlayerPresentationBackFixture: View {
         .fullScreenCover(isPresented: $presented, onDismiss: { dismissed = true }) {
             PlayerPresentation(
                 request: PlayRequest(
-                    item: state.provider.movie,
+                    item: state.playlist?.items[0] ?? state.provider.movie,
                     startPosition: state.provider.nextEpisode == nil ? max(0, (state.provider.marker?.start ?? 0) - 4) : 7195,
-                    versionPreferences: state.preferences
+                    versionPreferences: state.preferences, playlist: state.playlist
                 ),
                 make: { request, _, _ in state.makePlayer(request) },
                 makeFailover: { _, _ in nil },
@@ -81,13 +81,10 @@ struct PlayerPresentationBackFixture: View {
             ] as? UIFocusUpdateContext else { return }
             state.surfaceFocused = context.nextFocusedItem is PlayerInputView
         }
-        .onChange(of: state.player?.controls.upNextCard.isPresenting == true) { _, presenting in
-            // The episode runs out while the focused card waits for a manual Play.
-            guard presenting, ProcessInfo.processInfo.arguments.contains("--player-up-next-ends") else { return }
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(1))
-                state.engine.onEnded?()
-            }
+        .task {
+            guard ProcessInfo.processInfo.environment["PLOZZ_UP_NEXT_END_NOTIFICATION"] != nil else { return }
+            await state.endGate.wait()
+            if !Task.isCancelled { state.engine.onEnded?() }
         }
         .task {
             guard !started else { return }
@@ -112,7 +109,6 @@ struct PlayerPresentationBackFixture: View {
             marker("player-back-panel", String(state.player?.controls.isPanelOpen == true))
             if state.provider.nextEpisode != nil {
                 marker("player-back-selected-version", state.selectedVersion ?? "none")
-                marker("player-up-next-countdown", String(state.player?.controls.upNextCard.advanceAtSeconds != nil))
             }
             if state.provider.marker != nil, let player = state.player {
                 marker("player-marker-playhead", String(Int(player.controls.currentSeconds)))
@@ -150,7 +146,9 @@ private final class PlayerPresentationBackState {
     let settings: PlaybackSettingsModel
     let preferences: VersionPreferenceStore
     let provider: PlayerPresentationBackProvider
+    var playlist: VideoPlaylistPlaybackContext?
     let engine = PlayerPresentationBackEngine()
+    let endGate = FixtureLoadGate(notificationKey: "PLOZZ_UP_NEXT_END_NOTIFICATION")
     var player: PlayerViewModel?
     var choice: PlaybackVersionChoiceModel?
     var makeCount = 0
@@ -174,6 +172,7 @@ private final class PlayerPresentationBackState {
         preferences = VersionPreferenceStore(defaults: defaults)
         if arguments.contains("--player-up-next-versions") {
             settings.settings.setSkipMarkersEnabled(true)
+            settings.settings.resumeRewindInterval = .off
             let endsUnderCard = arguments.contains("--player-up-next-ends")
             settings.settings.setConfiguredSkipMode(endsUnderCard ? .on : .autoDelay, for: .credits, category: .tvShow)
         }
@@ -191,10 +190,18 @@ private final class PlayerPresentationBackState {
             holdDetails: arguments.contains("--player-back-hold-details"),
             offerVersions: arguments.contains("--player-back-versions"),
             offersNextEpisode: arguments.contains("--player-up-next-versions"),
+            playlistMovies: arguments.contains("--playlist-up-next"),
             marker: markerKind.map {
                 MediaSegment(kind: $0, start: $0 == .credits ? 350 : 5, end: $0 == .credits ? 420 : 65)
             }
         )
+        if provider.playlistMovies {
+            playlist = VideoPlaylistPlaybackContext(origin: .init(
+                playlistID: "playlist", accountID: "fixture", index: 0, totalCount: 2,
+                item: provider.movie.taggingSource("fixture")
+            ), provider: provider)
+            settings.settings.autoPlayNextPlaylistItem = false
+        }
         if arguments.contains("--remember-720p"), let next = provider.nextEpisode,
            let version = next.versions.first(where: { $0.id == "low" }) {
             preferences.rememberVersion(version, forTitle: DetailPlaybackSelection.versionPreferenceKey(for: next))
@@ -220,7 +227,7 @@ private final class PlayerPresentationBackState {
                 ? EngineFactory(makeNative: { _ in engine })
                 : EngineFactory(makeNative: { NativeVideoEngine(style: $0, startsMuted: true) }),
             preferencesStore: PlaybackPreferencesStore(defaults: defaults),
-            neighborResolver: { (nil, next) }
+            neighborResolver: { (nil, next) }, playlistContext: request.playlist
         )
         self.player = player
         return player
@@ -231,6 +238,7 @@ private struct PlayerPresentationBackProvider: MediaProvider, CapabilityReportin
     let holdDetails: Bool
     let offerVersions: Bool
     var offersNextEpisode = false
+    var playlistMovies = false
     var marker: MediaSegment? = nil
     let kind: ProviderKind = .jellyfin
     let capabilities: ProviderCapability = [.video, .remoteSubtitles]
@@ -245,7 +253,7 @@ private struct PlayerPresentationBackProvider: MediaProvider, CapabilityReportin
 
     var movie: MediaItem {
         MediaItem(
-            id: "player-back-movie", title: "Back regression", kind: offersNextEpisode ? .episode : .movie,
+            id: "player-back-movie", title: "Back regression", kind: offersNextEpisode && !playlistMovies ? .episode : .movie,
             people: marker == nil ? [] : [MediaPerson(id: "actor", name: "Fixture actor", kind: "Actor")],
             runtime: marker == nil ? nil : 420,
             versions: offerVersions ? [
@@ -257,7 +265,8 @@ private struct PlayerPresentationBackProvider: MediaProvider, CapabilityReportin
 
     var nextEpisode: MediaItem? {
         guard offersNextEpisode else { return nil }
-        return MediaItem(id: "next", title: "Next episode", kind: .episode, versions: [
+        return MediaItem(id: "next", title: playlistMovies ? "Playlist movie" : "Next episode",
+                         kind: playlistMovies ? .movie : .episode, versions: [
             MediaVersion(id: "high", height: 1080, videoRange: "SDR"),
             MediaVersion(id: "low", height: 720, videoRange: "SDR")
         ])
@@ -281,7 +290,13 @@ private struct PlayerPresentationBackProvider: MediaProvider, CapabilityReportin
         )
     }
 
-    func mediaSegments(for itemID: String) async throws -> [MediaSegment] { marker.map { [$0] } ?? [] }
+    func mediaSegments(for itemID: String) async throws -> [MediaSegment] {
+        if offersNextEpisode, itemID == movie.id,
+           ProcessInfo.processInfo.arguments.contains("--up-next-with-preview") {
+            return [.init(kind: .credits, start: 7195, end: 7198)]
+        }
+        return marker.map { [$0] } ?? []
+    }
 
     func remoteSubtitleSearch(
         itemID: String, language: String, preference: SubtitleSearchPreference
@@ -294,6 +309,11 @@ private struct PlayerPresentationBackProvider: MediaProvider, CapabilityReportin
     }
 
     func libraries() async throws -> [MediaLibrary] { [] }
+    func videoPlaylistMembers(of playlistID: String, page: PageRequest) async throws -> MediaPage {
+        let members = [movie] + [nextEpisode].compactMap { $0 }
+        return MediaPage(items: Array(members.dropFirst(page.startIndex).prefix(page.limit)),
+                         startIndex: page.startIndex, totalCount: members.count)
+    }
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] { [] }
     func children(of itemID: String) async throws -> [MediaItem] { [] }

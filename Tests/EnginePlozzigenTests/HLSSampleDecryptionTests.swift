@@ -174,17 +174,66 @@ final class HLSSampleDecryptionTests: XCTestCase {
         XCTAssertEqual(HLSSampleDecryption.decryptFragmentedMP4(segment, track: track, key: key).suffix(16), Data(plain))
     }
 
-    func testUnsupportedByteRangesMapSwitchesAndInvalidDurationsDoNotProduceWrongSegments() {
+    func testUnsupportedByteRangesAndInvalidDurationsDoNotProduceWrongSegments() throws {
         let base = URL(string: "https://cdn.test/live/index.m3u8")!
         XCTAssertNil(LiveHLSScrubThumbnails.parseMediaPlaylist(
             "#EXTM3U\n#EXTINF:6,\n#EXT-X-BYTERANGE:512@0\nall.ts", base: base
         ))
         XCTAssertNil(LiveHLSScrubThumbnails.parseMediaPlaylist(
-            "#EXTM3U\n#EXT-X-MAP:URI=\"one.mp4\"\n#EXTINF:6,\na.m4s\n#EXT-X-MAP:URI=\"two.mp4\"\n#EXTINF:6,\nb.m4s", base: base
+            "#EXTM3U\n#EXT-X-MAP:URI=\"one.mp4\",BYTERANGE=\"512@0\"\n#EXTINF:6,\na.m4s", base: base
         ))
         XCTAssertEqual(LiveHLSScrubThumbnails.parseMediaPlaylist(
             "#EXTM3U\n#EXTINF:nan,\na.ts\n#EXTINF:-1,\nb.ts\n#EXTINF:6,\nc.ts", base: base
         )?.segments.map(\.url.lastPathComponent), ["c.ts"])
+    }
+
+    func testMapSwitchesAcrossDiscontinuitiesTrackInitSegmentPerSegment() throws {
+        let base = try XCTUnwrap(URL(string: "https://cdn.test/live/index.m3u8"))
+        let text = """
+        #EXTM3U
+        #EXT-X-MAP:URI="init-1.mp4"
+        #EXTINF:4.0,
+        a.m4s
+        #EXT-X-DISCONTINUITY
+        #EXT-X-MAP:URI="init-2.mp4"
+        #EXTINF:4.0,
+        b.m4s
+        """
+        let playlist = try XCTUnwrap(LiveHLSScrubThumbnails.parseMediaPlaylist(text, base: base))
+        XCTAssertEqual(playlist.segments.count, 2)
+        XCTAssertEqual(playlist.segments[0].mapURL?.lastPathComponent, "init-1.mp4")
+        XCTAssertEqual(playlist.segments[1].mapURL?.lastPathComponent, "init-2.mp4")
+    }
+
+    func testMultiKeyFormatTagsPreserveIdentityKeyAlongsideDRMAndSupportRotation() throws {
+        let base = try XCTUnwrap(URL(string: "https://cdn.test/live/index.m3u8"))
+        let text = """
+        #EXTM3U
+        #EXT-X-MEDIA-SEQUENCE:100
+        #EXT-X-KEY:METHOD=SAMPLE-AES,URI="key-1.bin",KEYFORMAT="identity",IV=0x000102030405060708090A0B0C0D0E0F
+        #EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://fairplay-1",KEYFORMAT="com.apple.streamingkeydelivery"
+        #EXTINF:4.0,
+        a.mp4
+        #EXT-X-KEY:METHOD=SAMPLE-AES,URI="key-2.bin",KEYFORMAT="identity",IV=0x0F0E0D0C0B0A09080706050403020100
+        #EXTINF:4.0,
+        b.mp4
+        #EXT-X-KEY:METHOD=NONE
+        #EXTINF:4.0,
+        c.mp4
+        #EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://fairplay-only",KEYFORMAT="com.apple.streamingkeydelivery"
+        #EXTINF:4.0,
+        d.mp4
+        """
+        let playlist = try XCTUnwrap(LiveHLSScrubThumbnails.parseMediaPlaylist(text, base: base))
+        XCTAssertEqual(playlist.segments.count, 4)
+        XCTAssertEqual(playlist.segments[0].key?.url?.lastPathComponent, "key-1.bin")
+        XCTAssertEqual(playlist.segments[0].key?.keyFormat, "identity")
+        XCTAssertTrue(LiveHLSScrubThumbnails.canDecrypt(try XCTUnwrap(playlist.segments[0].key), fragmented: true))
+        XCTAssertEqual(playlist.segments[1].key?.url?.lastPathComponent, "key-2.bin")
+        XCTAssertNil(playlist.segments[2].key)
+        let drmOnly = try XCTUnwrap(playlist.segments[3].key)
+        XCTAssertEqual(drmOnly.keyFormat, "com.apple.streamingkeydelivery")
+        XCTAssertFalse(LiveHLSScrubThumbnails.canDecrypt(drmOnly, fragmented: true))
     }
 }
 
@@ -296,6 +345,52 @@ final class LiveHLSScrubNetworkingTests: XCTestCase {
         XCTAssertEqual(variant?.absoluteString, "https://cdn.invalid/live/hdntl=token/index_25.m3u8")
     }
 
+    func testLargeDVRPlaylistOver512KBIsFetchedAndParsed() async throws {
+        let session = session()
+        defer { session.invalidateAndCancel() }
+        let fetched = await LiveHLSScrubThumbnails.fetchServed(
+            URLRequest(url: URL(string: "https://fixture.invalid/large-dvr.m3u8")!),
+            session: session, maximumBytes: LiveHLSScrubThumbnails.maximumPlaylistBytes
+        )
+        let served = try XCTUnwrap(fetched)
+        XCTAssertGreaterThan(served.data.count, 512 * 1_024)
+        let text = try XCTUnwrap(String(data: served.data, encoding: .utf8))
+        let playlist = try XCTUnwrap(LiveHLSScrubThumbnails.parseMediaPlaylist(text, base: served.url))
+        XCTAssertEqual(playlist.segments.count, 1_500)
+    }
+
+    @MainActor
+    func testRefusedPreferredVariantFallsBackToPlayingPlaylistImmediately() async {
+        let fixture = LiveHLSScrubHTTPStub.RefusedVariantFixture()
+        let source = LiveHLSScrubHTTPStub.registerRefused(fixture)
+        defer { LiveHLSScrubHTTPStub.unregisterRefused(source) }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [LiveHLSScrubHTTPStub.self]
+        let thumbnails = LiveHLSScrubThumbnails(
+            playlistURL: source, headers: [:], configuration: configuration,
+            playingMediaPlaylist: { source.deletingLastPathComponent().appendingPathComponent("playing.m3u8") }
+        )
+        _ = await thumbnails.thumbnail(secondsIntoWindow: 0, maxWidth: 180)
+        XCTAssertEqual(fixture.paths, ["master.m3u8", "preview.m3u8", "playing.m3u8", "segment.ts"])
+    }
+
+    @MainActor
+    func testUnsupportedRefreshDoesNotReuseAnExpiredWindow() async {
+        let fixture = LiveHLSScrubHTTPStub.RefusedVariantFixture()
+        let source = LiveHLSScrubHTTPStub.registerRefused(fixture)
+            .deletingLastPathComponent().appendingPathComponent("rolling.m3u8")
+        defer { LiveHLSScrubHTTPStub.unregisterRefused(source) }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [LiveHLSScrubHTTPStub.self]
+        var clock = Date()
+        let thumbnails = LiveHLSScrubThumbnails(playlistURL: source, headers: [:],
+                                                 configuration: configuration, now: { clock })
+        _ = await thumbnails.thumbnail(secondsIntoWindow: 0, maxWidth: 180)
+        clock.addTimeInterval(LiveHLSScrubThumbnails.playlistLifetime + 1)
+        _ = await thumbnails.thumbnail(secondsIntoWindow: 0, maxWidth: 180)
+        XCTAssertEqual(fixture.paths, ["rolling.m3u8", "segment.ts", "rolling.m3u8"])
+    }
+
     @MainActor
     func testOnlyClientIdentityIsForwardedToPlaylistSuppliedForeignOrigins() {
         let source = URL(string: "https://fixture.invalid/live.m3u8")!
@@ -335,9 +430,17 @@ private final class LiveHLSScrubHTTPStub: URLProtocol, @unchecked Sendable {
         }
     }
 
+    final class RefusedVariantFixture: @unchecked Sendable {
+        private let lock = NSLock()
+        private var requests: [String] = []
+        var paths: [String] { lock.withLock { requests } }
+        func record(_ path: String) { lock.withLock { requests.append(path) } }
+    }
+
     private final class Registry: @unchecked Sendable {
         let lock = NSLock()
         var fixtures: [String: CancellationFixture] = [:]
+        var refusedFixtures: [String: RefusedVariantFixture] = [:]
     }
     private static let registry = Registry()
 
@@ -349,6 +452,16 @@ private final class LiveHLSScrubHTTPStub: URLProtocol, @unchecked Sendable {
 
     static func unregister(_ source: URL) {
         _ = registry.lock.withLock { registry.fixtures.removeValue(forKey: source.host!) }
+    }
+
+    static func registerRefused(_ fixture: RefusedVariantFixture) -> URL {
+        let host = "\(UUID().uuidString.lowercased()).invalid"
+        registry.lock.withLock { registry.refusedFixtures[host] = fixture }
+        return URL(string: "https://\(host)/master.m3u8")!
+    }
+
+    static func unregisterRefused(_ source: URL) {
+        _ = registry.lock.withLock { registry.refusedFixtures.removeValue(forKey: source.host!) }
     }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -367,6 +480,56 @@ private final class LiveHLSScrubHTTPStub: URLProtocol, @unchecked Sendable {
             let body = Data(text.utf8)
             let response = HTTPURLResponse(
                 url: request.url!, statusCode: path == "segment.ts" ? 403 : 200, httpVersion: nil,
+                headerFields: ["Content-Length": String(body.count)]
+            )!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: body)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+        if let refused = Self.registry.lock.withLock({ Self.registry.refusedFixtures[request.url!.host!] }) {
+            refused.record(path)
+            let status: Int
+            let text: String
+            switch path {
+            case "rolling.m3u8":
+                status = 200
+                let range = refused.paths.count == 1 ? "" : "#EXT-X-BYTERANGE:512@0\n"
+                text = "#EXTM3U\n#EXTINF:6,\n\(range)segment.ts\n"
+            case "master.m3u8":
+                status = 200
+                text = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1200000,RESOLUTION=640x360\npreview.m3u8\n"
+            case "preview.m3u8":
+                status = 403
+                text = ""
+            case "playing.m3u8":
+                status = 200
+                text = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n#EXTINF:6,\nsegment.ts\n"
+            default:
+                status = 403
+                text = ""
+            }
+            let body = Data(text.utf8)
+            let response = HTTPURLResponse(
+                url: request.url!, statusCode: status, httpVersion: nil,
+                headerFields: ["Content-Length": String(body.count)]
+            )!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: body)
+            client?.urlProtocolDidFinishLoading(self)
+            return
+        }
+        if path == "large-dvr.m3u8" {
+            let token = String(repeating: "a", count: 400)
+            var lines = ["#EXTM3U", "#EXT-X-TARGETDURATION:4", "#EXT-X-MEDIA-SEQUENCE:1"]
+            lines.reserveCapacity(3_003)
+            for index in 0..<1_500 {
+                lines.append("#EXTINF:4.0,")
+                lines.append("seg_\(index).mp4?token=\(token)")
+            }
+            let body = Data(lines.joined(separator: "\n").utf8)
+            let response = HTTPURLResponse(
+                url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1",
                 headerFields: ["Content-Length": String(body.count)]
             )!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
