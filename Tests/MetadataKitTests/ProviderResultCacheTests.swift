@@ -126,13 +126,27 @@ final class ProviderResultCacheTests: XCTestCase {
     func testCacheIdentityIncludesEveryKnownNamespaceWithoutDependingOnAliases() {
         func key(_ ids: [String: String]) -> String {
             let query = MetadataQuery(MediaItem(id: "movie", title: "Item", kind: .movie, providerIDs: ids))
-            return CachedEnrichmentProvider.requestKey(query: query, missing: [.directors, .genres])
+            return CachedEnrichmentProvider.requestKey(query: query, missing: [.directors, .genres], source: .tvdb)
         }
+
         let original = key(["AniList": "1"])
         let identified = key(["AniList": "1", "Imdb": "tt0111161"])
         XCTAssertNotEqual(original, identified)
         XCTAssertNotEqual(identified, key(["AniList": "1", "Imdb": "tt0109830", "Tmdb": "13"]))
         XCTAssertEqual(identified, key(["IMDb ID": " TT0111161 ", "anilistid": "01"]))
+    }
+
+    func testCorrectedEpisodeEvidenceBypassesOnlyTheFuzzyTVDBResult() async {
+        let plain = MetadataQuery(MediaItem(id: "series:harbor", title: "Harbor", kind: .series))
+        let corrected = plain.offering(episodeHints: [.init(season: 2, episode: 3, title: "Platform 9")], titleAlternates: [])
+        for (source, expected) in [(MetadataSource.tvdb, 2), (.tmdb, 1)] {
+            let provider = CountingProvider(id: source, version: 1, output: sourced("show", source))
+            let cached = CachedEnrichmentProvider(base: provider, cache: ProviderResultCache())
+            for input in [plain, corrected, corrected] {
+                _ = await cached.enrich(input, missing: [.overview])
+            }
+            XCTAssertEqual(provider.calls, expected)
+        }
     }
 
     func testCalendarResultsExpireWithoutExpiringOrdinaryMetadata() async {

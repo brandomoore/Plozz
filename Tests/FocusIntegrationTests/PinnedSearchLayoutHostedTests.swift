@@ -69,19 +69,24 @@ final class PinnedSearchLayoutHostedTests: XCTestCase {
         XCTAssertIdentical(searchBar(in: fixture.window), bar)
     }
 
-    func testStudioRouteShowsFocusableMovieAndReturnsToSearch() async throws {
+    func testStudioSearchOpensFocusableMovieDirectlyFromTopResults() async throws {
         let fixture = try await makeFixture()
         defer { fixture.close() }
         fixture.model.search.query = "Pixar"
-        try await waitFor { self.searchBar(in: fixture.window)?.scopeButtonTitles?.contains("Studios") == true }
-        let hit = try XCTUnwrap(fixture.model.search.state.value?.first?.studios.first)
-        fixture.model.path.append(hit)
-        func hasMovie(_ view: UIView) -> Bool {
+        func movieCard(_ view: UIView) -> NativePosterButton? {
             if let card = view as? NativePosterButton, card.accessibilityLabel == "Up",
-               card.canBecomeFocused, fixture.window.bounds.intersects(card.convert(card.bounds, to: fixture.window)) { return true }
-            return view.subviews.contains(where: hasMovie)
+               card.canBecomeFocused, fixture.window.bounds.intersects(card.convert(card.bounds, to: fixture.window)) { return card }
+            for child in view.subviews {
+                if let card = movieCard(child) { return card }
+            }
+            return nil
         }
-        try await waitFor { hasMovie(fixture.window) }
+        try await waitFor { movieCard(fixture.window) != nil }
+        let bar = try XCTUnwrap(searchBar(in: fixture.window))
+        XCTAssertEqual(bar.selectedScopeButtonIndex, 0)
+        XCTAssertFalse(bar.scopeButtonTitles?.contains("Studios") == true)
+        try XCTUnwrap(movieCard(fixture.window)).sendActions(for: .primaryActionTriggered)
+        try await waitFor { fixture.model.detailView?.window === fixture.window }
         fixture.model.path.removeLast()
         try await waitFor { self.searchBar(in: fixture.window)?.text == "Pixar" }
     }

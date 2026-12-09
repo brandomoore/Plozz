@@ -1,149 +1,77 @@
-import Foundation
-import Observation
 import CoreModels
 import CoreNetworking
 
-public struct SearchStudio: Identifiable, Hashable, Sendable {
-    struct Source: Hashable, Sendable {
-        let accountID: String
+enum StudioSearch {
+    private struct Route {
         let libraryID: String
         let studio: LibraryStudio
+        var offset = 0
     }
 
-    public let name: String
-    let sources: [Source]
-    public var id: String { (isCombined ? "matches:" : "studio:") + Self.key(name) }
-    public private(set) var isCombined = false
-
-    private static func key(_ name: String) -> String {
-        name.trimmingCharacters(in: .whitespacesAndNewlines)
-            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
-    }
-
-    static func find(_ query: LibrarySearchQuery, accounts: [ResolvedAccount], scope: LibraryMatchScope,
-                     current: @escaping @MainActor @Sendable () -> Bool) async throws -> [Self] {
-        let providers = accounts.compactMap { resolved in
-            (resolved.provider as? any LibraryStudioProviding).map { (resolved.account.id, $0) }
+    /// Use the ordinary per-account search budget, sharing it between matching
+    /// library credits rather than exhausting the first studio's filmography.
+    static func movies(query: LibrarySearchQuery, accountID: String, provider: any LibraryStudioProviding,
+                       scope: LibraryMatchScope, limit: Int,
+                       current: @MainActor @Sendable () -> Bool) async throws -> [MediaItem] {
+        func checkCurrent() async throws {
+            try Task.checkCancellation()
+            guard await current() else { throw CancellationError() }
         }
-        let results = await withTaskGroup(of: (Int, [Result<[Source], AppError>]).self) { group in
-            for (index, entry) in providers.enumerated() {
-                let (accountID, provider) = entry
-                group.addTask {
-                    do {
-                        var libraries: [Result<[Source], AppError>] = []
-                        guard await current() else { throw CancellationError() }
-                        for library in try await provider.studioLibraries()
-                            where [.movie, .mixedLibrary, .video].contains(library.kind)
-                                && !library.isMusic && !library.isServerCollectionDirectory
-                                && scope.allows(accountID: accountID, libraryID: library.id) {
-                            guard !Task.isCancelled, await current() else { throw CancellationError() }
-                            do {
-                                let studios = try await provider.movieStudios(matching: query.text, in: library.id)
-                                libraries.append(.success(studios.filter {
-                                    !$0.id.isEmpty && query.matchesCreditName($0.name)
-                                }.map { Source(accountID: accountID, libraryID: library.id, studio: $0) }))
-                            } catch {
-                                let failure = error as? AppError ?? (error is CancellationError ? .cancelled : .unknown(""))
-                                if failure.deniesLibraryAccess || failure == .cancelled { throw failure }
-                                libraries.append(.failure(failure))
-                                if failure.interruptsAccountReads { break }
-                            }
-                        }
-                        return (index, libraries)
-                    } catch {
-                        return (index, [.failure(error as? AppError ?? (error is CancellationError ? .cancelled : .unknown("")))])
-                    }
-                }
-            }
-            var results: [(Int, [Result<[Source], AppError>])] = []
-            for await result in group { results.append(result) }
-            return results.sorted { $0.0 < $1.0 }.flatMap(\.1)
+        var failure: AppError?
+        func record(_ error: Error) throws {
+            if error is CancellationError { throw error }
+            let reason = error as? AppError ?? .unknown("")
+            if reason.deniesLibraryAccess || reason.interruptsAccountReads { throw reason }
+            failure = reason
+            PlozzLog.networking.debug("Could not read studio credits in a search library.")
         }
-        try Task.checkCancellation()
-        var groups: [String: [Source]] = [:]
-        var failures: [AppError] = []
-        for result in results {
-            switch result {
-            case .success(let hits):
-                for hit in hits where groups[Self.key(hit.studio.name)]?.contains(hit) != true {
-                    groups[Self.key(hit.studio.name), default: []].append(hit)
-                }
-            case .failure(let error): failures.append(error)
-            }
-        }
-        if failures.count == results.count, let error = failures.first { throw error }
-        if !failures.isEmpty { PlozzLog.networking.debug("Studio lookup unavailable on some library accounts.") }
-        let exact = Self.key(query.text)
-        return groups.compactMap { _, sources in
-            sources.first.map { Self(name: $0.studio.name, sources: sources) }
-        }.sorted { (Self.key($0.name) == exact ? 0 : 1, $0.id) < (Self.key($1.name) == exact ? 0 : 1, $1.id) }
-    }
-
-    /// Keep differently credited studios distinct. A combined browse still lets a
-    /// query span providers that use a short name and a full company name.
-    static func combined(_ studios: [Self], query: String) -> Self {
-        Self(name: query, sources: studios.flatMap(\.sources), isCombined: true)
-    }
-}
-
-@MainActor @Observable
-public final class StudioMoviesModel {
-    private var publishedItems: [MediaItem] = []
-    public var items: [MediaItem] { current() ? publishedItems : [] }
-    public private(set) var error: AppError?
-    public private(set) var loading = false
-    public var hasMore: Bool { !offsets.isEmpty }
-    public var isAuthorized: Bool { current() }
-    private var offsets: [SearchStudio.Source: Int]
-    private var batches: [SearchStudio.Source: [MediaItem]] = [:]
-    private let studio: SearchStudio
-    private let accounts: [ResolvedAccount]
-    private let current: @MainActor () -> Bool
-
-    init(studio: SearchStudio, accounts: [ResolvedAccount], current: @escaping @MainActor () -> Bool) {
-        self.studio = studio
-        self.accounts = accounts
-        self.current = current
-        offsets = Dictionary(studio.sources.map { ($0, 0) }, uniquingKeysWith: min)
-    }
-
-    public func loadMore() async {
-        guard current(), !loading, hasMore else { return }
-        loading = true
-        defer { loading = false }
-        error = nil
-        var interrupted = Set<String>()
-        let info = accounts.sourceServerInfo()
-        for source in studio.sources {
-            guard !Task.isCancelled, current() else { return }
-            guard !interrupted.contains(source.accountID) else { continue }
-            guard let start = offsets[source], let account = accounts.first(where: { $0.account.id == source.accountID }),
-                  let provider = account.provider as? any LibraryStudioProviding else { continue }
+        try await checkCurrent()
+        var libraryRoutes: [[Route]] = []
+        for library in try await provider.studioLibraries()
+            where [.movie, .mixedLibrary, .video].contains(library.kind)
+                && !library.isMusic && !library.isServerCollectionDirectory
+                && scope.allows(accountID: accountID, libraryID: library.id) {
+            try await checkCurrent()
             do {
-                let page = try await provider.studioMovies(source.studio, in: source.libraryID,
-                                                          page: .init(startIndex: start, limit: 40))
-                try Task.checkCancellation()
-                guard current() else { return }
-                guard page.startIndex == start, !page.hasMore || page.endIndex > start,
-                      page.items.allSatisfy({ $0.kind == .movie && !$0.isPersonalVideo && $0.libraryID == source.libraryID }) else {
-                    throw AppError.invalidResponse
-                }
-                batches[source, default: []] += page.items.map { $0.taggingSource(source.accountID) }
-                offsets[source] = page.hasMore ? page.endIndex : nil
-            } catch {
-                guard !Task.isCancelled, !(error is CancellationError), current() else { return }
-                let failure = error as? AppError ?? .unknown("")
-                if failure.deniesLibraryAccess {
-                    for route in studio.sources where route.accountID == source.accountID {
-                        batches[route] = nil
-                        offsets[route] = 0
-                    }
-                }
-                if failure.deniesLibraryAccess || failure.interruptsAccountReads { interrupted.insert(source.accountID) }
-                self.error = failure
-            }
-            publishedItems = SearchDeduplicator.deduplicate(HomeContentPager.interleave(studio.sources.compactMap { batches[$0] }),
-                                                             serverInfo: { info[$0] })
+                var seen = Set<String>()
+                let studios = try await provider.movieStudios(matching: query.text, in: library.id)
+                libraryRoutes.append(studios.filter {
+                    !$0.id.isEmpty && query.matchesCreditName($0.name) && seen.insert($0.id).inserted
+                }.map { Route(libraryID: library.id, studio: $0) })
+            } catch { try record(error) }
         }
+        var items: [MediaItem] = []
+        var seen = Set<String>()
+        // Bound both returned movies and requests, even for overlapping studios
+        // or servers that supply one item per page.
+        var routes = SearchViewModel.interleave(libraryRoutes)
+        var requestsLeft = limit
+        while !routes.isEmpty, items.count < limit, requestsLeft > 0 {
+            let count = max(1, (limit - items.count) / routes.count)
+            var next: [Route] = []
+            for var route in routes {
+                guard items.count < limit, requestsLeft > 0 else { break }
+                try await checkCurrent()
+                requestsLeft -= 1
+                do {
+                    let page = try await provider.studioMovies(route.studio, in: route.libraryID,
+                        page: .init(startIndex: route.offset, limit: count))
+                    try await checkCurrent()
+                    guard page.startIndex == route.offset, page.items.count <= count, !page.hasMore || page.endIndex > route.offset,
+                          page.items.allSatisfy({ $0.kind == .movie && !$0.isPersonalVideo && $0.libraryID == route.libraryID })
+                    else { throw AppError.invalidResponse }
+                    for movie in page.items where seen.insert(movie.id).inserted {
+                        items.append(movie.taggingSource(accountID))
+                    }
+                    if page.hasMore {
+                        route.offset = page.endIndex
+                        next.append(route)
+                    }
+                } catch { try record(error) }
+            }
+            routes = next
+        }
+        if items.isEmpty, let failure { throw failure }
+        return items
     }
 }

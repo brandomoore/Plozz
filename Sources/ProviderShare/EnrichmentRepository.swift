@@ -481,11 +481,7 @@ struct EnrichmentRepository {
         let remaining = max(0, limit - out.count)
         if remaining > 0 {
             query("""
-            SELECT a.series_key, a.series_title, a.library, (
-                SELECT b.year FROM assets b
-                WHERE b.series_key = a.series_key AND b.kind='episode' AND b.year IS NOT NULL
-                GROUP BY b.year ORDER BY COUNT(*) DESC, b.year ASC LIMIT 1
-            ), MIN(a.first_seen_at) FROM assets a
+            SELECT a.series_key, a.series_title, a.library, MIN(a.first_seen_at) FROM assets a
             LEFT JOIN enrichment e ON e.item_id = 'series:' || a.series_key AND \(Self.versionPredicate(for: version))
             WHERE a.kind='episode' AND a.series_key IS NOT NULL AND a.first_seen_at <= ?
               AND (e.item_id IS NULL OR (
@@ -505,9 +501,9 @@ struct EnrichmentRepository {
                 out.append(PendingEnrichment(
                     itemID: ShareCatalogID.series(key),
                     title: self.columnText(stmt, 1) ?? key,
-                    year: self.columnOptInt(stmt, 3),
+                    year: ShareCatalogID.seriesIdentityYear(key),
                     isMovie: false, isAnime: lib == "anime",
-                    discoveredAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 4))
+                    discoveredAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 3))
                 ))
             }
         }

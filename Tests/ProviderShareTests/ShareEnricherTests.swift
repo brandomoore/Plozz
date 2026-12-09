@@ -679,6 +679,7 @@ final class ShareEnricherTests: XCTestCase {
         let correctedID = ShareCatalogID.file(corrected.relPath)
         let before = await store.pendingEnrichment(forItemID: correctedID, version: 18)
         let inFlight = try XCTUnwrap(before)
+        let request = await store.enrichmentRequest(for: inFlight)
         let poster = try XCTUnwrap(URL(string: "https://art.test/old.jpg"))
         for id in [stableID, correctedID] {
             _ = await store.saveEnrichment(itemID: id, .init(posterURL: poster), version: 18)
@@ -697,7 +698,7 @@ final class ShareEnricherTests: XCTestCase {
         XCTAssertEqual(backlog.map(\.itemID), [correctedID])
         XCTAssertEqual(backlog.first?.year, 2019)
         XCTAssertNil(stablePending)
-        let lateWrite = await store.saveEnrichment(itemID: correctedID, .init(posterURL: poster), version: version, matching: inFlight)
+        let lateWrite = await store.saveEnrichment(itemID: correctedID, .init(posterURL: poster), version: version, matching: (inFlight, request))
         XCTAssertFalse(lateWrite)
         let stable = await store.item(id: stableID)
         let changed = await store.item(id: correctedID)
@@ -706,6 +707,30 @@ final class ShareEnricherTests: XCTestCase {
         XCTAssertNil(changed?.posterURL)
         XCTAssertEqual(changed?.providerID(.tmdb), "2020")
         XCTAssertEqual(local?.attempts, 2)
+    }
+
+    func testCorrectedEpisodeEvidenceRejectsInFlightNamesakeMatch() async throws {
+        let store = ShareCatalogStore(accountKey: "episode-evidence", directory: tempDir())
+        var asset = episode("TV/Harbor/Season 02/2-03 Platform 9.mkv", series: "Harbor", s: 2, e: 9)
+        asset.title = "S2·E09"
+        await store.upsert([asset], scanID: 1)
+        let version = ShareEnricher.version
+        let backlog = await store.pendingEnrichment(version: version, limit: 1)
+        let pending = try XCTUnwrap(backlog.first)
+        let old = await store.enrichmentRequest(for: pending)
+        XCTAssertTrue(old.episodeHints.isEmpty)
+        asset.episode = 3
+        asset.title = "Platform 9"
+        await store.upsert([asset], scanID: 2)
+        let current = await store.pendingEnrichment(forItemID: pending.itemID, version: version)
+        XCTAssertEqual(pending, current, "The series itself has not changed")
+        let record = EnrichmentRecord(overview: "Resolved")
+        let staleWrite = await store.saveEnrichment(itemID: pending.itemID, record, version: version, matching: (pending, old))
+        XCTAssertFalse(staleWrite)
+        let fresh = await store.enrichmentRequest(for: pending)
+        XCTAssertEqual(fresh.episodeHints.map(\.episode), [3])
+        let freshWrite = await store.saveEnrichment(itemID: pending.itemID, record, version: version, matching: (pending, fresh))
+        XCTAssertTrue(freshWrite)
     }
 
     func testNamingUpgradePreservesMissCooldownAndRemainingRetryBudget() async {

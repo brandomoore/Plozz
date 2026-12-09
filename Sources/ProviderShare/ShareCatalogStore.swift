@@ -771,9 +771,11 @@ actor ShareCatalogStore {
     }
 
     func libraryAnimeContext() async -> Bool {
-        await withCatalogRead(unavailable: false) {
-            meta(Self.libraryAnimeContextMetaKey) == "1"
-        }
+        await withCatalogRead(unavailable: false) { currentLibraryAnimeContext() }
+    }
+
+    func currentLibraryAnimeContext() -> Bool {
+        meta(Self.libraryAnimeContextMetaKey) == "1"
     }
 
     /// Invalidates every externally resolved catalog projection after a library
@@ -2605,13 +2607,14 @@ actor ShareCatalogStore {
         version: Int,
         now: Date = Date(),
         countsTowardRetryBudget: Bool = true,
-        matching expected: PendingEnrichment? = nil
+        matching expected: (pending: PendingEnrichment, request: ShareEnrichRequest)? = nil
     ) -> Bool {
         ensureOpen()
         guard db != nil, normalizedMetadataReady else { return false }
         // A reclassification can land while the resolver is awaiting the network.
-        // Never put a result for the previous title/year back under the same file ID.
-        if let expected, readQueries.enrichmentCandidate(forItemID: itemID) != expected {
+        // Check the inputs that actually went to the provider on this same actor turn.
+        if let expected, readQueries.enrichmentCandidate(forItemID: itemID) != expected.pending
+            || enrichmentRequest(for: expected.pending) != expected.request {
             PlozzLog.boot("share.catalog discarded superseded metadata lookup")
             return false
         }

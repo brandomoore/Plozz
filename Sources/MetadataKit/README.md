@@ -14,6 +14,8 @@ The share scanner rechecks existing filenames once after this naming change.
 It keeps unrelated cached matches and their retry budgets. When a movie's parsed
 identity changes or a series splits, only the affected online matches need to be
 looked up again; local artwork and NFO metadata remain authoritative.
+If episode titles or numbers change while a lookup is running, the catalog drops
+the outdated result. A new TVDB title search uses the corrected episode evidence.
 
 ## Responsibility
 

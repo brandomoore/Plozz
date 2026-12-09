@@ -148,7 +148,6 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
         case tvShows
         case episodes
         case castAndCrew
-        case studios
         case other
         case notInLibrary
 
@@ -184,8 +183,6 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
                 )
             case .castAndCrew:
                 return "Cast & Crew"
-            case .studios:
-                return "Studios"
             case .other:
                 return LocalizedStringResource(
                     "search.section.other",
@@ -206,17 +203,15 @@ public struct SearchSection: Identifiable, Equatable, Sendable {
     public let kind: Kind
     public let items: [MediaItem]
     public let people: [SearchPerson]
-    public let studios: [SearchStudio]
 
     /// The localized section header. Derived from `kind`, never stored, so it can
     /// never disagree with identity or go stale after a language change.
     public var title: LocalizedStringResource { kind.title }
 
-    public init(kind: Kind, items: [MediaItem], people: [SearchPerson] = [], studios: [SearchStudio] = []) {
+    public init(kind: Kind, items: [MediaItem], people: [SearchPerson] = []) {
         self.kind = kind
         self.items = items
         self.people = people
-        self.studios = studios
     }
 
     public static func scopes(in sections: [SearchSection]) -> [Kind] {

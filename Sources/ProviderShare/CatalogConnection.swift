@@ -428,19 +428,13 @@ final class CatalogConnection {
         // Only a scanner upsert writes title. Mtime stamping, movie regrouping and
         // authoritative series merges must not invalidate metadata. Use OLD so an
         // undated series left behind by a split loses its ambiguous match too.
-        // A trailing year hint doesn't change the key, but v18 didn't pass that
-        // hint to the provider. Retry an old title-only match once in that case.
         let oldItem = "(CASE OLD.kind WHEN 'movie' THEN 'f:' || OLD.rel_path ELSE 'series:' || OLD.series_key END)"
+        apply("DROP TRIGGER IF EXISTS invalidate_reclassified_match;")
         apply("""
-        CREATE TRIGGER IF NOT EXISTS invalidate_reclassified_match AFTER UPDATE OF title ON assets
+        CREATE TRIGGER IF NOT EXISTS invalidate_reclassified_match_v2 AFTER UPDATE OF title ON assets
         WHEN OLD.kind IS NOT NEW.kind OR OLD.year IS NOT NEW.year OR OLD.title IS NOT NEW.title
           OR OLD.series_key IS NOT NEW.series_key OR OLD.series_title IS NOT NEW.series_title
           OR OLD.season IS NOT NEW.season OR OLD.episode IS NOT NEW.episode
-          OR (NEW.kind='episode' AND NEW.year IS NOT NULL AND NEW.explicit_ids_json IS NULL
-              AND instr(NEW.series_key, '@')=0
-              AND EXISTS(SELECT 1 FROM enrichment WHERE item_id=\(oldItem) AND enrich_version=18)
-              AND NOT EXISTS(SELECT 1 FROM metadata_values WHERE item_id=\(oldItem)
-                             AND field LIKE 'providerID.%' AND source IN ('localNFO','filename')))
         BEGIN
           DELETE FROM enrichment WHERE item_id=\(oldItem);
           DELETE FROM metadata_values WHERE item_id=\(oldItem) AND source NOT IN ('localNFO','filename','localArtwork');
@@ -516,7 +510,7 @@ final class CatalogConnection {
         ]
         var presentTables = Set<String>()
         var hasMatchTrigger = false
-        query("SELECT name, type FROM sqlite_master WHERE type='table' OR (type='trigger' AND name='invalidate_reclassified_match');") {
+        query("SELECT name, type FROM sqlite_master WHERE type='table' OR (type='trigger' AND name='invalidate_reclassified_match_v2');") {
             if let name = Self.columnText($0, 0) {
                 if Self.columnText($0, 1) == "table" { presentTables.insert(name) }
                 else { hasMatchTrigger = true }

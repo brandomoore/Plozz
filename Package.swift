@@ -986,7 +986,6 @@ let package = Package(
                 "FeaturePlayback",
                 "FeatureProfiles",
                 "FeatureSearchCore",
-                "FeatureSearch",
                 "FeatureSettings",
                 "FeatureWatchlistCore",
                 "MetadataKit",

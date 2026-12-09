@@ -1635,11 +1635,7 @@ struct CatalogReadQueries {
             if let version, enrichmentRepo.hasUsableEnrichment(itemID: itemID, version: version) { return nil }
             var out: PendingEnrichment?
             query("""
-            SELECT series_title, library, (
-                SELECT b.year FROM assets b
-                WHERE b.series_key = ?1 AND b.kind='episode' AND b.year IS NOT NULL
-                GROUP BY b.year ORDER BY COUNT(*) DESC, b.year ASC LIMIT 1
-            ), MIN(first_seen_at) FROM assets WHERE series_key=?1 AND kind='episode' LIMIT 1;
+            SELECT series_title, library, MIN(first_seen_at) FROM assets WHERE series_key=?1 AND kind='episode' LIMIT 1;
             """,
                   bind: { self.bindText($0, 1, key) }) { stmt in
                 guard sqlite3_column_type(stmt, 0) != SQLITE_NULL else { return }
@@ -1647,9 +1643,9 @@ struct CatalogReadQueries {
                 out = PendingEnrichment(
                     itemID: itemID,
                     title: self.columnText(stmt, 0) ?? key,
-                    year: self.columnOptInt(stmt, 2),
+                    year: ShareCatalogID.seriesIdentityYear(key),
                     isMovie: false, isAnime: lib == "anime",
-                    discoveredAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 3))
+                    discoveredAt: Date(timeIntervalSince1970: sqlite3_column_double(stmt, 2))
                 )
             }
             return out

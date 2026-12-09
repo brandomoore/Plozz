@@ -607,8 +607,8 @@ enum ShareMediaParser {
 
             // Release year: prefer a year BEFORE the marker; else a year immediately
             // AFTER it ("Show S01E01 2025 2160p NF …" — a very common pattern), which
-            // would otherwise be lost and leave the series undated. Used for
-            // same-name disambiguation at enrichment.
+            // would otherwise be lost. Only the title-attached year identifies
+            // the series; a trailing year can instead date this episode.
             let year = normalized.year ?? leadingYear(in: after)
 
             return Episode(series: series, season: season, episode: episode,
