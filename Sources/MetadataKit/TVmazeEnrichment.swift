@@ -88,6 +88,47 @@ public struct TVmazeClient: TVmazeEnriching {
         self.http = http
     }
 
+    func seasonOverviews(for series: MetadataQuery, season: Int) async throws -> [Int: SourcedValue<String>] {
+        struct Season: Decodable, Sendable { let id: Int; let number: Int? }
+        struct Summary: Decodable, Sendable { let id: Int; let season, number: Int?; let summary: String? }
+        guard series.kind == .series, season > 0 else { return [:] }
+        let identity = Self.showIdentity(for: series)
+        var showID = series.providerIDs.providerID(.tvmaze).flatMap(Int.init)
+        if showID == nil {
+            for url in Self.lookupURLs(for: identity) {
+                do {
+                    let show = try await http.decode(Show.self, from: URLRequest(url: url))
+                    guard Self.isConsistentIdentity(candidateIMDb: show.externals?.imdb,
+                                                    candidateTVDB: show.externals?.thetvdb, known: identity)
+                    else { return [:] }
+                    showID = show.id
+                    break
+                } catch MetadataDiscoveryHTTPError.status(404, _) { continue }
+            }
+        }
+        guard let showID, showID > 0 else { return [:] }
+        let seasons = try await http.decode([Season].self, from: URLRequest(
+            url: URL(string: "https://api.tvmaze.com/shows/\(showID)/seasons")!
+        ))
+        let matches = seasons.filter { $0.number == season }
+        guard matches.count == 1, let id = matches.first?.id, id > 0 else { return [:] }
+        let episodes = try await http.decode([Summary].self, from: URLRequest(
+            url: URL(string: "https://api.tvmaze.com/seasons/\(id)/episodes")!
+        ))
+        var result: [Int: SourcedValue<String>] = [:]
+        var seen = Set<Int>()
+        for episode in episodes {
+            guard let number = episode.number, number > 0 else { continue } // Unnumbered specials.
+            guard episode.season == season, episode.id > 0, seen.insert(number).inserted else {
+                throw MetadataDiscoveryHTTPError.invalidResponse
+            }
+            if let text = OverviewRouter.strippedHTML(episode.summary) {
+                result[number] = .init(value: text, source: .tvmaze, sourceURL: URL(string: "https://www.tvmaze.com/episodes/\(episode.id)"))
+            }
+        }
+        return result
+    }
+
     public func calendarEpisodes(_ query: MetadataQuery) async throws -> TVmazeUpcoming? {
         let showID: Int
         if let known = query.providerIDs.providerID(.tvmaze).flatMap(Int.init), known > 0 {

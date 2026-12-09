@@ -389,6 +389,10 @@ records on both platforms; error dialogs, playback routing and timeouts are unch
   Home, library, Search, Related, Continue Watching, season/context-menu and
   deep-link entry retain their episode/season selection without changing that
   subject, including the first paint while parent metadata is loading.
+  Media-share episode cards keep their local NFO plots. Opening a season
+  fills missing plots by exact series ID and episode number, in season batches
+  rather than one request per card. TMDb can supply localized text; TVmaze
+  supplies English episode summaries. This never delays browsing or Play.
   Episode descriptions stay in the browser; explicit Episode Info pages retain
   their own synopsis and ratings. On Apple TV, Episode Info uses the same
   prepared thumbnail as the rail, including series art in spoiler-placeholder

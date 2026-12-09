@@ -65,6 +65,33 @@ public struct TMDbMetadataProvider: ArtworkProvider {
 
     public var isEnabled: Bool { access.isEnabled }
 
+    func seasonOverviews(seriesID: Int, season: Int, language: String) async throws -> [Int: SourcedValue<String>] {
+        struct Season: Decodable, Sendable {
+            struct Episode: Decodable, Sendable {
+                let id, season_number, episode_number: Int
+                let overview: String?
+            }
+            let season_number: Int
+            let episodes: [Episode]
+        }
+        guard isEnabled, seriesID > 0, season >= 0,
+              let endpoint = url("/3/tv/\(seriesID)/season/\(season)", language: language),
+              let response = try await detailResponse(Season.self, url: endpoint) else { return [:] }
+        guard response.season_number == season else { throw MetadataDiscoveryHTTPError.invalidResponse }
+        var result: [Int: SourcedValue<String>] = [:]
+        var seen = Set<Int>()
+        for episode in response.episodes {
+            guard episode.season_number == season, episode.id > 0, episode.episode_number > 0,
+                  seen.insert(episode.episode_number).inserted else { throw MetadataDiscoveryHTTPError.invalidResponse }
+            if let text = episode.overview?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+                result[episode.episode_number] = .init(value: text, source: .tmdb, sourceURL: URL(
+                    string: "https://www.themoviedb.org/tv/\(seriesID)/season/\(season)/episode/\(episode.episode_number)"
+                ))
+            }
+        }
+        return result
+    }
+
     /// Exact catalog evidence, not a playable server item or permission to change its numbering.
     public func episodeIdentity(seriesID: Int, season: Int, episode: Int) async throws -> MediaItem? {
         guard seriesID > 0, season >= 0, episode > 0 else { throw AppError.invalidResponse }

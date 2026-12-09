@@ -5,6 +5,15 @@ import CoreNetworking
 import MetadataKit
 import RatingsService
 
+public typealias SeasonOverviewLoader = @Sendable (MediaItem, Int, Set<Int>, String) async -> [Int: SourcedValue<String>]
+
+public struct SeasonOverviewRequest: Equatable, Sendable {
+    fileprivate let seasonID, seriesID, language: String
+    fileprivate let number: Int
+    fileprivate let providerIDs: [String: String]
+    fileprivate let revision: UUID
+}
+
 /// How much a season's cached episode list can be trusted.
 ///
 /// A failed fetch and a genuinely empty season both cache `[]` — deliberately, so
@@ -168,6 +177,7 @@ public final class ItemDetailViewModel {
     public private(set) var seasonEpisodes: [String: [MediaItem]] = [:]
     @Observable @MainActor fileprivate final class EpisodeListEvidence {
         var seasons: [String: EpisodeRailDiagnostic.List] = [:]
+        var overviewRevisions: [String: UUID] = [:]
         var children: EpisodeRailDiagnostic.List = .unknown
     }
     private let listEvidence = EpisodeListEvidence()
@@ -395,6 +405,7 @@ public final class ItemDetailViewModel {
     /// items and must not enter snapshots or download flows.
     private let seasonEpisodeRosterLoader:
         (@Sendable (MediaItem, Int) async -> SeasonEpisodeRosterResult)?
+    private let seasonOverviewLoader: SeasonOverviewLoader?
     @ObservationIgnored private var externalMetadataResolver:
         @Sendable (MediaItem, String) async -> ExternalTitleMetadata
     private let availabilityRegionCode: String
@@ -722,6 +733,7 @@ public final class ItemDetailViewModel {
         snapshotCache: DetailSnapshotCache = .ephemeral,
         openingResolver: (@MainActor () async throws -> DetailOpeningResolution)? = nil,
         localizedDetailMetadataResolver: (@Sendable (MediaItem, String) async -> MetadataEnrichment)? = nil,
+        seasonOverviewLoader: SeasonOverviewLoader? = nil,
         /// Opt-in: prefetch the season the page opens on. Off by default — the
         /// rail loads when it is actually shown, matching upstream lazy loading;
         /// eager prefetch competed with the page's first paint during the push.
@@ -738,6 +750,7 @@ public final class ItemDetailViewModel {
         self.isDiscoveryItem = isDiscoveryItem
         self.discoveryStatusRefresh = discoveryStatusRefresh
         self.seasonEpisodeRosterLoader = loadSeasonEpisodeRoster
+        self.seasonOverviewLoader = seasonOverviewLoader
         self.externalMetadataResolver = externalMetadataResolver ?? {
             await ExternalTitleMetadataResolver.shared.resolve(
                 item: $0, regionCode: $1, language: metadataLanguage
@@ -2918,6 +2931,9 @@ public final class ItemDetailViewModel {
                         self.seasonLoadFailures.remove(seasonID)
                         self.listEvidence.seasons[seasonID] = listing?.evidence ?? .unknown
                         self.seasonEpisodes[seasonID] = self.stampSeriesTMDb(into: episodes.map(self.tagged))
+                        if provider.kind == .mediaShare, self.seasonOverviewLoader != nil {
+                            self.listEvidence.overviewRevisions[seasonID] = token
+                        }
                         self.snapshotSeasonIDs.remove(seasonID)
                         self.persistSnapshot()
                     }
@@ -2980,6 +2996,48 @@ public final class ItemDetailViewModel {
                   current.id == requestDetailItemID,
                   self.seriesTMDbID(for: current) == seriesTMDbID else { return false }
             return true
+        }
+    }
+
+    public func seasonOverviewRequest(for seasonID: String?) -> SeasonOverviewRequest? {
+        guard !seasonLoadingSuspended, let seasonID, let revision = listEvidence.overviewRevisions[seasonID],
+              let detail = state.value, detail.item.kind == .series, !detail.item.providerIDs.isEmpty,
+              let number = detail.children.first(where: { $0.kind == .season && $0.id == seasonID })?.seasonNumber
+        else { return nil }
+        let series = detail.item
+        return .init(seasonID: seasonID, seriesID: series.id, language: metadataLanguage,
+                     number: number, providerIDs: series.providerIDs, revision: revision)
+    }
+
+    public func fillSeasonOverviews(_ request: SeasonOverviewRequest?) async {
+        guard let request, seasonOverviewRequest(for: request.seasonID) == request,
+              let series = state.value?.item, let seasonOverviewLoader else { return }
+        func missingNumber(_ item: MediaItem) -> Int? {
+            switch item.episodeOrdering ?? series.episodeOrdering {
+            case .none, .aired, .tmdb, .tvdbDefault: break
+            default: return nil
+            }
+            guard item.kind == .episode, item.seriesID == request.seriesID, item.seasonID == request.seasonID,
+                  item.sourceAccountID == activeSourceAccountID, item.seasonNumber == request.number,
+                  let n = item.episodeNumber, n > 0, (item.episodeNumberEnd ?? n) == n,
+                  item.overview?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false else { return nil }
+            return n
+        }
+        let missing = Set((seasonEpisodes[request.seasonID] ?? []).compactMap { missingNumber($0) })
+        guard !missing.isEmpty, !Task.isCancelled else { return }
+        let plots = await seasonOverviewLoader(series, request.number, missing, request.language)
+        guard !Task.isCancelled, !plots.isEmpty, seasonOverviewRequest(for: request.seasonID) == request,
+              var current = seasonEpisodes[request.seasonID] else { return }
+        var changed = false
+        for index in current.indices {
+            guard let n = missingNumber(current[index]), let plot = plots[n] else { continue }
+            current[index].overview = plot.value
+            current[index].metadataProvenance.set(plot, for: .overview)
+            changed = true
+        }
+        if changed {
+            seasonEpisodes[request.seasonID] = current
+            persistSnapshot()
         }
     }
 
@@ -3124,6 +3182,7 @@ public final class ItemDetailViewModel {
     }
 
     private func invalidateSourceOperations(preservingSeriesSelection: Bool = false) {
+        listEvidence.overviewRevisions.removeAll()
         listEvidence.children = .unknown
         listEvidence.seasons.removeAll()
         presentationReadiness.hasRestoredMetadata = false

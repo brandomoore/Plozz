@@ -3635,6 +3635,42 @@ final class ItemDetailViewModelTests: XCTestCase {
         }
     }
 
+    func testShareSeasonRailFillsOnlyMissingEpisodePlotsAfterListingIsReady() async throws {
+        let series = MediaItem(id: "series", title: "Series", kind: .series, overview: "Show plot", providerIDs: ["Tmdb": "42"])
+        let season = MediaItem(id: "season", title: "Season", kind: .season, seasonNumber: 1)
+        var episodes = (1...4).map { n in
+            MediaItem(id: "file-\(n)", title: "Episode \(n)", kind: .episode,
+                      seasonNumber: 1, episodeNumber: n, seriesID: series.id, seasonID: season.id)
+        }
+        episodes[1].overview = "Local plot"
+        episodes[2].episodeNumberEnd = 4
+        episodes[3].episodeOrdering = .dvd
+        let provider = FakeMediaProvider(allItems: [series, season] + episodes, kind: .mediaShare)
+        provider.childrenByParent = [series.id: [season], season.id: episodes]
+        let vm = ItemDetailViewModel(
+            provider: provider, itemID: series.id, metadataLanguage: "fr", sourceAccountID: "share",
+            seasonOverviewLoader: { parent, number, missing, language in
+                XCTAssertEqual(parent.id, series.id)
+                XCTAssertEqual(number, 1)
+                XCTAssertEqual(missing, [1])
+                XCTAssertEqual(language, "fr")
+                return [1: .init(value: "First plot", source: .tmdb), 2: .init(value: "Online plot", source: .tmdb)]
+            }
+        )
+        defer { vm.suspendEnrichment() }
+        await vm.load()
+        await vm.loadEpisodes(for: season.id)
+        XCTAssertNil(vm.episodes(for: season.id)?.first?.overview)
+        let request = try XCTUnwrap(vm.seasonOverviewRequest(for: season.id))
+        await vm.fillSeasonOverviews(request)
+        let rail = try XCTUnwrap(vm.episodes(for: season.id))
+        XCTAssertEqual(rail.map(\.id), episodes.map(\.id))
+        XCTAssertEqual(rail.map(\.overview), ["First plot", "Local plot", nil, nil])
+        XCTAssertEqual(rail[0].metadataProvenance[.overview]?.source, .tmdb)
+        XCTAssertEqual(EpisodeColumnPresentation(item: rail[0], spoilerSettings: .init()).visibleOverview, "First plot")
+        XCTAssertEqual(vm.state.value?.item.overview, "Show plot")
+    }
+
     func testSeriesWatchMutationCascadesToLoadedEpisodes() async {
         let series = MediaItem(id: "series", title: "Series", kind: .series)
         let season = MediaItem(id: "season", title: "Season 1", kind: .season)

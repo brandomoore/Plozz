@@ -543,7 +543,11 @@ struct SeriesDetailView: View {
                             }
                         },
                         episodeContent: {
+                            let overviewRequest = viewModel.seasonOverviewRequest(for: selectedSeasonID)
                             episodeRail { revealBrowser(using: proxy) }
+                                .task(id: overviewRequest) {
+                                    await viewModel.fillSeasonOverviews(overviewRequest)
+                                }
                         }
                     )
                     .detailEntranceStage(.episodes)
