@@ -480,7 +480,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
                 }
             }
         } else if localRewind {
-            XCTAssertEqual(engine.liveSnapshot.route, raw ? .software : .localHLS)
+            XCTAssertEqual(engine.liveSnapshot.route, raw ? expectedRawRoute : .localHLS)
             XCTAssertNotNil(engine.liveSnapshot.seekableRange)
         }
         print("IPTV_CONTINUITY fragmented=\(fragmented) fault=\(fault.rawValue)"
