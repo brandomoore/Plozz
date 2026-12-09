@@ -355,6 +355,29 @@ public final class MediaTransportSourceCursor: @unchecked Sendable {
         }
     }
 
+    /// Reads the advertised prefix in bounded chunks. A short positive read
+    /// is not EOF; an early EOF must not be handed to an image decoder as a file.
+    public func readPrefix(maximumBytes: Int, expectedFileSize: Int64) async throws -> Data {
+        guard maximumBytes > 0, expectedFileSize >= 0 else {
+            throw MediaTransportError.invalidInput(reason: "invalid prefix size")
+        }
+        try Task.checkCancellation()
+        guard byteSize == expectedFileSize else {
+            throw MediaTransportError.sourceChanged(reason: "file size changed")
+        }
+        let length = Int(min(Int64(maximumBytes), expectedFileSize))
+        var result = Data()
+        result.reserveCapacity(length)
+        while result.count < length {
+            let count = min(256 * 1024, length - result.count)
+            let chunk = try await read(at: Int64(result.count), length: count)
+            guard !chunk.isEmpty else { throw MediaTransportError.sourceChanged(reason: "early EOF") }
+            guard chunk.count <= count else { throw MediaTransportError.protocolViolation(reason: "oversized read") }
+            result.append(chunk)
+        }
+        return result
+    }
+
     public func readWholeFile(
         consume: @escaping @Sendable (Data) async throws -> Void
     ) async throws {

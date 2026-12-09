@@ -1314,7 +1314,7 @@ actor ShareCatalogStore {
         _ = connection.withImmediateTransaction {
             guard connection.runUpdate("""
             UPDATE local_artwork_files
-            SET probe_status='rejected',
+            SET probe_status='rejected', probe_version=\(ShareLocalArtworkProbeWorker.version),
                 processed_fingerprint=fingerprint,
                 probe_attempts=probe_attempts+1,
                 updated_at=?

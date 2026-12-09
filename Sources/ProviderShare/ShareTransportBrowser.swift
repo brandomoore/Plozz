@@ -77,8 +77,7 @@ actor ShareTransportBrowser {
                 throw MediaTransportError.cancelled
             }
             do {
-                let length = min(maximumBytes, max(0, Int(lease.byteSize)))
-                let data = length == 0 ? Data() : try await cursor.read(at: 0, length: length)
+                let data = try await cursor.readPrefix(maximumBytes: maximumBytes, expectedFileSize: locator.representation.size)
                 cursor.close()
                 await lease.waitForFinalShutdown()
                 try Task.checkCancellation()

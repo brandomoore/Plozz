@@ -31,7 +31,8 @@ enum ShareMediaParser {
     /// `classifierVersion` (which governs movie/episode classification) and never
     /// forcing external re-enrichment (see `ShareScanner.scanIfStale`).
     /// v3: discover separately persisted local video extras and their owner hints.
-    static let localInventoryVersion = 3
+    /// v4: recognize regional language suffixes on local artwork.
+    static let localInventoryVersion = 4
 
     /// File extensions we treat as playable video.
     static let videoExtensions: Set<String> = [
