@@ -173,6 +173,14 @@ Run **Plozz** (tvOS) or **PlozziOS** (iOS/iPadOS) on an installed simulator.
 XcodeGen; never commit the generated project. Regenerate after source-file moves,
 additions, or removals.
 
+Apple HomeView uses the iPhone app's [CarPlay Audio scene](https://developer.apple.com/documentation/carplay/audio),
+not a separate app target. Signed builds require CarPlay Audio on the iOS App ID
+and in its provisioning profile. Side-by-side builds with a different bundle ID
+do not inherit the canonical app's entitlement. When testing the scene, exercise
+both a cold connection and a switch to a locked profile while browsing. Use a
+video-capable CarPlay configuration for video; an audio-only configuration
+cannot validate movies or live channels.
+
 Normal builds need no Java disc runtime. See
 [disc navigation](../docs/playback-engines.md#native-only-distribution-and-experimental-local-builds)
 for experimental local-only builds.

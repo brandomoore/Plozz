@@ -40,6 +40,7 @@ Both are empty. The practical consequences:
 | iCloud / CloudKit | **No cloud sync.** Config stays device-local. |
 | Push notifications | No silent CloudKit wake-ups (tvOS already ships this way). |
 | Associated Domains (iOS) | `applinks:plozz.app` routes to the canonical app. |
+| CarPlay Audio (iOS) | The side-by-side app does not appear in CarPlay or on Apple HomeView. |
 | App Group (tvOS) | Top Shelf stays empty. |
 | User Management (tvOS) | Falls back to the normal per-user keychain. |
 

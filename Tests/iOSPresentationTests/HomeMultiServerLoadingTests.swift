@@ -12,6 +12,39 @@ import XCTest
 
 @MainActor
 final class HomeMultiServerLoadingTests: XCTestCase {
+    func testCarPlayRowsExpireOnReconnectOrProfileSwitchAndCannotOpenBehindPIN() throws {
+        let suite = "CarPlayScope.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let sync = UserDefaults.standard.object(forKey: SyncSetupFeatureFlag.storageKey)
+        UserDefaults.standard.set(false, forKey: SyncSetupFeatureFlag.storageKey)
+        defer {
+            UserDefaults.standard.set(sync, forKey: SyncSetupFeatureFlag.storageKey)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        let account = Account(server: .init(id: "fixture", name: "Library",
+                                            baseURL: URL(string: "https://library.invalid")!, provider: .jellyfin),
+                              userID: "viewer", userName: "Viewer", deviceID: "fixture")
+        try store.add(account, token: "fixture")
+        let profileStore = ProfileStore(defaults: defaults)
+        let profiles = ProfilesModel(store: profileStore)
+        let viewer = profiles.add(name: "Viewer", activeAccountIDs: [account.id], isAwaitingSetup: false)
+        var locked = profiles.add(name: "Locked", activeAccountIDs: [account.id], isAwaitingSetup: false)
+        locked.lock = try XCTUnwrap(ProfileLock.make(pin: "1357", iterations: 64))
+        profiles.update(locked)
+        profiles.markFirstRunProfileSetupComplete()
+        profiles.select(viewer.id)
+        let app = PlozziOSAppModel(appAdmissionStore: AppAdmissionStore(defaults: defaults), accountStore: store,
+                                   profileStore: profileStore)
+        defer { app.downloads.beginProfileTransition() }
+        app.selectProfile(viewer.id)
+        let session = UUID()
+        let before = try XCTUnwrap(PlozziOSCarPlaySceneDelegate.authorization(for: app, connection: session))
+        XCTAssertNotEqual(before, PlozziOSCarPlaySceneDelegate.authorization(for: app, connection: UUID()))
+        app.selectProfile(locked.id)
+        XCTAssertNil(PlozziOSCarPlaySceneDelegate.authorization(for: app, connection: session))
+    }
+
     func testHomeOpensPINOnlyForTheCurrentSiloLogin() async throws {
         let suite = "HomeSiloUnlock.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

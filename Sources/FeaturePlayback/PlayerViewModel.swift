@@ -636,6 +636,7 @@ public final class PlayerViewModel {
         }
     }
     @ObservationIgnored private var nowPlaying: VideoNowPlayingCoordinator?
+    private let systemVideoAdmission: (@MainActor (MediaItem) -> Bool)?
     @ObservationIgnored var streamingSessionMaintenance = StreamingSessionMaintenance()
     @ObservationIgnored private var systemResumeTask: Task<Void, Never>?
     @ObservationIgnored private var isInBackground = false
@@ -900,10 +901,12 @@ public final class PlayerViewModel {
         onTrackerPlayback: @escaping @Sendable (TrackerPlaybackSample) -> Void = { _ in },
         checkpointInterval: TimeInterval = 60,
         adoptedResolved: PrefetchedPlayback? = nil,
+        systemVideoAdmission: (@MainActor (MediaItem) -> Bool)? = nil,
         nowPlayingPublisher: (any NowPlayingPublishing)? = nil,
         diagnosticJournal: PlaybackDiagnosticJournal = .shared
     ) {
         self.provider = provider
+        self.systemVideoAdmission = systemVideoAdmission
         self.diagnosticJournal = diagnosticJournal
         self.diagnosticFacts = .init(provider: provider.kind)
         self.offlinePlaybackResolver = offlinePlaybackResolver
@@ -2399,6 +2402,10 @@ public final class PlayerViewModel {
         #endif
         engine.setBackgroundAudioEnabled(playbackSettings.backgroundAudio)
         let titles = Self.titleLines(for: request.item)
+        if let systemVideoAdmission, !systemVideoAdmission(request.item) {
+            phase = .failed(.accessRestricted)
+            return
+        }
         nowPlaying?.begin(
             item: request.item, title: titles.primary, subtitle: titles.secondary,
             position: startPosition
@@ -2411,6 +2418,11 @@ public final class PlayerViewModel {
         // can already be failed before that task updates the view-model phase.
         if case .failed = engine.status { return }
         if case .failed = phase { return }
+        if let systemVideoAdmission, !systemVideoAdmission(request.item) || engine.nowPlayingPlayer == nil {
+            engine.pause()
+            phase = .failed(.accessRestricted)
+            return
+        }
         #if canImport(UIKit)
         if request.discPlayback == .openMenu, engine.discMenu?.failure != nil { return }
         #endif

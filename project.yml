@@ -387,6 +387,15 @@ targets:
         PlozzDevelopmentFeature: "$(PLOZZ_DEV_FEATURE)"
         UILaunchScreen: {}
         UIRequiresFullScreen: false
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UISceneConfigurations:
+            UIWindowSceneSessionRoleApplication:
+              - UISceneConfigurationName: Default Configuration
+            CPTemplateApplicationSceneSessionRoleApplication:
+              - UISceneClassName: CPTemplateApplicationScene
+                UISceneConfigurationName: Plozz CarPlay
+                UISceneDelegateClassName: PlozzCarPlaySceneDelegate
         BGTaskSchedulerPermittedIdentifiers:
           - "$(PRODUCT_BUNDLE_IDENTIFIER).downloads.*"
           - "$(PRODUCT_BUNDLE_IDENTIFIER).external-stream.*"

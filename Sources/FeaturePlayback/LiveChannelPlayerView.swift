@@ -13,6 +13,32 @@ struct LiveChannelSessionReporting {
 }
 
 #if os(iOS)
+/// Drives the phone's live player without installing a second video-output view.
+/// The system presentation owns transport UI; server reporting and recovery stay in the normal player.
+@MainActor
+public final class LiveChannelSystemSession {
+    private let model: LiveChannelPlayerModel
+    public var canPause: Bool { model.canPause }
+    public var paused: Bool { model.phase == .paused }
+    public var isComplete: Bool { model.phase == .completed }
+
+    public init(engine: any LiveChannelEngine, channelID: String, input: LiveChannelInput,
+                trackPreferences: LiveChannelTrackPreferences, reportID: UUID,
+                update: @escaping @MainActor (LiveTVPlaybackUpdate) -> Void,
+                failed: @escaping @MainActor (LiveChannelFailureReport) -> Void) {
+        model = LiveChannelPlayerModel(engine: engine, channelID: channelID, input: input,
+                                       isAudible: false, allowsDisplayMatching: false, allowsFastJoin: false,
+                                       trackPreferences: trackPreferences)
+        model.setSessionReporting(.init(id: reportID, update: update, failed: failed))
+        model.setWatching(false)
+    }
+
+    public func start() async { await model.start() }
+    public func beginWatching() { model.setWatching(true) }
+    public func togglePause() { model.togglePlayPause() }
+    public func stop() { model.stop() }
+}
+
 public struct LiveChannelRotationTarget: Equatable {
     public let id: UUID
     public let canExpand: Bool

@@ -7,6 +7,65 @@ import FeatureHomeCore
 import FeaturePlayback
 import SwiftUI
 
+extension PlozziOSAppModel {
+    func makeVideoPlayer(
+        item: MediaItem, provider: any MediaProvider, session: PlaybackSession, startPosition: TimeInterval,
+        streamingOptions: StreamingPlaybackOptions?, continuation: PlaybackContinuation? = nil,
+        neighborResolver: (@Sendable () async -> (previous: MediaItem?, next: MediaItem?))? = nil,
+        playlist: VideoPlaylistPlaybackContext? = nil, seriesIDResolver: (@Sendable () async -> [String: String]?)? = nil,
+        adoptedResolved: PlayerViewModel.PrefetchedPlayback? = nil, dismissOnEnd: Bool = false,
+        systemVideoAdmission: (@MainActor (MediaItem) -> Bool)? = nil
+    ) -> PlayerViewModel {
+        let playbackSettings = settings.playback.settings
+        let resolver = authenticatedHTTPResolver
+        var factory = PlozziOSPlaybackEngineComposition.engineFactory(
+            networkFileResolver: mediaShareRuntime.networkFileResolver, authenticatedHTTPResolver: resolver,
+            playbackPreferences: PlaybackPreferencesStore(namespace: profiles.activeNamespace)
+        )
+        // A system-only presentation cannot display the decoder's software output.
+        // Keep the normal provider negotiation, but never start a local fallback.
+        if systemVideoAdmission != nil { factory.makePlozzigen = nil }
+        return PlayerViewModel(
+            provider: provider, itemID: item.id, mediaSourceID: item.selectedVersionID,
+            offlineItem: item, continuation: continuation, offlinePlaybackResolver: downloads.offlineResolver,
+            behavior: settings.subtitleBehavior.settings, style: settings.subtitleStyle.style,
+            subtitlePolicy: settings.subtitlePolicy.resolvedPolicy(behavior: settings.subtitleBehavior.settings),
+            audioPolicy: settings.audioPolicy.resolvedPolicy(settings: playbackSettings),
+            playbackSettings: playbackSettings, streamingOptions: streamingOptions,
+            spoilerSettings: settings.spoilers.settings, seriesTrackStore: seriesTrackStore,
+            seriesAccountFallbackID: item.sourceAccountID, subtitleProfileID: profiles.activeProfileID,
+            startPosition: startPosition, scrobbler: session.scrobbler,
+            engineFactory: factory,
+            authenticatedHTTPResolver: resolver, autoDismissOnEnd: dismissOnEnd, neighborResolver: neighborResolver,
+            playlistContext: playlist, seriesIDResolver: seriesIDResolver,
+            onPlaybackStopped: { [weak self] position, watchedPercent in
+                Task { @MainActor in
+                    self?.finishPlayback(for: item, session: session, position: position, watchedPercent: watchedPercent)
+                }
+            },
+            onPlaybackStoppedWithoutProgress: {
+                Task {
+                    await session.reconciler.finishLiveSession(
+                        accountID: item.sourceAccountID ?? session.primaryAccountID,
+                        itemID: item.id, mutation: nil, serverScope: session.serverScope)
+                }
+            },
+            onPlaybackStarted: { [weak self] in
+                Task { @MainActor in self?.beginPlayback(for: item, session: session) }
+            },
+            onPlaybackCheckpoint: { [weak self] position, watchedPercent in
+                Task { @MainActor in
+                    self?.checkpointPlayback(for: item, session: session, position: position, watchedPercent: watchedPercent)
+                }
+            },
+            onTrackerPlayback: { [weak self] sample in
+                Task { @MainActor in self?.reportTrackerPlayback(sample, session: session) }
+            },
+            adoptedResolved: adoptedResolved, systemVideoAdmission: systemVideoAdmission
+        )
+    }
+}
+
 struct PlozziOSPlaybackRequest: Identifiable {
     let id = UUID()
     let item: MediaItem
@@ -583,82 +642,12 @@ struct PlozziOSPlayerView: View {
     ) -> PlayerViewModel {
         let session = playbackSession ?? appModel.makePlaybackSession()
         playbackSession = session
-        let resolver = appModel.authenticatedHTTPResolver
-        let playbackSettings = appModel.settings.playback.settings
-        let model = appModel
-        let neighborResolver = makeNeighborResolver(for: item)
-        let seriesIDResolver = makeSeriesIDResolver(for: item)
-        let viewModel = PlayerViewModel(
-            provider: provider,
-            itemID: item.id,
-            mediaSourceID: item.selectedVersionID,
-            offlineItem: item,
-            continuation: continuation,
-            offlinePlaybackResolver: appModel.downloads.offlineResolver,
-            behavior: appModel.settings.subtitleBehavior.settings,
-            style: appModel.settings.subtitleStyle.style,
-            subtitlePolicy: appModel.settings.subtitlePolicy.resolvedPolicy(
-                behavior: appModel.settings.subtitleBehavior.settings
-            ),
-            audioPolicy: appModel.settings.audioPolicy.resolvedPolicy(
-                settings: playbackSettings
-            ),
-            playbackSettings: playbackSettings,
-            streamingOptions: usesStreamingQuality ? playbackSettings.streaming.options(
-                for: resolvedStreamingConnection()
-            ) : nil,
-            spoilerSettings: appModel.settings.spoilers.settings,
-            seriesTrackStore: appModel.seriesTrackStore,
-            seriesAccountFallbackID: item.sourceAccountID,
-            subtitleProfileID: appModel.profiles.activeProfileID,
-            startPosition: startPosition,
-            scrobbler: session.scrobbler,
-            engineFactory: PlozziOSPlaybackEngineComposition.engineFactory(
-                networkFileResolver: appModel.mediaShareRuntime.networkFileResolver,
-                authenticatedHTTPResolver: resolver,
-                playbackPreferences: PlaybackPreferencesStore(namespace: appModel.profiles.activeNamespace)
-            ),
-            authenticatedHTTPResolver: resolver,
-            neighborResolver: neighborResolver,
-            playlistContext: activePlaylist,
-            seriesIDResolver: seriesIDResolver,
-            onPlaybackStopped: { [weak model] position, watchedPercent in
-                Task { @MainActor in
-                    model?.finishPlayback(
-                        for: item,
-                        session: session,
-                        position: position,
-                        watchedPercent: watchedPercent
-                    )
-                }
-            },
-            onPlaybackStoppedWithoutProgress: {
-                Task {
-                    await session.reconciler.finishLiveSession(
-                        accountID: item.sourceAccountID ?? session.primaryAccountID,
-                        itemID: item.id, mutation: nil, serverScope: session.serverScope
-                    )
-                }
-            },
-            onPlaybackStarted: { [weak model] in
-                Task { @MainActor in
-                    model?.beginPlayback(for: item, session: session)
-                }
-            },
-            onPlaybackCheckpoint: { [weak model] position, watchedPercent in
-                Task { @MainActor in
-                    model?.checkpointPlayback(
-                        for: item,
-                        session: session,
-                        position: position,
-                        watchedPercent: watchedPercent
-                    )
-                }
-            },
-            onTrackerPlayback: { [weak model] sample in
-                Task { @MainActor in model?.reportTrackerPlayback(sample, session: session) }
-            },
-            adoptedResolved: adoptedResolved
+        let viewModel = appModel.makeVideoPlayer(
+            item: item, provider: provider, session: session, startPosition: startPosition,
+            streamingOptions: usesStreamingQuality
+                ? appModel.settings.playback.settings.streaming.options(for: resolvedStreamingConnection()) : nil,
+            continuation: continuation, neighborResolver: makeNeighborResolver(for: item),
+            playlist: activePlaylist, seriesIDResolver: makeSeriesIDResolver(for: item), adoptedResolved: adoptedResolved
         )
         // Capture the settings store itself, NOT `appModel`. Reading `appModel`
         // inside the closure would capture `self` — the view struct — and this

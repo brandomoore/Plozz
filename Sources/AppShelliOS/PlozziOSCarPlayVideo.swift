@@ -1,0 +1,381 @@
+#if os(iOS)
+import AppRuntime
+import CarPlay
+import CoreMedia
+import CoreModels
+import FeatureHomeCore
+import FeatureSearchCore
+
+enum VideoDestination { case home, library, liveTV, search }
+
+extension PlozziOSCarPlaySceneDelegate {
+    func videoRoot(_ destination: VideoDestination) -> CPTemplate {
+        guard videoAllowed, let authorization, let model else {
+            return CPListTemplate(title: nil, sections: [])
+        }
+        let browser = PlozziOSCarPlayVideoBrowser(scene: self, authorization: authorization, app: model)
+        switch destination {
+        case .home: return browser.home()
+        case .library: return browser.libraries()
+        case .liveTV: return browser.liveTV()
+        case .search: return browser.search()
+        }
+    }
+}
+
+@MainActor
+final class PlozziOSCarPlayVideoBrowser: NSObject, CPSearchTemplateDelegate {
+    weak var scene: PlozziOSCarPlaySceneDelegate?
+    let authorization: String
+    let app: PlozziOSAppModel
+    private var searchTask: Task<Void, Never>?
+    private var searchRevision = UUID()
+
+    init(scene: PlozziOSCarPlaySceneDelegate, authorization: String, app: PlozziOSAppModel) {
+        self.scene = scene
+        self.authorization = authorization
+        self.app = app
+    }
+
+    var current: Bool {
+        scene?.videoAllowed == true && scene?.isCurrent(authorization) == true && app.allowsHomeContentAccess
+    }
+
+    var libraryScope: LibraryMatchScope {
+        .init(accountIDs: Set(app.accountsProviders.homeAccounts.map(\.account.id)),
+              disabledKeys: app.settings.homeVisibility.visibility.disabledKeys)
+    }
+
+    func check() throws {
+        guard current, !Task.isCancelled else { throw CancellationError() }
+    }
+
+    static func refresh(_ list: CPListTemplate) {
+        guard let page = list.userInfo as? VideoListPage else { return }
+        list.updateSections([])
+        page.previous = []
+        page.show(0)
+    }
+
+    private func allowed(_ item: MediaItem) -> Bool {
+        current && item.locallyValidatedPlayableSource && item.scheduledAirDate == nil
+            && [.movie, .series, .season, .episode, .video].contains(item.kind)
+            && !item.opensExternalSource && !item.isYouTubeTrailer
+            && libraryScope.allows(accountID: item.sourceAccountID, libraryID: item.libraryID)
+    }
+
+    // Two rows are reserved for paging even on units with a small item allowance.
+    var pageSize: Int { max(1, min(80, CPListTemplate.maximumItemCount - 2)) }
+
+    func pagedList(
+        _ title: String,
+        empty: String,
+        sections: @escaping ([CPListItem]) -> [CPListSection] = { [CPListSection(items: $0)] },
+        load: @escaping @MainActor (Int) async throws -> (rows: [CPListItem], next: Int?)
+    ) -> CPListTemplate {
+        let list = CPListTemplate(title: title, sections: [])
+        list.emptyViewTitleVariants = [String(localized: "Loading…")]
+        let page = VideoListPage(list: list, browser: self, empty: empty, sections: sections, load: load)
+        list.userInfo = page
+        page.show(0)
+        return list
+    }
+
+    func localPage<T>(_ values: [T], start: Int, row: (T) -> CPListItem?) -> ([CPListItem], Int?) {
+        guard start < values.count else { return ([], nil) }
+        let end = min(start + pageSize, values.count)
+        return (values[start..<end].compactMap(row), end < values.count ? end : nil)
+    }
+
+    func action(_ title: String, detail: String? = nil, disclosure: Bool = false,
+                perform: @escaping @MainActor () -> Void) -> CPListItem {
+        let row = CPListItem(text: title, detailText: detail)
+        if disclosure { row.accessoryType = .disclosureIndicator }
+        row.handler = { [weak self] _, done in
+            defer { done() }
+            guard self?.current == true else { return }
+            perform()
+        }
+        return row
+    }
+
+    func configurePlayback(_ row: CPListItem, elapsed: Double = 0, duration: Double = 0) {
+        guard #available(iOS 26.4, *) else { return }
+        func time(_ seconds: Double) -> CMTime {
+            seconds.isFinite && seconds > 0 ? CMTime(seconds: seconds, preferredTimescale: 600) : .zero
+        }
+        row.playbackConfiguration = .init(preferredPresentation: .video, playbackAction: .play,
+                                          elapsedTime: time(elapsed), duration: time(duration))
+    }
+
+    private func mediaRow(_ item: MediaItem, downloadID: String? = nil) -> CPListItem? {
+        guard allowed(item) else { return nil }
+        let container = item.kind == .series || item.kind == .season
+        let subtitle = item.kind == .episode ? [item.parentTitle, item.seasonEpisodeLabel].compactMap { $0 }.joined(separator: " · ")
+            : item.productionYear.map(String.init)
+        let row = action(item.title, detail: subtitle, disclosure: container) { [weak self] in
+            guard let self, self.allowed(item), let scene = self.scene else { return }
+            if container {
+                scene.push(self.children(of: item))
+            } else {
+                scene.videoPlayback.play(item, app: self.app, downloadOnly: downloadID != nil, isCurrent: { [weak scene, app = self.app,
+                    authorization = self.authorization] in
+                    guard scene?.videoAllowed == true, scene?.isCurrent(authorization) == true else { return false }
+                    guard let downloadID else { return true }
+                    return app.downloads.profileID == app.profiles.activeProfileID
+                        && app.downloads.isPlayableRecord(downloadID)
+                }, failure: { [weak scene] in scene?.showFailure() })
+            }
+        }
+        if !container { configurePlayback(row, elapsed: item.resumePosition ?? 0, duration: item.runtime ?? 0) }
+        return row
+    }
+
+    func home() -> CPListTemplate {
+        var cached: [MediaItem]?
+        weak var recent: CPListItem?
+        return pagedList(String(localized: "Home"), empty: String(localized: "Nothing to continue watching."), sections: { rows in
+            let hasMusic = rows.first === recent
+            guard !hasMusic || CPListTemplate.maximumSectionCount > 1 else { return [CPListSection(items: rows)] }
+            let videos = hasMusic ? Array(rows.dropFirst()) : rows
+            return (hasMusic ? [CPListSection(items: [rows[0]])] : []) + (videos.isEmpty ? [] : [
+                CPListSection(items: videos, header: String(localized: "Continue Watching"), sectionIndexTitle: nil)
+            ])
+        }) { [self] start in
+            if cached == nil {
+                let visibility = app.settings.homeVisibility.visibility
+                guard visibility.isGlobalRowEnabled(.continueWatching) else {
+                    let music = scene?.recentMusicHomeRow()
+                    recent = music
+                    return (music.map { [$0] } ?? [], nil)
+                }
+                let accounts = app.accountsProviders.homeAccounts
+                var hits: [MediaItem] = []
+                var failure: Error?
+                var anySucceeded = false
+                for account in accounts {
+                    try check()
+                    do {
+                        let items = try await account.provider.homeContinueWatching(
+                            limit: pageSize, inLibraries: nil, separateNextUp: !visibility.mergesNextUpRows
+                                && (visibility.separatesNextUp || account.provider.kind == .mediaShare)
+                        )
+                        try check()
+                        anySucceeded = true
+                        hits += items.compactMap { item in
+                            guard item.sourceAccountID.map({ $0 == account.account.id }) != false else { return nil }
+                            let owned = item.taggingSource(account.account.id)
+                            return allowed(owned) ? owned : nil
+                        }
+                    } catch { failure = error }
+                }
+                try check()
+                if !anySucceeded, let failure, scene?.recentMusicHomeRow() == nil { throw failure }
+                let servers = accounts.sourceServerInfo()
+                let merged = HomeAggregator.sortedByRecency(MediaItemMerger.merge(hits, serverInfo: { servers[$0] }))
+                let pending = await app.pendingWatchMutations()
+                try check()
+                let recency = await app.appliedWatchRecency()
+                try check()
+                cached = HomeViewModel.reconcileContinueWatching(merged, pending: pending, appliedRecency: recency)
+            }
+            let music = start == 0 ? scene?.recentMusicHomeRow() : nil
+            recent = music
+            let items = cached ?? []
+            let end = min(start + max(1, pageSize - (music == nil ? 0 : 1)), items.count)
+            let rows = start < end ? items[start..<end].compactMap { mediaRow($0) } : []
+            return ((music.map { [$0] } ?? []) + rows, end < items.count ? end : nil)
+        }
+    }
+
+    func libraries() -> CPListTemplate {
+        pagedList(String(localized: "Library"), empty: String(localized: "No video libraries available.")) { [self] start in
+            if start == 0 { _ = await app.refreshNavigationLibraries() }
+            try check()
+            let libraries = app.visibleNavigationLibraries.filter {
+                !$0.library.isMusic && [.movie, .series, .mixedLibrary, .video, .folder, .unknown].contains($0.library.kind)
+            }
+            var result: [CPListItem] = []
+            if start == 0, app.downloads.profileID == app.profiles.activeProfileID, !app.downloads.playableRecords.isEmpty {
+                result.append(action(String(localized: "Downloads"), disclosure: true) { [weak self] in
+                    guard let self else { return }
+                    self.scene?.push(self.downloads())
+                })
+            }
+            let count = max(1, pageSize - result.count)
+            let end = min(start + count, libraries.count)
+            if start < end {
+                for library in libraries[start..<end] {
+                    let name = libraryName(library)
+                    result.append(action(name, detail: library.serverName, disclosure: true) { [weak self] in
+                        guard let self else { return }
+                        self.scene?.push(self.titles(in: library, name: name))
+                    })
+                }
+            }
+            return (result, end < libraries.count ? end : nil)
+        }
+    }
+
+    private func libraryName(_ entry: AggregatedLibrary) -> String {
+        app.settings.navigation.libraryLayout.customNames[entry.key] ?? entry.library.localizedTitle.map { String(localized: $0) }
+            ?? entry.library.title
+    }
+
+    private func titles(in library: AggregatedLibrary, name: String) -> CPListTemplate {
+        var path = [(id: library.library.id, name: name)]
+        weak var list: CPListTemplate?
+        let template = pagedList(name, empty: String(localized: "No titles available.")) { [self] start in
+            guard app.visibleNavigationLibraries.contains(where: { $0.key == library.key }),
+                  let parent = path.last,
+                  let provider = app.accountsProviders.provider(forAccountID: library.accountID) else { throw AppError.accessRestricted }
+            let mixed = [.unknown, .folder, .mixedLibrary].contains(library.library.kind)
+            let kind: MediaItemKind = mixed && provider.kind != .mediaShare ? (app.isOfflineMode ? .unknown : .mixedLibrary) : library.library.kind
+            let limit = max(1, pageSize - (path.count > 1 ? 1 : 0))
+            let page = try await provider.items(in: parent.id, kind: kind, page: PageRequest(startIndex: start, limit: limit))
+            try check()
+            var rows = page.items.prefix(limit).compactMap { item -> CPListItem? in
+                guard item.sourceAccountID.map({ $0 == library.accountID }) != false,
+                      item.libraryID.map({ $0 == library.library.id }) != false else { return nil }
+                if item.kind == .folder, provider.kind == .mediaShare, library.library.kind == .folder,
+                   !path.contains(where: { $0.id == item.id }) {
+                    return action(item.title, disclosure: true) {
+                        path.append((id: item.id, name: item.title))
+                        if let list { Self.refresh(list) }
+                    }
+                }
+                var item = item.taggingSource(library.accountID)
+                item.libraryID = library.library.id
+                return mediaRow(item)
+            }
+            if path.count > 1 {
+                rows.insert(action(String(localized: "Back"), detail: path[path.count - 2].name) {
+                    guard path.count > 1 else { return }
+                    path.removeLast()
+                    if let list { Self.refresh(list) }
+                }, at: 0)
+            }
+            let next = start + min(page.items.count, limit)
+            return (rows, next < page.totalCount && next > start ? next : nil)
+        }
+        list = template
+        return template
+    }
+
+    private func children(of parent: MediaItem) -> CPListTemplate {
+        var cached: [MediaItem]?
+        return pagedList(parent.title, empty: String(localized: "No episodes available.")) { [self] start in
+            guard allowed(parent), let provider = app.provider(for: parent) else { throw AppError.accessRestricted }
+            if cached == nil {
+                let children: [MediaItem]
+                if parent.kind == .season, let series = parent.seriesID {
+                    children = try await provider.episodes(inSeason: parent.id, ofSeries: series)
+                } else {
+                    children = try await provider.children(of: parent.id)
+                }
+                try check()
+                cached = children.compactMap { libraryScope.linkedChild($0, of: parent) }
+            }
+            return localPage(cached ?? [], start: start) { mediaRow($0) }
+        }
+    }
+
+    private func downloads() -> CPListTemplate {
+        pagedList(String(localized: "Downloads"), empty: String(localized: "No downloaded videos.")) { [self] start in
+            guard app.downloads.profileID == app.profiles.activeProfileID else { throw AppError.accessRestricted }
+            return localPage(app.downloads.playableRecords, start: start) { record in
+                app.downloads.playbackItem(for: record).flatMap { mediaRow($0, downloadID: record.identityKey) }
+            }
+        }
+    }
+
+    func search() -> CPSearchTemplate {
+        let template = CPSearchTemplate()
+        template.userInfo = self
+        template.delegate = self
+        return template
+    }
+
+    func searchTemplate(_ searchTemplate: CPSearchTemplate, updatedSearchText searchText: String,
+                        completionHandler: @escaping ([CPListItem]) -> Void) {
+        searchTask?.cancel()
+        let revision = UUID()
+        searchRevision = revision
+        guard current, SearchPolicy.shouldSearch(SearchPolicy.normalized(searchText)) else { completionHandler([]); return }
+        let query = SearchViewModel(accounts: app.accountsProviders.homeAccounts, limit: pageSize,
+                                    identitySources: app.identityIndex.identitySourcesProvider,
+                                    titleIndex: app.identityIndex.identitySnapshotStore,
+                                    disabledLibraryKeys: { [weak app] in app?.settings.homeVisibility.visibility.disabledKeys ?? [] },
+                                    libraryIsCurrent: { [weak self] in self?.current == true }, searchesStudioCredits: false)
+        query.query = searchText
+        searchTask = Task { [weak self] in
+            await query.search()
+            guard let self, self.current, !Task.isCancelled, self.searchRevision == revision else { completionHandler([]); return }
+            if case .failed = query.state { self.scene?.showFailure() }
+            completionHandler(SearchSection.results(in: query.state.value ?? [], scope: .topResults)
+                .prefix(self.pageSize).compactMap { self.mediaRow($0) })
+        }
+    }
+
+    func searchTemplate(_ searchTemplate: CPSearchTemplate, selectedResult item: CPListItem,
+                        completionHandler: @escaping () -> Void) {
+        guard current, let handler = item.handler else { completionHandler(); return }
+        handler(item, completionHandler)
+    }
+}
+
+/// Paging changes the current template instead of consuming another level of CarPlay's five-template stack.
+@MainActor
+private final class VideoListPage {
+    weak var list: CPListTemplate?
+    let browser: PlozziOSCarPlayVideoBrowser
+    let empty: String
+    let sections: ([CPListItem]) -> [CPListSection]
+    let load: @MainActor (Int) async throws -> ([CPListItem], Int?)
+    var task: Task<Void, Never>?
+    var previous: [Int] = []
+
+    init(list: CPListTemplate, browser: PlozziOSCarPlayVideoBrowser, empty: String, sections: @escaping ([CPListItem]) -> [CPListSection],
+         load: @escaping @MainActor (Int) async throws -> ([CPListItem], Int?)) {
+        self.list = list
+        self.browser = browser
+        self.empty = empty
+        self.sections = sections
+        self.load = load
+    }
+
+    deinit { task?.cancel() }
+
+    func show(_ start: Int) {
+        task?.cancel()
+        task = Task { [weak self, weak list, load, browser] in
+            do {
+                try browser.check()
+                let (items, next) = try await load(start)
+                try browser.check()
+                guard let self, let list else { return }
+                var rows = items
+                if let last = previous.last {
+                    rows.insert(browser.action(String(localized: "Previous")) { [weak self] in
+                        _ = self?.previous.popLast()
+                        self?.show(last)
+                    }, at: 0)
+                }
+                if let next {
+                    rows.append(browser.action(String(localized: "Next")) { [weak self] in
+                        self?.previous.append(start)
+                        self?.show(next)
+                    })
+                }
+                list.emptyViewTitleVariants = [self.empty]
+                list.updateSections(rows.isEmpty ? [] : self.sections(Array(rows.prefix(CPListTemplate.maximumItemCount))))
+            } catch {
+                guard !Task.isCancelled, browser.current, let list else { return }
+                list.updateSections([CPListSection(items: [browser.action(String(localized: "Try again")) { [weak self] in
+                    self?.show(start)
+                }])])
+            }
+        }
+    }
+}
+#endif

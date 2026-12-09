@@ -22,7 +22,7 @@ extension EnvironmentValues {
 }
 
 @MainActor
-private enum PlozziOSProcessComposition {
+enum PlozziOSProcessComposition {
     static let appModel = LazyViewState<PlozziOSAppModel>()
 }
 

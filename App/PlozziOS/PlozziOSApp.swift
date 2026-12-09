@@ -42,7 +42,9 @@ struct PlozziOSApp: App {
 
     init() {
         _ = AppInstallation.current
-        _launchProfiles = State(initialValue: SyncSetupLaunchPreparation.prepareProfiles())
+        let profiles = SyncSetupLaunchPreparation.prepareProfiles()
+        _launchProfiles = State(initialValue: profiles)
+        PlozziOSCarPlaySceneDelegate.prepare(profiles: profiles)
         ProcessSignalPolicy.ignoreBrokenPipe()
         URLCache.shared = URLCache(
             memoryCapacity: 64 * 1024 * 1024,
@@ -65,6 +67,7 @@ struct PlozziOSApp: App {
                 } else {
                     ICloudSetupUnavailableView {
                         launchProfiles = SyncSetupLaunchPreparation.prepareProfiles()
+                        PlozziOSCarPlaySceneDelegate.prepare(profiles: launchProfiles)
                     }
                 }
             }

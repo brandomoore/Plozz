@@ -5,6 +5,10 @@ to its underlying media sources.
 
 ## Language
 
+**Apple HomeView**:
+The shared Apple display on which a connected iPhone presents Plozz for its
+active, authorized profile. It is distinct from the Home page inside Plozz.
+
 **Home section**:
 A configurable part of Home, such as Continue Watching, a library's Recently
 Added titles, Live TV, or the Hero. Its content is independent of its visual layout.
