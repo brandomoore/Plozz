@@ -43,6 +43,7 @@ final class LiveHLSScrubThumbnails {
     /// to the player's session, and this is the variant really playing.
     private let playingMediaPlaylist: @MainActor () -> URL?
     private let session: URLSession
+    private let now: () -> Date
     private var mediaPlaylistURL: URL?
     private var playlist: Playlist?
     private var playlistFetchedAt: Date?
@@ -67,10 +68,12 @@ final class LiveHLSScrubThumbnails {
     init(
         playlistURL: URL, headers: [String: String],
         configuration: URLSessionConfiguration = .ephemeral,
+        now: @escaping () -> Date = Date.init,
         playingMediaPlaylist: @escaping @MainActor () -> URL? = { nil }
     ) {
         self.playlistURL = playlistURL
         self.headers = headers
+        self.now = now
         self.playingMediaPlaylist = playingMediaPlaylist
         // AVPlayer's own cookie store: a provider that sets a session cookie
         // when the player connects expects it back on every request.
@@ -254,44 +257,41 @@ final class LiveHLSScrubThumbnails {
     /// nil when there is none to read, and previews follow AVPlayer instead.
     private var thumbnailVariant: URL?
     private var masterChecked = false
+    private var playlistRequest = 0
 
     private func currentPlaylist() async -> Playlist? {
+        playlistRequest &+= 1
+        let requestID = playlistRequest
         if !masterChecked {
+            let manifest = await readManifest(at: playlistURL, checkingMaster: true)
+            guard !Task.isCancelled, requestID == playlistRequest else { return nil }
             masterChecked = true
-            // Relative URIs resolve against where the playlist came from: a
-            // provider that redirects its master to a CDN lists its variants
-            // relative to the CDN, as AVPlayer reads them.
-            if let (text, base) = await text(of: playlistURL) {
-                if let variant = Self.thumbnailVariant(in: text, base: base) {
-                    thumbnailVariant = variant
-                } else if text.contains("#EXTINF") {
-                    thumbnailVariant = base
-                    mediaPlaylistURL = base
-                    if let parsed = store(Self.parseMediaPlaylist(text, base: base)) {
-                        return parsed
-                    }
-                }
+            switch manifest {
+            case .variant(let url): thumbnailVariant = url
+            case .media(let base, let parsed?) where !parsed.segments.isEmpty:
+                thumbnailVariant = base
+                mediaPlaylistURL = base
+                return store(parsed)
+            default: break
             }
         }
         // A provider that refuses the master (session-bound URLs) still lets
         // previews follow the media playlist AVPlayer is fetching.
-        guard let target = thumbnailVariant ?? playingMediaPlaylist() else { return playlist }
-        if let loaded = await loadMediaPlaylist(from: target) {
+        guard let target = thumbnailVariant ?? playingMediaPlaylist() else { return nil }
+        if let loaded = await loadMediaPlaylist(from: target, requestID: requestID) {
             return loaded
         }
-        guard !Task.isCancelled else { return nil }
+        guard !Task.isCancelled, requestID == playlistRequest else { return nil }
         // A variant read from the master that its origin refuses or cannot be
         // parsed: fall back immediately to the media playlist AVPlayer plays.
         if target == thumbnailVariant, let active = playingMediaPlaylist(), active != target {
             thumbnailVariant = nil
-            if let fallback = await loadMediaPlaylist(from: active) {
-                return fallback
-            }
+            return await loadMediaPlaylist(from: active, requestID: requestID)
         }
-        return playlist
+        return (thumbnailVariant ?? playingMediaPlaylist()) == target ? playlist : nil
     }
 
-    private func loadMediaPlaylist(from target: URL) async -> Playlist? {
+    private func loadMediaPlaylist(from target: URL, requestID: Int) async -> Playlist? {
         if target != mediaPlaylistURL {
             // A new variant: the cached playlist and its segments belong to the
             // one just left.
@@ -300,11 +300,14 @@ final class LiveHLSScrubThumbnails {
             playlistFetchedAt = nil
         }
         if let playlist, let playlistFetchedAt,
-           Date().timeIntervalSince(playlistFetchedAt) < Self.playlistLifetime {
+           now().timeIntervalSince(playlistFetchedAt) < Self.playlistLifetime {
             return playlist
         }
-        guard let (text, base) = await text(of: target) else { return nil }
-        return store(Self.parseMediaPlaylist(text, base: base))
+        let manifest = await readManifest(at: target, checkingMaster: false)
+        guard !Task.isCancelled, requestID == playlistRequest,
+              (thumbnailVariant ?? playingMediaPlaylist()) == target,
+              case .media(_, let parsed) = manifest else { return nil }
+        return store(parsed)
     }
 
     /// The variant to draw previews from: the smallest video rendition at least
@@ -338,10 +341,9 @@ final class LiveHLSScrubThumbnails {
     }
 
     private func store(_ parsed: Playlist?) -> Playlist? {
-        guard let parsed, !parsed.segments.isEmpty else { return nil }
-        playlist = parsed
-        playlistFetchedAt = Date()
-        return parsed
+        playlist = parsed.flatMap { $0.segments.isEmpty ? nil : $0 }
+        playlistFetchedAt = playlist == nil ? nil : now()
+        return playlist
     }
 
     nonisolated static func parseMediaPlaylist(_ text: String, base: URL) -> Playlist? {
@@ -356,6 +358,7 @@ final class LiveHLSScrubThumbnails {
         var activeKeys: [String: Key] = [:]
         var activeKeyOrder: [String] = []
         for raw in text.components(separatedBy: .newlines) {
+            guard !Task.isCancelled else { return nil }
             let line = raw.trimmingCharacters(in: .whitespaces)
             // A URL alone cannot identify one byte-range segment. Until range
             // offsets are modelled, omit previews rather than cache the wrong frame.
@@ -504,13 +507,23 @@ final class LiveHLSScrubThumbnails {
         return request
     }
 
-    /// The playlist's text and the URL it was finally served from.
-    private func text(of url: URL) async -> (String, URL)? {
-        guard let (data, served) = await Self.fetchServed(
-            request(url), session: session, maximumBytes: Self.maximumPlaylistBytes
-        ),
-              let text = String(data: data, encoding: .utf8) else { return nil }
-        return (text, served)
+    private enum Manifest {
+        case variant(URL)
+        case media(URL, Playlist?)
+    }
+
+    private func readManifest(at url: URL, checkingMaster: Bool) async -> Manifest? {
+        guard let served = await Self.fetchServed(request(url), session: session, maximumBytes: Self.maximumPlaylistBytes)
+        else { return nil }
+        return await Self.parseManifest(served.data, base: served.url, checkingMaster: checkingMaster)
+    }
+
+    @concurrent private static func parseManifest(_ data: Data, base: URL, checkingMaster: Bool) async -> Manifest {
+        guard !Task.isCancelled, let text = String(data: data, encoding: .utf8) else { return .media(base, nil) }
+        if checkingMaster, text.contains("#EXT-X-STREAM-INF:"), let variant = thumbnailVariant(in: text, base: base) {
+            return .variant(variant)
+        }
+        return .media(base, parseMediaPlaylist(text, base: base))
     }
 
     private func whole(_ url: URL) async -> Data? {

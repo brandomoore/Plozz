@@ -375,6 +375,23 @@ final class LiveHLSScrubNetworkingTests: XCTestCase {
     }
 
     @MainActor
+    func testUnsupportedRefreshDoesNotReuseAnExpiredWindow() async {
+        let fixture = LiveHLSScrubHTTPStub.RefusedVariantFixture()
+        let source = LiveHLSScrubHTTPStub.registerRefused(fixture)
+            .deletingLastPathComponent().appendingPathComponent("rolling.m3u8")
+        defer { LiveHLSScrubHTTPStub.unregisterRefused(source) }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [LiveHLSScrubHTTPStub.self]
+        var clock = Date()
+        let thumbnails = LiveHLSScrubThumbnails(playlistURL: source, headers: [:],
+                                                 configuration: configuration, now: { clock })
+        _ = await thumbnails.thumbnail(secondsIntoWindow: 0, maxWidth: 180)
+        clock.addTimeInterval(LiveHLSScrubThumbnails.playlistLifetime + 1)
+        _ = await thumbnails.thumbnail(secondsIntoWindow: 0, maxWidth: 180)
+        XCTAssertEqual(fixture.paths, ["rolling.m3u8", "segment.ts", "rolling.m3u8"])
+    }
+
+    @MainActor
     func testOnlyClientIdentityIsForwardedToPlaylistSuppliedForeignOrigins() {
         let source = URL(string: "https://fixture.invalid/live.m3u8")!
         let thumbnails = LiveHLSScrubThumbnails(playlistURL: source, headers: [
@@ -475,6 +492,10 @@ private final class LiveHLSScrubHTTPStub: URLProtocol, @unchecked Sendable {
             let status: Int
             let text: String
             switch path {
+            case "rolling.m3u8":
+                status = 200
+                let range = refused.paths.count == 1 ? "" : "#EXT-X-BYTERANGE:512@0\n"
+                text = "#EXTM3U\n#EXTINF:6,\n\(range)segment.ts\n"
             case "master.m3u8":
                 status = 200
                 text = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1200000,RESOLUTION=640x360\npreview.m3u8\n"

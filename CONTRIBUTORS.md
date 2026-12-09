@@ -14,7 +14,7 @@ that every change in that PR was adopted.
 
 ## tresby
 
-16 merged or adopted PRs. [Profile](https://github.com/tresby)
+18 merged or adopted PRs. [Profile](https://github.com/tresby)
 
 - HTTP connectivity and per-stream M3U headers:
   [#62](https://github.com/brandomoore/Plozz/pull/62),
@@ -43,6 +43,9 @@ that every change in that PR was adopted.
 - Reusable UIKit Live TV programme grid and pinned time ruler:
   [#558](https://github.com/brandomoore/Plozz/pull/558), adapted from
   [43c757c6a7](https://github.com/brandomoore/Plozz/commit/43c757c6a70b4ebe421760651c9f114e0dd1df86).
+- Live HLS DVR scrub previews and HomePod audio on resume:
+  [#579](https://github.com/brandomoore/Plozz/pull/579),
+  [#580](https://github.com/brandomoore/Plozz/pull/580).
 
 ## moofone
 

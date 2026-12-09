@@ -152,11 +152,12 @@ final class MusicNowPlayingOwnershipTests: XCTestCase {
         XCTAssertEqual(player.rate, 0)
 
         controller.resume()
+        let pendingResume = controller.resumeTask
         XCTAssertTrue(controller.isPlaying)
         controller.pause()
         XCTAssertFalse(controller.isPlaying)
 
-        try? await Task.sleep(for: .milliseconds(150))
+        await pendingResume?.value
         XCTAssertFalse(controller.isPlaying)
         XCTAssertEqual(player.rate, 0)
     }

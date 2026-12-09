@@ -1,7 +1,7 @@
 import AVFoundation
 import CoreModels
 import CoreUI
-import FeatureMusic
+@testable import FeatureMusic
 import MediaPlayer
 import UIKit
 import XCTest
@@ -123,6 +123,53 @@ final class FLACMusicPlaybackHostedTests: XCTestCase {
         XCTAssertGreaterThan(bytes, standard.count + highResolution.count)
     }
 
+    #if os(tvOS)
+    func testRemotePlayDoesNotRestartPlayingMusicOrReviveACancelledResume() async throws {
+        let publisher = SilentPublisher()
+        let entered = expectation(description: "Paused item entered route preparation")
+        var preparations = 0
+        var finish: CheckedContinuation<Bool, Never>?
+        let controller = AudioPlaybackController(nowPlayingPublisher: publisher) { _ in
+            preparations += 1
+            guard !Task.isCancelled else { return false }
+            return await withCheckedContinuation {
+                finish = $0
+                entered.fulfill()
+            }
+        }
+        defer { controller.stop(); finish?.resume(returning: false) }
+        let url = try fixture("music-flac-16-44100")
+        controller.play(tracks: [MusicTrack(id: "track", title: "Track")], startIndex: 0,
+                        resolveStreamURL: { _ in .init(url: url) })
+        try await waitUntil("FLAC must already be playing") {
+            (publisher.player?.currentTime().seconds ?? 0) > 0.3
+        }
+        let play = try XCTUnwrap(publisher.command)
+        play(.play)
+        XCTAssertNil(controller.resumeTask, "Play on the playing item must leave the session alone")
+
+        controller.pause()
+        play(.play)
+        let cancelled = try XCTUnwrap(controller.resumeTask)
+        controller.pause()
+        await cancelled.value
+        XCTAssertEqual(preparations, 0)
+
+        play(.play)
+        let inFlight = try XCTUnwrap(controller.resumeTask)
+        await fulfillment(of: [entered], timeout: 3)
+        play(.play)
+        XCTAssertFalse(inFlight.isCancelled)
+        controller.pause()
+        finish?.resume(returning: true)
+        finish = nil
+        await inFlight.value
+        XCTAssertEqual(preparations, 1)
+        XCTAssertFalse(controller.isPlaying)
+        XCTAssertEqual(publisher.player?.rate, 0)
+    }
+    #endif
+
     private func fixture(_ name: String) throws -> URL {
         try XCTUnwrap(Bundle(for: Self.self).url(
             forResource: name, withExtension: "flac", subdirectory: "Fixtures"
@@ -170,6 +217,7 @@ final class FLACMusicPlaybackHostedTests: XCTestCase {
     private final class SilentPublisher: NowPlayingPublishing {
         private let session = NowPlayingSession()
         weak var player: AVPlayer?
+        var command: (@MainActor (NowPlayingCommand) -> Void)?
         var isActive: Bool { session.isActive }
 
         func bind(player: AVPlayer?) {
@@ -182,6 +230,7 @@ final class FLACMusicPlaybackHostedTests: XCTestCase {
             onCommand: @escaping @MainActor (NowPlayingCommand) -> Void,
             onResigned: @escaping @MainActor () -> Void
         ) {
+            command = onCommand
             session.activate(onCommand: onCommand, onResigned: onResigned)
         }
 

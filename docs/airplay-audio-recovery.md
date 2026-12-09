@@ -218,6 +218,11 @@ for seeks and manual skips, because Music plays progressive HTTP items where a
 plain `setActive(true)` + `playImmediately` can fail to revive a parked HomePod
 stream.
 
+Play while music is already playing leaves the session alone. A pause, seek,
+track change, or video takeover cancels a pending resume: if preparation has
+not started it must not reset the session, and if preroll is already underway
+its completion must not start playback.
+
 ### Reference code (music)
 
 All in `Sources/FeatureMusic/AudioPlaybackController.swift`:

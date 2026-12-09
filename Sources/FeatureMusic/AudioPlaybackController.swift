@@ -361,7 +361,8 @@ public final class AudioPlaybackController {
     private var startTask: Task<Void, Never>?
     /// In-flight AirPlay/HomePod session reactivation + preroll for `resume()`.
     /// Cancelled by `pause()`, `stop()`, `scheduleStart()`, and `seek(to:)`.
-    @ObservationIgnored private var resumeTask: Task<Void, Never>?
+    @ObservationIgnored private(set) var resumeTask: Task<Void, Never>?
+    private let prepareBufferedOutput: @MainActor (AVPlayer) async -> Bool
     /// An outgoing end must not replace a selection still resolving or buffering.
     private var pendingStartOutgoingItemID: ObjectIdentifier?
     /// True while a buffered skip or local mobile selection is pending — the UI shows the target track but
@@ -416,7 +417,12 @@ public final class AudioPlaybackController {
     /// other's handle; both are gated by the watchdog and cancelled by `stop()`.
     private var stalledRetryTask: Task<Void, Never>?
 
-    public init(nowPlayingPublisher: (any NowPlayingPublishing)? = nil) {
+    public convenience init(nowPlayingPublisher: (any NowPlayingPublishing)? = nil) {
+        self.init(nowPlayingPublisher: nowPlayingPublisher, prepareBufferedOutput: Self.reactivateAndPreroll)
+    }
+
+    init(nowPlayingPublisher: (any NowPlayingPublishing)?, prepareBufferedOutput: @escaping @MainActor (AVPlayer) async -> Bool) {
+        self.prepareBufferedOutput = prepareBufferedOutput
         nowPlaying = nowPlayingPublisher ?? NowPlayingSession()
         player.actionAtItemEnd = .none
         installTimeObserver()
@@ -545,12 +551,12 @@ public final class AudioPlaybackController {
     public func resume() {
         guard hasActivePlayback else { return }
         enableRemoteCommands()
-        resumeTask?.cancel()
-        resumeTask = nil
-        if player.currentItem == nil || startPending {
+        guard !isResolving, resumeTask == nil else { return }
+        guard let item = player.currentItem, !startPending else {
             scheduleStart(debounced: false)
             return
         }
+        guard !isPlaying || (player.rate == 0 && player.timeControlStatus == .paused) else { return }
         isPlaying = true
         reportPauseState(paused: false)
         #if canImport(MediaPlayer)
@@ -562,7 +568,6 @@ public final class AudioPlaybackController {
             // bare `playImmediately` can race renegotiation. Use the same full
             // deactivate→reactivate + preroll-gated start proven on seeks/skips.
             let generation = trackTransitionGeneration
-            let item = player.currentItem
             resumeTask = Task { @MainActor [weak self] in
                 guard let self else { return }
                 await self.reactivateAndStart(
@@ -682,7 +687,7 @@ public final class AudioPlaybackController {
             // preroll confirms the buffer is armed, otherwise a stall-avoidance
             // `play()` — never force output against a still-refilling post-seek
             // buffer, which itself can drop the HomePod.
-            let prerolled = await prerollCurrentItem(timeout: 1.5)
+            let prerolled = await Self.prerollCurrentItem(player, timeout: 1.5)
             guard !Task.isCancelled, nowPlaying.isActive, isPlaying,
                   generation == trackTransitionGeneration, player.currentItem === item else { return }
             if prerolled {
@@ -1291,16 +1296,14 @@ public final class AudioPlaybackController {
         expectedItem: AVPlayerItem? = nil,
         requirePlaying: Bool = false
     ) async {
-        #if canImport(AVFoundation) && !os(macOS)
-        let session = AVAudioSession.sharedInstance()
-        try? session.setActive(false, options: .notifyOthersOnDeactivation)
-        try? session.setActive(true)
-        #endif
-        let prerolled = await prerollCurrentItem(timeout: 1.5)
-        guard !Task.isCancelled,
-              generation == trackTransitionGeneration,
-              (!requirePlaying || (isPlaying && hasActivePlayback)),
-              (expectedItem == nil || player.currentItem === expectedItem) else { return }
+        func ownsRestart() -> Bool {
+            !Task.isCancelled && generation == trackTransitionGeneration && nowPlaying.isActive
+                && (!requirePlaying || (isPlaying && hasActivePlayback))
+                && (expectedItem == nil || player.currentItem === expectedItem)
+        }
+        guard ownsRestart(), player.rate == 0 else { return }
+        let prerolled = await prepareBufferedOutput(player)
+        guard ownsRestart() else { return }
         if prerolled {
             player.playImmediately(atRate: 1.0)
         } else {
@@ -1309,14 +1312,23 @@ public final class AudioPlaybackController {
         diag("start", "\(path) post-advance reactivated prerolled=\(prerolled) route=\(routeSummary()) state=[\(playerStateSummary())]")
     }
 
+    private static func reactivateAndPreroll(_ player: AVPlayer) async -> Bool {
+        #if canImport(AVFoundation) && !os(macOS)
+        let session = AVAudioSession.sharedInstance()
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
+        try? session.setActive(true)
+        #endif
+        return await prerollCurrentItem(player, timeout: 1.5)
+    }
+
     /// Awaits `AVPlayer.preroll(atRate:)` for the current item, returning whether it
     /// completed (`true`) before `timeout`. Preroll can only prime a `.readyToPlay`
     /// item, so a not-yet-ready item returns `false` immediately. The timeout
     /// guarantees a preroll that never calls back (e.g. a stalled network item)
     /// can't hang the caller.
     @discardableResult
-    private func prerollCurrentItem(timeout: TimeInterval) async -> Bool {
-        guard player.currentItem?.status == .readyToPlay else { return false }
+    private static func prerollCurrentItem(_ player: AVPlayer, timeout: TimeInterval) async -> Bool {
+        guard player.rate == 0, player.status == .readyToPlay, player.currentItem?.status == .readyToPlay else { return false }
         return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             let box = PrerollContinuationBox(continuation)
             player.preroll(atRate: 1.0) { finished in
