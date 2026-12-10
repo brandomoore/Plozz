@@ -129,6 +129,10 @@ only when the episode rows corroborate the requested series and season. TVDB
 episode IDs match TVDB IDs from the library, not TMDb IDs. A conflicting roster
 does not replace the server's own episodes or establish missing-episode counts.
 
+When a season is deleted or no longer tracked, a completed Seerr request does
+not prevent requesting it again. Current season availability and other requests
+for the same season and quality still apply. Re-requesting does not remove history.
+
 ## Defaults and authorization
 
 The secure ledger is keyed by Plozz profile ID. Legacy API-key settings migrate

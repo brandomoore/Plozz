@@ -1167,11 +1167,9 @@ public final class SeerService {
                 return outcome
             case let .failed(status, message):
                 mayHaveChanged = ![400, 401, 403, 404, 409, 422, 429].contains(status)
-                // A 409 means Overseerr already has a request for this title. If
-                // that existing request is FAILED or DECLINED it's a dead artifact
-                // that blocks re-requesting — clear it and recreate a fresh one so
-                // the user's tap actually results in a live request.
-                if status == 409, profileSource == nil, activeConfig.session == nil {
+                // Recover stale title-wide requests only. A season conflict must
+                // not report a sibling's availability or retry/remove its request.
+                if status == 409, requestedSeasons == nil, profileSource == nil, activeConfig.session == nil {
                     return await recoverFromConflict(
                         mediaType: mediaType,
                         tmdbID: tmdbID,
