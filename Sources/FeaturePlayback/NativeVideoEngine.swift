@@ -111,6 +111,7 @@ public final class NativeVideoEngine: VideoEngine {
         (any AuthenticatedHTTPResourceResolving)?
     @ObservationIgnored private let streamingPlaylistClient: (any HTTPClient)?
     @ObservationIgnored private let startsMuted: Bool
+    @ObservationIgnored private let usesSystemVideoPresentation: Bool
     @ObservationIgnored private var timeObserver: (owner: AVPlayer, token: Any)?
     /// Fences reentrant async loads. A newer load or stop invalidates every older
     /// continuation before it can publish or start a stale player.
@@ -172,12 +173,14 @@ public final class NativeVideoEngine: VideoEngine {
         authenticatedHTTPResolver: (any AuthenticatedHTTPResourceResolving)? = nil,
         streamingPlaylistClient: (any HTTPClient)? = nil,
         startsMuted: Bool = false,
+        usesSystemVideoPresentation: Bool = false,
         activePictureAnalyzer: (any NativeVideoActivePictureAnalyzing)? = nil
     ) {
         self.style = style
         self.authenticatedHTTPResolver = authenticatedHTTPResolver
         self.streamingPlaylistClient = streamingPlaylistClient
         self.startsMuted = startsMuted
+        self.usesSystemVideoPresentation = usesSystemVideoPresentation
         self.activePictureAnalyzer = activePictureAnalyzer
         PlaybackInstrumentation.increment(.nativeEngine)
     }
@@ -427,7 +430,8 @@ public final class NativeVideoEngine: VideoEngine {
 
         // Watch for an item that plays audio but renders no video (e.g. an HEVC
         // stream AVPlayer can't display) so we can swap to the on-device engine.
-        monitorForMissingVideo(item: item, request: request)
+        // The system can render on HomeView without supplying decoded pixels on the phone.
+        if !usesSystemVideoPresentation { monitorForMissingVideo(item: item, request: request) }
 
         // Auto-notify when this item plays through to its natural end so the
         // owner can react (e.g. dismiss a finished trailer).
@@ -436,7 +440,9 @@ public final class NativeVideoEngine: VideoEngine {
         // Inspect the *real* container video format as soon as it loads (in
         // parallel — adds no startup delay) so a known AVPlayer-hostile codec can
         // swap to the on-device engine near-instantly, before the no-frames probe.
-        if !inspectsConvertedFormat { inspectVideoFormat(asset: asset, item: item, request: request) }
+        if !inspectsConvertedFormat && !usesSystemVideoPresentation {
+            inspectVideoFormat(asset: asset, item: item, request: request)
+        }
 
         installTimeObserver(on: player)
         status = .ready

@@ -20,7 +20,8 @@ extension PlozziOSAppModel {
         let resolver = authenticatedHTTPResolver
         var factory = PlozziOSPlaybackEngineComposition.engineFactory(
             networkFileResolver: mediaShareRuntime.networkFileResolver, authenticatedHTTPResolver: resolver,
-            playbackPreferences: PlaybackPreferencesStore(namespace: profiles.activeNamespace)
+            playbackPreferences: PlaybackPreferencesStore(namespace: profiles.activeNamespace),
+            usesSystemVideoPresentation: systemVideoAdmission != nil
         )
         // A system-only presentation cannot display the decoder's software output.
         // Keep the normal provider negotiation, but never start a local fallback.
