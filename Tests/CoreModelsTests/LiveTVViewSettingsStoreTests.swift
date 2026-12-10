@@ -88,19 +88,19 @@ final class LiveTVViewSettingsStoreTests: XCTestCase {
             XCTAssertEqual(reopened.allowsAutomaticPreview, style != .off)
         }
 
-        func testPreviouslyAnsweredProfilesDoNotPromptAgainOrMoveVideoToTheCorner() {
-            for enabled in [false, true] {
-                let defaults = makeDefaults()
-                defaults.set(true, forKey: LiveTVViewSettingsStore.hasChosenAutoPreviewKey)
-                defaults.set(enabled, forKey: LiveTVViewSettingsStore.autoPreviewKey)
-                let settings = LiveTVViewSettingsStore(defaults: defaults).load()
-                XCTAssertTrue(settings.hasChosenAutoPreview)
-                XCTAssertEqual(settings.previewStyle, enabled ? .behindGuide : .off)
-            }
-        }
-
         XCTAssertFalse(LiveTVViewSettingsStore(defaults: defaults).load().hasChosenAutoPreview)
         XCTAssertFalse(LiveTVViewSettingsStore(defaults: defaults).load().allowsAutomaticPreview)
+    }
+
+    func testPreviouslyAnsweredProfilesDoNotPromptAgainOrMoveVideoToTheCorner() {
+        for enabled in [false, true] {
+            let defaults = makeDefaults()
+            defaults.set(true, forKey: LiveTVViewSettingsStore.hasChosenAutoPreviewKey)
+            defaults.set(enabled, forKey: LiveTVViewSettingsStore.autoPreviewKey)
+            let settings = LiveTVViewSettingsStore(defaults: defaults).load()
+            XCTAssertTrue(settings.hasChosenAutoPreview)
+            XCTAssertEqual(settings.previewStyle, enabled ? .behindGuide : .off)
+        }
     }
 
     func testNameCleanupIsOnUntilTurnedOffProfileScopedAndSurvivesOtherPreferenceChanges() {
