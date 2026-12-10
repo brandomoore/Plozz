@@ -63,19 +63,21 @@ private struct LiveTVPreviewSwatch: View {
     let focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @State private var motionStart: Date?
 
     var body: some View {
         let animates = focused && !reduceMotion && style != .off && scenePhase == .active
         TimelineView(.animation(minimumInterval: 1 / 24, paused: !animates)) { timeline in
-            LiveTVPreviewIllustration(style: style, phase: animates
-                ? timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 8) / 8 : 0.32)
+            let elapsed = animates ? motionStart.map { max(0, timeline.date.timeIntervalSince($0)) } ?? 0 : 0
+            LiveTVPreviewIllustration(style: style, elapsed: elapsed)
         }
+        .onChange(of: animates, initial: true) { _, active in motionStart = active ? .now : nil }
     }
 }
 
 struct LiveTVPreviewIllustration: View {
     let style: LiveTVPreviewStyle
-    let phase: Double
+    let elapsed: TimeInterval
 
     var body: some View {
         Canvas { context, size in
@@ -84,6 +86,8 @@ struct LiveTVPreviewIllustration: View {
             context.fill(Path(screen), with: .color(Color(white: 0.12)))
             if style != .off {
                 let frame = style == .behindGuide ? screen : CGRect(x: 99, y: 6, width: 55, height: 31)
+                // Open with the cable car clear of the title; it can still cross the entire frame.
+                let phase = (0.55 + elapsed / 8).truncatingRemainder(dividingBy: 1)
                 drawBroadcast(in: frame, phase: phase, context: context)
             }
             func bar(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: Color) {

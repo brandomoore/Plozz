@@ -1517,7 +1517,8 @@ is no prior in-memory history to migrate on the first updated launch.
   On Apple TV, a compact “Enable live previews?” dialog appears on each profile’s
   first Live TV visit with available channels. Behind the guide initially has focus. Focusing it or
   Top right pans the silent illustrated broadcast behind a stationary miniature
-  guide or inside its corner picture (static with Reduce Motion); no channel
+  guide or inside its corner picture. Both illustrations start with the cable
+  car clear of the title and hold that frame with Reduce Motion. No channel
   is tuned until selection. No preview and Back both keep
   previews off. Settings > Live TV > Guide preferences > Live previews changes
   placement later. Existing opt-ins keep background video, and opt-outs stay off
