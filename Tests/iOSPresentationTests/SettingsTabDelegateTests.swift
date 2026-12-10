@@ -779,6 +779,49 @@ final class SettingsTabDelegateTests: XCTestCase {
         XCTAssertFalse(more.isNavigationBarHidden)
     }
 
+    func testMoreCannotKeepSearchAsAnOverflowPageAfterItBecomesADirectTab() async throws {
+        let root = UIViewController()
+        let tabs = UITabBarController()
+        tabs.traitOverrides.horizontalSizeClass = .compact
+        let nativeTabs = ["Home", "Movies", "Shows", "Watchlist", "Downloads", "Search"].map { title in
+            UITab(title: title, image: nil, identifier: title) { _ in UIViewController() }
+        }
+        tabs.tabs = nativeTabs
+        let search = try XCTUnwrap(nativeTabs[5].viewController)
+        root.addChild(tabs)
+        tabs.loadViewIfNeeded()
+        tabs.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        tabs.view.layoutIfNeeded()
+        let more = tabs.moreNavigationController
+        let list = try XCTUnwrap(more.viewControllers.first)
+        let bridge = bridge(in: root)
+        let placement = PlozziOSOverflowNavigation()
+        bridge.overflowNavigation = placement
+        defer { bridge.restore() }
+        bridge.install()
+        more.setViewControllers([list, search], animated: false)
+        bridge.navigationController(more, didShow: search, animated: false)
+        await Task.yield()
+        XCTAssertTrue(placement.destinationIndices.contains(5))
+        XCTAssertEqual(placement.destinationIndex, 5)
+
+        tabs.tabs = nativeTabs.filter { $0.identifier != "Downloads" }
+        tabs.view.layoutIfNeeded()
+        // The hidden More controller can still point at the page now shown directly.
+        let hiddenMore = tabs.moreNavigationController
+        let items = try XCTUnwrap(tabs.tabBar.items)
+        XCTAssertEqual(items.count, 5)
+        XCTAssertFalse(items.contains { $0 === hiddenMore.tabBarItem })
+        let hiddenList = try XCTUnwrap(hiddenMore.viewControllers.first)
+        hiddenMore.setViewControllers([hiddenList, search], animated: false)
+        XCTAssertTrue(hiddenMore.topViewController === search)
+        XCTAssertTrue(tabs.tabs.last === search.tab)
+        bridge.install()
+        await Task.yield()
+        XCTAssertTrue(placement.destinationIndices.isEmpty, "None of the five direct tabs should render a More button.")
+        XCTAssertNil(placement.destinationIndex)
+    }
+
     func testMoreDoesNotDeliverPendingRowSelectionAfterLeavingTheList() throws {
         let root = UIViewController()
         let tabs = UITabBarController()

@@ -1341,7 +1341,9 @@ watch history and planning-list behavior are documented in
   Pages opened from More use their existing stack's single navigation bar: Back,
   an inline title, and page actions share one row. The outer More bar is hidden
   only while showing a destination and restored on return. Direct tabs keep their
-  normal title styles; deeper pages keep their own back navigation.
+  normal title styles; deeper pages keep their own back navigation. When a
+  navigation edit moves a page out of More, it loses its More Back button
+  even if UIKit's hidden More stack still holds the page.
   The bridge matches an existing controller to its native `UITab` through
   `controller.tab`. It identifies direct pages by their visible bar items and
   attached controllers, without asking tabs to create pages during layout or
