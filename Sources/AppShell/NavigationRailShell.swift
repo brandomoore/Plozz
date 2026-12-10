@@ -315,6 +315,18 @@ private struct NavigationRailShellContent<Content: View>: View {
                 destinationFocus.cancel()
             }
         }
+        // A hand-off whose page never reports itself presented keeps the page disabled, so neither Right nor the page's own
+        // focus can reach it ("Settings can't get to the page"). Release it, and hand the page focus unless the rail holds it.
+        .task(id: destinationFocus.request) {
+            // Startup waits on purpose until its entry is allowed (`startupFocusAllowed`); only later hand-offs can go stale.
+            guard let request = destinationFocus.request, !isStartupEntry else { return }
+            try? await Task.sleep(for: NavigationDestinationFocusHandoff.staleAfter)
+            guard !Task.isCancelled, !isStartupEntry, destinationFocus.cancel(ifStill: request) else { return }
+            HeroFocusDiagnostics.emit("sidebar.shell stale-handoff released destination=\(request.destination.storageValue)")
+            if !railExpanded, !isOpeningNavigation, contentFocusRequest == nil, !chrome.transitionSuppressesFocus {
+                requestContentFocus(restoringPrevious: false)
+            }
+        }
         .onChange(of: startupFocusAllowed) { _, allowed in
             guard hasStarted, isStartupEntry else { return }
             contentFocusRequest = nil
@@ -398,7 +410,14 @@ private struct NavigationRailShellContent<Content: View>: View {
 
     private func returnFocusToPage() {
         HeroFocusDiagnostics.emit("sidebar.shell return opening=\(isOpeningNavigation) expanded=\(railExpanded) waiting=\(destinationFocus.isWaiting) contentRequest=\(String(describing: contentFocusRequest))")
-        guard !destinationFocus.isWaiting, contentFocusRequest == nil else { return }
+        // Right from the rail (or leaving it) is an explicit request for the page. A hand-off left open by an earlier
+        // destination change or content request that never completed is dropped rather than waited on: while it is open the
+        // page stays disabled and this used to return without doing anything, so Right did nothing at all.
+        if destinationFocus.isWaiting || contentFocusRequest != nil {
+            HeroFocusDiagnostics.emit("sidebar.shell return drops stale hand-off waiting=\(destinationFocus.isWaiting) contentRequest=\(contentFocusRequest != nil)")
+            destinationFocus.cancel()
+            contentFocusRequest = nil
+        }
         requestContentFocus(restoringPrevious: true)
     }
 

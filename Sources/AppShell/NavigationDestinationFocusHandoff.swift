@@ -42,6 +42,19 @@ final class NavigationDestinationFocusHandoff {
         completedRequest = nil
         request = nil
     }
+
+    /// How long a destination may hold its content disabled waiting to be presented. The anchor reports within two frames of
+    /// appearing; a request still open after this never will be (its anchor missed `viewDidAppear`, e.g. across a background
+    /// and resume), and the page would otherwise stay unreachable from the rail.
+    static let staleAfter = Duration.milliseconds(1_500)
+
+    /// Drops `stale` if it is still the open request. Returns whether it was.
+    @discardableResult
+    func cancel(ifStill stale: Request) -> Bool {
+        guard request == stale else { return false }
+        cancel()
+        return true
+    }
 }
 
 /// Reports the content's actual presentation, not the earlier selection write.
