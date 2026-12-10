@@ -2436,6 +2436,7 @@ struct PlozziOSSettingsTabAction: UIViewControllerRepresentable {
         private weak var previousOverflowDelegate: (any UITableViewDelegate)?
         private weak var previousMoreDelegate: (any UINavigationControllerDelegate)?
         private var previousMoreNavigationBarHidden: Bool?
+        private var overflowUpdate: Task<Void, Never>?
         private var moreIsTransitioning = false
         private let bottomBarObserver = BottomBarObservationView()
         private let musicContentObserver = BottomBarObservationView()
@@ -2517,9 +2518,11 @@ struct PlozziOSSettingsTabAction: UIViewControllerRepresentable {
             return nil
         }
 
-        private func tabControllers(in tabs: UITabBarController) -> [UIViewController?] {
-            // Native UITab-backed controllers need not populate the legacy array.
-            tabs.tabs.isEmpty ? (tabs.viewControllers ?? []) : tabs.tabs.map(\.viewController)
+        private func tabIndex(of controller: UIViewController, in tabs: UITabBarController) -> Int? {
+            let nativeTabs = tabs.tabs
+            if nativeTabs.isEmpty { return tabs.viewControllers?.firstIndex { $0 === controller } }
+            guard let tab = controller.tab else { return nil }
+            return nativeTabs.firstIndex { $0 === tab }
         }
 
         func restore() {
@@ -2540,6 +2543,8 @@ struct PlozziOSSettingsTabAction: UIViewControllerRepresentable {
             }
             previousMoreDelegate = nil
             previousMoreNavigationBarHidden = nil
+            overflowUpdate?.cancel()
+            overflowUpdate = nil
             moreIsTransitioning = false
             restoreOverflowTable()
             if owner?.delegate === self { owner?.delegate = previousDelegate }
@@ -2632,14 +2637,16 @@ struct PlozziOSSettingsTabAction: UIViewControllerRepresentable {
         private func reportSettingsVisibility() {
             guard let owner else { return }
             let tab = tabIndex.flatMap { owner.tabs.indices.contains($0) ? owner.tabs[$0] : nil }
-            let controller = tab?.viewController
-            let inTabBar = controller.map { controller in
-                !owner.isTabBarHidden && (
-                    tab?.hasVisiblePlacement == true
-                        || (owner.tabBar.items ?? []).contains { $0 === controller.tabBarItem }
-                )
+            let visible = tab.map { tab in
+                guard !tab.isHidden else { return false }
+                if !owner.sidebar.isHidden { return true }
+                guard !owner.isTabBarHidden else { return false }
+                if tab.hasVisiblePlacement { return true }
+                let items = owner.tabBar.items ?? []
+                return owner.children.contains { child in
+                    child.tab === tab && items.contains { $0 === child.tabBarItem }
+                }
             } ?? false
-            let visible = tab?.isHidden == false && (inTabBar || !owner.sidebar.isHidden)
             guard reportedSettingsVisibility != visible else { return }
             reportedSettingsVisibility = visible
             Task { @MainActor [weak self, weak owner] in
@@ -2721,10 +2728,9 @@ struct PlozziOSSettingsTabAction: UIViewControllerRepresentable {
             showing viewController: UIViewController,
             animated: Bool
         ) {
-            guard let owner, let overflowNavigation,
+            guard let owner, overflowNavigation != nil,
                   navigationController === owner.moreNavigationController else { return }
-            let controllers = tabControllers(in: owner)
-            let index = controllers.firstIndex { $0 === viewController }
+            let index = tabIndex(of: viewController, in: owner)
             // More wraps the tab's existing SwiftUI NavigationStack. Only the
             // inner bar should draw chrome while a destination is on screen.
             let hidesOuterBar = index != nil || previousMoreNavigationBarHidden == true
@@ -2733,18 +2739,17 @@ struct PlozziOSSettingsTabAction: UIViewControllerRepresentable {
             }
             // UIKit already knows which pages are in More before the user taps
             // a row. Don't reconfigure the incoming SwiftUI stack mid-slide.
-            let items = owner.tabBar.items ?? []
-            var indices = IndexSet()
-            if items.contains(where: { $0 === navigationController.tabBarItem }) {
-                indices = IndexSet(Self.overflowIndices(controllers: controllers, visibleItems: items))
-            }
-            if let index { indices.insert(index) }
-            guard overflowNavigation.destinationIndices != indices || overflowNavigation.destinationIndex != index
-                    || overflowNavigation.navigationController !== navigationController else { return }
-            Task { @MainActor [weak self, weak owner, weak navigationController, weak viewController] in
-                guard let self, let owner, let navigationController, let viewController,
-                      self.owner === owner, navigationController.topViewController === viewController else { return }
-                overflowNavigation.update(destinationIndices: indices, destinationIndex: index, navigationController: navigationController)
+            guard overflowUpdate == nil else { return }
+            overflowUpdate = Task { @MainActor [weak self, weak owner, weak navigationController] in
+                guard !Task.isCancelled, let self else { return }
+                self.overflowUpdate = nil
+                guard let owner, self.owner === owner, let navigationController,
+                      let shown = navigationController.topViewController,
+                      let overflow = self.overflowIndices(in: owner) else { return }
+                let index = self.tabIndex(of: shown, in: owner)
+                var indices = IndexSet(overflow)
+                if let index { indices.insert(index) }
+                self.overflowNavigation?.update(destinationIndices: indices, destinationIndex: index, navigationController: navigationController)
             }
         }
 
@@ -2763,12 +2768,8 @@ struct PlozziOSSettingsTabAction: UIViewControllerRepresentable {
 
         func tableView(_ tableView: UITableView, willSelectRowAt indexPath: IndexPath) -> IndexPath? {
             // Native More bypasses the tab-selection delegate when it pushes a row.
-            if let owner, let tabIndex, indexPath.section == 0 {
-                let controllers = tabControllers(in: owner)
-                let visibleItems = owner.tabBar.items ?? []
-                let overflow = Self.overflowIndices(controllers: controllers, visibleItems: visibleItems)
+            if let owner, let tabIndex, indexPath.section == 0, let overflow = overflowIndices(in: owner) {
                 if overflow.count == tableView.numberOfRows(inSection: 0),
-                   controllers.indices.contains(tabIndex),
                    overflow.indices.contains(indexPath.row),
                    overflow[indexPath.row] == tabIndex {
                     action?()
@@ -2792,11 +2793,25 @@ struct PlozziOSSettingsTabAction: UIViewControllerRepresentable {
             previousOverflowDelegate?.tableView?(tableView, didSelectRowAt: indexPath)
         }
 
-        private static func overflowIndices(controllers: [UIViewController?], visibleItems: [UITabBarItem]) -> [Int] {
-            controllers.indices.filter { index in
-                guard let controller = controllers[index] else { return true }
-                return !visibleItems.contains { $0 === controller.tabBarItem }
+        private func overflowIndices(in tabs: UITabBarController) -> [Int]? {
+            let items = tabs.tabBar.items ?? []
+            guard items.contains(where: { $0 === tabs.moreNavigationController.tabBarItem }) else { return [] }
+            let nativeTabs = tabs.tabs
+            if nativeTabs.isEmpty {
+                return (tabs.viewControllers ?? []).enumerated().compactMap { index, controller in
+                    items.contains { $0 === controller.tabBarItem } ? nil : index
+                }
             }
+            // UITab.viewController runs the provider. Inspect UIKit's attached
+            // direct pages instead, even while SwiftUI is replacing its tabs.
+            let direct = Set(tabs.children.compactMap { child -> ObjectIdentifier? in
+                guard let tab = child.tab, items.contains(where: { $0 === child.tabBarItem }) else { return nil }
+                return ObjectIdentifier(tab)
+            })
+            // A partial layout isn't a new More row order.
+            let overflow = nativeTabs.indices.filter { !direct.contains(ObjectIdentifier(nativeTabs[$0])) }
+            guard nativeTabs.count - overflow.count == items.count - 1 else { return nil }
+            return overflow
         }
 
         private func reportOverflowVisibility() {
@@ -2843,15 +2858,15 @@ struct PlozziOSSettingsTabAction: UIViewControllerRepresentable {
         }
 
         func tabBarController(_ tabBarController: UITabBarController, shouldSelect viewController: UIViewController) -> Bool {
-            let controllers = tabControllers(in: tabBarController)
-            if let tabIndex, controllers.indices.contains(tabIndex), controllers[tabIndex] === viewController {
+            let index = tabIndex(of: viewController, in: tabBarController)
+            if let tabIndex, index == tabIndex {
                 action?()
                 return false
             }
             let reselectsCurrentTab = tabBarController.selectedViewController === viewController
             let allowed = previousDelegate?.tabBarController?(tabBarController, shouldSelect: viewController) ?? true
             if allowed && reselectsCurrentTab && viewController !== tabBarController.moreNavigationController {
-                if let index = controllers.firstIndex(where: { $0 === viewController }) {
+                if let index {
                     onNativeTabReselection?(index)
                 }
                 scrollSelectedPageToTop()

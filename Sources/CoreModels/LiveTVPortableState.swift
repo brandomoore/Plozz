@@ -184,24 +184,35 @@ public struct LiveTVPortableRecordKey: Hashable, Sendable {
         guard name.utf8.count <= 2_048 else { return nil }
         let parts = name.split(separator: ":", omittingEmptySubsequences: false)
         guard parts.count == 4, parts[0] == "liveTV",
-              let profile = decoded(String(parts[1])), !profile.isEmpty,
+              let profile = decoded(parts[1]), !profile.isEmpty,
               let kind = Kind(rawValue: String(parts[2])),
-              let entity = decoded(String(parts[3])), !entity.isEmpty else { return nil }
+              let entity = decoded(parts[3]), !entity.isEmpty else { return nil }
         let key = Self(profileID: profile, kind: kind, entityID: entity)
         return key.recordName == name ? key : nil
     }
 
     private static func encoded(_ value: String) -> String {
-        Data(value.utf8).base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
+        let base64 = Data(value.utf8).base64EncodedData()
+        let bytes = base64.prefix { $0 != UInt8(ascii: "=") }.map { byte in
+            switch byte {
+            case UInt8(ascii: "+"): UInt8(ascii: "-")
+            case UInt8(ascii: "/"): UInt8(ascii: "_")
+            default: byte
+            }
+        }
+        return String(decoding: bytes, as: UTF8.self)
     }
 
-    private static func decoded(_ value: String) -> String? {
-        let base64 = value.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
-        let padding = String(repeating: "=", count: (4 - base64.count % 4) % 4)
-        guard let data = Data(base64Encoded: base64 + padding) else { return nil }
+    private static func decoded(_ value: Substring) -> String? {
+        var base64 = Data(value.utf8.map { byte in
+            switch byte {
+            case UInt8(ascii: "-"): UInt8(ascii: "+")
+            case UInt8(ascii: "_"): UInt8(ascii: "/")
+            default: byte
+            }
+        })
+        while !base64.count.isMultiple(of: 4) { base64.append(UInt8(ascii: "=")) }
+        guard let data = Data(base64Encoded: base64) else { return nil }
         return String(data: data, encoding: .utf8)
     }
 }

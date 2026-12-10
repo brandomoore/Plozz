@@ -3131,6 +3131,16 @@ snapshot records while checking that published broadcasts are preserved.
 `live-tv-schedule-capture` captures 12,000 items, advances the published horizon
 five times, then changes the inputs; full encoding count must fall without
 suppressing that final change. Neither scenario measures CloudKit delivery.
+
+For Live TV favorites, an optimized iPhone 17 Pro simulator replay navigated
+Live TV → Home → Settings → Home four times during 24 local captures of 500
+favorites. Two runs per revision returned all 500 records. Median warm main-thread
+CPU time inside the adapter's capture method (summed across fixture profiles)
+fell from 18–19 ms to about 9 ms; the longest single call fell from 45–48 ms
+to 27–29 ms. This measures record processing, not end-to-end UI responsiveness:
+the longest whole-app scheduling gap varied from 464–495 ms before to 460–561 ms
+after. It does not reproduce or explain a field hang.
+
 `guide-large-batches` downloads a generated 23.8 MB, 48,000-programme XMLTV file
 for two 2,000-channel batches. Request/byte reductions must preserve all 32,000
 requested rows; parse count is separate. It now includes encrypted indexing of
