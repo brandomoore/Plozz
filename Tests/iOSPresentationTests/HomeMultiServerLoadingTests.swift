@@ -14,7 +14,7 @@ import XCTest
 @MainActor
 final class HomeMultiServerLoadingTests: XCTestCase {
     @available(iOS 26.4, *)
-    func testCarPlayVideoBrowsingUsesDisplaySupportNotKeyboardOrListLimits() {
+    func testCarPlayLibraryIsBrowsableEvenWhenSystemDoesNotAdvertiseVideo() {
         final class Display: CPSessionConfiguration {
             var video = false
             override var supportsVideoPlayback: Bool { video }
@@ -22,9 +22,10 @@ final class HomeMultiServerLoadingTests: XCTestCase {
         }
         let scene = PlozziOSCarPlaySceneDelegate()
         let display = Display(delegate: scene)
-        XCTAssertFalse(PlozziOSCarPlaySceneDelegate.allowsVideo(in: display))
+        XCTAssertFalse(PlozziOSCarPlaySceneDelegate.canBrowseVideo(in: nil))
+        XCTAssertTrue(PlozziOSCarPlaySceneDelegate.canBrowseVideo(in: display))
         display.video = true
-        XCTAssertTrue(PlozziOSCarPlaySceneDelegate.allowsVideo(in: display))
+        XCTAssertTrue(PlozziOSCarPlaySceneDelegate.canBrowseVideo(in: display))
     }
 
     func testCarPlayRowsExpireOnReconnectOrProfileSwitchAndCannotOpenBehindPIN() throws {

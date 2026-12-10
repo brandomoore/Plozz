@@ -26,14 +26,14 @@ public final class PlozziOSCarPlaySceneDelegate: UIResponder, CPTemplateApplicat
     let videoPlayback = PlozziOSCarPlayVideoPlayback()
     private(set) var model: PlozziOSAppModel?
 
-    var videoAllowed: Bool {
-        Self.allowsVideo(in: configuration)
+    var canBrowseVideo: Bool {
+        Self.canBrowseVideo(in: configuration)
     }
 
-    static func allowsVideo(in configuration: CPSessionConfiguration?) -> Bool {
-        guard #available(iOS 26.4, *), let configuration else { return false }
-        // Keyboard/list limits aren't video capability. CarPlay controls when it renders video.
-        return configuration.supportsVideoPlayback
+    static func canBrowseVideo(in configuration: CPSessionConfiguration?) -> Bool {
+        guard #available(iOS 26.4, *) else { return false }
+        // Playable rows request system video presentation, which can fall back to Now Playing.
+        return configuration != nil
     }
 
     var authorization: String? {
@@ -60,7 +60,9 @@ public final class PlozziOSCarPlaySceneDelegate: UIResponder, CPTemplateApplicat
         connection = UUID()
         interface = interfaceController
         configuration = CPSessionConfiguration(delegate: self)
-        PlozzLog.app.info("CarPlay connected: video supported=\(videoAllowed)")
+        if #available(iOS 26.4, *), let configuration {
+            PlozzLog.app.info("CarPlay connected: video supported=\(configuration.supportsVideoPlayback)")
+        }
         watch(connection)
     }
 
@@ -101,7 +103,7 @@ public final class PlozziOSCarPlaySceneDelegate: UIResponder, CPTemplateApplicat
         let scope = authorization
         let music = model?.music?.availability.hasMusic == true && model?.isOfflineMode == false
         let live = model.map { !$0.isOfflineMode && PlozziOSTabShell.configuredDestinations(appModel: $0).contains(.liveTV) } ?? false
-        let menu = Menu(authorization: scope, music: music, video: videoAllowed, live: live)
+        let menu = Menu(authorization: scope, music: music, video: canBrowseVideo, live: live)
         let previous = rendered
         guard menu != previous else { return }
         if scope != previous?.authorization || (previous?.video == true && !menu.video)

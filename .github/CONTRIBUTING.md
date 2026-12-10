@@ -175,12 +175,15 @@ additions, or removals.
 
 Apple HomeView uses the iPhone app's [CarPlay Audio scene](https://developer.apple.com/documentation/carplay/audio),
 not a separate app target. Signed builds require CarPlay Audio on the iOS App ID
-and in its provisioning profile. Side-by-side builds with a different bundle ID
+and in its provisioning profile. The iPhone app declares `LongFormVideo` as its
+initial AirPlay route-sharing policy so the system can route video before
+playback starts. Side-by-side builds with a different bundle ID
 do not inherit the canonical app's entitlement. When testing the scene, exercise
 both a cold connection and a switch to a locked profile while browsing. Use a
-video-capable CarPlay configuration for video; keyboard and list restrictions
-do not disable video browsing. The system controls video presentation. An
-audio-only configuration cannot validate movies or live channels.
+session that reports no video support to verify the library remains browsable.
+On iOS 26.4 and later, playable rows request system video presentation; the
+system decides whether to show video or fall back to Now Playing. Verify an
+actual picture on HomeView separately from library visibility.
 
 Normal builds need no Java disc runtime. See
 [disc navigation](../docs/playback-engines.md#native-only-distribution-and-experimental-local-builds)

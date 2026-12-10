@@ -10,7 +10,7 @@ enum VideoDestination { case home, library, liveTV, search }
 
 extension PlozziOSCarPlaySceneDelegate {
     func videoRoot(_ destination: VideoDestination) -> CPTemplate {
-        guard videoAllowed, let authorization, let model else {
+        guard canBrowseVideo, let authorization, let model else {
             return CPListTemplate(title: nil, sections: [])
         }
         let browser = PlozziOSCarPlayVideoBrowser(scene: self, authorization: authorization, app: model)
@@ -38,7 +38,7 @@ final class PlozziOSCarPlayVideoBrowser: NSObject, CPSearchTemplateDelegate {
     }
 
     var current: Bool {
-        scene?.videoAllowed == true && scene?.isCurrent(authorization) == true && app.allowsHomeContentAccess
+        scene?.canBrowseVideo == true && scene?.isCurrent(authorization) == true && app.allowsHomeContentAccess
     }
 
     var libraryScope: LibraryMatchScope {
@@ -120,7 +120,7 @@ final class PlozziOSCarPlayVideoBrowser: NSObject, CPSearchTemplateDelegate {
             } else {
                 scene.videoPlayback.play(item, app: self.app, downloadOnly: downloadID != nil, isCurrent: { [weak scene, app = self.app,
                     authorization = self.authorization] in
-                    guard scene?.videoAllowed == true, scene?.isCurrent(authorization) == true else { return false }
+                    guard scene?.canBrowseVideo == true, scene?.isCurrent(authorization) == true else { return false }
                     guard let downloadID else { return true }
                     return app.downloads.profileID == app.profiles.activeProfileID
                         && app.downloads.isPlayableRecord(downloadID)

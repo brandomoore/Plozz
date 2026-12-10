@@ -387,6 +387,7 @@ targets:
         PlozzDevelopmentFeature: "$(PLOZZ_DEV_FEATURE)"
         UILaunchScreen: {}
         UIRequiresFullScreen: false
+        AVInitialRouteSharingPolicy: LongFormVideo
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: true
           UISceneConfigurations:
