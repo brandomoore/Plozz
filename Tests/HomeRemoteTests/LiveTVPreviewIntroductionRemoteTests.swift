@@ -189,8 +189,12 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue))
         context.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
         let rgb = try XCTUnwrap(context.data).assumingMemoryBound(to: UInt8.self)
+        let guide = app.descendants(matching: .any)["live-tv-guide-panel"]
+        XCTAssertTrue(guide.exists)
+        let guideTop = (guide.frame.minY - app.frame.minY) * CGFloat(h) / app.frame.height
         var points = CGRect.null
-        for y in 0..<h {
+        // The panel's glass can reflect a stripe of picture color below the actual video.
+        for y in 0..<max(0, min(h, Int(guideTop))) {
             for x in 0..<w {
                 let i = (y * w + x) * 4
                 if rgb[i] > 220, rgb[i + 1] < 30, rgb[i + 2] > 220 {
@@ -202,9 +206,14 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         XCTAssertGreaterThan(points.minX, 0.6 * CGFloat(w))
         XCTAssertLessThan(points.maxY, 0.55 * CGFloat(h))
         XCTAssertEqual(points.width / max(1, points.height), 16.0 / 9, accuracy: 0.2)
-        XCTAssertEqual(points.minY, CGFloat(w) - points.maxX, accuracy: 1)
-        let guide = app.descendants(matching: .any)["live-tv-guide-panel"]
-        XCTAssertEqual(points.minY, (app.frame.maxX - guide.frame.maxX) * CGFloat(h) / app.frame.height, accuracy: 1)
+        let right = CGFloat(w) - points.maxX
+        let screenshot = XCTAttachment(image: UIImage(cgImage: image))
+        screenshot.name = "Corner \(Int(points.width))x\(Int(points.height)); top \(Int(points.minY)), right \(Int(right)), bottom \(Int(guideTop - points.maxY))"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        XCTAssertEqual(points.minY, right, accuracy: 1)
+        XCTAssertEqual(guideTop - points.maxY, right, accuracy: 1)
+        XCTAssertEqual(right, (app.frame.maxX - guide.frame.maxX) * CGFloat(w) / app.frame.width, accuracy: 1)
         let origin = try XCTUnwrap(points.isNull ? nil : points.origin)
         let corner = (Int(origin.y) * w + Int(origin.x)) * 4
         XCTAssertFalse(rgb[corner] > 220 && rgb[corner + 1] < 30 && rgb[corner + 2] > 220)

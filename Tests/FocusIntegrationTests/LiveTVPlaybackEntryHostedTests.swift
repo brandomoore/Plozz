@@ -340,10 +340,11 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
             background.videoAspectRatioChanged(ratio)
             try await wait {
                 let frame = probe.pictureFrame
+                let right = window.bounds.maxX - frame.maxX
+                let bottom = probe.headerFrame.maxY + PrototypeLayout.sectionGap - frame.maxY
                 return frame.height > 0 && abs(frame.width / frame.height - ratio) < 0.001
-                    && abs(frame.midY - probe.headerFrame.midY) < 1
+                    && abs(frame.minY - right) < 1 && abs(bottom - right) < 1
             }
-            XCTAssertLessThanOrEqual(probe.pictureFrame.maxY, probe.headerFrame.maxY)
             XCTAssertEqual(probe.input?.reportingID, background.reportingID)
         }
 
