@@ -160,6 +160,9 @@ Plex's real DVR APIs but do not establish hardware-specific HDHomeRun behavior.
 
 `LiveTuneTimingHostedTests` runs cold, muted player sessions against a fresh
 authenticated IPTV lease for raw TS, rolling TS HLS and fragmented-MP4 HLS.
+The TS HLS master-playlist case adds 80 ms to each rendition response; compare
+it separately from the direct media-playlist case. The corresponding continuity
+test counts upstream rendition reads before the first media request.
 The timer starts just before `openLiveTVChannel` on an already discovered
 channel, not at sign-in or on a simulated remote press. It includes the
 committed lease's preconnect, which overlaps player startup. The first picture is
@@ -182,9 +185,10 @@ doesn't establish smooth playback or working rewind. `IPTVContinuityHostedTests`
 separately verifies replay of previously seen frames, Go Live, provider
 eviction, and reconnects.
 
-For an already playing behind-guide channel, run the two
+For an already playing behind-guide channel, run the
 `LiveTVPlaybackEntryHostedTests/testPlayingBehindGuideChannelKeepsItsItemAndMotion`
-cases (default rewind and rewind off). They measure frame gaps across Select on
+cases (default rewind and rewind off) and the corresponding master-playlist
+case with default rewind. They measure frame gaps across Select on
 the original player item and check for loading and a visible fullscreen spinner.
 A faster warm Select is not evidence that a cold tune got faster.
 

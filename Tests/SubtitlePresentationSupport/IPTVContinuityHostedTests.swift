@@ -75,6 +75,11 @@ final class IPTVContinuityHostedTests: XCTestCase {
         try await exercise(fragmented: false, fault: .evictHistory, observationSeconds: 58, localRewind: true,
                            promotesPreview: true)
     }
+
+    func testMasterPlaylistPreviewFetchesTheSelectedRenditionOnceBeforePlayback() async throws {
+        try await exercise(fragmented: false, observationSeconds: 12, localRewind: true,
+                           promotesPreview: true, renditionDelay: .milliseconds(80))
+    }
     #endif
 
     func testRawTransportStreamKeepsPresentingFramesWithoutLocalRewind() async throws {
@@ -134,13 +139,14 @@ final class IPTVContinuityHostedTests: XCTestCase {
     private func exercise(
         fragmented: Bool, fault: RollingIPTVSource.Fault = .none, observationSeconds: Int = 25,
         buffer: LivePlaybackBuffer = .automatic, localRewind: Bool = false, windowSegments: Int? = nil,
-        raw: Bool = false, promotesPreview: Bool = false, checksDisplayPromotion: Bool = false
+        raw: Bool = false, promotesPreview: Bool = false, checksDisplayPromotion: Bool = false,
+        renditionDelay: Duration? = nil
     ) async throws {
         let verifiesLanding = fault == .evictHistory || (raw && localRewind && fault == .none)
         let verifiesShortNativeSeek = windowSegments.map { Double($0 * 2) < 60 } ?? false
         let source = try RollingIPTVSource(
             bundle: Bundle(for: Self.self), fragmented: fragmented, fault: fault, raw: raw,
-            windowSegments: windowSegments ?? buffer.seconds.map { Int($0 / 2) + 8 }
+            windowSegments: windowSegments ?? buffer.seconds.map { Int($0 / 2) + 8 }, renditionDelay: renditionDelay
         )
         XCTAssertGreaterThan(source.durationSeconds, observationSeconds + 30, "The source must not run out during observation.")
         let server = try IPTVTestHTTPServer(
@@ -397,6 +403,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
             : fault == .disconnect || fault == .longSession ? .seconds(12) : .seconds(8)
         XCTAssertLessThan(longestGap, gapLimit)
         let counts = source.counts
+        if renditionDelay != nil { XCTAssertEqual(source.renditionReadsAtFirstMedia, 1) }
         if !raw { XCTAssertGreaterThanOrEqual(counts.sequences, 5) }
         if fault == .longSession {
             XCTAssertEqual(counts.opens, 4, "Three expired sessions must each be renewed exactly once.")
@@ -473,7 +480,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
             }
             XCTAssertGreaterThanOrEqual(engine.liveSnapshot.position, paused - 2)
             XCTAssertEqual(source.counts.opens, 1, "Rewind must use the retained session, not reopen the origin.")
-        } else if localRewind, fault != .disconnect {
+        } else if localRewind, fault != .disconnect, !promotesPreview {
             XCTAssertEqual(engine.liveSnapshot.route, .nativeHLS)
             if windowSegments != nil {
                 let range = try XCTUnwrap(engine.liveSnapshot.seekableRange)
@@ -561,8 +568,11 @@ final class LiveTuneTimingHostedTests: XCTestCase {
     func testRawTransport() async throws { try await compare("raw-ts", raw: true, fragmented: false) }
     func testRollingTransportHLS() async throws { try await compare("hls-ts", raw: false, fragmented: false) }
     func testRollingFragmentedHLS() async throws { try await compare("hls-fmp4", raw: false, fragmented: true) }
+    func testMasterTransportHLS() async throws {
+        try await compare("hls-master-ts", raw: false, fragmented: false, renditionDelay: .milliseconds(80))
+    }
 
-    private func compare(_ format: String, raw: Bool, fragmented: Bool) async throws {
+    private func compare(_ format: String, raw: Bool, fragmented: Bool, renditionDelay: Duration? = nil) async throws {
         let env = ProcessInfo.processInfo.environment
         guard let requested = env["PLOZZ_TUNE_PAIRS"] else {
             throw XCTSkip("Set PLOZZ_TUNE_PAIRS to run the live tune timing comparison.")
@@ -574,14 +584,16 @@ final class LiveTuneTimingHostedTests: XCTestCase {
         }
         for pair in start..<(start + count) {
             for rewind in (pair.isMultiple(of: 2) ? [false, true] : [true, false]) {
-                try await sample(format, raw: raw, fragmented: fragmented, pair: pair, rewind: rewind)
+                try await sample(format, raw: raw, fragmented: fragmented, pair: pair, rewind: rewind,
+                                 renditionDelay: renditionDelay)
             }
         }
     }
 
-    private func sample(_ format: String, raw: Bool, fragmented: Bool, pair: Int, rewind: Bool) async throws {
+    private func sample(_ format: String, raw: Bool, fragmented: Bool, pair: Int, rewind: Bool,
+                        renditionDelay: Duration?) async throws {
         let source = try RollingIPTVSource(bundle: Bundle(for: Self.self), fragmented: fragmented,
-                                           fault: .none, raw: raw)
+                                           fault: .none, raw: raw, renditionDelay: renditionDelay)
         let server = try IPTVTestHTTPServer { source.response(to: $0) }
         addTeardownBlock { await server.stop() }
         let base = try await server.start()
@@ -760,6 +772,10 @@ final class RollingIPTVSource: @unchecked Sendable {
     private let segments: [[String]]
     private let rawSegmentOffsets: [Int]
     private let windowSegments: Int
+    private let renditionDelay: Duration?
+    private var renditionReads = 0
+    private var initialRenditionReads: Int?
+    var renditionReadsAtFirstMedia: Int? { lock.withLock { initialRenditionReads } }
     private var publishedEnd = 0
     private var lastRawSegment = 0
     private var base: URL?
@@ -779,9 +795,11 @@ final class RollingIPTVSource: @unchecked Sendable {
         rawSegmentOffsets.indices.contains(index) ? rawSegmentOffsets[index] : nil
     }
 
-    init(bundle: Bundle, fragmented: Bool, fault: Fault, raw: Bool, windowSegments: Int? = nil) throws {
+    init(bundle: Bundle, fragmented: Bool, fault: Fault, raw: Bool, windowSegments: Int? = nil,
+         renditionDelay: Duration? = nil) throws {
         self.fault = fault
         self.raw = raw
+        self.renditionDelay = renditionDelay
         self.windowSegments = windowSegments ?? (fault == .longSession ? 8 : 4)
         media = try XCTUnwrap(bundle.url(
             forResource: "live-continuity", withExtension: fragmented ? "mp4" : "ts", subdirectory: "Fixtures"
@@ -862,6 +880,11 @@ final class RollingIPTVSource: @unchecked Sendable {
             }
             let now = ProcessInfo.processInfo.systemUptime
             if request.contains(".m3u8 ") {
+                if renditionDelay != nil, request.contains("/session-") {
+                    return .init(data: Data("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=400000,RESOLUTION=160x90\nrendition.m3u8\n".utf8),
+                                 headers: ["Content-Type": "application/vnd.apple.mpegurl"])
+                }
+                if renditionDelay != nil { renditionReads += 1 }
                 if started == nil { started = now }
                 let elapsed = now - (started ?? now)
                 if fault == .expiredSession, let interruptionAt, now >= interruptionAt,
@@ -898,10 +921,12 @@ final class RollingIPTVSource: @unchecked Sendable {
                 }
                 return .init(
                     data: Data((lines.joined(separator: "\n") + "\n").utf8),
-                    headers: ["Content-Type": "application/vnd.apple.mpegurl", "Cache-Control": "no-store"]
+                    headers: ["Content-Type": "application/vnd.apple.mpegurl", "Cache-Control": "no-store"],
+                    headerDelay: renditionDelay ?? .zero
                 )
             }
             guard request.contains("/live-continuity.") else { return .init(status: 404) }
+            if initialRenditionReads == nil { initialRenditionReads = renditionReads }
             let rangeHeader = request.components(separatedBy: "\r\n")
                 .first { $0.lowercased().hasPrefix("range: bytes=") }
             let numbers = rangeHeader?.split(separator: "=").last?.split(separator: "-", omittingEmptySubsequences: false)

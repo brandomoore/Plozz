@@ -150,8 +150,12 @@ final class PlozzigenLiveSourceProbe: Sendable {
         }
         // Inspect only the rendition Aether's ingest selects. A failed optional classification
         // must not prevent the native player from negotiating the master itself.
-        let childHeaders = IPTVCredential.sameOrigin(url, variant) ? headers : [:]
-        let child = try? await inspectResource(variant, headers: childHeaders, readPlaylist: true, root: false)
+        let sameOrigin = IPTVCredential.sameOrigin(url, variant)
+        let childHeaders = sameOrigin ? headers : [:]
+        let relayRendition = sameOrigin && headers.isEmpty
+            && PlaybackDeliveryFailure.state(for: url) != nil
+        let child = try? await inspectResource(variant, headers: childHeaders, readPlaylist: true, root: false,
+                                               relayRendition: relayRendition)
         try Task.checkCancellation()
         return Inspection(format: format, localHLS: child?.1 == .local, advertisesVideo: advertisesVideo)
     }
@@ -164,7 +168,7 @@ final class PlozzigenLiveSourceProbe: Sendable {
     }
 
     private func inspectResource(
-        _ url: URL, headers: [String: String], readPlaylist: Bool, root: Bool
+        _ url: URL, headers: [String: String], readPlaylist: Bool, root: Bool, relayRendition: Bool = false
     ) async throws -> (Format, PlaylistRoute) {
         try Task.checkCancellation()
         guard LiveTVPlaylistSource.isSupportedURL(url) else { throw AppError.invalidResponse }
@@ -174,7 +178,7 @@ final class PlozzigenLiveSourceProbe: Sendable {
             request.timeoutInterval = 4
         }
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-        if root, url.host == "127.0.0.1" {
+        if root || relayRendition, url.host == "127.0.0.1" {
             // Signals the local IPTVPlaybackProxy to hand off this already-open upstream
             // connection (or rewritten manifest) to the immediately following engine load
             // instead of tearing down and reconnecting a second upstream stream.

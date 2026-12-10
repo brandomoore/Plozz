@@ -14,6 +14,7 @@ actor IPTVPlaybackProxy {
     /// on the first loopback chunk instead of falling back to `av_probe_input_buffer2`.
     private static let minimumTransportPrefixBytes = 389
     private static let handoffTTLSeconds: TimeInterval = 5
+    private static let renditionHandoffTTLSeconds: TimeInterval = 1
     private static let uriAttributeRegex = try! NSRegularExpression(pattern: #"\bURI="([^"]+)""#)
     private struct HeldStreamHandoff {
         let token: UUID
@@ -56,6 +57,7 @@ actor IPTVPlaybackProxy {
     private var deliveryFailure: PlaybackDeliveryFailure?
     private var livePlaylistURL: URL?
     private var cachedManifestHandoff: (data: Data, expiresAt: TimeInterval)?
+    private var probedRendition: (url: URL, data: Data, expiresAt: TimeInterval)?
     private var cachedFailureHandoff: (status: Int, expiresAt: TimeInterval)?
     private var heldStreamHandoff: HeldStreamHandoff?
     private var preconnectTask: Task<Void, Never>?
@@ -292,6 +294,7 @@ actor IPTVPlaybackProxy {
 
     private func discardHandoffs() {
         cachedManifestHandoff = nil
+        probedRendition = nil
         cachedFailureHandoff = nil
         if let held = heldStreamHandoff {
             heldStreamHandoff = nil
@@ -524,18 +527,30 @@ actor IPTVPlaybackProxy {
             }
             // Fast path 1: serve a preconnected/probed rewritten manifest. A format probe leaves
             // the cache intact for the immediately following player open; the player consumes it.
+            var manifestHandoff: Data?
             if canSharePreconnect, let cached = cachedManifestHandoff {
                 if uptime() < cached.expiresAt {
                     if !isFormatProbe { cachedManifestHandoff = nil }
-                    try await Self.send(connection, data: Data(
-                        "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: \(cached.data.count)\r\nConnection: close\r\n\r\n".utf8
-                    ))
-                    sentResponse = true
-                    try await Self.send(connection, data: cached.data)
-                    return
+                    manifestHandoff = cached.data
                 } else {
                     cachedManifestHandoff = nil
                 }
+            }
+            if let cached = probedRendition {
+                if uptime() >= cached.expiresAt {
+                    probedRendition = nil
+                } else if cached.url == url, request[0] == "GET", outgoing.isEmpty, !isFormatProbe {
+                    manifestHandoff = cached.data
+                    probedRendition = nil
+                }
+            }
+            if let data = manifestHandoff {
+                try await Self.send(connection, data: Data(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: \(data.count)\r\nConnection: close\r\n\r\n".utf8
+                ))
+                sentResponse = true
+                try await Self.send(connection, data: data)
+                return
             }
             // Fast path 2: a format probe on an already-preconnected binary stream answers from
             // the buffered prefix while keeping the held stream open for the player load.
@@ -645,6 +660,13 @@ actor IPTVPlaybackProxy {
                     diagnosticStage = nil
                     if isLiveRootGet, isFormatProbe, startsAtByteZero, !stopped {
                         cachedManifestHandoff = (data, uptime() + Self.handoffTTLSeconds)
+                    } else if isLive, !isLiveRoot, isFormatProbe, outgoing.isEmpty, !stopped,
+                              response.statusCode == 200, response.value(forHTTPHeaderField: "Content-Range") == nil,
+                              facts.hasHeader, !facts.isMaster, facts.segments > 0,
+                              !facts.hasMap, !facts.hasEncryption, !facts.hasEndList,
+                              data.count <= PlaybackDeliveryFailure.maximumLivePlaylistProbeBytes {
+                        // Only the immediate decoder GET of this exact rendition may consume the probe.
+                        probedRendition = (url, data, uptime() + Self.renditionHandoffTTLSeconds)
                     }
                     try await Self.send(connection, data: Data(
                         "HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: \(data.count)\r\nConnection: close\r\n\r\n".utf8

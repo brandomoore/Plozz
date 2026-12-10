@@ -17,14 +17,19 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
         try await checkPlayingBehindGuideChannel(settings: .default)
     }
 
+    func testPlayingBehindGuideMasterPlaylistKeepsItsItemAndMotionWithDefaultRewind() async throws {
+        try await checkPlayingBehindGuideChannel(settings: .default, renditionDelay: .milliseconds(80))
+    }
+
     func testPlayingBehindGuideChannelKeepsItsItemAndMotionWithRewindOff() async throws {
         var settings = PlaybackSettings.default
         settings.localLiveRewind = false
         try await checkPlayingBehindGuideChannel(settings: settings)
     }
 
-    private func checkPlayingBehindGuideChannel(settings: PlaybackSettings) async throws {
-        let source = try RollingIPTVSource(bundle: Bundle(for: Self.self), fragmented: false, fault: .none, raw: false)
+    private func checkPlayingBehindGuideChannel(settings: PlaybackSettings, renditionDelay: Duration? = nil) async throws {
+        let source = try RollingIPTVSource(bundle: Bundle(for: Self.self), fragmented: false, fault: .none,
+                                           raw: false, renditionDelay: renditionDelay)
         let server = try IPTVTestHTTPServer { source.response(to: $0) }
         addTeardownBlock { await server.stop() }
         let base = try await server.start()
@@ -85,10 +90,14 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
             if let activity = view as? UIActivityIndicatorView, activity.isAnimating { return true }
             return view.subviews.contains { showsSpinner($0) }
         }
-        func sample(for duration: Duration, fullscreen: Bool) async throws -> (frames: Int, gap: Duration) {
+        func sample(for duration: Duration, fullscreen: Bool) async throws -> (frames: Int, gap: Duration, pollGap: Duration) {
             let start = ContinuousClock.now
+            var lastPoll = start, pollGap = Duration.zero
             var gap = Duration.zero, frames = 0, loading = false
             while ContinuousClock.now < start + duration {
+                let poll = ContinuousClock.now
+                pollGap = max(pollGap, lastPoll.duration(to: poll))
+                lastPoll = poll
                 let time = player.currentTime()
                 if output.hasNewPixelBuffer(forItemTime: time),
                    output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) != nil {
@@ -102,7 +111,7 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(20))
             }
             XCTAssertFalse(loading, "Unexpected playback activity \(fullscreen ? "after Select" : "before Select").")
-            return (frames, max(gap, lastFrame.duration(to: .now)))
+            return (frames, max(gap, lastFrame.duration(to: .now)), max(pollGap, lastPoll.duration(to: .now)))
         }
         let before = try await sample(for: .seconds(2), fullscreen: false)
         XCTAssertGreaterThan(before.frames, 10)
@@ -114,8 +123,9 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
         XCTAssertTrue(engine.nowPlayingPlayer?.currentItem === item, "Select must not replace the playing item.")
         XCTAssertEqual(creations, 1)
         XCTAssertEqual(source.counts.opens, 1)
+        if renditionDelay != nil { XCTAssertEqual(source.renditionReadsAtFirstMedia, 1) }
         XCTAssertGreaterThan(after.frames, 10)
-        print("GUIDE_SELECT preview_gap=\(before.gap) fullscreen_gap=\(after.gap) frames=\(after.frames)")
+        print("GUIDE_SELECT preview_gap=\(before.gap) fullscreen_gap=\(after.gap) frames=\(after.frames) poll_gap=\(after.pollGap)")
         XCTAssertLessThan(after.gap, min(.milliseconds(300), before.gap + .milliseconds(150)))
         let watching = try XCTUnwrap(probe.input)
         watching.returnToGuide()

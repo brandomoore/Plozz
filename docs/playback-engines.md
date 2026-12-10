@@ -798,7 +798,10 @@ beyond holdback. When the authenticated relay
 already has a fresh rewritten root manifest, the probe uses those bytes without
 issuing another root GET. If preconnect finishes while that GET is in flight,
 the probe uses the published bytes when the relay sends its headers, instead
-of reading the playlist byte by byte again. A master may still require one rendition read.
+of reading the playlist byte by byte again. For a master, the probe may read the
+selected rendition. The authenticated relay hands a small, clear rolling media
+playlist to the player's first full GET of that exact rendition for up to one
+second. Later refreshes, byte ranges, keys and segments still go upstream.
 The probe never buffers an entire live stream.
 The authenticated proxy serializes this request with subsequent root playback;
 redirected account headers remain origin-scoped. Stops and replacement loads
