@@ -196,10 +196,9 @@ enum ShareCatalogID {
     /// displayed title untouched (`The Batman` sorts under B; `Theodore` under T).
     static func sortTitle(from title: String) -> String {  // l10n:content — media title used to derive a sort key
         let words = title.split(whereSeparator: \.isWhitespace)
-        guard words.count > 1, words[0].caseInsensitiveCompare("the") == .orderedSame else {
-            return title.lowercased()
-        }
-        return words.dropFirst().joined(separator: " ").lowercased()
+        let key = words.count > 1 && words[0].caseInsensitiveCompare("the") == .orderedSame
+            ? words.dropFirst().joined(separator: " ") : title
+        return MediaItemSortOrder.ignoringLeadingApostrophes(in: key.lowercased())
     }
 
     static func season(_ key: String, _ season: Int) -> String { "season:\(key):\(season)" }
