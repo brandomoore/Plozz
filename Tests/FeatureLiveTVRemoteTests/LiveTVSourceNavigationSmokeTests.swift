@@ -148,7 +148,7 @@ final class LiveTVSourceNavigationSmokeTests: XCTestCase {
         XCTAssertTrue(app.textFields["live-tv-playlist-url"].waitForExistence(timeout: 5))
         XCUIRemote.shared.press(.menu)
         XCTAssertTrue(addPlaylist.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.buttons["Auto preview"].exists)
+        XCTAssertTrue(app.buttons["live-tv-guide-preferences"].exists)
         assertNoSourcesOrNetwork(in: app)
     }
 

@@ -1,9 +1,10 @@
+import CoreModels
 import CoreUI
 import SwiftUI
 
 struct LiveTVPreviewIntroductionPresentation: ViewModifier {
     let isPresented: Bool
-    let choose: (Bool) -> Void
+    let choose: (LiveTVPreviewStyle) -> Void
     let onDismiss: () -> Void
     @Environment(\.isEnabled) private var isEnabled
 
@@ -23,21 +24,23 @@ struct LiveTVPreviewIntroductionPresentation: ViewModifier {
 
 #if os(tvOS)
 struct LiveTVPreviewIntroductionView: View {
-    let choose: (Bool) -> Void
+    let choose: (LiveTVPreviewStyle) -> Void
 
     var body: some View {
-        FirstUseChoiceView(
-            symbol: "play.tv",
-            title: "Turn on live previews?",
-            message: "As you browse, the highlighted channel starts playing behind the guide.",
-            firstAction: "Turn on previews",
-            secondAction: "Keep previews off",
-            footer: "Change this any time in Settings > Live TV > Auto preview.",
-            firstIdentifier: "live-tv-preview-enable",
-            secondIdentifier: "live-tv-preview-disable",
-            choose: choose
-        )
-        .onExitCommand { choose(false) }
+        ScrollView {
+            VStack(spacing: 32) {
+                Text("Live previews")
+                    .font(.largeTitle.bold())
+                    .accessibilityAddTraits(.isHeader)
+                Text("Choose where the focused channel plays as you browse.")
+                LiveTVPreviewStylePicker(selection: nil, isIntroduction: true, choose: choose)
+            }
+            .padding(48)
+            .frame(maxWidth: 1280)
+            .frame(maxWidth: .infinity)
+        }
+        .defaultScrollAnchor(.center)
+        .onExitCommand { choose(.off) }
     }
 }
 #endif

@@ -134,6 +134,48 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
         XCTAssertTrue(watching.countsAsWatching)
         XCTAssertEqual(watching.channel.id, input.channel.id)
     }
+
+    func testUpdatingPreviewPlacementRetainsThePlayerAndOffStopsOnlyGuidePlayback() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let probe = PlaybackEntryProbe()
+        let store = try guideSettings()
+        probe.settingsStore = store
+        probe.active = true
+        probe.phase = .active
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: PlaybackEntryFixture(probe: probe))
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+
+        func wait(_ condition: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(5)
+            while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
+            XCTAssertTrue(condition())
+        }
+        try await wait { probe.input != nil && abs(probe.pictureWidth - window.bounds.width) < 1 }
+        let background = try XCTUnwrap(probe.input)
+        var settings = store.load()
+        settings.choosePreviewStyle(.topRight)
+        store.save(settings)
+        try await wait { probe.pictureWidth > 0 && probe.pictureWidth < window.bounds.width / 2 }
+        XCTAssertEqual(probe.input?.reportingID, background.reportingID)
+
+        background.tuneChannel(background.channel.id)
+        try await wait { probe.input?.isExpanded == true }
+        settings.choosePreviewStyle(.off)
+        store.save(settings)
+        let watching = try XCTUnwrap(probe.input)
+        XCTAssertTrue(watching.isExpanded)
+        XCTAssertTrue(settings.previewAfterWatching, "The stored return preference is independent of placement.")
+        watching.returnToGuide()
+        try await wait { probe.input == nil }
+    }
 }
 
 @MainActor @Observable
@@ -142,6 +184,7 @@ private final class PlaybackEntryProbe {
     var phase = ScenePhase.inactive
     var authorized = true
     var input: LiveTVPrototypePlayback?
+    var pictureWidth: CGFloat = 0
     var settingsStore: LiveTVViewSettingsStore?
     let namespace = "LiveTVPlaybackEntry.\(UUID().uuidString)"
     let sources = PlaybackEntrySources()
@@ -167,6 +210,8 @@ private struct PlaybackEntryFixture: View {
             Color.black
                 .onAppear { probe.input = input }
                 .onChange(of: input.isExpanded) { _, _ in probe.input = input }
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { probe.pictureWidth = $0 }
+                .onDisappear { probe.input = nil }
         }
         .environment(\.scenePhase, probe.phase)
         .environment(\.themePalette, .dark)

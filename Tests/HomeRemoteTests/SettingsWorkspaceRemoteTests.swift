@@ -666,10 +666,8 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
             XCTAssertEqual(title.frame.minY - rowFrame.minY, 14, accuracy: 1)
             XCTAssertEqual(rowFrame.maxY - path.frame.maxY, 14, accuracy: 1)
             XCTAssertEqual(title.frame.minX, path.frame.minX, accuracy: 1)
-            for label in ["Automatically Sign In", "Auto preview"] {
-                XCTAssertEqual(title.frame.minX, app.staticTexts[label].frame.minX, accuracy: 1,
-                               "Different symbols must keep result titles on the same keyline.")
-            }
+            XCTAssertEqual(title.frame.minX, app.staticTexts["Automatically Sign In"].frame.minX, accuracy: 1,
+                           "Different symbols must keep result titles on the same keyline.")
             XCUIRemote.shared.press(.select)
             XCTAssertTrue(app.switches["Autoplay next episode"].waitForExistence(timeout: 5))
             XCUIRemote.shared.press(.menu)
@@ -3320,9 +3318,29 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         try focus(app.buttons["live-tv-guide-preferences"], in: app)
         capture("live-tv-standard-form-controls", in: app)
         XCUIRemote.shared.press(.select)
-        XCTAssertTrue(app.switches["Auto preview"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["live-tv-preview-corner"].waitForExistence(timeout: 5))
         XCUIRemote.shared.press(.menu)
         XCTAssertTrue(add.waitForExistence(timeout: 5))
+    }
+
+    func testGuidePreviewPlacementChangesOnlyOnSelection() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--sources-navigation-fixture", "--preview-settings-fixture",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+        let corner = app.buttons["live-tv-preview-corner"]
+        try focus(corner, in: app)
+        XCTAssertFalse(corner.isSelected)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(corner.isSelected)
+        let off = app.buttons["live-tv-preview-disable"]
+        try focus(off, in: app)
+        XCTAssertTrue(corner.isSelected)
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(off.isSelected)
+        XCTAssertFalse(app.switches["Preview after watching"].isEnabled)
     }
 
     @discardableResult
@@ -3406,10 +3424,9 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         XCTAssertTrue(add.waitForExistence(timeout: 5))
         try focus(app.buttons["live-tv-guide-preferences"], in: app)
         XCUIRemote.shared.press(.select)
-        XCTAssertLessThan(
-            app.staticTexts["Preview the focused channel as you browse."].firstMatch.frame.height,
-            app.staticTexts["Auto preview"].firstMatch.frame.height
-        )
+        XCTAssertTrue(app.buttons["live-tv-preview-enable"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["live-tv-preview-corner"].exists)
+        XCTAssertTrue(app.buttons["live-tv-preview-disable"].exists)
         capture("live-tv-guide-preferences", in: app)
         XCUIRemote.shared.press(.menu)
         try focus(first, in: app)
