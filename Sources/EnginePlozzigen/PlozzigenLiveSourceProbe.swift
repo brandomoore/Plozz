@@ -207,13 +207,18 @@ final class PlozzigenLiveSourceProbe: Sendable {
                 for try await byte in bytes {
                     try Task.checkCancellation()
                     prefix.append(byte)
-                    if !hls, let format = Self.recognizedFormat(prefix) {
+                    // A playlist signature ends at a newline; a TS signature ends at its third sync byte.
+                    if !hls, byte == 10 || byte == 13 || byte == 0x47, let format = Self.recognizedFormat(prefix) {
                         guard readPlaylist, format == .hls else { return (format, .native) }
                         hls = true
                     }
                     if hls {
                         if prefix.count > PlaybackDeliveryFailure.maximumLivePlaylistProbeBytes { return (.hls, .native) }
-                    } else if prefix.count == Self.maximumBytes { break }
+                    } else if prefix.count == 2 * 204 + 1 {
+                        // All supported packet strides and the 256-byte playlist prefix are now ruled out.
+                        // Hand off to the demuxer without waiting for another network chunk.
+                        break
+                    }
                 }
                 if hls {
                     guard let text = String(data: prefix, encoding: .utf8) else { return (.hls, .native) }

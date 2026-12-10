@@ -1065,9 +1065,12 @@ rewind enabled, a tvOS guide preview chooses the HLS route it will need for
 watching. Short, clear TS playlists use fast-join ingest without a DVR window;
 Select grants the running segment cache a bounded history allowance. Returning
 to the guide withdraws that allowance without replacing the player. A native-only
-or sufficiently long provider playlist keeps using its own window. Raw fast-join
-software playback promotes its bounded preview cushion at Select. Other role
-changes reload only when the running route cannot adopt the requested policy.
+or sufficiently long provider playlist keeps using its own window. Software
+playback prepares a bounded packet cushion regardless of the incoming format.
+Select expands retention in place; Back withdraws optional history, keeping
+the feeder alive for the next Select. A fixed live delay keeps its cushion
+in both roles. A role change reloads only when the running route cannot adopt
+the requested policy.
 Changing channels, stopping, or tearing down playback on backgrounding releases
 the session; there is no recent-channel recording or persistent archive.
 

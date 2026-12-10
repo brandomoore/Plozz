@@ -68,8 +68,12 @@ top-right picture aligned with the guide's right inset and vertically centered
 in the programme header. The corner preview fits the channel's display aspect
 ratio without cropping; fullscreen keeps the viewer's zoom setting.
 Opening a channel already playing behind the guide fades the guide in place
-and reveals the transport over the same fullscreen picture. Apple TV still
-controls actual display-mode changes through its Match Content settings.
+and reveals the transport over the same fullscreen picture. Back fades the
+guide back over that picture when previews remain enabled after watching.
+The fade does not delay a new tune. For software-decoded channels, Select
+expands local rewind retention and Back returns it to a bounded playback
+cushion without replacing the decoder or changing the selected live delay.
+Apple TV still controls actual display-mode changes through its Match Content settings.
 Without a visible live preview, the upper trailing corner can show the focused
 programme's picture. Missing artwork, a channel logo without a
 programme image, or a failed image leaves the corner empty. These changes do

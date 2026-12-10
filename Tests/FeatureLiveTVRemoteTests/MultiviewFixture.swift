@@ -611,7 +611,11 @@ private struct MultiviewFocusDiagnostics: UIViewRepresentable {
             var ancestor = output.layer.presentation()
             while let current = ancestor, current.model() !== window.layer,
                   !current.isHidden, current.opacity > 0.99 { ancestor = current.superlayer }
-            if ancestor?.model() !== window.layer { missingFrames += 1 }
+            if ancestor?.model() !== window.layer {
+                missingFrames += 1
+                let blocker = ancestor.map { "\(type(of: $0.delegate)) opacity=\($0.opacity) hidden=\($0.isHidden)" }
+                continuity.accessibilityLabel = "Missing renderer: \(blocker ?? "detached"); host=\(String(describing: output.superview.map { type(of: $0) })) window=\(output.window === window)"
+            }
             let cover = window.rootViewController?.presentedViewController
             let native = cover?.viewIfLoaded.map { output.isDescendant(of: $0) } == true
             continuity.accessibilityValue = "\(native ? "native" : "guide"):\(missingFrames)"
@@ -639,8 +643,8 @@ private struct MultiviewFocusDiagnostics: UIViewRepresentable {
                 layer = current.superlayer
             }
             let sample = [frame.minX, frame.minY, frame.width, frame.height, opacity]
-            guard guideSamples.last != sample else { return }
-            guideSamples.append(sample)
+            guard guideSamples.last?.prefix(5).elementsEqual(sample) != true else { return }
+            guideSamples.append(sample + [CGFloat(CACurrentMediaTime())])
             if guideSamples.count > 1_024 { guideSamples.removeFirst() }
             guideMotion.accessibilityValue = guideSamples.map {
                 $0.map { String(format: "%.3f", Double($0)) }.joined(separator: ",")
@@ -976,6 +980,7 @@ private final class MultiviewFixtureEngine: LiveChannelEngine {
     func promoteLocalRewind() -> Bool {
         ProcessInfo.processInfo.arguments.contains("--playing-guide-preview") && hasPresentedVideoFrame
     }
+    func demoteLocalRewind() -> Bool { hasPresentedVideoFrame }
     func presentFirstFrame() {
         liveSnapshot.firstFrameReady = true
         liveSnapshot.phase = .playing

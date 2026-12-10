@@ -799,8 +799,14 @@ final class LiveTVMultiviewRemoteTests: XCTestCase {
         evidence.name = "Guide and renderer presentation frames"
         evidence.lifetime = .keepAlways
         add(evidence)
-        XCTAssertTrue(samples.contains { (0.05...0.95).contains($0[4]) })
-        XCTAssertLessThan(try XCTUnwrap(samples.last?.last), 0.01)
+        func assertVisibleFade(_ samples: ArraySlice<[Double]>, enteringGuide: Bool) throws {
+            let intermediate = samples.filter { (0.02...0.98).contains($0[4]) }
+            let first = try XCTUnwrap(intermediate.first), last = try XCTUnwrap(intermediate.last)
+            XCTAssertGreaterThan(last[5] - first[5], 0.25, "The fade must be perceptible in both directions.")
+            XCTAssertGreaterThan(enteringGuide ? last[4] - first[4] : first[4] - last[4], 0.55)
+        }
+        try assertVisibleFade(samples, enteringGuide: false)
+        XCTAssertLessThan(try XCTUnwrap(samples.last?[4]), 0.01)
         for sample in samples where sample[4] > 0.05 {
             XCTAssertEqual(sample[1], resting[1], accuracy: 1, "The guide fades in place.")
         }
@@ -810,8 +816,18 @@ final class LiveTVMultiviewRemoteTests: XCTestCase {
             XCTAssertEqual(sample[3], app.frame.height, accuracy: 1)
             XCTAssertGreaterThan(sample[4], 0.99)
         }
+        let beforeReturn = guide().count
         XCUIRemote.shared.press(.menu)
         assertNativeFocus(program, in: app)
+        let returned = guide().dropFirst(beforeReturn)
+        let returnEvidence = XCTAttachment(string: "\(Array(returned))")
+        returnEvidence.name = "Guide return presentation frames"
+        returnEvidence.lifetime = .keepAlways
+        add(returnEvidence)
+        try assertVisibleFade(returned, enteringGuide: true)
+        XCTAssertGreaterThan(try XCTUnwrap(returned.last?[4]), 0.99)
+        XCTAssertEqual(continuity.value as? String, "guide:\(misses)", continuity.label)
+        assertMetrics("Engines 1 loads 1 stops 0 audible 1", in: app)
     }
 
     @MainActor
@@ -831,7 +847,7 @@ final class LiveTVMultiviewRemoteTests: XCTestCase {
             if count > 2 { select(app.buttons["live-multiview-add"], in: app) }
             XCTAssertTrue(app.staticTexts["live-multiview-guide-selection"].waitForExistence(timeout: 5))
             let before = samples()
-            XCTAssertGreaterThan(try XCTUnwrap(before.last?.last), 0.99)
+            XCTAssertGreaterThan(try XCTUnwrap(before.last?[4]), 0.99)
             chooseGuideChannel(count, in: app)
             _ = settledVideoFrame(1, in: app)
             let after = samples().dropFirst(before.count)
@@ -840,7 +856,7 @@ final class LiveTVMultiviewRemoteTests: XCTestCase {
             evidence.lifetime = .keepAlways
             add(evidence)
             XCTAssertFalse(after.isEmpty)
-            XCTAssertLessThan(try XCTUnwrap(after.last?.last), 0.01)
+            XCTAssertLessThan(try XCTUnwrap(after.last?[4]), 0.01)
             XCTAssertFalse(after.contains { $0[4] > 0.01 && $0[4] < 0.99 },
                            "The guide must leave atomically, not fade across moving pictures.")
         }

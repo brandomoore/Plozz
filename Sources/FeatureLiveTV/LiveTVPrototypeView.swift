@@ -437,7 +437,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             let playerTransition: Animation? = reduceMotion ? nil : .smooth(duration: 0.35)
             #else
             let playerTransition: Animation? = reduceMotion ? nil
-                : (isMultiviewWorkspace ? MultiviewMotion.animation : .easeInOut(duration: 0.32))
+                : (isMultiviewWorkspace ? MultiviewMotion.animation : .easeInOut(duration: fadesOverPlayingPreview ? 0.55 : 0.32))
             #endif
             ZStack(alignment: .topLeading) {
                 #if !os(tvOS)
@@ -521,7 +521,8 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                             : containerFrame, focus: focus))
                     .animation(nil, value: usesMultiviewLayout)
                     .animation(nil, value: multiviewFocusPresented)
-                    .opacity(!inGuide || (showsGuideVideo && previewVideoID == prepared.id) ? 1 : 0)
+                    .opacity(!inGuide || (showsGuideVideo && previewVideoID == prepared.id)
+                        || (fadesOverPlayingPreview && previewAfterWatching && preview.isRestoringGuideFocus) ? 1 : 0)
                     .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsGuideVideo)
                     .animation(multiview.isEditingLayout ? nil : playerTransition, value: multiview.isEditingLayout)
                     #else
@@ -662,16 +663,17 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             .environment(\.videoCardFocusMemory, multiviewFocusMemory)
             .environment(\.liveTVPreviewHandoff, !expanded || !fadesOverPlayingPreview ? .none
                 : (guideAllowsNativeCover ? .readyForCover : .fadingGuide))
-            .onChange(of: expanded && fadesOverPlayingPreview ? fadingGuidePreviewID : nil) { _, preparedID in
+            .onChange(of: expanded && fadesOverPlayingPreview ? fadingGuidePreviewID : nil) { previousID, preparedID in
                 let fade = preparedID.map { _ in UUID() }
                 guideAllowsNativeCover = false
-                if preparedID == nil { fadingGuidePreviewID = nil }
                 withAnimation(playerTransition, completionCriteria: .removed) {
                     activeGuideFade = fade
                 } completion: {
                     if let fade, activeGuideFade == fade, playback.preparation.current?.id == preparedID,
                        preview.isExpanded, !multiview.isEnabled {
                         guideAllowsNativeCover = true
+                    } else if fade == nil, activeGuideFade == nil, fadingGuidePreviewID == previousID {
+                        fadingGuidePreviewID = nil
                     }
                 }
             }
@@ -812,7 +814,13 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             isPreviewVisible: isPreviewVisible && !multiview.isEnabled,
             expandPreview: {
                 guard activity.acceptsInteraction, !multiview.isEnabled else { return }
-                playback.expandPreview(presentationID: presentationID, preparedID: prepared.id)
+                #if os(tvOS)
+                let fades = showsGuideVideo && previewStyle == .behindGuide
+                #endif
+                guard playback.expandPreview(presentationID: presentationID, preparedID: prepared.id) else { return }
+                #if os(tvOS)
+                fadingGuidePreviewID = fades ? prepared.id : nil
+                #endif
             },
             previewReflectionHeight: reflectionHeight,
             previewTopReflectionHeight: topReflectionHeight,

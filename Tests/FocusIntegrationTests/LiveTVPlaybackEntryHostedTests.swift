@@ -21,20 +21,25 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
         try await checkPlayingBehindGuideChannel(settings: .default, renditionDelay: .milliseconds(80))
     }
 
+    func testPlayingBehindGuideSoftwareChannelKeepsItsDecoderAndMotionAcrossSelectAndBack() async throws {
+        try await checkPlayingBehindGuideChannel(settings: .default, raw: true)
+    }
+
     func testPlayingBehindGuideChannelKeepsItsItemAndMotionWithRewindOff() async throws {
         var settings = PlaybackSettings.default
         settings.localLiveRewind = false
         try await checkPlayingBehindGuideChannel(settings: settings)
     }
 
-    private func checkPlayingBehindGuideChannel(settings: PlaybackSettings, renditionDelay: Duration? = nil) async throws {
+    private func checkPlayingBehindGuideChannel(settings: PlaybackSettings, raw: Bool = false,
+                                                renditionDelay: Duration? = nil) async throws {
         let source = try RollingIPTVSource(bundle: Bundle(for: Self.self), fragmented: false, fault: .none,
-                                           raw: false, renditionDelay: renditionDelay)
+                                           raw: raw, renditionDelay: renditionDelay)
         let server = try IPTVTestHTTPServer { source.response(to: $0) }
         addTeardownBlock { await server.stop() }
         let base = try await server.start()
         source.setBase(base)
-        let relay = try IPTVPlaybackProxy(origin: base.appendingPathComponent("entry.m3u8"),
+        let relay = try IPTVPlaybackProxy(origin: base.appendingPathComponent(raw ? "raw.ts" : "entry.m3u8"),
                                           headers: ["X-Fixture-Account": "private"])
         addTeardownBlock { await relay.stop() }
         let stream = try await relay.start()
@@ -76,15 +81,18 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
         XCTAssertEqual(probe.playingID, preview.reportingID)
         XCTAssertFalse(preview.isExpanded)
         let engine = try XCTUnwrap(decoder)
-        let player = try XCTUnwrap(engine.nowPlayingPlayer)
-        let item = try XCTUnwrap(player.currentItem)
-        let output = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
-        item.add(output)
-        defer { item.remove(output) }
-        while (engine.liveSnapshot.phase != .playing || !output.hasNewPixelBuffer(forItemTime: player.currentTime())),
+        let generation = try XCTUnwrap(engine.activePictureSourceID)
+        let item = engine.nowPlayingPlayer?.currentItem
+        if raw { XCTAssertEqual(engine.liveSnapshot.route, .software) } else { XCTAssertNotNil(item) }
+        let output = try HostedPlaybackFrameProbe(view: engine.makeVideoOutputView())
+        defer { output.close() }
+        // The raw fixture sends two-second bursts. Measure an established preview, not its first refill.
+        while (engine.liveSnapshot.phase != .playing || (raw && engine.liveSnapshot.position < 4)
+               || output.fingerprint() == nil),
               ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(engine.liveSnapshot.phase, .playing)
         var lastFrame = ContinuousClock.now
+        var previousImage: UInt64?
         func showsSpinner(_ view: UIView) -> Bool {
             guard !view.isHidden, view.alpha > 0 else { return false }
             if let activity = view as? UIActivityIndicatorView, activity.isAnimating { return true }
@@ -98,9 +106,8 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
                 let poll = ContinuousClock.now
                 pollGap = max(pollGap, lastPoll.duration(to: poll))
                 lastPoll = poll
-                let time = player.currentTime()
-                if output.hasNewPixelBuffer(forItemTime: time),
-                   output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) != nil {
+                if let image = output.fingerprint(), image != previousImage {
+                    previousImage = image
                     let now = ContinuousClock.now
                     gap = max(gap, lastFrame.duration(to: now))
                     lastFrame = now
@@ -129,11 +136,16 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
         XCTAssertLessThan(after.gap, min(.milliseconds(300), before.gap + .milliseconds(150)))
         let watching = try XCTUnwrap(probe.input)
         watching.returnToGuide()
+        let back = try await sample(for: .seconds(2), fullscreen: false)
         let returned = ContinuousClock.now + .seconds(5)
         while (probe.playingID != preview.reportingID || probe.input?.isExpanded != false),
               ContinuousClock.now < returned { try await Task.sleep(for: .milliseconds(25)) }
         XCTAssertEqual(probe.playingID, preview.reportingID)
         XCTAssertEqual(probe.input?.isExpanded, false)
+        XCTAssertGreaterThan(back.frames, 10)
+        XCTAssertLessThan(back.gap, min(.milliseconds(300), before.gap + .milliseconds(150)))
+        XCTAssertEqual(engine.activePictureSourceID, generation, "Neither Select nor Back may replace the decoder.")
+        XCTAssertEqual(source.counts.opens, 1)
         XCTAssertTrue(engine.nowPlayingPlayer?.currentItem === item)
         if settings.localLiveRewind { XCTAssertNil(engine.liveSnapshot.seekableRange) }
     }

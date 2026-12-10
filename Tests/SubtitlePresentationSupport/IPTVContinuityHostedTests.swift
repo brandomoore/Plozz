@@ -71,6 +71,44 @@ final class IPTVContinuityHostedTests: XCTestCase {
                            promotesPreview: true)
     }
 
+    func testNonTransportSoftwarePreviewChangesRewindRoleWithoutReloading() async throws {
+        let media = try XCTUnwrap(Bundle(for: Self.self).url(
+            forResource: "active-picture", withExtension: "webm", subdirectory: "Fixtures"))
+        let size = try XCTUnwrap(media.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+        let server = try IPTVTestHTTPServer { request in
+            if request.lowercased().contains("x-plozz-format-probe: 1") {
+                // Advertise the full stream but cut off after the last possible signature.
+                // Starting the decoder must not require another chunk from the format probe.
+                return .init(file: media, headers: ["Content-Type": "application/octet-stream"],
+                             cutoff: 409, delay: .milliseconds(200), chunkSize: 512)
+            }
+            return .rangedFile(media, size: size, type: "video/webm", request: request)
+        }
+        addTeardownBlock { await server.stop() }
+        let url = try await server.start().appendingPathComponent("channel")
+        for buffer in [LivePlaybackBuffer.automatic, .tenSeconds] {
+            let engine = try PlozzigenVideoEngine(liveBufferPreference: { buffer })
+            let model = LiveChannelPlayerModel(engine: LibraryLiveChannelEngine(engine: engine),
+                input: .stream(url: url, httpHeaders: [:]), preparesRewind: true, isAudible: false)
+            defer { model.stop() }
+            let started = ContinuousClock.now
+            await model.start()
+            let deadline = ContinuousClock.now + .seconds(20)
+            while !model.hasPresentedFrame, model.failureReport == nil, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertTrue(model.hasPresentedFrame)
+            print("SOFTWARE_GUIDE buffer=\(buffer) first_picture=\(started.duration(to: .now))")
+            XCTAssertEqual(engine.liveSnapshot.route, .software)
+            XCTAssertNil(engine.liveSnapshot.seekableRange)
+            for enabled in [true, false, true] {
+                XCTAssertTrue(model.adoptRewindRole(enabled), "\(buffer): requested rewind \(enabled)")
+            }
+            model.stop()
+            await model.engine.drainTransport()
+        }
+    }
+
     func testPlayingShortHLSPreviewExpandsAndReplaysEvictedFramesWithoutReopening() async throws {
         try await exercise(fragmented: false, fault: .evictHistory, observationSeconds: 58, localRewind: true,
                            promotesPreview: true)
@@ -259,6 +297,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
         var historicalFingerprints: Set<UInt64> = []
         var historicalUpperBound = 0
         var couldRewindBeforeOneMinute = false
+        var completedGuideRoundTrip = false
         var lastFingerprint: UInt64?
         var position = engine.liveSnapshot.position
         var advancement: TimeInterval = 0
@@ -310,6 +349,19 @@ final class IPTVContinuityHostedTests: XCTestCase {
                                          localRewind: true)
                 if !raw { XCTAssertTrue(engine.nowPlayingPlayer?.currentItem === (try XCTUnwrap(item))) }
                 XCTAssertTrue(model.localRewind)
+                XCTAssertEqual(source.counts.opens, 1)
+            }
+            if raw, promotesPreview, !completedGuideRoundTrip, let firstFrame, now >= firstFrame + .seconds(14) {
+                completedGuideRoundTrip = true
+                let position = engine.liveSnapshot.position
+                XCTAssertTrue(model.adoptRewindRole(false), "Back must keep the running software decoder.")
+                let deadline = ContinuousClock.now + .seconds(2)
+                while engine.liveSnapshot.seekableRange != nil, ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                XCTAssertNil(engine.liveSnapshot.seekableRange)
+                XCTAssertTrue(model.adoptRewindRole(true), "Select must expand the same ring a second time.")
+                XCTAssertGreaterThanOrEqual(engine.liveSnapshot.position, position)
                 XCTAssertEqual(source.counts.opens, 1)
             }
             if let range = model.transportSeekRange, range.upperBound - range.lowerBound < 45,

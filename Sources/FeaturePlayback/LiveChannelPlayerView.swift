@@ -942,7 +942,7 @@ public struct LiveChannelPlayerView: View {
             if presented {
                 #if os(tvOS)
                 if previewHandoff == .readyForCover, let model, model.hasPresentedFrame {
-                    videoHandoff = VideoPresentationHandoff(engine: model.engine) { videoHandoff = nil }
+                    videoHandoff = VideoPresentationHandoff(engine: model.engine, completion: guideSurfaceDidAttach)
                 }
                 #endif
                 fullscreenOwnsSurface = true
@@ -981,7 +981,17 @@ public struct LiveChannelPlayerView: View {
 
     private func fullscreenDidDismiss() {
         fullscreenOwnsSurface = false
-        if videoHandoff == nil { finishOpeningMultiview() }
+        guard videoHandoff == nil else { return }
+        finishOpeningMultiview()
+        finishReturningToGuide()
+    }
+
+    private func guideSurfaceDidAttach() {
+        videoHandoff = nil
+        if !fullscreenOwnsSurface { finishReturningToGuide() }
+    }
+
+    private func finishReturningToGuide() {
         // SwiftUI may retain the dismissal closure from presentation time.
         // Read current state rather than its captured isActive/isExpanded inputs.
         if returnsToGuideAfterFullscreen {
@@ -1496,6 +1506,16 @@ public struct LiveChannelPlayerView: View {
 
     private func dismissImmediately() {
         if fullscreenOwnsSurface {
+            #if os(tvOS)
+            if previewHandoff == .readyForCover, let model, model.hasPresentedFrame {
+                if videoHandoff == nil,
+                   let handoff = VideoPresentationHandoff(engine: model.engine,
+                       beforeDismissal: { updateFullscreenPresentation(false) }, completion: guideSurfaceDidAttach) {
+                    videoHandoff = handoff
+                    return
+                }
+            }
+            #endif
             updateFullscreenPresentation(false)
         } else {
             returnFromPlayer()
@@ -2599,6 +2619,9 @@ final class LiveChannelPlayerModel {
         if !changed, adoptRewindRole(rewind) { return }
         let changesRewind = rewind != self.localRewind
         guard changed || changesRewind else { return }
+        if !changed {
+            HandoffDiagnostics.emit("LIVE_TV event=rewindRoleReload route=\(engine.liveSnapshot.route) rewind=\(rewind)")
+        }
         retainedPreviewForProviderRewind = false
         playbackState.localRewind = rewind
 
