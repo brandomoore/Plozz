@@ -174,11 +174,7 @@ public struct LiveChannelPlayerView: View {
     }
 
     private var allowsDisplayMatching: Bool {
-        #if os(tvOS)
-        isExpanded || isMultiview
-        #else
-        true
-        #endif
+        LiveChannelDisplayPolicy.matchesDisplay(isExpanded: isExpanded, isMultiview: isMultiview)
     }
 
     private var hasInlineControls: Bool {
@@ -736,7 +732,9 @@ public struct LiveChannelPlayerView: View {
             #endif
             .onChange(of: isExpanded) { _, expanded in
                 expansionChanged(expanded)
+                updateLiveDisplayMode()
             }
+            .onChange(of: model?.sourceFrameRate) { _, _ in updateLiveDisplayMode() }
             .onChange(of: playPauseRequest) { _, _ in
                 guard !isExpanded else { return }
                 model?.togglePlayPause()
@@ -803,6 +801,7 @@ public struct LiveChannelPlayerView: View {
             updateDisplayTransition()
         }
         .onChange(of: model?.sourceDynamicRange) { _, range in
+            updateLiveDisplayMode()
             if displayTransition.waitsForSourceRange, range != nil, !sourceLoadNeeded,
                sourceMatchesCurrentModel, model?.sessionReportingID == reportingID {
                 updateSource()
@@ -1156,13 +1155,7 @@ public struct LiveChannelPlayerView: View {
               ), preparesRewind: enabled && !isExpanded && !isMultiview)
     }
 
-    private var liveDisplayFadesEnabled: Bool {
-        #if os(tvOS)
-        true
-        #else
-        false
-        #endif
-    }
+    private var liveDisplayFadesEnabled: Bool { LiveChannelDisplayPolicy.fadesDisplayChanges }
 
     private func updateDisplayTransition() {
         guard let model, sourceMatchesCurrentModel else { return }
@@ -1181,6 +1174,17 @@ public struct LiveChannelPlayerView: View {
         reportingID.map {
             LiveChannelSessionReporting(id: $0, update: onPlaybackUpdate, failed: onPlaybackFailed)
         }
+    }
+
+    /// tvOS: a full-screen channel asks Live TV's one display request for the mode it needs (50 Hz or HDR). Previews and
+    /// Multiview never do, and Back keeps whatever full screen chose, so moving between the guide and the picture does not
+    /// blank the TV.
+    private func updateLiveDisplayMode() {
+        #if os(tvOS)
+        guard isExpanded, !isMultiview, isActive, isAuthorized, sourceMatchesCurrentModel,
+              let model, let outputGroup else { return }
+        outputGroup.displayMode.fullScreenChannel(range: model.sourceDynamicRange, frameRate: model.sourceFrameRate)
+        #endif
     }
 
     private var sourceMatchesCurrentModel: Bool {
@@ -1962,7 +1966,10 @@ enum LiveChannelSeekRequest: Equatable {
 @Observable
 final class LiveChannelPlayerModel {
     let engine: any LiveChannelEngine
-    private(set) var sourceDynamicRange: SourceDynamicRange?
+    /// The playing source's probed range and frame rate; together they decide Live TV's display mode.
+    private(set) var sourceVideo: (range: SourceDynamicRange, frameRate: Double?)?
+    var sourceDynamicRange: SourceDynamicRange? { sourceVideo?.range }
+    var sourceFrameRate: Double? { sourceVideo?.frameRate }
     private(set) var failureReport: LiveChannelFailureReport?
     let videoZoom = PlayerVideoZoomModel()
     private let outputGroup: LiveChannelOutputGroup?
@@ -2630,7 +2637,7 @@ final class LiveChannelPlayerModel {
                                          supportsActivePicture: engine.supportsActivePictureAnalysis)
         }
         source = nextSource
-        sourceDynamicRange = nil
+        sourceVideo = nil
         resetProgrammeTracks()
         isRecoveringProgramme = false
         attemptGeneration += 1
@@ -2935,7 +2942,11 @@ final class LiveChannelPlayerModel {
     }
 
     func refreshFromEngine() {
-        if !isLoading, let range = engine.probedSourceFacts?.range { sourceDynamicRange = range }
+        if !isLoading, let facts = engine.probedSourceFacts, let range = facts.range {
+            if sourceVideo?.range != range || sourceVideo?.frameRate != facts.videoFrameRate {
+                sourceVideo = (range, facts.videoFrameRate)
+            }
+        }
         var healthyPosition: TimeInterval?
         defer {
             if let healthyPosition {
@@ -3512,3 +3523,19 @@ private struct LiveChannelInterruption {
     }
 }
 #endif
+
+/// Live TV never asks the Apple TV to change its display mode. Matching a channel's frame rate or dynamic range blanked the
+/// screen on every move between the guide and full screen, so live channels keep the TV's menu format and need no fade.
+/// Movies and episodes still match through `PlayerView`.
+enum LiveChannelDisplayPolicy {
+    static func matchesDisplay(isExpanded: Bool, isMultiview: Bool) -> Bool {
+        #if os(tvOS)
+        false
+        #else
+        true
+        #endif
+    }
+
+    /// No mode change, so nothing to hide behind a black fade.
+    static var fadesDisplayChanges: Bool { false }
+}

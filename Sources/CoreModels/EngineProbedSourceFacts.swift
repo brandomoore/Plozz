@@ -30,6 +30,8 @@ public struct EngineProbedSourceFacts: Equatable, Sendable {
     /// One coherent snapshot of the confirmed active source track. Missing
     /// properties must clear the previous track's facts, not inherit them.
     public var activeAudioTrack: MediaSourceMetadata.AudioStream?
+    /// The video's frame rate as probed (25 for 1080i50 carriage). nil when unknown.
+    public var videoFrameRate: Double?
 
     public init(
         range: SourceDynamicRange? = nil,
@@ -40,7 +42,8 @@ public struct EngineProbedSourceFacts: Equatable, Sendable {
         audioChannels: Int? = nil,
         audioIsAtmos: Bool = false,
         audioDecoder: String? = nil,
-        activeAudioTrack: MediaSourceMetadata.AudioStream? = nil
+        activeAudioTrack: MediaSourceMetadata.AudioStream? = nil,
+        videoFrameRate: Double? = nil
     ) {
         self.range = range
         self.videoWidth = videoWidth
@@ -51,5 +54,6 @@ public struct EngineProbedSourceFacts: Equatable, Sendable {
         self.audioIsAtmos = audioIsAtmos
         self.audioDecoder = audioDecoder
         self.activeAudioTrack = activeAudioTrack
+        self.videoFrameRate = videoFrameRate
     }
 }

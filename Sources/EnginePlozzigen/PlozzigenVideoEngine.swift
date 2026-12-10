@@ -343,7 +343,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             audioChannels: active?.channels,
             audioIsAtmos: active?.profile?.localizedCaseInsensitiveContains("atmos") == true,
             audioDecoder: engine.activeAudioDecoder,
-            activeAudioTrack: engine.videoRoute == .remoteBypass ? nil : active
+            activeAudioTrack: engine.videoRoute == .remoteBypass ? nil : active,
+            videoFrameRate: engine.sourceVideoFrameRate.flatMap { $0 > 0 ? $0 : nil }
         )
     }
 

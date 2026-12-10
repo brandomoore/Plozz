@@ -9,8 +9,13 @@ public final class LiveChannelOutputGroup {
     private var displayOwnerID: UUID?
     private var displayRequests: Set<UUID> = []
     private var fastJoinDisallowed: Set<UUID> = []
+    private var displayModeResetTask: Task<Void, Never>?
+    /// Live TV's one display-mode request (tvOS). Engines here never match the display themselves.
+    let displayMode: LiveTVDisplayModeController
 
-    public init() {}
+    public init() { displayMode = LiveTVDisplayModeController() }
+
+    init(displayMode: LiveTVDisplayModeController) { self.displayMode = displayMode }
 
     public func register(
         _ engine: any LiveChannelEngine, id: UUID, audible: Bool,
@@ -30,6 +35,7 @@ public final class LiveChannelOutputGroup {
             allowsFastJoin: allowsFastJoin
         ))
         engines[id] = engine
+        displayModeResetTask?.cancel()
         if allowsDisplayMatching { displayRequests.insert(id) }
         else { displayRequests.remove(id) }
         reconcileDisplayOwner(preferred: id)
@@ -85,6 +91,18 @@ public final class LiveChannelOutputGroup {
             allowsFastJoin: false
         ))
         applyPolicies()
+        if engines.isEmpty { scheduleDisplayModeReset() }
+    }
+
+    /// The last Live TV player stopped: Live TV was left, so the TV goes back to the menu format. A player replaced within the
+    /// moment (a channel change re-registering) keeps the mode instead of blanking the TV twice.
+    private func scheduleDisplayModeReset() {
+        displayModeResetTask?.cancel()
+        displayModeResetTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard let self, !Task.isCancelled, self.engines.isEmpty else { return }
+            self.displayMode.reset()
+        }
     }
 
     private func reconcileDisplayOwner(preferred: UUID? = nil) {

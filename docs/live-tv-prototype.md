@@ -1725,24 +1725,36 @@ or invisible focusable target is used.
 
 ### Preview display mode and original titles
 
-On tvOS, all guide previews, including Plozz channels, leave dynamic-range and
-refresh-rate matching off. They keep the Apple TV's configured menu format
-(SDR when that is the menu default), without changing system settings. Opening a
-channel full-screen enables matching; returning to the guide disables it even
-when Keep watching while browsing retains the player. Multiview still has one
-display owner, independent of which pane supplies audio.
+On tvOS, Live TV plays in the Apple TV's menu format (60 Hz SDR is the expected
+setting) and changes the display mode only when a channel needs it. Live TV engines
+never match the display themselves (`LiveChannelDisplayPolicy`); one host-owned
+request, `LiveTVDisplayModeController` on the shared `LiveChannelOutputGroup`, does:
+
+- A full-screen 25 or 50 fps channel switches the TV to 50 Hz, and a full-screen HDR
+  channel to HDR at its frame-rate family. 59.94/60, 29.97/30 and film rates play at
+  the menu's 60 Hz without a switch.
+- Previews and Multiview never ask for a mode. Back to the guide and browsing keep
+  the mode full screen chose, so moving between the guide and the picture never
+  blanks the TV.
+- A later full-screen channel that needs a different mode switches once.
+- When the last Live TV player stops (Live TV is left), the request is cleared and
+  the TV returns to the menu format once. A player replaced within 300 ms (a channel
+  change) does not count as leaving.
+
+Matching full screen on every channel blanked the TV for an HDMI mode change on each
+move between the guide and the picture. Movies and episodes still match through the
+regular player. Match Content (Match Frame Rate, Match Dynamic Range) must be on in
+the Apple TV's settings for any of these requests to switch the TV.
 
 Plozzigen applies this policy before source loading with explicit host-owned
-display criteria for previews, not AVKit-owned matching. Ready SDR players change
+display criteria, not AVKit-owned matching. Ready SDR players change
 policy in place through AetherEngine's `updateDisplayMatching(enabled:)`, retaining
 the player, item, buffers, playhead, pause intent and tracks. HDR sources still use
 the session-preserving option reload when the output pipeline must change; an SDR
 output badge is not proof that an HDR source can skip that rebuild. Queued
 superseded requests, source replacement and stop cannot revive an older policy.
 Failed changes surface through playback recovery instead of silently retrying.
-Fullscreen frame-rate or dynamic-range matching can still cause an HDMI blackout
-when entering or leaving watching, but browsing does not request a new HDMI mode
-for every automatically previewed channel. Changing channels can briefly leave
+Changing channels can briefly leave
 the preview unavailable while the new source loads; no second decoder or held-frame
 crossfade is used.
 Plozz channels play normal library files through that decoder, with a scheduling
