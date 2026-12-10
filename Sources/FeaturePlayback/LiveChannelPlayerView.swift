@@ -117,6 +117,7 @@ public struct LiveChannelPlayerView: View {
     private let guideOverlay: ((LiveChannelGuideEmbedding) -> AnyView)?
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.liveTVIsCornerPreview) private var isCornerPreview
     #if os(tvOS)
     @Environment(\.retainedFullscreenWorkspace) private var workspace
     #endif
@@ -393,6 +394,7 @@ public struct LiveChannelPlayerView: View {
                     && !model.continuesExternally
                 let showsReflection = hasInlineControls && !reduceTransparency && isActive
                     && scenePhase == .active && !model.continuesExternally
+                let zoom = isCornerPreview ? PlayerVideoZoom(mode: .fit) : model.videoZoom.settings
                 #if os(tvOS)
                 let showsAudioGlow = videoCardFocus?.audible == true && sourceMatches && model.hasStartedPlayback
                     && isActive && isAuthorized && scenePhase == .active && !reduceTransparency
@@ -401,7 +403,7 @@ public struct LiveChannelPlayerView: View {
                 #endif
                 ZStack {
                     VideoSurfaceContainer(
-                        engine: model.engine, zoom: model.videoZoom.settings,
+                        engine: model.engine, zoom: zoom,
                         aspectRatio: model.videoAspectRatio,
                         subtitleViewport: liveSubtitleViewport,
                         needsPictureSubtitles: model.selectedSubtitleID != nil && model.subtitles.style.positionReference == .picture,
@@ -424,7 +426,7 @@ public struct LiveChannelPlayerView: View {
                     if isMultiview, showsRadio { radioSurface }
 
                     if sourceMatches, model.networkBlock == nil, !model.continuesExternally {
-                        LiveChannelSubtitleSurface(model: model, viewport: liveSubtitleViewport)
+                        LiveChannelSubtitleSurface(model: model, viewport: liveSubtitleViewport, zoom: zoom)
                             .allowsHitTesting(false)
                     }
 
@@ -459,7 +461,7 @@ public struct LiveChannelPlayerView: View {
                 .transition(isMultiview && !reduceMotion
                     ? .scale(scale: 0.94).combined(with: .opacity) : .identity)
                 #endif
-                .ignoresSafeArea(.all, edges: hasInlineControls || isMultiview ? [] : .all)
+                .ignoresSafeArea(.all, edges: hasInlineControls || isMultiview || isCornerPreview ? [] : .all)
 
                 #if os(iOS)
                 if hasInlineControls {

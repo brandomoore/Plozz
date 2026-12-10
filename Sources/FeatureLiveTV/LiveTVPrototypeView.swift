@@ -103,6 +103,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     @State private var activeGuideFade: UUID?
     @State private var guideAllowsNativeCover = false
     @State private var fadingGuidePreviewID: UUID?
+    @State private var cornerHeaderHeight: CGFloat?
     #endif
     @State private var searchFocusRequest = 0
     @State private var searchOrigin: PrototypeSearchBookmark?
@@ -431,9 +432,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             let fadesOverPlayingPreview = fadingGuidePreviewID != nil
                 && fadingGuidePreviewID == playback.preparation.current?.id && !isMultiviewWorkspace
             let cornerPreview = inGuide && !usesMultiviewLayout && previewStyle == .topRight
-            let singleVideoFrame = cornerPreview ? layout.cornerPreviewFrame(in: backgroundFrame) : backgroundFrame
-            #else
-            let singleVideoFrame = expanded ? backgroundFrame : layout.videoFrame
             #endif
             #if os(iOS)
             let playerTransition: Animation? = reduceMotion ? nil : .smooth(duration: 0.35)
@@ -449,6 +447,13 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 // Stable pane IDs retain renderers through single/multiple layouts and promotion.
                 ForEach(multiview.panes) { pane in
                     if let prepared = pane.preparation.current ?? pane.preparation.retainedForReplacement {
+                        #if os(tvOS)
+                        let singleVideoFrame = cornerPreview ? layout.cornerPreviewFrame(
+                            in: backgroundFrame, aspectRatio: pane.videoAspectRatio.map { CGFloat($0) },
+                            headerHeight: cornerHeaderHeight) : backgroundFrame
+                        #else
+                        let singleVideoFrame = expanded ? backgroundFrame : layout.videoFrame
+                        #endif
                         let slotFrame = usesMultiviewLayout
                             ? LiveTVMultiviewGeometry.frame(
                                 for: pane.id, panes: multiview.panes.map(\.id),
@@ -487,6 +492,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                                              trailingReflectionWidth: trailingReflectionWidth,
                                              isPreviewVisible: !expanded && layout.heroHeight > 0))
                     #if os(tvOS)
+                    .environment(\.liveTVIsCornerPreview, cornerPreview)
                     .environment(\.liveTVShowsActivityInHeader, !expanded && !multiview.isEnabled && !isSearching)
                     #endif
                     .environment(\.playbackReflectionColorScheme, palette.isLight ? .light : .dark)
@@ -1970,6 +1976,9 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             .opacity(isSearching ? 0 : 1)
             .allowsHitTesting(!isSearching)
             .accessibilityHidden(isSearching)
+            .onGeometryChange(for: CGFloat?.self) { [previewStyle] geometry in
+                previewStyle == .topRight ? geometry.size.height : nil
+            } action: { cornerHeaderHeight = $0 }
         }
         #endif
         if let multiviewSelection {

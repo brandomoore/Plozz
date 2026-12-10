@@ -64,7 +64,9 @@ their tick, flush with the corresponding cell edge. While a TV preview connects
 or buffers, its player supplies a small activity indicator beside the matching
 channel's header metadata, without resizing the title or guide.
 On Apple TV, live channel previews can play behind the guide or in a rounded
-top-right picture with the same top and right margin as the guide's side inset.
+top-right picture aligned with the guide's right inset and vertically centered
+in the programme header. The corner preview fits the channel's display aspect
+ratio without cropping; fullscreen keeps the viewer's zoom setting.
 Opening a channel already playing behind the guide fades the guide in place
 and reveals the transport over the same fullscreen picture. Apple TV still
 controls actual display-mode changes through its Match Content settings.

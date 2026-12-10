@@ -4,6 +4,7 @@ import SwiftUI
 public extension EnvironmentValues {
     @Entry var liveTVChannelNamePreviewSamples: [String] = []
     @Entry var liveTVShowsActivityInHeader = false
+    @Entry var liveTVIsCornerPreview = false
     @Entry var liveTVPreviewHandoff: LiveTVPreviewHandoff = .none
 }
 

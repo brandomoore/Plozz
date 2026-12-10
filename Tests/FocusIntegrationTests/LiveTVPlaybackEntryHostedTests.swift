@@ -186,13 +186,22 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
             while !condition(), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(50)) }
             XCTAssertTrue(condition())
         }
-        try await wait { probe.input != nil && abs(probe.pictureWidth - window.bounds.width) < 1 }
+        try await wait { probe.input != nil && abs(probe.pictureFrame.width - window.bounds.width) < 1 }
         let background = try XCTUnwrap(probe.input)
         var settings = store.load()
         settings.choosePreviewStyle(.topRight)
         store.save(settings)
-        try await wait { probe.pictureWidth > 0 && probe.pictureWidth < window.bounds.width / 2 }
-        XCTAssertEqual(probe.input?.reportingID, background.reportingID)
+        try await wait { probe.pictureFrame.width > 0 && probe.pictureFrame.width < window.bounds.width / 2 }
+        for ratio: Double in [4 / 3, 2.39] {
+            background.videoAspectRatioChanged(ratio)
+            try await wait {
+                let frame = probe.pictureFrame
+                return frame.height > 0 && abs(frame.width / frame.height - ratio) < 0.001
+                    && abs(frame.midY - probe.headerFrame.midY) < 1
+            }
+            XCTAssertLessThanOrEqual(probe.pictureFrame.maxY, probe.headerFrame.maxY)
+            XCTAssertEqual(probe.input?.reportingID, background.reportingID)
+        }
 
         background.tuneChannel(background.channel.id)
         try await wait { probe.input?.isExpanded == true }
@@ -212,7 +221,8 @@ private final class PlaybackEntryProbe {
     var phase = ScenePhase.inactive
     var authorized = true
     var input: LiveTVPrototypePlayback?
-    var pictureWidth: CGFloat = 0
+    var pictureFrame: CGRect = .zero
+    var headerFrame: CGRect = .zero
     var settingsStore: LiveTVViewSettingsStore?
     let namespace = "LiveTVPlaybackEntry.\(UUID().uuidString)"
     let sources = PlaybackEntrySources()
@@ -236,10 +246,20 @@ private struct PlaybackEntryFixture: View {
             sourceApprovalContext: { probe.approval }
         ) { input in
             Color.black
+                .preference(key: LiveTVPreviewVideoKey.self, value: input.reportingID)
                 .onAppear { probe.input = input }
                 .onChange(of: input.isExpanded) { _, _ in probe.input = input }
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { probe.pictureWidth = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { probe.pictureFrame = $0 }
                 .onDisappear { probe.input = nil }
+        }
+        .backgroundPreferenceValue(PrototypeHeroBoundsKey.self) { anchors in
+            GeometryReader { geometry in
+                if let anchor = anchors["content"] {
+                    let origin = geometry.frame(in: .global).origin
+                    let header = geometry[anchor].offsetBy(dx: origin.x, dy: origin.y)
+                    Color.clear.onChange(of: header, initial: true) { _, frame in probe.headerFrame = frame }
+                }
+            }
         }
         .environment(\.scenePhase, probe.phase)
         .environment(\.themePalette, .dark)

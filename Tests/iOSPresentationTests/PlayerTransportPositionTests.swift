@@ -378,7 +378,7 @@ final class PlayerTransportPositionTests: XCTestCase {
             try await assertCaptionAvoidance(
                 model: tracks.subtitles, layout: tracks.subtitles.controlsLayout,
                 label: hasProgram ? "Live" : "Channel only", supportsDual: false,
-                captions: LiveChannelSubtitleSurface(model: tracks),
+                captions: LiveChannelSubtitleSurface(model: tracks, zoom: tracks.videoZoom.settings),
                 chrome: LiveLayoutFixture(input: input, tracks: tracks, hasProgram: hasProgram)
             )
         }

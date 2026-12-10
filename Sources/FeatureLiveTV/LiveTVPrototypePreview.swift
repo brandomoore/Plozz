@@ -61,10 +61,14 @@ struct PrototypePreviewLayout {
         return CGRect(x: contentFrame.maxX - width, y: contentFrame.minY, width: width, height: width * 9 / 16)
     }
 
-    func cornerPreviewFrame(in screen: CGRect) -> CGRect {
+    func cornerPreviewFrame(in screen: CGRect, aspectRatio: CGFloat?, headerHeight: CGFloat?) -> CGRect {
         let inset = bounds.maxX - contentFrame.maxX
-        let size = guideMediaFrame.size
-        return CGRect(origin: CGPoint(x: screen.maxX - inset - size.width, y: screen.minY + inset), size: size)
+        let height = headerHeight ?? heroHeight
+        let slot = CGRect(x: 0, y: 0, width: guideMediaFrame.width, height: min(guideMediaFrame.height, height))
+        let picture = LiveTVMultiviewGeometry.contentFrame(in: slot, aspectRatio: aspectRatio)
+        return CGRect(x: screen.maxX - inset - picture.width,
+                      y: contentFrame.minY + (height - picture.height) / 2,
+                      width: picture.width, height: picture.height)
     }
     #endif
 
