@@ -1060,8 +1060,14 @@ and its paused/live-edge indicators. tvOS retains its playhead and segmentation.
 On Apple TV, iPhone, and iPad, the expanded single-channel player asks Aether
 for up to 30 minutes of footage received since tuning. It uses the playback
 connection, not a second recorder. Guide previews and all Multiview panes
-(including the audible or enlarged pane) do not request local history. A role
-change reloads the player when it needs to start or stop recording.
+(including the audible or enlarged pane) do not request local history. With
+rewind enabled, a tvOS guide preview chooses the HLS route it will need for
+watching. Short, clear TS playlists use fast-join ingest without a DVR window;
+Select grants the running segment cache a bounded history allowance. Returning
+to the guide withdraws that allowance without replacing the player. A native-only
+or sufficiently long provider playlist keeps using its own window. Raw fast-join
+software playback promotes its bounded preview cushion at Select. Other role
+changes reload only when the running route cannot adopt the requested policy.
 Changing channels, stopping, or tearing down playback on backgrounding releases
 the session; there is no recent-channel recording or persistent archive.
 

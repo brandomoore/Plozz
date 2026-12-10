@@ -791,9 +791,10 @@ MPEG-TS sync bytes select ingest even with a generic MIME type. Undetermined
 non-playlist bytes use Aether's container probe, not its HLS bypass. This adds one
 sequential, cancelled-after-inspection GET for opaque addresses, with a 1,024-byte
 format-identification cap and 15-second deadline. A watched channel with local
-rewind on can also inspect up to 512 KiB per playlist, at most a master and one
-rendition. Clear rolling TS uses ingest unless the provider already offers
-the full 30-minute rewind horizon beyond holdback. When the authenticated relay
+rewind on (or a tvOS guide preview preparing that role) can also inspect up to
+512 KiB per playlist, at most a master and one rendition. Clear rolling TS uses
+ingest unless the provider already offers the full 30-minute rewind horizon
+beyond holdback. When the authenticated relay
 already has a fresh rewritten root manifest, the probe uses those bytes without
 issuing another root GET. If preconnect finishes while that GET is in flight,
 the probe uses the published bytes when the relay sends its headers, instead

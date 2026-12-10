@@ -1,5 +1,7 @@
+import AVFoundation
 import CoreModels
 import CoreUI
+import EnginePlozzigen
 import FeatureLiveTVCore
 import Observation
 import SwiftUI
@@ -7,9 +9,125 @@ import UIKit
 import XCTest
 @testable import FeatureLiveTV
 @testable import FeaturePlayback
+@testable import ProviderIPTV
 
 @MainActor
 final class LiveTVPlaybackEntryHostedTests: XCTestCase {
+    func testPlayingBehindGuideChannelKeepsItsItemAndMotionWithDefaultRewind() async throws {
+        try await checkPlayingBehindGuideChannel(settings: .default)
+    }
+
+    func testPlayingBehindGuideChannelKeepsItsItemAndMotionWithRewindOff() async throws {
+        var settings = PlaybackSettings.default
+        settings.localLiveRewind = false
+        try await checkPlayingBehindGuideChannel(settings: settings)
+    }
+
+    private func checkPlayingBehindGuideChannel(settings: PlaybackSettings) async throws {
+        let source = try RollingIPTVSource(bundle: Bundle(for: Self.self), fragmented: false, fault: .none, raw: false)
+        let server = try IPTVTestHTTPServer { source.response(to: $0) }
+        addTeardownBlock { await server.stop() }
+        let base = try await server.start()
+        source.setBase(base)
+        let relay = try IPTVPlaybackProxy(origin: base.appendingPathComponent("entry.m3u8"),
+                                          headers: ["X-Fixture-Account": "private"])
+        addTeardownBlock { await relay.stop() }
+        let stream = try await relay.start()
+
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let probe = PlaybackEntryProbe()
+        probe.active = true
+        probe.phase = .active
+        probe.settingsStore = try guideSettings()
+        let group = LiveChannelOutputGroup()
+        var decoder: PlozzigenVideoEngine?
+        var creations = 0
+        let host = UIHostingController(rootView: PlaybackEntryFixture(probe: probe, loader: .init(stream: stream)) { input in
+            AnyView(LiveChannelPlayerView(
+                channelID: input.channel.id, title: input.channel.name, input: input.input, logoURL: nil,
+                makeEngine: {
+                    let engine = try PlozzigenVideoEngine(liveBufferPreference: { .automatic })
+                    decoder = engine
+                    creations += 1
+                    return LibraryLiveChannelEngine(engine: engine)
+                }, onPreviousChannel: input.previousChannel, onNextChannel: input.nextChannel,
+                isFavorite: false, canToggleFavorite: false, onToggleFavorite: {},
+                isExpanded: input.isExpanded, usesNativeFullscreen: true, isActive: input.isPlaybackActive,
+                onReturnToGuide: input.returnToGuide, onPlaybackStarted: input.playbackStarted,
+                reportingID: input.reportingID, onPlaybackUpdate: input.playbackUpdate,
+                onPlaybackFailed: input.playbackFailed, outputGroup: group, outputID: input.paneID,
+                isAudible: false, countsAsWatching: input.countsAsWatching, displayTransitionSettings: { settings },
+                isAuthorized: input.isAuthorized))
+        })
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil; previous?.makeKeyAndVisible() }
+        let deadline = ContinuousClock.now + .seconds(30)
+        while probe.playingID == nil, ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(25)) }
+        let preview = try XCTUnwrap(probe.input)
+        XCTAssertEqual(probe.playingID, preview.reportingID)
+        XCTAssertFalse(preview.isExpanded)
+        let engine = try XCTUnwrap(decoder)
+        let player = try XCTUnwrap(engine.nowPlayingPlayer)
+        let item = try XCTUnwrap(player.currentItem)
+        let output = AVPlayerItemVideoOutput(pixelBufferAttributes: nil)
+        item.add(output)
+        defer { item.remove(output) }
+        while (engine.liveSnapshot.phase != .playing || !output.hasNewPixelBuffer(forItemTime: player.currentTime())),
+              ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(engine.liveSnapshot.phase, .playing)
+        var lastFrame = ContinuousClock.now
+        func showsSpinner(_ view: UIView) -> Bool {
+            guard !view.isHidden, view.alpha > 0 else { return false }
+            if let activity = view as? UIActivityIndicatorView, activity.isAnimating { return true }
+            return view.subviews.contains { showsSpinner($0) }
+        }
+        func sample(for duration: Duration, fullscreen: Bool) async throws -> (frames: Int, gap: Duration) {
+            let start = ContinuousClock.now
+            var gap = Duration.zero, frames = 0, loading = false
+            while ContinuousClock.now < start + duration {
+                let time = player.currentTime()
+                if output.hasNewPixelBuffer(forItemTime: time),
+                   output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) != nil {
+                    let now = ContinuousClock.now
+                    gap = max(gap, lastFrame.duration(to: now))
+                    lastFrame = now
+                    frames += 1
+                }
+                loading = loading || engine.liveSnapshot.phase != .playing
+                    || (fullscreen && host.presentedViewController?.viewIfLoaded.map(showsSpinner) == true)
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertFalse(loading, "Unexpected playback activity \(fullscreen ? "after Select" : "before Select").")
+            return (frames, max(gap, lastFrame.duration(to: .now)))
+        }
+        let before = try await sample(for: .seconds(2), fullscreen: false)
+        XCTAssertGreaterThan(before.frames, 10)
+        preview.tuneChannel(preview.channel.id)
+        let after = try await sample(for: .seconds(2), fullscreen: true)
+        XCTAssertTrue(probe.input?.isExpanded == true)
+        XCTAssertNotNil(host.presentedViewController)
+        XCTAssertEqual(probe.input?.reportingID, preview.reportingID)
+        XCTAssertTrue(engine.nowPlayingPlayer?.currentItem === item, "Select must not replace the playing item.")
+        XCTAssertEqual(creations, 1)
+        XCTAssertEqual(source.counts.opens, 1)
+        XCTAssertGreaterThan(after.frames, 10)
+        print("GUIDE_SELECT preview_gap=\(before.gap) fullscreen_gap=\(after.gap) frames=\(after.frames)")
+        XCTAssertLessThan(after.gap, min(.milliseconds(300), before.gap + .milliseconds(150)))
+        let watching = try XCTUnwrap(probe.input)
+        watching.returnToGuide()
+        let returned = ContinuousClock.now + .seconds(5)
+        while (probe.playingID != preview.reportingID || probe.input?.isExpanded != false),
+              ContinuousClock.now < returned { try await Task.sleep(for: .milliseconds(25)) }
+        XCTAssertEqual(probe.playingID, preview.reportingID)
+        XCTAssertEqual(probe.input?.isExpanded, false)
+        XCTAssertTrue(engine.nowPlayingPlayer?.currentItem === item)
+        if settings.localLiveRewind { XCTAssertNil(engine.liveSnapshot.seekableRange) }
+    }
+
     func testPlayingSDRPromotionOnlyCoversAnObservedDisplaySwitch() {
         let transition = LiveChannelDisplayTransition()
         defer { transition.reset() }
@@ -223,6 +341,7 @@ private final class PlaybackEntryProbe {
     var input: LiveTVPrototypePlayback?
     var pictureFrame: CGRect = .zero
     var headerFrame: CGRect = .zero
+    var playingID: UUID?
     var settingsStore: LiveTVViewSettingsStore?
     let namespace = "LiveTVPlaybackEntry.\(UUID().uuidString)"
     let sources = PlaybackEntrySources()
@@ -234,19 +353,25 @@ private final class PlaybackEntryProbe {
 
 private struct PlaybackEntryFixture: View {
     let probe: PlaybackEntryProbe
+    var loader = PlaybackEntryLoader()
+    var player: ((LiveTVPrototypePlayback) -> AnyView)?
 
     var body: some View {
         LiveTVPrototypeView(
             isActive: probe.active,
+            usesNativeFullscreen: player != nil,
             viewSettingsStore: probe.settingsStore,
             sourceStore: probe.sources,
             isProfileAuthorized: { probe.authorized },
-            sourceLoader: PlaybackEntryLoader(),
+            sourceLoader: loader,
             preferencesNamespace: probe.namespace,
             sourceApprovalContext: { probe.approval }
         ) { input in
-            Color.black
-                .preference(key: LiveTVPreviewVideoKey.self, value: input.reportingID)
+            Group {
+                if let player { player(input) }
+                else { Color.black.preference(key: LiveTVPreviewVideoKey.self, value: input.reportingID) }
+            }
+                .onPreferenceChange(LiveTVPreviewVideoKey.self) { probe.playingID = $0 }
                 .onAppear { probe.input = input }
                 .onChange(of: input.isExpanded) { _, _ in probe.input = input }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { probe.pictureFrame = $0 }
@@ -280,11 +405,12 @@ private struct PlaybackEntrySources: LiveTVSourcesStoring {
 }
 
 private struct PlaybackEntryLoader: LiveTVSourceLoading {
+    var stream = URL(string: "https://fixture.invalid/channel.m3u8")!
     func loadPlaylist(from url: URL) async throws -> LiveTVPlaylistImport {
         try LiveTVPlaylistParser(baseURL: url).parse("""
         #EXTM3U
         #EXTINF:-1 tvg-id="fixture",Fixture channel
-        https://fixture.invalid/channel.m3u8
+        \(stream.absoluteString)
         """)
     }
     func loadGuide(

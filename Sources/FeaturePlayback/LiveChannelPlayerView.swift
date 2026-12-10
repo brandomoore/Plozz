@@ -2265,7 +2265,8 @@ final class LiveChannelPlayerModel {
         guard enabled != localRewind, !isLoading, !stopped, !isSuspended, networkBlock == nil,
               !phase.isTerminal else { return false }
         let providerOnly = enabled ? !needsLocalRewind : retainedPreviewForProviderRewind
-        guard providerOnly || (enabled && hasPresentedFrame && engine.promoteLocalRewind()) else { return false }
+        guard providerOnly || (hasPresentedFrame && (enabled ? engine.promoteLocalRewind() : engine.demoteLocalRewind()))
+        else { return false }
         // Keep the requested role for any subsequent retry, but don't reopen the current player.
         playbackState.localRewind = enabled
         retainedPreviewForProviderRewind = enabled && providerOnly

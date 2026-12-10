@@ -136,6 +136,7 @@ public protocol LiveChannelEngine: VideoEngine {
     func loadChannel(_ input: LiveChannelInput, localRewind: Bool) async throws
     func loadChannel(_ input: LiveChannelInput, localRewind: Bool, preparesRewind: Bool) async throws
     func promoteLocalRewind() -> Bool
+    func demoteLocalRewind() -> Bool
     func loadLive(url: URL, httpHeaders: [String: String]) async
     func loadArchive(url: URL, httpHeaders: [String: String], requestedDuration: TimeInterval?) async throws
     func seekToLiveEdge() async
@@ -146,6 +147,7 @@ public protocol LiveChannelEngine: VideoEngine {
 
 public extension LiveChannelEngine {
     func promoteLocalRewind() -> Bool { false }
+    func demoteLocalRewind() -> Bool { false }
     func loadChannel(_ input: LiveChannelInput, localRewind: Bool, preparesRewind: Bool) async throws {
         try await loadChannel(input, localRewind: localRewind)
     }

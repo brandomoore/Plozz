@@ -68,7 +68,12 @@ final class IPTVContinuityHostedTests: XCTestCase {
 
     func testPlayingRawPreviewExpandsWithoutReopeningAndReplaysPostExpansionFrames() async throws {
         try await exercise(fragmented: false, observationSeconds: 58, localRewind: true, raw: true,
-                           promotesRawPreview: true)
+                           promotesPreview: true)
+    }
+
+    func testPlayingShortHLSPreviewExpandsAndReplaysEvictedFramesWithoutReopening() async throws {
+        try await exercise(fragmented: false, fault: .evictHistory, observationSeconds: 58, localRewind: true,
+                           promotesPreview: true)
     }
     #endif
 
@@ -129,7 +134,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
     private func exercise(
         fragmented: Bool, fault: RollingIPTVSource.Fault = .none, observationSeconds: Int = 25,
         buffer: LivePlaybackBuffer = .automatic, localRewind: Bool = false, windowSegments: Int? = nil,
-        raw: Bool = false, promotesRawPreview: Bool = false, checksDisplayPromotion: Bool = false
+        raw: Bool = false, promotesPreview: Bool = false, checksDisplayPromotion: Bool = false
     ) async throws {
         let verifiesLanding = fault == .evictHistory || (raw && localRewind && fault == .none)
         let verifiesShortNativeSeek = windowSegments.map { Double($0 * 2) < 60 } ?? false
@@ -178,8 +183,8 @@ final class IPTVContinuityHostedTests: XCTestCase {
         let model = LiveChannelPlayerModel(
             engine: decoder, channelID: channel.id,
             input: .stream(url: url, httpHeaders: [:]),
-            localRewind: localRewind && !verifiesShortNativeSeek && !promotesRawPreview,
-            preparesRewind: promotesRawPreview,
+            localRewind: localRewind && !verifiesShortNativeSeek && !promotesPreview,
+            preparesRewind: promotesPreview || verifiesShortNativeSeek,
             isAudible: false, allowsDisplayMatching: false
         )
         defer { model.stop() }
@@ -277,7 +282,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
                 changedFrames += 1
                 if verifiesShortNativeSeek { historicalFingerprints.insert(fingerprint) }
                 // Sample beyond the transport's oldest-segment margin even when history starts at expansion.
-                let sampleStart = promotesRawPreview ? 22 : 12
+                let sampleStart = promotesPreview ? 22 : 12
                 if verifiesLanding, let firstFrame, now > firstFrame + .seconds(sampleStart),
                    now < firstFrame + .seconds(sampleStart + 4) {
                     if rewindTarget == nil { rewindTarget = engine.liveSnapshot.position }
@@ -292,10 +297,12 @@ final class IPTVContinuityHostedTests: XCTestCase {
                 promotedAt = now
                 model.setDisplayMatchingAllowed(true)
             }
-            if promotesRawPreview, !model.localRewind, let firstFrame, now >= firstFrame + .seconds(6) {
+            if promotesPreview, !model.localRewind, let firstFrame, now >= firstFrame + .seconds(6) {
                 XCTAssertNil(engine.liveSnapshot.seekableRange)
+                let item = engine.nowPlayingPlayer?.currentItem
                 await model.changeSource(channelID: channel.id, input: .stream(url: url, httpHeaders: [:]),
                                          localRewind: true)
+                if !raw { XCTAssertTrue(engine.nowPlayingPlayer?.currentItem === (try XCTUnwrap(item))) }
                 XCTAssertTrue(model.localRewind)
                 XCTAssertEqual(source.counts.opens, 1)
             }
@@ -621,6 +628,7 @@ final class LiveTuneTimingHostedTests: XCTestCase {
 
         let selected = ContinuousClock.now
         let (lease, url) = try await open()
+        await lease.preconnectIfSupported()
         do {
             try await observe(format, channelID: channelID, pair: pair, rewind: rewind,
                               url: url, selected: selected, observeSeconds: observeSeconds, controller: controller)
@@ -635,8 +643,10 @@ final class LiveTuneTimingHostedTests: XCTestCase {
                                 selected: ContinuousClock.Instant, observeSeconds: Int,
                                 controller: UIViewController) async throws {
         let engine = try PlozzigenVideoEngine(liveBufferPreference: { .automatic })
+        let preview = ProcessInfo.processInfo.environment["PLOZZ_TUNE_PREVIEWS"] == "1"
         let model = LiveChannelPlayerModel(engine: LibraryLiveChannelEngine(engine: engine), channelID: channelID,
-                                           input: .stream(url: url, httpHeaders: [:]), localRewind: rewind,
+                                           input: .stream(url: url, httpHeaders: [:]), localRewind: rewind && !preview,
+                                           preparesRewind: rewind && preview,
                                            isAudible: false, allowsDisplayMatching: false)
         defer { model.stop() }
         let view = engine.makeVideoOutputView()
@@ -673,7 +683,7 @@ final class LiveTuneTimingHostedTests: XCTestCase {
         print("LIVE_TUNE format=\(format) pair=\(pair) rewind=\(rewind) route=\(engine.liveSnapshot.route)"
               + " select_ms=\(milliseconds(selected.duration(to: picture)))"
               + " engine_ms=\(milliseconds(engineStart.duration(to: picture)))"
-              + " gap_ms=\(milliseconds(gap)) frames=\(frames)")
+              + " gap_ms=\(milliseconds(gap)) frames=\(frames) preview=\(preview)")
         model.stop()
         await model.engine.drainTransport()
     }
@@ -739,7 +749,7 @@ final class InternalLiveTuneHostedTests: XCTestCase {
     }
 }
 
-private final class RollingIPTVSource: @unchecked Sendable {
+final class RollingIPTVSource: @unchecked Sendable {
     enum Fault: String { case none, delayedSegment, expiredSession, guide, disconnect, longSession, evictHistory }
     private let lock = NSLock()
     private let fault: Fault

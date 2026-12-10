@@ -130,11 +130,16 @@ final class PlozzigenLiveSourceProbe: Sendable {
         } onCancel: { cancel() }
     }
 
-    func inspect(url: URL, headers: [String: String], forLocalRewind: Bool) async throws -> Inspection {
+    func inspect(url: URL, headers: [String: String], forLocalRewind: Bool,
+                 cachedRoute: PlaylistRoute? = nil) async throws -> Inspection {
         let format: Format
         let route: PlaylistRoute
         try Task.checkCancellation()
-        if headers.isEmpty, let cached = Self.relayPlaylistRoute(url, forLocalRewind: forLocalRewind) {
+        let cached: PlaylistRoute?
+        if let cachedRoute { cached = cachedRoute }
+        else if headers.isEmpty { cached = await Self.relayPlaylistRoute(url, forLocalRewind: forLocalRewind) }
+        else { cached = nil }
+        if let cached {
             format = .hls
             route = cached
         } else {
@@ -151,7 +156,7 @@ final class PlozzigenLiveSourceProbe: Sendable {
         return Inspection(format: format, localHLS: child?.1 == .local, advertisesVideo: advertisesVideo)
     }
 
-    private static func relayPlaylistRoute(_ url: URL, forLocalRewind: Bool) -> PlaylistRoute? {
+    @concurrent static func relayPlaylistRoute(_ url: URL, forLocalRewind: Bool) async -> PlaylistRoute? {
         guard let root = PlaybackDeliveryFailure.state(for: url)?.recentLivePlaylist else { return nil }
         guard forLocalRewind, !root.nativeOnly, let text = String(data: root.data, encoding: .utf8)
         else { return .native }
@@ -187,7 +192,7 @@ final class PlozzigenLiveSourceProbe: Sendable {
             // the rewritten playlist before sending headers, so don't iterate its body again.
             if root, headers.isEmpty, response.statusCode == 200, response.url == url,
                response.mimeType == "application/vnd.apple.mpegurl",
-               let cached = Self.relayPlaylistRoute(url, forLocalRewind: readPlaylist) {
+               let cached = await Self.relayPlaylistRoute(url, forLocalRewind: readPlaylist) {
                 try Task.checkCancellation()
                 return (.hls, cached)
             }

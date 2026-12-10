@@ -2674,6 +2674,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             let prepared = playback.preparation.current
             fadingGuidePreviewID = previewStyle == .behindGuide && showsGuideVideo
                 && prepared?.channel.id == id && archiveProgram == nil ? prepared?.id : nil
+            HandoffDiagnostics.emit("LIVE_TV event=watchSelect playingBehindGuide=\(fadingGuidePreviewID != nil)")
         }
         #endif
         // Kick off playback preparation immediately; compute large channel-up/down sequences off
