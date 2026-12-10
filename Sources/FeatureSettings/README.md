@@ -1342,9 +1342,10 @@ watch history and planning-list behavior are documented in
   an inline title, and page actions share one row. The outer More bar is hidden
   only while showing a destination and restored on return. Direct tabs keep their
   normal title styles; deeper pages keep their own back navigation.
-  The bridge resolves destinations from native `UITab` objects when present:
-  newer iOS versions leave the legacy `viewControllers` array empty. More-row
-  interception and destination matching must use the same controller inventory.
+  The bridge matches an existing controller to its native `UITab` through
+  `controller.tab`. It identifies direct pages by their visible bar items and
+  attached controllers, without asking tabs to create pages during layout or
+  selection. It uses the legacy controller inventory only when there are no native tabs.
   Downloads composes the shared Back item inside its page toolbar so its actions
   do not displace the shell's root navigation control.
   Library tabs use the same content-kind icons as tvOS and library names without

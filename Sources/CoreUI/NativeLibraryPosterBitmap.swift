@@ -129,10 +129,16 @@ enum NativePosterArtworkBitmap {
         }
     }
 
-    static let placeholder = UIGraphicsImageRenderer(size: CGSize(width: 2, height: 3)).image {
-        UIColor.darkGray.setFill()
-        $0.fill(CGRect(x: 0, y: 0, width: 2, height: 3))
-    }
+    static let placeholder: UIImage = {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let bounds = CGRect(x: 0, y: 0, width: 1, height: 1)
+        return UIGraphicsImageRenderer(bounds: bounds, format: format).image {
+            UIColor.darkGray.setFill()
+            $0.fill(bounds)
+        }
+    }()
 
     static func focusCrop(for size: CGSize) -> CGSize {
         guard size.width > 0, size.height > 0 else { return .zero }
@@ -145,7 +151,8 @@ enum NativePosterArtworkBitmap {
     private static var placeholderBytes = 0
 
     static func placeholder(size: CGSize, scale: CGFloat, clipsToArtwork: Bool = true) -> UIImage {
-        let key = "\(size.width)x\(size.height)@\(scale):\(clipsToArtwork)"
+        guard clipsToArtwork else { return placeholder }
+        let key = "\(size.width)x\(size.height)@\(scale)"
         if let index = placeholders.firstIndex(where: { $0.key == key }) {
             let entry = placeholders.remove(at: index)
             placeholders.append(entry)

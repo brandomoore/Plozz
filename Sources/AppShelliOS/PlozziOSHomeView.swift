@@ -306,6 +306,8 @@ struct PlozziOSHomeView: View {
     @State private var rowBrowser: HomeRowBrowseModel?
     @State private var showingHomeCustomization = false
     @State private var showingUpcoming = false
+    // The feed can temporarily remove a row during reconnect. Keep only its leading ID in this Home.
+    @State private var releasePositions: [HomeRowID: UpcomingRelease.ID] = [:]
     @State private var editingHomeRow: PlozziOSHomeRowSettingsRoute?
     @State private var heroFreshnessRefresh = HeroFreshnessRefreshDriver()
     private let appModel: PlozziOSAppModel
@@ -1038,9 +1040,14 @@ struct PlozziOSHomeView: View {
                             )
                         }
                     case let .releases(releases):
-                        UpcomingHomeRow(title: presentation.choice.displayName, releases: releases,
-                                        layout: presentation.appearance.style, spoilers: appModel.settings.spoilers.settings) {
+                        let row = UpcomingHomeRow(title: presentation.choice.displayName, releases: releases,
+                                                  layout: presentation.appearance.style, spoilers: appModel.settings.spoilers.settings) {
                             showingUpcoming = true
+                        }
+                        if presentation.appearance.style == nil || presentation.appearance.style == .featured {
+                            row.modifier(PlozziOSHomeReleasePosition(releases: releases, leadingID: $releasePositions[presentation.id]))
+                        } else {
+                            row
                         }
                     case let .library(row):
                         PlozziOSHomeLibraryPresentationRow(
