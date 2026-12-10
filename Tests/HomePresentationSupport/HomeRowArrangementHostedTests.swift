@@ -4248,7 +4248,9 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                                       datePrecision: .dateOnly, kind: .digital, interests: [.watchlist])
         let decoded = await ArtworkImageCache.shared.image(for: .remote(url), variant: .posterCard)
         XCTAssertNotNil(decoded)
-        for (variant, seam) in [(UpcomingReflectionPreview.current, 159), (.taller, 151)] {
+        let seam = 159
+        var reference = [Int]()
+        for variant in [UpcomingReflectionPreview.current, .blended] {
             var sharp = [Int]()
             for reduced in [true, false] {
                 try await withWindow(size: size) {
@@ -4267,6 +4269,18 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                     }
                     if reduced {
                         sharp = contrast
+                        if variant == .current {
+                            reference = contrast
+                        } else {
+                            // White stripe against black: contrast measures how much of the artwork is still visible.
+                            XCTAssertLessThan(sharp[4], reference[4] - 25)
+                            XCTAssertGreaterThan(sharp[4], reference[4] - 55)
+                            XCTAssertEqual(sharp[178], reference[178], accuracy: 3, "The foot must not get darker.")
+                            for row in 5..<178 {
+                                XCTAssertTrue((-1...5).contains(sharp[row - 1] - sharp[row]),
+                                              "Abrupt brightness change at row \(row)")
+                            }
+                        }
                         let marker = (100..<180).filter { row in
                             let index = (row * 2 * bitmap.width + 156) * 4
                             return Int(pixels[index]) - Int(pixels[index + 1]) > 25

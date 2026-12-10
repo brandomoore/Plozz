@@ -15,7 +15,7 @@ struct UpcomingReflectionComparison: ViewModifier {
         if isEnabled {
             VStack(spacing: PlozziOSMediaRailLayout.sectionGap(metrics: metrics)) {
                 content.environment(\.upcomingReflectionPreview, .current)
-                content.environment(\.upcomingReflectionPreview, .taller)
+                content.environment(\.upcomingReflectionPreview, .blended)
             }
         } else {
             content

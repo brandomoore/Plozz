@@ -10,24 +10,46 @@ import AppKit
 #endif
 
 public enum UpcomingReflectionPreview: String, Sendable {
-    case current = "A", taller = "B"
+    case current = "A", blended = "B"
 }
 
 public extension EnvironmentValues {
     @Entry var upcomingReflectionPreview: UpcomingReflectionPreview?
 }
 
-public enum FeaturedCardLayout {
-    static let scrimStops: [(location: CGFloat, opacity: Double)] = [(0.35, 0), (0.65, 0.42), (1, 0.88)]
+private enum FeaturedCardScrim {
+    case featured, release, blendedRelease
 
-    static func scrimOpacity(at position: CGFloat) -> Double {
-        for (start, end) in zip(scrimStops, scrimStops.dropFirst()) where position <= end.location {
+    typealias Stop = (location: CGFloat, opacity: Double)
+    private static let featuredStops: [Stop] = [(0.35, 0), (0.65, 0.42), (1, 0.88)]
+    private static let releaseStops: [Stop] = featuredStops.map {
+        ($0.location, $0.opacity * ContinueWatchingCardShape.scrimDepth)
+    }
+    // Redistribute the existing footer shading rather than stacking a second scrim on it.
+    private static let blendedStops: [Stop] = (0...8).map { index in
+        let y = CGFloat(index) / 8
+        let top = 0.16
+        return (y, top + (releaseStops.last!.opacity - top) * ArtworkGradientRamp.eased(y, bias: 1))
+    }
+
+    var stops: [Stop] {
+        switch self {
+        case .featured: Self.featuredStops
+        case .release: Self.releaseStops
+        case .blendedRelease: Self.blendedStops
+        }
+    }
+
+    func opacity(at position: CGFloat) -> Double {
+        for (start, end) in zip(stops, stops.dropFirst()) where position <= end.location {
             let progress = min(1, max(0, (position - start.location) / (end.location - start.location)))
             return start.opacity + Double(progress) * (end.opacity - start.opacity)
         }
-        return scrimStops.last!.opacity
+        return stops.last!.opacity
     }
+}
 
+public enum FeaturedCardLayout {
     public static func releaseRail(
         viewportWidth: CGFloat, leadingInset: CGFloat, metrics: PlozzMetrics, cardStyle: CardStyle, isPhone: Bool
     ) -> (size: CGSize, spacing: CGFloat) {
@@ -168,8 +190,12 @@ public struct FeaturedCardArtwork<Video: View>: View {
 
     private var releasePictureHeight: CGFloat? {
         guard release != nil else { return nil }
-        let mirrorLine = reflectionPreview == .taller ? 0.84 : ContinueWatchingCardShape.mirrorLine
-        return max(1, size.height * mirrorLine)
+        return max(1, size.height * ContinueWatchingCardShape.mirrorLine)
+    }
+
+    private var scrimStyle: FeaturedCardScrim {
+        guard release != nil else { return .featured }
+        return reflectionPreview == .blended ? .blendedRelease : .release
     }
 
     private var artwork: FallbackAsyncImage<FeaturedCardPicture, MediaArtworkPlaceholder> {
@@ -248,7 +274,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
                     HStack(alignment: .lastTextBaseline, spacing: size.width * 0.04) {
                         VStack(alignment: .leading, spacing: 12) {
                             FeaturedCardLogo(item: item, title: title, size: size, artwork: resolvedArtwork,
-                                             releasePictureHeight: releasePictureHeight)
+                                             releasePictureHeight: releasePictureHeight, scrim: scrimStyle)
                             Text(release.cardCue)
                                 .font(.system(size: metrics.resumeChipFontSize, weight: .medium))
                                 .foregroundStyle(.white.opacity(0.9))
@@ -303,10 +329,9 @@ public struct FeaturedCardArtwork<Video: View>: View {
     private func scrim(outset: CGFloat) -> some View {
         let height = size.height + 2 * outset
         // Extend the edge colors without moving the fade inside the artwork.
-        return LinearGradient(stops: FeaturedCardLayout.scrimStops.map {
+        return LinearGradient(stops: scrimStyle.stops.map {
             .init(color: .black.opacity($0.opacity), location: ($0.location * size.height + outset) / height)
         }, startPoint: .top, endPoint: .bottom)
-            .opacity(release == nil ? 1 : ContinueWatchingCardShape.scrimDepth)
             .frame(width: size.width + 2 * outset, height: height)
             .frame(width: size.width, height: size.height)
     }
@@ -359,6 +384,7 @@ private struct FeaturedCardLogo: View {
     let size: CGSize
     let artwork: ArtworkReference?
     var releasePictureHeight: CGFloat?
+    var scrim: FeaturedCardScrim = .featured
     private var compact: Bool { releasePictureHeight != nil }
     @Environment(\.plozzMetrics) private var metrics
     @State private var logoTone: ResolvedLogoTone?
@@ -370,6 +396,7 @@ private struct FeaturedCardLogo: View {
         let frame: CGRect
         let size: CGSize
         let pictureHeight: CGFloat?
+        let scrim: FeaturedCardScrim
     }
 
     private var needsHelp: Double? {
@@ -399,7 +426,7 @@ private struct FeaturedCardLogo: View {
         }
         .environment(\.colorScheme, .dark)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("featured-card")) } action: { frame = $0 }
-        .task(id: SampleRequest(artwork: artwork, frame: frame, size: size, pictureHeight: releasePictureHeight)) {
+        .task(id: SampleRequest(artwork: artwork, frame: frame, size: size, pictureHeight: releasePictureHeight, scrim: scrim)) {
             artworkTone = nil
             #if canImport(UIKit)
             guard let artwork, !frame.isEmpty, size.width > 0, size.height > 0,
@@ -424,8 +451,7 @@ private struct FeaturedCardLogo: View {
             )
             guard !Task.isCancelled else { return }
             if let sample {
-                let remaining = 1 - FeaturedCardLayout.scrimOpacity(at: frame.midY / size.height)
-                    * (compact ? ContinueWatchingCardShape.scrimDepth : 1)
+                let remaining = 1 - scrim.opacity(at: frame.midY / size.height)
                 artworkTone = HeroBackgroundSample(
                     red: sample.red * remaining, green: sample.green * remaining,
                     blue: sample.blue * remaining, luminance: sample.luminance * remaining

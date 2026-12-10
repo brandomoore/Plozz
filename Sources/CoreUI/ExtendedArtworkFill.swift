@@ -233,7 +233,7 @@ public struct ExtendedArtworkFill<Picture: View>: View {
                     reflectionBlur(geometry, radius: geometry.reflectionHeight * 0.12, from: 0, to: 0.55)
                     reflectionBlur(geometry, radius: geometry.reflectionHeight * 0.32, from: 0.2, to: 1)
                 } else if softensFoot {
-                    // Same blur for both preview heights. Most of the blend lands in the last fifth.
+                    // Most of the blend lands in the last fifth of the reflection.
                     reflectionBlur(geometry, radius: 3, from: 0, to: 1, peak: 0.75, bias: 8)
                 }
             }

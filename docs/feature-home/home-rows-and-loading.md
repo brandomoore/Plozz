@@ -337,8 +337,10 @@ fallback title. It uses the same text size as Continue Watching's episode
 label, but with medium rather than semibold weight.
 A subtle gradient replaces a solid text background.
 On iPhone, the `upcoming-reflection-ab` Debug build shows the built-in default
-row twice with the same releases. A mirrors the usual bottom 12% of the card;
-B mirrors 16%. Both gradually soften only the reflection toward its foot.
+row twice with the same releases. Both mirror the bottom 12% of the card and
+gradually soften only the reflection toward its foot. A keeps the original
+scrim. B dims the top slightly and eases across the full image to the same
+footer darkness, without dimming the logo, cue, or date.
 Reduce Transparency keeps both sharp. The comparison does not change saved rows.
 The date has two lines: an abbreviated weekday for the viewer’s current calendar
 week, or an abbreviated month otherwise, above the day number. The lines align
