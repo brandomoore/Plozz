@@ -168,14 +168,16 @@ public final class LiveTVPreviewController {
         cancelPendingPreview()
     }
 
-    public func stop() {
+    public func stop(preservingGuideReturn: Bool = false) {
         cancelPendingPreview()
         focusedChannelID = nil
         isExpanded = false
         isWatchingInline = false
-        isRestoringGuideFocus = false
+        if !preservingGuideReturn || !isRestoringGuideFocus {
+            isRestoringGuideFocus = false
+            watchOrigin = nil
+        }
         hasExplicitPlayback = false
-        watchOrigin = nil
         model.stop()
     }
 

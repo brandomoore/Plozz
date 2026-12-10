@@ -9,7 +9,7 @@ public extension EnvironmentValues {
 }
 
 public enum LiveTVPreviewHandoff {
-    case none, fadingGuide, readyForCover
+    case none, dismissingGuide, readyForCover
 }
 
 public struct LiveTVPreviewActivity: Equatable {

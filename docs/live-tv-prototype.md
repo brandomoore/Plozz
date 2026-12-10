@@ -67,11 +67,13 @@ On Apple TV, live channel previews can play behind the guide or in a rounded
 top-right picture aligned with the guide's right inset and vertically centered
 in the programme header. The corner preview fits the channel's display aspect
 ratio without cropping; fullscreen keeps the viewer's zoom setting.
-Opening a channel already playing behind the guide fades the guide in place
-and reveals the transport over the same fullscreen picture. Back fades the
-guide back over that picture when previews remain enabled after watching.
-The fade does not delay a new tune. For software-decoded channels, Select
-expands local rewind retention and Back returns it to a bounded playback
+Select slides the guide down and Back brings it up, whether
+the selected live channel is already playing or still loading. Only native
+fullscreen presentation waits for the guide; a new tune starts immediately.
+A video already playing behind the guide stays fullscreen throughout both
+slides when previews remain enabled after watching. Reduce Motion removes
+the slide. For software-decoded channels, Select expands local rewind
+retention and Back returns it to a bounded playback
 cushion without replacing the decoder or changing the selected live delay.
 Apple TV still controls actual display-mode changes through its Match Content settings.
 Without a visible live preview, the upper trailing corner can show the focused
@@ -2017,8 +2019,8 @@ protects programme details and a continuous bottom fade blends through the
 translucent upper guide into the solid page background.
 The picture remains anchored while either guide axis scrolls. The backdrop
 extends through the safe-area margins; only text and controls receive the
-navigation rail's leading inset. Selecting a ready preview slides/fades the guide
-away and expands the existing surface to unobscured, aspect-fit playback.
+navigation rail's leading inset. On Apple TV the guide slides away from the
+picture, not the other way around. Its movement does not depend on first-frame readiness.
 Back returns to the guide without clearing its filters or restarting playback.
 Reduced Motion removes the spatial animation.
 On Apple TV, Search and surrounding navigation remain unavailable during the

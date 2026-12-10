@@ -461,6 +461,9 @@ struct LiveTVRootFixture: View {
     private var guideContent: some View {
         navigationContent
         .environment(profiles)
+        .transformEnvironment(\._accessibilityReduceMotion) {
+            if ProcessInfo.processInfo.arguments.contains("--guide-reduce-motion") { $0 = true }
+        }
         .transformEnvironment(\.plozzNavigationContentInset) {
             if ProcessInfo.processInfo.arguments.contains("--multiview-navigation-insets") { $0 = 100 }
         }
@@ -498,6 +501,11 @@ struct LiveTVRootFixture: View {
                     Text(verbatim: "Picture motion")
                         .accessibilityIdentifier("multiview-fixture-picture-motion")
                         .accessibilityValue(state.engines.map(\.motionFrames).joined(separator: "|"))
+                    if ProcessInfo.processInfo.arguments.contains("--loading-guide-preview"),
+                       let firstLoad = state.engines.first?.firstLoadTime {
+                        Text(verbatim: "First load").accessibilityIdentifier("guide-first-load")
+                            .accessibilityValue(String(firstLoad))
+                    }
                 }
             }
             .padding(.top, 16)
@@ -573,7 +581,8 @@ private struct MultiviewFocusDiagnostics: UIViewRepresentable {
             if ProcessInfo.processInfo.arguments.contains("--motion-fixture") {
                 guideMotion.frame = report.frame.offsetBy(dx: 0, dy: -44)
                 window.addSubview(guideMotion)
-                if ProcessInfo.processInfo.arguments.contains("--playing-guide-preview") {
+                if ProcessInfo.processInfo.arguments.contains("--playing-guide-preview")
+                    || ProcessInfo.processInfo.arguments.contains("--loading-guide-preview") {
                     continuity.frame = report.frame.offsetBy(dx: 0, dy: -66)
                     window.addSubview(continuity)
                 }
@@ -644,7 +653,9 @@ private struct MultiviewFocusDiagnostics: UIViewRepresentable {
             }
             let sample = [frame.minX, frame.minY, frame.width, frame.height, opacity]
             guard guideSamples.last?.prefix(5).elementsEqual(sample) != true else { return }
-            guideSamples.append(sample + [CGFloat(CACurrentMediaTime())])
+            let cover = window.rootViewController?.presentedViewController?.viewIfLoaded
+            let covered = cover?.window === window && cover?.isHidden == false
+            guideSamples.append(sample + [CGFloat(CACurrentMediaTime()), covered ? 1 : 0])
             if guideSamples.count > 1_024 { guideSamples.removeFirst() }
             guideMotion.accessibilityValue = guideSamples.map {
                 $0.map { String(format: "%.3f", Double($0)) }.joined(separator: ",")
@@ -737,7 +748,9 @@ private struct MultiviewFocusDiagnostics: UIViewRepresentable {
 
 private struct LiveTVRootFixtureSettings: LiveTVViewSettingsStoring {
     func load() -> LiveTVViewSettings {
-        .init(autoPreview: ProcessInfo.processInfo.arguments.contains("--playing-guide-preview"), hasChosenAutoPreview: true)
+        let arguments = ProcessInfo.processInfo.arguments
+        return .init(autoPreview: arguments.contains("--playing-guide-preview"), hasChosenAutoPreview: true,
+                     previewStyle: arguments.contains("--corner-guide-preview") ? .topRight : nil)
     }
     func save(_ settings: LiveTVViewSettings) {}
 }
@@ -938,6 +951,7 @@ private final class MultiviewFixtureEngine: LiveChannelEngine {
     }
     var loads = 0
     var stops = 0
+    private(set) var firstLoadTime: CFTimeInterval?
     var audible = false
     var audioActivations = 0
     var liveSnapshot = LiveChannelEngineSnapshot(
@@ -948,11 +962,12 @@ private final class MultiviewFixtureEngine: LiveChannelEngine {
 
     init(number: Int) {
         self.number = number
-        if number > 1, ProcessInfo.processInfo.arguments.contains("--loading-multiview-fixture") {
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("--loading-guide-preview") || (number > 1 && arguments.contains("--loading-multiview-fixture")) {
             liveSnapshot.firstFrameReady = false
             liveSnapshot.phase = .loading
         }
-        if ProcessInfo.processInfo.arguments.contains("--visual-focus-fixture") {
+        if arguments.contains("--visual-focus-fixture") {
             audioTracks = [
                 MediaTrack(id: 1, kind: .audio, displayTitle: "English", language: "eng"),
                 MediaTrack(id: 2, kind: .audio, displayTitle: "French", language: "fra")
@@ -987,6 +1002,7 @@ private final class MultiviewFixtureEngine: LiveChannelEngine {
         onProgress?()
     }
     func loadLive(url: URL, httpHeaders: [String: String]) async {
+        if firstLoadTime == nil { firstLoadTime = CACurrentMediaTime() }
         loads += 1
         status = .ready
         label.text = "Engine \(number) loads \(loads)"

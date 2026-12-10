@@ -928,7 +928,7 @@ public struct LiveChannelPlayerView: View {
 
     private var wantsNativeFullscreen: Bool {
         #if os(tvOS)
-        usesNativeFullscreen && isExpanded && isActive && isAuthorized && previewHandoff != .fadingGuide
+        usesNativeFullscreen && isExpanded && isActive && isAuthorized && previewHandoff != .dismissingGuide
             && workspace?.isPresented != true && workspace?.isHostingFullscreen != true
         #else
         false

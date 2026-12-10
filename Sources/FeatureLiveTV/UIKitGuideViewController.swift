@@ -789,9 +789,9 @@ struct PrototypeUIKitGuide: UIViewControllerRepresentable {
         handle.controller = controller
         #if os(tvOS)
         controller.requestNativeFocus = context.environment.plozzNativeControlFocusRequest
-        // A newly watched channel can insert a Recent section while the guide is fading away.
+        // A newly watched channel can insert a Recent section while the guide slides away.
         // Apply the newest rows when it returns, not underneath its dismissal animation.
-        if context.environment.liveTVPreviewHandoff == .fadingGuide { return }
+        if context.environment.liveTVPreviewHandoff == .dismissingGuide { return }
         #endif
         let env = UIKitGuideEnvironment(
             context.environment,

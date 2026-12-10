@@ -245,16 +245,15 @@ public final class LiveTVPlaybackCoordinator {
         if !active { stop() }
     }
 
-    /// - Parameter suppressingPreviewOf: a channel auto-preview must not
-    ///   restart until focus moves to another one — the one just left, when the
-    ///   viewer asked for no picture behind the guide.
-    public func stop(suppressingPreviewOf channelID: String? = nil) {
+    /// On a guide return, keep the focus destination but do not restart the
+    /// stopped channel as a preview until focus moves to another channel.
+    public func stop(returningToGuideFrom channelID: String? = nil) {
         lifecycle = UUID()
         suppressPreview(of: channelID ?? pendingWatchChannelID ?? previewTaskChannelID)
         cancelWatch()
         cancelPreviewPreparation()
         preparation.stop()
-        preview.stop()
+        preview.stop(preservingGuideReturn: channelID != nil)
         retirePresentation()
     }
 
@@ -349,6 +348,10 @@ public final class LiveTVPlaybackCoordinator {
             hasPlayerPresentation = true
             return
         }
+        // Observing an already-stopped player is not another playback end.
+        // Its guide may still be restoring focus with no video behind it.
+        if !hasPlayerPresentation, model.playingChannelID == nil, preview.isRestoringGuideFocus,
+           preview.watchOrigin != nil { return }
         if hasPlayerPresentation { retirePresentation() }
         model.stop()
         // A terminal old player callback must not cancel a different candidate.

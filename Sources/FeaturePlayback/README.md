@@ -834,8 +834,9 @@ The retained preview clears its local exit veil after collapse. Profile
 dynamic-range and frame-rate fade preferences apply; guide channel browsing,
 secondary multiview panes, and mobile playback do not acquire an HDMI veil.
 Opening the same SDR channel already playing behind the guide keeps its renderer
-on screen while the guide fades away. The window holds the renderer until the
-native fullscreen host can display it; expansion alone does not raise a black
+on screen while the guide slides down. Selecting a channel that is still loading
+uses the same guide movement without delaying the load. The window holds a
+playing renderer until the native fullscreen host can display it; expansion alone does not raise a black
 veil. The **Frame rate** veil can cover an observed tvOS mode
 switch, but returning to the guide without one does not start an exit fade.
 Other known SDR entries and exits use only the **Frame rate** fade preference,
