@@ -1564,8 +1564,9 @@ watch history and planning-list behavior are documented in
   Illustrated groups use 16pt padding on every side and a 16pt gap without a
   divider between previews and controls, including Theme, Cards and Navigation.
   Ordinary form groups share that 16pt inset and a concentric 12pt focus radius.
-  Illustrated cards derive their outer chrome from the same contained radius and
-  do not scale through the inset on focus; standalone/onboarding cards are unchanged.
+  Illustrated groups wrap the standard 28pt preview card in a 44pt outer corner.
+  Artwork retains its 16pt radius inside the card's 12pt padding. Focus and
+  selection follow the same card outline without scaling through the group inset.
   Group headings, compact labels, toggle/stepper labels, helper copy and ordinary
   separators use one 28pt leading text keyline. Static copy inherits its inset
   from the group; already-padded control labels consume it instead of doubling it.

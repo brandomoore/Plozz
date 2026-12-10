@@ -212,6 +212,7 @@ private struct ThemeCardButtonBody: View {
     let cornerRadius: CGFloat
     @Environment(\.isFocused) private var isFocused
     @Environment(\.settingsFormTextInset) private var textInset
+    @Environment(\.settingsContainedCornerRadius) private var containedCornerRadius
 
     private var isContained: Bool {
         #if os(tvOS)
@@ -222,7 +223,7 @@ private struct ThemeCardButtonBody: View {
     }
 
     private var corner: CGFloat {
-        isContained ? SettingsRowMetrics.formRowCornerRadius : cornerRadius
+        isContained ? containedCornerRadius : cornerRadius
     }
 
     var body: some View {

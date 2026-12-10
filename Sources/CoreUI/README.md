@@ -781,7 +781,8 @@ Density, Dynamic Type, and the minimum height follow the same shared metric.
 - **Settings form geometry** — `settingsFormRowLayout()` gives links, On/Off
   rows, and compact inline steppers the same content padding and minimum height.
   TV form groups use a uniform 16pt focus inset. The contained focus radius is
-  the 28pt group radius minus that inset (12pt), including illustrated groups.
+  the group radius minus that inset: 12pt for ordinary rows, 28pt for illustrated
+  groups so their 16pt artwork corners stay concentric inside the card's 12pt padding.
   Headings, compact labels, helper copy and ordinary dividers share the control
   text keyline: 16pt group inset plus 12pt row padding. Groups provide
   `settingsFormTextInset`; `settingsFormTextLayout()` consumes it for static
