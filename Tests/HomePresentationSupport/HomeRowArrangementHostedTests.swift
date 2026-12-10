@@ -4133,14 +4133,15 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         }
     }
 
-    func testReleaseFooterKeepsTheSameSharpReflectionWithOrWithoutReducedTransparency() async throws {
+    func testReleaseFooterMatchesContinueWatchingMirrorLineWithOrWithoutReducedTransparency() async throws {
+        let cardSize = CGSize(width: 240, height: 180)
         let url = try XCTUnwrap(URL(string: "https://release-preview.invalid/\(UUID()).png"))
         let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
         let art = UIGraphicsImageRenderer(size: CGSize(width: 480, height: 360)).image { ctx in
             UIColor.blue.setFill()
             ctx.fill(CGRect(x: 0, y: 0, width: 480, height: 360))
             UIColor.red.setFill()
-            ctx.fill(CGRect(x: 0, y: 202, width: 480, height: 32))
+            ctx.fill(CGRect(x: 0, y: 300, width: 480, height: 16))
         }
         try seedArtwork(art, at: url, in: cache)
         defer { cache.removeCachedResponse(for: URLRequest(url: url)) }
@@ -4150,8 +4151,8 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                                       datePrecision: .dateOnly, kind: .digital, interests: [.watchlist])
         var standardPeaks: [Int] = []
         for reduced in [false, true] {
-            try await withWindow {
-                FeaturedCardArtwork(item: item, size: CGSize(width: 240, height: 180), release: release) { EmptyView() }
+            try await withWindow(size: cardSize) {
+                FeaturedCardArtwork(item: item, size: cardSize, release: release) { EmptyView() }
                     .environment(\.plozzReduceTransparency, reduced)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .ignoresSafeArea()
@@ -4164,16 +4165,23 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                     let pixels = try self.rgba(bitmap)
                     let x = bitmap.width / 2
                     var peak = 0
+                    var stripeRows = IndexSet()
                     redPeaks = []
                     for y in 0..<bitmap.height {
                         let offset = (y * bitmap.width + x) * 4
                         let red = Int(pixels[offset]), blue = Int(pixels[offset + 2])
                         if red > 20, red * 4 > blue {
+                            stripeRows.insert(y)
                             peak = max(peak, red)
                         } else if peak > 0 {
                             redPeaks.append(peak)
                             peak = 0
                         }
+                    }
+                    if redPeaks.count == 2, let first = stripeRows.first, let last = stripeRows.last {
+                        let mirrorY = CGFloat(first + last) / (2 * image.scale)
+                        XCTAssertEqual(mirrorY, cardSize.height * ContinueWatchingCardShape.mirrorLine, accuracy: 2,
+                                       "The midpoint between stripes must match the Continue Watching mirror line.")
                     }
                 } while redPeaks.isEmpty && ContinuousClock.now < deadline
                 XCTAssertEqual(redPeaks.count, 2, "The source stripe and its reflection must both be visible.")

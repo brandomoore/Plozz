@@ -159,9 +159,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
 
     private var releasePictureHeight: CGFloat? {
         guard release != nil else { return nil }
-        // Reserve the footer before the wordmark arrives, without growing the rail.
-        let footer = max(size.height * 0.32, metrics.cardTitleFontSize * 2.8 + metrics.resumeChipInset)
-        return max(1, size.height - min(footer, size.height / 2))
+        return max(1, size.height * ContinueWatchingCardShape.mirrorLine)
     }
 
     private var artwork: FallbackAsyncImage<FeaturedCardPicture, MediaArtworkPlaceholder> {
