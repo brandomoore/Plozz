@@ -447,7 +447,10 @@ replacement, including when the saved playlist has no channels.
 Search and the guide keep clearance below native navigation. Pinned navigation
 keeps its existing inset.
 The full-height source/Search/categories pane collapses when focus enters the TV
-guide and returns on a leading-edge move. The pane slides and fades as one unit
+guide and returns on a leading-edge move or a single Back press at the current
+guide time. Both restore focus to the remembered sidebar control, or the selected
+category on first entry. Back from a future listing still returns to Now first.
+The pane slides and fades as one unit
 over 0.28 seconds while the guide resizes; Reduce Motion suppresses the animation.
 The reveal interceptor is active only while the pane is collapsed; the same
 leading-edge press must restore the pane's last focused control, not merely open

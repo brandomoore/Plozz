@@ -2000,6 +2000,10 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                     finishMultiviewSelection()
                     return
                 }
+                if let leadingExit {
+                    leadingExit()
+                    return
+                }
                 controlsActive = true
                 sidebarRestoresCategoryFocus = false
                 categorySidebarCollapsed = false

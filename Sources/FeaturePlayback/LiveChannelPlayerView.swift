@@ -799,8 +799,13 @@ public struct LiveChannelPlayerView: View {
             playbackPhaseChanged(phase)
             updateDisplayTransition()
         }
-        .onChange(of: model?.sourceDynamicRange) { _, _ in
-            updateDisplayTransition()
+        .onChange(of: model?.sourceDynamicRange) { _, range in
+            if displayTransition.waitsForSourceRange, range != nil, !sourceLoadNeeded,
+               sourceMatchesCurrentModel, model?.sessionReportingID == reportingID {
+                updateSource()
+            } else {
+                updateDisplayTransition()
+            }
         }
         .onChange(of: model?.hasPresentedFrame) { _, _ in
             updateDisplayTransition()
@@ -987,7 +992,8 @@ public struct LiveChannelPlayerView: View {
             model?.setSessionReporting(sessionReporting)
             if !sourceLoadNeeded { model?.adoptRewindRole(localRewind) }
             if displayTransition.isExiting
-                || (!sourceLoadNeeded && model?.allowsDisplayMatching == allowsDisplayMatching
+                || (!sourceLoadNeeded && !displayTransition.waitsForSourceRange
+                    && model?.allowsDisplayMatching == allowsDisplayMatching
                     && model?.localRewind == localRewind) { return }
         }
         if changesSource {
@@ -1000,12 +1006,14 @@ public struct LiveChannelPlayerView: View {
         displayTask?.cancel()
         let token = displayTransition.beginPlayback(
             isFullscreen: isExpanded && !isMultiview && liveDisplayFadesEnabled,
-            changesSource: changesSource || sourceLoadNeeded, range: model?.sourceDynamicRange,
+            changesSource: changesSource, range: model?.sourceDynamicRange,
+            wasMatchingDisplay: model?.allowsDisplayMatching == true,
             settings: displayTransitionSettings()
         )
+        let matchDisplay = allowsDisplayMatching && !displayTransition.waitsForSourceRange
         if let model {
             let runSourceUpdate: @MainActor () -> Void = {
-                model.setDisplayMatchingAllowed(allowsDisplayMatching)
+                model.setDisplayMatchingAllowed(matchDisplay)
                 if sourceLoadNeeded {
                     sourceLoadNeeded = false
                     sourceTask = Task {
@@ -1021,6 +1029,8 @@ public struct LiveChannelPlayerView: View {
                         }
                         if !Task.isCancelled { updateDisplayTransition() }
                     }
+                } else {
+                    updateDisplayTransition()
                 }
             }
             if displayTransition.preparePlaybackImmediatelyIfUnveiled(token) {
@@ -1054,7 +1064,7 @@ public struct LiveChannelPlayerView: View {
             localRewind: localRewind,
             preparesRewind: playbackRequest.preparesRewind,
             outputGroup: outputGroup, outputID: outputID ?? UUID(), isAudible: isAudible,
-            allowsDisplayMatching: allowsDisplayMatching,
+            allowsDisplayMatching: matchDisplay,
             allowsFastJoin: playbackRequest.allowsFastJoin,
             trackPreferences: trackPreferences,
             defaultVideoZoom: { displayTransitionSettings().videoZoom[.current] }
@@ -2889,7 +2899,7 @@ final class LiveChannelPlayerModel {
     }
 
     func refreshFromEngine() {
-        if let range = engine.probedSourceFacts?.range { sourceDynamicRange = range }
+        if !isLoading, let range = engine.probedSourceFacts?.range { sourceDynamicRange = range }
         var healthyPosition: TimeInterval?
         defer {
             if let healthyPosition {

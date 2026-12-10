@@ -838,9 +838,10 @@ Known SDR entry and exit use only the existing **Frame rate** fade preference,
 not the **HDR & Dolby Vision** preference, unless replacing HDR output. Both
 preferences retain their existing defaults; neither changes the Apple TV's
 system Match Content settings. Frame-rate entry has a two-second safety cap.
-Unknown incoming sources retain the conservative dynamic-range veil; an old
-channel's SDR range is not evidence about the new channel. Engine correction of
-an SDR hint to HDR can still protect the actual range switch.
+With only dynamic-range fading enabled, an unknown channel starts in the
+guide's fixed output mode. Once its own probe reports SDR, matching is enabled
+without a fade; for HDR or Dolby Vision the veil reaches black first. A
+previously matched HDR channel still covers teardown when changing stations.
 Live loads publish generation-fenced source range after probing and when native
 HLS discovers its video description later. The native mount's provisional SDR
 default is not evidence; confirmed source facts and display-settle notifications
