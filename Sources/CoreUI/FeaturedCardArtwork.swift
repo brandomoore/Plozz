@@ -276,14 +276,12 @@ public struct FeaturedCardArtwork<Video: View>: View {
     private struct FeaturedCardPicture: View {
         let image: Image
         let releaseAspect: CGFloat?
-        @Environment(\.plozzReduceTransparency) private var reduceTransparency
 
         var body: some View {
             if let releaseAspect {
                 // Mirror the visible crop, including when the only source is a tall poster.
                 ExtendedArtworkFill(picture: Color.clear.overlay { ArtworkFillImage(image) }.clipped(),
-                                    artworkAspectRatio: releaseAspect, sideCrop: 0,
-                                    progressivelyBlursReflection: !reduceTransparency)
+                                    artworkAspectRatio: releaseAspect, sideCrop: 0)
             } else {
                 ArtworkFillImage(image)
             }

@@ -4133,7 +4133,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         }
     }
 
-    func testReleaseFooterMirrorsThePictureRatherThanJustDarkeningIt() async throws {
+    func testReleaseFooterKeepsTheSameSharpReflectionWithOrWithoutReducedTransparency() async throws {
         let url = try XCTUnwrap(URL(string: "https://release-preview.invalid/\(UUID()).png"))
         let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
         let art = UIGraphicsImageRenderer(size: CGSize(width: 480, height: 360)).image { ctx in
@@ -4148,7 +4148,7 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                              backdropURL: url, allowsTitleBasedMetadataMatching: false)
         let release = UpcomingRelease(id: "reflection", titleKey: "A", item: item, date: .now,
                                       datePrecision: .dateOnly, kind: .digital, interests: [.watchlist])
-        var softenedPeaks: [Int] = []
+        var standardPeaks: [Int] = []
         for reduced in [false, true] {
             try await withWindow {
                 FeaturedCardArtwork(item: item, size: CGSize(width: 240, height: 180), release: release) { EmptyView() }
@@ -4178,10 +4178,9 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                 } while redPeaks.isEmpty && ContinuousClock.now < deadline
                 XCTAssertEqual(redPeaks.count, 2, "The source stripe and its reflection must both be visible.")
                 if !reduced {
-                    softenedPeaks = redPeaks
-                } else if redPeaks.count == 2, softenedPeaks.count == 2 {
-                    XCTAssertEqual(redPeaks[0], softenedPeaks[0], accuracy: 2, "The source picture stays sharp.")
-                    XCTAssertGreaterThan(redPeaks[1], softenedPeaks[1], "Reduce Transparency removes the progressive blur.")
+                    standardPeaks = redPeaks
+                } else {
+                    XCTAssertEqual(redPeaks, standardPeaks, "The default footer must keep the unblurred mirror, too.")
                 }
             }
         }
