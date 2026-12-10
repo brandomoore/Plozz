@@ -19,6 +19,11 @@ every control.
 Views may own ephemeral presentation state. They may not own cross-screen timing,
 platform thresholds, or provider refresh policy.
 
+`MediaAliasLedgerModel` keeps a deleted profile tombstoned until its alias file
+and legacy Keychain records are purged. Startup sync, deletion and explicit
+profile restoration await the same per-profile cleanup off the main thread.
+Failed cleanup is retried before restoration can expose any old aliases.
+
 ## Cross-platform coordination
 
 1. **Name the invariant and its owner.** Write down what must remain true and
