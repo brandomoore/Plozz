@@ -2,6 +2,37 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/076.12",
+      "version": "2026.12.10",
+      "marketingVersion": "2026.11.29",
+      "build": "76.12",
+      "releasedAt": "2026-12-10",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            {"text": "Choose where Live TV previews play: behind the guide, in the top-right corner, or not at all.", "platforms": ["tvOS"]}
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            {"text": "The guide slides down when you open a channel and back up when you return. Supported previews keep playing with Live Rewind on.", "platforms": ["tvOS"]},
+            "Some live channels start faster.",
+            "Updated the reflections beneath Upcoming artwork.",
+            {"text": "Upcoming rows on Home remember your place when they refresh.", "platforms": ["iOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            "You can request a deleted season again even if Seerr still lists the earlier request as completed.",
+            {"text": "Opening an SDR channel no longer adds an unnecessary fade to black. One press of Back in the guide opens and focuses the categories.", "platforms": ["tvOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/076.11",
       "version": "2026.12.9",
       "marketingVersion": "2026.11.29",
