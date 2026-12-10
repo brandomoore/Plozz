@@ -40,6 +40,13 @@ public enum HomeLiveTVRuntime {
         return true
     }
 
+    static func approvalContext(for profileID: String, profiles: ProfilesModel, isAuthorized: Bool) -> LiveTVSourceApprovalContext? {
+        // An unreadable roster supplies a display-only fallback with no durable identity.
+        guard isAuthorized, profiles.activeProfileID == profileID,
+              profiles.profiles.contains(where: { $0.id == profileID }) else { return nil }
+        return LiveTVSourceApprovalContext(profiles: profiles)
+    }
+
     /// Runtime Plex override revisions are deliberately ephemeral. A durable
     /// card scope uses persisted account credential revisions instead. The
     /// source-approval identity separately fences the selected Plex Home user.
@@ -168,21 +175,22 @@ private struct HomeLiveTVScope: ViewModifier {
     private struct Identity: Equatable {
         let profileID: String
         let serverAuthorizationID: String?
-        let approvalIdentity: String
-        let isAuthorized: Bool
+        let approval: LiveTVSourceApprovalContext?
     }
 
     private var model: HomeLiveTVModel { HomeLiveTVRuntime.model(profileID: profileID) }
     private var identity: Identity {
-        Identity(
-            profileID: profiles.activeProfileID,
-            serverAuthorizationID: HomeLiveTVRuntime.authorizationID(profileID: profileID, accounts: accounts),
-            approvalIdentity: LiveTVSourceApprovalContext(profiles: profiles).identity,
-            isAuthorized: isAuthorized() && profiles.activeProfileID == profileID
+        let selected = profiles.activeProfileID
+        let approval = HomeLiveTVRuntime.approvalContext(for: profileID, profiles: profiles, isAuthorized: isAuthorized())
+        return Identity(
+            profileID: selected,
+            serverAuthorizationID: approval == nil ? nil : HomeLiveTVRuntime.authorizationID(profileID: profileID, accounts: accounts),
+            approval: approval
         )
     }
     private var snapshot: HomeLiveTVSnapshot {
-        presentedIdentity == identity && identity.isAuthorized ? visible : .empty
+        let current = identity
+        return current.approval != nil && presentedIdentity == current ? visible : .empty
     }
 
     func body(content: Content) -> some View {
@@ -219,7 +227,7 @@ private struct HomeLiveTVScope: ViewModifier {
     private func refresh() {
         let current = identity
         defer { presentedIdentity = current }
-        guard current.isAuthorized, let serverAuthorizationID = current.serverAuthorizationID,
+        guard let approval = current.approval, let serverAuthorizationID = current.serverAuthorizationID,
               !model.snapshot.isEmpty else {
             visible = .empty
             return
@@ -230,7 +238,7 @@ private struct HomeLiveTVScope: ViewModifier {
             ).load()
             let authorization = try LiveTVSourceApprovalStore(
                 profileID: profileID, namespace: namespace
-            ).authorization(context: LiveTVSourceApprovalContext(profiles: profiles), configuration: configuration)
+            ).authorization(context: approval, configuration: configuration)
             visible = HomeLiveTVRuntime.visibleSnapshot(
                 cached: model.snapshot, profileID: profileID,
                 serverAuthorizationID: serverAuthorizationID,
