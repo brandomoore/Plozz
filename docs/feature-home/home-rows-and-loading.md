@@ -331,17 +331,15 @@ artwork matches landscape Continue Watching's series-artwork width, height,
 and gaps at the same density and text size. Apple TV retains its 4:3 layout. Like Continue Watching,
 they mirror the bottom edge of the picture beneath the logo (or text title),
 release cue, and date. The mirror starts at the same height proportion as on
-landscape Continue Watching cards, regardless of footer text size. It stays
-sharp and fades darker toward the bottom. The release cue sits 12 pt below the logo or
+landscape Continue Watching cards, regardless of footer text size. The join stays
+sharp; the reflection gradually softens near its foot. Reduce Transparency keeps
+the whole reflection sharp. The release cue sits 12 pt below the logo or
 fallback title. It uses the same text size as Continue Watching's episode
 label, but with medium rather than semibold weight.
 A subtle gradient replaces a solid text background.
-On iPhone, the `upcoming-reflection-ab` Debug build shows the built-in default
-row twice with the same releases. Both mirror the bottom 12% of the card and
-gradually soften only the reflection toward its foot. A keeps the original
-scrim. B dims the top slightly and eases across the full image to the same
-footer darkness, without dimming the logo, cue, or date.
-Reduce Transparency keeps both sharp. The comparison does not change saved rows.
+On iPhone and iPad, Home remembers each artwork row's leading release while the
+page is open. If a refresh temporarily removes the row, it reopens on that
+release when it is still present, without retaining the old feed.
 The date has two lines: an abbreviated weekday for the viewer’s current calendar
 week, or an abbreviated month otherwise, above the day number. The lines align
 at their visible trailing edges, including for narrow digits. The number always

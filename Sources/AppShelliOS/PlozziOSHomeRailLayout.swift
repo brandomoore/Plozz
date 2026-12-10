@@ -4,25 +4,26 @@ import CoreUI
 import FeatureHomeCore
 import SwiftUI
 
-#if DEBUG
-struct UpcomingReflectionComparison: ViewModifier {
-    static let isPreviewBuild = UIDevice.current.userInterfaceIdiom == .phone
-        && AppVersionIdentity.current.developmentFeature == "upcoming-reflection-ab"
-    let isEnabled: Bool
-    @Environment(\.plozzMetrics) private var metrics
+struct PlozziOSHomeReleasePosition: ViewModifier {
+    let releases: [UpcomingRelease]
+    @Binding var leadingID: UpcomingRelease.ID?
 
-    @ViewBuilder func body(content: Content) -> some View {
-        if isEnabled {
-            VStack(spacing: PlozziOSMediaRailLayout.sectionGap(metrics: metrics)) {
-                content.environment(\.upcomingReflectionPreview, .current)
-                content.environment(\.upcomingReflectionPreview, .blended)
-            }
-        } else {
+    func body(content: Content) -> some View {
+        ScrollViewReader { proxy in
             content
+                .onAppear {
+                    if let leadingID, releases.contains(where: { $0.id == leadingID }) {
+                        proxy.scrollTo(leadingID, anchor: .leading)
+                    }
+                }
+                .onScrollTargetVisibilityChange(idType: UpcomingRelease.ID.self) { visible in
+                    if let first = releases.first(where: { visible.contains($0.id) }), leadingID != first.id {
+                        leadingID = first.id
+                    }
+                }
         }
     }
 }
-#endif
 
 /// Content changes inside a row's reserved footprint, never the other way around.
 struct PlozziOSHomeRowSlot<Content: View>: View {

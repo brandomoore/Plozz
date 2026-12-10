@@ -57,7 +57,6 @@ public struct FeaturedMediaRowPresentation<Cards: View>: View {
     #else
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.plozziOSHomeViewportWidth) private var homeViewportWidth
-    @Environment(\.upcomingReflectionPreview) private var reflectionPreview
     #endif
     @Environment(\.plozzCardStyle) private var cardStyle
     @Environment(\.plozzNavigationContentInset) private var navigationInset
@@ -139,8 +138,7 @@ public struct FeaturedMediaRowPresentation<Cards: View>: View {
     public var body: some View {
         #if os(iOS)
         if releaseCards {
-            let heading = reflectionPreview.map { Text("\(title) \($0.rawValue)") } ?? title
-            PlozziOSMediaSection(title: heading, reservesBrowseSpace: true, onBrowse: onBrowse) { railContent }
+            PlozziOSMediaSection(title: title, reservesBrowseSpace: true, onBrowse: onBrowse) { railContent }
         } else {
             featuredSection
         }

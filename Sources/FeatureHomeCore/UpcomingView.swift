@@ -752,6 +752,7 @@
                             else { navigate?(release.item) }
                         }
                         .allowsHitTesting(onSeeAll != nil)
+                        .id(release.id)
                         #else
                         control
                         #endif

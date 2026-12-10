@@ -4149,7 +4149,6 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                              backdropURL: url, allowsTitleBasedMetadataMatching: false)
         let release = UpcomingRelease(id: "reflection", titleKey: "A", item: item, date: .now,
                                       datePrecision: .dateOnly, kind: .digital, interests: [.watchlist])
-        var standardPeaks: [Int] = []
         for reduced in [false, true] {
             try await withWindow(size: cardSize) {
                 FeaturedCardArtwork(item: item, size: cardSize, release: release) { EmptyView() }
@@ -4185,49 +4184,111 @@ final class HomeRowArrangementHostedTests: XCTestCase {
                     }
                 } while redPeaks.isEmpty && ContinuousClock.now < deadline
                 XCTAssertEqual(redPeaks.count, 2, "The source stripe and its reflection must both be visible.")
-                if !reduced {
-                    standardPeaks = redPeaks
-                } else {
-                    XCTAssertEqual(redPeaks, standardPeaks, "The default footer must keep the unblurred mirror, too.")
-                }
             }
         }
     }
 
-    #if os(iOS) && DEBUG
-    func testUpcomingComparisonShowsBothCopiesOfTheSameReleaseInSeparateRowSlots() async throws {
-        let item = MediaItem(id: "orbit", title: "Orbit", kind: .movie, allowsTitleBasedMetadataMatching: false)
-        let release = UpcomingRelease(id: "orbit", titleKey: "Orbit", item: item, date: .now,
-                                      datePrecision: .dateOnly, kind: .digital, interests: [.watchlist])
-        let choice = HomeRowChoice(id: .global(.upcoming), title: "Upcoming", isProviderDefault: true)
-        try await withWindow(size: CGSize(width: 390, height: 844)) {
-            ScrollView {
-                PlozziOSHomeRowSlot(presentation: .init(choice: choice, source: .releases([release])),
-                                    captions: .default, continueWatchingLayout: .landscape, continueWatchingUsesSeriesArtwork: true) {
-                    UpcomingHomeRow(releases: [release], onSeeAll: {})
+    #if os(iOS)
+    func testUpcomingKeepsScrolledReleaseThroughInsertionsAndRowRecreation() async throws {
+        struct LiveRail: View {
+            let feed: UpcomingFeedModel
+            let report: (String?) -> Void
+            @State private var positions: [HomeRowID: UpcomingRelease.ID] = [:]
+            var body: some View {
+                let releases = feed.homeReleases().upcoming
+                if !releases.isEmpty {
+                    let choice = HomeRowChoice(id: .global(.upcoming), title: "Upcoming", isProviderDefault: true)
+                    PlozziOSHomeRowSlot(presentation: .init(choice: choice, source: .releases(releases)),
+                                        captions: .default, continueWatchingLayout: .landscape, continueWatchingUsesSeriesArtwork: true) {
+                        UpcomingHomeRow(releases: releases, onSeeAll: {})
+                            .modifier(PlozziOSHomeReleasePosition(releases: releases, leadingID: $positions[choice.id]))
+                    }
+                    .onChange(of: positions, initial: true) { _, value in report(value[choice.id]) }
                 }
-                .modifier(UpcomingReflectionComparison(isEnabled: true))
             }
-            .environment(\.plozziOSHomeViewportWidth, 390)
-            .environment(\.plozzMetrics, .touch(density: .standard))
-            .environment(\.horizontalSizeClass, .compact)
+        }
+        let feed = UpcomingFeedModel()
+        let start = Date().addingTimeInterval(86_400)
+        func releases(_ indices: Range<Int>) -> [UpcomingRelease] {
+            indices.map { index in
+                let id = "release-\(index)"
+                let item = MediaItem(id: id, title: id, kind: .movie, allowsTitleBasedMetadataMatching: false)
+                return .init(id: id, titleKey: id, item: item, date: start.addingTimeInterval(Double(index) * 86_400),
+                             datePrecision: .dateOnly, kind: .digital, interests: [.watchlist])
+            }
+        }
+        let initial = releases(3..<18), complete = releases(0..<18)
+        var leadingID: String?
+        await feed.refresh(scope: "viewer", namespace: nil, isCurrent: { true }) { .init(releases: initial) }
+        try await withWindow(size: CGSize(width: 390, height: 600)) {
+            ScrollView { LiveRail(feed: feed) { leadingID = $0 } }
+                .environment(\.horizontalSizeClass, .compact)
+                .environment(\.plozziOSHomeViewportWidth, 390)
+                .environment(\.plozzMetrics, .touch(density: .standard))
+                .environment(\.plozzCardStyle, .borderless)
         } inspect: { window in
-            let image = try await self.snapshot(window, name: "Upcoming A and B on iPhone", scale: 2)
-            let words = try self.recognizedText(in: image)
-            let labels = words.map(\.0).joined(separator: " | ")
-            let a = try XCTUnwrap(words.first { $0.0.contains("Upcoming A") }?.1, labels)
-            let b = try XCTUnwrap(words.first { $0.0.contains("Upcoming B") }?.1, labels)
-            let titles = words.filter { $0.0.contains("Orbit") }.map(\.1).sorted { $0.midY > $1.midY }
-            XCTAssertEqual(titles.count, 2, labels)
-            if titles.count == 2 {
-                XCTAssertGreaterThan(a.minY, titles[0].maxY)
-                XCTAssertGreaterThan(titles[0].minY, b.maxY)
-                XCTAssertGreaterThan(b.minY, titles[1].maxY)
+            func horizontal(_ view: UIView) -> UIScrollView? {
+                if let scroll = view as? UIScrollView, scroll.contentSize.width > scroll.bounds.width + 500 { return scroll }
+                return view.subviews.lazy.compactMap(horizontal).first
             }
+            _ = try await self.snapshot(window, name: "Upcoming before swipe")
+            let rail = try XCTUnwrap(horizontal(window))
+            let geometry = FeaturedCardLayout.releaseRail(
+                viewportWidth: 390, leadingInset: PlozziOSMediaRailLayout.pageInset(for: .compact),
+                metrics: .touch(density: .standard), cardStyle: .borderless, isPhone: true
+            )
+            let pitch = geometry.size.width + geometry.spacing
+            let before = 5 * pitch - rail.adjustedContentInset.left
+            let width = rail.contentSize.width
+            rail.setContentOffset(.init(x: before, y: rail.contentOffset.y), animated: true)
+            _ = try await self.snapshot(window, name: "Upcoming scrolled")
+            XCTAssertEqual(rail.contentOffset.x, before, accuracy: 1)
+            XCTAssertEqual(leadingID, "release-8")
+            await feed.refresh(scope: "viewer", namespace: nil, force: true, isCurrent: { true }) { .init(releases: complete) }
+            _ = try await self.snapshot(window, name: "Upcoming after earlier releases arrive")
+            let updated = try XCTUnwrap(horizontal(window))
+            XCTAssertIdentical(rail, updated)
+            XCTAssertEqual(leadingID, "release-8")
+            XCTAssertEqual(updated.contentSize.width - width, 3 * pitch, accuracy: pitch / 4)
+            XCTAssertEqual(updated.contentOffset.x, before + 3 * pitch, accuracy: pitch / 4,
+                           "Inserting three earlier cards should keep the same leading title.")
+
+            let (resume, gate) = AsyncStream<Void>.makeStream()
+            let entered = self.expectation(description: "Same viewer reconnecting")
+            let reconnect = Task {
+                await feed.refresh(scope: "viewer-reconnected", namespace: nil, isCurrent: { true }) {
+                    entered.fulfill()
+                    for await _ in resume { }
+                    return .init(releases: complete)
+                }
+            }
+            defer { gate.finish(); reconnect.cancel() }
+            await self.fulfillment(of: [entered], timeout: 5)
+            _ = try await self.snapshot(window, name: "Upcoming awaiting reconnect")
+            XCTAssertNil(horizontal(window))
+            gate.finish()
+            await reconnect.value
+            _ = try await self.snapshot(window, name: "Upcoming restored")
+            let restored = try XCTUnwrap(horizontal(window))
+            XCTAssertNotIdentical(updated, restored)
+            XCTAssertEqual(restored.contentOffset.x, before + 3 * pitch, accuracy: pitch / 4,
+                           "Recreating the row for this viewer should restore the leading release.")
+
+            await feed.refresh(scope: "viewer-reconnected", namespace: nil, force: true, isCurrent: { true }) { .init() }
+            _ = try await self.snapshot(window, name: "Upcoming removed")
+            XCTAssertNil(horizontal(window))
+            let remaining = Array(complete.dropFirst(9))
+            await feed.refresh(scope: "viewer-reconnected", namespace: nil, force: true, isCurrent: { true }) {
+                .init(releases: remaining)
+            }
+            _ = try await self.snapshot(window, name: "Upcoming without the saved release")
+            let replacement = try XCTUnwrap(horizontal(window))
+            XCTAssertEqual(replacement.contentOffset.x, -replacement.adjustedContentInset.left, accuracy: 1)
+            XCTAssertEqual(leadingID, remaining.first?.id)
         }
     }
 
-    func testUpcomingPreviewSofteningIsConcentratedAtTheFootOfBothReflections() async throws {
+    func testUpcomingSofteningIsConcentratedAtTheFootOfTheReflection() async throws {
         let url = try XCTUnwrap(URL(string: "https://release-preview.invalid/\(UUID()).png"))
         let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
         let size = CGSize(width: 240, height: 180)
@@ -4249,54 +4310,39 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         let decoded = await ArtworkImageCache.shared.image(for: .remote(url), variant: .posterCard)
         XCTAssertNotNil(decoded)
         let seam = 159
-        var reference = [Int]()
-        for variant in [UpcomingReflectionPreview.current, .blended] {
-            var sharp = [Int]()
-            for reduced in [true, false] {
-                try await withWindow(size: size) {
-                    FeaturedCardArtwork(item: item, size: size, release: release) { EmptyView() }
-                        .environment(\.upcomingReflectionPreview, variant)
-                        .environment(\.plozzReduceTransparency, reduced)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .ignoresSafeArea()
-                } inspect: { window in
-                    let image = try await self.snapshot(window, name: "Reflection \(variant.rawValue) reduced \(reduced)", scale: 2)
-                    let bitmap = try XCTUnwrap(image.cgImage)
-                    let pixels = try self.rgba(bitmap)
-                    let contrast = (0..<180).map { row in
-                        let samples = (210..<275).map { Int(pixels[(row * 2 * bitmap.width + $0) * 4]) }
-                        return (samples.max() ?? 0) - (samples.min() ?? 0)
+        var sharp = [Int]()
+        for reduced in [true, false] {
+            try await withWindow(size: size) {
+                FeaturedCardArtwork(item: item, size: size, release: release) { EmptyView() }
+                    .environment(\.plozzReduceTransparency, reduced)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea()
+            } inspect: { window in
+                let image = try await self.snapshot(window, name: "Upcoming reflection, reduced \(reduced)", scale: 2)
+                let bitmap = try XCTUnwrap(image.cgImage)
+                let pixels = try self.rgba(bitmap)
+                let contrast = (0..<180).map { row in
+                    let samples = (210..<275).map { Int(pixels[(row * 2 * bitmap.width + $0) * 4]) }
+                    return (samples.max() ?? 0) - (samples.min() ?? 0)
+                }
+                if reduced {
+                    sharp = contrast
+                    XCTAssertGreaterThan(sharp[4], 250, "The original scrim leaves the top of the artwork undimmed.")
+                    let marker = (100..<180).filter { row in
+                        let index = (row * 2 * bitmap.width + 156) * 4
+                        return Int(pixels[index]) - Int(pixels[index + 1]) > 25
                     }
-                    if reduced {
-                        sharp = contrast
-                        if variant == .current {
-                            reference = contrast
-                        } else {
-                            // White stripe against black: contrast measures how much of the artwork is still visible.
-                            XCTAssertLessThan(sharp[4], reference[4] - 25)
-                            XCTAssertGreaterThan(sharp[4], reference[4] - 55)
-                            XCTAssertEqual(sharp[178], reference[178], accuracy: 3, "The foot must not get darker.")
-                            for row in 5..<178 {
-                                XCTAssertTrue((-1...5).contains(sharp[row - 1] - sharp[row]),
-                                              "Abrupt brightness change at row \(row)")
-                            }
-                        }
-                        let marker = (100..<180).filter { row in
-                            let index = (row * 2 * bitmap.width + 156) * 4
-                            return Int(pixels[index]) - Int(pixels[index + 1]) > 25
-                        }
-                        let first = try XCTUnwrap(marker.first), last = try XCTUnwrap(marker.last)
-                        XCTAssertGreaterThan(last - first, 6)
-                        XCTAssertEqual(Double(first + last) / 2, Double(seam), accuracy: 2)
-                    } else {
-                        for y in [seam - 4, seam + 1, (seam + 180) / 2] {
-                            XCTAssertEqual(contrast[y], sharp[y], accuracy: 3)
-                        }
-                        let foot = 178
-                        XCTAssertGreaterThan(sharp[foot], 30, "The reference artwork must be visible.")
-                        XCTAssertLessThan(contrast[foot], sharp[foot] * 3 / 4)
-                        XCTAssertGreaterThan(contrast[foot], 0, "Some detail should survive at the foot.")
+                    let first = try XCTUnwrap(marker.first), last = try XCTUnwrap(marker.last)
+                    XCTAssertGreaterThan(last - first, 6)
+                    XCTAssertEqual(Double(first + last) / 2, Double(seam), accuracy: 2)
+                } else {
+                    for y in [seam - 4, seam + 1, (seam + 180) / 2] {
+                        XCTAssertEqual(contrast[y], sharp[y], accuracy: 3)
                     }
+                    let foot = 178
+                    XCTAssertGreaterThan(sharp[foot], 30, "The reference artwork must be visible.")
+                    XCTAssertLessThan(contrast[foot], sharp[foot] * 3 / 4)
+                    XCTAssertGreaterThan(contrast[foot], 0, "Some detail should survive at the foot.")
                 }
             }
         }
