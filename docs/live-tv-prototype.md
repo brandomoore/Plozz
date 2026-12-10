@@ -1517,14 +1517,17 @@ is no prior in-memory history to migrate on the first updated launch.
   directly available through channel/programme context menus; failed or empty
   imports also expose Sources beside Retry.
   On Apple TV, a compact “Enable live previews?” dialog appears on each profile’s
-  first Live TV visit with available channels. Behind the guide initially has focus. Focusing it or
+  first Live TV visit with available channels after installing or upgrading to
+  the new placement prompt, unless the profile already chose in Settings.
+  Behind the guide initially has focus. Focusing it or
   Top right pans the silent illustrated broadcast behind a stationary miniature
   guide or inside its corner picture. Both illustrations start with the cable
   car clear of the title and hold that frame with Reduce Motion. No channel
   is tuned until selection. No preview and Back both keep
   previews off. Settings > Live TV > Guide preferences > Live previews changes
-  placement later. Existing opt-ins keep background video, and opt-outs stay off
-  without another prompt. Filter saves do not count as a choice. Inactive,
+  placement later. A previous on/off answer or a style saved by an older build
+  does not skip the prompt. After an explicit choice it does not appear again
+  for that profile. Filter saves do not count as a choice. Inactive,
   backgrounded, or unauthorized profiles cannot answer the prompt. iPhone and iPad
   retain tap-to-play and do not show this prompt.
   The loading and populated guide share one view so loading the first channel
