@@ -4,6 +4,26 @@ import CoreUI
 import FeatureHomeCore
 import SwiftUI
 
+#if DEBUG
+struct UpcomingReflectionComparison: ViewModifier {
+    static let isPreviewBuild = UIDevice.current.userInterfaceIdiom == .phone
+        && AppVersionIdentity.current.developmentFeature == "upcoming-reflection-ab"
+    let isEnabled: Bool
+    @Environment(\.plozzMetrics) private var metrics
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if isEnabled {
+            VStack(spacing: PlozziOSMediaRailLayout.sectionGap(metrics: metrics)) {
+                content.environment(\.upcomingReflectionPreview, .current)
+                content.environment(\.upcomingReflectionPreview, .taller)
+            }
+        } else {
+            content
+        }
+    }
+}
+#endif
+
 /// Content changes inside a row's reserved footprint, never the other way around.
 struct PlozziOSHomeRowSlot<Content: View>: View {
     let presentation: HomePresentationRow

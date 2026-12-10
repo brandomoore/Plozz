@@ -9,6 +9,14 @@ import UIKit
 import AppKit
 #endif
 
+public enum UpcomingReflectionPreview: String, Sendable {
+    case current = "A", taller = "B"
+}
+
+public extension EnvironmentValues {
+    @Entry var upcomingReflectionPreview: UpcomingReflectionPreview?
+}
+
 public enum FeaturedCardLayout {
     static let scrimStops: [(location: CGFloat, opacity: Double)] = [(0.35, 0), (0.65, 0.42), (1, 0.88)]
 
@@ -87,6 +95,7 @@ public struct FeaturedCardArtwork<Video: View>: View {
     @Environment(\.plozzNativeFocusSurface) private var nativeFocusSurface
     @Environment(\.plozzShowsContentRatings) private var showsContentRatings
     @Environment(\.plozzMetrics) private var metrics
+    @Environment(\.upcomingReflectionPreview) private var reflectionPreview
     #if os(tvOS)
     @Environment(\.locale) private var locale
     private struct NativeControl {
@@ -159,7 +168,8 @@ public struct FeaturedCardArtwork<Video: View>: View {
 
     private var releasePictureHeight: CGFloat? {
         guard release != nil else { return nil }
-        return max(1, size.height * ContinueWatchingCardShape.mirrorLine)
+        let mirrorLine = reflectionPreview == .taller ? 0.84 : ContinueWatchingCardShape.mirrorLine
+        return max(1, size.height * mirrorLine)
     }
 
     private var artwork: FallbackAsyncImage<FeaturedCardPicture, MediaArtworkPlaceholder> {
@@ -268,18 +278,22 @@ public struct FeaturedCardArtwork<Video: View>: View {
     }
 
     private func picture(_ image: Image) -> FeaturedCardPicture {
-        FeaturedCardPicture(image: image, releaseAspect: releasePictureHeight.map { size.width / $0 })
+        FeaturedCardPicture(image: image, releaseAspect: releasePictureHeight.map { size.width / $0 },
+                            softensFoot: reflectionPreview != nil)
     }
 
     private struct FeaturedCardPicture: View {
         let image: Image
         let releaseAspect: CGFloat?
+        let softensFoot: Bool
+        @Environment(\.plozzReduceTransparency) private var reduceTransparency
 
         var body: some View {
             if let releaseAspect {
                 // Mirror the visible crop, including when the only source is a tall poster.
                 ExtendedArtworkFill(picture: Color.clear.overlay { ArtworkFillImage(image) }.clipped(),
                                     artworkAspectRatio: releaseAspect, sideCrop: 0)
+                    .softensReflectionFoot(softensFoot && !reduceTransparency)
             } else {
                 ArtworkFillImage(image)
             }

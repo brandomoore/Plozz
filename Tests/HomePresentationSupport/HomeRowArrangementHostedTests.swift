@@ -4194,6 +4194,101 @@ final class HomeRowArrangementHostedTests: XCTestCase {
         }
     }
 
+    #if os(iOS) && DEBUG
+    func testUpcomingComparisonShowsBothCopiesOfTheSameReleaseInSeparateRowSlots() async throws {
+        let item = MediaItem(id: "orbit", title: "Orbit", kind: .movie, allowsTitleBasedMetadataMatching: false)
+        let release = UpcomingRelease(id: "orbit", titleKey: "Orbit", item: item, date: .now,
+                                      datePrecision: .dateOnly, kind: .digital, interests: [.watchlist])
+        let choice = HomeRowChoice(id: .global(.upcoming), title: "Upcoming", isProviderDefault: true)
+        try await withWindow(size: CGSize(width: 390, height: 844)) {
+            ScrollView {
+                PlozziOSHomeRowSlot(presentation: .init(choice: choice, source: .releases([release])),
+                                    captions: .default, continueWatchingLayout: .landscape, continueWatchingUsesSeriesArtwork: true) {
+                    UpcomingHomeRow(releases: [release], onSeeAll: {})
+                }
+                .modifier(UpcomingReflectionComparison(isEnabled: true))
+            }
+            .environment(\.plozziOSHomeViewportWidth, 390)
+            .environment(\.plozzMetrics, .touch(density: .standard))
+            .environment(\.horizontalSizeClass, .compact)
+        } inspect: { window in
+            let image = try await self.snapshot(window, name: "Upcoming A and B on iPhone", scale: 2)
+            let words = try self.recognizedText(in: image)
+            let labels = words.map(\.0).joined(separator: " | ")
+            let a = try XCTUnwrap(words.first { $0.0.contains("Upcoming A") }?.1, labels)
+            let b = try XCTUnwrap(words.first { $0.0.contains("Upcoming B") }?.1, labels)
+            let titles = words.filter { $0.0.contains("Orbit") }.map(\.1).sorted { $0.midY > $1.midY }
+            XCTAssertEqual(titles.count, 2, labels)
+            if titles.count == 2 {
+                XCTAssertGreaterThan(a.minY, titles[0].maxY)
+                XCTAssertGreaterThan(titles[0].minY, b.maxY)
+                XCTAssertGreaterThan(b.minY, titles[1].maxY)
+            }
+        }
+    }
+
+    func testUpcomingPreviewSofteningIsConcentratedAtTheFootOfBothReflections() async throws {
+        let url = try XCTUnwrap(URL(string: "https://release-preview.invalid/\(UUID()).png"))
+        let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
+        let size = CGSize(width: 240, height: 180)
+        let art = UIGraphicsImageRenderer(size: size).image { context in
+            UIColor.black.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            UIColor.white.setFill()
+            for x in stride(from: 0, to: 240, by: 4) {
+                context.fill(CGRect(x: x, y: 0, width: 2, height: 180))
+            }
+            UIColor.red.setFill()
+            context.fill(CGRect(x: 70, y: 155, width: 18, height: 3))
+        }
+        try seedArtwork(art, at: url, in: cache)
+        defer { cache.removeCachedResponse(for: URLRequest(url: url)) }
+        let item = MediaItem(id: "bars", title: "I", kind: .movie, backdropURL: url, allowsTitleBasedMetadataMatching: false)
+        let release = UpcomingRelease(id: "bars", titleKey: "I", item: item, date: .now,
+                                      datePrecision: .dateOnly, kind: .digital, interests: [.watchlist])
+        let decoded = await ArtworkImageCache.shared.image(for: .remote(url), variant: .posterCard)
+        XCTAssertNotNil(decoded)
+        for (variant, seam) in [(UpcomingReflectionPreview.current, 159), (.taller, 151)] {
+            var sharp = [Int]()
+            for reduced in [true, false] {
+                try await withWindow(size: size) {
+                    FeaturedCardArtwork(item: item, size: size, release: release) { EmptyView() }
+                        .environment(\.upcomingReflectionPreview, variant)
+                        .environment(\.plozzReduceTransparency, reduced)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .ignoresSafeArea()
+                } inspect: { window in
+                    let image = try await self.snapshot(window, name: "Reflection \(variant.rawValue) reduced \(reduced)", scale: 2)
+                    let bitmap = try XCTUnwrap(image.cgImage)
+                    let pixels = try self.rgba(bitmap)
+                    let contrast = (0..<180).map { row in
+                        let samples = (210..<275).map { Int(pixels[(row * 2 * bitmap.width + $0) * 4]) }
+                        return (samples.max() ?? 0) - (samples.min() ?? 0)
+                    }
+                    if reduced {
+                        sharp = contrast
+                        let marker = (100..<180).filter { row in
+                            let index = (row * 2 * bitmap.width + 156) * 4
+                            return Int(pixels[index]) - Int(pixels[index + 1]) > 25
+                        }
+                        let first = try XCTUnwrap(marker.first), last = try XCTUnwrap(marker.last)
+                        XCTAssertGreaterThan(last - first, 6)
+                        XCTAssertEqual(Double(first + last) / 2, Double(seam), accuracy: 2)
+                    } else {
+                        for y in [seam - 4, seam + 1, (seam + 180) / 2] {
+                            XCTAssertEqual(contrast[y], sharp[y], accuracy: 3)
+                        }
+                        let foot = 178
+                        XCTAssertGreaterThan(sharp[foot], 30, "The reference artwork must be visible.")
+                        XCTAssertLessThan(contrast[foot], sharp[foot] * 3 / 4)
+                        XCTAssertGreaterThan(contrast[foot], 0, "Some detail should survive at the foot.")
+                    }
+                }
+            }
+        }
+    }
+    #endif
+
     func testUpcomingLayoutChangesRenderedRailWithoutLosingReleaseContent() async throws {
         let movie = MediaItem(id: "release", title: "Orbit", kind: .movie,
                               allowsTitleBasedMetadataMatching: false)

@@ -97,6 +97,7 @@ public struct ExtendedArtworkFill<Picture: View>: View {
     private let sideCrop: CGFloat
     private let minimumReflectionShare: CGFloat
     private let progressivelyBlursReflection: Bool
+    private var softensFoot = false
     private var reflectionPicture: Picture?
     @Environment(\.portraitPlaybackReflectionHeight) private var playbackReflectionHeight
 
@@ -123,6 +124,12 @@ public struct ExtendedArtworkFill<Picture: View>: View {
     fileprivate func reflectionSource(_ picture: Picture) -> Self {
         var copy = self
         copy.reflectionPicture = picture
+        return copy
+    }
+
+    func softensReflectionFoot(_ enabled: Bool) -> Self {
+        var copy = self
+        copy.softensFoot = enabled
         return copy
     }
 
@@ -225,6 +232,9 @@ public struct ExtendedArtworkFill<Picture: View>: View {
                 if progressivelyBlursReflection {
                     reflectionBlur(geometry, radius: geometry.reflectionHeight * 0.12, from: 0, to: 0.55)
                     reflectionBlur(geometry, radius: geometry.reflectionHeight * 0.32, from: 0.2, to: 1)
+                } else if softensFoot {
+                    // Same blur for both preview heights. Most of the blend lands in the last fifth.
+                    reflectionBlur(geometry, radius: 3, from: 0, to: 1, peak: 0.75, bias: 8)
                 }
             }
             .overlay {
@@ -237,7 +247,8 @@ public struct ExtendedArtworkFill<Picture: View>: View {
     }
 
     private func reflectionBlur(
-        _ geometry: ExtendedArtworkGeometry, radius: CGFloat, from start: CGFloat, to end: CGFloat
+        _ geometry: ExtendedArtworkGeometry, radius: CGFloat, from start: CGFloat, to end: CGFloat,
+        peak: CGFloat = 1, bias: CGFloat = 1
     ) -> some View {
         // Crossfade increasing blur levels only inside the reflection. Both masks
         // start transparent, preserving the sharp poster and its seamless join.
@@ -253,7 +264,7 @@ public struct ExtendedArtworkFill<Picture: View>: View {
             .padding(-halo)
             .mask {
                 LinearGradient(
-                    stops: ArtworkGradientRamp.stops(peak: 1, from: start, to: end),
+                    stops: ArtworkGradientRamp.stops(peak: peak, from: start, to: end, bias: bias),
                     startPoint: .top, endPoint: .bottom
                 )
             }

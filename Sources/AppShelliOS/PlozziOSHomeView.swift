@@ -1065,6 +1065,12 @@ struct PlozziOSHomeView: View {
                         libraries: content.libraries
                     )
                 })
+                #if DEBUG
+                .modifier(UpcomingReflectionComparison(
+                    isEnabled: UpcomingReflectionComparison.isPreviewBuild && presentation.id == .global(.upcoming)
+                        && presentation.appearance.style == nil
+                ))
+                #endif
             }
         } pageActions: {
             PlozziOSHomePageActions(
