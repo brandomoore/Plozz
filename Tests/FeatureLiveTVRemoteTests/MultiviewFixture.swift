@@ -300,7 +300,7 @@ struct MultiviewFixture: View {
                 Task { await state.pendingProvider.release() }
             }
         }
-        .background { MultiviewFocusDiagnostics() }
+        .background { MultiviewFocusDiagnostics(playingOutput: { nil }) }
     }
 }
 
@@ -441,7 +441,8 @@ struct LiveTVRootFixture: View {
                 outputGroup: state.output, outputID: playback.paneID, isAudible: playback.isAudible,
                 countsAsWatching: playback.countsAsWatching, isMultiview: playback.isMultiview,
                 displayTransitionSettings: {
-                    PlaybackSettings(fadeOnDynamicRangeChange: false, fadeOnFrameRateChange: false)
+                    if ProcessInfo.processInfo.arguments.contains("--playing-guide-preview") { return .default }
+                    return PlaybackSettings(fadeOnDynamicRangeChange: false, fadeOnFrameRateChange: false)
                 },
                 isAuthorized: playback.isAuthorized
             )
@@ -502,12 +503,13 @@ struct LiveTVRootFixture: View {
             .padding(.top, 16)
             .allowsHitTesting(false)
         }
-        .background { MultiviewFocusDiagnostics() }
+        .background { MultiviewFocusDiagnostics(playingOutput: { state.engines.first?.motionOutput }) }
     }
 }
 
 private struct MultiviewFocusDiagnostics: UIViewRepresentable {
-    func makeUIView(context: Context) -> Probe { Probe() }
+    let playingOutput: () -> UIView?
+    func makeUIView(context: Context) -> Probe { Probe(playingOutput: playingOutput) }
     func updateUIView(_ view: Probe, context: Context) {}
 
     static func dismantleUIView(_ view: Probe, coordinator: ()) {
@@ -520,6 +522,9 @@ private struct MultiviewFocusDiagnostics: UIViewRepresentable {
         private let focusHistory = UILabel()
         private var focusEvents: [String] = []
         private let guideMotion = UILabel()
+        private let continuity = UILabel()
+        private let playingOutput: () -> UIView?
+        private var missingFrames = 0
         private var guideSamples: [[CGFloat]] = []
         private weak var guide: UICollectionView?
         private var displayLink: CADisplayLink?
@@ -530,10 +535,12 @@ private struct MultiviewFocusDiagnostics: UIViewRepresentable {
             @objc func sample(_ link: CADisplayLink) {
                 guard let probe else { link.invalidate(); return }
                 probe.sampleGuide()
+                if probe.continuity.superview != nil { probe.sampleOutput() }
             }
         }
 
-        init() {
+        init(playingOutput: @escaping () -> UIView?) {
+            self.playingOutput = playingOutput
             super.init(frame: .zero)
             isUserInteractionEnabled = false
             report.accessibilityIdentifier = "multiview-fixture-focus-diagnostics"
@@ -550,6 +557,9 @@ private struct MultiviewFocusDiagnostics: UIViewRepresentable {
             guideMotion.font = .systemFont(ofSize: 10)
             guideMotion.textColor = .white
             guideMotion.isUserInteractionEnabled = false
+            continuity.accessibilityIdentifier = "guide-preview-continuity"
+            continuity.text = "Renderer continuity"
+            continuity.isUserInteractionEnabled = false
         }
 
         required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -563,6 +573,10 @@ private struct MultiviewFocusDiagnostics: UIViewRepresentable {
             if ProcessInfo.processInfo.arguments.contains("--motion-fixture") {
                 guideMotion.frame = report.frame.offsetBy(dx: 0, dy: -44)
                 window.addSubview(guideMotion)
+                if ProcessInfo.processInfo.arguments.contains("--playing-guide-preview") {
+                    continuity.frame = report.frame.offsetBy(dx: 0, dy: -66)
+                    window.addSubview(continuity)
+                }
                 let link = CADisplayLink(target: Clock(self), selector: #selector(Clock.sample(_:)))
                 displayLink = link
                 link.add(to: .main, forMode: .common)
@@ -586,9 +600,21 @@ private struct MultiviewFocusDiagnostics: UIViewRepresentable {
             report.removeFromSuperview()
             focusHistory.removeFromSuperview()
             guideMotion.removeFromSuperview()
+            continuity.removeFromSuperview()
             displayLink?.invalidate()
             displayLink = nil
             NotificationCenter.default.removeObserver(self)
+        }
+
+        private func sampleOutput() {
+            guard let window, let output = playingOutput() else { return }
+            var ancestor = output.layer.presentation()
+            while let current = ancestor, current.model() !== window.layer,
+                  !current.isHidden, current.opacity > 0.99 { ancestor = current.superlayer }
+            if ancestor?.model() !== window.layer { missingFrames += 1 }
+            let cover = window.rootViewController?.presentedViewController
+            let native = cover?.viewIfLoaded.map { output.isDescendant(of: $0) } == true
+            continuity.accessibilityValue = "\(native ? "native" : "guide"):\(missingFrames)"
         }
 
         private func sampleGuide() {
@@ -602,6 +628,9 @@ private struct MultiviewFocusDiagnostics: UIViewRepresentable {
                 guide = find(window)
             }
             guard let guide, let presented = guide.layer.presentation() else { return }
+            var ancestor: CALayer? = presented
+            while let current = ancestor, current.model() !== window.layer { ancestor = current.superlayer }
+            guard ancestor != nil else { return }
             let frame = presented.convert(presented.bounds, to: window.layer.presentation() ?? window.layer)
             var opacity: CGFloat = 1
             var layer: CALayer? = presented
@@ -703,7 +732,9 @@ private struct MultiviewFocusDiagnostics: UIViewRepresentable {
 }
 
 private struct LiveTVRootFixtureSettings: LiveTVViewSettingsStoring {
-    func load() -> LiveTVViewSettings { .init(autoPreview: false, hasChosenAutoPreview: true) }
+    func load() -> LiveTVViewSettings {
+        .init(autoPreview: ProcessInfo.processInfo.arguments.contains("--playing-guide-preview"), hasChosenAutoPreview: true)
+    }
     func save(_ settings: LiveTVViewSettings) {}
 }
 
@@ -853,6 +884,7 @@ private final class MultiviewMotionOutput: UIView {
 private final class MultiviewFixtureEngine: LiveChannelEngine {
     let number: Int
     private let output = MultiviewMotionOutput()
+    var motionOutput: UIView { output }
     var motionWidths: String { output.accessibilityValue ?? "" }
     var motionFrames: String { output.motionFrames }
     private let label = UILabel()
@@ -940,6 +972,9 @@ private final class MultiviewFixtureEngine: LiveChannelEngine {
         if policy.isAudible, !audible { audioActivations += 1 }
         audible = policy.isAudible
         label.accessibilityValue = String(audioActivations)
+    }
+    func promoteLocalRewind() -> Bool {
+        ProcessInfo.processInfo.arguments.contains("--playing-guide-preview") && hasPresentedVideoFrame
     }
     func presentFirstFrame() {
         liveSnapshot.firstFrameReady = true

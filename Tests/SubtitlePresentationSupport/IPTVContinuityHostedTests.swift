@@ -60,6 +60,12 @@ final class IPTVContinuityHostedTests: XCTestCase {
     }
 
     #if os(tvOS)
+    func testSDRPreviewDisplayPromotionKeepsDecodingAcrossThreeLiveTransports() async throws {
+        for (raw, fragmented) in [(true, false), (false, false), (false, true)] {
+            try await exercise(fragmented: fragmented, observationSeconds: 16, raw: raw, checksDisplayPromotion: true)
+        }
+    }
+
     func testPlayingRawPreviewExpandsWithoutReopeningAndReplaysPostExpansionFrames() async throws {
         try await exercise(fragmented: false, observationSeconds: 58, localRewind: true, raw: true,
                            promotesRawPreview: true)
@@ -123,7 +129,7 @@ final class IPTVContinuityHostedTests: XCTestCase {
     private func exercise(
         fragmented: Bool, fault: RollingIPTVSource.Fault = .none, observationSeconds: Int = 25,
         buffer: LivePlaybackBuffer = .automatic, localRewind: Bool = false, windowSegments: Int? = nil,
-        raw: Bool = false, promotesRawPreview: Bool = false
+        raw: Bool = false, promotesRawPreview: Bool = false, checksDisplayPromotion: Bool = false
     ) async throws {
         let verifiesLanding = fault == .evictHistory || (raw && localRewind && fault == .none)
         let verifiesShortNativeSeek = windowSegments.map { Double($0 * 2) < 60 } ?? false
@@ -235,6 +241,9 @@ final class IPTVContinuityHostedTests: XCTestCase {
         var lastFrame = started
         var longestGap: Duration = .zero
         var changedFrames = 0
+        var previewGaps: [Duration] = [], fullscreenGaps: [Duration] = []
+        var promotedAt: ContinuousClock.Instant?
+        var previewItem: AVPlayerItem?
         var rewindTarget: TimeInterval?
         var historicalFingerprints: Set<UInt64> = []
         var historicalUpperBound = 0
@@ -255,7 +264,14 @@ final class IPTVContinuityHostedTests: XCTestCase {
                     firstFrame = now
                     position = engine.liveSnapshot.position
                     source.observedFirstFrame()
-                } else { longestGap = max(longestGap, lastFrame.duration(to: now)) }
+                } else {
+                    let gap = lastFrame.duration(to: now)
+                    longestGap = max(longestGap, gap)
+                    if checksDisplayPromotion, let firstFrame {
+                        if let promotedAt, now < promotedAt + .seconds(3) { fullscreenGaps.append(gap) }
+                        else if promotedAt == nil, now >= firstFrame + .seconds(3) { previewGaps.append(gap) }
+                    }
+                }
                 lastFrame = now
                 lastFingerprint = fingerprint
                 changedFrames += 1
@@ -270,6 +286,12 @@ final class IPTVContinuityHostedTests: XCTestCase {
                 }
             }
             let nextPosition = engine.liveSnapshot.position
+            if checksDisplayPromotion, promotedAt == nil, let firstFrame, now >= firstFrame + .seconds(6) {
+                XCTAssertEqual(model.sourceDynamicRange, .sdr)
+                if directFrames == nil { previewItem = try XCTUnwrap(engine.nowPlayingPlayer?.currentItem) }
+                promotedAt = now
+                model.setDisplayMatchingAllowed(true)
+            }
             if promotesRawPreview, !model.localRewind, let firstFrame, now >= firstFrame + .seconds(6) {
                 XCTAssertNil(engine.liveSnapshot.seekableRange)
                 await model.changeSource(channelID: channel.id, input: .stream(url: url, httpHeaders: [:]),
@@ -339,6 +361,16 @@ final class IPTVContinuityHostedTests: XCTestCase {
             XCTAssertLessThan(started.duration(to: firstFrame), .seconds(4.5))
         }
         XCTAssertNil(model.failureReport)
+        if checksDisplayPromotion {
+            if let previewItem { XCTAssertTrue(engine.nowPlayingPlayer?.currentItem === previewItem) }
+            let before = try XCTUnwrap(previewGaps.max()), after = try XCTUnwrap(fullscreenGaps.max())
+            print("GUIDE_PROMOTION raw=\(raw) fragmented=\(fragmented) before=\(before) after=\(after)"
+                  + " previewFrames=\(previewGaps.count) fullscreenFrames=\(fullscreenGaps.count)")
+            XCTAssertGreaterThan(previewGaps.count, 20)
+            XCTAssertGreaterThanOrEqual(fullscreenGaps.count, previewGaps.count - 5)
+            XCTAssertLessThan(after, min(.milliseconds(300), before + .milliseconds(100)),
+                              "A presentation-only handoff must not stall changing decoded images.")
+        }
         XCTAssertTrue(model.hasPresentedFrame)
         XCTAssertEqual(model.manualRetryCount, 0)
         XCTAssertGreaterThan(changedFrames, observationSeconds * 5, "Require changing decoded images across the observation.")

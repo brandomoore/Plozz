@@ -6,9 +6,29 @@ import SwiftUI
 import UIKit
 import XCTest
 @testable import FeatureLiveTV
+@testable import FeaturePlayback
 
 @MainActor
 final class LiveTVPlaybackEntryHostedTests: XCTestCase {
+    func testPlayingSDRPromotionOnlyCoversAnObservedDisplaySwitch() {
+        let transition = LiveChannelDisplayTransition()
+        defer { transition.reset() }
+        let token = transition.beginPlayback(isFullscreen: true, changesSource: false, range: .sdr,
+                                             retainsPresentedPreview: true, settings: .default)
+        XCTAssertTrue(transition.preparePlaybackImmediatelyIfUnveiled(token))
+        transition.update(range: .sdr, hasPresentedFrame: true, failed: false)
+        XCTAssertFalse(transition.hidesControls)
+        XCTAssertNil(transition.exitKindForCurrentPlayback(range: .sdr, settings: .default))
+        transition.displayWillSwitch()
+        XCTAssertTrue(transition.hidesControls)
+        XCTAssertEqual(transition.exitKindForCurrentPlayback(range: .sdr, settings: .default), .frameRate)
+        for range in [SourceDynamicRange.hdr10, .hlg, .dolbyVision] {
+            _ = transition.beginPlayback(isFullscreen: true, changesSource: false, range: range,
+                                         retainsPresentedPreview: true, settings: .default)
+            XCTAssertTrue(transition.hidesControls, "A retained \(range) preview still covers a range change.")
+        }
+    }
+
     func testPreviewQuestionFitsAroundItsChoicesInsteadOfFillingTheScreen() {
         let screen = CGSize(width: 1920, height: 1080)
         let host = UIHostingController(rootView: LiveTVPreviewIntroductionView(choose: { _ in }))

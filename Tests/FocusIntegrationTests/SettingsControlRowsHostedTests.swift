@@ -26,6 +26,39 @@ private struct ChannelNamePreviewFixture: View {
 
 @MainActor
 final class SettingsControlRowsHostedTests: XCTestCase {
+    func testPreviewIllustrationsMoveTheLandscapeOnlyInsideTheSelectedVideoArea() throws {
+        func frame(_ style: LiveTVPreviewStyle, phase: Double) throws -> [UInt8] {
+            let renderer = ImageRenderer(content: LiveTVPreviewIllustration(style: style, phase: phase)
+                .frame(width: 160, height: 90))
+            renderer.scale = 1
+            return try pixels(XCTUnwrap(renderer.cgImage))
+        }
+        func changes(_ a: [UInt8], _ b: [UInt8], x: Range<Int>, y: Range<Int>) -> Int {
+            var count = 0
+            for row in y {
+                for column in x {
+                    let offset = (row * 160 + column) * 4
+                    if (0..<3).contains(where: { abs(Int(a[offset + $0]) - Int(b[offset + $0])) > 5 }) {
+                        count += 1
+                    }
+                }
+            }
+            return count
+        }
+        let background = try frame(.behindGuide, phase: 0.25), panned = try frame(.behindGuide, phase: 0.75)
+        XCTAssertGreaterThan(changes(background, panned, x: 8..<80, y: 4..<41), 500)
+        XCTAssertGreaterThan(changes(background, panned, x: 80..<152, y: 4..<41), 500)
+        XCTAssertGreaterThan(changes(background, panned, x: 8..<152, y: 44..<76), 200)
+        let corner = try frame(.topRight, phase: 0.25), next = try frame(.topRight, phase: 0.75)
+        XCTAssertGreaterThan(changes(corner, next, x: 99..<154, y: 6..<37), 300)
+        XCTAssertEqual(changes(corner, next, x: 0..<99, y: 0..<90), 0)
+        let off = try frame(.off, phase: 0.25)
+        XCTAssertEqual(off, try frame(.off, phase: 0.75))
+        func brightness(_ x: Int, _ y: Int) -> UInt8 { off[(y * 160 + x) * 4] }
+        XCTAssertGreaterThan(brightness(6, 41), brightness(15, 41), "The guide's top corner is rounded.")
+        XCTAssertLessThan(brightness(31, 89), brightness(31, 39), "The guide extends to the bottom.")
+    }
+
     func testChannelNamePreviewUpdatesWithoutLosingNativeToggleFocus() async throws {
         throw XCTSkip(
             "Vision OCR of the rendered preview is not stable enough on the hosted "

@@ -640,6 +640,7 @@ public struct PlayerView: View {
 /// finishes, so the HDR veil can fade back in exactly when the panel has settled.
 /// A no-op on platforms without `AVDisplayManager` (e.g. macOS test builds).
 struct DisplaySettleObserver: ViewModifier {
+    var onSwitchStart: (() -> Void)? = nil
     let onSettle: () -> Void
 
     func body(content: Content) -> some View {
@@ -648,6 +649,9 @@ struct DisplaySettleObserver: ViewModifier {
             NotificationCenter.default.publisher(for: .AVDisplayManagerModeSwitchEnd)
         ) { _ in
             onSettle()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .AVDisplayManagerModeSwitchStart)) { _ in
+            onSwitchStart?()
         }
         #else
         content

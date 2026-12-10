@@ -65,6 +65,9 @@ or buffers, its player supplies a small activity indicator beside the matching
 channel's header metadata, without resizing the title or guide.
 On Apple TV, live channel previews can play behind the guide or in a rounded
 top-right picture with the same top and right margin as the guide's side inset.
+Opening a channel already playing behind the guide fades the guide in place
+and reveals the transport over the same fullscreen picture. Apple TV still
+controls actual display-mode changes through its Match Content settings.
 Without a visible live preview, the upper trailing corner can show the focused
 programme's picture. Missing artwork, a channel logo without a
 programme image, or a failed image leaves the corner empty. These changes do
@@ -434,8 +437,9 @@ remain Debug-only; neither is a production default or a source offered to users.
 
 On Apple TV, Live TV remains inside the selected native tab/sidebar, including
 its normal title/header. Browsing never presents a separate fullscreen host or
-reparents the player to reveal navigation. One Back from the guide or browsing
-controls belongs to native navigation. The native sidebar also owns the leading
+reparents the player to reveal navigation. One Back from the current guide time
+opens and focuses the guide sidebar. Back from that sidebar belongs to native
+navigation. The native sidebar also owns the leading
 direction from categories (Left in LTR, Right in RTL). Search, dialogs, pending
 channel preparation, and expanded playback retain their own Back handling.
 Menu round trips preserve the guide and playback session; a genuine
@@ -1506,8 +1510,9 @@ is no prior in-memory history to migrate on the first updated launch.
   imports also expose Sources beside Retry.
   On Apple TV, a compact “Enable live previews?” dialog appears on each profile’s
   first Live TV visit with available channels. Behind the guide initially has focus. Focusing it or
-  Top right animates a silent illustration inside the card (static with Reduce
-  Motion); no channel is tuned until selection. No preview and Back both keep
+  Top right pans the silent illustrated broadcast behind a stationary miniature
+  guide or inside its corner picture (static with Reduce Motion); no channel
+  is tuned until selection. No preview and Back both keep
   previews off. Settings > Live TV > Guide preferences > Live previews changes
   placement later. Existing opt-ins keep background video, and opt-outs stay off
   without another prompt. Filter saves do not count as a choice. Inactive,

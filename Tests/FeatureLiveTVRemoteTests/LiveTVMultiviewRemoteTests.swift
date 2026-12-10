@@ -764,6 +764,57 @@ final class LiveTVMultiviewRemoteTests: XCTestCase {
     }
 
     @MainActor
+    func testBehindGuidePromotionFadesOnlyTheGuideWhileKeepingThePictureFullscreen() throws {
+        continueAfterFailure = false
+        let app = fixtureApplication()
+        app.launchArguments = ["--live-root-fixture", "--playing-guide-preview", "--multiview-native-sidebar",
+                               "--visual-focus-fixture", "--motion-fixture", "--long-airing-program"]
+        app.launch()
+        defer { app.terminate() }
+        let program = app.buttons.matching(NSPredicate(
+            format: "identifier BEGINSWITH %@", "live-tv-program-channels-1-")).firstMatch
+        select(program, in: app, activate: false)
+        assertMetrics("Engines 1 loads 1 stops 0 audible 1", in: app)
+        func guide() -> [[Double]] {
+            (app.staticTexts["multiview-fixture-guide-motion"].value as? String ?? "")
+                .split(separator: ";").map { $0.split(separator: ",").compactMap { Double($0) } }
+        }
+        let previous = guide()
+        let resting = try XCTUnwrap(previous.last)
+        XCTAssertGreaterThan(resting[4], 0.99)
+        let picture = try XCTUnwrap(pictureMotion(in: app).first)
+        XCTAssertGreaterThan(try XCTUnwrap(picture.last?.last), 0.99)
+        let continuity = app.staticTexts["guide-preview-continuity"]
+        let previewReading = try XCTUnwrap(continuity.value as? String)
+        XCTAssertTrue(previewReading.hasPrefix("guide:"))
+        let misses = try XCTUnwrap(previewReading.split(separator: ":").last)
+        XCUIRemote.shared.press(.select)
+        let uninterrupted = NSPredicate(format: "value == %@", "native:\(misses)")
+        XCTAssertEqual(XCTWaiter.wait(for: [
+            XCTNSPredicateExpectation(predicate: uninterrupted, object: continuity)
+        ], timeout: 8), .completed, "The renderer must remain visible on every sampled frame until the native cover owns it: \(String(describing: continuity.value))")
+        XCTAssertTrue(app.buttons["live-channel-timeline"].waitForExistence(timeout: 8))
+        let samples = guide().dropFirst(previous.count)
+        let evidence = XCTAttachment(string: "\(resting)\n\(Array(samples))\n\(pictureMotion(in: app))")
+        evidence.name = "Guide and renderer presentation frames"
+        evidence.lifetime = .keepAlways
+        add(evidence)
+        XCTAssertTrue(samples.contains { (0.05...0.95).contains($0[4]) })
+        XCTAssertLessThan(try XCTUnwrap(samples.last?.last), 0.01)
+        for sample in samples where sample[4] > 0.05 {
+            XCTAssertEqual(sample[1], resting[1], accuracy: 1, "The guide fades in place.")
+        }
+        assertMetrics("Engines 1 loads 1 stops 0 audible 1", in: app)
+        for sample in try XCTUnwrap(pictureMotion(in: app).first).dropFirst(max(0, picture.count - 1)) {
+            XCTAssertEqual(sample[2], app.frame.width, accuracy: 1)
+            XCTAssertEqual(sample[3], app.frame.height, accuracy: 1)
+            XCTAssertGreaterThan(sample[4], 0.99)
+        }
+        XCUIRemote.shared.press(.menu)
+        assertNativeFocus(program, in: app)
+    }
+
+    @MainActor
     func testGuideDismissalDoesNotFadeAcrossMultiviewPictures() throws {
         continueAfterFailure = false
         let app = fixtureApplication()

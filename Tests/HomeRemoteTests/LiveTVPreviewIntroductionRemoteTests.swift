@@ -244,7 +244,7 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         assertFocused(app.buttons["top-navigation-search"])
     }
 
-    func testOneBackFromGuideRevealsNativeMenu() {
+    func testBackFromGuideFocusesCategoriesBeforeNativeMenu() {
         exerciseDirectNativeMenu(fromCategories: false)
     }
 
@@ -252,7 +252,7 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         exerciseDirectNativeMenu(fromCategories: true)
     }
 
-    func testOneBackFromGuideRevealsHorizontalNavigation() {
+    func testBackFromGuideFocusesCategoriesBeforeHorizontalNavigation() {
         exerciseDirectNativeMenu(fromCategories: false, topBar: true)
     }
 
@@ -260,7 +260,7 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         exerciseDirectNativeMenu(fromCategories: true, topBar: true)
     }
 
-    func testOneBackFromRTLGuideRevealsNativeMenu() {
+    func testBackFromRTLGuideFocusesCategoriesBeforeNativeMenu() {
         exerciseDirectNativeMenu(fromCategories: false, rtl: true)
     }
 
@@ -285,7 +285,22 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
             assertFocused(app.buttons["All categories"])
         }
         let menu = topBar ? app.descendants(matching: .any)["top-navigation"] : app.collectionViews["Sidebar"]
+        let controls = ["live-tv-sidebar-category-all", "live-tv-source", "live-tv-search",
+                        "live-tv-multiview-favorites", "live-tv-manage-channels"].map { app.buttons[$0] }
         for iteration in 0..<3 {
+            var returnControl = app.buttons["All categories"]
+            if !fromCategories {
+                XCUIRemote.shared.press(.menu)
+                let enteredSidebar = NSPredicate { _, _ in controls.contains(where: self.containsFocus) }
+                XCTAssertEqual(XCTWaiter.wait(for: [
+                    XCTNSPredicateExpectation(predicate: enteredSidebar, object: nil)
+                ], timeout: 5), .completed, "One Back must put focus in the guide sidebar")
+                guard let focused = controls.first(where: containsFocus) else {
+                    return XCTFail("The guide sidebar lost focus before the next press")
+                }
+                returnControl = focused
+                assertNativeNavigationCollapsed(in: app)
+            }
             XCUIRemote.shared.press(fromCategories && !topBar ? leading : .menu)
             let visible = NSPredicate { _, _ in
                 self.containsFocus(menu) && !menu.frame.isEmpty
@@ -296,8 +311,14 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
             capture("\(fromCategories && !topBar ? "one-leading" : "one-back")-native-menu-\(iteration)", in: app)
             XCTAssertEqual(result, .completed, "One press must reveal native navigation, not an embedded Live TV page\n\(app.debugDescription)")
             XCUIRemote.shared.press(topBar ? .down : (rtl ? .left : .right))
-            if fromCategories { assertFocused(app.buttons["All categories"]) }
-            else { _ = focusFirstGuideContent(in: app, rtl: rtl) }
+            assertFocused(returnControl)
+            if !fromCategories {
+                if returnControl.identifier == "live-tv-source" { XCUIRemote.shared.press(.down) }
+                if returnControl.identifier != "live-tv-sidebar-category-all" { XCUIRemote.shared.press(.down) }
+                assertFocused(app.buttons["All categories"])
+                XCUIRemote.shared.press(rtl ? .left : .right)
+                _ = focusFirstGuideContent(in: app, rtl: rtl)
+            }
             assertNativeNavigationCollapsed(in: app)
             XCTAssertEqual(app.staticTexts["preview-playback-session"].label, playbackID)
         }

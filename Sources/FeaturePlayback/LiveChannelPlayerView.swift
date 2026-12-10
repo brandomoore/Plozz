@@ -135,6 +135,7 @@ public struct LiveChannelPlayerView: View {
     @State private var videoHandoff: VideoPresentationHandoff?
     #if os(tvOS)
     @State private var audioGlow = VideoAudioGlowState()
+    @Environment(\.liveTVPreviewHandoff) private var previewHandoff
     #endif
     @Environment(\.videoCardFocus) private var videoCardFocus
     @State private var engineInitializationFailed = false
@@ -810,7 +811,7 @@ public struct LiveChannelPlayerView: View {
         .onChange(of: model?.hasPresentedFrame) { _, _ in
             updateDisplayTransition()
         }
-        .modifier(DisplaySettleObserver {
+        .modifier(DisplaySettleObserver(onSwitchStart: { displayTransition.displayWillSwitch() }) {
             updateDisplayTransition()
             displayTransition.displayDidSettle()
         })
@@ -925,7 +926,7 @@ public struct LiveChannelPlayerView: View {
 
     private var wantsNativeFullscreen: Bool {
         #if os(tvOS)
-        usesNativeFullscreen && isExpanded && isActive
+        usesNativeFullscreen && isExpanded && isActive && isAuthorized && previewHandoff != .fadingGuide
             && workspace?.isPresented != true && workspace?.isHostingFullscreen != true
         #else
         false
@@ -936,7 +937,14 @@ public struct LiveChannelPlayerView: View {
         var transaction = Transaction()
         transaction.disablesAnimations = true
         withTransaction(transaction) {
-            if presented { fullscreenOwnsSurface = true }
+            if presented {
+                #if os(tvOS)
+                if previewHandoff == .readyForCover, let model, model.hasPresentedFrame {
+                    videoHandoff = VideoPresentationHandoff(engine: model.engine) { videoHandoff = nil }
+                }
+                #endif
+                fullscreenOwnsSurface = true
+            }
             fullscreenPresented = presented
         }
     }
@@ -1008,6 +1016,8 @@ public struct LiveChannelPlayerView: View {
             isFullscreen: isExpanded && !isMultiview && liveDisplayFadesEnabled,
             changesSource: changesSource, range: model?.sourceDynamicRange,
             wasMatchingDisplay: model?.allowsDisplayMatching == true,
+            retainsPresentedPreview: !sourceLoadNeeded && model?.hasPresentedFrame == true
+                && model?.allowsDisplayMatching == false,
             settings: displayTransitionSettings()
         )
         let matchDisplay = allowsDisplayMatching && !displayTransition.waitsForSourceRange
@@ -1468,7 +1478,7 @@ public struct LiveChannelPlayerView: View {
             return
         }
         let kind = model.allowsDisplayMatching && !model.isPlayingAudioOnly
-            ? LiveChannelDisplayTransition.exitKind(
+            ? displayTransition.exitKindForCurrentPlayback(
                 range: model.sourceDynamicRange, settings: displayTransitionSettings())
             : nil
         guard let token = displayTransition.beginExit(kind: kind) else { return }

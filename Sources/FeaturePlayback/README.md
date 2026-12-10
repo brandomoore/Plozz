@@ -833,8 +833,12 @@ engages the root display veil before restoring fixed-output preview playback.
 The retained preview clears its local exit veil after collapse. Profile
 dynamic-range and frame-rate fade preferences apply; guide channel browsing,
 secondary multiview panes, and mobile playback do not acquire an HDMI veil.
-Ready SDR preview/fullscreen transitions still use the in-place engine path.
-Known SDR entry and exit use only the existing **Frame rate** fade preference,
+Opening the same SDR channel already playing behind the guide keeps its renderer
+on screen while the guide fades away. The window holds the renderer until the
+native fullscreen host can display it; expansion alone does not raise a black
+veil. The **Frame rate** veil can cover an observed tvOS mode
+switch, but returning to the guide without one does not start an exit fade.
+Other known SDR entries and exits use only the **Frame rate** fade preference,
 not the **HDR & Dolby Vision** preference, unless replacing HDR output. Both
 preferences retain their existing defaults; neither changes the Apple TV's
 system Match Content settings. Frame-rate entry has a two-second safety cap.

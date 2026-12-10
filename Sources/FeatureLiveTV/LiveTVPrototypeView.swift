@@ -100,6 +100,9 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     #endif
     #if os(tvOS)
     @State private var searchScope: PrototypeSearchScope = .channels
+    @State private var activeGuideFade: UUID?
+    @State private var guideAllowsNativeCover = false
+    @State private var fadingGuidePreviewID: UUID?
     #endif
     @State private var searchFocusRequest = 0
     @State private var searchOrigin: PrototypeSearchBookmark?
@@ -425,6 +428,8 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             let expanded = multiviewSelection == nil && (preview.isExpanded || multiview.isEnabled)
             #if os(tvOS)
             let inGuide = !expanded && !isMultiviewWorkspace
+            let fadesOverPlayingPreview = fadingGuidePreviewID != nil
+                && fadingGuidePreviewID == playback.preparation.current?.id && !isMultiviewWorkspace
             let cornerPreview = inGuide && !usesMultiviewLayout && previewStyle == .topRight
             let singleVideoFrame = cornerPreview ? layout.cornerPreviewFrame(in: backgroundFrame) : backgroundFrame
             #else
@@ -527,9 +532,9 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                     #else
                     // The full-screen HUD's transparent middle otherwise occludes native card focus.
                     // Setup reserves control space; expanded pictures stay below their controls.
-                    // A standalone fullscreen player must sit above the guide for native focus.
                     .zIndex(showingMultiview && multiview.expandedPaneID == nil && pane.preparation.failure == nil
-                        ? (pane.id != multiview.primaryPaneID ? 4 : 3) : (expanded && !multiview.isEnabled ? 1 : 0))
+                        ? (pane.id != multiview.primaryPaneID ? 4 : 3)
+                        : (expanded && !multiview.isEnabled && !fadesOverPlayingPreview ? 1 : 0))
                     #endif
                     .opacity(multiviewSelection != nil && !usesMultiviewLayout
                         ? (pane.id == multiview.audiblePaneID ? 1 : 0)
@@ -591,9 +596,15 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                     sidebarWidth: layout.sidebarWidth > 0 ? max(0, layout.videoFrame.minX) : 0,
                     sidebarOnTrailing: layoutDirection == .rightToLeft))
                 #endif
+                #if os(tvOS)
+                .opacity((fadesOverPlayingPreview ? activeGuideFade != nil : expanded) ? 0 : 1)
+                #else
                 .opacity(expanded ? 0 : 1)
+                #endif
                 #if os(iOS)
                 .offset(y: expanded && !reduceMotion ? 24 : 0)
+                #elseif os(tvOS)
+                .offset(y: expanded && !fadesOverPlayingPreview && !reduceMotion ? geometry.size.height * 0.55 : 0)
                 #else
                 .offset(y: expanded && !reduceMotion ? geometry.size.height * 0.55 : 0)
                 #endif
@@ -643,6 +654,21 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                               y: backgroundFrame.midY)
             }
             .environment(\.videoCardFocusMemory, multiviewFocusMemory)
+            .environment(\.liveTVPreviewHandoff, !expanded || !fadesOverPlayingPreview ? .none
+                : (guideAllowsNativeCover ? .readyForCover : .fadingGuide))
+            .onChange(of: expanded && fadesOverPlayingPreview ? fadingGuidePreviewID : nil) { _, preparedID in
+                let fade = preparedID.map { _ in UUID() }
+                guideAllowsNativeCover = false
+                if preparedID == nil { fadingGuidePreviewID = nil }
+                withAnimation(playerTransition, completionCriteria: .removed) {
+                    activeGuideFade = fade
+                } completion: {
+                    if let fade, activeGuideFade == fade, playback.preparation.current?.id == preparedID,
+                       preview.isExpanded, !multiview.isEnabled {
+                        guideAllowsNativeCover = true
+                    }
+                }
+            }
             #elseif os(iOS)
             .background(PrototypeToolbarBottomReader {
                 if !expanded, $0 > 0 { toolbarControlsBottom = $0 }
@@ -2634,6 +2660,13 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         }
         let selectedOrigin = !preview.isExpanded && selectedRowID?.channelID == id ? selectedRowID : nil
         let shouldUpdateSequence = !preview.isExpanded
+        #if os(tvOS)
+        if !preview.isExpanded, expandsPlayer {
+            let prepared = playback.preparation.current
+            fadingGuidePreviewID = previewStyle == .behindGuide && showsGuideVideo
+                && prepared?.channel.id == id && archiveProgram == nil ? prepared?.id : nil
+        }
+        #endif
         // Kick off playback preparation immediately; compute large channel-up/down sequences off
         // @MainActor so scanning thousands of channels never delays player launch or load.
         playback.watch(id, origin: origin ?? selectedOrigin, expandsPlayer: expandsPlayer, archiveProgram: archiveProgram)
