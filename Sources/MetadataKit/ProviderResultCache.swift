@@ -1,5 +1,6 @@
 import Foundation
 import CoreModels
+import CryptoKit
 
 /// A provider- and version-namespaced cache of ``MetadataEnrichment`` results, with
 /// positive **and** negative entries.
@@ -167,7 +168,7 @@ public struct CachedEnrichmentProvider: MetadataEnrichmentProvider {
     }
 
     public func enrich(_ query: MetadataQuery, missing: Set<MetadataField>) async -> MetadataEnrichment {
-        let requestKey = Self.requestKey(query: query, missing: missing)
+        let requestKey = Self.requestKey(query: query, missing: missing, source: base.id)
         if let hit = await cache.cached(source: base.id, version: base.policy.version, requestKey: requestKey, credential: credentialID) {
             return hit ?? MetadataEnrichment()
         }
@@ -187,8 +188,15 @@ public struct CachedEnrichmentProvider: MetadataEnrichmentProvider {
         query.scheduleStartDate == nil ? nil : 6 * 60 * 60
     }
 
-    static func requestKey(query: MetadataQuery, missing: Set<MetadataField>) -> String {
+    static func requestKey(query: MetadataQuery, missing: Set<MetadataField>, source: MetadataSource) -> String {
         let fields = missing.map(\.rawValue).sorted().joined(separator: ",")
-        return "\(query.enrichmentCacheKey)#\(fields)"
+        let key = "\(query.enrichmentCacheKey)#\(fields)"
+        guard source == .tvdb, query.isTV, query.providerIDs.providerID(.tvdb) == nil,
+              !query.episodeHints.isEmpty || !query.titleAlternates.isEmpty else { return key }
+        // A fuzzy TVDB lookup can select a different namesake with different file evidence.
+        let titles = (query.titleAlternates + [query.title]).map { "t\($0.utf8.count):\($0)" }
+        let episodes = query.episodeHints.map { "e\($0.season):\($0.episode):\($0.title.utf8.count):\($0.title)" }
+        let evidence = (titles + episodes).joined()
+        return "\(key)#\(Data(SHA256.hash(data: Data(evidence.utf8))).base64EncodedString())"
     }
 }

@@ -128,6 +128,11 @@ public final class LibraryBrowseViewModel {
     public private(set) var recommendationState: LoadState<[LibrarySection]> = .idle
     public private(set) var recommendationDiagnostic: LibraryLoadDiagnostic?
     public var recommendationError: AppError? { recommendationDiagnostic?.failures.first?.error }
+    public var recommendationsServerUnreachable: Bool {
+        guard let failures = recommendationDiagnostic?.failures else { return false }
+        return Set(failures.map(\.section)) == [.continueWatching, .recommendations, .recentlyAdded]
+            && failures.allSatisfy { $0.error == .serverUnreachable }
+    }
     public var browseDiagnostic: LibraryLoadDiagnostic? { queryPresentation.failureDiagnostic }
     public var collectionProgress: LibraryCollectionProgress? { queryPresentation.collectionProgress }
     public var collectionScanIncomplete: Bool { queryPresentation.collectionScanIncomplete }
@@ -212,6 +217,13 @@ public final class LibraryBrowseViewModel {
     public var isMediaShare: Bool { provider.kind == .mediaShare }
     /// Stable share id used to select this grid's status from ShareScanStatusModel.
     public var sourceServerID: String { provider.session.server.id }
+    /// An aggregate's session represents its first source, not necessarily the one that failed.
+    public var singleSourceServer: MediaServer? {
+        if let aggregate = provider as? AggregatedLibraryProvider,
+           let first = aggregate.sources.first,
+           aggregate.sources.contains(where: { $0.accountID != first.accountID }) { return nil }
+        return provider.session.server
+    }
     public private(set) var errorServers: [MediaServer] = []
 
     private func failureServers(for error: Error) -> [MediaServer] {
@@ -488,6 +500,7 @@ public final class LibraryBrowseViewModel {
             }
             if watchQueryDirty {
                 await querySession.invalidate(preservingFileFacts: true)
+                guard !Task.isCancelled, generation == loadGeneration else { return }
                 watchQueryDirty = false
             }
             let request = pageRequest(forPage: 0)
@@ -687,13 +700,42 @@ public final class LibraryBrowseViewModel {
                 await self.loadRecommendationsIfNeeded()
             }
         }
-        let dependsOnWatchState = [.unwatched, .inProgress].contains(filters.filter)
-            || [.progress, .plays, .lastPlayed].contains(sort.field)
-            || refreshEpisodeCounts
-        if browseVisible, contentMode == .titles, dependsOnWatchState {
-            watchRefreshTask?.cancel()
-            watchRefreshTask = Task { [weak self] in
-                await self?.refreshAfterCatalogChange(preservingFileFacts: true)
+        if refreshEpisodeCounts || queryDependsOnWatchState { scheduleWatchRefresh() }
+    }
+
+    public func watchWriteDidCommit(_ commit: LibraryTitleWatchCommit) {
+        guard browseScope == .library else { return }
+        func includes(_ kind: MediaItemKind) -> Bool {
+            kind == commit.kind || kind == .mixedLibrary || kind == .unknown
+        }
+        if let aggregate = provider as? AggregatedLibraryProvider {
+            guard aggregate.sources.contains(where: {
+                commit.accountIDs.contains($0.accountID) && includes($0.kind ?? containerKind)
+            }) else { return }
+        } else {
+            guard includes(containerKind), sourceAccountID.map(commit.accountIDs.contains) != false else { return }
+        }
+        watchQueryDirty = true
+        if queryDependsOnWatchState { scheduleWatchRefresh() }
+    }
+
+    private var queryDependsOnWatchState: Bool {
+        [.unwatched, .inProgress].contains(filters.filter) || [.progress, .plays, .lastPlayed].contains(sort.field)
+    }
+
+    private func scheduleWatchRefresh() {
+        guard browseVisible, contentMode == .titles else { return }
+        watchRefreshTask?.cancel()
+        let generation = loadGeneration
+        watchRefreshTask = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            defer { if !Task.isCancelled { watchRefreshTask = nil } }
+            guard generation == loadGeneration, browseVisible, contentMode == .titles else { return }
+            if state == .loading {
+                // A first page already in flight may have read the pre-write inventory.
+                await loadFirstPage()
+            } else {
+                await refreshAfterCatalogChange(preservingFileFacts: true)
             }
         }
     }
@@ -1043,7 +1085,11 @@ public final class LibraryBrowseViewModel {
     public func cancelPendingQuery() {
         browseVisible = false
         loadGeneration += 1
-        watchRefreshTask?.cancel()
+        if let watchRefreshTask {
+            watchQueryDirty = true
+            watchRefreshTask.cancel()
+            self.watchRefreshTask = nil
+        }
         firstPageTask?.cancel()
         firstPageTask = nil
         queryPresentation.firstPageLoading = false
@@ -1057,6 +1103,7 @@ public final class LibraryBrowseViewModel {
 
     public func cancelIndex() async {
         watchRefreshTask?.cancel()
+        watchRefreshTask = nil
         firstPageTask?.cancel()
         await querySession.invalidate(preservingFileFacts: true)
         filters = .all

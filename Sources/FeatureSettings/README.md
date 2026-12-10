@@ -214,6 +214,8 @@ explicit time-zone validation. Shared mutation state blocks double submission,
 cancels on exit and prevents immediate retries of uncertain writes.
 
 Settings search opens **Auto-hide controls** in Playback on TV, iPhone, and iPad.
+Apple TV's **Player** group also contains **Show and hide controls by tapping the remote**,
+independent of Seeking. It applies to the on-demand player.
 It defaults to **While playing**. **While playing
 or paused** also clears the paused picture after four idle seconds without
 resuming playback. **Never** leaves dismissal to the viewer. VoiceOver and
@@ -760,8 +762,10 @@ The former height-channel switch and **Rendering layout** picker are also remove
 including their Settings search results. Legacy profile flags and device layout
 values cannot enable conversion.
 
-**Remember audio language per series** stores only the selected language, not a
-specific audio track or format. Its label needs no explanatory footer.
+**Remember audio per series** matches a manual pick against each episode's
+language, commentary or audio-description role, track name, channel count and
+codec. Stream numbers never carry between files. An untagged track needs a
+distinguishable match; otherwise playback uses the usual audio defaults.
 **Preferred audio language** keeps generic French, Spanish, Portuguese and
 Chinese, alongside common regional dubs and explicitly identified Mandarin and
 Cantonese. It does not change the app language or subtitle preference.
@@ -772,7 +776,9 @@ them connected, while the section's outer corners retain the standard radius.
 Audio language controls share the first group; Prefer lossless audio occupies
 the second, retaining its device-local preference and helper.
 Autoplay switches share a group, separate from the Up Next card and its
-conditional timing control. These use the existing surfaces and native controls,
+conditional **Show at least** timing control. Credits normally trigger the card;
+the selected time before the end is the latest it can appear when a successor is known.
+These use the existing surfaces and native controls,
 without an enclosing card or changing the independent settings.
 
 **Skip intros, credits & more** uses one profile-scoped master switch on the
@@ -1558,8 +1564,9 @@ watch history and planning-list behavior are documented in
   Illustrated groups use 16pt padding on every side and a 16pt gap without a
   divider between previews and controls, including Theme, Cards and Navigation.
   Ordinary form groups share that 16pt inset and a concentric 12pt focus radius.
-  Illustrated cards derive their outer chrome from the same contained radius and
-  do not scale through the inset on focus; standalone/onboarding cards are unchanged.
+  Illustrated groups wrap the standard 28pt preview card in a 44pt outer corner.
+  Artwork retains its 16pt radius inside the card's 12pt padding. Focus and
+  selection follow the same card outline without scaling through the group inset.
   Group headings, compact labels, toggle/stepper labels, helper copy and ordinary
   separators use one 28pt leading text keyline. Static copy inherits its inset
   from the group; already-padded control labels consume it instead of doubling it.

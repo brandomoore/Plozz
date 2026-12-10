@@ -88,6 +88,47 @@ public struct TVmazeClient: TVmazeEnriching {
         self.http = http
     }
 
+    func seasonOverviews(for series: MetadataQuery, season: Int) async throws -> [Int: SourcedValue<String>] {
+        struct Season: Decodable, Sendable { let id: Int; let number: Int? }
+        struct Summary: Decodable, Sendable { let id: Int; let season, number: Int?; let summary: String? }
+        guard series.kind == .series, season > 0 else { return [:] }
+        let identity = Self.showIdentity(for: series)
+        var showID = series.providerIDs.providerID(.tvmaze).flatMap(Int.init)
+        if showID == nil {
+            for url in Self.lookupURLs(for: identity) {
+                do {
+                    let show = try await http.decode(Show.self, from: URLRequest(url: url))
+                    guard Self.isConsistentIdentity(candidateIMDb: show.externals?.imdb,
+                                                    candidateTVDB: show.externals?.thetvdb, known: identity)
+                    else { return [:] }
+                    showID = show.id
+                    break
+                } catch MetadataDiscoveryHTTPError.status(404, _) { continue }
+            }
+        }
+        guard let showID, showID > 0 else { return [:] }
+        let seasons = try await http.decode([Season].self, from: URLRequest(
+            url: URL(string: "https://api.tvmaze.com/shows/\(showID)/seasons")!
+        ))
+        let matches = seasons.filter { $0.number == season }
+        guard matches.count == 1, let id = matches.first?.id, id > 0 else { return [:] }
+        let episodes = try await http.decode([Summary].self, from: URLRequest(
+            url: URL(string: "https://api.tvmaze.com/seasons/\(id)/episodes")!
+        ))
+        var result: [Int: SourcedValue<String>] = [:]
+        var seen = Set<Int>()
+        for episode in episodes {
+            guard let number = episode.number, number > 0 else { continue } // Unnumbered specials.
+            guard episode.season == season, episode.id > 0, seen.insert(number).inserted else {
+                throw MetadataDiscoveryHTTPError.invalidResponse
+            }
+            if let text = OverviewRouter.strippedHTML(episode.summary) {
+                result[number] = .init(value: text, source: .tvmaze, sourceURL: URL(string: "https://www.tvmaze.com/episodes/\(episode.id)"))
+            }
+        }
+        return result
+    }
+
     public func calendarEpisodes(_ query: MetadataQuery) async throws -> TVmazeUpcoming? {
         let showID: Int
         if let known = query.providerIDs.providerID(.tvmaze).flatMap(Int.init), known > 0 {
@@ -109,18 +150,8 @@ public struct TVmazeClient: TVmazeEnriching {
                 }
             }
             if show == nil {
-                guard let title = metadataEscaped(query.title),
-                      let url = URL(string: "https://api.tvmaze.com/singlesearch/shows?q=\(title)") else {
-                    throw AppError.invalidResponse
-                }
                 do {
-                    let candidate = try await http.decode(Show.self, from: URLRequest(url: url))
-                    if Self.isConsistentIdentity(
-                        candidateIMDb: candidate.externals?.imdb,
-                        candidateTVDB: candidate.externals?.thetvdb, known: identity
-                    ) {
-                        show = candidate
-                    }
+                    show = try await searchShow(for: query, known: identity)
                 } catch MetadataDiscoveryHTTPError.status(404, _) {
                     if let lookupFailure { throw lookupFailure }
                     return nil
@@ -170,26 +201,49 @@ public struct TVmazeClient: TVmazeEnriching {
 
     private func fetchShow(for query: MetadataQuery) async -> Show? {
         let known = Self.showIdentity(for: query)
+        if let id = query.seriesScoped.providerIDs.providerID(.tvmaze).flatMap(Int.init), id > 0 {
+            return await MetadataHTTP.get(Show.self, url: URL(string: "https://api.tvmaze.com/shows/\(id)")!)
+        }
         // An id lookup is exact, so it settles identity outright — no title, no year,
         // no ambiguity. TVmaze answers it with a 301 to the show, which URLSession
         // follows. Both id kinds are tried: a library can carry either.
         for url in Self.lookupURLs(for: known) {
             if let show = await MetadataHTTP.get(Show.self, url: url) { return show }
         }
-        guard let escaped = metadataEscaped(query.title),
-              let url = URL(string: "https://api.tvmaze.com/singlesearch/shows?q=\(escaped)"),
-              let candidate = await MetadataHTTP.get(Show.self, url: url)
-        else { return nil }
-        // Falling back to a title search, which matches on the title alone. Two shows
-        // can share a name: "Lucky!" (2022, ended) and "Lucky" (2026, airing weekly)
-        // both answer to the same query, and taking the wrong one would attach a live
-        // weekly schedule to a series that finished years ago.
-        guard Self.isConsistentIdentity(
-            candidateIMDb: candidate.externals?.imdb,
-            candidateTVDB: candidate.externals?.thetvdb,
-            known: known
-        ) else { return nil }
-        return candidate
+        do {
+            return try await searchShow(for: query, known: known)
+        } catch MetadataDiscoveryHTTPError.status(404, _), is CancellationError {
+            return nil
+        } catch {
+            PlozzLog.networking.error("TVmaze show search failed.")
+            return nil
+        }
+    }
+
+    private func searchShow(for query: MetadataQuery, known: ShowIdentity) async throws -> Show? {
+        guard let escaped = metadataEscaped(query.title) else { return nil }
+        func consistent(_ show: Show) -> Bool {
+            Self.isConsistentIdentity(candidateIMDb: show.externals?.imdb,
+                                      candidateTVDB: show.externals?.thetvdb, known: known)
+        }
+        if let year = query.year {
+            // singlesearch returns only the most relevant namesake, even if a
+            // different result has exactly the premiere year on disk.
+            let url = URL(string: "https://api.tvmaze.com/search/shows?q=\(escaped)")!
+            let hits = try await http.decode([SearchHit].self, from: URLRequest(url: url))
+            let title = MediaItemIdentity.normalizedTitle(query.title)
+            for hit in hits {
+                let show = hit.show
+                guard let premiere = show.premiered, Int(premiere.prefix(4)) == year,
+                      let name = show.name, MediaItemIdentity.normalizedTitle(name) == title,
+                      consistent(show) else { continue }
+                return show
+            }
+            return nil
+        }
+        let url = URL(string: "https://api.tvmaze.com/singlesearch/shows?q=\(escaped)")!
+        let show = try await http.decode(Show.self, from: URLRequest(url: url))
+        return consistent(show) ? show : nil
     }
 
     /// Exact-lookup URLs for whichever ids the query carries, most reliable first.
@@ -397,8 +451,12 @@ public struct TVmazeClient: TVmazeEnriching {
         await fetchShow(for: query)?.id
     }
 
+    private struct SearchHit: Decodable { let show: Show }
+
     private struct Show: Decodable {
         let id: Int
+        let name: String?
+        let premiered: String?
         let summary: String?
         let image: Image?
         let externals: Externals?

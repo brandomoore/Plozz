@@ -12,6 +12,25 @@ final class DetailSelectionInteractionTests: XCTestCase {
         exerciseSelection(series: true)
     }
 
+    #if os(iOS)
+    func testDetailContextMenuIsOnActionsButNotSynopsis() {
+        let app = launch([])
+        defer { app.terminate() }
+        let watchlist = app.buttons["Add to Watchlist"]
+        XCTAssertTrue(watchlist.waitForExistence(timeout: 20), app.debugDescription)
+        watchlist.press(forDuration: 1)
+        let version = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Version'")).firstMatch
+        XCTAssertTrue(version.waitForExistence(timeout: 5), app.debugDescription)
+        app.coordinate(withNormalizedOffset: .init(dx: 0.1, dy: 0.2)).tap()
+        XCTAssertTrue(version.waitForNonExistence(timeout: 5))
+
+        let synopsis = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'A film archivist'")).firstMatch
+        XCTAssertTrue(synopsis.waitForExistence(timeout: 5), app.debugDescription)
+        synopsis.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.25)).press(forDuration: 1)
+        XCTAssertFalse(version.exists, "Long-pressing prose must not open the detail action menu.")
+    }
+    #endif
+
     func testRefreshedAndClearedProgressReachNextPlay() {
         let app = launch(["--selection-single"])
         defer { app.terminate() }

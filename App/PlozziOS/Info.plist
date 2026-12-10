@@ -69,7 +69,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>Plozz uses the camera to scan the setup code shown on your other device.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Plozz uses your local network to discover media servers and network shares.</string>
+	<string>Plozz uses your local network to connect to your media server or network shares and to find nearby devices for setup.</string>
 	<key>NSMotionUsageDescription</key>
 	<string>Plozz uses device motion to follow your phone's landscape direction during playback.</string>
 	<key>OMDBAPIKey</key>

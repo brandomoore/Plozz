@@ -1,5 +1,6 @@
 import CoreModels
 import Foundation
+import Observation
 import XCTest
 @testable import FeatureHomeCore
 @testable import FeatureHome
@@ -798,6 +799,44 @@ final class LibraryQuerySessionTests: XCTestCase {
             XCTFail("Unbounded memory consumption")
         } catch LibraryQueryFailure.memoryBudget {
         } catch { XCTFail("Unexpected error: \(error)") }
+    }
+
+    func testUnwatchedMovieLeavesOpenGridWhenWriteFollowsOptimisticRead() async throws {
+        let name = "LibraryQuerySessionTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        let source = QueryInventoryProvider(items: queryItems(1))
+        let model = LibraryBrowseViewModel(
+            provider: source, containerID: "lib", containerKind: .movie,
+            defaults: defaults, sourceAccountID: "a", initialContentMode: .titles)
+        await model.loadFirstPageIfNeeded()
+        await model.setFilters(.init(filter: .unwatched))
+        let slot = try XCTUnwrap(model.slot(at: 0))
+        let write = WatchMutation(
+            capturedAt: Date(), canonicalMediaID: "movie", played: true,
+            targets: [.init(accountID: "a", itemID: "i0")], kind: .movie)
+        model.applyWatchedState(try XCTUnwrap(MediaItemMutation(watchMutation: write)))
+        XCTAssertEqual(slot.item?.isPlayed, true)
+        let preWriteRead = expectation(description: "Grid returned the provider's still-unwatched movie")
+        withObservationTracking { _ = slot.item } onChange: { preWriteRead.fulfill() }
+        await fulfillment(of: [preWriteRead], timeout: 3)
+        XCTAssertEqual(slot.item?.isPlayed, false)
+
+        await source.markWatched("i0")
+        var otherAccount = write
+        otherAccount.targets = [.init(accountID: "b", itemID: "i0")]
+        model.watchWriteDidCommit(try XCTUnwrap(LibraryTitleWatchCommit(confirmed: otherAccount)))
+        await model.loadFirstPageIfNeeded()
+        XCTAssertEqual(model.totalCount, 1, "The same bare item ID on another account is unrelated")
+
+        let refreshed = expectation(description: "Grid updated membership without reentry")
+        withObservationTracking { _ = model.totalCount } onChange: { refreshed.fulfill() }
+        model.watchWriteDidCommit(try XCTUnwrap(LibraryTitleWatchCommit(confirmed: write)))
+        await fulfillment(of: [refreshed], timeout: 3)
+        XCTAssertEqual(model.state, .empty)
+        XCTAssertEqual(model.totalCount, 0)
+        XCTAssertNil(model.item(at: 0))
+        XCTAssertEqual(model.filters.filter, .unwatched)
     }
 
     func testWatchChangeInvalidatesOnlyWhenLibraryReturns() async throws {

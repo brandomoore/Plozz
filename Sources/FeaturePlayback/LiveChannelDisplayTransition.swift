@@ -9,6 +9,7 @@ import Observation
 final class LiveChannelDisplayTransition {
     let veil: HDRTransitionModel
     private(set) var isExiting = false
+    private(set) var waitsForSourceRange = false
     private var generation = UUID()
     private var acceptsDisplayEvents = false
     private var pendingRange: EffectiveDynamicRange?
@@ -21,7 +22,7 @@ final class LiveChannelDisplayTransition {
 
     func beginPlayback(
         isFullscreen: Bool, changesSource: Bool, range: SourceDynamicRange?,
-        settings: PlaybackSettings
+        wasMatchingDisplay: Bool = false, settings: PlaybackSettings
     ) -> UUID {
         reset()
         veil.isDynamicRangeFadeEnabled = settings.fadeOnDynamicRangeChange
@@ -29,9 +30,15 @@ final class LiveChannelDisplayTransition {
         if isFullscreen {
             // A replaced player's range describes the old source, not the incoming channel.
             let hint = changesSource ? nil : range
+            let previous = changesSource && wasMatchingDisplay ? range.map(HDRDisplayMode.init) : .sdr
+            if hint == nil, previous?.isHDR != true,
+               settings.fadeOnDynamicRangeChange, !settings.fadeOnFrameRateChange {
+                // Probe in the guide's output mode. Only a confirmed range switch needs black.
+                waitsForSourceRange = true
+                return generation
+            }
             pendingRange = .awaitingEngineProbe(hint: hint)
-            veil.beginProbeTransition(
-                replacing: changesSource ? range.map(HDRDisplayMode.init) : .sdr, hint: hint)
+            veil.beginProbeTransition(replacing: previous, hint: hint)
         }
         return generation
     }
@@ -52,7 +59,7 @@ final class LiveChannelDisplayTransition {
     }
 
     func update(range: SourceDynamicRange?, hasPresentedFrame: Bool, audioOnly: Bool = false, failed: Bool) {
-        guard !isExiting, acceptsDisplayEvents else { return }
+        guard !isExiting, acceptsDisplayEvents, !waitsForSourceRange else { return }
         if failed || audioOnly {
             reset()
         } else if hasPresentedFrame, let range, let pendingRange {
@@ -101,6 +108,7 @@ final class LiveChannelDisplayTransition {
     func reset() {
         generation = UUID()
         acceptsDisplayEvents = false
+        waitsForSourceRange = false
         pendingRange = nil
         isExiting = false
         veil.cancelTransition()

@@ -1090,7 +1090,7 @@ final class SettingsInteractionTests: XCTestCase {
             let clear = app.buttons["Clear search"]
             XCTAssertTrue(clear.isHittable)
             clear.tap()
-            XCTAssertEqual(field.value as? String, "Movies, shows, and people")
+            XCTAssertEqual(field.value as? String, "Movies, shows, people, and studios")
             XCTAssertFalse(clear.exists)
         }
     }
@@ -2515,7 +2515,7 @@ final class SettingsInteractionTests: XCTestCase {
         let background = app.switches["Background Audio"].firstMatch
         reveal(background, fullyVisible: true)
         let audio = app.cells.containing(.switch, identifier: "Background Audio").firstMatch
-        XCTAssertTrue(audio.switches["Remember audio language per series"].exists)
+        XCTAssertTrue(audio.switches["Remember audio per series"].exists)
         XCTAssertTrue(audio.switches["lossless-surround-toggle"].exists)
         XCTAssertTrue(audio.switches["Identify songs"].exists)
         XCTAssertFalse(audio.switches["Remember subtitles per series"].exists)

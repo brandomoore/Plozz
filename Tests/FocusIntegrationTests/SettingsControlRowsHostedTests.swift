@@ -470,11 +470,14 @@ final class SettingsControlRowsHostedTests: XCTestCase {
                 .environment(\.colorScheme, .dark)
             )
             let reference = ImageRenderer(content:
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: illustrated ? 28 : 12, style: .continuous)
                     .fill(Color.white)
                     .frame(width: 288, height: 80)
                     .padding(16)
+                    .settingsGroupSurface(cornerRadius: illustrated ? 44 : 28)
                     .background(Color.black)
+                    .environment(\.themePalette, .dark)
+                    .environment(\.colorScheme, .dark)
             )
             renderer.scale = 1
             reference.scale = 1
@@ -488,7 +491,7 @@ final class SettingsControlRowsHostedTests: XCTestCase {
                 (actualBytes[$0] > 240) != (expectedBytes[$0] > 240)
             }
             XCTAssertEqual(mismatches.count, 0,
-                           "A 28pt outer corner and 16pt inset require a 12pt contained focus corner, without bleed.")
+                           "Focus must follow the group's inner contour without bleeding into its inset.")
         }
     }
 
@@ -513,21 +516,20 @@ final class SettingsControlRowsHostedTests: XCTestCase {
         }
     }
 
-    func testIllustratedCardChromeUsesTheContainedCornerRadius() throws {
+    func testIllustratedGroupNestsAroundTheStandardPreviewCardWithoutTighteningItsCorners() throws {
+        let card = PreviewCard(title: "Top right", isSelected: true, accent: .white, compact: true, action: {}) {
+            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.orange)
+        }
         let renderer = ImageRenderer(content:
-            SettingsControlGroup(illustrated: true) {
-                Button {} label: { Color.clear.frame(height: 80) }
-                    .buttonStyle(ThemeCardButtonStyle(accent: .white, isSelected: true, cornerRadius: 32))
-            }
+            SettingsControlGroup(illustrated: true) { card }
             .frame(width: 320)
             .environment(\.themePalette, .dark)
             .environment(\.colorScheme, .dark)
         )
         let reference = ImageRenderer(content:
-            Button {} label: { Color.clear.frame(width: 288, height: 80) }
-                .buttonStyle(ThemeCardButtonStyle(accent: .white, isSelected: true, cornerRadius: 12))
+            card.frame(width: 288)
                 .padding(16)
-                .settingsGroupSurface(cornerRadius: 28)
+                .settingsGroupSurface(cornerRadius: 44)
                 .environment(\.themePalette, .dark)
                 .environment(\.colorScheme, .dark)
         )
@@ -537,7 +539,7 @@ final class SettingsControlRowsHostedTests: XCTestCase {
         let expectedBytes = try pixels(XCTUnwrap(reference.cgImage))
         XCTAssertEqual(actualBytes.count, expectedBytes.count)
         let mismatches = zip(actualBytes, expectedBytes).filter { $0 != $1 }
-        XCTAssertEqual(mismatches.count, 0, "Illustrated cards must derive their chrome from the containing group.")
+        XCTAssertEqual(mismatches.count, 0, "The group should wrap the same card and artwork as the standalone picker.")
     }
 
     func testStandaloneNavigationOwnsItsIdleSurfaceAcrossBackgroundPreferences() throws {

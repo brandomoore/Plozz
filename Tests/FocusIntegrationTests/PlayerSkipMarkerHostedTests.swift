@@ -14,16 +14,16 @@ final class PlayerSkipMarkerHostedTests: XCTestCase {
             model.duration = 1_800
             model.currentSeconds = 1_770
             model.upNextCard.info = UpNextInfo(
-                episode: .init(id: "next", title: "After Dark", kind: .episode, allowsTitleBasedMetadataMatching: false),
+                item: .init(id: "next", title: "After Dark", kind: .episode, allowsTitleBasedMetadataMatching: false),
                 showName: Text(verbatim: "Northbound"), metaLine: "S1 · E4",
                 thumbnailURLs: [], blurThumbnail: false
             )
-            model.upNextCard.isPresenting = true
+            model.upNextCard.presentation = .focused
             window.rootViewController = UIHostingController(rootView: ZStack {
                 Color.black
                 PlayerControls(model: model, palette: .dark, actions: .init(), onExitToSurface: {})
                     .allowsHitTesting(false)
-                UpNextCardView(model: model, palette: .dark, onPlayNext: {}, onDismiss: {}, onPlayPause: {})
+                UpNextCardView(model: model, palette: .dark, onPlayNext: {}, onDismiss: { _ in }, onPlayPause: {})
             })
             window.makeKeyAndVisible()
             window.layoutIfNeeded()

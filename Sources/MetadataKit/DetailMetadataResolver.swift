@@ -58,6 +58,42 @@ public actor DetailMetadataResolver {
         }
     }
 
+    /// Fetch only the visible season, by exact parent identity. Never send filenames
+    /// or use a show-level overview when a provider lacks a numbered episode.
+    public func seasonOverviews(
+        for series: MediaItem, season: Int, missing: Set<Int>, language: String
+    ) async -> [Int: SourcedValue<String>] {
+        guard series.kind == .series, season >= 0, !missing.isEmpty, !OfflineMode.shared.isEnabled else { return [:] }
+        let query = MetadataQuery(series).forMetadataLanguage(language)
+        let config = MetadataEnrichmentConfig.resolved().merged(withUserOverrides: settingsStore.load())
+        let sources = config.orderedSources(for: .overview, query: query).filter { $0 == .tmdb || $0 == .tvmaze }
+        let tmdb = TMDbMetadataProvider(access: providerConfig().tmdb)
+        let languages = LanguageMatch.matches(language, "en") ? [language] : [language, "en"]
+        var result: [Int: SourcedValue<String>] = [:]
+        for language in languages {
+            for source in sources {
+                guard !Task.isCancelled, !OfflineMode.shared.isEnabled else { return [:] }
+                do {
+                    let batch: [Int: SourcedValue<String>]
+                    switch source {
+                    case .tmdb:
+                        guard let id = series.providerID(.tmdb).flatMap(Int.init) else { continue }
+                        batch = try await tmdb.seasonOverviews(seriesID: id, season: season, language: language)
+                    case .tvmaze where LanguageMatch.matches(language, "en"):
+                        batch = try await TVmazeClient().seasonOverviews(for: query, season: season)
+                    default: continue
+                    }
+                    result.merge(batch.filter { missing.contains($0.key) }) { first, _ in first }
+                    if result.count == missing.count { return result }
+                } catch {
+                    guard !Task.isCancelled, !(error is CancellationError) else { return [:] }
+                    PlozzLog.networking.error("Season episode descriptions unavailable from \(source.rawValue); trying fallback.")
+                }
+            }
+        }
+        return result
+    }
+
     static func metadataQuery(for item: MediaItem) -> MetadataQuery {
         let query = MetadataQuery(item)
         guard item.kind == .episode || item.kind == .season else { return query }

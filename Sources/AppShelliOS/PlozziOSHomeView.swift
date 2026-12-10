@@ -306,6 +306,8 @@ struct PlozziOSHomeView: View {
     @State private var rowBrowser: HomeRowBrowseModel?
     @State private var showingHomeCustomization = false
     @State private var showingUpcoming = false
+    // The feed can temporarily remove a row during reconnect. Keep only its leading ID in this Home.
+    @State private var releasePositions: [HomeRowID: UpcomingRelease.ID] = [:]
     @State private var editingHomeRow: PlozziOSHomeRowSettingsRoute?
     @State private var heroFreshnessRefresh = HeroFreshnessRefreshDriver()
     private let appModel: PlozziOSAppModel
@@ -397,6 +399,24 @@ struct PlozziOSHomeView: View {
         }
     }
 
+    private var failedPlexAccount: Account? {
+        let accounts = appModel.accountsProviders.navigationAccounts
+        let failures = appModel.settings.discoveredLibraries.failures
+        return accounts.first { account in
+            account.server.provider == .plex && (failures[account.id] == .serverUnreachable
+                || (accounts.count == 1 && failures[account.id] == nil))
+        }
+    }
+
+    @ViewBuilder private var plexLibraryRecovery: some View {
+        if homeIsFrontmost, homePageIsVisible, !appModel.isOfflineMode, let account = failedPlexAccount {
+            PlozziOSPlexNetworkRecovery(server: account.server, failure: .serverUnreachable) {
+                await viewModel.load()
+            }
+            .id(appModel.navigationLibrariesScopeKey)
+        }
+    }
+
     var body: some View {
         let displayState = HomePresentationRow.displayState(
             viewModel.state, liveTV: liveTV,
@@ -430,6 +450,7 @@ struct PlozziOSHomeView: View {
                     Text(error.userMessage)
                 } actions: {
                     ProfileUnlockButton(error)
+                    if error == .serverUnreachable { plexLibraryRecovery }
                     Button("Try Again") {
                         Task { await viewModel.load() }
                     }
@@ -957,6 +978,10 @@ struct PlozziOSHomeView: View {
                 }
             }
         } rows: {
+            if viewModel.rowFailures[.libraries] == .serverUnreachable {
+                plexLibraryRecovery
+                    .padding(.horizontal, PlozziOSPageLayout.horizontalInset(for: horizontalSizeClass))
+            }
             // Trending row intentionally NOT shown on iOS/iPadOS (2026-07-25).
             // It came from Seerr (`seerService.trending`) and had no tvOS
             // counterpart, so the two platforms disagreed about what Home
@@ -1015,9 +1040,14 @@ struct PlozziOSHomeView: View {
                             )
                         }
                     case let .releases(releases):
-                        UpcomingHomeRow(title: presentation.choice.displayName, releases: releases,
-                                        layout: presentation.appearance.style, spoilers: appModel.settings.spoilers.settings) {
+                        let row = UpcomingHomeRow(title: presentation.choice.displayName, releases: releases,
+                                                  layout: presentation.appearance.style, spoilers: appModel.settings.spoilers.settings) {
                             showingUpcoming = true
+                        }
+                        if presentation.appearance.style == nil || presentation.appearance.style == .featured {
+                            row.modifier(PlozziOSHomeReleasePosition(releases: releases, leadingID: $releasePositions[presentation.id]))
+                        } else {
+                            row
                         }
                     case let .library(row):
                         PlozziOSHomeLibraryPresentationRow(

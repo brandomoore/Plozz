@@ -304,8 +304,8 @@ is evaluated as HDR10 under the adapter's base-layer policy; other Dolby Vision
 base layers require explicit compatibility metadata. No extra points promise
 FEL reconstruction, height-channel conversion or lossless passthrough.
 This is a metadata estimate, not a playback/performance or display-format test.
-Remembered/explicit choices, source locality/provider precedence, displayed
-file-size ordering and provider negotiation remain independent and unchanged.
+Remembered/explicit choices, source locality/provider precedence, provider
+version order and playback negotiation are independent of this recommendation.
 
 Technical badges use the same stream classifier for detail heroes, version
 pickers, and cached share facts. Confirmed Dolby Vision compatibility is one

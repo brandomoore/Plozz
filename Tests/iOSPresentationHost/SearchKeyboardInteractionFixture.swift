@@ -46,7 +46,7 @@ struct SearchKeyboardInteractionFixture: View {
             appAdmissionStore: AppAdmissionStore(defaults: defaults),
             accountStore: accounts, profileStore: profileStore, seerService: seer
         )
-        let provider = SearchKeyboardProvider()
+        let provider: any MediaProvider = arguments.contains("--studio-search") ? SearchStudioFixture() : SearchKeyboardProvider()
         let account = Account(id: "search-keyboard", from: provider.session)
         model.accountsProviders.registry.register(.jellyfin) { _ in provider }
         do {

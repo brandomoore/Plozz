@@ -2,8 +2,10 @@
 import CoreModels
 import CoreUI
 import FeatureAuth
-import FeatureSettings
-import FeatureSyncSetup
+@testable import FeatureSettings
+@testable import FeatureSyncSetup
+import Network
+import dnssd
 import SwiftUI
 import UIKit
 import Vision
@@ -12,6 +14,81 @@ import XCTest
 
 @MainActor
 final class ServerSetupPresentationTests: XCTestCase {
+    func testPlexSettingsRecoveryRequiresFailedLocalRouteAndDistinguishesTimeout() async throws {
+        let local = try XCTUnwrap(URL(string: "https://192-168-1-2.fixture.plex.direct:32400"))
+        let relay = try XCTUnwrap(URL(string: "https://relay.example"))
+        var server = MediaServer(id: "plex", name: "Plex", baseURL: relay, provider: .plex)
+        XCTAssertTrue(PlexLocalNetworkCheck.endpoints(server: server, failure: .serverUnreachable).isEmpty)
+        server.connectionURLs = [relay, local, local]
+        for failure: AppError? in [nil, .unauthorized, .cancelled, .invalidResponse] {
+            XCTAssertTrue(PlexLocalNetworkCheck.endpoints(server: server, failure: failure).isEmpty)
+        }
+        XCTAssertEqual(PlexLocalNetworkCheck.endpoints(server: server, failure: .serverUnreachable),
+                       [.hostPort(host: "192.168.1.2", port: 32400)])
+        XCTAssertEqual(PlexLocalNetworkCheck.classify(error: .posix(.ENETDOWN), reason: .localNetworkDenied), .denied)
+        XCTAssertEqual(PlexLocalNetworkCheck.classify(error: .posix(.ETIMEDOUT), reason: nil), .timedOut)
+        XCTAssertEqual(PlexLocalNetworkCheck.classify(error: .posix(.ECONNREFUSED), reason: nil), .other)
+        let reachable = NWEndpoint.hostPort(host: "192.168.1.2", port: 32400)
+        let alternative = await PlexLocalNetworkCheck.guidance(for: [.hostPort(host: "172.17.0.2", port: 32400), reachable]) {
+            $0 == reachable ? .reachable : .timedOut
+        }
+        XCTAssertEqual(alternative, .other, "Don't ask for permission when a local connection succeeded.")
+
+        for result: PlexLocalNetworkCheck.Result in [.denied, .timedOut, .other] {
+            let recovery = PlozziOSPlexNetworkRecovery(server: server, failure: .serverUnreachable) {}
+                .environment(\.plexLocalNetworkProbe, { _ in result })
+            let image = try await render(VStack { Text("Server unavailable"); recovery }.padding(),
+                                         size: .init(width: 390, height: 844), light: true)
+            let text = try recognize(image).joined(separator: " ")
+            XCTAssertTrue(text.contains("Server unavailable"), text)
+            XCTAssertEqual(text.contains("Open Settings"), result != .other, text)
+            XCTAssertEqual(text.contains("Turn on Local Network"), result == .denied, text)
+            XCTAssertEqual(text.contains("If you"), result == .timedOut, text)
+        }
+    }
+
+    func testNearbySetupDenialIsReplacedByActualRetryError() async throws {
+        XCTAssertTrue(BonjourPairingError.isLocalNetworkDenial(.dns(Int32(kDNSServiceErr_PolicyDenied))))
+        XCTAssertFalse(BonjourPairingError.isLocalNetworkDenial(.posix(.ETIMEDOUT)))
+        let suite = "LocalNetworkSetup.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let service = SyncSetupService(flag: SyncSetupFeatureFlag(defaults: defaults),
+            beaconStore: InMemoryPresenceBeaconStore(), rendezvousStore: InMemoryPairingRendezvousStore(),
+            deviceID: { "receiver" }, deviceName: { "receiver" }, isConfigured: { false },
+            configProvider: { .init(accounts: [], profiles: []) })
+        var error = BonjourPairingError.localNetworkDenied
+        let model = SyncSetupPairingModel(service: service, makeHostLink: { _ in FailingHost(error: error) })
+        await model.startReceiving(sourceInvite: SyncSetupSourceInvite())
+        XCTAssertEqual(model.phase, .localNetworkDenied)
+        error = .timedOut
+        await model.startReceiving()
+        XCTAssertEqual(model.phase, .failed("Setup timed out. Keep Plozz open on both devices and try again."))
+        await model.startReceiving(sourceInvite: SyncSetupSourceInvite(now: .distantPast))
+        XCTAssertEqual(model.phase, .failed("This setup code expired. Scan a new code on your Apple TV."))
+    }
+
+    func testSettingsReturnRetriesOnlyTheRequestedTripOnce() {
+        var trip = LocalNetworkSettingsTrip.idle
+        XCTAssertFalse(trip.returned(in: .background))
+        XCTAssertFalse(trip.returned(in: .active))
+        trip = .opening
+        XCTAssertFalse(trip.returned(in: .inactive))
+        XCTAssertTrue(trip.returned(in: .active))
+        trip = .opening
+        XCTAssertFalse(trip.returned(in: .background))
+        XCTAssertFalse(trip.returned(in: .inactive))
+        XCTAssertTrue(trip.returned(in: .active))
+        XCTAssertFalse(trip.returned(in: .background))
+        XCTAssertFalse(trip.returned(in: .active))
+    }
+
+    private final class FailingHost: PairingLinkHosting {
+        let error: BonjourPairingError
+        init(error: BonjourPairingError) { self.error = error }
+        func awaitConnection() async throws -> any PairingLink { throw error }
+    }
+
     func testNewProfileOpensOnProviderChoicesAndChoosesLibrariesOnlyAfterConnecting() async throws {
         let suite = "PhoneProfileSource.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -508,15 +585,16 @@ final class ServerSetupPresentationTests: XCTestCase {
         XCTAssertEqual(app.pendingPairingInvite, invite.encoded())
         defer { app.pendingPairingInvite = nil }
         for size in [CGSize(width: 320, height: 568), CGSize(width: 768, height: 1024)] {
+            var cancelled = false
             let image = try await render(
-                PlozziOSSyncSetupReceiveView(appModel: app, sourceInvite: invite, onClose: {})
+                PlozziOSSyncSetupReceiveView(appModel: app, sourceInvite: invite, onClose: { cancelled = true })
                     .environment(\.themePalette, ThemePalette.dark),
-                size: size, light: false
+                size: size, light: false, exercise: tapReceiveCancel
             )
             let text = try recognize(image).joined(separator: " ")
             XCTAssertTrue(text.contains("Check your Apple TV"), text)
             XCTAssertTrue(text.contains("matching code"), text)
-            XCTAssertTrue(text.contains("Cancel"), text)
+            XCTAssertTrue(cancelled)
             XCTAssertFalse(text.contains("Scan this QR"), text)
             attach(image, name: "TV source scan \(size)")
         }
@@ -525,17 +603,33 @@ final class ServerSetupPresentationTests: XCTestCase {
     func testExpiredTVSourceLinkAsksForANewScanWithoutOfferingBrokenRetry() async throws {
         let app = PlozziOSAppModel()
         let invite = SyncSetupSourceInvite(now: Date().addingTimeInterval(-300))
+        var cancelled = false
         let image = try await render(
-            PlozziOSSyncSetupReceiveView(appModel: app, sourceInvite: invite, onClose: {})
+            PlozziOSSyncSetupReceiveView(appModel: app, sourceInvite: invite, onClose: { cancelled = true })
                 .environment(\.themePalette, ThemePalette.light),
-            size: .init(width: 390, height: 844), light: true
+            size: .init(width: 390, height: 844), light: true, exercise: tapReceiveCancel
         )
         let text = try recognize(image).joined(separator: " ")
         XCTAssertTrue(text.contains("expired"), text)
         XCTAssertTrue(text.contains("Scan a new code"), text)
-        XCTAssertTrue(text.contains("Cancel"), text)
+        XCTAssertTrue(cancelled)
         XCTAssertFalse(text.contains("Try Again"), text)
         attach(image, name: "Expired TV source scan")
+    }
+
+    private func tapReceiveCancel(in window: UIWindow) throws {
+        func bar(in view: UIView) -> UINavigationBar? {
+            (view as? UINavigationBar) ?? view.subviews.lazy.compactMap { bar(in: $0) }.first
+        }
+        let item = try XCTUnwrap(bar(in: window)?.topItem)
+        let leading = (item.leftBarButtonItems ?? []) + item.leadingItemGroups.flatMap(\.barButtonItems)
+        let button = try XCTUnwrap(leading.first)
+        if let action = button.primaryAction {
+            UIButton(primaryAction: action).sendActions(for: .primaryActionTriggered)
+        } else {
+            let action = try XCTUnwrap(button.action)
+            XCTAssertTrue(UIApplication.shared.sendAction(action, to: button.target, from: button, for: nil))
+        }
     }
 
     func testReceivedSetupKeepsContinueVisibleWithManyServersAndProfiles() async throws {

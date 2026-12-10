@@ -106,7 +106,7 @@ final class SubtitleTrackControllerTests: XCTestCase {
         sut.selectAudioOption(id: 2)
         XCTAssertTrue(host.recordedAudioLanguage.isEmpty)
         XCTAssertEqual(sut.selectedAudioTrackID, 1, "Disc controls reflect confirmed playback, not an optimistic pick")
-        sut.queueImportedAudio(language: "ja")
+        sut.queueImportedAudio(.init(language: "ja"))
         XCTAssertEqual(engine.audioSelections.count, 1, "Series memory must not override disc navigation")
     }
     #endif
@@ -122,7 +122,7 @@ final class SubtitleTrackControllerTests: XCTestCase {
             sut.loadTrackOptions()
             switch action {
             case 0: sut.selectAudioOption(id: 4)
-            case 1: sut.queueImportedAudio(language: "jpn")
+            case 1: sut.queueImportedAudio(.init(language: "jpn"))
             default:
                 _ = sut.restoreStreamSnapshot(.init(audio: target, primary: nil, secondary: nil))
             }
@@ -560,11 +560,44 @@ final class SubtitleTrackControllerTests: XCTestCase {
 
     // MARK: - Cross-server audio import
 
+    func testLateNamedDubImportDoesNotSwitchAwayFromPlaybackUntilTheDubIsIdentifiable() throws {
+        let (sut, _, engine) = makeSUT(engineKind: .plozzigen)
+        let current = audio(1, language: "en")
+        let redub = MediaTrack(id: 2, kind: .audio, displayTitle: "Redub", language: "en", isDefault: true, channels: 2)
+        let original = MediaTrack(id: 7, kind: .audio, displayTitle: "Original dub", language: "en", channels: 2)
+        engine.audioTracks = [redub, current]
+        engine.currentAudioTrackID = current.id
+        sut.queueImportedAudio(try XCTUnwrap(.init(track: original)))
+        XCTAssertTrue(engine.audioSelections.isEmpty)
+        engine.audioTracks.append(original)
+        sut.applyImportedAudioIfPossible()
+        XCTAssertEqual(engine.audioSelections.compactMap { $0?.id }, [original.id])
+    }
+
+    func testImportedMixReconsidersProvisionalEnglishUnlessViewerMakesANewPick() throws {
+        for manual in [false, true] {
+            for namedDub in [false, true] {
+                let (sut, _, engine) = makeSUT(engineKind: .plozzigen)
+                let regular = audio(1, language: "en", isDefault: true)
+                let target = MediaTrack(id: 7, kind: .audio, displayTitle: namedDub ? "Original dub" : "Director Commentary",
+                                        language: "en", isCommentary: !namedDub)
+                engine.audioTracks = [regular]
+                engine.currentAudioTrackID = regular.id
+                sut.queueImportedAudio(try XCTUnwrap(.init(track: target)))
+                if manual { sut.selectAudioOption(id: regular.id) }
+                engine.audioTracks.append(target)
+                sut.applyImportedAudioIfPossible()
+                sut.applyImportedAudioIfPossible()
+                XCTAssertEqual(engine.audioSelections.compactMap { $0?.id }, [manual ? regular.id : target.id])
+            }
+        }
+    }
+
     func testQueuedAudioImportAppliesWhenMatchingTrackExists() {
         let (sut, host, engine) = makeSUT(engineKind: .plozzigen)
         engine.audioTracks = [audio(1, language: "en"), audio(2, language: "de")]
         engine.currentAudioTrackID = 1
-        sut.queueImportedAudio(language: "de")
+        sut.queueImportedAudio(.init(language: "de"))
         XCTAssertEqual(sut.selectedAudioTrackID, 2)
         XCTAssertEqual(engine.lastSelectedAudioID, 2)
         _ = host  // silence unused in some configs
@@ -574,7 +607,7 @@ final class SubtitleTrackControllerTests: XCTestCase {
         let (sut, _, engine) = makeSUT(engineKind: .plozzigen)
         engine.audioTracks = [audio(1, language: "en")]  // no German track yet
         engine.currentAudioTrackID = 1
-        sut.queueImportedAudio(language: "de")
+        sut.queueImportedAudio(.init(language: "de"))
         XCTAssertNil(sut.selectedAudioTrackID, "no match → nothing applied")
         XCTAssertTrue(engine.audioSelections.isEmpty)
         // The German track demuxes in later; the retry now applies it.

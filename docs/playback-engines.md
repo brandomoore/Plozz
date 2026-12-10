@@ -4,6 +4,11 @@ Plozz uses two playback engines, automatically selected per-item based on
 container, codecs, and subtitle requirements. The goal is maximum format coverage
 with the best possible quality (Dolby Vision, spatial audio, full-timeline seek).
 
+On SMB, a file cursor can outlive its connection during an app switch. If an
+established channel reports a disconnect, Plozz opens a new channel for that
+cursor, revalidates the file, and reads the same byte range once. Cancellation,
+changed files, and denied access do not trigger recovery.
+
 ## Media-share Blu-ray folders
 
 Recognized `BDMV` folders appear as one movie in indexed libraries and normal

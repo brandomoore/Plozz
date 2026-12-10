@@ -2004,6 +2004,23 @@ private final class LiveTestClock {
 #if os(tvOS)
 @MainActor
 final class LiveChannelFullscreenPresentationTests: XCTestCase {
+    func testColdFullscreenTuneKeepsMatchingOffUntilTheSDRProbeCompletes() async throws {
+        let probe = LiveFullscreenProbe()
+        probe.expanded = true
+        probe.settings.fadeOnFrameRateChange = false
+        probe.engine.suspendsLoads = true
+        let window = try await makeWindow(probe)
+        defer { window.isHidden = true; window.rootViewController = nil; probe.engine.stop() }
+        await waitUntil { probe.engine.liveLoads == 1 }
+        XCTAssertEqual(probe.engine.liveLoads, 1)
+        XCTAssertTrue(probe.engine.outputPolicy.suppressesDisplayMatching)
+        probe.engine.probedSourceFacts = .init(range: .sdr)
+        probe.engine.resumeLoad(1)
+        await waitUntil { !probe.engine.outputPolicy.suppressesDisplayMatching }
+        XCTAssertFalse(probe.engine.outputPolicy.suppressesDisplayMatching)
+        XCTAssertEqual(probe.engine.liveLoads, 1)
+    }
+
     func testNativeFullscreenCoversNavigationAndReturnsTheSameOutputWithoutRetuning() async throws {
         let probe = LiveFullscreenProbe()
         let window = try await makeWindow(probe)
@@ -2135,6 +2152,8 @@ final class LiveChannelFullscreenPresentationTests: XCTestCase {
 private final class LiveFullscreenProbe {
     let engine = LiveEngineSpy()
     let usesSidebar: Bool
+    // Isolate fullscreen handoff from the optional rewind-role reload.
+    var settings = PlaybackSettings(localLiveRewind: false)
     var expanded = false
     var active = false
     var channelID = "channel"
@@ -2174,7 +2193,8 @@ private struct LiveFullscreenHarness: View {
                         isExpanded: probe.expanded,
                         usesNativeFullscreen: true,
                         isActive: probe.active,
-                        onReturnToGuide: { probe.returns += 1; probe.expanded = false }
+                        onReturnToGuide: { probe.returns += 1; probe.expanded = false },
+                        displayTransitionSettings: { probe.settings }
                     )
                 }
                 .toolbar(probe.expanded ? .hidden : .visible, for: .tabBar)

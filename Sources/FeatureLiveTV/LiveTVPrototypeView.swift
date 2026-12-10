@@ -162,6 +162,9 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     @State private var pendingScanOfferSourceID: String?
     /// Settings › Live TV › Preview after watching.
     @State private var previewAfterWatching = true
+    #if os(tvOS)
+    @State private var previewStyle: LiveTVPreviewStyle
+    #endif
     @Environment(\.themePalette) private var palette
     @Environment(\.plozzNavigationContentInset) private var navigationInset
     @Environment(\.plozzTopNavigationContentInsets) private var topNavigationInsets
@@ -324,6 +327,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         _scanBinding = State(initialValue: scanBinding)
         #if os(tvOS)
         _needsPreviewChoice = State(initialValue: initialViewSettings?.hasChosenAutoPreview == false)
+        _previewStyle = State(initialValue: initialViewSettings?.previewStyle ?? .behindGuide)
         let preview = LiveTVPreviewController(
             model: model, followsFocus: initialViewSettings?.allowsAutomaticPreview ?? true
         )
@@ -421,7 +425,8 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             let expanded = multiviewSelection == nil && (preview.isExpanded || multiview.isEnabled)
             #if os(tvOS)
             let inGuide = !expanded && !isMultiviewWorkspace
-            let singleVideoFrame = inGuide ? layout.guideMediaFrame : backgroundFrame
+            let cornerPreview = inGuide && !usesMultiviewLayout && previewStyle == .topRight
+            let singleVideoFrame = cornerPreview ? layout.cornerPreviewFrame(in: backgroundFrame) : backgroundFrame
             #else
             let singleVideoFrame = expanded ? backgroundFrame : layout.videoFrame
             #endif
@@ -495,8 +500,11 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                         cornerRadius: cornerRadius))
                     #endif
                     #if os(tvOS)
+                    // Outside the corner preview, allow the entire screen through (including native focus shadows).
+                    .clipShape(.rect(cornerRadius: PrototypeLayout.logoRadius)
+                        .inset(by: cornerPreview ? 0 : -max(backgroundFrame.width, backgroundFrame.height)))
                     .modifier(PrototypeVideoPlacement(frame:
-                        !usesMultiviewLayout && !inGuide && layoutDirection == .rightToLeft
+                        !usesMultiviewLayout && layoutDirection == .rightToLeft
                             ? CGRect(x: geometry.size.width - videoFrame.maxX, y: videoFrame.minY,
                                      width: videoFrame.width, height: videoFrame.height)
                             : containerFrame, focus: focus))
@@ -565,7 +573,8 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                             ? geometry.size.width - backgroundFrame.midX : backgroundFrame.midX,
                         y: backgroundFrame.midY
                     )
-                    .opacity(expanded || inGuide || playback.preparation.current == nil ? 0 : 1)
+                    .opacity(expanded || playback.preparation.current == nil
+                        || (inGuide && (previewStyle != .behindGuide || !showsGuideVideo)) ? 0 : 1)
                     .animation(isMultiviewWorkspace && expanded ? nil : playerTransition, value: expanded)
                 #endif
 
@@ -684,6 +693,10 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         #if os(tvOS)
         .onPreferenceChange(LiveTVPreviewActivityKey.self) { previewActivity = $0 }
         .onPreferenceChange(LiveTVPreviewVideoKey.self) { previewVideoID = $0 }
+        .onReceive(NotificationCenter.default.publisher(for: LiveTVViewSettingsStore.didChange)) { _ in
+            guard isActive, isProfileAuthorized() else { return }
+            applyViewSettings()
+        }
         #endif
         .environment(\.themePalette, palette)
         .tint(palette.accent)
@@ -1925,7 +1938,8 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 watchTitle: multiviewSelection?.title,
                 isLoading: isInitialCatalogLoading,
                 activityLabel: previewActivity?.channelID == heroChannel?.id ? previewActivity?.label : nil,
-                showsProgrammeArtwork: !showsGuideVideo && !isSearching
+                showsProgrammeArtwork: !showsGuideVideo && !isSearching,
+                reservesPhysicalRightCorner: previewStyle == .topRight
             )
             .opacity(isSearching ? 0 : 1)
             .allowsHitTesting(!isSearching)
@@ -1998,6 +2012,10 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 }
                 if multiviewSelection != nil {
                     finishMultiviewSelection()
+                    return
+                }
+                if let leadingExit {
+                    leadingExit()
                     return
                 }
                 controlsActive = true
@@ -2224,9 +2242,10 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
 
     #if os(tvOS)
     private var showsGuideVideo: Bool {
-        guard !isSearching, let current = playback.preparation.current, current.archiveProgram == nil,
-              current.id == previewVideoID,
-              current.channel.id == heroChannel?.id else { return false }
+        guard previewStyle != .off, !isSearching, let current = playback.preparation.current,
+              current.archiveProgram == nil, current.id == previewVideoID else { return false }
+        if preview.isHoldingWatchedChannel { return true }
+        guard current.channel.id == heroChannel?.id else { return false }
         guard let focusedProgram else { return true }
         return focusedProgram.channelID == current.channel.id
             && focusedProgram.id == model.currentProgram(for: current.channel.id)?.id
@@ -2541,11 +2560,19 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         model.favoritesOnly = settings.favoritesOnly
         model.guideOnly = settings.guideOnly
         model.showsRecentChannels = settings.showsRecentChannels
-        previewAfterWatching = settings.previewAfterWatching
         preview.setKeepWatchingWhileBrowsing(settings.keepWatchingWhileBrowsing)
         #if os(tvOS)
+        let wasPreviewing = preview.followsFocus
+        previewStyle = settings.previewStyle
+        previewAfterWatching = settings.previewAfterWatching && settings.allowsAutomaticPreview
         needsPreviewChoice = !settings.hasChosenAutoPreview
         preview.setFollowsFocus(settings.allowsAutomaticPreview)
+        if wasPreviewing && !settings.allowsAutomaticPreview && !preview.isExpanded
+            && playback.pendingWatchChannelID == nil && !multiview.isEnabled && !hasAuthorizedExternalPlayback {
+            playback.stop()
+        }
+        #else
+        previewAfterWatching = settings.previewAfterWatching
         #endif
     }
 
@@ -2559,13 +2586,13 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         #endif
     }
 
-    private func choosePreviews(_ enabled: Bool) {
+    private func choosePreviews(_ style: LiveTVPreviewStyle) {
         guard isActive, scenePhase == .active, isProfileAuthorized(),
               needsPreviewChoice, let viewSettingsStore else { return }
         var settings = viewSettingsStore.load()
-        settings.chooseAutoPreview(enabled)
+        settings.choosePreviewStyle(style)
         viewSettingsStore.save(settings)
-        needsPreviewChoice = false
+        applyViewSettings()
     }
 
     private func persistViewFilters() {

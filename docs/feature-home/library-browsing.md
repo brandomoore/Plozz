@@ -473,6 +473,9 @@ library names or identifiers.
   watch state reuses file facts for up to two minutes without retaining stale
   history or repeating version hydration; catalog changes discard those facts.
   Watch/catalog changes invalidate query membership/history without scanning covered library views.
+  Marking a movie watched in **Unwatched** removes it without changing filters or reopening
+  the library. Badge updates are optimistic; after the write succeeds, the active
+  watch-dependent filter or sort rereads membership from the provider.
   A failed background refresh retains the grid and retries the refresh itself
   through Try Again, rather than only retrying failed paging requests.
   Series format/history queries roll up logical episodes, not alternate files.

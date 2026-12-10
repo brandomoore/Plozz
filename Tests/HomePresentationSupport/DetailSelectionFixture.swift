@@ -173,6 +173,7 @@ private final class DetailSelectionProvider: MediaProvider, SeriesResumeProvidin
         let advanced = lock.withLock { progress }
         return MediaItem(
             id: "\(accountID)-\(id)", title: playable ? "Selection title" : "Selection show", kind: kind,
+            overview: "A film archivist finds a missing reel in a box of home movies. The search for its owner takes her back to the town where she grew up.",
             seasonNumber: kind == .episode || kind == .season ? 1 : nil,
             episodeNumber: kind == .episode ? 1 : nil,
             seriesID: kind == .episode || kind == .season ? "\(accountID)-series" : nil,

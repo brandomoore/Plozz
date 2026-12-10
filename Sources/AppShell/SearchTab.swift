@@ -165,6 +165,9 @@ struct SearchTab: View {
                 identitySources: identitySources,
                 titleIndex: searchTitleIndex,
                 disabledLibraryKeys: { homeVisibility.visibility.disabledKeys },
+                libraryIsCurrent: {
+                    isProfileAuthorized() && profilesModel?.activeProfileID == profileID && discoveryScope == scope
+                },
                 seerSearch: searchesSeerr ? { @Sendable query in try await access.search(query) } : nil,
                 seerRequestAvailability: searchesSeerr ? { @Sendable item in await access.searchAvailability(item) } : nil
             ), spoilerSettings: spoilerSettings, isActive: isActiveTab && path.isEmpty, hasBrowse: allowed,
@@ -446,6 +449,9 @@ struct SearchTab: View {
             metadataLanguage: metadataLanguage,
             localizedDetailMetadataResolver: {
                 await DetailMetadataResolver.household.resolve($0, language: $1)
+            },
+            seasonOverviewLoader: {
+                await DetailMetadataResolver.household.seasonOverviews(for: $0, season: $1, missing: $2, language: $3)
             },
             onlineTrailerResolver: { await DetailMetadataResolver.household.trailers(for: $0) },
             trailerSettings: heroBackground,

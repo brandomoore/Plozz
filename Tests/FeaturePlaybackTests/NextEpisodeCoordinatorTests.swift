@@ -542,7 +542,7 @@ final class NextEpisodeCoordinatorTests: XCTestCase {
         let coord = NextEpisodeCoordinator(
             host: host, controls: controls, playbackSettings: settings, spoilerSettings: .default,
             engineFactory: .native)
-        coord.updateUpNextCard()
+        coord.updateUpNextCard(for: host.nextEpisodeCandidate)
         XCTAssertNotNil(controls.upNextCard.info, "an enabled card with a next episode publishes an UpNextInfo")
     }
 
@@ -558,9 +558,9 @@ final class NextEpisodeCoordinatorTests: XCTestCase {
         let coord = NextEpisodeCoordinator(
             host: host, controls: controls, playbackSettings: settings, spoilerSettings: .default,
             engineFactory: .native)
-        controls.upNextCard.info = UpNextInfo(episode: host.nextEpisodeCandidate!, showName: Text(verbatim: "x"),
+        controls.upNextCard.info = UpNextInfo(item: host.nextEpisodeCandidate!, showName: Text(verbatim: "x"),
                                      metaLine: nil, thumbnailURLs: [], blurThumbnail: false)
-        coord.updateUpNextCard()
+        coord.updateUpNextCard(for: host.nextEpisodeCandidate)
         XCTAssertNil(controls.upNextCard.info, "a disabled card is cleared")
     }
 

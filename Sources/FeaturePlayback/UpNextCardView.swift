@@ -3,8 +3,8 @@ import SwiftUI
 import CoreModels
 import CoreUI
 
-/// The focusable "Up Next" card shown in the lower-right during an episode's
-/// closing credits when a next episode is queued. Hosted in its own UIKit focus
+/// The focusable "Up Next" card shown near the end when another video is
+/// queued. Hosted in its own UIKit focus
 /// context (`PlayerInputViewController`) so it can take Siri-Remote focus the
 /// moment credits begin, like a streaming app's next-episode affordance.
 ///
@@ -14,8 +14,7 @@ import CoreUI
 /// The card only renders when `model.upNextCard.isPresenting` is true and no menu is
 /// open (`!controlBarVisible`) — i.e. the container has actually presented it
 /// during the (seek-respecting) credits window with a next episode queued — so
-/// it never draws over an open menu and never collides with the Skip Credits
-/// button (they share this slot and are mutually exclusive by construction).
+/// it never draws over an open menu. Skip Credits can appear on the opposite side.
 ///
 /// The thumbnail is run through the user's Spoiler settings up front (in the view
 /// model), so an unwatched next episode never leaks its frame. The show name and
@@ -24,9 +23,10 @@ struct UpNextCardView: View {
     let model: PlayerControlsModel
     let palette: ThemePalette
     let onPlayNext: () -> Void
-    let onDismiss: () -> Void
+    let onDismiss: (PlaybackOverlayDestination) -> Void
     let onPlayPause: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.layoutDirection) private var layoutDirection
     @FocusState private var focused: Bool
     /// Measured height of the eyebrow/title/subtitle text column. The artwork is
     /// sized to match it exactly so the two align (the text is the tallest element
@@ -50,15 +50,8 @@ struct UpNextCardView: View {
     /// Outer surface radius, derived so the border stays concentric with the art.
     static var surfaceRadius: CGFloat { artRadius + PlozzTheme.Metrics.cardInset }
 
-    /// Diameter of the trailing play control. Sized so the glyph clears the ring by
-    /// ~4pt on every side rather than crowding it.
+    /// Diameter of the trailing play control.
     static let controlDiameter: CGFloat = 56
-
-    /// The countdown ring sits just inside the control.
-    static var ringDiameter: CGFloat { controlDiameter - 2 }
-
-    /// Shared with the Skip button's ring so the two read as the same component.
-    static let ringStroke: CGFloat = 5
 
     /// Typography comes from the SHARED card scale (`PlozzMetrics`), not ad-hoc
     /// semantic styles — the same source Home's rails and the episode cards use, so
@@ -145,8 +138,8 @@ struct UpNextCardView: View {
             focused: focused, cornerRadius: Self.surfaceRadius, scaleAnchor: .bottomTrailing
         ))
         .focused($focused)
-        .onAppear {
-            if !model.shouldPresentUpNextPassively { focused = true }
+        .onChange(of: model.upNextCard.presentation, initial: true) { _, presentation in
+            focused = presentation == .focused
         }
         .accessibilityIdentifier("player-up-next")
         .onPreferenceChange(UpNextMediaHeightKey.self) { height in
@@ -154,15 +147,14 @@ struct UpNextCardView: View {
         }
         #if os(tvOS)
         button
-            .onExitCommand { onDismiss() }
-        // Play/Pause works while the card holds focus: toggle playback in place
-        // (the auto-advance ring freezes because it tracks playback position)
-        // without dismissing the card or losing focus.
+            .onExitCommand { onDismiss(.surface) }
             .onPlayPauseCommand { onPlayPause() }
             .onMoveCommand { direction in
                 // An upward swipe dismisses the card, matching the player's other Up
                 // gestures (which surface the transport / leave focusable overlays).
-                if direction == .up { onDismiss() }
+                if direction == .up { onDismiss(.surface) }
+                if model.skipSegments.isPresentingButton,
+                   direction == (layoutDirection == .leftToRight ? .left : .right) { onDismiss(.otherOverlay) }
             }
         #else
         button
@@ -171,9 +163,6 @@ struct UpNextCardView: View {
 
     @ViewBuilder
     private func thumbnail(for info: UpNextInfo) -> some View {
-        let source = EpisodeArtworkSource(
-            item: info.episode, spoilerSettings: info.spoilerSettings, policy: model.artworkPolicy
-        )
         // Sized to the measured text-column height at 16:9, so the artwork spans
         // exactly the same vertical extent as the eyebrow/title/subtitle block —
         // top and bottom edges aligned — instead of a fixed height that the larger
@@ -181,11 +170,7 @@ struct UpNextCardView: View {
         Color.clear
             .frame(width: mediaHeight * 16.0 / 9.0, height: mediaHeight)
             .overlay {
-                FallbackAsyncImage(
-                    references: source.references, variant: .landscapeCard,
-                    artworkPolicy: source.policy,
-                    asyncFallbackURL: source.fallbackURL, pinIdentity: source.pinIdentity
-                ) {
+                info.thumbnail(policy: model.artworkPolicy) {
                     ZStack {
                         // Fixed white, NOT palette.fill: over the player's variable
                         // video backdrop (scrim-relative), so it must not track theme.
@@ -205,21 +190,12 @@ struct UpNextCardView: View {
             )
     }
 
-    /// A larger circular play affordance — a countdown ring wraps it while Auto
-    /// (delay) is advancing; otherwise it's a subtle filled circle. Sized to feel
-    /// like a real button against the roomier card.
     @ViewBuilder
     private var trailingControl: some View {
         ZStack {
             // Subtle circular backing so it reads as a tappable play button.
             Circle()
                 .fill(Color.primary.opacity(0.15))
-
-            if model.skipMode == .autoDelay, let deadline = model.upNextCard.advanceAtSeconds {
-                let remaining = deadline - model.currentSeconds
-                let fraction = min(1, max(0, remaining / model.automaticUpNextDelay))
-                CountdownRing(fraction: fraction)
-            }
 
             Image(systemName: "play.fill")
                 .font(.system(size: 21, weight: .bold))
@@ -228,26 +204,6 @@ struct UpNextCardView: View {
                 .offset(x: 2)
         }
         .frame(width: Self.controlDiameter, height: Self.controlDiameter)
-    }
-}
-
-/// A clockwise-depleting countdown ring for the Up Next card's Auto (delay)
-/// advance, mirroring the Skip button's remaining-time ring.
-private struct CountdownRing: View {
-    let fraction: Double
-
-    var body: some View {
-        let foreground = Color.primary
-        ZStack {
-            Circle()
-                .stroke(foreground.opacity(0.22), lineWidth: UpNextCardView.ringStroke)
-            Circle()
-                .trim(from: 0, to: max(0, min(1, fraction)))
-                .stroke(foreground, style: StrokeStyle(lineWidth: UpNextCardView.ringStroke, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-        }
-        .frame(width: UpNextCardView.ringDiameter, height: UpNextCardView.ringDiameter)
-        .animation(.linear(duration: 0.3), value: fraction)
     }
 }
 
@@ -358,6 +314,22 @@ private struct UpNextMediaHeightKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = max(value, nextValue())
+    }
+}
+
+public extension UpNextInfo {
+    @MainActor @ViewBuilder
+    func thumbnail(policy: ArtworkPresentationPolicy, @ViewBuilder placeholder: () -> some View) -> some View {
+        let fallback = placeholder()
+        if item.kind == .episode {
+            let source = EpisodeArtworkSource(item: item, spoilerSettings: spoilerSettings, policy: policy)
+            FallbackAsyncImage(references: source.references, variant: .landscapeCard, artworkPolicy: source.policy,
+                               asyncFallbackURL: source.fallbackURL, pinIdentity: source.pinIdentity) { fallback }
+        } else {
+            let source = MediaArtworkSource(item: item, placement: .landscapeCard, policy: policy)
+            FallbackAsyncImage(references: source.references, variant: .landscapeCard, artworkPolicy: source.policy,
+                               asyncFallbackURL: source.fallbackURL, pinIdentity: source.itemIdentity) { fallback }
+        }
     }
 }
 #endif

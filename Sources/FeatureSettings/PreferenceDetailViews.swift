@@ -689,7 +689,7 @@ struct PlaybackDetailView: View {
             + skipIntervalRows
             + resumeRows
             + scrubbingRows
-            + controlsAutoHideRows
+            + playerControlsRows
             + upNextRows
             + [SettingsSplitRow(id: "player-tabs", title: "Player tabs") { playerTabsLink }.labeledControl()]
             + discRows
@@ -706,8 +706,8 @@ struct PlaybackDetailView: View {
         .accessibilityIdentifier("playback-player-tabs")
     }
 
-    private var controlsAutoHideRows: [SettingsSplitRow] {
-        [SettingsSplitRow(id: "auto-hide-controls", title: "Auto-hide controls") {
+    private var playerControlsRows: [SettingsSplitRow] {
+        var rows = [SettingsSplitRow(id: "auto-hide-controls", title: "Auto-hide controls") {
             SettingsMenuRow(title: "Auto-hide controls", value: Text(playback.settings.controlsAutoHide.title)) {
                 Picker("Auto-hide controls", selection: $playback.settings.controlsAutoHide) {
                     ForEach(PlaybackControlsAutoHide.allCases, id: \.self) { Text($0.title).tag($0) }
@@ -715,6 +715,13 @@ struct PlaybackDetailView: View {
             }
             .settingsSearchAnchor("auto-hide-controls")
         }.labeledControl()]
+        #if os(tvOS)
+        rows.append(SettingsSplitRow(id: "show-controls-on-tap", title: "Show and hide controls by tapping the remote") {
+            Toggle("Show and hide controls by tapping the remote", isOn: $playback.settings.showsControlsOnTap)
+                .settingsSearchAnchor("show-controls-on-tap")
+        }.labeledControl())
+        #endif
+        return rows
     }
 
     #if os(tvOS)
@@ -725,7 +732,7 @@ struct PlaybackDetailView: View {
                 [SettingsSplitRow(id: "player", title: section.title) {
                     SettingsControlRows {
                         zoomRow.detail()
-                        ForEach(controlsAutoHideRows) { $0.detail() }
+                        ForEach(playerControlsRows) { $0.detail() }
                         playerTabsLink
                     }
                 }]
@@ -983,7 +990,7 @@ struct PlaybackDetailView: View {
                         }
                     }
 
-                    Toggle("Remember audio language per series", isOn: $playback.settings.rememberAudioTrackPerSeries)
+                    Toggle("Remember audio per series", isOn: $playback.settings.rememberAudioTrackPerSeries)
                         .settingsSearchAnchor("remember-audio")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1160,21 +1167,24 @@ struct PlaybackDetailView: View {
             },
             SettingsSplitRow(
                 id: "show-up-next-card",
-                title: "Show Up Next card",
-                description: "Jump straight to the next episode.",
+                title: "Show Up Next card"
             ) {
                 SettingsControlRows {
-                    Toggle("Show Up Next card", isOn: $playback.settings.showUpNextCard)
-                        .settingsSearchAnchor(
-                            "show-up-next-card",
-                            fallbackFor: playback.settings.showUpNextCard ? [] : ["up-next-lead"]
-                        )
+                    SettingsDescribedControl {
+                        Toggle("Show Up Next card", isOn: $playback.settings.showUpNextCard)
+                            .settingsSearchAnchor(
+                                "show-up-next-card",
+                                fallbackFor: playback.settings.showUpNextCard ? [] : ["up-next-lead"]
+                            )
+                    } description: {
+                        Text("When the credits start, a card appears to play the next video.")
+                    }
                     if playback.settings.showUpNextCard {
                         SettingsStepper(
                             options: PlaybackSettings.upNextLeadSecondsOptions,
                             selection: $playback.settings.upNextLeadSeconds,
-                            label: "Time before the end", subtitle: "When credits can't be detected",
-                            verbatimTitle: { Duration.seconds($0).formatted(.units(allowed: [.seconds], width: .narrow)) }
+                            label: "Show at least",
+                            title: { "\($0) sec before the end" }
                         ).settingsSearchAnchor("up-next-lead")
                     }
                 }

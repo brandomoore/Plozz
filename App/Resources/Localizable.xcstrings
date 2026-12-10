@@ -121654,6 +121654,7 @@
     },
     "%lld sec" : {
       "comment" : "Option label in iOS Settings, Playback, for the Up Next lead time picker. %lld is the number of seconds.",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -121881,6 +121882,814 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "%lld 秒"
+          }
+        }
+      }
+    },
+    "%lld sec before the end" : {
+      "localizations" : {
+        "ar" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "قبل النهاية بـ %lld ث"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "قبل النهاية بـ %lld ث"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "قبل النهاية بـ %lld ث"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "قبل النهاية بـ %lld ث"
+                }
+              },
+              "two" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "قبل النهاية بـ %lld ث"
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "قبل النهاية بـ %lld ث"
+                }
+              }
+            }
+          }
+        },
+        "bg" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld сек. преди края"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld сек. преди края"
+                }
+              }
+            }
+          }
+        },
+        "bn" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "শেষ হওয়ার %lld সেকেন্ড আগে"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "শেষ হওয়ার %lld সেকেন্ড আগে"
+                }
+              }
+            }
+          }
+        },
+        "ca" : {
+          "variations" : {
+            "plural" : {
+              "many" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s abans del final"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s abans del final"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s abans del final"
+                }
+              }
+            }
+          }
+        },
+        "cs" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s před koncem"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s před koncem"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s před koncem"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s před koncem"
+                }
+              }
+            }
+          }
+        },
+        "da" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld sek. før slutningen"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld sek. før slutningen"
+                }
+              }
+            }
+          }
+        },
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld Sek. vor dem Ende"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld Sek. vor dem Ende"
+                }
+              }
+            }
+          }
+        },
+        "el" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld δευτ. πριν από το τέλος"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld δευτ. πριν από το τέλος"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld sec before the end"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld sec before the end"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "many" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s antes del final"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s antes del final"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s antes del final"
+                }
+              }
+            }
+          }
+        },
+        "fa" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld ثانیه پیش از پایان"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld ثانیه پیش از پایان"
+                }
+              }
+            }
+          }
+        },
+        "fi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s ennen loppua"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s ennen loppua"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "many" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s avant la fin"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s avant la fin"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s avant la fin"
+                }
+              }
+            }
+          }
+        },
+        "he" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld שנייה לפני הסיום"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld שניות לפני הסיום"
+                }
+              },
+              "two" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld שניות לפני הסיום"
+                }
+              }
+            }
+          }
+        },
+        "hi" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "अंत से %lld सेकंड पहले"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "अंत से %lld सेकंड पहले"
+                }
+              }
+            }
+          }
+        },
+        "hr" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s prije kraja"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s prije kraja"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s prije kraja"
+                }
+              }
+            }
+          }
+        },
+        "hu" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld másodperccel a vége előtt"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld másodperccel a vége előtt"
+                }
+              }
+            }
+          }
+        },
+        "id" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld dtk sebelum akhir"
+                }
+              }
+            }
+          }
+        },
+        "it" : {
+          "variations" : {
+            "plural" : {
+              "many" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld sec prima della fine"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld sec prima della fine"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld sec prima della fine"
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "終了の %lld 秒前に表示"
+                }
+              }
+            }
+          }
+        },
+        "ko" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "종료 %lld초 전에 표시"
+                }
+              }
+            }
+          }
+        },
+        "ms" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld saat sebelum tamat"
+                }
+              }
+            }
+          }
+        },
+        "nb" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld sek før slutten"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld sek før slutten"
+                }
+              }
+            }
+          }
+        },
+        "nl" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld sec voor het einde"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld sec voor het einde"
+                }
+              }
+            }
+          }
+        },
+        "pl" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s przed końcem"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s przed końcem"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s przed końcem"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s przed końcem"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "many" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s antes do fim"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s antes do fim"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s antes do fim"
+                }
+              }
+            }
+          }
+        },
+        "ro" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld sec. înainte de sfârșit"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld sec. înainte de sfârșit"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld sec. înainte de sfârșit"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld с до конца"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld с до конца"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld с до конца"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld с до конца"
+                }
+              }
+            }
+          }
+        },
+        "sk" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s pred koncom"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s pred koncom"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s pred koncom"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s pred koncom"
+                }
+              }
+            }
+          }
+        },
+        "sl" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s pred koncem"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s pred koncem"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s pred koncem"
+                }
+              },
+              "two" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s pred koncem"
+                }
+              }
+            }
+          }
+        },
+        "sr-Latn" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s pre kraja"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s pre kraja"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld s pre kraja"
+                }
+              }
+            }
+          }
+        },
+        "sv" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld sek före slutet"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld sek före slutet"
+                }
+              }
+            }
+          }
+        },
+        "th" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld วินาทีก่อนจบ"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Bitişten %lld sn önce"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "Bitişten %lld sn önce"
+                }
+              }
+            }
+          }
+        },
+        "uk" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld сек до кінця"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld сек до кінця"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld сек до кінця"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld сек до кінця"
+                }
+              }
+            }
+          }
+        },
+        "ur" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "اختتام سے %lld سیکنڈ پہلے"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "اختتام سے %lld سیکنڈ پہلے"
+                }
+              }
+            }
+          }
+        },
+        "vi" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld giây trước khi kết thúc"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "结束前 %lld 秒"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hant" : {
+          "variations" : {
+            "plural" : {
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "結束前 %lld 秒"
+                }
+              }
+            }
           }
         }
       }
@@ -157999,6 +158808,7 @@
       }
     },
     "Actor" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -171951,6 +172761,7 @@
       }
     },
     "Add this title to your Plozz watchlist?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -208452,6 +209263,7 @@
       }
     },
     "As you browse, the highlighted channel starts playing behind the guide." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -217759,6 +218571,7 @@
       }
     },
     "Auto preview" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -228914,6 +229727,7 @@
       }
     },
     "Backdrop" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -233799,6 +234613,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "幕後花絮"
+          }
+        }
+      }
+    },
+    "Behind the guide" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "خلف دليل البرامج"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Зад ТВ програмата"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "গাইডের পেছনে"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Darrere de la programació"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Na pozadí TV programu"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bag programoversigten"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hinter der Programmübersicht"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Πίσω από τον οδηγό προγράμματος"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Detrás de la guía de programación"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "در پس‌زمینهٔ راهنمای برنامه‌ها"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ohjelmaoppaan taustalla"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Derrière le programme TV"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "מאחורי לוח השידורים"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "कार्यक्रम गाइड के पीछे"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Iza TV vodiča"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A műsorújság mögött"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Di belakang panduan acara"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dietro la guida TV"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "番組表の背後"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "편성표 뒤에"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Di belakang panduan rancangan"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bak TV-guiden"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Achter de tv-gids"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "W tle programu TV"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Atrás do guia de programação"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "În spatele programului TV"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "За телепрограммой"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Na pozadí TV programu"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Za TV-sporedom"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Iza TV programa"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bakom tv-tablån"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ด้านหลังผังรายการ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Yayın akışının arkasında"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Позаду телепрограми"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "گائیڈ کے پیچھے"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Phía sau lịch phát sóng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "节目表后方"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "節目表後方"
           }
         }
       }
@@ -259925,6 +260971,7 @@
       }
     },
     "Change this any time in Settings > Live TV > Auto preview." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -452467,6 +453514,238 @@
         }
       }
     },
+    "Enable live previews?" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تفعيل معاينات البث المباشر؟"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Да се включат ли видеопрегледите на живо?"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "লাইভ পূর্বরূপ চালু করবেন?"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vols activar les previsualitzacions en directe?"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zapnout náhledy živého vysílání?"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vil du aktivere liveforhåndsvisninger?"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Live-Vorschau aktivieren?"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Να ενεργοποιηθούν οι προεπισκοπήσεις ζωντανών καναλιών;"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "¿Activar las vistas previas en directo?"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "پیش‌نمایش زنده فعال شود؟"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Otetaanko suorien lähetysten esikatselu käyttöön?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activer les aperçus en direct ?"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "להפעיל תצוגות מקדימות בשידור חי?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "लाइव प्रीव्यू चालू करें?"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uključiti preglede uživo?"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bekapcsolod az élő előnézeteket?"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aktifkan pratinjau langsung?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Attivare le anteprime in diretta?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ライブ映像のプレビューを有効にしますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "실시간 미리보기를 켤까요?"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dayakan pratonton siaran langsung?"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aktivere forhåndsvisning av direktesendt TV?"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Livevoorvertoningen inschakelen?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Włączyć podgląd na żywo?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ativar prévias ao vivo?"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activezi previzualizările în direct?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Включить предпросмотр эфира?"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zapnúť náhľady živého vysielania?"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Želite omogočiti predoglede v živo?"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Omogućiti preglede uživo?"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aktivera förhandsvisningar av live-tv?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เปิดการแสดงตัวอย่างช่องสดหรือไม่?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Canlı önizlemeler açılsın mı?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Увімкнути попередній перегляд наживо?"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "لائیو پیش نظارے فعال کریں؟"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bật xem trước kênh trực tiếp?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "开启直播预览？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "開啟直播預覽？"
+          }
+        }
+      }
+    },
     "Enable skipping" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -491476,6 +492755,7 @@
       }
     },
     "Find titles, cast, and crew across your libraries." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -512152,6 +513432,238 @@
         }
       }
     },
+    "Go to Settings → Privacy & Security → Local Network and turn on Plozz." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "انتقل إلى الإعدادات ← الخصوصية والأمن ← الشبكة المحلية وفعّل Plozz."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Отворете Настройки → Поверителност и сигурност → Локална мрежа и включете Plozz."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "সেটিংস → গোপনীয়তা ও নিরাপত্তা → স্থানীয় নেটওয়ার্ক-এ গিয়ে Plozz চালু করুন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ves a Configuració → Privacitat i seguretat → Xarxa local i activa Plozz."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Přejděte do Nastavení → Soukromí a zabezpečení → Místní síť a povolte Plozz."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gå til Indstillinger → Anonymitet & sikkerhed → Lokalt netværk, og slå Plozz til."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Öffne Einstellungen → Datenschutz & Sicherheit → Lokales Netzwerk und aktiviere Plozz."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Μεταβείτε στις Ρυθμίσεις → Απόρρητο και ασφάλεια → Τοπικό δίκτυο και ενεργοποιήστε το Plozz."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ve a Ajustes → Privacidad y seguridad → Red local y activa Plozz."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "به تنظیمات ← حریم خصوصی و امنیت ← شبکهٔ محلی بروید و Plozz را فعال کنید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Avaa Asetukset → Tietosuoja ja suojaus → Lähiverkko ja ota Plozz käyttöön."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Accédez à Réglages → Confidentialité et sécurité → Réseau local et activez Plozz."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "יש לעבור אל הגדרות → פרטיות ואבטחה → רשת מקומית ולהפעיל את הגישה של Plozz."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "सेटिंग्ज़ → गोपनीयता और सुरक्षा → स्थानीय नेटवर्क पर जाएँ और Plozz चालू करें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Otvorite Postavke → Privatnost i sigurnost → Lokalna mreža i uključite Plozz."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nyisd meg a Beállítások → Adatvédelem és biztonság → Helyi hálózat menüpontot, és kapcsold be a Plozz hozzáférését."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Buka Pengaturan → Privasi & Keamanan → Jaringan Lokal, lalu nyalakan Plozz."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vai in Impostazioni → Privacy e sicurezza → Rete locale e attiva Plozz."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "「設定」→「プライバシーとセキュリティ」→「ローカルネットワーク」でPlozzをオンにしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "설정 → 개인정보 보호 및 보안 → 로컬 네트워크에서 Plozz를 켜세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pergi ke Tetapan → Privasi & Keselamatan → Rangkaian Setempat dan hidupkan Plozz."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gå til Innstillinger → Personvern og sikkerhet → Lokalt nettverk og slå på Plozz."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ga naar Instellingen → Privacy en beveiliging → Lokaal netwerk en schakel Plozz in."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Otwórz Ustawienia → Prywatność i ochrona → Sieć lokalna i włącz dostęp dla Plozz."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Acesse Ajustes → Privacidade e Segurança → Rede Local e ative o Plozz."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Accesați Configurări → Intimitate și securitate → Rețea locală și activați Plozz."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Откройте «Настройки» → «Конфиденциальность и безопасность» → «Локальная сеть» и включите доступ для Plozz."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Otvorte Nastavenia → Súkromie a bezpečnosť → Lokálna sieť a zapnite prístup pre Plozz."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Odprite Nastavitve → Zasebnost in varnost → Lokalno omrežje in omogočite dostop za Plozz."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Otvorite Podešavanja → Privatnost i bezbednost → Lokalna mreža i omogućite pristup za Plozz."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gå till Inställningar → Integritet och säkerhet → Lokalt nätverk och aktivera Plozz."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ไปที่ การตั้งค่า → ความเป็นส่วนตัวและความปลอดภัย → เครือข่ายเฉพาะที่ แล้วเปิด Plozz"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ayarlar → Gizlilik ve Güvenlik → Yerel Ağ bölümüne gidip Plozz’u açın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Перейдіть у Параметри → Приватність і безпека → Локальна мережа й увімкніть Plozz."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سیٹنگز → رازداری اور سیکیورٹی → مقامی نیٹ ورک میں جا کر Plozz کو آن کریں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vào Cài đặt → Quyền riêng tư & Bảo mật → Mạng cục bộ rồi bật Plozz."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "前往“设置”→“隐私与安全性”→“本地网络”，然后开启 Plozz。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "前往「設定」→「隱私權與安全性」→「區域網路」，並開啟 Plozz。"
+          }
+        }
+      }
+    },
     "Go to episode" : {
       "localizations" : {
         "ar" : {
@@ -524302,6 +525814,7 @@
       }
     },
     "Headshot" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -546168,6 +547681,238 @@
         }
       }
     },
+    "If you’re on your Plex server’s Wi-Fi, check that Local Network is on in Plozz’s settings." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "إذا كنت على شبكة Wi-Fi نفسها التي يستخدمها خادم Plex الخاص بك، فتحقّق من تفعيل «الشبكة المحلية» في إعدادات Plozz."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ако сте в същата Wi-Fi мрежа като вашия Plex сървър, проверете дали „Локална мрежа“ е включена в настройките на Plozz."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "আপনি ও আপনার Plex সার্ভার একই Wi-Fi নেটওয়ার্কে থাকলে, Plozz-এর সেটিংসে স্থানীয় নেটওয়ার্ক চালু আছে কি না দেখুন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si ets a la mateixa xarxa Wi-Fi que el teu servidor Plex, comprova que «Xarxa local» estigui activada a la configuració de Plozz."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pokud jste ve stejné síti Wi-Fi jako váš server Plex, zkontrolujte, zda je v nastavení aplikace Plozz zapnutá „Místní síť“."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hvis du er på samme Wi-Fi-netværk som din Plex-server, skal du tjekke, at Lokalt netværk er slået til i indstillingerne for Plozz."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wenn du mit dem WLAN deines Plex-Servers verbunden bist, prüfe, ob „Lokales Netzwerk“ in den Einstellungen von Plozz aktiviert ist."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Αν είστε συνδεδεμένοι στο Wi-Fi του διακομιστή Plex σας, ελέγξτε ότι το «Τοπικό δίκτυο» είναι ενεργό στις ρυθμίσεις του Plozz."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si estás en la red Wi-Fi de tu servidor Plex, comprueba que «Red local» esté activada en los ajustes de Plozz."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اگر به وای‌فای سرور Plex خود وصل هستید، بررسی کنید که «شبکهٔ محلی» در تنظیمات Plozz فعال باشد."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jos olet Plex-palvelimesi Wi-Fi-verkossa, tarkista Plozzin asetuksista, että Lähiverkko on käytössä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Si vous utilisez le Wi-Fi de votre serveur Plex, vérifiez que « Réseau local » est activé dans les réglages de Plozz."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "אם המכשיר מחובר לרשת ה-Wi-Fi של שרת ה-Plex שלך, יש לבדוק שהגישה לרשת המקומית מופעלת בהגדרות של Plozz."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "अगर आप अपने Plex सर्वर के वाई-फ़ाई से जुड़े हैं, तो देखें कि Plozz की सेटिंग्ज़ में स्थानीय नेटवर्क चालू है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ako ste na Wi-Fi mreži svojeg Plex poslužitelja, provjerite je li opcija Lokalna mreža uključena u postavkama aplikacije Plozz."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ha a Plex-szervered Wi-Fi-hálózatán vagy, ellenőrizd, hogy a Helyi hálózat be van-e kapcsolva a Plozz beállításaiban."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jika Anda terhubung ke Wi-Fi server Plex Anda, pastikan Jaringan Lokal menyala di pengaturan Plozz."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se usi la rete Wi-Fi del tuo server Plex, verifica che Rete locale sia attiva nelle impostazioni di Plozz."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plexサーバーと同じWi-Fiに接続している場合は、Plozzの設定で「ローカルネットワーク」がオンになっているか確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plex 서버와 같은 Wi-Fi에 연결되어 있다면 Plozz 설정에서 로컬 네트워크가 켜져 있는지 확인하세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jika anda menggunakan Wi-Fi yang sama dengan pelayan Plex anda, semak sama ada Rangkaian Setempat dihidupkan dalam tetapan Plozz."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hvis du er koblet til samme Wi-Fi-nettverk som Plex-serveren din, sjekk at Lokalt nettverk er slått på i innstillingene for Plozz."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Als je met hetzelfde wifinetwerk bent verbonden als je Plex-server, controleer dan of Lokaal netwerk is ingeschakeld in de instellingen van Plozz."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Jeśli korzystasz z tej samej sieci Wi-Fi co serwer Plex, sprawdź, czy w ustawieniach Plozz włączona jest opcja Sieć lokalna."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Se você estiver na mesma rede Wi-Fi do seu servidor Plex, verifique se a opção Rede Local está ativada nos ajustes do Plozz."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dacă sunteți în aceeași rețea Wi-Fi cu serverul dvs. Plex, verificați dacă opțiunea Rețea locală este activată în configurările Plozz."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Если вы подключены к той же сети Wi-Fi, что и ваш сервер Plex, проверьте, включён ли параметр «Локальная сеть» в настройках Plozz."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ak ste v rovnakej sieti Wi-Fi ako váš server Plex, skontrolujte, či je v nastaveniach Plozz zapnutá možnosť Lokálna sieť."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Če ste povezani v isto omrežje Wi-Fi kot vaš strežnik Plex, preverite, ali je v nastavitvah za Plozz vklopljeno Lokalno omrežje."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ako ste na istoj Wi-Fi mreži kao vaš Plex server, proverite da li je opcija Lokalna mreža uključena u podešavanjima za Plozz."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Om du använder samma Wi-Fi-nätverk som din Plex-server, kontrollera att Lokalt nätverk är aktiverat i inställningarna för Plozz."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ถ้าคุณใช้ Wi-Fi เดียวกับเซิร์ฟเวอร์ Plex ให้ตรวจสอบว่าเปิดเครือข่ายเฉพาะที่ในการตั้งค่าของ Plozz แล้ว"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plex sunucunuzla aynı Wi-Fi ağındaysanız Plozz ayarlarında Yerel Ağ’ın açık olduğunu kontrol edin."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Якщо ви в тій самій мережі Wi-Fi, що й сервер Plex, перевірте, чи ввімкнено доступ до локальної мережі в параметрах Plozz."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اگر آپ اپنے Plex سرور والے Wi-Fi نیٹ ورک سے جڑے ہیں تو Plozz کی سیٹنگز میں چیک کریں کہ مقامی نیٹ ورک آن ہے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nếu bạn đang dùng cùng mạng Wi-Fi với máy chủ Plex, hãy kiểm tra xem Mạng cục bộ đã được bật trong phần cài đặt của Plozz chưa."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "如果已连接到 Plex 服务器所在的 Wi-Fi，请检查 Plozz 的设置中是否已开启“本地网络”。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "如果已連接 Plex 伺服器所在的 Wi-Fi，請檢查 Plozz 的設定中是否已開啟「區域網路」。"
+          }
+        }
+      }
+    },
     "Ignore" : {
       "comment" : "Button label for dismissing a pending synced-server prompt without setting that server up on this device, on tvOS and iOS.",
       "localizations" : {
@@ -564863,6 +566608,7 @@
       }
     },
     "Jump straight to the next episode." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -568812,6 +570558,7 @@
       }
     },
     "Keep previews off" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -604002,6 +605749,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "已讀取的直播頻道"
+          }
+        }
+      }
+    },
+    "Live previews" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "معاينات البث المباشر"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Видеопрегледи на живо"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "লাইভ পূর্বরূপ"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Previsualitzacions en directe"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Náhledy živého vysílání"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Liveforhåndsvisninger"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Live-Vorschau"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Προεπισκοπήσεις ζωντανών καναλιών"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vistas previas en directo"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "پیش‌نمایش زنده"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Suorien lähetysten esikatselu"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aperçus en direct"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "תצוגות מקדימות בשידור חי"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "लाइव प्रीव्यू"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pregledi uživo"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Élő előnézetek"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pratinjau langsung"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anteprime in diretta"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ライブ映像のプレビュー"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "실시간 미리보기"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pratonton siaran langsung"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Forhåndsvisning av direktesendt TV"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Livevoorvertoningen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Podgląd na żywo"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prévias ao vivo"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Previzualizări în direct"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Предпросмотр эфира"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Náhľady živého vysielania"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Predogledi v živo"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pregledi uživo"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Förhandsvisningar av live-tv"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ตัวอย่างช่องสด"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Canlı önizlemeler"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Попередній перегляд наживо"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "لائیو پیش نظارے"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Xem trước kênh trực tiếp"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "直播预览"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "直播預覽"
           }
         }
       }
@@ -655657,6 +657636,7 @@
       }
     },
     "Movies, shows, and people" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -655884,6 +657864,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "電影、影集、人物"
+          }
+        }
+      }
+    },
+    "Movies, shows, people, and studios" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "أفلام ومسلسلات وأشخاص وشركات إنتاج"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Филми, сериали, хора и киностудиа"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "সিনেমা, সিরিজ, কলাকুশলী ও প্রযোজনা সংস্থা"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pel·lícules, sèries, persones i productores"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filmy, seriály, herci, tvůrci a studia"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Film, serier, personer og filmselskaber"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filme, Serien, Personen und Studios"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ταινίες, σειρές, συντελεστές και στούντιο"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Películas, series, personas y productoras"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "فیلم‌ها، سریال‌ها، عوامل و استودیوها"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Elokuvat, sarjat, henkilöt ja tuotantoyhtiöt"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Films, séries, personnes et studios"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "סרטים, סדרות, שחקנים, צוות ואולפנים"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "फ़िल्में, सीरीज़, कलाकार, क्रू और स्टूडियो"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filmovi, serije, glumci, članovi ekipe i studiji"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filmek, sorozatok, közreműködők és stúdiók"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Film, serial, pemeran, kru, dan studio"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Film, serie TV, cast, troupe e case di produzione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "映画、TVシリーズ、キャスト・スタッフ、映画製作会社"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "영화, TV 시리즈, 출연진·제작진, 제작사"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filem, siri TV, pelakon, kru dan syarikat penerbitan filem"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filmer, serier, medvirkende og filmselskaper"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Films, series, cast en crew, filmstudio's"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filmy, seriale, obsada, ekipa i wytwórnie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filmes, séries, pessoas e estúdios"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filme, seriale, persoane și studiouri"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Фильмы, сериалы, люди и студии"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filmy, seriály, ľudia a štúdiá"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filmi, serije, ljudje in studii"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filmovi, serije, osobe i studiji"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filmer, serier, medverkande och filmbolag"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ภาพยนตร์ ซีรีส์ นักแสดง ทีมงาน และค่ายภาพยนตร์"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Filmler, diziler, oyuncular, ekip ve yapım şirketleri"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Фільми, серіали, актори, знімальна група та кіностудії"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "فلمیں، سیریز، اداکار، عملہ اور فلم ساز ادارے"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Phim lẻ, phim bộ, diễn viên, ê-kíp và hãng phim"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "电影、剧集、演职人员和制片公司"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "電影、影集、演職人員和製片公司"
           }
         }
       }
@@ -696328,6 +698540,238 @@
         }
       }
     },
+    "No preview" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "بلا معاينة"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Без видеопреглед"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "পূর্বরূপ নেই"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sense previsualització"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bez náhledu"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ingen forhåndsvisning"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Keine Vorschau"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Χωρίς προεπισκόπηση"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sin vista previa"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "بدون پیش‌نمایش"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ei esikatselua"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aucun aperçu"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ללא תצוגה מקדימה"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "कोई प्रीव्यू नहीं"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bez pregleda"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nincs előnézet"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tanpa pratinjau"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nessuna anteprima"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "プレビューなし"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "미리보기 없음"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tiada pratonton"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ingen forhåndsvisning"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Geen voorvertoning"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bez podglądu"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sem prévia"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fără previzualizare"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Без предпросмотра"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bez náhľadu"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Brez predogleda"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bez pregleda"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ingen förhandsvisning"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ไม่แสดงตัวอย่าง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Önizleme yok"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Без попереднього перегляду"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "کوئی پیش نظارہ نہیں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Không xem trước"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "不预览"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "不預覽"
+          }
+        }
+      }
+    },
     "No program guide available" : {
       "localizations" : {
         "ar" : {
@@ -736666,6 +739110,7 @@
       }
     },
     "Open a show's missing seasons in Plozz to choose which ones to request." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -814083,6 +816528,7 @@
       }
     },
     "Preview after watching keeps the channel playing behind the guide when you leave full screen. Recently watched shows the channels you watched last at the top of the guide." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -814310,6 +816756,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "「觀看後繼續預覽」會在離開全螢幕後，繼續在節目表後方播放該頻道。「最近觀看」會將最近看過的頻道顯示在節目表頂端。"
+          }
+        }
+      }
+    },
+    "Preview after watching keeps the channel playing when you return to the guide. Recently watched shows your last watched channels at the top of the guide." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "يُبقي خيار «المعاينة بعد المشاهدة» القناة قيد التشغيل عند العودة إلى دليل البرامج. ويعرض خيار «شوهدت مؤخرًا» آخر القنوات التي شاهدتها في أعلى دليل البرامج."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "„Преглед след гледане“ оставя канала да се възпроизвежда, когато се върнете към ТВ програмата. „Гледани наскоро“ показва последните гледани канали най-отгоре в ТВ програмата."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "“দেখার পর পূর্বরূপ” চালু থাকলে গাইডে ফিরলেও চ্যানেল চলতে থাকে। “সম্প্রতি দেখা” গাইডের শীর্ষে আপনার সর্বশেষ দেখা চ্যানেলগুলো দেখায়।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "«Previsualització després de mirar» manté el canal en reproducció quan tornes a la programació. «Mirats recentment» mostra els últims canals que has mirat a la part superior de la programació."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "„Náhled po sledování“ ponechá kanál spuštěný, když se vrátíte do TV programu. „Nedávno sledované“ zobrazí naposledy sledované kanály nahoře v TV programu."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Med “Forhåndsvisning efter visning” fortsætter afspilningen af kanalen, når du vender tilbage til programoversigten. “Senest set” viser dine senest sete kanaler øverst i programoversigten."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "„Vorschau nach dem Ansehen“ lässt den Kanal weiterlaufen, wenn du zur Programmübersicht zurückkehrst. „Kürzlich angesehen“ zeigt deine zuletzt angesehenen Kanäle oben in der Programmübersicht an."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Η «Προεπισκόπηση μετά την παρακολούθηση» διατηρεί την αναπαραγωγή του καναλιού όταν επιστρέφετε στον οδηγό προγράμματος. Η επιλογή «Πρόσφατα παρακολουθημένα» εμφανίζει τα κανάλια που παρακολουθήσατε τελευταία στο επάνω μέρος του οδηγού προγράμματος."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "«Vista previa tras ver el canal» mantiene el canal en reproducción al volver a la guía de programación. «Vistos recientemente» muestra los últimos canales que has visto en la parte superior de la guía."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "«پیش‌نمایش پس از تماشا» هنگام بازگشت به راهنمای برنامه‌ها، پخش کانال را ادامه می‌دهد. «اخیراً تماشا شده» آخرین کانال‌هایی را که تماشا کرده‌اید در بالای راهنمای برنامه‌ها نشان می‌دهد."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esikatselu katselun jälkeen -asetus pitää kanavan toiston käynnissä, kun palaat ohjelmaoppaaseen. Äskettäin katsotut -asetus näyttää viimeksi katsomasi kanavat ohjelmaoppaan yläosassa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "« Aperçu après visionnage » maintient la lecture de la chaîne lorsque vous revenez au programme TV. « Regardées récemment » affiche les dernières chaînes regardées en haut du programme TV."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "האפשרות ״תצוגה מקדימה לאחר הצפייה״ משאירה את הערוץ פועל כשחוזרים ללוח השידורים. האפשרות ״נצפו לאחרונה״ מציגה בראש לוח השידורים את הערוצים האחרונים שבהם צפית."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "“देखने के बाद प्रीव्यू” विकल्प कार्यक्रम गाइड पर लौटने पर चैनल को चलते रहने देता है। “हाल में देखे गए” विकल्प कार्यक्रम गाइड में सबसे ऊपर आपके हाल ही में देखे गए चैनल दिखाता है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opcija „Pregled nakon gledanja” nastavlja reproducirati kanal kad se vratite u TV vodič. Opcija „Nedavno gledano” na vrhu TV vodiča prikazuje kanale koje ste posljednje gledali."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Az „Előnézet a megtekintés után” a műsorújságba visszatérve is folytatja a csatorna lejátszását. A „Legutóbb nézett” a műsorújság tetején jeleníti meg a legutóbb nézett csatornákat."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "“Pratinjau setelah menonton” membuat saluran tetap diputar saat Anda kembali ke panduan acara. “Baru ditonton” menampilkan saluran yang terakhir Anda tonton di bagian atas panduan acara."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "“Anteprima dopo la visione” continua a riprodurre il canale quando torni alla guida TV. “Guardati di recente” mostra in cima alla guida TV gli ultimi canali che hai guardato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "「視聴後もプレビューを表示」を有効にすると、番組表に戻ってもチャンネルの再生が続きます。「最近見たチャンネル」では、最近視聴したチャンネルを番組表の上部に表示します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "‘시청 후 미리보기’를 켜면 편성표로 돌아가도 채널이 계속 재생됩니다. ‘최근 시청’은 최근에 시청한 채널을 편성표 상단에 표시합니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "“Pratonton selepas menonton” memastikan saluran terus dimainkan apabila anda kembali ke panduan rancangan. “Ditonton baru-baru ini” memaparkan saluran yang terakhir anda tonton di bahagian atas panduan rancangan."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "«Forhåndsvisning etter visning» fortsetter avspillingen av kanalen når du går tilbake til TV-guiden. «Nylig sett» viser kanalene du sist så på, øverst i TV-guiden."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Met ‘Voorbeeld na het kijken’ blijft de zender doorspelen wanneer je teruggaat naar de tv-gids. ‘Onlangs bekeken’ toont de zenders die je het laatst hebt bekeken bovenaan de tv-gids."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "„Podgląd po oglądaniu” kontynuuje odtwarzanie kanału po powrocie do programu TV. „Ostatnio oglądane” pokazuje ostatnio oglądane kanały na górze programu TV."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A opção Prévia após assistir mantém o canal sendo reproduzido quando você volta ao guia de programação. A opção Assistidos recentemente mostra os últimos canais assistidos no topo do guia de programação."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opțiunea Previzualizare după vizionare continuă redarea canalului când revii la programul TV. Opțiunea Vizionate recent afișează ultimele canale vizionate în partea de sus a programului TV."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Параметр «Предпросмотр после просмотра» сохраняет воспроизведение канала при возвращении к телепрограмме. Параметр «Недавно просмотренные» помещает последние просмотренные каналы в начало телепрограммы."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Možnosť Náhľad po sledovaní zachová prehrávanie kanála pri návrate do TV programu. Možnosť Nedávno sledované zobrazí naposledy sledované kanály na začiatku TV programu."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Možnost Predogled po ogledu nadaljuje predvajanje kanala, ko se vrnete na TV-spored. Možnost Nedavno gledano prikaže nazadnje gledane kanale na vrhu TV-sporeda."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opcija Pregled nakon gledanja nastavlja reprodukciju kanala kada se vratite na TV program. Opcija Nedavno gledano prikazuje poslednje gledane kanale na vrhu TV programa."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Förhandsgranskning efter visning låter uppspelningen av kanalen fortsätta när du återgår till tv-tablån. Senast sedda visar de kanaler du senast tittade på överst i tv-tablån."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ตัวเลือกแสดงตัวอย่างหลังรับชมจะเล่นช่องเดิมต่อไปเมื่อคุณกลับไปยังผังรายการ ตัวเลือกดูล่าสุดจะแสดงช่องที่คุณดูล่าสุดไว้ด้านบนของผังรายการ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "İzledikten sonra önizle seçeneği, yayın akışına döndüğünüzde kanalı oynatmaya devam eder. Son izlenenler seçeneği, en son izlediğiniz kanalları yayın akışının en üstünde gösterir."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Параметр «Попередній перегляд після перегляду» продовжує відтворення каналу, коли ви повертаєтеся до телепрограми. Параметр «Нещодавно переглянуті» показує останні переглянуті канали вгорі телепрограми."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "“دیکھنے کے بعد پیش نظارہ” گائیڈ پر واپس آنے پر چینل چلاتا رہتا ہے۔ “حال ہی میں دیکھا گیا” گائیڈ کے اوپری حصے میں وہ چینلز دکھاتا ہے جو آپ نے حال ہی میں دیکھے تھے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tùy chọn Xem trước sau khi xem tiếp tục phát kênh khi bạn quay lại lịch phát sóng. Tùy chọn Đã xem gần đây hiển thị các kênh bạn vừa xem ở đầu lịch phát sóng."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "“观看后继续预览”会在返回节目表时继续播放该频道。“最近观看”会将最近看过的频道显示在节目表顶部。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "「觀看後繼續預覽」會在返回節目表時繼續播放該頻道。「最近觀看」會將最近看過的頻道顯示在節目表頂端。"
           }
         }
       }
@@ -815475,6 +818153,7 @@
       }
     },
     "Preview the focused channel as you browse." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -872289,6 +874968,7 @@
       }
     },
     "Remember audio language per series" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -872521,7 +875201,6 @@
       }
     },
     "Remember audio per series" : {
-      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -885152,6 +887831,7 @@
       }
     },
     "Remove this title from your Plozz watchlist?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -927065,6 +929745,7 @@
       }
     },
     "Review Missing Seasons" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -969205,6 +971886,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "在 YouTube Music 搜尋"
+          }
+        }
+      }
+    },
+    "Search by movie, show, person, or studio." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ابحث عن فيلم أو مسلسل أو شخص أو شركة إنتاج."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Търсете филм, сериал, човек или киностудио."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "সিনেমা, সিরিজ, কলাকুশলী বা প্রযোজনা সংস্থা খুঁজুন।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cerca pel·lícules, sèries, persones o productores."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hledejte film, seriál, herce, tvůrce nebo studio."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Søg efter film, serier, personer eller filmselskaber."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nach Film, Serie, Person oder Studio suchen."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Αναζητήστε ταινία, σειρά, συντελεστή ή στούντιο."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Busca una película, serie, persona o productora."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "فیلم، سریال، عوامل یا استودیو را جست‌وجو کنید."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hae elokuvaa, sarjaa, henkilöä tai tuotantoyhtiötä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Recherchez un film, une série, une personne ou un studio."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "חפשו סרט, סדרה, שחקן, איש צוות או אולפן."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "फ़िल्म, सीरीज़, कलाकार, क्रू सदस्य या स्टूडियो खोजें।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Potražite film, seriju, glumca, člana ekipe ili studio."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Keressen filmet, sorozatot, közreműködőt vagy stúdiót."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cari film, serial, pemeran, anggota kru, atau studio."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cerca film, serie TV, cast, troupe o case di produzione."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "映画、TVシリーズ、キャスト・スタッフ、映画製作会社を検索できます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "영화, TV 시리즈, 출연진·제작진 또는 제작사를 검색하세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cari filem, siri TV, pelakon, kru atau syarikat penerbitan filem."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Søk etter filmer, serier, medvirkende eller filmselskaper."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zoek op film, serie, cast- of crewlid of filmstudio."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wyszukaj film, serial, osobę z obsady lub ekipy albo wytwórnię."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Busque filmes, séries, pessoas ou estúdios."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Caută filme, seriale, persoane sau studiouri."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ищите фильмы, сериалы, людей или студии."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hľadajte filmy, seriály, ľudí alebo štúdiá."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Iščite filme, serije, ljudi ali studie."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Potražite film, seriju, osobu ili studio."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sök efter film, serie, medverkande eller filmbolag."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ค้นหาภาพยนตร์ ซีรีส์ นักแสดง ทีมงาน หรือค่ายภาพยนตร์"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Film, dizi, oyuncu, ekip üyesi veya yapım şirketi arayın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Шукайте фільми, серіали, акторів, членів знімальної групи або кіностудії."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "فلم، سیریز، اداکار، عملے کا رکن یا فلم ساز ادارہ تلاش کریں۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tìm phim lẻ, phim bộ, diễn viên, thành viên ê-kíp hoặc hãng phim."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "搜索电影、剧集、演职人员或制片公司。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "搜尋電影、影集、演職人員或製片公司。"
           }
         }
       }
@@ -1020383,7 +1023296,7 @@
         "bn" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "পরবর্তী পর্বের কার্ড দেখান"
+            "value" : "পরের ভিডিওর কার্ড দেখান"
           }
         },
         "ca" : {
@@ -1020575,7 +1023488,7 @@
         "ur" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "اگلی قسط کا کارڈ دکھائیں"
+            "value" : "اگلی ویڈیو کا کارڈ دکھائیں"
           }
         },
         "vi" : {
@@ -1021756,6 +1024669,470 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "全部顯示"
+          }
+        }
+      }
+    },
+    "Show and hide controls by tapping the remote" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "إظهار عناصر التحكم وإخفاؤها بالنقر على جهاز التحكم عن بُعد"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показване и скриване на контролите с докосване на дистанционното"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "রিমোটে ট্যাপ করে নিয়ন্ত্রণ দেখান বা লুকান"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostra i amaga els controls tocant el comandament"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zobrazit a skrýt ovládací prvky klepnutím na ovladač"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vis og skjul afspilningskontroller ved at trykke let på fjernbetjeningen"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Steuerung durch Antippen der Fernbedienung ein- und ausblenden"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Εμφάνιση και απόκρυψη χειριστηρίων με άγγιγμα του τηλεχειριστηρίου"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostrar y ocultar los controles al tocar el mando"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "نمایش و پنهان کردن کنترل‌ها با لمس ریموت"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Näytä ja piilota säätimet napauttamalla kaukosäädintä"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afficher et masquer les commandes en touchant la télécommande"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הצגה והסתרה של פקדי הניגון בהקשה על השלט"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "रिमोट पर टैप करके कंट्रोल दिखाएँ और छिपाएँ"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prikaži i sakrij kontrole dodirom daljinskog upravljača"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vezérlők megjelenítése és elrejtése a távirányító megérintésével"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tampilkan dan sembunyikan kontrol dengan mengetuk remote"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostra e nascondi i controlli toccando il telecomando"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "リモコンのタップで再生コントロールを表示・非表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "리모컨을 탭해 재생 컨트롤 표시 및 숨기기"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tunjukkan dan sembunyikan kawalan dengan mengetik alat kawalan jauh"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vis og skjul avspillingskontroller ved å trykke lett på fjernkontrollen"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Toon en verberg de afspeelbediening door op de afstandsbediening te tikken"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pokazuj i ukrywaj elementy sterowania stuknięciem w pilota"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostrar e ocultar controles ao tocar no controle remoto"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afișează și ascunde comenzile atingând telecomanda"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показывать и скрывать элементы управления касанием пульта"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zobrazovať a skrývať ovládacie prvky klepnutím na diaľkový ovládač"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prikaži in skrij kontrolnike z dotikom daljinskega upravljalnika"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prikaži i sakrij kontrole dodirom daljinskog upravljača"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Visa och dölj kontroller med ett lätt tryck på fjärrkontrollen"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "แตะรีโมตเพื่อแสดงและซ่อนตัวควบคุมการเล่น"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kumandaya dokunarak oynatma kontrollerini göster ve gizle"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показувати й приховувати елементи керування дотиком до пульта"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ریموٹ پر ٹیپ کرکے پلے بیک کنٹرولز دکھائیں اور چھپائیں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Chạm vào điều khiển từ xa để hiện hoặc ẩn các nút điều khiển"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "轻触遥控器即可显示或隐藏播放控件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "輕觸遙控器即可顯示或隱藏播放控制項"
+          }
+        }
+      }
+    },
+    "Show at least" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "أقل وقت متبقٍ عند الإظهار"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показване поне"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "অন্তত কত আগে দেখাবে"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostra almenys"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zobrazit nejméně"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vis senest"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Spätestens anzeigen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Εμφάνιση τουλάχιστον"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostrar al menos"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "نمایش حداقل"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Näytä viimeistään"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afficher au moins"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הצג לפחות"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "कम से कम इतने समय पहले दिखाएँ"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prikaži najmanje"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Megjelenítés legalább"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tampilkan setidaknya"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostra almeno"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "遅くとも"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "늦어도"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tunjukkan sekurang-kurangnya"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vis minst"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Toon minstens"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pokaż co najmniej"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Mostrar pelo menos"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Afișează cu cel puțin"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показывать минимум за"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zobraziť aspoň"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prikaži vsaj"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prikaži najmanje"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Visa minst"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "แสดงล่วงหน้าอย่างน้อย"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En az bu kadar önce göster"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Показувати щонайменше за"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "کم از کم اتنی دیر پہلے دکھائیں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hiện trước ít nhất"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "最晚显示时间"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "最晚顯示時間"
           }
         }
       }
@@ -1069053,6 +1072430,7 @@
       }
     },
     "Some servers could not be reached. Their libraries can be configured later in Settings." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1143413,6 +1146791,7 @@
       }
     },
     "The name of the show whose missing seasons you want to review." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1224640,6 +1228019,7 @@
       }
     },
     "Time before the end" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1247750,6 +1251130,470 @@
         }
       }
     },
+    "Turn on Local Network in Settings so Plozz can connect to your Plex server over Wi-Fi." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "فعّل «الشبكة المحلية» في الإعدادات ليتمكّن Plozz من الاتصال بخادم Plex الخاص بك عبر Wi-Fi."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Включете „Локална мрежа“ в Настройки, за да може Plozz да се свърже с вашия Plex сървър през Wi-Fi."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "সেটিংসে স্থানীয় নেটওয়ার্ক চালু করুন, যাতে Plozz Wi-Fi দিয়ে আপনার Plex সার্ভারের সঙ্গে সংযোগ করতে পারে।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activa «Xarxa local» a Configuració perquè Plozz es pugui connectar al teu servidor Plex per Wi-Fi."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "V Nastavení zapněte „Místní síť“, aby se Plozz mohl přes Wi-Fi připojit k vašemu serveru Plex."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Slå Lokalt netværk til i Indstillinger, så Plozz kan oprette forbindelse til din Plex-server via Wi-Fi."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aktiviere „Lokales Netzwerk“ in den Einstellungen, damit Plozz sich über WLAN mit deinem Plex-Server verbinden kann."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ενεργοποιήστε το «Τοπικό δίκτυο» στις Ρυθμίσεις, ώστε το Plozz να μπορεί να συνδεθεί στον διακομιστή Plex σας μέσω Wi-Fi."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activa «Red local» en Ajustes para que Plozz pueda conectarse a tu servidor Plex por Wi-Fi."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "در تنظیمات، «شبکهٔ محلی» را فعال کنید تا Plozz بتواند از طریق وای‌فای به سرور Plex شما وصل شود."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ota Lähiverkko käyttöön Asetuksissa, jotta Plozz voi muodostaa yhteyden Plex-palvelimeesi Wi-Fi-verkon kautta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activez « Réseau local » dans Réglages pour que Plozz puisse se connecter à votre serveur Plex en Wi-Fi."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "יש להפעיל גישה לרשת המקומית בהגדרות כדי ש-Plozz יוכל להתחבר לשרת ה-Plex שלך דרך Wi-Fi."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "सेटिंग्ज़ में स्थानीय नेटवर्क चालू करें, ताकि Plozz वाई-फ़ाई पर आपके Plex सर्वर से कनेक्ट हो सके।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uključite opciju Lokalna mreža u Postavkama kako bi se Plozz mogao povezati s vašim Plex poslužiteljem putem Wi-Fi mreže."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kapcsold be a Helyi hálózatot a Beállításokban, hogy a Plozz Wi-Fi-n keresztül csatlakozhasson a Plex-szerveredhez."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nyalakan Jaringan Lokal di Pengaturan agar Plozz dapat terhubung ke server Plex Anda melalui Wi-Fi."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Attiva Rete locale in Impostazioni per consentire a Plozz di connettersi al tuo server Plex tramite Wi-Fi."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "PlozzがWi-Fi経由でPlexサーバーに接続できるよう、「設定」で「ローカルネットワーク」をオンにしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz가 Wi-Fi로 Plex 서버에 연결할 수 있도록 설정에서 로컬 네트워크를 켜세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hidupkan Rangkaian Setempat dalam Tetapan supaya Plozz boleh menyambung ke pelayan Plex anda melalui Wi-Fi."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Slå på Lokalt nettverk i Innstillinger, slik at Plozz kan koble til Plex-serveren din via Wi-Fi."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Schakel Lokaal netwerk in via Instellingen, zodat Plozz via wifi verbinding kan maken met je Plex-server."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Włącz opcję Sieć lokalna w Ustawieniach, aby aplikacja Plozz mogła łączyć się z serwerem Plex przez Wi-Fi."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ative Rede Local nos Ajustes para que o Plozz possa se conectar ao seu servidor Plex por Wi-Fi."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activați Rețea locală în Configurări pentru ca Plozz să se poată conecta la serverul dvs. Plex prin Wi-Fi."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Включите параметр «Локальная сеть» в «Настройках», чтобы Plozz мог подключиться к вашему серверу Plex по Wi-Fi."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "V Nastaveniach zapnite možnosť Lokálna sieť, aby sa Plozz mohol pripojiť k vášmu serveru Plex cez Wi-Fi."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "V Nastavitvah vklopite Lokalno omrežje, da se Plozz lahko poveže z vašim strežnikom Plex prek omrežja Wi-Fi."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uključite opciju Lokalna mreža u Podešavanjima kako bi Plozz mogao da se poveže sa vašim Plex serverom preko Wi-Fi mreže."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aktivera Lokalt nätverk i Inställningar så att Plozz kan ansluta till din Plex-server via Wi-Fi."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เปิดเครือข่ายเฉพาะที่ในการตั้งค่า เพื่อให้ Plozz เชื่อมต่อกับเซิร์ฟเวอร์ Plex ผ่าน Wi-Fi ได้"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz’un Plex sunucunuza Wi-Fi üzerinden bağlanabilmesi için Ayarlar’da Yerel Ağ’ı açın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Увімкніть доступ до локальної мережі в Параметрах, щоб Plozz міг підключатися до вашого сервера Plex через Wi-Fi."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سیٹنگز میں مقامی نیٹ ورک آن کریں تاکہ Plozz آپ کے Plex سرور سے Wi-Fi کے ذریعے جڑ سکے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bật Mạng cục bộ trong Cài đặt để Plozz có thể kết nối với máy chủ Plex của bạn qua Wi-Fi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "请在“设置”中开启“本地网络”，以便 Plozz 通过 Wi-Fi 连接到您的 Plex 服务器。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "請在「設定」中開啟「區域網路」，讓 Plozz 能透過 Wi-Fi 連接您的 Plex 伺服器。"
+          }
+        }
+      }
+    },
+    "Turn on Local Network in Settings so Plozz can connect to your other device." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "فعّل «الشبكة المحلية» في الإعدادات ليتمكّن Plozz من الاتصال بجهازك الآخر."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Включете „Локална мрежа“ в Настройки, за да може Plozz да се свърже с другото ви устройство."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "সেটিংসে স্থানীয় নেটওয়ার্ক চালু করুন, যাতে Plozz আপনার অন্য ডিভাইসের সঙ্গে সংযোগ করতে পারে।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activa «Xarxa local» a Configuració perquè Plozz es pugui connectar al teu altre dispositiu."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "V Nastavení zapněte „Místní síť“, aby se Plozz mohl připojit k vašemu dalšímu zařízení."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Slå Lokalt netværk til i Indstillinger, så Plozz kan oprette forbindelse til din anden enhed."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aktiviere „Lokales Netzwerk“ in den Einstellungen, damit Plozz sich mit deinem anderen Gerät verbinden kann."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ενεργοποιήστε το «Τοπικό δίκτυο» στις Ρυθμίσεις, ώστε το Plozz να μπορεί να συνδεθεί στην άλλη συσκευή σας."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activa «Red local» en Ajustes para que Plozz pueda conectarse a tu otro dispositivo."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "در تنظیمات، «شبکهٔ محلی» را فعال کنید تا Plozz بتواند به دستگاه دیگرتان وصل شود."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ota Lähiverkko käyttöön Asetuksissa, jotta Plozz voi muodostaa yhteyden toiseen laitteeseesi."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activez « Réseau local » dans Réglages pour que Plozz puisse se connecter à votre autre appareil."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "יש להפעיל גישה לרשת המקומית בהגדרות כדי ש-Plozz יוכל להתחבר למכשיר האחר שלך."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "सेटिंग्ज़ में स्थानीय नेटवर्क चालू करें, ताकि Plozz आपके दूसरे डिवाइस से कनेक्ट हो सके।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uključite opciju Lokalna mreža u Postavkama kako bi se Plozz mogao povezati s vašim drugim uređajem."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kapcsold be a Helyi hálózatot a Beállításokban, hogy a Plozz csatlakozhasson a másik eszközödhöz."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nyalakan Jaringan Lokal di Pengaturan agar Plozz dapat terhubung ke perangkat Anda yang lain."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Attiva Rete locale in Impostazioni per consentire a Plozz di connettersi al tuo altro dispositivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozzが別のデバイスに接続できるよう、「設定」で「ローカルネットワーク」をオンにしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz가 다른 기기에 연결할 수 있도록 설정에서 로컬 네트워크를 켜세요."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hidupkan Rangkaian Setempat dalam Tetapan supaya Plozz boleh menyambung ke peranti anda yang lain."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Slå på Lokalt nettverk i Innstillinger, slik at Plozz kan koble til den andre enheten din."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Schakel Lokaal netwerk in via Instellingen, zodat Plozz verbinding kan maken met je andere apparaat."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Włącz opcję Sieć lokalna w Ustawieniach, aby aplikacja Plozz mogła połączyć się z twoim drugim urządzeniem."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ative Rede Local nos Ajustes para que o Plozz possa se conectar ao seu outro dispositivo."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activați Rețea locală în Configurări pentru ca Plozz să se poată conecta la celălalt dispozitiv al dvs."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Включите параметр «Локальная сеть» в «Настройках», чтобы Plozz мог подключиться к другому вашему устройству."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "V Nastaveniach zapnite možnosť Lokálna sieť, aby sa Plozz mohol pripojiť k vášmu druhému zariadeniu."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "V Nastavitvah vklopite Lokalno omrežje, da se Plozz lahko poveže z vašo drugo napravo."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uključite opciju Lokalna mreža u Podešavanjima kako bi Plozz mogao da se poveže sa vašim drugim uređajem."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aktivera Lokalt nätverk i Inställningar så att Plozz kan ansluta till din andra enhet."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เปิดเครือข่ายเฉพาะที่ในการตั้งค่า เพื่อให้ Plozz เชื่อมต่อกับอุปกรณ์อีกเครื่องของคุณได้"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz’un diğer aygıtınıza bağlanabilmesi için Ayarlar’da Yerel Ağ’ı açın."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Увімкніть доступ до локальної мережі в Параметрах, щоб Plozz міг підключатися до іншого вашого пристрою."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "سیٹنگز میں مقامی نیٹ ورک آن کریں تاکہ Plozz آپ کے دوسرے آلے سے جڑ سکے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bật Mạng cục bộ trong Cài đặt để Plozz có thể kết nối với thiết bị khác của bạn."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "请在“设置”中开启“本地网络”，以便 Plozz 连接到您的另一台设备。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "請在「設定」中開啟「區域網路」，讓 Plozz 能連接您的另一部裝置。"
+          }
+        }
+      }
+    },
     "Turn on Share Crash Reports below to enable this. Your recent activity is then sent anonymously — no logins, tokens, servers, or titles." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1249147,6 +1252991,7 @@
       }
     },
     "Turn on live previews?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1249379,6 +1253224,7 @@
       }
     },
     "Turn on previews" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1324916,6 +1328762,7 @@
       }
     },
     "When credits can't be detected" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1326074,6 +1329921,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "點一下項目時"
+          }
+        }
+      }
+    },
+    "When the credits start, a card appears to play the next video." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تظهر بطاقة لتشغيل الفيديو التالي عند بدء شارة النهاية."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Когато започнат финалните надписи, се показва карта за пускане на следващото видео."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "শেষের ক্রেডিটস শুরু হলে পরের ভিডিও চালানোর কার্ড দেখানো হয়।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quan comencen els crèdits finals, apareix una targeta per reproduir el vídeo següent."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Když začnou závěrečné titulky, zobrazí se karta pro přehrání dalšího videa."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Når rulleteksterne begynder, vises et kort til at afspille den næste video."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wenn der Abspann beginnt, erscheint eine Karte zum Abspielen des nächsten Videos."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Όταν ξεκινούν οι τίτλοι τέλους, εμφανίζεται μια κάρτα για αναπαραγωγή του επόμενου βίντεο."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Cuando empiezan los créditos finales, aparece una tarjeta para reproducir el siguiente vídeo."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "با شروع تیتراژ پایانی، کارتی برای پخش ویدیوی بعدی نمایش داده می‌شود."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kun lopputekstit alkavat, näkyviin tulee kortti, josta voi käynnistää seuraavan videon."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quand le générique de fin commence, une carte apparaît pour lancer la vidéo suivante."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "בתחילת כתוביות הסיום מופיע כרטיס להפעלת הסרטון הבא."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "अंत के क्रेडिट शुरू होने पर अगला वीडियो चलाने के लिए एक कार्ड दिखता है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kad počne odjavna špica, pojavljuje se kartica za pokretanje sljedećeg videozapisa."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A stáblista kezdetekor megjelenik egy kártya a következő videó lejátszásához."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Saat kredit penutup dimulai, muncul kartu untuk memutar video berikutnya."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "All'inizio dei titoli di coda compare una scheda per riprodurre il video successivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "クレジットが始まると、次の動画を再生するためのカードが表示されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "크레딧이 시작되면 다음 동영상을 재생할 수 있는 카드가 표시됩니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Apabila kredit bermula, kad untuk memainkan video seterusnya dipaparkan."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Når rulleteksten starter, vises et kort for å spille av neste video."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zodra de aftiteling begint, verschijnt er een kaart om de volgende video af te spelen."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gdy zaczynają się napisy końcowe, pojawia się karta umożliwiająca odtworzenie następnego wideo."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quando os créditos começam, aparece um cartão para reproduzir o próximo vídeo."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Când începe genericul de final, apare un card pentru a reda următorul videoclip."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Когда начинаются титры, появляется карточка для воспроизведения следующего видео."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Keď sa začnú záverečné titulky, zobrazí sa karta na prehratie ďalšieho videa."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ko se začnejo zaključni napisi, se prikaže kartica za predvajanje naslednjega videa."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kada počne završna špica, pojavljuje se kartica za reprodukciju sledećeg videa."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "När eftertexterna börjar visas ett kort för att spela upp nästa video."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เมื่อเริ่มเครดิตท้ายเรื่อง การ์ดสำหรับเล่นวิดีโอถัดไปจะปรากฏขึ้น"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Kapanış yazıları başladığında sonraki videoyu oynatmak için bir kart görünür."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Коли починаються титри, з’являється картка для відтворення наступного відео."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "کریڈٹس شروع ہونے پر اگلی ویڈیو چلانے کے لیے ایک کارڈ ظاہر ہوتا ہے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Khi phần credit bắt đầu, một thẻ sẽ hiện ra để phát video tiếp theo."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "片尾字幕开始时，会出现卡片，供你播放下一个视频。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "片尾字幕開始時，會出現卡片，供你播放下一部影片。"
           }
         }
       }
@@ -1329104,6 +1333183,7 @@
       }
     },
     "Wide Poster" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1358903,6 +1362983,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "自動"
+          }
+        }
+      }
+    },
+    "auto preview behind guide top right corner off browsing channels" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "معاينة تلقائية خلف دليل البرامج أعلى اليمين زاوية إيقاف تصفح القنوات"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "автоматичен видеопреглед зад ТВ програмата горе вдясно ъгъл изключено преглеждане канали"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "স্বয়ংক্রিয় পূর্বরূপ গাইডের পেছনে উপরে ডানে কোণা বন্ধ চ্যানেল ব্রাউজ করা"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "previsualització automàtica darrere programació a dalt a la dreta cantonada desactivada navegar canals"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatický náhled na pozadí TV programu vpravo nahoře roh vypnuto procházení kanálů"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatisk forhåndsvisning bag programoversigt øverst til højre hjørne fra gennemse kanaler"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatisch Live-Vorschau hinter Programmübersicht oben rechts Ecke aus deaktiviert Sender Kanäle durchsuchen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "αυτόματη προεπισκόπηση πίσω από τον οδηγό προγράμματος πάνω δεξιά γωνία απενεργοποίηση περιήγηση καναλιών"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "vista previa automática detrás guía de programación esquina superior derecha desactivar explorar canales"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "پیش‌نمایش خودکار زنده پشت پس‌زمینه راهنمای برنامه‌ها گوشه بالا راست خاموش مرور کانال‌ها"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automaattinen esikatselu ohjelmaoppaan taustalla oikea yläkulma pois käytöstä kanavien selaus"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "aperçu automatique derrière programme TV coin en haut à droite désactivé parcourir chaînes"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "תצוגה מקדימה אוטומטית מאחורי לוח השידורים למעלה מימין פינה ימנית עליונה כבוי דפדוף בערוצים"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "स्वचालित प्रीव्यू पूर्वावलोकन कार्यक्रम गाइड के पीछे ऊपर दाएँ कोने में बंद चैनल ब्राउज़िंग"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatski pregled pretpregled iza TV vodiča gornji desni kut isključeno pregledavanje kanala"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatikus előnézet műsorújság mögött jobb felső sarok kikapcsolva csatornák böngészése"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pratinjau otomatis di belakang panduan acara sudut kanan atas nonaktif menjelajahi saluran penelusuran"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "anteprima automatica dietro guida TV angolo in alto a destra disattivata navigazione canali"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "自動 プレビュー ライブ映像 番組表 番組ガイド 背後 背景 右上 隅 オフ チャンネル 閲覧"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "자동 실시간 미리보기 편성표 프로그램 편성표 뒤 배경 오른쪽 위 모서리 끄기 꺼짐 채널 탐색"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatik pratonton siaran langsung belakang panduan rancangan sudut kanan atas mati semak imbas saluran"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatisk forhåndsvisning direktesendt TV bak TV-guide programguide øverst til høyre hjørne av bla kanaler"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatisch voorvertoning livevoorvertoningen voorbeeld achter tv-gids programmagids rechtsboven hoek uit bladeren zenders kanalen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatyczny podgląd na żywo za w tle program TV na górze po prawej prawy górny róg wyłączony wył. przeglądanie kanały"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "prévia automática atrás do guia de programação canto superior direito desativado navegar canais"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "previzualizare automată în spatele programului TV colț dreapta sus dezactivat navigare canale"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "автоматический предпросмотр за телепрограммой правый верхний угол выключено просмотр каналов"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatická ukážka automatický náhľad na pozadí TV programu pravý horný roh vpravo hore vypnuté prehliadanie kanálov"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "samodejni predogled za TV-sporedom zgornji desni kot zgoraj desno izklopljeno brskanje po kanalih"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatski pregled iza TV programa gornji desni ugao gore desno isključeno pregledanje kanala"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatisk förhandsvisning förhandsgranskning bakom tv-tablå uppe till höger hörn av avstängd bläddra kanaler"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "อัตโนมัติ ตัวอย่าง ด้านหลัง ผังรายการ มุมบนขวา ปิด เรียกดู ช่อง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "otomatik önizleme arkada yayın akışı program rehberi sağ üst köşe kapalı kanallara göz atma"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "автоматично попередній перегляд позаду тло телепрограма угорі праворуч кут вимкнено перегляд каналів"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "خودکار پیش نظارہ پیچھے گائیڈ پروگرام گائیڈ اوپر دائیں کونا بند چینلز براؤز کرنا دیکھنا"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "tự động xem trước phía sau lịch phát sóng góc trên bên phải tắt duyệt kênh"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "自动预览 直播预览 节目表后方 右上角 关闭 浏览 频道"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "自動預覽 直播預覽 節目表後方 右上角 關閉 瀏覽 頻道"
           }
         }
       }
@@ -1389565,6 +1393877,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "隱藏頻道 僅收藏 節目指南 節目列表 篩選"
+          }
+        }
+      }
+    },
+    "hide player controls" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "إخفاء عناصر التحكم في المشغّل"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "скриване на контролите на плейъра"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "প্লেয়ারের নিয়ন্ত্রণ লুকানো"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "amaga els controls del reproductor"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "skrýt ovládací prvky přehrávače"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "skjul afspilningskontroller"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wiedergabesteuerung ausblenden"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "απόκρυψη χειριστηρίων αναπαραγωγής"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ocultar controles de reproducción"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "پنهان کردن کنترل‌های پخش"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "piilota toistosäätimet"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "masquer les commandes de lecture"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הסתרת פקדי הניגון"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "प्लेयर कंट्रोल छिपाएँ"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sakrij kontrole reproduktora"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "lejátszó vezérlőinek elrejtése"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sembunyikan kontrol pemutar"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "nascondi i controlli del riproduttore"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "再生コントロールを隠す"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "플레이어 컨트롤 숨기기"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sembunyikan kawalan pemain media"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "skjul avspillingskontroller"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "afspeelbediening verbergen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ukryj elementy sterowania odtwarzaczem"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ocultar controles do reprodutor"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ascunde comenzile playerului"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "скрыть элементы управления проигрывателя"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "skryť ovládacie prvky prehrávača"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "skrij kontrolnike predvajalnika"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sakrij kontrole plejera"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "dölj uppspelningskontroller"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ซ่อนตัวควบคุมการเล่น"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "oynatma kontrollerini gizle"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "приховати елементи керування програвачем"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "پلیئر کے کنٹرولز چھپائیں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ẩn các nút điều khiển trình phát"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "隐藏播放控件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "隱藏播放控制項"
           }
         }
       }
@@ -1428678,6 +1433222,7 @@
       }
     },
     "next episode popup countdown end credits" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1428905,6 +1433450,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "下一集 彈出視窗 倒數片尾 名單"
+          }
+        }
+      }
+    },
+    "next video episode playlist popup end credits" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "التالي فيديو الحلقة التالية قائمة تشغيل نافذة منبثقة شارة النهاية"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "следващо видео епизод плейлист изскачащ прозорец финални надписи"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "পরের ভিডিও পর্ব প্লেলিস্ট পপআপ শেষের ক্রেডিটস"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "vídeo següent episodi llista de reproducció finestra emergent crèdits finals"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "další video díl epizoda seznam přehrávání playlist vyskakovací okno závěrečné titulky"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "næste video afsnit episode afspilningsliste pop op rulletekster"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "nächstes Video nächste Folge Wiedergabeliste Popup Abspann"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "επόμενο βίντεο επεισόδιο λίστα αναπαραγωγής αναδυόμενο παράθυρο τίτλοι τέλους"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "siguiente vídeo episodio lista de reproducción ventana emergente créditos finales"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ویدیوی بعدی قسمت فهرست پخش پنجره بازشو تیتراژ پایانی"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "seuraava video jakso soittolista ponnahdusikkuna lopputekstit"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "vidéo suivante épisode liste de lecture fenêtre contextuelle générique de fin"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הבא סרטון פרק פלייליסט רשימת השמעה חלונית קופצת כתוביות סיום"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "अगला वीडियो एपिसोड प्लेलिस्ट पॉपअप अंत के क्रेडिट"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sljedeći videozapis epizoda popis za reprodukciju skočni prozor odjavna špica"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "következő videó epizód lejátszási lista felugró ablak stáblista"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "video berikutnya episode daftar putar jendela munculan pop-up kredit penutup"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "video successivo episodio playlist finestra a comparsa titoli di coda"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "次の動画 エピソード プレイリスト ポップアップ エンドロール クレジット"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "다음 동영상 에피소드 재생 목록 팝업 엔딩 크레딧"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "video seterusnya episod senarai main tetingkap timbul kredit penutup"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "neste video episode spilleliste sprettoppvindu popup rulletekst"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "volgende video aflevering afspeellijst pop-up aftiteling"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "następne wideo odcinek lista odtwarzania wyskakujące okno napisy końcowe"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "próximo vídeo episódio lista de reprodução pop-up créditos finais"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "videoclipul următor episod listă de redare fereastră popup generic de final"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "следующее видео эпизод плейлист всплывающее окно финальные титры"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ďalšie video diel epizóda zoznam prehrávania vyskakovacie okno záverečné titulky"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "naslednji video epizoda seznam predvajanja pojavno okno zaključni napisi"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sledeći video epizoda lista za reprodukciju plejlista iskačući prozor završna špica"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "nästa video avsnitt spellista popupfönster slut eftertexter"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ถัดไป วิดีโอ ตอน เพลย์ลิสต์ ป๊อปอัป จบ เครดิตท้ายเรื่อง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sonraki video bölüm oynatma listesi açılır pencere bitiş kapanış yazıları"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "наступне відео епізод список відтворення спливне вікно кінець титри"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اگلی ویڈیو قسط پلے لسٹ پاپ اپ اختتام کریڈٹس"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "tiếp theo video tập danh sách phát cửa sổ bật lên kết thúc credit"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "下一个视频 下一集 剧集 播放列表 弹窗 片尾字幕"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "下一部影片 下一集 影集 播放清單 彈出視窗 片尾字幕"
           }
         }
       }
@@ -1444288,6 +1449065,7 @@
       }
     },
     "remember sound track language episodes" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1444515,6 +1449293,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "記住劇集音軌語言"
+          }
+        }
+      }
+    },
+    "remember sound track language episodes commentary mix surround stereo" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تذكر حفظ مسار صوتي لغة الحوار حلقات تعليق صوتي مكساج مزج صوتي صوت محيطي ستيريو"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "запомняне аудиописта звукова писта език епизоди аудиокоментар аудиомикс съраунд стерео"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "মনে রাখা অডিও ট্র্যাক ভাষা পর্ব অডিও কমেন্টারি অডিও মিক্স সারাউন্ড স্টেরিও"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "recordar desar pista d’àudio idioma episodis comentaris mescla d’àudio so envoltant estèreo"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "zapamatování zvuková stopa jazyk epizody komentář zvukový mix prostorový zvuk stereo"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "huske gemme lydspor sprog afsnit kommentarspor lydmix surround stereo"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "merken speichern Tonspur Sprache Episoden Audiokommentar Tonmischung Surround Stereo"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "απομνημόνευση αποθήκευση κομμάτι ήχου γλώσσα επεισόδια ηχητικός σχολιασμός μίξη ήχου ήχος surround στερεοφωνικός ήχος"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "recordar pista de audio idioma episodios audiocomentarios mezcla de audio sonido envolvente estéreo"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "به خاطر سپردن ذخیره ترک صوتی زبان قسمت‌ها تفسیر صوتی میکس صدا صدای فراگیر استریو"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "muistaminen ääniraita kieli jaksot kommenttiraita äänimiksaus tilaääni stereo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "mémoriser piste audio langue épisodes commentaires audio mixage audio son surround stéréo"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "זכירה שמע רצועת שמע שפה פרקים סדרה רצועת פרשנות מיקס סראונד צליל היקפי סטריאו"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "याद ऑडियो ट्रैक भाषा एपिसोड सीरीज़ कमेंट्री ऑडियो मिक्स सराउंड स्टीरियो"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pamćenje zvuk zvučni zapis jezik epizode serija audiokomentar miks surround prostorni zvuk stereo"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hangsáv megjegyzése hang nyelv epizódok sorozat audiokommentár hangkeverés térhangzás sztereó"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ingat suara trek audio bahasa episode serial komentar audio mix audio surround stereo"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "memorizzazione audio traccia audio lingua episodi serie commento audio mix mixaggio surround stereo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "記憶 保存 音声トラック 音声言語 シリーズ エピソード コメンタリー 音声ミックス サラウンド ステレオ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "기억 저장 오디오 트랙 오디오 언어 시리즈 에피소드 코멘터리 오디오 믹스 서라운드 스테레오"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ingat simpan trek audio bahasa audio bahasa pertuturan siri episod ulasan audio adunan audio bunyi keliling surround stereo"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "huske lagre lydspor talespråk språk serie episoder kommentarspor lydmiks surround stereo"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "onthouden bewaren audiotrack geluidsspoor gesproken taal serie afleveringen commentaarspoor audiomix surround stereo"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "zapamiętywanie ścieżka dźwiękowa język dialogów serial odcinki komentarz audio miks dźwięku dźwięk przestrzenny stereo"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "lembrar faixa de áudio idioma episódios comentários mixagem surround estéreo"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "memorare pistă audio limbă episoade comentariu mixaj sunet surround stereo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "запоминание звуковая дорожка язык серии эпизоды комментарии звуковой микс объёмный звук стерео"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "zapamätanie zvuková stopa jazyk epizódy komentár zvukový mix priestorový zvuk stereo"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pomnjenje zvočna steza jezik epizode komentar zvočni miks prostorski zvok stereo"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pamćenje audio traka jezik epizode komentar audio miks prostorni zvuk stereo"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "kom ihåg ljudspår ljudspråk avsnitt kommentarspår ljudmix surround stereo"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "จดจำ แทร็กเสียง ภาษาเสียง ตอน เสียงบรรยายจากผู้สร้าง มิกซ์เสียง เสียงรอบทิศทาง สเตอริโอ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hatırlama ses parçası ses dili bölümler sesli yorum ses miksajı çevresel ses stereo"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "запам’ятовування звукова доріжка мова серії аудіокоментар звуковий мікс об’ємний звук стерео"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "یاد رکھنا آڈیو ٹریک آڈیو کی زبان اقساط آڈیو کمنٹری آڈیو مکس سراؤنڈ ساؤنڈ سٹیریو"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ghi nhớ rãnh âm thanh ngôn ngữ âm thanh tập phim bình luận bản trộn âm thanh âm thanh vòm stereo"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "记住 保留 声音 音频 音轨 配音 语言 剧集 每集 解说音轨 导演评论 混音 环绕声 立体声"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "記住 保留 聲音 音訊 音軌 配音 語言 影集 每集 隨片講評 導演講評 混音 環繞音效 立體聲"
           }
         }
       }
@@ -1466745,6 +1471755,238 @@
         }
       }
     },
+    "show controls on tap touch surface touchpad transport overlay click" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "إظهار عناصر التحكم بالنقر سطح اللمس لوحة اللمس أدوات التشغيل طبقة التحكم نقر"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "показване на контролите с докосване сензорна повърхност тъчпад контроли за възпроизвеждане наслагване щракване"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ট্যাপে নিয়ন্ত্রণ দেখানো স্পর্শপৃষ্ঠ টাচপ্যাড প্লেব্যাক নিয়ন্ত্রণ ওভারলে ক্লিক"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "mostra controls en tocar superfície tàctil panell tàctil controls de reproducció superposició clic"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "zobrazit ovládací prvky klepnutím dotykový povrch touchpad ovládání přehrávání překryvná vrstva kliknutí"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "vis kontroller ved tryk berøringsflade pegefelt afspilningskontroller overlejring klik"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Steuerung anzeigen Antippen Touch-Oberfläche Touchpad Wiedergabesteuerung Einblendung Klicken"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "εμφάνιση χειριστηρίων άγγιγμα επιφάνεια αφής χειριστήρια αναπαραγωγής επικάλυψη κλικ"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "mostrar controles al tocar superficie táctil panel táctil controles de reproducción superposición clic"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "نمایش کنترل‌ها ضربه لمس سطح لمسی تاچ‌پد کنترل‌های پخش لایه روی تصویر کلیک"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "näytä säätimet napautus kosketuspinta kosketuslevy toistosäätimet päällekkäisnäkymä napsautus"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "afficher commandes toucher surface tactile pavé tactile commandes de lecture superposition clic"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הצגת פקדים בהקשה משטח מגע לוח מגע פקדי ניגון שכבת פקדים לחיצה"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "टैप पर कंट्रोल दिखाएँ टच सरफ़ेस टचपैड प्लेबैक कंट्रोल ओवरले क्लिक"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "prikaži kontrole dodirom dodirna površina dodirna pločica kontrole reprodukcije prekrivajući sloj klik"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "vezérlők megjelenítése érintésre érintőfelület érintőpad lejátszásvezérlők fedvény kattintás"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "tampilkan kontrol saat diketuk permukaan sentuh panel sentuh kontrol pemutaran lapisan kontrol klik"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "mostra controlli al tocco superficie touch touchpad comandi di riproduzione sovrapposizione clic"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "タップで表示 再生コントロール タッチ面 タッチパッド 再生操作 オーバーレイ クリック"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "탭하여 표시 재생 컨트롤 터치 표면 터치패드 재생 조작 오버레이 클릭"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "tunjukkan kawalan dengan ketikan permukaan sentuh pad sentuh kawalan main balik tindihan klik"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "vis kontroller ved berøring berøringsflate styreflate avspillingskontroller overlegg klikk"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "bediening tonen bij tikken aanraakoppervlak touchpad afspeelbediening overlay klikken"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pokaż sterowanie po stuknięciu powierzchnia dotykowa gładzik sterowanie odtwarzaniem nakładka kliknięcie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "mostrar controles ao tocar superfície sensível ao toque touchpad controles de reprodução sobreposição clique"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "afișare comenzi la atingere suprafață tactilă touchpad comenzi de redare suprapunere clic"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "показать элементы управления касание сенсорная поверхность тачпад управление воспроизведением наложение щелчок"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "zobraziť ovládacie prvky pri klepnutí dotyková plocha touchpad ovládanie prehrávania prekrytie kliknutie"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "prikaži kontrolnike ob dotiku površina na dotik sledilna ploščica upravljanje predvajanja prekrivni prikaz klik"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "prikaži kontrole dodirom dodirna površina tačped kontrole reprodukcije prekrivka klik"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "visa kontroller tryck lätt pekyta pekplatta uppspelning överlägg klick"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "แสดงตัวควบคุม แตะ พื้นผิวสัมผัส ทัชแพด ควบคุมการเล่น โอเวอร์เลย์ คลิก"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "kontrolleri göster dokunma dokunmatik yüzey dokunmatik panel oynatma kontrol katmanı tıklama"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "показати елементи керування дотик сенсорна поверхня тачпад відтворення екранна панель натискання клацання"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "کنٹرولز دکھائیں ٹیپ ٹچ سرفیس ٹچ پیڈ پلے بیک اوورلے کلک"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "hiện nút điều khiển chạm bề mặt cảm ứng bàn di chuột điều khiển phát lớp phủ nhấp"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "轻触显示 播放控件 触控表面 触控板 播放控制 浮层 点按"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "輕觸顯示 播放控制項 觸控表面 觸控板 播放控制 浮層 點按"
+          }
+        }
+      }
+    },
     "show hide card titles names captions under posters show poster titles" : {
       "localizations" : {
         "ar" : {
@@ -1468371,7 +1473613,7 @@
     },
     "siri.media.providerValue" : {
       "comment" : "Verbatim media title, person name, or server metadata from the viewer's library. Keep the placeholder as is.",
-      "extractionState" : "extracted_with_value",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1496724,6 +1501966,7 @@
       }
     },
     "up next lead time credits countdown video player playback" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1496951,6 +1502194,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "接下來 提前時間 片尾字幕 倒數 影片 播放器 播放"
+          }
+        }
+      }
+    },
+    "up next time before end credits video player playback" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "التالي الوقت قبل النهاية شارة النهاية فيديو مشغّل تشغيل"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "следва следващо време преди края финални надписи видео плейър възпроизвеждане"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "এরপর পরবর্তী সময় শেষ হওয়ার আগে ক্রেডিটস ভিডিও প্লেয়ার প্লেব্যাক"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "a continuació temps abans del final crèdits finals vídeo reproductor reproducció"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "následuje čas před koncem závěrečné titulky video přehrávač přehrávání"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "det næste næste video tid før slutningen rulletekster afspiller afspilning op næste"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "als Nächstes Zeit vor dem Ende Abspann Video Player Wiedergabe"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "επόμενο χρόνος πριν από το τέλος τίτλοι τέλους βίντεο πρόγραμμα αναπαραγωγής αναπαραγωγή"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "a continuación siguiente tiempo antes del final créditos vídeo reproductor reproducción"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "بعدی زمان پیش از پایان تیتراژ پایانی ویدیو پخش‌کننده پخش"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "seuraavaksi aika ennen loppua lopputekstit video soitin toisto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "à suivre temps avant la fin générique vidéo lecteur lecture"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "בהמשך זמן לפני הסיום כתוביות סיום וידאו נגן ניגון"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "आगे अंत से पहले का समय क्रेडिट वीडियो प्लेयर प्लेबैक"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "slijedi vrijeme prije kraja odjavna špica video reproduktor reprodukcija"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "következő vég előtti idő stáblista videó lejátszó lejátszás"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "berikutnya waktu sebelum akhir kredit penutup video pemutar pemutaran"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "in coda tempo prima della fine titoli di coda video riproduttore lettore riproduzione"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "次に再生 表示タイミング 終了前 クレジット 動画 プレーヤー 再生"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "다음에 재생 표시 시점 종료 전 크레딧 동영상 플레이어 재생"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "seterusnya masa sebelum tamat kredit video pemain media main balik"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "neste tidspunkt før slutten rulletekst video avspiller avspilling"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "volgende tijd voor het einde aftiteling video speler afspelen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "następne czas przed końcem napisy końcowe wideo odtwarzacz odtwarzanie"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "a seguir tempo antes do fim créditos vídeo reprodutor reprodução"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "următorul timp înainte de sfârșit generic de final video player redare"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "далее время до конца титры видео проигрыватель воспроизведение"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "nasleduje čas pred koncom záverečné titulky video prehrávač prehrávanie"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sledi naslednje čas pred koncem zaključni napisi video predvajalnik predvajanje"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sledeće vreme pre kraja završna špica video plejer reprodukcija"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "härnäst tid före slutet eftertexter video mediespelare uppspelning"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ถัดไป เวลา ก่อนจบ เครดิตท้ายเรื่อง วิดีโอ เครื่องเล่น การเล่น"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "sıradaki süre bitişten önce kapanış yazıları video oynatıcı oynatma"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "далі час до кінця титри відео програвач відтворення"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "اگلا وقت اختتام سے پہلے کریڈٹس ویڈیو پلیئر پلے بیک"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "tiếp theo thời gian trước khi kết thúc credit video trình phát phát lại"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "接下来播放 显示时间 提前 最晚 结束前 片尾字幕 视频 播放器 播放"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "接下來 顯示時間 提前 最晚 結束前 片尾字幕 影片 播放器 播放"
           }
         }
       }

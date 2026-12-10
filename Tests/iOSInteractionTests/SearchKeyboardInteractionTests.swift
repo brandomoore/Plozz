@@ -33,7 +33,7 @@ final class SearchKeyboardInteractionTests: XCTestCase {
 
     func testBlankSpaceDismissesKeyboardBeforeEnteringQuery() {
         let field = launch()
-        XCTAssertEqual(field.placeholderValue, "Movies, shows, and people")
+        XCTAssertEqual(field.placeholderValue, "Movies, shows, people, and studios")
         assertKeyboardDismissed()
         focus(field)
         tapBelowHeader(field)
@@ -62,6 +62,20 @@ final class SearchKeyboardInteractionTests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(portrait.waitForExistence(timeout: 5))
         XCTAssertEqual(field.value as? String, "Alex Rivera")
+    }
+
+    func testStudioOpensCreditedMovieWithoutTitleMatchAndKeepsQueryOnReturn() {
+        let field = launch(arguments: ["--studio-search", "--search-kids"])
+        focus(field)
+        field.typeText("Pixar")
+        XCTAssertTrue(result("up").wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(result("up").label.contains("Up"))
+        XCTAssertFalse(app.buttons["search-scope-studios"].exists)
+        result("up").tap()
+        XCTAssertTrue(app.buttons["Play"].firstMatch.waitForExistence(timeout: 8))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(result("up").waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Pixar")
     }
 
     func testNamesakePortraitsOpenDistinctFilmographies() {
@@ -282,7 +296,7 @@ final class SearchKeyboardInteractionTests: XCTestCase {
     func testHiddenAndKidsProfilesStayLibraryOnly() {
         for arguments in [[], ["--search-with-discover", "--search-kids"]] {
             let field = launch(arguments: arguments)
-            XCTAssertTrue(app.staticTexts["Find titles, cast, and crew across your libraries."].exists)
+            XCTAssertTrue(app.staticTexts["Search by movie, show, person, or studio."].exists)
             XCTAssertFalse(app.buttons["discover-filter-menu"].exists)
             focus(field)
             field.typeText("empty")

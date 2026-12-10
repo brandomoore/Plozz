@@ -372,6 +372,45 @@ final class SMBMediaTransportTests: XCTestCase {
         await session.shutdown()
     }
 
+    func testRetainedCursorReopensOnlyAfterSessionLossAndOnlyOnce() async throws {
+        let bytes = Data([1, 2, 3, 4])
+        let lost = MediaTransportError.transport(code: 0xC000020C)
+        let changed = MediaTransportError.sourceChanged(reason: "changed")
+        for (original, replacement) in [(lost, nil), (lost, lost), (changed, nil), (.permissionDenied, nil)] as [(MediaTransportError, MediaTransportError?)] {
+            let first = ImmediateByteSource(data: bytes)
+            let next = ImmediateByteSource(data: bytes)
+            next.fail(with: replacement)
+            let factory = FakeSMBBackendFactory { $0 == 1 ? first : next }
+            let adapter = SMBMediaTransportAdapter(configurationProvider: { _, _ in .init(credential: .anonymous) },
+                                                   backendFactory: { factory.make() })
+            let key = try makeKey()
+            let session = try await adapter.connect(for: key)
+            let stamp = Date(timeIntervalSince1970: 1)
+            let path = "movie.mkv"
+            factory.backends[0].entries = [.init(name: path, kind: .file, size: 4, modifiedAt: stamp, createdAt: nil)]
+            let locator = try NetworkFileLocator(accountID: key.accountID, sourceID: "source",
+                credentialRevision: key.credentialRevision, relativePath: path, representation: .init(
+                    size: 4, identity: .init(kind: .modificationTime, modifiedAt: stamp), consistency: .changeDetecting))
+            let lease = try await session.fileSystem.openSource(for: locator)
+            let cursor = try XCTUnwrap(lease.makeCursor())
+            let header = try await cursor.read(at: 0, length: 1)
+            XCTAssertEqual(header, bytes.prefix(1))
+            first.fail(with: original)
+            let expectedError = original == lost ? replacement : original
+            do {
+                let range = try await cursor.read(at: 2, length: 1)
+                XCTAssertNil(expectedError)
+                XCTAssertEqual(range, Data([3]))
+            } catch let error as MediaTransportError {
+                XCTAssertEqual(error, expectedError)
+            }
+            XCTAssertEqual(factory.backends.count, original == lost ? 3 : 2)
+            cursor.close()
+            await lease.waitForFinalShutdown()
+            await session.shutdown()
+        }
+    }
+
     func testConnectFailureShutsDownBackend() async throws {
         let backend = FakeSMBBackend()
         backend.connectError = MediaTransportError.authentication(reason: "rejected")
@@ -733,6 +772,12 @@ private final class ImmediateByteSource: MediaTransportByteSource, @unchecked Se
     let byteSize: Int64
 
     private let data: Data
+    private let lock = NSLock()
+    private var failure: MediaTransportError?
+
+    func fail(with error: MediaTransportError?) {
+        lock.withLock { failure = error }
+    }
 
     init(data: Data) {
         self.data = data
@@ -740,6 +785,7 @@ private final class ImmediateByteSource: MediaTransportByteSource, @unchecked Se
     }
 
     func read(at offset: Int64, length: Int) async throws -> Data {
+        if let error = lock.withLock({ failure }) { throw error }
         let lowerBound = Int(offset)
         let upperBound = min(lowerBound + length, data.count)
         return data.subdata(in: lowerBound..<upperBound)

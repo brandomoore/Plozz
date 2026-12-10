@@ -266,6 +266,36 @@ final class LibraryBrowseViewModelTests: XCTestCase {
         vm.cancelPendingQuery()
     }
 
+    func testConfirmedMovieRefreshesHistorySortDuringFirstPageLoad() async throws {
+        final class HistoryProvider: FakeMediaProvider, MediaSortFieldProviding, @unchecked Sendable {
+            func supportedSortFields(in containerID: String, kind: MediaItemKind) -> [SortField] { [.lastPlayed] }
+        }
+        let provider = HistoryProvider(allItems: makeItems(2))
+        let vm = LibraryBrowseViewModel(
+            provider: provider, containerID: "lib", containerKind: .movie,
+            sourceAccountID: "a", initialContentMode: .titles)
+        let started = expectation(description: "First page in flight")
+        let gate = AsyncStream<Void>.makeStream()
+        provider.pageHooks[0] = {
+            started.fulfill()
+            for await _ in gate.stream { break }
+        }
+        let first = Task { await vm.loadFirstPageIfNeeded() }
+        await fulfillment(of: [started], timeout: 2)
+        provider.pageHooks[0] = nil
+        provider.allItems.reverse()
+        let write = WatchMutation(capturedAt: Date(), canonicalMediaID: "movie", played: true,
+                                  targets: [.init(accountID: "a", itemID: "i1")], kind: .movie)
+        vm.watchWriteDidCommit(try XCTUnwrap(LibraryTitleWatchCommit(confirmed: write)))
+        await waitUntil("A pre-write first page must not swallow a committed write") {
+            vm.state == .loaded(2) && vm.item(at: 0)?.id == "i1"
+        }
+        gate.continuation.finish()
+        await first.value
+        XCTAssertEqual(provider.requestedPages.count, 2)
+        XCTAssertEqual(vm.item(at: 0)?.id, "i1")
+    }
+
     func testItemAppearedLoadsOwningPage() async {
         let (vm, provider) = makeVM(itemCount: 100, pageSize: 10)
         await vm.loadFirstPage()

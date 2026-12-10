@@ -856,7 +856,12 @@ public final class SeerService {
               connectionAttemptGeneration == activeConnectionAttempt else { return .unavailable }
         switch captured.result {
         case .success(let season):
-            guard season.seasonNumber == seasonNumber else { return .failed(.wrongSeason) }
+            // TVDB returns a zero-ID empty sentinel even when specials were requested.
+            if season.id == 0, season.episodes.isEmpty { return .failed(.notFound) }
+            guard let namespace = SeerMapper.episodeIDNamespace(
+                for: season, requestedSeason: seasonNumber, seriesTMDbID: tmdbID,
+                seriesTVDbID: item.providerID(.tvdb).flatMap(Int.init)
+            ) else { return .failed(.wrongSeason) }
 
             var seenCoordinates: Set<EpisodeCoordinate> = []
             var seenIDs: Set<Int> = []
@@ -897,7 +902,7 @@ public final class SeerService {
                         episodeNumber: episode.episodeNumber,
                         title: title,
                         airDate: airDate,
-                        stillURL: SeerMapper.imageURL(path: episode.stillPath, size: "w500")
+                        stillURL: SeerMapper.episodeStillURL(path: episode.stillPath)
                     )
                 )
             }
@@ -912,6 +917,7 @@ public final class SeerService {
                 SeasonEpisodeRoster(
                     seriesTMDbID: tmdbID,
                     seasonNumber: seasonNumber,
+                    episodeIDNamespace: namespace,
                     episodes: episodes
                 )
             )

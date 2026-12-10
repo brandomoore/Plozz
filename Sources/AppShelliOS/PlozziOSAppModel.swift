@@ -2842,7 +2842,6 @@ final class PlozziOSAppModel {
                 PlozzLog.app.error("iOS durable watch outbox write failed")
             },
             onServerStateApplied: { [weak self] mutation in
-                guard let refresh = MediaItemMutation(confirmedWatchMutation: mutation) else { return }
                 Task { @MainActor in
                     guard let self, self.profiles.activeProfileID == profileID else { return }
                     if let scope = mutation.serverScope {
@@ -2852,7 +2851,7 @@ final class PlozziOSAppModel {
                             )
                         } catch { return }
                     }
-                    refresh.post()
+                    mutation.postConfirmedWatchRefresh()
                 }
             },
             automaticRetryAllowed: { [weak self] in

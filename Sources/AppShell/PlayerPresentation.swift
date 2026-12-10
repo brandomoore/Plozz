@@ -337,7 +337,7 @@ struct PlayerPresentation: View {
                     ? try await preparedRequest(incomingRequest) : incomingRequest
             } catch is CancellationError {
                 handoffTask = nil
-                if preparesEpisodeHandoff, versionChoice.lastPromptCancelledByViewer != previousCancellation,
+                if preparesEpisodeHandoff || playlistIndex != nil, versionChoice.lastPromptCancelledByViewer != previousCancellation,
                    !Task.isCancelled, isPresented, externalContext?().isAuthorized != false,
                    activeRequest.linkAuthorization?() != false, viewModel === outgoing,
                    outgoing.restoreUpNextAfterCancelledChoice() {
@@ -396,7 +396,6 @@ struct PlayerPresentation: View {
                 handoffTask = nil
                 return
             }
-            if let playlistIndex { request.playlist?.advance(to: playlistIndex) }
             let incoming: PlayerViewModel
             do {
                 incoming = try make(request, prefetched, continuation)
@@ -406,6 +405,7 @@ struct PlayerPresentation: View {
                 showVersionChoiceFailure(error)
                 return
             }
+            if let playlistIndex { request.playlist?.advance(to: playlistIndex) }
             activeRequest = request
             viewModel = incoming
             handoffTask = nil

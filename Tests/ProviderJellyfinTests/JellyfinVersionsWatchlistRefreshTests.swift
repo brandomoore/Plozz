@@ -74,7 +74,7 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
         }
     }
 
-    func testRemoteDescriptionSizesDriveLabelsAndSortingWithoutChangingLocalFiles() async throws {
+    func testRemoteDescriptionSizesDriveLabelsWithoutReorderingSourcesOrChangingLocalFiles() async throws {
         for kind in [ProviderKind.jellyfin, .emby] {
             let stub = StubHTTPClient()
             stub.stubPresentation("i1", json: """
@@ -99,8 +99,8 @@ final class JellyfinVersionsWatchlistRefreshTests: XCTestCase {
             ])
             XCTAssertEqual(item.versions.map { $0.sourceMetadata?.fileSizeBytes }, sizes)
             XCTAssertEqual(item.mediaInfo?.fileSizeBytes, 3_600_000_000)
-            XCTAssertEqual(item.versions.sortedForPicker().map(\.id), [
-                "largest", "local", "unknown-origin", "bitrate-only", "ambiguous", "larger", "smaller", "missing-size"
+            XCTAssertEqual(item.versions.map(\.id), [
+                "smaller", "larger", "largest", "local", "unknown-origin", "bitrate-only", "missing-size", "ambiguous"
             ])
             XCTAssertEqual(item.versions[2].sizeLabel, "26.2 GB")
             XCTAssertNil(item.versions[2].bitrate, "An ambiguous Mb token must not become an invented bitrate.")

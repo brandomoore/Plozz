@@ -73,20 +73,34 @@ final class LiveTVViewSettingsStoreTests: XCTestCase {
 
     func testPreviewChoicePersistsIndependentlyForEachProfile() {
         let defaults = makeDefaults()
-        for enabled in [false, true] {
-            let namespace = "profile-\(enabled)"
+        for style in LiveTVPreviewStyle.allCases {
+            let namespace = "profile-\(style.rawValue)"
             let store = LiveTVViewSettingsStore(defaults: defaults, namespace: namespace)
             var settings = store.load()
-            settings.chooseAutoPreview(enabled)
+            settings.choosePreviewStyle(style)
             store.save(settings)
+        }
+        for style in LiveTVPreviewStyle.allCases {
+            let namespace = "profile-\(style.rawValue)"
             let reopened = LiveTVViewSettingsStore(defaults: defaults, namespace: namespace).load()
             XCTAssertTrue(reopened.hasChosenAutoPreview)
-            XCTAssertEqual(reopened.autoPreview, enabled)
-            XCTAssertEqual(reopened.allowsAutomaticPreview, enabled)
+            XCTAssertEqual(reopened.previewStyle, style)
+            XCTAssertEqual(reopened.allowsAutomaticPreview, style != .off)
         }
 
         XCTAssertFalse(LiveTVViewSettingsStore(defaults: defaults).load().hasChosenAutoPreview)
         XCTAssertFalse(LiveTVViewSettingsStore(defaults: defaults).load().allowsAutomaticPreview)
+    }
+
+    func testPreviouslyAnsweredProfilesDoNotPromptAgainOrMoveVideoToTheCorner() {
+        for enabled in [false, true] {
+            let defaults = makeDefaults()
+            defaults.set(true, forKey: LiveTVViewSettingsStore.hasChosenAutoPreviewKey)
+            defaults.set(enabled, forKey: LiveTVViewSettingsStore.autoPreviewKey)
+            let settings = LiveTVViewSettingsStore(defaults: defaults).load()
+            XCTAssertTrue(settings.hasChosenAutoPreview)
+            XCTAssertEqual(settings.previewStyle, enabled ? .behindGuide : .off)
+        }
     }
 
     func testNameCleanupIsOnUntilTurnedOffProfileScopedAndSurvivesOtherPreferenceChanges() {

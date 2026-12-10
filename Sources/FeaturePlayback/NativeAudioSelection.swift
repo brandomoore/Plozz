@@ -16,6 +16,9 @@ struct NativeAudioSelection {
     let choices: [Choice]
 
     func preferredChoice(for request: PlaybackRequest) -> Choice? {
+        if let match = request.rememberedSeriesAudio?.match(in: choices.map(\.track)) {
+            return choices.first { $0.track.id == match.id }
+        }
         // A joined option keeps its verified provider ID, but AVFoundation may
         // have filled in fields that weren't in the saved provider signature.
         if let source = request.preferredAudioTrack(in: request.audioTracks),

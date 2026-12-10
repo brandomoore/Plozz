@@ -745,6 +745,17 @@ requested variant ahead of other tracks in the same language; subtitle
 preferences and selection IDs are independent. Locale extensions such as calendar
 preferences are not track-language details. This preserves metadata actually
 supplied by the provider/engine, not distinctions missing from that metadata.
+With **Remember audio per series** enabled, a manual selection also carries its
+role (regular, commentary, or audio description), name, channel count, and codec.
+Each episode matches its own tracks, including during autoplay. A named dub
+must match by name; channel count and codec can distinguish versions of the
+same dub. If the dub is missing or the best candidates tie, the episode uses
+normal audio selection without replacing the saved choice. Only a manual pick
+changes what later episodes remember. If another server supplies the preference
+during startup or playback, it supersedes the older local choice. The player
+waits for an identifiable match rather than switching to another dub of the same
+language.
+
 Primary and secondary subtitle menus retain these distinctions together with
 localized Forced, SDH, Commentary, and auto-detection qualifiers and bitmap format
 hints. For example, two forced French tracks titled `French (VFF)` and
@@ -827,9 +838,10 @@ Known SDR entry and exit use only the existing **Frame rate** fade preference,
 not the **HDR & Dolby Vision** preference, unless replacing HDR output. Both
 preferences retain their existing defaults; neither changes the Apple TV's
 system Match Content settings. Frame-rate entry has a two-second safety cap.
-Unknown incoming sources retain the conservative dynamic-range veil; an old
-channel's SDR range is not evidence about the new channel. Engine correction of
-an SDR hint to HDR can still protect the actual range switch.
+With only dynamic-range fading enabled, an unknown channel starts in the
+guide's fixed output mode. Once its own probe reports SDR, matching is enabled
+without a fade; for HDR or Dolby Vision the veil reaches black first. A
+previously matched HDR channel still covers teardown when changing stations.
 Live loads publish generation-fenced source range after probing and when native
 HLS discovers its video description later. The native mount's provisional SDR
 default is not evidence; confirmed source facts and display-settle notifications
@@ -962,8 +974,8 @@ choices remain exceptions. **Use default** removes a selected exception without
 changing other content rules, so subsequent shared-default edits reach it again.
 Disabled categories do not present skip buttons, skip automatically, or request
 community markers. Server markers can still load for the independently enabled
-Up Next card. Each automatic marker uses its configured immediate or 1–30-second
-delay, including the credits-based Up Next countdown when autoplay is enabled.
+Up Next card. Each automatic marker skip uses its configured immediate or 1–30-second
+delay and seeks only to that marker's end.
 Countdown deadlines and rings share that duration and remain tied to playback
 time, preserving pause, seek-entry, dismissal and focus behavior.
 
@@ -976,7 +988,7 @@ Every marker passes one coverage policy before it can drive the player
 (`SegmentPlausibility`, shared by server and community lists): a segment may
 cover at most half the known runtime, only an opening (`intro`, `recap`) may sit
 inside the opening, and an opening may not reach the final frame. A marker that
-fails is absent entirely — no button, no automatic skip and no Up Next window —
+fails cannot trigger a button, an automatic skip, or an early credits-based offer,
 so a server outro running from an intro's end to EOF cannot turn Skip into a jump
 through the episode. Contiguous same-kind pieces are coalesced (a server can split
 an intro at a chapter boundary), while exact duplicates collapse and windows with
@@ -996,11 +1008,18 @@ dismisses to the video instead. None of these dismissals pause playback or
 leave a pending automatic skip.
 
 Separate credits windows remain separate: a mid-credits scene is not a duplicate
-marker. Up Next owns only a credits window that reaches the known playback
-duration, including an end reported at the whole second containing fractional
-EOF. A known following scene, chapter or marker prevents that rounding.
+marker. With **Show Up Next card** enabled and another video queued, the card
+appears when the last marked credits start or the configured time before the
+end is reached, whichever comes first (30 seconds by default). Ignoring or
+dismissing the card does not advance playback, even during a post-credits preview.
+In a playlist the card offers the next entry in playlist order, including repeated
+videos, without opening a stream for it. Outside a playlist it offers the next
+episode, if there is one. Standalone movies and final playlist entries have no card.
 Advancing to the queued successor during terminal credits completes the outgoing
 episode even if its credits begin before the usual watched-percentage cutoff.
+Dismissing Skip Credits does not change that result or mark an ordinary exit as watched.
+A whole-second marker end can match fractional EOF, but never across a known
+following scene, chapter or marker.
 A finite earlier window retains its normal Skip Credits behavior and
 lands at its own end; neither a short unmarked tail nor a missing scene marker
 justifies skipping to the next item. Natural EOF still follows episode/playlist
@@ -1213,7 +1232,9 @@ On tvOS, stationary touchpad taps cycle through controls with playback times,
 current local time at the scrubber and estimated finish time on the right, then
 hidden controls. Clock values replace the two existing numbers in place without
 adding a label or row; the current time keeps following the scrubber.
-Physical clicks retain their transport actions, and swipes begin seeking without waiting for tap
+Turning off the remote tap setting leaves both visible and hidden controls alone
+on a light tap. A center click then reveals hidden controls without pausing.
+Otherwise physical clicks retain their transport actions, and swipes begin seeking without waiting for tap
 recognition. Moving, held, cancelled, or clicked contacts cannot toggle the clock.
 iPhone and iPad use native buttons on the two time labels instead of changing
 the video-tap or scrubber gestures.
@@ -1354,10 +1375,10 @@ through loading and engine handoffs; the visible overlay supplies its current
 actions. Left/Right and Space have been confirmed on a physical iPad; simulated
 full-player key delivery remains an unresolved interaction-test limitation.
 
-Mobile Up Next uses a tappable episode card with spoiler-aware artwork, the show
-name and episode metadata, plus a separate dismiss control. There is no separate
-Play button; selecting the card advances to the next episode. Its countdown still
-follows playback time. With playback controls hidden, the card rests at the
+Mobile Up Next uses a tappable card with spoiler-aware artwork, the series or video
+title and available metadata, plus a separate dismiss control. There is no separate
+Play button; selecting the card advances to the next video. With playback
+controls hidden, the card rests at the
 bottom trailing corner with equal space to both player edges, clear of the
 camera and home indicator. Revealing the controls lifts the same card
 above the title and timeline; hiding them lowers it again. Play/pause and both
@@ -1366,9 +1387,10 @@ lifts for the transport overlay; its focus effect grows inward to keep both
 resting margins equal. It still yields to menus that take remote
 focus. When Up Next opens a version picker on Apple TV, the preferred file
 receives remote focus, including when the episode ends while the card is
-focused and autoplay advances. Back before the current episode ends returns to its
-paused player with Up Next focused and no automatic countdown; Select reopens
-the picker. Back from an initial version choice still closes the player.
+focused and autoplay advances. Cancelling the card's version choice before the
+current episode ends returns to the paused player on both platforms. On Apple TV,
+Up Next regains focus and Select reopens the picker. Cancelling an initial
+version choice still closes the player.
 Both platforms change position without sliding when Reduce Motion is on.
 The mobile thumbnail fills its content row, preserving equal outer insets even
 when the adjacent title wraps. Open player menus, expanded information cards

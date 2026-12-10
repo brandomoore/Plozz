@@ -271,12 +271,28 @@ struct NameGuidPairDto: Decodable {
     let Id: String?
 }
 
-/// A named reference whose identifier is intentionally ignored. Jellyfin emits
-/// studio ids as GUID strings, while Emby defines `Studios` as `NameLongIdPair`
-/// with integer ids. Plozz only displays the studio name, so decoding just that
-/// shared field preserves both schemas without weakening artist-id typing.
+/// Jellyfin uses GUID strings; Emby can return the same studio ID as a string
+/// in `/Studios` and an integer on the movie. Never round-trip it through Double.
 struct NamedReferenceDto: Decodable {
     let Name: String?
+    let Id: String?
+    let `Type`: String?
+
+    private enum CodingKeys: String, CodingKey { case Name, Id, `Type` }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        Name = try fields.decodeIfPresent(String.self, forKey: .Name)
+        self.Type = try? fields.decode(String.self, forKey: .Type)
+        Id = (try? fields.decode(String.self, forKey: .Id))
+            ?? (try? fields.decode(Int64.self, forKey: .Id)).map(String.init)
+    }
+}
+
+struct JellyfinStudioPage<Row: Decodable>: Decodable {
+    let Items: [Row]
+    let TotalRecordCount: Int?
+    let StartIndex: Int?
 }
 
 /// One cast/crew member from `BaseItemDto.People`. `Type` is the role kind

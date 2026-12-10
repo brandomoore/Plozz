@@ -48,10 +48,10 @@ final class PlayerTransportPositionTests: XCTestCase {
         controls.subtitle = "S1, E3 · The Crossing"
         controls.currentSeconds = 1_770
         controls.upNextCard.info = .init(
-            episode: .init(id: "next", title: "After Dark", kind: .episode, allowsTitleBasedMetadataMatching: false),
+            item: .init(id: "next", title: "After Dark", kind: .episode, allowsTitleBasedMetadataMatching: false),
             showName: Text(verbatim: "Northbound"), metaLine: "S1 · E4", thumbnailURLs: [], blurThumbnail: false
         )
-        controls.upNextCard.isPresenting = true
+        controls.upNextCard.presentation = .passive
         let keyboard = PlozziOSPlayerKeyboardActions()
         let host = UIHostingController(rootView: PlozziOSPlayerControlsOverlay(
             viewModel: model, keyboardActions: keyboard,

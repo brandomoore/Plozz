@@ -60,6 +60,12 @@ struct PrototypePreviewLayout {
         let width = min(heroArtworkSize.width, contentFrame.width * 0.4)
         return CGRect(x: contentFrame.maxX - width, y: contentFrame.minY, width: width, height: width * 9 / 16)
     }
+
+    func cornerPreviewFrame(in screen: CGRect) -> CGRect {
+        let inset = bounds.maxX - contentFrame.maxX
+        let size = guideMediaFrame.size
+        return CGRect(origin: CGPoint(x: screen.maxX - inset - size.width, y: screen.minY + inset), size: size)
+    }
     #endif
 
     var heroAlignment: Alignment {
@@ -510,6 +516,8 @@ struct PrototypePreviewHero: View {
     var isLoading = false
     var activityLabel: LocalizedStringResource?
     var showsProgrammeArtwork = true
+    var reservesPhysicalRightCorner = false
+    @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.themePalette) private var palette
     @Environment(\.locale) private var locale
@@ -559,9 +567,9 @@ struct PrototypePreviewHero: View {
         }
         #if os(tvOS)
         .fixedSize(horizontal: false, vertical: true)
-        .frame(width: layout.heroWidth, alignment: .leading)
+        .frame(width: layout.heroWidth, alignment: reservesPhysicalRightCorner && layoutDirection == .rightToLeft ? .trailing : .leading)
         .frame(minHeight: layout.heroHeight, alignment: channel != nil && !isLoading ? .bottomLeading : .topLeading)
-        .overlay(alignment: .topTrailing) {
+        .overlay(alignment: reservesPhysicalRightCorner && layoutDirection == .rightToLeft ? .topLeading : .topTrailing) {
             let url = showsProgrammeArtwork && !isLoading ? program?.details?.artworkURL : nil
             ZStack {
                 if let url, url != channel?.logoURL {

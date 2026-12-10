@@ -85,9 +85,8 @@ final class NextEpisodeCoordinator {
     @ObservationIgnored private var lastUpNextDiagAt = Date.distantPast
 
     /// How long before the end to prefetch the next episode when the provider's
-    /// `playbackInfo` is NOT idempotent (Jellyfin) and no closing-credits marker
-    /// opened the Up Next window — a safety net for marker-less servers so the
-    /// hand-off is still resolved ahead of time without orphaning a session early.
+    /// `playbackInfo` is NOT idempotent (Jellyfin) and we are not already
+    /// in terminal credits. An early manual offer must not mint a session.
     static let windowedNextPrefetchLeadTime: TimeInterval = 90
 
     init(
@@ -206,8 +205,7 @@ final class NextEpisodeCoordinator {
     }
 
     /// Starts the next-episode prefetch for a NON-idempotent provider (Jellyfin)
-    /// once the hand-off window has opened — the closing-credits marker (Up Next
-    /// active) or, as a fallback for marker-less servers, the last
+    /// once the hand-off window has opened — terminal credits or the last
     /// ``windowedNextPrefetchLeadTime`` seconds. Keeps the minted session fresh.
     /// Called on the progress cadence and when neighbor resolution completes.
     /// Idempotent providers use the eager path.
@@ -218,7 +216,7 @@ final class NextEpisodeCoordinator {
         let engine = host.upNextEngine
         let duration = engine.duration
         let remaining = duration - engine.currentTime
-        let windowOpen = controls.upNextActive
+        let windowOpen = (!controls.upNextCard.dismissed && controls.isInTerminalCredits)
             || (duration > 0 && remaining > 0 && remaining <= Self.windowedNextPrefetchLeadTime)
         guard windowOpen else { return }
         startNextEpisodePrefetch(trigger: trigger)
@@ -237,7 +235,7 @@ final class NextEpisodeCoordinator {
         guard durUnknown || (remaining > 0 && remaining <= 60) else { return }
         guard Date().timeIntervalSince(lastUpNextDiagAt) >= 8 else { return }
         lastUpNextDiagAt = Date()
-        let creditsStart = controls.skipSegments.segments.first { $0.kind == .credits }?.start
+        let creditsStart = controls.skipSegments.segments.last { $0.kind == .credits }?.start
         HandoffDiagnostics.emit("upnext-state cDur=\(Int(cDur)) cCur=\(Int(cCur)) eDur=\(Int(host.upNextEngine.duration)) remaining=\(Int(remaining)) creditsStart=\(creditsStart.map { Int($0) }.map(String.init) ?? "none") card=\(controls.upNextCard.info != nil) show=\(playbackSettings.showUpNextCard) marker=\(controls.hasCreditsMarker) nearEndByTime=\(controls.isNearEndByTime) active=\(controls.upNextActive) presenting=\(controls.upNextCard.isPresenting) lead=\(Int(controls.upNextCard.leadSeconds))")
     }
 
@@ -406,12 +404,9 @@ final class NextEpisodeCoordinator {
 
     // MARK: - Up Next card
 
-    /// Builds the spoiler-aware Up Next presentation for the resolved next episode
-    /// and publishes it to the controls model — or clears it when there's no next
-    /// episode or the card is disabled. The container only ever shows the card
-    /// during the closing-credits window (see ``PlayerControlsModel/upNextActive``).
-    func updateUpNextCard() {
-        guard playbackSettings.showUpNextCard, let next = host?.nextEpisodeCandidate else {
+    /// Publishes queue metadata only; the stream prefetch candidate remains series-specific.
+    func updateUpNextCard(for next: MediaItem?, playlistIndex: Int? = nil) {
+        guard playbackSettings.showUpNextCard, let next, !next.opensExternalSource, !next.isYouTubeTrailer else {
             controls.upNextCard.info = nil
             return
         }
@@ -422,7 +417,7 @@ final class NextEpisodeCoordinator {
         // it) and reliably readable. Fall back to the (spoiler-aware) episode title
         // only when the series title is unknown.
         let showName: Text
-        if let parentTitle = next.parentTitle {
+        if next.kind == .episode, let parentTitle = next.parentTitle {
             showName = Text(verbatim: parentTitle)
         } else if hideText {
             showName = Text(spoilerSettings.maskedTitle(for: next))
@@ -445,7 +440,7 @@ final class NextEpisodeCoordinator {
         }
 
         controls.upNextCard.info = UpNextInfo(
-            episode: next,
+            item: next, playlistIndex: playlistIndex,
             showName: showName,
             metaLine: metaLine,
             thumbnailURLs: thumbnailURLs,

@@ -19,6 +19,15 @@ final class PlaybackSyncSettingsTests: XCTestCase {
                       "Default must preserve today's cross-server fan-out")
     }
 
+    func testRemoteTapSettingMigratesOnAndPersistsIndependentlyOfSeeking() throws {
+        var settings = try JSONDecoder().decode(PlaybackSettings.self, from: Data("{}".utf8))
+        XCTAssertTrue(settings.showsControlsOnTap)
+        settings.showsControlsOnTap = false
+        let restored = try JSONDecoder().decode(PlaybackSettings.self, from: JSONEncoder().encode(settings))
+        XCTAssertFalse(restored.showsControlsOnTap)
+        XCTAssertTrue(restored.seekWithoutPausing)
+    }
+
     func testRoundTripsSyncFlag() {
         let (defaults, _) = makeDefaults()
         let store = PlaybackSettingsStore(defaults: defaults)

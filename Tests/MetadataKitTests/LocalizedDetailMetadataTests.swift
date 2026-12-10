@@ -394,6 +394,41 @@ final class LocalizedDetailMetadataTests: XCTestCase {
         XCTAssertEqual(series.callCount, 0)
     }
 
+    func testSeasonOverviewsRequestExactSeriesAndDoNotFillFromShowOrOtherSeason() async throws {
+        let query = MetadataQuery(MediaItem(id: "local", title: "Series", kind: .series, providerIDs: ["Imdb": "tt12345"]))
+        let fixture = TMDbTVDBDiscoveryFixture { request, _ in
+            switch request.url?.path {
+            case "/lookup/shows":
+                XCTAssertEqual(TMDbTVDBDiscoveryFixture.query(request)["imdb"], "tt12345")
+                return .init(json: #"{"id":7,"summary":"Show plot","externals":{"imdb":"tt12345"}}"#)
+            case "/shows/7/seasons":
+                return .init(json: #"[{"id":88,"number":2},{"id":99,"number":1}]"#)
+            case "/seasons/99/episodes":
+                return .init(json: #"[{"id":2,"season":1,"number":2,"summary":"<p>Second</p>"},{"id":1,"season":1,"number":1}]"#)
+            case "/3/tv/42/season/1":
+                XCTAssertEqual(TMDbTVDBDiscoveryFixture.query(request)["language"], "fr-CA")
+                return .init(json: #"{"season_number":1,"episodes":[{"id":3,"season_number":1,"episode_number":2,"overview":"Deux"}]}"#)
+            case "/3/tv/42/season/2":
+                return .init(json: #"{"season_number":1,"episodes":[]}"#)
+            default:
+                XCTFail("Unexpected request")
+                return .init(json: "{}", status: 404)
+            }
+        }
+        let maze = try await TVmazeClient(http: fixture.http).seasonOverviews(for: query, season: 1)
+        XCTAssertEqual(maze.mapValues(\.value), [2: "Second"])
+        XCTAssertEqual(maze[2]?.source, .tvmaze)
+        let tmdb = TMDbMetadataProvider(access: .proxy(baseURL: URL(string: "https://tmdb.example")!), detailHTTP: fixture.http)
+        let localized = try await tmdb.seasonOverviews(seriesID: 42, season: 1, language: "fr-CA")
+        XCTAssertEqual(localized.mapValues(\.value), [2: "Deux"])
+        do {
+            _ = try await tmdb.seasonOverviews(seriesID: 42, season: 2, language: "en")
+            XCTFail("Mismatched season accepted")
+        } catch MetadataDiscoveryHTTPError.invalidResponse {}
+        let requests = await fixture.recorded()
+        XCTAssertEqual(requests.count, 5)
+    }
+
     private func episode(_ number: Int) -> MediaItem {
         MediaItem(
             id: "episode-\(number)", title: "Episode \(number)", kind: .episode,

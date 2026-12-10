@@ -176,13 +176,12 @@ extension SettingsSplitRow {
 struct SettingsControlGroup<Content: View>: View {
     var illustrated = false
     var dividerLeadingInset: CGFloat? = nil
-    var cornerRadii = RectangleCornerRadii(
-        topLeading: SettingsFormMetrics.groupCornerRadius,
-        bottomLeading: SettingsFormMetrics.groupCornerRadius,
-        bottomTrailing: SettingsFormMetrics.groupCornerRadius,
-        topTrailing: SettingsFormMetrics.groupCornerRadius
-    )
+    var cornerRadii: RectangleCornerRadii?
     @ViewBuilder var content: () -> Content
+
+    private var containedRadius: CGFloat {
+        illustrated ? PlozzTheme.Metrics.Radius.panel : SettingsRowMetrics.formRowCornerRadius
+    }
 
     var body: some View {
         SettingsControlRows(dividerLeadingInset: dividerLeadingInset) {
@@ -194,7 +193,10 @@ struct SettingsControlGroup<Content: View>: View {
         }
             .frame(maxWidth: .infinity, alignment: .leading)
             .settingsControlGroupPadding()
-            .settingsGroupSurface(cornerRadii: cornerRadii)
+            .settingsGroupSurface(cornerRadii: cornerRadii ?? SettingsFormMetrics.rowCornerRadii(
+                first: true, last: true, outer: containedRadius + SettingsFormMetrics.groupInset
+            ))
+            .environment(\.settingsContainedCornerRadius, containedRadius)
             .toggleStyle(SettingsSwitchToggleStyle(flushLeading: false))
             .environment(\.settingsFormRowsFlushLeading, false)
             .environment(\.settingsFormTextInset, SettingsRowMetrics.horizontalPadding)

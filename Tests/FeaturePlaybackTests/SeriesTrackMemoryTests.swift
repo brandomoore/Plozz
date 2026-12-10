@@ -17,6 +17,13 @@ final class SeriesTrackMemoryTests: XCTestCase {
         func setAudioLanguage(_ language: String?, forKey key: String) {
             var p = storage[key] ?? SeriesTrackPreference()
             p.audioLanguage = language
+            p.seriesAudio = nil
+            storage[key] = p.isEmpty ? nil : p
+        }
+        func setSeriesAudio(_ choice: RememberedSeriesAudio?, forKey key: String) {
+            var p = storage[key] ?? .init()
+            p.audioLanguage = choice?.language
+            p.seriesAudio = choice
             storage[key] = p.isEmpty ? nil : p
         }
         func setSubtitle(_ selection: RememberedSubtitleSelection?, forKey key: String) {
@@ -167,6 +174,90 @@ final class SeriesTrackMemoryTests: XCTestCase {
         XCTAssertTrue(store.storage.isEmpty)
     }
 
+    func testUntaggedChoiceMatchesOnlyDistinguishableTracksAndNeverSharesEpisodeIndices() throws {
+        let picked = MediaTrack(id: 1, kind: .audio, displayTitle: "Track 1", language: "und", channels: 6)
+        let stereo = MediaTrack(id: 1, kind: .audio, displayTitle: "Track 1", channels: 2)
+        let surround = MediaTrack(id: 9, kind: .audio, displayTitle: "Track 9", channels: 6)
+        let choice = try XCTUnwrap(RememberedSeriesAudio(track: picked))
+        XCTAssertEqual(choice.match(in: [stereo, surround])?.id, 9)
+        XCTAssertNil(choice.match(in: [stereo]))
+        var ambiguous = surround
+        ambiguous.id = 1
+        XCTAssertNil(choice.match(in: [ambiguous, surround]))
+        XCTAssertNil(RememberedSeriesAudio(track: .init(id: 9, kind: .audio, displayTitle: "Track 9")))
+    }
+
+    func testNamedDubOutranksItsOldChannelCountButGeneratedLanguageAndFormatLabelsDoNot() throws {
+        for (oldName, keepName) in [("Original dub", true), ("English", false), ("English AAC", false)] {
+            let pick = MediaTrack(id: 2, kind: .audio, displayTitle: oldName, language: "en", codec: "aac", channels: 2)
+            let sameName = MediaTrack(id: 7, kind: .audio, displayTitle: oldName, language: "eng", codec: "aac", channels: 6)
+            let sameLayout = MediaTrack(id: 9, kind: .audio, displayTitle: "Redub", language: "en", codec: "aac", channels: 2)
+            let choice = try XCTUnwrap(RememberedSeriesAudio(track: pick))
+            for tracks in [[sameLayout, sameName], [sameName, sameLayout]] {
+                XCTAssertEqual(choice.match(in: tracks)?.id, keepName ? sameName.id : sameLayout.id, oldName)
+            }
+        }
+    }
+
+    func testNamedPickRequiresItsOwnDubEvenIfAnUnnamedTrackMatchesTheFormat() throws {
+        let picked = MediaTrack(id: 1, kind: .audio, displayTitle: "Original dub", language: "en", codec: "aac", channels: 2)
+        let redub = MediaTrack(id: 1, kind: .audio, displayTitle: "Anniversary redub", language: "en", codec: "aac", channels: 2)
+        let unnamed = MediaTrack(id: 5, kind: .audio, displayTitle: "English AAC", language: "en", codec: "aac", channels: 2)
+        let choice = try XCTUnwrap(RememberedSeriesAudio(track: picked))
+        for tracks in [[redub], [unnamed], [redub, unnamed], [unnamed, redub]] {
+            XCTAssertNil(choice.match(in: tracks))
+        }
+    }
+
+    func testPreviouslySavedFormatLabelDoesNotBecomeARequiredDubName() throws {
+        let json = #"{"language":"en","mix":{"title":"english aac","commentary":false,"described":false,"channels":2,"codec":"aac"}}"#
+        let choice = try JSONDecoder().decode(RememberedSeriesAudio.self, from: Data(json.utf8))
+        let stereo = MediaTrack(id: 8, kind: .audio, displayTitle: "English", language: "en", codec: "aac", channels: 2)
+        let surround = MediaTrack(id: 3, kind: .audio, displayTitle: "English AAC", language: "en", codec: "aac",
+                                  isDefault: true, channels: 6)
+        XCTAssertEqual(choice.match(in: [surround, stereo])?.id, stereo.id)
+    }
+
+    func testTiedBestMixesAreNotIdentifiedByOrderOrDefault() throws {
+        let picked = MediaTrack(id: 2, kind: .audio, displayTitle: "Original dub", language: "en", channels: 2)
+        var first = picked, second = picked, surround = picked
+        first.id = 7
+        second.isDefault = true
+        surround.id = 8
+        surround.channels = 6
+        let choice = try XCTUnwrap(RememberedSeriesAudio(track: picked))
+        for tracks in [[first, second, surround], [first, surround, second], [surround, first, second],
+                       [second, first, surround], [second, surround, first], [surround, second, first]] {
+            XCTAssertNil(choice.match(in: tracks))
+        }
+        var otherSurround = surround
+        otherSurround.id = 9
+        XCTAssertEqual(choice.match(in: [otherSurround, surround, first])?.id, first.id)
+    }
+
+    func testSeriesRoleSurvivesReorderingAndNeverCrossesLanguageOrProfileToggle() throws {
+        let store = FakeStore()
+        let memory = memory(store)
+        let original = episode()
+        let request = PlaybackRequest(item: original, streamURL: URL(fileURLWithPath: "/episode"))
+        var track = MediaTrack(id: 1, kind: .audio, displayTitle: "English", language: "eng", channels: 2)
+        let regular = track
+        track.isVisualImpaired = true
+        memory.recordAudioSelection(track, for: request, providerTrack: nil, decoderLocal: false)
+        let enriched = episode(providerIDs: ["SeriesTvdb": "123"])
+        _ = memory.reconcile(item: enriched, viewerChangedAudio: true, viewerChangedSubtitle: false)
+        let next = episode(id: "ep2", seriesID: "different-server-id", providerIDs: ["SeriesTvdb": "123"])
+        let choice = try XCTUnwrap(memory.rememberedSeriesAudio(for: next))
+        track.id = 5
+        track.language = "en"
+        var otherLanguage = track
+        otherLanguage.language = "de"
+        XCTAssertEqual(choice.match(in: [regular, otherLanguage, track])?.id, 5)
+        XCTAssertNil(choice.match(in: [regular, otherLanguage]))
+        XCTAssertNil(self.memory(store, rememberAudio: false).rememberedSeriesAudio(for: next))
+        XCTAssertNil(memory.rememberedSeriesAudio(for: episode(seriesID: "different-series")))
+    }
+
     func testRecordFansOutToAllKeys() {
         let store = FakeStore()
         let m = memory(store)
@@ -187,7 +278,7 @@ final class SeriesTrackMemoryTests: XCTestCase {
 
         let outcome = m.reconcile(item: ep, viewerChangedAudio: false, viewerChangedSubtitle: false)
 
-        XCTAssertEqual(outcome.importedAudioLanguage, "ja")
+        XCTAssertEqual(outcome.importedAudio?.language, "ja")
         // Backfilled onto the per-server key so later same-server episodes resolve it.
         XCTAssertEqual(store.storage["acct-a:s1"]?.audioLanguage, "ja")
     }
@@ -201,7 +292,7 @@ final class SeriesTrackMemoryTests: XCTestCase {
 
         let outcome = m.reconcile(item: ep, viewerChangedAudio: true, viewerChangedSubtitle: false)
 
-        XCTAssertNil(outcome.importedAudioLanguage)
+        XCTAssertNil(outcome.importedAudio)
         XCTAssertEqual(store.storage["show:tvdb:12345"]?.audioLanguage, "fr")
     }
 

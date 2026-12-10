@@ -100,9 +100,22 @@ final class MediaItemMutationOptionalTests: XCTestCase {
         let unwatched = try XCTUnwrap(MediaItemMutation(confirmedWatchMutation: confirmation))
         XCTAssertTrue(unwatched.refreshEpisodeCounts)
         XCTAssertFalse(unwatched.refreshContinueWatching)
-        confirmation.played = true
-        confirmation.kind = .movie
-        XCTAssertNil(MediaItemMutation(confirmedWatchMutation: confirmation))
+        XCTAssertNil(LibraryTitleWatchCommit(confirmed: confirmation))
+    }
+
+    func testConfirmedMovieNotifiesLibraryOnlyForAccountsAlreadyWritten() {
+        let a = WatchMutationTarget(accountID: "a", itemID: "42")
+        let b = WatchMutationTarget(accountID: "b", itemID: "42")
+        var write = WatchMutation(capturedAt: Date(), canonicalMediaID: "movie", played: false,
+                                  targets: [a, b], kind: .movie)
+        write.targets = [a]
+        XCTAssertNil(MediaItemMutation(confirmedWatchMutation: write), "Movies have no episode counts to refresh")
+        let posted = expectation(forNotification: .libraryTitleWatchStateDidCommit, object: nil) { note in
+            let commit = note.object as? LibraryTitleWatchCommit
+            return commit?.kind == .movie && commit?.accountIDs == ["a"]
+        }
+        write.postConfirmedWatchRefresh()
+        wait(for: [posted], timeout: 1)
     }
 
     func testWatchlistOnlyMutationLeavesPlayedNil() {

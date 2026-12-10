@@ -141,6 +141,17 @@ in the default suite.
   IPTV authentication failures open its existing connection editor. Network
   failures retain Retry and do not discard credentials or send file shares
   through a media-server sign-in flow.
+- On iPhone and iPad, a failed Plex library connection can offer **Open Settings**
+  for Plozz's **Local Network** switch. This is not required for Plex sign-in or
+  for a working remote or relay route. A denied local TCP path gets explicit
+  instructions; a local timeout gets a conditional hint, not a permission diagnosis.
+  A restored account needs no separate startup permission check: iOS can prompt
+  when the phone first connects to its saved local server. Opening a configured
+  Plex library directly offers the same recovery on failed browse or recommendation
+  requests without sending the user back through setup.
+  Nearby setup uses the Bonjour policy error for the same recovery. Returning
+  from Settings retries the library load or nearby discovery/receiving; sending
+  saved sign-ins still requires an explicit action.
 - **Recovery uses the shared screen treatment.** Plex gate failures and managed
   account sign-in errors use `RecoveryScreen`, also used by playback failures,
   with `ProviderBrandMark` and native `plozzActionButton` controls. The provider

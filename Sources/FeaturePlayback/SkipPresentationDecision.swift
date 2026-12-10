@@ -28,9 +28,7 @@ enum SkipPresentationDecision {
         case none
     }
 
-    /// Decides the Skip-button action. Callers evaluate this only once the shared
-    /// slot belongs to Skip (Up Next inactive, credits not owned by Up Next) and a
-    /// skippable segment is active at the current position.
+    /// Evaluated only for a skippable segment at the current position.
     static func action(
         skipMode: SkipIntrosMode,
         wasSeekEntered: Bool,

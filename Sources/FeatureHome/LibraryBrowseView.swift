@@ -337,6 +337,11 @@ public struct LibraryBrowseView: View {
                 viewModel.applyWatchedState(mutation)
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .libraryTitleWatchStateDidCommit)) { note in
+            if let commit = note.object as? LibraryTitleWatchCommit {
+                viewModel.watchWriteDidCommit(commit)
+            }
+        }
         .task {
             guard BrowseDiagnostics.isEnabled else { return }
             BrowseDiagnostics.event("screen browse+")

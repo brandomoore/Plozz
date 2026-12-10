@@ -1530,13 +1530,14 @@ actor ShareScanner {
                 modifiedAt: entry.modifiedAt ?? .distantPast, kind: .episode, library: library,
                 title: ep.title ?? fallback, year: ep.year,
                 seriesTitle: ep.series,
-                seriesKey: ShareCatalogID.seriesKey(fromTitle: ep.series, providerTag: ep.providerTag),
+                seriesKey: ShareCatalogID.seriesKey(fromTitle: ep.series, providerTag: ep.providerTag, year: ep.identityYear),
                 season: ep.season, episode: ep.episode,
                 movieKey: nil, movieTitleKey: nil,
                 explicitProviderIDs: explicitIDs,
                 metadataRoot: seriesMetadataRoot(
                     relPath: relPath,
-                    libraryConfiguration: libraryConfiguration
+                    libraryConfiguration: libraryConfiguration,
+                    episodeSeries: ep.series
                 )
             )
         }
@@ -1549,7 +1550,8 @@ actor ShareScanner {
     /// so this stays consistent with which folder GROUPING already trusts).
     static func seriesMetadataRoot(
         relPath: String,
-        libraryConfiguration: MediaShareLibraryConfiguration? = nil
+        libraryConfiguration: MediaShareLibraryConfiguration? = nil,
+        episodeSeries: String? = nil
     ) -> String? {
         let comps = relPath.split(separator: "/").map(String.init)
         guard comps.count > 1 else { return nil }
@@ -1557,6 +1559,10 @@ actor ShareScanner {
         if let showFolder = ShareMediaParser.authoritativeShowFolder(fromAncestors: ancestors),
            let idx = ancestors.lastIndex(of: showFolder) {
             return ancestors[0...idx].joined(separator: "/")
+        }
+        if let episodeSeries,
+           ShareMediaParser.datedEpisodeFolder(ancestors.last, episodeSeries: episodeSeries) != nil {
+            return ancestors.joined(separator: "/")
         }
         guard libraryConfiguration?.contentType == .tvShows
                 || libraryConfiguration?.contentType == .anime

@@ -2610,21 +2610,21 @@ struct PlozziOSPlaybackSettingsView: View {
                 Toggle("Autoplay next playlist item", isOn: $model.settings.autoPlayNextPlaylistItem)
                     .settingsSearchAnchor("autoplay-next-playlist")
             } second: {
-                Toggle("Show Up Next card", isOn: $model.settings.showUpNextCard)
-                    .settingsSearchAnchor(
-                        "show-up-next-card", fallbackFor: model.settings.showUpNextCard ? [] : ["up-next-lead"]
-                    )
+                SettingsDescribedControl {
+                    Toggle("Show Up Next card", isOn: $model.settings.showUpNextCard)
+                        .settingsSearchAnchor(
+                            "show-up-next-card", fallbackFor: model.settings.showUpNextCard ? [] : ["up-next-lead"]
+                        )
+                } description: {
+                    Text("When the credits start, a card appears to play the next video.")
+                }
                 if model.settings.showUpNextCard {
-                    SettingsDescribedControl {
-                        Picker("Time before the end", selection: $model.settings.upNextLeadSeconds) {
-                            ForEach(PlaybackSettings.upNextLeadSecondsOptions, id: \.self) {
-                                Text("\($0) sec").tag($0)
-                            }
+                    Picker("Show at least", selection: $model.settings.upNextLeadSeconds) {
+                        ForEach(PlaybackSettings.upNextLeadSecondsOptions, id: \.self) {
+                            Text("\($0) sec before the end").tag($0)
                         }
-                        .settingsSearchAnchor("up-next-lead")
-                    } description: {
-                        Text("When credits can't be detected")
                     }
+                    .settingsSearchAnchor("up-next-lead")
                 }
             }
             .settingsSearchGroup(["autoplay-next-episode", "autoplay-next-playlist", "show-up-next-card", "up-next-lead"])
@@ -2736,7 +2736,7 @@ struct PlozziOSPlaybackSettingsView: View {
                 .settingsSearchAnchor(category == .other ? "audio-language" : "audio-language-\(category.rawValue)")
             }
         }
-        Toggle("Remember audio language per series", isOn: $model.settings.rememberAudioTrackPerSeries)
+        Toggle("Remember audio per series", isOn: $model.settings.rememberAudioTrackPerSeries)
             .settingsSearchAnchor("remember-audio")
     }
 

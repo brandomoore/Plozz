@@ -418,6 +418,14 @@ public struct ProfileSourceDetail<LiveControls: View>: View {
         if let error = scope.libraryFailures[accountID] {
             SettingsSectionGroup {
                 InlineErrorMessage(Text(error.userMessage))
+                #if os(iOS)
+                if account.server.provider == .plex, error == .serverUnreachable {
+                    PlozziOSPlexNetworkRecovery(server: account.server, failure: error) {
+                        if let (scope, _, _) = current { await scope.reloadLibraries() }
+                    }
+                    .id(account.connectionScopeKey)
+                }
+                #endif
                 Button("Retry") { Task { if let (scope, _, _) = current { await scope.reloadLibraries() } } }
                     .settingsActionRow()
             }

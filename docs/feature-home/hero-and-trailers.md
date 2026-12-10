@@ -59,6 +59,9 @@ for a covered page, another item's theme, or a settings preview.
 
 ## Home composition and hero behavior
 
+- **Mobile detail synopsis** — tap a truncated portrait synopsis to read it.
+  The detail context menu belongs to the action row, not the description.
+
 - **Mobile detail back navigation** — detail artwork uses its local layout width,
   not its moving window position during a native push or swipe-back. Native back
   gestures temporarily suspend vertical pull-to-stretch; cancelling the gesture
