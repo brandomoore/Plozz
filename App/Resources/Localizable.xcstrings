@@ -158808,6 +158808,7 @@
       }
     },
     "Actor" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -172760,6 +172761,7 @@
       }
     },
     "Add this title to your Plozz watchlist?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -209261,6 +209263,7 @@
       }
     },
     "As you browse, the highlighted channel starts playing behind the guide." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -218568,6 +218571,7 @@
       }
     },
     "Auto preview" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -229723,6 +229727,7 @@
       }
     },
     "Backdrop" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -234608,6 +234613,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "幕後花絮"
+          }
+        }
+      }
+    },
+    "Behind the guide" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "خلف دليل البرامج"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Зад ТВ програмата"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "গাইডের পেছনে"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Darrere de la programació"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Na pozadí TV programu"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bag programoversigten"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hinter der Programmübersicht"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Πίσω από τον οδηγό προγράμματος"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Detrás de la guía de programación"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "در پس‌زمینهٔ راهنمای برنامه‌ها"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ohjelmaoppaan taustalla"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Derrière le programme TV"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "מאחורי לוח השידורים"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "कार्यक्रम गाइड के पीछे"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Iza TV vodiča"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A műsorújság mögött"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Di belakang panduan acara"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dietro la guida TV"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "番組表の背後"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "편성표 뒤에"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Di belakang panduan rancangan"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bak TV-guiden"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Achter de tv-gids"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "W tle programu TV"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Atrás do guia de programação"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "În spatele programului TV"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "За телепрограммой"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Na pozadí TV programu"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Za TV-sporedom"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Iza TV programa"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bakom tv-tablån"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ด้านหลังผังรายการ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Yayın akışının arkasında"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Позаду телепрограми"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "گائیڈ کے پیچھے"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Phía sau lịch phát sóng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "节目表后方"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "節目表後方"
           }
         }
       }
@@ -260734,6 +260971,7 @@
       }
     },
     "Change this any time in Settings > Live TV > Auto preview." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -453276,6 +453514,238 @@
         }
       }
     },
+    "Enable live previews?" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تفعيل معاينات البث المباشر؟"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Да се включат ли видеопрегледите на живо?"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "লাইভ পূর্বরূপ চালু করবেন?"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vols activar les previsualitzacions en directe?"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zapnout náhledy živého vysílání?"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vil du aktivere liveforhåndsvisninger?"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Live-Vorschau aktivieren?"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Να ενεργοποιηθούν οι προεπισκοπήσεις ζωντανών καναλιών;"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "¿Activar las vistas previas en directo?"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "پیش‌نمایش زنده فعال شود؟"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Otetaanko suorien lähetysten esikatselu käyttöön?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activer les aperçus en direct ?"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "להפעיל תצוגות מקדימות בשידור חי?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "लाइव प्रीव्यू चालू करें?"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uključiti preglede uživo?"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bekapcsolod az élő előnézeteket?"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aktifkan pratinjau langsung?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Attivare le anteprime in diretta?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ライブ映像のプレビューを有効にしますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "실시간 미리보기를 켤까요?"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dayakan pratonton siaran langsung?"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aktivere forhåndsvisning av direktesendt TV?"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Livevoorvertoningen inschakelen?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Włączyć podgląd na żywo?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ativar prévias ao vivo?"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Activezi previzualizările în direct?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Включить предпросмотр эфира?"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zapnúť náhľady živého vysielania?"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Želite omogočiti predoglede v živo?"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Omogućiti preglede uživo?"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aktivera förhandsvisningar av live-tv?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เปิดการแสดงตัวอย่างช่องสดหรือไม่?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Canlı önizlemeler açılsın mı?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Увімкнути попередній перегляд наживо?"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "لائیو پیش نظارے فعال کریں؟"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bật xem trước kênh trực tiếp?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "开启直播预览？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "開啟直播預覽？"
+          }
+        }
+      }
+    },
     "Enable skipping" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -525344,6 +525814,7 @@
       }
     },
     "Headshot" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -570087,6 +570558,7 @@
       }
     },
     "Keep previews off" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -605277,6 +605749,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "已讀取的直播頻道"
+          }
+        }
+      }
+    },
+    "Live previews" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "معاينات البث المباشر"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Видеопрегледи на живо"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "লাইভ পূর্বরূপ"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Previsualitzacions en directe"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Náhledy živého vysílání"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Liveforhåndsvisninger"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Live-Vorschau"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Προεπισκοπήσεις ζωντανών καναλιών"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Vistas previas en directo"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "پیش‌نمایش زنده"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Suorien lähetysten esikatselu"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aperçus en direct"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "תצוגות מקדימות בשידור חי"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "लाइव प्रीव्यू"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pregledi uživo"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Élő előnézetek"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pratinjau langsung"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Anteprime in diretta"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ライブ映像のプレビュー"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "실시간 미리보기"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pratonton siaran langsung"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Forhåndsvisning av direktesendt TV"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Livevoorvertoningen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Podgląd na żywo"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Prévias ao vivo"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Previzualizări în direct"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Предпросмотр эфира"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Náhľady živého vysielania"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Predogledi v živo"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pregledi uživo"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Förhandsvisningar av live-tv"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ตัวอย่างช่องสด"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Canlı önizlemeler"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Попередній перегляд наживо"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "لائیو پیش نظارے"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Xem trước kênh trực tiếp"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "直播预览"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "直播預覽"
           }
         }
       }
@@ -697836,6 +698540,238 @@
         }
       }
     },
+    "No preview" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "بلا معاينة"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Без видеопреглед"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "পূর্বরূপ নেই"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sense previsualització"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bez náhledu"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ingen forhåndsvisning"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Keine Vorschau"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Χωρίς προεπισκόπηση"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sin vista previa"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "بدون پیش‌نمایش"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ei esikatselua"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aucun aperçu"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ללא תצוגה מקדימה"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "कोई प्रीव्यू नहीं"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bez pregleda"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nincs előnézet"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tanpa pratinjau"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nessuna anteprima"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "プレビューなし"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "미리보기 없음"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tiada pratonton"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ingen forhåndsvisning"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Geen voorvertoning"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bez podglądu"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sem prévia"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Fără previzualizare"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Без предпросмотра"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bez náhľadu"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Brez predogleda"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bez pregleda"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ingen förhandsvisning"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ไม่แสดงตัวอย่าง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Önizleme yok"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Без попереднього перегляду"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "کوئی پیش نظارہ نہیں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Không xem trước"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "不预览"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "不預覽"
+          }
+        }
+      }
+    },
     "No program guide available" : {
       "localizations" : {
         "ar" : {
@@ -738174,6 +739110,7 @@
       }
     },
     "Open a show's missing seasons in Plozz to choose which ones to request." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -815591,6 +816528,7 @@
       }
     },
     "Preview after watching keeps the channel playing behind the guide when you leave full screen. Recently watched shows the channels you watched last at the top of the guide." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -815818,6 +816756,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "「觀看後繼續預覽」會在離開全螢幕後，繼續在節目表後方播放該頻道。「最近觀看」會將最近看過的頻道顯示在節目表頂端。"
+          }
+        }
+      }
+    },
+    "Preview after watching keeps the channel playing when you return to the guide. Recently watched shows your last watched channels at the top of the guide." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "يُبقي خيار «المعاينة بعد المشاهدة» القناة قيد التشغيل عند العودة إلى دليل البرامج. ويعرض خيار «شوهدت مؤخرًا» آخر القنوات التي شاهدتها في أعلى دليل البرامج."
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "„Преглед след гледане“ оставя канала да се възпроизвежда, когато се върнете към ТВ програмата. „Гледани наскоро“ показва последните гледани канали най-отгоре в ТВ програмата."
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "“দেখার পর পূর্বরূপ” চালু থাকলে গাইডে ফিরলেও চ্যানেল চলতে থাকে। “সম্প্রতি দেখা” গাইডের শীর্ষে আপনার সর্বশেষ দেখা চ্যানেলগুলো দেখায়।"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "«Previsualització després de mirar» manté el canal en reproducció quan tornes a la programació. «Mirats recentment» mostra els últims canals que has mirat a la part superior de la programació."
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "„Náhled po sledování“ ponechá kanál spuštěný, když se vrátíte do TV programu. „Nedávno sledované“ zobrazí naposledy sledované kanály nahoře v TV programu."
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Med “Forhåndsvisning efter visning” fortsætter afspilningen af kanalen, når du vender tilbage til programoversigten. “Senest set” viser dine senest sete kanaler øverst i programoversigten."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "„Vorschau nach dem Ansehen“ lässt den Kanal weiterlaufen, wenn du zur Programmübersicht zurückkehrst. „Kürzlich angesehen“ zeigt deine zuletzt angesehenen Kanäle oben in der Programmübersicht an."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Η «Προεπισκόπηση μετά την παρακολούθηση» διατηρεί την αναπαραγωγή του καναλιού όταν επιστρέφετε στον οδηγό προγράμματος. Η επιλογή «Πρόσφατα παρακολουθημένα» εμφανίζει τα κανάλια που παρακολουθήσατε τελευταία στο επάνω μέρος του οδηγού προγράμματος."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "«Vista previa tras ver el canal» mantiene el canal en reproducción al volver a la guía de programación. «Vistos recientemente» muestra los últimos canales que has visto en la parte superior de la guía."
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "«پیش‌نمایش پس از تماشا» هنگام بازگشت به راهنمای برنامه‌ها، پخش کانال را ادامه می‌دهد. «اخیراً تماشا شده» آخرین کانال‌هایی را که تماشا کرده‌اید در بالای راهنمای برنامه‌ها نشان می‌دهد."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esikatselu katselun jälkeen -asetus pitää kanavan toiston käynnissä, kun palaat ohjelmaoppaaseen. Äskettäin katsotut -asetus näyttää viimeksi katsomasi kanavat ohjelmaoppaan yläosassa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "« Aperçu après visionnage » maintient la lecture de la chaîne lorsque vous revenez au programme TV. « Regardées récemment » affiche les dernières chaînes regardées en haut du programme TV."
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "האפשרות ״תצוגה מקדימה לאחר הצפייה״ משאירה את הערוץ פועל כשחוזרים ללוח השידורים. האפשרות ״נצפו לאחרונה״ מציגה בראש לוח השידורים את הערוצים האחרונים שבהם צפית."
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "“देखने के बाद प्रीव्यू” विकल्प कार्यक्रम गाइड पर लौटने पर चैनल को चलते रहने देता है। “हाल में देखे गए” विकल्प कार्यक्रम गाइड में सबसे ऊपर आपके हाल ही में देखे गए चैनल दिखाता है।"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opcija „Pregled nakon gledanja” nastavlja reproducirati kanal kad se vratite u TV vodič. Opcija „Nedavno gledano” na vrhu TV vodiča prikazuje kanale koje ste posljednje gledali."
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Az „Előnézet a megtekintés után” a műsorújságba visszatérve is folytatja a csatorna lejátszását. A „Legutóbb nézett” a műsorújság tetején jeleníti meg a legutóbb nézett csatornákat."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "“Pratinjau setelah menonton” membuat saluran tetap diputar saat Anda kembali ke panduan acara. “Baru ditonton” menampilkan saluran yang terakhir Anda tonton di bagian atas panduan acara."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "“Anteprima dopo la visione” continua a riprodurre il canale quando torni alla guida TV. “Guardati di recente” mostra in cima alla guida TV gli ultimi canali che hai guardato."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "「視聴後もプレビューを表示」を有効にすると、番組表に戻ってもチャンネルの再生が続きます。「最近見たチャンネル」では、最近視聴したチャンネルを番組表の上部に表示します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "‘시청 후 미리보기’를 켜면 편성표로 돌아가도 채널이 계속 재생됩니다. ‘최근 시청’은 최근에 시청한 채널을 편성표 상단에 표시합니다."
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "“Pratonton selepas menonton” memastikan saluran terus dimainkan apabila anda kembali ke panduan rancangan. “Ditonton baru-baru ini” memaparkan saluran yang terakhir anda tonton di bahagian atas panduan rancangan."
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "«Forhåndsvisning etter visning» fortsetter avspillingen av kanalen når du går tilbake til TV-guiden. «Nylig sett» viser kanalene du sist så på, øverst i TV-guiden."
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Met ‘Voorbeeld na het kijken’ blijft de zender doorspelen wanneer je teruggaat naar de tv-gids. ‘Onlangs bekeken’ toont de zenders die je het laatst hebt bekeken bovenaan de tv-gids."
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "„Podgląd po oglądaniu” kontynuuje odtwarzanie kanału po powrocie do programu TV. „Ostatnio oglądane” pokazuje ostatnio oglądane kanały na górze programu TV."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A opção Prévia após assistir mantém o canal sendo reproduzido quando você volta ao guia de programação. A opção Assistidos recentemente mostra os últimos canais assistidos no topo do guia de programação."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opțiunea Previzualizare după vizionare continuă redarea canalului când revii la programul TV. Opțiunea Vizionate recent afișează ultimele canale vizionate în partea de sus a programului TV."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Параметр «Предпросмотр после просмотра» сохраняет воспроизведение канала при возвращении к телепрограмме. Параметр «Недавно просмотренные» помещает последние просмотренные каналы в начало телепрограммы."
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Možnosť Náhľad po sledovaní zachová prehrávanie kanála pri návrate do TV programu. Možnosť Nedávno sledované zobrazí naposledy sledované kanály na začiatku TV programu."
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Možnost Predogled po ogledu nadaljuje predvajanje kanala, ko se vrnete na TV-spored. Možnost Nedavno gledano prikaže nazadnje gledane kanale na vrhu TV-sporeda."
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Opcija Pregled nakon gledanja nastavlja reprodukciju kanala kada se vratite na TV program. Opcija Nedavno gledano prikazuje poslednje gledane kanale na vrhu TV programa."
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Förhandsgranskning efter visning låter uppspelningen av kanalen fortsätta när du återgår till tv-tablån. Senast sedda visar de kanaler du senast tittade på överst i tv-tablån."
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ตัวเลือกแสดงตัวอย่างหลังรับชมจะเล่นช่องเดิมต่อไปเมื่อคุณกลับไปยังผังรายการ ตัวเลือกดูล่าสุดจะแสดงช่องที่คุณดูล่าสุดไว้ด้านบนของผังรายการ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "İzledikten sonra önizle seçeneği, yayın akışına döndüğünüzde kanalı oynatmaya devam eder. Son izlenenler seçeneği, en son izlediğiniz kanalları yayın akışının en üstünde gösterir."
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Параметр «Попередній перегляд після перегляду» продовжує відтворення каналу, коли ви повертаєтеся до телепрограми. Параметр «Нещодавно переглянуті» показує останні переглянуті канали вгорі телепрограми."
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "“دیکھنے کے بعد پیش نظارہ” گائیڈ پر واپس آنے پر چینل چلاتا رہتا ہے۔ “حال ہی میں دیکھا گیا” گائیڈ کے اوپری حصے میں وہ چینلز دکھاتا ہے جو آپ نے حال ہی میں دیکھے تھے۔"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tùy chọn Xem trước sau khi xem tiếp tục phát kênh khi bạn quay lại lịch phát sóng. Tùy chọn Đã xem gần đây hiển thị các kênh bạn vừa xem ở đầu lịch phát sóng."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "“观看后继续预览”会在返回节目表时继续播放该频道。“最近观看”会将最近看过的频道显示在节目表顶部。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "「觀看後繼續預覽」會在返回節目表時繼續播放該頻道。「最近觀看」會將最近看過的頻道顯示在節目表頂端。"
           }
         }
       }
@@ -816983,6 +818153,7 @@
       }
     },
     "Preview the focused channel as you browse." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -886660,6 +887831,7 @@
       }
     },
     "Remove this title from your Plozz watchlist?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -928573,6 +929745,7 @@
       }
     },
     "Review Missing Seasons" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1145618,6 +1146791,7 @@
       }
     },
     "The name of the show whose missing seasons you want to review." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1251817,6 +1252991,7 @@
       }
     },
     "Turn on live previews?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1252049,6 +1253224,7 @@
       }
     },
     "Turn on previews" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1332007,6 +1333183,7 @@
       }
     },
     "Wide Poster" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1361806,6 +1362983,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "自動"
+          }
+        }
+      }
+    },
+    "auto preview behind guide top right corner off browsing channels" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "معاينة تلقائية خلف دليل البرامج أعلى اليمين زاوية إيقاف تصفح القنوات"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "автоматичен видеопреглед зад ТВ програмата горе вдясно ъгъл изключено преглеждане канали"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "স্বয়ংক্রিয় পূর্বরূপ গাইডের পেছনে উপরে ডানে কোণা বন্ধ চ্যানেল ব্রাউজ করা"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "previsualització automàtica darrere programació a dalt a la dreta cantonada desactivada navegar canals"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatický náhled na pozadí TV programu vpravo nahoře roh vypnuto procházení kanálů"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatisk forhåndsvisning bag programoversigt øverst til højre hjørne fra gennemse kanaler"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatisch Live-Vorschau hinter Programmübersicht oben rechts Ecke aus deaktiviert Sender Kanäle durchsuchen"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "αυτόματη προεπισκόπηση πίσω από τον οδηγό προγράμματος πάνω δεξιά γωνία απενεργοποίηση περιήγηση καναλιών"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "vista previa automática detrás guía de programación esquina superior derecha desactivar explorar canales"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "پیش‌نمایش خودکار زنده پشت پس‌زمینه راهنمای برنامه‌ها گوشه بالا راست خاموش مرور کانال‌ها"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automaattinen esikatselu ohjelmaoppaan taustalla oikea yläkulma pois käytöstä kanavien selaus"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "aperçu automatique derrière programme TV coin en haut à droite désactivé parcourir chaînes"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "תצוגה מקדימה אוטומטית מאחורי לוח השידורים למעלה מימין פינה ימנית עליונה כבוי דפדוף בערוצים"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "स्वचालित प्रीव्यू पूर्वावलोकन कार्यक्रम गाइड के पीछे ऊपर दाएँ कोने में बंद चैनल ब्राउज़िंग"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatski pregled pretpregled iza TV vodiča gornji desni kut isključeno pregledavanje kanala"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatikus előnézet műsorújság mögött jobb felső sarok kikapcsolva csatornák böngészése"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "pratinjau otomatis di belakang panduan acara sudut kanan atas nonaktif menjelajahi saluran penelusuran"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "anteprima automatica dietro guida TV angolo in alto a destra disattivata navigazione canali"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "自動 プレビュー ライブ映像 番組表 番組ガイド 背後 背景 右上 隅 オフ チャンネル 閲覧"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "자동 실시간 미리보기 편성표 프로그램 편성표 뒤 배경 오른쪽 위 모서리 끄기 꺼짐 채널 탐색"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatik pratonton siaran langsung belakang panduan rancangan sudut kanan atas mati semak imbas saluran"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatisk forhåndsvisning direktesendt TV bak TV-guide programguide øverst til høyre hjørne av bla kanaler"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatisch voorvertoning livevoorvertoningen voorbeeld achter tv-gids programmagids rechtsboven hoek uit bladeren zenders kanalen"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatyczny podgląd na żywo za w tle program TV na górze po prawej prawy górny róg wyłączony wył. przeglądanie kanały"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "prévia automática atrás do guia de programação canto superior direito desativado navegar canais"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "previzualizare automată în spatele programului TV colț dreapta sus dezactivat navigare canale"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "автоматический предпросмотр за телепрограммой правый верхний угол выключено просмотр каналов"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatická ukážka automatický náhľad na pozadí TV programu pravý horný roh vpravo hore vypnuté prehliadanie kanálov"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "samodejni predogled za TV-sporedom zgornji desni kot zgoraj desno izklopljeno brskanje po kanalih"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatski pregled iza TV programa gornji desni ugao gore desno isključeno pregledanje kanala"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "automatisk förhandsvisning förhandsgranskning bakom tv-tablå uppe till höger hörn av avstängd bläddra kanaler"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "อัตโนมัติ ตัวอย่าง ด้านหลัง ผังรายการ มุมบนขวา ปิด เรียกดู ช่อง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "otomatik önizleme arkada yayın akışı program rehberi sağ üst köşe kapalı kanallara göz atma"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "автоматично попередній перегляд позаду тло телепрограма угорі праворуч кут вимкнено перегляд каналів"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "خودکار پیش نظارہ پیچھے گائیڈ پروگرام گائیڈ اوپر دائیں کونا بند چینلز براؤز کرنا دیکھنا"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "tự động xem trước phía sau lịch phát sóng góc trên bên phải tắt duyệt kênh"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "自动预览 直播预览 节目表后方 右上角 关闭 浏览 频道"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "自動預覽 直播預覽 節目表後方 右上角 關閉 瀏覽 頻道"
           }
         }
       }
@@ -1472204,7 +1473613,7 @@
     },
     "siri.media.providerValue" : {
       "comment" : "Verbatim media title, person name, or server metadata from the viewer's library. Keep the placeholder as is.",
-      "extractionState" : "extracted_with_value",
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
