@@ -27,20 +27,20 @@ struct LiveTVPreviewIntroductionView: View {
     let choose: (LiveTVPreviewStyle) -> Void
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 32) {
-                Text("Live previews")
-                    .font(.largeTitle.bold())
-                    .accessibilityAddTraits(.isHeader)
-                Text("Choose where the focused channel plays as you browse.")
-                LiveTVPreviewStylePicker(selection: nil, isIntroduction: true, choose: choose)
-            }
-            .padding(48)
-            .frame(maxWidth: 1280)
-            .frame(maxWidth: .infinity)
+        ViewThatFits(in: .vertical) {
+            choices.fixedSize(horizontal: false, vertical: true)
+            ScrollView { choices }
         }
-        .defaultScrollAnchor(.center)
+        .frame(maxWidth: 1164)
         .onExitCommand { choose(.off) }
+    }
+
+    private var choices: some View {
+        VStack(spacing: 28) {
+            PlozzDialogHeading(Text("Enable live previews?"))
+            LiveTVPreviewStylePicker(selection: nil, isIntroduction: true, choose: choose)
+        }
+        .padding(40)
     }
 }
 #endif

@@ -9,6 +9,14 @@ import XCTest
 
 @MainActor
 final class LiveTVPlaybackEntryHostedTests: XCTestCase {
+    func testPreviewQuestionFitsAroundItsChoicesInsteadOfFillingTheScreen() {
+        let screen = CGSize(width: 1920, height: 1080)
+        let host = UIHostingController(rootView: LiveTVPreviewIntroductionView(choose: { _ in }))
+        let size = host.sizeThatFits(in: screen)
+        XCTAssertLessThan(size.width, screen.width * 0.7)
+        XCTAssertLessThan(size.height, screen.height / 2)
+    }
+
     private func guideSettings() throws -> LiveTVViewSettingsStore {
         let suite = "PlaybackEntrySettings.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

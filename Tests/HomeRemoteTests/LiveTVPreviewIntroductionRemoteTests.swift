@@ -591,6 +591,11 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         let app = launch(suite: suite, reset: true)
         defer { app.terminate() }
         assertFocused(app.buttons["live-tv-preview-enable"])
+        let heading = app.staticTexts["Enable live previews?"].frame
+        let firstChoice = app.buttons["live-tv-preview-enable"].frame
+        XCTAssertGreaterThan(firstChoice.minY, heading.maxY)
+        XCTAssertLessThan(firstChoice.minY - heading.maxY, heading.height,
+                          "The choices should follow the question without a caption.")
         capture("preview-choice-affirmative", in: app)
         assertStatus("unanswered; playback=false", in: app)
         XCUIRemote.shared.press(.select)

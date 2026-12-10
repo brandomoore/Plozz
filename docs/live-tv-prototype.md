@@ -1501,8 +1501,8 @@ is no prior in-memory history to migrate on the first updated launch.
   preferences are in Settings > Live TV. Sources and Guide time remain
   directly available through channel/programme context menus; failed or empty
   imports also expose Sources beside Retry.
-  On Apple TV, each profile is asked about live previews on its first Live TV visit
-  with available channels. Behind the guide initially has focus. Focusing it or
+  On Apple TV, a compact “Enable live previews?” dialog appears on each profile’s
+  first Live TV visit with available channels. Behind the guide initially has focus. Focusing it or
   Top right animates a silent illustration inside the card (static with Reduce
   Motion); no channel is tuned until selection. No preview and Back both keep
   previews off. Settings > Live TV > Guide preferences > Live previews changes
