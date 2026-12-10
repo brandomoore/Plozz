@@ -215,7 +215,10 @@ final class LiveTVPreviewIntroductionRemoteTests: XCTestCase {
         XCTAssertEqual(guideTop - points.maxY, right, accuracy: 1)
         XCTAssertEqual(right, (app.frame.maxX - guide.frame.maxX) * CGFloat(w) / app.frame.width, accuracy: 1)
         let origin = try XCTUnwrap(points.isNull ? nil : points.origin)
-        let corner = (Int(origin.y) * w + Int(origin.x)) * 4
+        // Eight points diagonally in, the guide curve still cuts away the video; the old logo curve did not.
+        let cornerX = Int(origin.x + 8 * CGFloat(w) / app.frame.width)
+        let cornerY = Int(origin.y + 8 * CGFloat(h) / app.frame.height)
+        let corner = (cornerY * w + cornerX) * 4
         XCTAssertFalse(rgb[corner] > 220 && rgb[corner + 1] < 30 && rgb[corner + 2] > 220)
     }
 

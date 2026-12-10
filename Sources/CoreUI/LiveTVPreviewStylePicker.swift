@@ -78,6 +78,7 @@ private struct LiveTVPreviewSwatch: View {
 struct LiveTVPreviewIllustration: View {
     let style: LiveTVPreviewStyle
     let elapsed: TimeInterval
+    private let guideRadius: CGFloat = 6
 
     var body: some View {
         Canvas { context, size in
@@ -97,7 +98,7 @@ struct LiveTVPreviewIllustration: View {
             bar(7, 17, 47, 4, .white)
             bar(7, 25, 30, 2, .white.opacity(0.65))
             let guide = Path(roundedRect: CGRect(x: 5, y: 41, width: 150, height: 57),
-                             cornerRadius: 6, style: .continuous)
+                             cornerRadius: guideRadius, style: .continuous)
             context.fill(guide, with: .color(.black.opacity(0.62)))
             context.clip(to: guide)
             for (row, width) in [CGFloat(49), 68, 36, 57].enumerated() {
@@ -113,7 +114,7 @@ struct LiveTVPreviewIllustration: View {
 
     private func drawBroadcast(in frame: CGRect, phase: Double, context: GraphicsContext) {
         var scene = context
-        scene.clip(to: Path(roundedRect: frame, cornerRadius: style == .topRight ? 3 : 0))
+        scene.clip(to: Path(roundedRect: frame, cornerRadius: style == .topRight ? guideRadius : 0, style: .continuous))
         scene.translateBy(x: frame.minX, y: frame.minY)
         scene.scaleBy(x: frame.width / 160, y: frame.height / 90)
         let pan = CGFloat(sin(phase * 2 * .pi))

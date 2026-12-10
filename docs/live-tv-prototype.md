@@ -63,11 +63,11 @@ Time labels start at
 their tick, flush with the corresponding cell edge. While a TV preview connects
 or buffers, its player supplies a small activity indicator beside the matching
 channel's header metadata, without resizing the title or guide.
-On Apple TV, live channel previews can play behind the guide or in a rounded
-top-right picture. It fills the space above the guide panel with the same inset
-at the top, right, and bottom. If the channel is too wide to fit beside the
-programme text, the picture stays right-aligned and vertically centered rather
-than cropping. Fullscreen keeps the viewer's zoom setting.
+On Apple TV, live channel previews can play behind the guide or in a top-right
+picture with the same corner radius as the guide panel. It fills the space above
+the guide with equal top, right, and bottom insets. If the channel is too wide
+to fit beside the programme text, the picture stays right-aligned and vertically
+centered rather than cropping. Fullscreen keeps the viewer's zoom setting.
 Select slides the guide down and Back brings it up, whether
 the selected live channel is already playing or still loading. Only native
 fullscreen presentation waits for the guide; a new tune starts immediately.

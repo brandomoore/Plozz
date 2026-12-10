@@ -512,7 +512,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                     #endif
                     #if os(tvOS)
                     // Outside the corner preview, allow the entire screen through (including native focus shadows).
-                    .clipShape(.rect(cornerRadius: PrototypeLayout.logoRadius)
+                    .clipShape(.rect(cornerRadius: LiveTVGuidePanel.radius)
                         .inset(by: cornerPreview ? 0 : -max(backgroundFrame.width, backgroundFrame.height)))
                     .modifier(PrototypeVideoPlacement(frame:
                         !usesMultiviewLayout && layoutDirection == .rightToLeft
