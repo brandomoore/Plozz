@@ -281,6 +281,7 @@ private struct DownloadFixtureProvider: MediaProvider {
 
 private actor SeasonActionsHTTP: HTTPClient {
     private var movieRequested = false
+    private var deletedSeasonRequested = false
     private var didFailSeasonLookup = false
     static let stillPath = "/plozz-fixture-landscape.png"
     static let stillURL = URL(string: "https://image.tmdb.org/t/p/w500\(stillPath)")!
@@ -336,6 +337,13 @@ private actor SeasonActionsHTTP: HTTPClient {
                  "mediaInfo":{"status":4,"seasons":[{"seasonNumber":2,"status":5}],
                   "requests":[{"status":\(pending ? 1 : 2),"seasons":[{"seasonNumber":3}]}]}}
                 """
+            } else if ProcessInfo.processInfo.arguments.contains("--deleted-season") {
+                let active = deletedSeasonRequested ? #",{"status":2,"seasons":[{"seasonNumber":12,"status":2}]}"# : ""
+                json = """
+                {"id":83867,"seasons":[{"seasonNumber":2},{"seasonNumber":12}],
+                 "mediaInfo":{"status":4,"seasons":[{"seasonNumber":2,"status":5},{"seasonNumber":12,"status":6}],
+                  "requests":[{"status":5,"seasons":[{"seasonNumber":12,"status":5}]}\(active)]}}
+                """
             } else if ProcessInfo.processInfo.arguments.contains("--completed-season-transfer") {
                 json = """
                 {"id":83867,"seasons":[{"seasonNumber":1},{"seasonNumber":2}],
@@ -366,11 +374,16 @@ private actor SeasonActionsHTTP: HTTPClient {
         case "/api/v1/service/radarr": json = "[]"
         case "/api/v1/auth/me": json = #"{"id":1,"permissions":2}"#
         case "/api/v1/request" where endpoint.method == .post:
-            struct Body: Decodable { let mediaType: String; let mediaId: Int }
+            struct Body: Decodable { let mediaType: String; let mediaId: Int; let seasons: [Int]? }
             let body = try JSONDecoder().decode(Body.self, from: endpoint.body ?? Data())
-            guard body.mediaType == "movie", body.mediaId == 100 else { throw AppError.notFound }
-            precondition(!movieRequested, "Duplicate movie request")
-            movieRequested = true
+            if body.mediaType == "tv", body.mediaId == 83867, body.seasons == [12],
+               ProcessInfo.processInfo.arguments.contains("--deleted-season"), !deletedSeasonRequested {
+                deletedSeasonRequested = true
+            } else {
+                guard body.mediaType == "movie", body.mediaId == 100 else { throw AppError.notFound }
+                precondition(!movieRequested, "Duplicate movie request")
+                movieRequested = true
+            }
             json = #"{"id":42,"media":{"status":2}}"#
         default: throw AppError.notFound
         }

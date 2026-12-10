@@ -188,6 +188,9 @@ enum SeerMapper {
             guard let requestStatus = request.status,
                   let parentWorkflow = requestWorkflow(from: requestStatus)
             else { continue }
+            // Seerr ignores completed parent requests when checking for duplicates.
+            // A completed child of a still-open request remains reserved.
+            guard parentWorkflow != .completed else { continue }
             for season in request.seasons {
                 guard season.seasonNumber > 0 else { continue }
                 if titles[season.seasonNumber] == nil {
