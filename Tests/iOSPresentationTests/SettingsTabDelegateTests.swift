@@ -575,11 +575,16 @@ final class SettingsTabDelegateTests: XCTestCase {
     func testOpaqueReselectionScrollsOverflowContentWithoutChangingMoreNavigation() throws {
         let root = UIViewController()
         let tabs = UITabBarController()
+        tabs.traitOverrides.horizontalSizeClass = .compact
         let pages = (0..<12).map { _ in UIViewController() }
         let scroll = pageScroll(in: pages[11])
         tabs.viewControllers = pages
         root.addChild(tabs)
+        tabs.loadViewIfNeeded()
+        tabs.view.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        tabs.view.layoutIfNeeded()
         let more = tabs.moreNavigationController
+        _ = try XCTUnwrap(tabs.tabBar.items?.first { $0 === more.tabBarItem })
         let moreRoot = try XCTUnwrap(more.viewControllers.first)
         tabs.selectedViewController = more
         more.setViewControllers([moreRoot, pages[11]], animated: false)
@@ -615,6 +620,37 @@ final class SettingsTabDelegateTests: XCTestCase {
         }
     }
 
+    func testDirectTabLayoutAndSelectionDoNotReadUnrelatedTabControllers() throws {
+        let root = UIViewController()
+        let tabs = UITabBarController()
+        let home = UITab(title: "Home", image: nil, identifier: "home") { _ in UIViewController() }
+        let settings = CountingTab(title: "Settings", image: nil, identifier: "settings") { _ in UIViewController() }
+        let library = CountingTab(title: "Library", image: nil, identifier: "library") { _ in UIViewController() }
+        tabs.tabs = [home, settings, library]
+        root.addChild(tabs)
+        let selected = try XCTUnwrap(home.viewController)
+        let bridge = bridge(in: root)
+        defer { bridge.restore() }
+        bridge.overflowNavigation = PlozziOSOverflowNavigation()
+        library.controllerReads = 0
+        settings.controllerReads = 0
+        bridge.install()
+        bridge.viewDidLayoutSubviews()
+        XCTAssertEqual(library.controllerReads, 0, "Observing a direct tab bar must not resolve other pages.")
+        XCTAssertEqual(settings.controllerReads, 0, "Visibility must not resolve the Settings controller.")
+        library.controllerReads = 0
+        XCTAssertTrue(bridge.tabBarController(tabs, shouldSelect: selected))
+        XCTAssertEqual(library.controllerReads, 0, "UIKit already supplied the selected controller.")
+    }
+
+    private final class CountingTab: UITab {
+        var controllerReads = 0
+        override var viewController: UIViewController? {
+            controllerReads += 1
+            return super.viewController
+        }
+    }
+
     func testNativeTabsIdentifyOverflowWhenLegacyControllersAreEmpty() async throws {
         let root = UIViewController()
         let tabs = NativeOnlyTabs()
@@ -646,13 +682,14 @@ final class SettingsTabDelegateTests: XCTestCase {
 
     func testOverflowUsesOneBarAndRestoresMoreWithoutReplacingTheTabStack() async throws {
         let root = UIViewController()
-        let tabs = UITabBarController()
+        let tabs = UpdatingTabs()
         // Newer runtimes can display more than five tabs without using More.
         let pages = (0..<12).map { _ in UIViewController() }
         let destinationIndex = pages.count - 1
-        tabs.tabs = pages.enumerated().map { index, page in
-            UITab(title: "Page \(index)", image: UIImage(systemName: "folder"), identifier: "\(index)") { _ in page }
+        let nativeTabs = pages.enumerated().map { index, page in
+            CountingTab(title: "Page \(index)", image: UIImage(systemName: "folder"), identifier: "\(index)") { _ in page }
         }
+        tabs.tabs = nativeTabs
         root.addChild(tabs)
         root.view.addSubview(tabs.view)
         tabs.view.frame = root.view.bounds
@@ -679,7 +716,9 @@ final class SettingsTabDelegateTests: XCTestCase {
         let overflow = PlozziOSOverflowNavigation()
         controller.overflowNavigation = overflow
         defer { controller.restore() }
+        nativeTabs[destinationIndex].controllerReads = 0
         controller.install()
+        XCTAssertEqual(nativeTabs[destinationIndex].controllerReads, 0, "Finding the More rows must not resolve an overflow tab.")
 
         XCTAssertLessThan(tabs.tabBar.items?.count ?? pages.count, pages.count)
         XCTAssertFalse((tabs.tabBar.items ?? []).contains { $0 === pages[destinationIndex].tabBarItem })
@@ -689,6 +728,12 @@ final class SettingsTabDelegateTests: XCTestCase {
         let placement = overflow.destinationIndices
         XCTAssertTrue(placement.contains(destinationIndex), "Use the subpage header before the row is tapped.")
         XCTAssertFalse(placement.contains(0), "Direct tabs keep their full page headers.")
+        tabs.detaching = pages[0]
+        controller.install()
+        tabs.detaching = nil
+        controller.install()
+        await Task.yield()
+        XCTAssertEqual(overflow.destinationIndices, placement, "A partial layout must not overwrite the settled More inventory.")
         tabs.selectedTab = tabs.tabs[destinationIndex]
         let deadline = Date().addingTimeInterval(2)
         while overflow.destinationIndex != destinationIndex, Date() < deadline {
@@ -926,6 +971,11 @@ final class SettingsTabDelegateTests: XCTestCase {
             get { [] }
             set { super.viewControllers = newValue }
         }
+    }
+
+    private final class UpdatingTabs: UITabBarController {
+        weak var detaching: UIViewController?
+        override var children: [UIViewController] { super.children.filter { $0 !== detaching } }
     }
 }
 #endif
