@@ -333,6 +333,8 @@ public final class SkipGestureModel {
     /// position or pause playback.
     public var seekWithoutPausing: Bool = true
     public var showsControlsOnTap = true
+    public var jumpWithoutShowingControls = PlaybackSettings.default.jumpWithoutShowingControls
+    let jumpFeedback = PlayerTouchGestureState()
 
     /// Whether the last skip was forward; drives which glyph the hint shows.
     public var hintForward: Bool = true
@@ -581,6 +583,7 @@ public final class PlayerControlsModel {
     // MARK: Transport UI state (written by the input controller)
     public var controlsVisible: Bool = false {
         didSet {
+            if controlsVisible && !oldValue { skipGesture.jumpFeedback.clearSkip() }
             #if os(tvOS)
             // Keep the outgoing labels intact until the controls have faded.
             if controlsVisible && !oldValue { timelineClock.isEnabled = false }
@@ -661,7 +664,9 @@ public final class PlayerControlsModel {
 
     /// Where the transport playhead should render: the scrub target while
     /// scrubbing, otherwise the live position.
-    public var displaySeconds: TimeInterval { isScrubbing ? scrubSeconds : currentSeconds }
+    public var displaySeconds: TimeInterval {
+        isScrubbing ? scrubSeconds : (skipGesture.jumpFeedback.skip?.target ?? currentSeconds)
+    }
 
     public var progressFraction: Double {
         guard duration > 0 else { return 0 }

@@ -2,6 +2,24 @@ import XCTest
 
 @MainActor
 final class PlayerInfoRevealRemoteTests: XCTestCase {
+    func testRemoteJumpShowsFeedbackWithoutRevealingTransport() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--player-presentation-back-fixture", "--jump-without-controls"]
+        app.launch()
+        defer { app.terminate() }
+        expect(app, "player-back-phase", "ready")
+        expect(app, "player-back-surface-focus", "true")
+        expect(app, "player-back-controls", "false")
+        XCUIRemote.shared.press(.right)
+        let total = app.staticTexts["player-gesture-skip-total"]
+        XCTAssertTrue(total.waitForExistence(timeout: 2), app.debugDescription)
+        XCTAssertEqual(total.label, "+10")
+        expect(app, "player-back-controls", "false")
+        XCTAssertTrue(total.waitForNonExistence(timeout: 3))
+        expect(app, "player-back-surface-focus", "true")
+    }
+
     func testDownFromCreditsOpensInfoWithoutSkipping() throws {
         try exerciseSkipDismissal(kind: "credits", label: "Skip Credits", end: 420)
     }

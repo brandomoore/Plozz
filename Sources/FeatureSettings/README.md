@@ -1527,6 +1527,9 @@ watch history and planning-list behavior are documented in
   Live TV and Libraries, then Appearance, Screens & Navigation, Trackers and Language.
   Appearance, Screens & Navigation and Trackers retain concise explanatory subtitles.
   Artwork remains profile-owned; Metadata Providers remains shared under Everyone.
+  Artwork's Metadata Providers row opens a nested page, so Back returns to Artwork and
+  that row; Metadata's Artwork shortcut still replaces the stack, so moving between
+  the two never grows it.
   Kids profiles retain their existing parental authorization and household restrictions.
   About uses the standard uniform panel inset around its version, description,
   release notes and Privacy Policy button. The version row shows Plozzy in blue

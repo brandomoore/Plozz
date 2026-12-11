@@ -1594,8 +1594,8 @@ extension LiveChannelOverlay {
         } label: {
             Group {
                 if input.isArchive {
-                    if forward { Label("Skip forward", systemImage: "goforward") }
-                    else { Label("Skip backward", systemImage: "gobackward") }
+                    if forward { Label("Jump forward", systemImage: "goforward") }
+                    else { Label("Jump back", systemImage: "gobackward") }
                 } else {
                     if forward { Label("Next Channel", systemImage: "forward.end.fill") }
                     else { Label("Previous Channel", systemImage: "backward.end.fill") }

@@ -220,10 +220,10 @@ Thank you to the people helping improve Plozz.
   <tr>
     <td align="center" width="100"><a href="https://github.com/MargeyShah"><img src="docs/assets/contributors/MargeyShah.png" width="64" height="64" alt="" /><br /><sub>MargeyShah</sub></a></td>
     <td align="center" width="100"><a href="https://github.com/mossline"><img src="docs/assets/contributors/mossline.png" width="64" height="64" alt="" /><br /><sub>mossline</sub></a></td>
-    <td align="center" width="100"><a href="https://github.com/gbballpack"><img src="docs/assets/contributors/gbballpack.png" width="64" height="64" alt="" /><br /><sub>gbballpack</sub></a></td>
+    <td align="center" width="100"><a href="https://github.com/lenisko"><img src="docs/assets/contributors/lenisko.png" width="64" height="64" alt="" /><br /><sub>lenisko</sub></a></td>
   </tr>
   <tr>
-    <td align="center" width="100"><a href="https://github.com/lenisko"><img src="docs/assets/contributors/lenisko.png" width="64" height="64" alt="" /><br /><sub>lenisko</sub></a></td>
+    <td align="center" width="100"><a href="https://github.com/gbballpack"><img src="docs/assets/contributors/gbballpack.png" width="64" height="64" alt="" /><br /><sub>gbballpack</sub></a></td>
     <td align="center" width="100"><a href="https://github.com/teymourb"><img src="docs/assets/contributors/teymourb.png" width="64" height="64" alt="" /><br /><sub>teymourb</sub></a></td>
   </tr>
 </table>

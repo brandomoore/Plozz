@@ -384,7 +384,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                 )
             }
             .buttonStyle(PlayerGlassCircleButtonStyle(diameter: compact ? 44 : PlayerTouchLayout.skipDiameter))
-            .accessibilityLabel("Skip backward")
+            .accessibilityLabel("Jump back")
 
             Button {
                 viewModel.togglePlayPause()
@@ -406,7 +406,7 @@ struct PlozziOSPlayerControlsOverlay: View {
                 )
             }
             .buttonStyle(PlayerGlassCircleButtonStyle(diameter: compact ? 44 : PlayerTouchLayout.skipDiameter))
-            .accessibilityLabel("Skip forward")
+            .accessibilityLabel("Jump forward")
         }
         .shadow(color: .black.opacity(0.4), radius: 8, y: 2)
     }

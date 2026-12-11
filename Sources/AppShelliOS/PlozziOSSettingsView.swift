@@ -2584,13 +2584,13 @@ struct PlozziOSPlaybackSettingsView: View {
             .settingsSearchGroup(["ask-before-resuming", "resume-rewind"])
         case .seeking:
             SettingsSectionGroup(section.title) {
-                Picker("Skip backward", selection: $model.settings.skipBackwardInterval) {
+                Picker("Jump back", selection: $model.settings.skipBackwardInterval) {
                     ForEach(SkipInterval.allCases, id: \.self) {
                         Text(verbatim: $0.title(locale: locale)).tag($0)
                     }
                 }
                 .settingsSearchAnchor("skip-backward")
-                Picker("Skip forward", selection: $model.settings.skipForwardInterval) {
+                Picker("Jump forward", selection: $model.settings.skipForwardInterval) {
                     ForEach(SkipInterval.allCases, id: \.self) {
                         Text(verbatim: $0.title(locale: locale)).tag($0)
                     }

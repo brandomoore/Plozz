@@ -2452,8 +2452,8 @@ final class SettingsInteractionTests: XCTestCase {
 
     func testPlaybackIntervalMenusChangeOnlyTheirOwnSelection() {
         openSettingsPage("Playback")
-        let backward = button("Skip backward")
-        let forward = button("Skip forward")
+        let backward = button("Jump back")
+        let forward = button("Jump forward")
         let rewind = button("Rewind on resume")
         reveal(rewind, fullyVisible: true)
         let rewindBefore = rewind.label
@@ -2489,8 +2489,8 @@ final class SettingsInteractionTests: XCTestCase {
         let seek = app.switches["Seek without pausing"].firstMatch
         reveal(seek, fullyVisible: true)
         let seeking = app.cells.containing(.switch, identifier: "Seek without pausing").firstMatch
-        XCTAssertTrue(seeking.staticTexts["Skip backward"].exists)
-        XCTAssertTrue(seeking.staticTexts["Skip forward"].exists)
+        XCTAssertTrue(seeking.staticTexts["Jump back"].exists)
+        XCTAssertTrue(seeking.staticTexts["Jump forward"].exists)
 
         let tabs = app.buttons["playback-player-tabs"]
         reveal(tabs, fullyVisible: true)

@@ -2832,7 +2832,11 @@ declares both remote profiles and separate micro gamepads in `project.yml`;
 newer directional remotes keep their native press behavior.
 
 On-demand tvOS playback distinguishes short directional clicks from a 0.4-second
-hold. Short clicks retain the profile's skip intervals; holding Left/Right (or a
+hold. Short clicks use the profile's jump intervals. **Playback → Seeking → Jump
+without showing controls** is off by default. When enabled, a jump with controls
+hidden shows only the timeline and the same directional, cumulative feedback as
+on iOS. It does not dismiss visible controls or change scrubbing or Skip Intro.
+Holding Left/Right (or a
 first-generation touchpad edge) starts continuous preview scanning. Releasing
 does not stop it. Further same-direction clicks increase the scan level through
 8, 24, 48, 96, 192, 384, 768 and 1536 content-seconds per second. Opposite clicks

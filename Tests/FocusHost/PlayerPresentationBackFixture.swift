@@ -168,6 +168,9 @@ private final class PlayerPresentationBackState {
         settings.settings.useCommunityMarkers = false
         settings.settings.fadeOnDynamicRangeChange = false
         settings.settings.fadeOnFrameRateChange = false
+        if arguments.contains("--jump-without-controls") {
+            settings.settings.jumpWithoutShowingControls = true
+        }
         self.settings = settings
         preferences = VersionPreferenceStore(defaults: defaults)
         if arguments.contains("--player-up-next-versions") {

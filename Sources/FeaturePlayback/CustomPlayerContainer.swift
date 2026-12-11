@@ -444,6 +444,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         refreshTask?.cancel()
         refreshTask = nil
         cancelAutoHide()
+        model.skipGesture.jumpFeedback.clearSkip()
         stopRemoteScan()
         cancelScrubCommit()
         resetSwipePreviewCadence()
@@ -1612,6 +1613,13 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             // nothing extra happened" bug. The view model coalesces all of
             // them into one final seek.
             let base = model.pendingSeekTarget ?? model.currentSeconds
+            if model.skipGesture.jumpWithoutShowingControls && !model.controlsVisible {
+                if let target = model.skipGesture.jumpFeedback.seek(by: seconds, from: base, within: 0...model.duration) {
+                    model.skipGesture.indicatorOnLeft = seconds < 0
+                    actions.seek(target)
+                }
+                return
+            }
             let target = min(max(0, base + seconds), model.duration)
             actions.seek(target)
             flashControls()

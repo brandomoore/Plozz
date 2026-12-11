@@ -186,7 +186,7 @@ struct PlayerTimelineTimes: View {
 
     var body: some View {
         PlayerClockTimeline(
-            model: model, enabled: model.timelineClock.isEnabled && !model.isScrubbing,
+            model: model, enabled: model.timelineClock.isEnabled && !model.isScrubbing && model.skipGesture.jumpFeedback.skip == nil,
             paused: !model.controlsVisible
         ) { clock in
             labels(clock: clock)

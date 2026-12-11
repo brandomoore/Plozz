@@ -5,6 +5,7 @@ so you can test it without losing the app you actually use.
 
 ```sh
 tools/deploy-tv.sh  --branded          # Apple TV
+tools/deploy-tv.sh  --branded=preview  # reuse the same Apple TV test app across branches
 tools/deploy-ios.sh --ipad --branded   # iPad
 tools/deploy-ios.sh --iphone --branded # iPhone
 ```
@@ -14,7 +15,8 @@ install, launch, and restoring the canonical project state on exit.
 
 ## What you get
 
-The app is named and identified from the current git branch:
+The app is named and identified from the current git branch, or from the explicit
+slug on Apple TV. Reusing the same slug preserves that test app's local setup.
 
 | branch | app name | bundle id |
 | --- | --- | --- |
