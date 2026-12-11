@@ -615,14 +615,19 @@ compatibility and App Review risk. This system-preference bridge is tvOS-only.
 
 **Volume Boost** defaults to Off. The Audio menu remembers the last selection,
 including Off, for this profile on this device. On Apple TV, focus its Audio
-row and press left or right; on iPhone
-and iPad, choose a percentage in Audio. Percentages are added signal amplitude
+row and press left or right; on iPhone and iPad, choose a percentage in Audio.
+Percentages are added signal amplitude
 (100% doubles it), not device volume. Gain changes ramp in the running audio
-output without replacing the video, seeking, or switching decoders. Peak limiting
-uses the same gain for every speaker, including height channels; Off leaves the
-original samples alone. Decoded video audio can use boost even on non-seekable
-sources. On iOS/tvOS 27 the local remux player can also boost known channel-based
-mixes when every audio rendition has the same supported layout.
+output. Peak limiting uses the same gain for every speaker, including height
+channels; Off leaves the original samples alone. Decoded video audio can use boost even on non-seekable
+sources. Progressive native playback uses a tap on the enabled audio track. On
+iOS/tvOS 27, HLS playback can feed boosted samples alongside the original
+picture. The selected soundtrack determines eligibility; alternate tracks need
+not have the same format. Native audio stays on until boosted audio covers the
+playhead, and resumes if the boosted queue runs low. UI work does not feed that queue.
+On older systems, on-demand and live remuxes can feed the same output by decoding
+the selected soundtrack from cached fragments. HLS played directly by AVPlayer
+requires OS 27 for Boost. Changing Boost never reloads the video.
 On an eligible native spatial track, the first conflict with a nonzero boost
 prompts the viewer. Spatial audio stays intact until they choose **Keep on**.
 This applies the saved boost in multichannel surround on this and future
@@ -631,8 +636,9 @@ without changing the boost on other videos. The decision is remembered for
 this profile on this device. After declining, explicitly choosing a percentage
 on a spatial track offers the choice again. The menu shows Off until gain is
 actually applied. Choosing Off on a spatial track restores native audio and
-disables boost for spatial audio only, without replacing the video. Unverified mixes,
-player-managed bypass, and shared-audio previews stay on their original path.
+disables boost for spatial audio only. Receiver-owned playback, protected native
+assets, shared-audio previews, and routes without an eligible audio output
+keep their original audio.
 
 On iPhone and iPad, VOD and Live TV share adaptive native `PlayerMoreMenuButton`
 controls. Portrait uses one ellipsis. Landscape shows Audio, Subtitles, the
