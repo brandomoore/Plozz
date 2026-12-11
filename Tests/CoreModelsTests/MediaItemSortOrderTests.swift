@@ -43,6 +43,18 @@ final class MediaItemSortOrderTests: XCTestCase {
         }
     }
 
+    func testShelfGroupsByShowOnlyForExplicitNameSort() {
+        func episode(_ id: String, _ parent: String?, _ key: String) -> MediaItem {
+            MediaItem(id: id, title: id, kind: .episode, parentTitle: parent, librarySortValues: .init(sortName: key))
+        }
+        let items = [episode("ten", "The ’Burbs", "10"), episode("orphan", nil, "delta"),
+                     episode("two", "The ’Burbs", "2"), item("Bravo")]
+        let sort = CoreModels.SortDescriptor(field: .name, direction: .ascending)
+        XCTAssertEqual(HomeContentQuery(sort: sort).applying(to: items).map(\.id), ["Bravo", "two", "ten", "orphan"])
+        XCTAssertEqual(MediaItemSortOrder.sorted(items, by: sort).map(\.id), ["two", "ten", "Bravo", "orphan"])
+        XCTAssertEqual(HomeContentQuery().applying(to: items), items)
+    }
+
     private func item(
         _ title: String,
         year: Int? = nil,

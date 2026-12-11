@@ -2774,8 +2774,8 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
             // Populating `seasonNumber` for season items lets SeriesDetailView match a
             // target season by NUMBER across servers (per-server season ids differ)
             // instead of collapsing to the first season.
-            seasonNumber: kind == .season ? dto.IndexNumber : dto.ParentIndexNumber,
-            episodeNumber: dto.IndexNumber,
+            seasonNumber: kind == .episode ? dto.ParentIndexNumber : (kind == .season ? dto.IndexNumber : nil),
+            episodeNumber: kind == .episode ? dto.IndexNumber : nil,
             episodeNumberEnd: kind == .episode ? dto.IndexNumberEnd : nil,
             episodeOrdering: Self.episodeOrdering(dto.DisplayOrder),
             productionYear: dto.ProductionYear,

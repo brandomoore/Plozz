@@ -743,7 +743,10 @@ server addresses, credentials, media IDs/titles or response bodies.
   Name, Date Added, Release Date or Runtime with a direction, plus movie/show and
   Unwatched/In Progress filters. Preview, Home and the initial grid use the same
   query. Source order preserves curated playlists; the TV Shows filter includes
-  seasons and episodes in feeds that admit them. A Watchlist-only row uses its
+  seasons and episodes in feeds that admit them. Name sorts those cards under
+  their show when known; the item's own sort name orders cards within the same
+  show. This does not change library Browse or the shelf's default order.
+  A Watchlist-only row uses its
   saved-added dates rather than library-added dates.
   Explicit queries read complete membership before projecting results, not just
   the first page. Large sources consequently cost more network I/O and memory.
