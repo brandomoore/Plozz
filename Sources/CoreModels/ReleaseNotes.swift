@@ -268,7 +268,7 @@ public struct ReleaseNotesCatalog: Codable, Equatable, Sendable {
             }
         }
 
-        return grouped.map { group in
+        return grouped.sorted { $0.version.compare($1.version, options: .numeric) == .orderedDescending }.map { group in
             ReleaseNotesVersionGroup(
                 version: group.version,
                 sections: ReleaseNotesCategory.allCases.compactMap { category in
@@ -397,7 +397,8 @@ public struct ReleaseNotesCatalog: Codable, Equatable, Sendable {
             let older = pair.1.version.split(separator: ".").compactMap { Int($0) }
             let newerApple = pair.0.appleVersion.split(separator: ".").compactMap { Int($0) }
             let olderApple = pair.1.appleVersion.split(separator: ".").compactMap { Int($0) }
-            return !newer.lexicographicallyPrecedes(older) && !newerApple.lexicographicallyPrecedes(olderApple)
+            if newerApple == olderApple { return !newer.lexicographicallyPrecedes(older) }
+            return olderApple.lexicographicallyPrecedes(newerApple)
         }) else {
             throw ReleaseNotesCatalogError.versionsNotNewestFirst
         }
