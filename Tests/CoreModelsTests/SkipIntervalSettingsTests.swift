@@ -78,7 +78,7 @@ final class SkipIntervalSettingsTests: XCTestCase {
                        "Missing field must default to 10s for upgrade safety")
         XCTAssertEqual(loaded.skipBackwardInterval, .ten,
                        "Missing field must default to 10s for upgrade safety")
-        XCTAssertFalse(loaded.jumpWithoutShowingControls)
+        XCTAssertTrue(loaded.jumpWithoutShowingControls)
     }
 
     // MARK: - Per-profile independence
@@ -91,20 +91,20 @@ final class SkipIntervalSettingsTests: XCTestCase {
         var guestSettings = PlaybackSettings.default
         guestSettings.skipForwardInterval = .sixty
         guestSettings.skipBackwardInterval = .fifteen
-        guestSettings.jumpWithoutShowingControls = true
+        guestSettings.jumpWithoutShowingControls = false
         guest.save(guestSettings)
 
         // Guest has custom intervals
         let loadedGuest = guest.load()
         XCTAssertEqual(loadedGuest.skipForwardInterval, .sixty)
         XCTAssertEqual(loadedGuest.skipBackwardInterval, .fifteen)
-        XCTAssertTrue(loadedGuest.jumpWithoutShowingControls)
+        XCTAssertFalse(loadedGuest.jumpWithoutShowingControls)
 
         // Primary is unaffected (still defaults)
         let loadedPrimary = primary.load()
         XCTAssertEqual(loadedPrimary.skipForwardInterval, .ten)
         XCTAssertEqual(loadedPrimary.skipBackwardInterval, .ten)
-        XCTAssertFalse(loadedPrimary.jumpWithoutShowingControls)
+        XCTAssertTrue(loadedPrimary.jumpWithoutShowingControls)
     }
 
     // MARK: - Codable round-trip (direct)

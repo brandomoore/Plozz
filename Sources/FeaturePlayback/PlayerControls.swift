@@ -347,13 +347,10 @@ struct PlayerControls: View {
                     }
                 )
             dimScrim
-            if let jump = model.skipGesture.jumpFeedback.skip, !model.controlsVisible {
-                PlayerJumpFeedbackOverlay(skip: jump, reduceMotion: reduceMotion)
-            }
             VStack(spacing: 0) {
                 Spacer(minLength: 0)
                 bottomCluster
-                    .opacity(model.controlsVisible || showsJumpTimeline ? 1 : 0)
+                    .opacity(model.controlsVisible || model.showsJumpTimeline ? 1 : 0)
             }
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: model.controlsVisible)
             .animation(.easeInOut(duration: 0.3), value: styleEditing)
@@ -696,11 +693,11 @@ struct PlayerControls: View {
             // and the panel simply never appeared.
             VStack(alignment: .leading, spacing: 18) {
                 titleAndControlsRow
-                    .opacity(showsJumpTimeline ? 0 : 1)
+                    .opacity(model.showsJumpTimeline ? 0 : 1)
                 scrubberRow
                     .reportSubtitleControlsFrame(
                         in: model.subtitleLayout, region: .timeline,
-                        isVisible: (model.controlsVisible || showsJumpTimeline) && !chromeHidden && !infoMode
+                        isVisible: (model.controlsVisible || model.showsJumpTimeline) && !chromeHidden && !infoMode
                     )
                     // The transport steps aside for the Info card: faded in
                     // place rather than removed, so the tab and its card never
@@ -726,7 +723,7 @@ struct PlayerControls: View {
                     .opacity(chromeHidden ? 0 : 1)
                     .animation(.easeInOut(duration: 0.3), value: chromeHidden)
                 tabRow
-                    .opacity(chromeHidden || showsJumpTimeline ? 0 : 1)
+                    .opacity(chromeHidden || model.showsJumpTimeline ? 0 : 1)
                     .animation(.easeInOut(duration: 0.3), value: chromeHidden)
             }
             .reportSubtitleControlsFrame(
@@ -753,7 +750,7 @@ struct PlayerControls: View {
             // reflows, so no part can arrive on its own clock. (Same approach as the
             // series-detail hero/browser reveal; see SeriesEpisodeBrowserLayout.)
             infoCard
-                .opacity(showsJumpTimeline ? 0 : 1)
+                .opacity(model.showsJumpTimeline ? 0 : 1)
                 .reportSubtitleControlsFrame(
                     in: model.subtitleLayout, region: .card,
                     isVisible: model.controlsVisible && !chromeHidden && infoMode
@@ -855,10 +852,6 @@ struct PlayerControls: View {
         .opacity(model.isScrubbing ? 0 : 1)
         .offset(y: model.isScrubbing ? 8 : 0)
         .allowsHitTesting(!model.isScrubbing)
-    }
-
-    private var showsJumpTimeline: Bool {
-        !model.controlsVisible && model.skipGesture.jumpFeedback.skip != nil
     }
 
     private var scrubberRow: some View {

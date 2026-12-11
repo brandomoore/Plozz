@@ -248,7 +248,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         syncWatchAcrossServers: Bool = true,
         seekWithoutPausing: Bool = true,
         showsControlsOnTap: Bool = true,
-        jumpWithoutShowingControls: Bool = false,
+        jumpWithoutShowingControls: Bool = true,
         autoPlayNextEpisode: Bool = true,
         autoPlayNextPlaylistItem: Bool = true,
         showUpNextCard: Bool = true,

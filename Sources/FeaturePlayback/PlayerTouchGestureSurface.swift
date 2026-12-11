@@ -1,10 +1,9 @@
-#if canImport(UIKit)
+#if os(iOS)
 import SwiftUI
 import UIKit
 import CoreNetworking
 import CoreUI
 
-#if os(iOS)
 /// Lives behind the native controls, so their touches never become playback shortcuts.
 public struct PlayerTouchGestureSurface: UIViewRepresentable {
     @Environment(\.playerTouchLevelControl) private var sharedLevelControl
@@ -398,7 +397,25 @@ struct PlayerTouchGestureFeedbackContent: View {
     var body: some View {
         GeometryReader { geometry in
             if let skip = state.skip {
-                PlayerJumpFeedbackOverlay(skip: skip, reduceMotion: reduceMotion)
+                HStack(spacing: 4) {
+                    if skip.direction == .backward {
+                        PlayerTouchSkipChevrons(direction: .backward, pulse: skip.pulse, reduceMotion: reduceMotion)
+                    }
+                    Text(skip.seconds, format: .number.sign(strategy: .always()).precision(.fractionLength(0)))
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                        .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: skip.seconds)
+                        .accessibilityIdentifier("player-gesture-skip-total")
+                    if skip.direction == .forward {
+                        PlayerTouchSkipChevrons(direction: .forward, pulse: skip.pulse, reduceMotion: reduceMotion)
+                    }
+                }
+                .modifier(PlayerTouchFeedbackPill())
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("player-gesture-skip-pill")
+                .position(x: geometry.size.width * (skip.direction == .backward ? 0.22 : 0.78),
+                          y: geometry.size.height / 2)
+                .environment(\.layoutDirection, .leftToRight)
             }
             if let rate = state.boostRate {
                 HStack(spacing: 8) {
@@ -510,38 +527,6 @@ private struct PlayerTouchLevelMeter: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             .padding(.bottom, 18)
             .accessibilityHidden(true)
-    }
-}
-
-#endif
-
-struct PlayerJumpFeedbackOverlay: View {
-    let skip: PlayerTouchSkipFeedback
-    let reduceMotion: Bool
-
-    var body: some View {
-        GeometryReader { geometry in
-            HStack(spacing: 4) {
-                if skip.direction == .backward {
-                    PlayerTouchSkipChevrons(direction: .backward, pulse: skip.pulse, reduceMotion: reduceMotion)
-                }
-                Text(skip.seconds, format: .number.sign(strategy: .always()).precision(.fractionLength(0)))
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: skip.seconds)
-                    .accessibilityIdentifier("player-gesture-skip-total")
-                if skip.direction == .forward {
-                    PlayerTouchSkipChevrons(direction: .forward, pulse: skip.pulse, reduceMotion: reduceMotion)
-                }
-            }
-            .modifier(PlayerTouchFeedbackPill())
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("player-gesture-skip-pill")
-            .position(x: geometry.size.width * (skip.direction == .backward ? 0.22 : 0.78),
-                      y: geometry.size.height / 2)
-            .environment(\.layoutDirection, .leftToRight)
-        }
-        .allowsHitTesting(false)
     }
 }
 

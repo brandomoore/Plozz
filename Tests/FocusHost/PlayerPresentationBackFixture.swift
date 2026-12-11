@@ -14,6 +14,7 @@ struct PlayerPresentationBackFixture: View {
     @State private var presented = false
     @State private var started = false
     @State private var dismissed = false
+    @State private var sawTimelineOnlyJump = false
 
     var body: some View {
         VStack {
@@ -107,6 +108,16 @@ struct PlayerPresentationBackFixture: View {
             marker("player-back-surface-focus", String(state.surfaceFocused))
             marker("player-back-controls", String(state.player?.controls.controlsVisible == true))
             marker("player-back-panel", String(state.player?.controls.isPanelOpen == true))
+            if ProcessInfo.processInfo.arguments.contains("--observe-jump-timeline"), let controls = state.player?.controls {
+                let timelineVisible = controls.subtitleLayout.frame(for: .timeline) != nil
+                marker("player-jump-timeline-finished", String(sawTimelineOnlyJump && !timelineVisible))
+                    .onChange(of: timelineVisible) { _, visible in
+                        if visible && controls.skipGesture.hintVisible && !controls.controlsVisible
+                            && controls.subtitleLayout.frame(for: .transport) == nil {
+                            sawTimelineOnlyJump = true
+                        }
+                    }
+            }
             if state.provider.nextEpisode != nil {
                 marker("player-back-selected-version", state.selectedVersion ?? "none")
             }
@@ -168,9 +179,6 @@ private final class PlayerPresentationBackState {
         settings.settings.useCommunityMarkers = false
         settings.settings.fadeOnDynamicRangeChange = false
         settings.settings.fadeOnFrameRateChange = false
-        if arguments.contains("--jump-without-controls") {
-            settings.settings.jumpWithoutShowingControls = true
-        }
         self.settings = settings
         preferences = VersionPreferenceStore(defaults: defaults)
         if arguments.contains("--player-up-next-versions") {
