@@ -471,7 +471,7 @@ final class NativePosterButton: UIButton {
     }
 }
 
-private final class NativePosterPresentationKey: NSObject {
+private final class NativePosterBitmapKey: NSObject {
     let source: ObjectIdentifier?
     let treatment: NativePosterImageTreatment
     let size: CGSize
@@ -503,11 +503,189 @@ private final class NativePosterPresentationKey: NSObject {
     }
 
     override func isEqual(_ object: Any?) -> Bool {
-        guard let other = object as? NativePosterPresentationKey else { return false }
+        guard let other = object as? NativePosterBitmapKey else { return false }
         return source == other.source && treatment == other.treatment
             && size == other.size && scale == other.scale && preservesTransparency == other.preservesTransparency
             && indicators == other.indicators
             && artworkBackground == other.artworkBackground
+    }
+}
+
+/// Equatable key over all artwork-affecting inputs of ``NativeTVPoster`` so
+/// `Coordinator.needsArtworkReconfiguration(_:)` can skip redundant
+/// `configureArtwork` / `setNeedsLayout()` churn when nothing changed.
+struct NativePosterPresentationKey: Equatable {
+    let artworkIdentity: String?
+    let imageIdentity: ObjectIdentifier?
+    let preservesArtworkTransparency: Bool
+    let treatment: NativePosterImageTreatment
+    let aspectRatio: CGFloat
+    let indicators: NativePosterArtworkBitmap.IndicatorKey?
+    let artworkBackground: NativePosterArtworkBackground
+    let displayScale: CGFloat
+    let colorScheme: ColorScheme
+    let themePalette: ThemePalette
+    /// Inputs `configureArtwork` captures for the first-arrival reveal.
+    let revealSubject: String?
+    let artworkSourceReady: Bool
+    let reduceMotion: Bool
+
+    init(
+        artworkIdentity: String?,
+        image: UIImage?,
+        preservesArtworkTransparency: Bool,
+        treatment: NativePosterImageTreatment,
+        aspectRatio: CGFloat,
+        indicators: NativePosterArtworkBitmap.IndicatorKey?,
+        artworkBackground: NativePosterArtworkBackground,
+        displayScale: CGFloat,
+        colorScheme: ColorScheme,
+        themePalette: ThemePalette,
+        revealSubject: String? = nil,
+        artworkSourceReady: Bool = true,
+        reduceMotion: Bool = false
+    ) {
+        self.artworkIdentity = artworkIdentity
+        self.imageIdentity = image.map(ObjectIdentifier.init)
+        self.preservesArtworkTransparency = preservesArtworkTransparency
+        self.treatment = treatment
+        self.aspectRatio = aspectRatio
+        self.indicators = indicators
+        self.artworkBackground = artworkBackground
+        self.displayScale = displayScale
+        self.colorScheme = colorScheme
+        self.themePalette = themePalette
+        self.revealSubject = revealSubject
+        self.artworkSourceReady = artworkSourceReady
+        self.reduceMotion = reduceMotion
+    }
+
+    init(
+        artworkIdentity: String?,
+        image: UIImage?,
+        preservesArtworkTransparency: Bool,
+        treatment: NativePosterImageTreatment,
+        aspectRatio: CGFloat,
+        indicators: NativePosterIndicators?,
+        artworkBackground: NativePosterArtworkBackground,
+        revealSubject: String? = nil,
+        environment: EnvironmentValues
+    ) {
+        self.init(
+            artworkIdentity: artworkIdentity,
+            image: image,
+            preservesArtworkTransparency: preservesArtworkTransparency,
+            treatment: treatment,
+            aspectRatio: aspectRatio,
+            indicators: indicators.map { NativePosterArtworkBitmap.IndicatorKey($0, environment: environment) },
+            artworkBackground: artworkBackground,
+            displayScale: environment.displayScale,
+            colorScheme: environment.colorScheme,
+            themePalette: environment.themePalette,
+            revealSubject: revealSubject,
+            artworkSourceReady: environment.plozzArtworkSourceReady,
+            reduceMotion: environment.accessibilityReduceMotion
+        )
+    }
+}
+
+/// Caller-supplied value identity of a native poster's SwiftUI overlay.
+///
+/// Wraps any `Equatable` snapshot of the inputs the overlay draws from, so
+/// callers can describe overlays built from types that are not `Hashable`.
+/// Hashing is constant: equal tokens hash equally, and the coordinator only
+/// ever compares the last token with the next one.
+struct NativePosterOverlayContentToken: Hashable {
+    @MainActor static let empty = NativePosterOverlayContentToken(EmptyToken())
+    private struct EmptyToken: Equatable {}
+
+    private let value: Any
+    private let matches: (Any) -> Bool
+
+    init<Value: Equatable>(_ value: Value) {
+        self.value = value
+        self.matches = { ($0 as? Value) == value }
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.matches(rhs.value) }
+    func hash(into hasher: inout Hasher) {}
+}
+
+/// Equatable key over all overlay-affecting inputs of ``NativeTVPoster`` so
+/// `Coordinator.needsOverlayReconfiguration(_:)` can skip redundant
+/// `UIHostingConfiguration` reassignments when overlay inputs are unchanged.
+struct NativePosterOverlayKey: Equatable {
+    let clipsOverlayToArtwork: Bool
+    let rasterizesOverlay: Bool
+    let hasImage: Bool
+    let imageIdentity: ObjectIdentifier?
+    let artworkIdentity: String?
+    let resolvedTitle: String?
+    let subtitle: String? // l10n:content — provider metadata and preformatted runtime
+    let indicators: NativePosterIndicators?
+    let artworkBackground: NativePosterArtworkBackground
+    let displayScale: CGFloat
+    let colorScheme: ColorScheme
+    let colorSchemeContrast: ColorSchemeContrast
+    let themePalette: ThemePalette
+    let locale: Locale
+    let layoutDirection: LayoutDirection
+    let dynamicTypeSize: DynamicTypeSize
+    let legibilityWeight: LegibilityWeight?
+    let metrics: PlozzMetrics
+    let watchIndicator: WatchStatusIndicator
+    let watchIndicatorColor: WatchIndicatorColor
+    let episodeCountStyle: EpisodeCountBadgeStyle
+    let showsEpisodeCount: Bool
+    let showsProgressBars: Bool
+    let seerConnected: Bool
+    let cardCaptionsHidden: Bool
+    let reduceTransparency: Bool
+    let hardwareTier: HardwarePerformanceTier
+    let isEnabled: Bool
+    let contentToken: AnyHashable?
+
+    init(
+        clipsOverlayToArtwork: Bool,
+        rasterizesOverlay: Bool,
+        image: UIImage? = nil,
+        artworkIdentity: String? = nil,
+        title: NativePosterText? = nil,
+        subtitle: String? = nil, // l10n:content — provider metadata and preformatted runtime
+        indicators: NativePosterIndicators? = nil,
+        artworkBackground: NativePosterArtworkBackground = .init(),
+        environment: EnvironmentValues,
+        contentToken: AnyHashable? = nil
+    ) {
+        self.clipsOverlayToArtwork = clipsOverlayToArtwork
+        self.rasterizesOverlay = rasterizesOverlay
+        self.hasImage = image != nil
+        self.imageIdentity = image.map(ObjectIdentifier.init)
+        self.artworkIdentity = artworkIdentity
+        self.resolvedTitle = title?.resolve(locale: environment.locale)
+        self.subtitle = subtitle
+        self.indicators = indicators
+        self.artworkBackground = artworkBackground
+        self.displayScale = environment.displayScale
+        self.colorScheme = environment.colorScheme
+        self.colorSchemeContrast = environment.colorSchemeContrast
+        self.themePalette = environment.themePalette
+        self.locale = environment.locale
+        self.layoutDirection = environment.layoutDirection
+        self.dynamicTypeSize = environment.dynamicTypeSize
+        self.legibilityWeight = environment.legibilityWeight
+        self.metrics = environment.plozzMetrics
+        self.watchIndicator = environment.plozzWatchStatusIndicator
+        self.watchIndicatorColor = environment.plozzWatchIndicatorColor
+        self.episodeCountStyle = environment.plozzEpisodeCountBadgeStyle
+        self.showsEpisodeCount = environment.plozzShowsUnwatchedEpisodeCount
+        self.showsProgressBars = environment.plozzShowsProgressBars
+        self.seerConnected = environment.plozzSeerConnected
+        self.cardCaptionsHidden = environment.plozzCardCaptionsHidden
+        self.reduceTransparency = environment.plozzReduceTransparency
+        self.hardwareTier = environment.plozzHardwareTier
+        self.isEnabled = environment.isEnabled
+        self.contentToken = contentToken
     }
 }
 
@@ -529,6 +707,11 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
     var artworkBackground: NativePosterArtworkBackground = .init()
     var caption: AnyView? = nil
     var captionFocusOffset: CGFloat = 0
+    /// Value identity of everything `overlay` draws that the environment-derived
+    /// ``NativePosterOverlayKey`` cannot see. With a token (or an `EmptyView`
+    /// overlay) an unchanged update keeps the hosted overlay and its
+    /// rasterized layer; without one the overlay is re-hosted on every update.
+    var overlayContentToken: NativePosterOverlayContentToken? = nil
     let focus: PlozzCardFocus.Binding
     var source: DetailTransitionSourceReference? = nil
     let action: () -> Void
@@ -542,7 +725,9 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
         var imageSize = CGSize.zero
         var imageScale: CGFloat = 1
         var prepared: UIImage?
-        private var presentationKey: NativePosterPresentationKey?
+        private var presentationKey: NativePosterBitmapKey?
+        private var lastOverlayKey: NativePosterOverlayKey?
+        private var lastArtworkPresentationKey: NativePosterPresentationKey?
         private var presentationSource: UIImage?
         private var presentationIdentity: String?
         private var presentedImage: UIImage?
@@ -557,11 +742,24 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
 
         deinit { presentationTask?.cancel() }
 
+        func needsOverlayReconfiguration(_ key: NativePosterOverlayKey) -> Bool {
+            guard lastOverlayKey != key else { return false }
+            lastOverlayKey = key
+            return true
+        }
+
+        func needsArtworkReconfiguration(_ key: NativePosterPresentationKey) -> Bool {
+            guard lastArtworkPresentationKey != key else { return false }
+            lastArtworkPresentationKey = key
+            return true
+        }
+
         func cancelPresentation() {
             presentationGeneration &+= 1
             presentationTask?.cancel()
             presentationTask = nil
             presentationKey = nil
+            lastArtworkPresentationKey = nil
             presentationSource = nil
             presentationIdentity = nil
             presentedImage = nil
@@ -582,7 +780,7 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
             // second, baked alpha corner separates from its highlight under tilt.
             let clipsToArtwork = preservesTransparency
             let backgroundColor: UIColor? = preservesTransparency ? nil : .darkGray
-            let key = NativePosterPresentationKey(
+            let key = NativePosterBitmapKey(
                 image: image, treatment: treatment, size: size, scale: scale, preservesTransparency: preservesTransparency,
                 indicators: indicators.flatMap {
                     guard $0.hasContent(
@@ -662,8 +860,8 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
                     ? image : self?.prepare(image, treatment: treatment, size: size, scale: scale)
                 let overlay: UIImage?
                 if let indicatorKey = key.indicators {
-                    guard let rendered = NativePosterArtworkBitmap.indicatorImage(
-                        key: indicatorKey, size: size, scale: scale, environment: environment
+                    guard let rendered = await NativePosterArtworkBitmap.indicatorImageOffMain(
+                        key: indicatorKey, size: size, scale: scale
                     ) else { return }
                     overlay = rendered
                 } else {
@@ -679,14 +877,16 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
                     PlozzLog.app.error("Unable to composite native poster artwork")
                     return
                 }
+                let foregroundOverlay = await self.presentationOverlayOffMain(
+                    size: size, indicators: indicators, environment: environment
+                )
+                guard !Task.isCancelled, self.presentationGeneration == generation else { return }
                 if NativePosterBitmapCache.purges == purgesBefore {
                     NativePosterBitmapCache.store(result, source: image, key: key)
                 }
                 self.presentedImage = result
                 self.retainedImage = nil
-                self.displayedOverlay = self.presentationOverlay(
-                    size: size, indicators: indicators, environment: environment
-                )
+                self.displayedOverlay = foregroundOverlay
                 onReady?(result)
             }
             return retainedImage ?? placeholder
@@ -700,6 +900,18 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
             guard let placement = key.overlayPlacement else { return nil }
             guard let image = NativePosterArtworkBitmap.indicatorImage(
                 key: key, size: size, scale: environment.displayScale, environment: environment
+            ) else { return nil }
+            return NativePosterOverlay(image: image, placement: placement, layoutDirection: key.layoutDirection)
+        }
+
+        private func presentationOverlayOffMain(
+            size: CGSize, indicators: NativePosterIndicators?, environment: EnvironmentValues
+        ) async -> NativePosterOverlay? {
+            guard let indicators else { return nil }
+            let key = NativePosterArtworkBitmap.IndicatorKey(indicators, environment: environment, layer: .foreground)
+            guard let placement = key.overlayPlacement else { return nil }
+            guard let image = await NativePosterArtworkBitmap.indicatorImageOffMain(
+                key: key, size: size, scale: environment.displayScale
             ) else { return nil }
             return NativePosterOverlay(image: image, placement: placement, layoutDirection: key.layoutDirection)
         }
@@ -773,12 +985,15 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
         view.defaultAccessibilityElement = view.isAccessibilityElement
         view.contentSize = size
         configureArtwork(view, context: context)
+        _ = context.coordinator.needsArtworkReconfiguration(artworkKey(in: context))
         view.hostedOverlay = overlayConfiguration(in: context).makeContentView()
+        _ = context.coordinator.needsOverlayReconfiguration(overlayKey(in: context))
         if let overlay = view.hostedOverlay {
             // Edge backgrounds stay baked; the separately aligned indicator
             // foreground and async logos use UIKit's live overlay surface.
-            overlay.layer.shouldRasterize = rasterizesOverlay
-            overlay.layer.rasterizationScale = context.environment.displayScale
+            Self.applyRasterization(
+                to: overlay.layer, rasterizes: rasterizesOverlay, scale: context.environment.displayScale
+            )
             let container = view.overlayView
             container.addSubview(overlay)
             overlay.translatesAutoresizingMaskIntoConstraints = false
@@ -822,6 +1037,51 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
         }
     }
 
+    func overlayKey(in context: Context) -> NativePosterOverlayKey {
+        let token: AnyHashable
+        if Overlay.self == EmptyView.self {
+            token = AnyHashable(NativePosterOverlayContentToken.empty)
+        } else if let overlayContentToken {
+            token = AnyHashable(overlayContentToken)
+        } else {
+            // Opaque overlay content: always re-host, as before.
+            token = AnyHashable(UUID())
+        }
+        return NativePosterOverlayKey(
+            clipsOverlayToArtwork: clipsOverlayToArtwork,
+            rasterizesOverlay: rasterizesOverlay,
+            image: image,
+            artworkIdentity: artworkIdentity,
+            title: title,
+            subtitle: subtitle,
+            indicators: indicators,
+            artworkBackground: artworkBackground,
+            environment: context.environment,
+            contentToken: token
+        )
+    }
+
+    func artworkKey(in context: Context) -> NativePosterPresentationKey {
+        NativePosterPresentationKey(
+            artworkIdentity: artworkIdentity,
+            image: image,
+            preservesArtworkTransparency: preservesArtworkTransparency,
+            treatment: treatment,
+            aspectRatio: aspectRatio,
+            indicators: indicators,
+            artworkBackground: artworkBackground,
+            revealSubject: revealSubject,
+            environment: context.environment
+        )
+    }
+
+    /// Writes only real changes, so an update never invalidates the cached
+    /// rasterization of an unchanged overlay.
+    static func applyRasterization(to layer: CALayer, rasterizes: Bool, scale: CGFloat) {
+        if layer.shouldRasterize != rasterizes { layer.shouldRasterize = rasterizes }
+        if layer.rasterizationScale != scale { layer.rasterizationScale = scale }
+    }
+
     private func updatePoster(_ container: Container, context: Context) {
         let view = container.poster
         if view.artworkView.masksFocusEffectToContents != preservesArtworkTransparency {
@@ -836,9 +1096,17 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
         view.accessibilityLabel = resolvedTitle
         view.accessibilityValue = subtitle
         view.accessibilityTraits.insert(.button)
-        view.hostedOverlay?.configuration = overlayConfiguration(in: context)
-        view.hostedOverlay?.layer.shouldRasterize = rasterizesOverlay
-        view.hostedOverlay?.layer.rasterizationScale = context.environment.displayScale
+        if let hostedOverlay = view.hostedOverlay {
+            // Re-hosting an unchanged overlay re-renders it and throws away its
+            // rasterized bitmap; parent re-evaluations (row updates, focus
+            // moving between siblings) reach here with identical inputs.
+            if context.coordinator.needsOverlayReconfiguration(overlayKey(in: context)) {
+                hostedOverlay.configuration = overlayConfiguration(in: context)
+            }
+            Self.applyRasterization(
+                to: hostedOverlay.layer, rasterizes: rasterizesOverlay, scale: context.environment.displayScale
+            )
+        }
         container.aspectRatio = aspectRatio
         container.captionFocusOffset = captionFocusOffset
         container.updateCaption(caption.map { caption in
@@ -846,7 +1114,9 @@ struct NativeTVPoster<Overlay: View>: UIViewRepresentable {
                 caption.environment(\.self, context.environment)
             }.margins(.all, 0)
         })
-        configureArtwork(view, context: context)
+        if context.coordinator.needsArtworkReconfiguration(artworkKey(in: context)) {
+            configureArtwork(view, context: context)
+        }
         view.isEnabled = context.environment.isEnabled
         context.coordinator.menu.update(
             context.environment.nativeMediaItemMenu, locale: context.environment.locale,
