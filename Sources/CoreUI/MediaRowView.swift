@@ -539,21 +539,21 @@ public struct MediaRowView: View {
     }
 
     /// The card the entry gate targets: the card focus last settled on in this row
-    /// once the user has browsed (`lastFocusedID`), otherwise the externally
-    /// supplied `defaultFocusID` (the resume/came-in episode). This is what makes
-    /// re-entry land on the episode you were last looking at, not the one you
-    /// arrived on. A stale `lastFocusedID` from another season is ignored because
-    /// it won't be present in the current `items`.
+    /// once the user has browsed (`entryTargetID`, synced from `lastFocusedID`
+    /// only when the gate is armed), otherwise the externally supplied
+    /// `defaultFocusID` (the resume/came-in episode). Reading `entryTargetID`
+    /// rather than `lastFocusedID` keeps horizontal browsing from invalidating
+    /// `MediaRowView.body` while the gate is inactive.
     private var gateTarget: String? {
         guard usesFocusEntryGate else { return nil }
         if episodeEntry != nil {
             return MediaRowEpisodeEntryPolicy.target(
-                rememberedID: activity.lastFocusedID, defaultID: defaultFocusID,
+                rememberedID: activity.entryTargetID, defaultID: defaultFocusID,
                 itemIDs: itemIDSet, firstID: items.first?.stablePresentationID
             )
         }
-        if let lastFocusedID = activity.lastFocusedID, itemIDSet.contains(lastFocusedID) {
-            return lastFocusedID
+        if let entryTargetID = activity.entryTargetID, itemIDSet.contains(entryTargetID) {
+            return entryTargetID
         }
         guard let defaultFocusID, itemIDSet.contains(defaultFocusID) else { return nil }
         return defaultFocusID
@@ -634,7 +634,20 @@ public struct MediaRowView: View {
         items: [MediaItem],
         loadingPlaceholderCount: Int
     ) -> [PresentationElement] {
-        uniqued(items).map(PresentationElement.item)
+        presentationElementsFromUniqueItems(
+            uniqued(items),
+            loadingPlaceholderCount: loadingPlaceholderCount
+        )
+    }
+
+    /// Builds presentation elements from items that were already deduplicated
+    /// upstream (e.g. in `MediaRowView.init`), avoiding a redundant second
+    /// `uniqued(_:)` pass on every `body` evaluation.
+    static func presentationElementsFromUniqueItems(
+        _ uniqueItems: [MediaItem],
+        loadingPlaceholderCount: Int
+    ) -> [PresentationElement] {
+        uniqueItems.map(PresentationElement.item)
             + (0..<max(loadingPlaceholderCount, 0)).map(
                 PresentationElement.loadingPlaceholder
             )
@@ -674,8 +687,8 @@ public struct MediaRowView: View {
                             metrics: layoutMetrics,
                             leadingInset: cardsLeadingInset, trailingInset: cardsTrailingInset
                         ) {
-                            ForEach(Self.presentationElements(
-                                items: items,
+                            ForEach(Self.presentationElementsFromUniqueItems(
+                                items,
                                 loadingPlaceholderCount: max(
                                     loadingPlaceholderCount,
                                     episodeEntry != nil && items.isEmpty ? 1 : 0
@@ -868,9 +881,15 @@ public struct MediaRowView: View {
                         let remembersCurrentRow = episodeEntry != nil
                             && activity.lastFocusedID.map(itemIDSet.contains) == true
                         if remembersCurrentRow, episodeEntry?.isActive == false { return }
-                        activity.focusEngaged = false
-                        if !remembersCurrentRow { activity.lastFocusedID = nil }
-                        activity.hasBrowsedSinceTargetChange = remembersCurrentRow
+                        if activity.focusEngaged { activity.focusEngaged = false }
+                        if !remembersCurrentRow {
+                            activity.clearRememberedFocus()
+                        } else {
+                            activity.syncEntryTarget()
+                        }
+                        if activity.hasBrowsedSinceTargetChange != remembersCurrentRow {
+                            activity.hasBrowsedSinceTargetChange = remembersCurrentRow
+                        }
                         alignedEntryTarget = nil
                         if remembersCurrentRow { return }
                         guard let target = episodeEntry != nil ? gateTarget : newTarget,
@@ -911,7 +930,8 @@ public struct MediaRowView: View {
                         // lands on the episode you were last on (`lastFocusedID`, kept
                         // so re-entry returns there — not the came-in episode), and
                         // make sure it's realised/in view for the gate to target.
-                        activity.focusEngaged = false
+                        if activity.focusEngaged { activity.focusEngaged = false }
+                        activity.syncEntryTarget()
                         if episodeEntry != nil {
                             pendingEntryHandoff = false
                             alignedEntryTarget = nil
@@ -1230,7 +1250,7 @@ public struct MediaRowView: View {
         guard let episodeEntry else { return false }
         return MediaRowEpisodeEntryPolicy.showsPlaceholder(
             phase: episodeEntry.phase, targetReady: entryTargetReady, focusEngaged: activity.focusEngaged,
-            hasBrowsedTarget: activity.lastFocusedID.map(itemIDSet.contains) == true
+            hasBrowsedTarget: activity.entryTargetID.map(itemIDSet.contains) == true
         )
     }
 
@@ -1513,14 +1533,15 @@ public struct MediaRowView: View {
         // strand the focus indicator. The gate now re-arms only on `focusResetToken`
         // (focus actually left the row, up to the season bar).
         guard let newValue else { return }
-        activity.hasBrowsedSinceTargetChange = true
+        if !activity.hasBrowsedSinceTargetChange { activity.hasBrowsedSinceTargetChange = true }
         if let direction = stagedPosterShelf?.takeDirection(in: layoutDirection), let item = itemByID[newValue] {
             prefetchArtwork(around: item, browseDirection: direction)
         }
         if let onCardFocused, let item = itemByID[newValue] { onCardFocused(item) }
-        if !activity.focusEngaged { onFocusEntered?() }
-        activity.lastFocusedID = newValue
-        if !activity.focusEngaged,
+        let wasEngaged = activity.focusEngaged
+        if !wasEngaged { onFocusEntered?() }
+        activity.recordFocusedCard(newValue, gateActive: false)
+        if !wasEngaged,
            let target = gateTarget,
            newValue != target,
            itemIDSet.contains(target) {
@@ -1528,11 +1549,11 @@ public struct MediaRowView: View {
             // (e.g. a frame before `.disabled` applied), redirect to the target and
             // don't report the transient card to the hero.
             activity.focusEngaged = true
-            activity.lastFocusedID = target
+            activity.recordFocusedCard(target, gateActive: false)
             redirectFocus(to: target, using: proxy)
             return
         }
-        activity.focusEngaged = true
+        if !activity.focusEngaged { activity.focusEngaged = true }
         scheduleFocusReport(for: newValue)
     }
 
@@ -1564,8 +1585,8 @@ public struct MediaRowView: View {
     private func claimFocus(_ target: String) {
         guard activity.focus?.wrappedValue != target else { return }
         activity.requestFocus(target)
-        activity.lastFocusedID = target
-        activity.focusEngaged = true
+        activity.recordFocusedCard(target, gateActive: false)
+        if !activity.focusEngaged { activity.focusEngaged = true }
     }
 
     /// Coalesces hero updates: each focus change schedules a deferred report and
@@ -1725,15 +1746,40 @@ private struct MediaRowCardFocus: ViewModifier {
 
 @MainActor
 @Observable
-private final class MediaRowActivity {
+final class MediaRowActivity {
     #if os(tvOS)
     @ObservationIgnored let exposure = MediaRowExposureTracker()
     #endif
     // Only gated episode rows render these values. Ordinary Home rows report
     // focus without rebuilding every card and its context menu.
     var focusEngaged = false
-    var lastFocusedID: String?
+    /// Unobserved live memory of the focused card. Mutating this during normal
+    /// horizontal browsing never invalidates `MediaRowView.body`.
+    @ObservationIgnored var lastFocusedID: String?
+    /// Observed entry-gate target, synced from `lastFocusedID` only when the
+    /// focus-entry gate is active (re-armed / not engaged).
+    var entryTargetID: String?
     var hasBrowsedSinceTargetChange = false
+
+    func recordFocusedCard(_ id: String?, gateActive: Bool) {
+        lastFocusedID = id
+        if gateActive, entryTargetID != id {
+            entryTargetID = id
+        }
+    }
+
+    func syncEntryTarget() {
+        if entryTargetID != lastFocusedID {
+            entryTargetID = lastFocusedID
+        }
+    }
+
+    func clearRememberedFocus() {
+        lastFocusedID = nil
+        if entryTargetID != nil {
+            entryTargetID = nil
+        }
+    }
 
     @ObservationIgnored var didApplyInitialFocus = false
     @ObservationIgnored var visibleIDs: Set<String> = []
@@ -1742,7 +1788,7 @@ private final class MediaRowActivity {
     @ObservationIgnored var prefetchedPreviewIDs: Set<String> = []
     @ObservationIgnored var lastArtworkPrefetchIndex: Int?
     @ObservationIgnored var artworkPrefetchDirection = 1
-    @ObservationIgnored let artworkPrefetchTasks = ArtworkPrefetchTasks()
+    @ObservationIgnored fileprivate let artworkPrefetchTasks = ArtworkPrefetchTasks()
     @ObservationIgnored var prefetchedHeroIDs: Set<String> = []
     @ObservationIgnored let seriesArtworkPrefetch = ArtworkPrefetchWindow()
     @ObservationIgnored var focus: FocusState<String?>.Binding?

@@ -399,6 +399,7 @@ private struct TopBarNativeScrollSurface: UIViewControllerRepresentable {
         AnyView(content.transformEnvironment(\.self) { target in
             target.copyHostedPresentation(from: context.environment)
             target.plozzReducePanelGlass = context.environment.plozzReducePanelGlass
+            target.plozzHardwareTier = context.environment.plozzHardwareTier
             target.plozzHDRDisplayActive = context.environment.plozzHDRDisplayActive
         })
     }

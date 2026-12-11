@@ -13,6 +13,7 @@ public struct AmbientGradientBackground: View {
     var tint: [Color]?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.artworkGradientTintSaturation) private var tintSaturation
+    @Environment(\.plozzPrefersFlatCompositing) private var prefersFlatCompositing
     #if os(tvOS)
     @Environment(\.ambientBackdropModel) private var ambient
     #endif
@@ -44,7 +45,16 @@ public struct AmbientGradientBackground: View {
                 }
             }
             #endif
-            .animation(restoresPaletteWithoutAnimation ? nil : .easeInOut(duration: 0.8), value: colors)
+            // Legacy hardware renders the static mesh once per palette change:
+            // an animated crossfade re-rasterizes the full-screen 3×3 mesh on
+            // every frame for 0.8 s, competing with focus and row motion.
+            .animation(
+                Self.animatesPaletteChange(
+                    restoresWithoutAnimation: restoresPaletteWithoutAnimation,
+                    prefersFlatCompositing: prefersFlatCompositing
+                ) ? .easeInOut(duration: 0.8) : nil,
+                value: colors
+            )
             .ignoresSafeArea()
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -56,6 +66,10 @@ public struct AmbientGradientBackground: View {
                 )
                 #endif
             }
+    }
+
+    static func animatesPaletteChange(restoresWithoutAnimation: Bool, prefersFlatCompositing: Bool) -> Bool {
+        !restoresWithoutAnimation && !prefersFlatCompositing
     }
 
     static func mesh(colors: [Color], points: [SIMD2<Float>] = AmbientGradientBackground.points) -> MeshGradient {

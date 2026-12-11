@@ -2105,7 +2105,8 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
     func makeUIViewController(context: Context) -> Controller {
         let shelf = stagesPosterPrefetch ? StagedPosterShelf() : nil
         let controller = Controller(content: hostedContent(environment: context.environment, shelf: shelf), motion: motion,
-                   kind: kind, columnFit: columnFit, entrySourceRowIDs: entrySourceRowIDs)
+                   kind: kind, columnFit: columnFit, entrySourceRowIDs: entrySourceRowIDs,
+                   prefersFlatCompositing: context.environment.plozzPrefersFlatCompositing)
         controller.posterShelf = shelf
         controller.configureEntry(entryGate, waiting: waitsForEntry)
         controller.mount = mount
@@ -2174,6 +2175,11 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
         var entrySourceRowIDs: Set<String>
         private weak var entryGate: FeaturedRowEntryGate?
         private var waitsForEntry = false
+        /// Legacy hardware replaces the viewport's `layer.mask` (an offscreen
+        /// pass over every row, every frame) with this rectangular clip. A fade
+        /// painted in the page color would show over the hero artwork at rest;
+        /// the hard edge shows only while a row travels through it.
+        private let clipWindow: FocusHeroClipWindow?
 
         func configureEntry(_ gate: FeaturedRowEntryGate?, waiting: Bool) {
             if entryGate !== gate, let content = host.viewIfLoaded {
@@ -2206,12 +2212,13 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
         #endif
 
         init(content: AnyView, motion: FocusHeroRowMotion, kind: Kind, columnFit: FocusHeroColumnFit?,
-             entrySourceRowIDs: Set<String>) {
+             entrySourceRowIDs: Set<String>, prefersFlatCompositing: Bool = false) {
             host = UIHostingController(rootView: content)
             host.safeAreaRegions = []
             self.motion = motion
             self.kind = kind
             self.entrySourceRowIDs = entrySourceRowIDs
+            clipWindow = kind == .mask && prefersFlatCompositing ? FocusHeroClipWindow() : nil
             super.init(nibName: nil, bundle: nil)
             if kind == .column { motion.configureColumnFit(columnFit) }
         }
@@ -2226,6 +2233,9 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
             if kind == .column {
                 view.addSubview(columnContainer)
                 columnContainer.addSubview(host.view)
+            } else if let clipWindow {
+                view.addSubview(clipWindow)
+                clipWindow.addSubview(host.view)
             } else if mount {
                 view.addSubview(host.view)
             }
@@ -2240,6 +2250,8 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
                 // Attach to UIKit's row container; the SwiftUI host can omit its own guides from focus search.
                 rowEntryGuides = [RowEntryGuide(in: view), RowEntryGuide(in: view)]
                 return
+            case .mask where clipWindow != nil:
+                motion.mask = clipWindow
             case .mask:
                 fade.colors = [UIColor.clear.cgColor, UIColor.black.cgColor]
                 fade.startPoint = CGPoint(x: 0.5, y: 0)
@@ -2372,6 +2384,10 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
             if kind == .column { motion.applyColumnFit() }
             if case .row = kind { updateRowEntryGuides() }
             guard kind == .mask else { return }
+            if let clipWindow {
+                layoutClipWindow(clipWindow)
+                return
+            }
             let overhang = FocusHeroLayout.maskHorizontalOverhang
             let size = CGSize(width: view.bounds.width + overhang * 2,
                               height: FocusHeroLayout.screenHeight + FocusHeroLayout.fadeBand)
@@ -2382,6 +2398,102 @@ private struct FocusHeroMotionSurface<Content: View>: UIViewControllerRepresenta
                 fade.frame = CGRect(x: 0, y: 0, width: size.width, height: FocusHeroLayout.fadeBand)
                 solid.frame = CGRect(x: 0, y: FocusHeroLayout.fadeBand,
                                      width: size.width, height: FocusHeroLayout.screenHeight)
+            }
+        }
+
+        /// Same horizontal reach and bottom as the mask; the hard edge sits at
+        /// the middle of the mask's fade band, where the mask kept half the row.
+        /// The window's own translation is cancelled for its content (see
+        /// ``FocusHeroClipWindow``), so only the edge follows the viewport.
+        private func layoutClipWindow(_ clipWindow: FocusHeroClipWindow) {
+            let geometry = FocusHeroClipWindow.Geometry(viewSize: view.bounds.size)
+            UIView.performWithoutAnimation {
+                if clipWindow.bounds.size != geometry.size { clipWindow.bounds.size = geometry.size }
+                if clipWindow.center != geometry.center { clipWindow.center = geometry.center }
+                host.view.center = geometry.contentCenter(viewSize: view.bounds.size)
+            }
+        }
+    }
+}
+
+/// A rectangular clip whose top edge follows the Showcase viewport motion
+/// while its content stays where the unclipped host put it.
+///
+/// ``FocusHeroRowMotion`` drives `mask` through `transform` (stationary
+/// targets) and a `transform.translation.y` keyframe animation (viewport
+/// path). The layer mirrors both onto `bounds.origin.y`, which shifts its
+/// sublayers back by the same amount, so the rows never move with the clip.
+/// Clipping to an axis-aligned rectangle needs no offscreen pass.
+final class FocusHeroClipWindow: UIView {
+    struct Geometry: Equatable {
+        let size: CGSize
+        let center: CGPoint
+
+        init(viewSize: CGSize) {
+            let overhang = FocusHeroLayout.maskHorizontalOverhang
+            let edgeInset = FocusHeroLayout.fadeBand / 2
+            let height = FocusHeroLayout.screenHeight + FocusHeroLayout.fadeBand - edgeInset
+            size = CGSize(width: viewSize.width + overhang * 2, height: height)
+            center = CGPoint(x: viewSize.width / 2, y: edgeInset + height / 2)
+        }
+
+        /// The untransformed window's origin in its parent's coordinates.
+        var origin: CGPoint { CGPoint(x: center.x - size.width / 2, y: center.y - size.height / 2) }
+
+        func contentCenter(viewSize: CGSize) -> CGPoint {
+            CGPoint(x: viewSize.width / 2 - origin.x, y: viewSize.height / 2 - origin.y)
+        }
+    }
+
+    override class var layerClass: AnyClass { Layer.self }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        clipsToBounds = true
+        backgroundColor = .clear
+        isOpaque = false
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    final class Layer: CALayer {
+        static let followSuffix = ".plozz.clip-follow"
+
+        override var transform: CATransform3D {
+            get { super.transform }
+            set {
+                super.transform = newValue
+                follow(newValue.m42)
+            }
+        }
+
+        override func setAffineTransform(_ m: CGAffineTransform) {
+            super.setAffineTransform(m)
+            follow(m.ty)
+        }
+
+        private func follow(_ ty: CGFloat) {
+            guard bounds.origin.y != ty else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            bounds.origin.y = ty
+            CATransaction.commit()
+        }
+
+        override func add(_ animation: CAAnimation, forKey key: String?) {
+            super.add(animation, forKey: key)
+            guard let key, !key.hasSuffix(Self.followSuffix),
+                  let keyframes = animation as? CAKeyframeAnimation,
+                  keyframes.keyPath == "transform.translation.y",
+                  let mirror = keyframes.copy() as? CAKeyframeAnimation else { return }
+            mirror.keyPath = "bounds.origin.y"
+            super.add(mirror, forKey: key + Self.followSuffix)
+        }
+
+        override func removeAnimation(forKey key: String) {
+            super.removeAnimation(forKey: key)
+            if !key.hasSuffix(Self.followSuffix) {
+                super.removeAnimation(forKey: key + Self.followSuffix)
             }
         }
     }
