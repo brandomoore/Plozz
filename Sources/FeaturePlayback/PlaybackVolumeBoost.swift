@@ -110,10 +110,18 @@ public protocol NativePlaybackGainOutput: AnyObject {
     var appliedAmplitude: Float? { get }
     var onChange: (@MainActor () -> Void)? { get set }
     func set(_ level: Float, replacingSpatialAudio: Bool) -> Bool
+    func suspendForSelection() -> Bool
+    func adoptSelection(from next: any NativePlaybackGainOutput) -> Bool
     func stop()
 }
 
 public typealias NativePlaybackGainReader = @MainActor (AVPlayer, AVPlayerItem, Bool) async throws -> (any NativePlaybackGainOutput)?
+
+public enum NativeGainAssetSource {
+    case playlist(URL)
+    case subtitleWrapper(AVURLAsset, progressive: URL)
+    case repairedPlaylist(AVURLAsset, origin: URL, playlist: Data, initializationURL: URL, initialization: Data)
+}
 
 /// One binding per playing item, including audio-only players with no video surface.
 @MainActor
@@ -121,6 +129,7 @@ public final class NativePlaybackGainSession {
     private weak var player: AVPlayer?
     private weak var item: AVPlayerItem?
     private var output: (any NativePlaybackGainOutput)?
+    private var suspended: (any NativePlaybackGainOutput)?
     private var read: Task<Void, Never>?
     private var observers: [NSKeyValueObservation] = []
     private var selection: NSObjectProtocol?
@@ -154,7 +163,16 @@ public final class NativePlaybackGainSession {
                 if (!selectionChanged || !isHLS), let output = self.output, active == [output.trackID],
                    item.status == .readyToPlay, !player.isExternalPlaybackActive { return }
                 self.read?.cancel()
-                self.output?.stop()
+                if item.status == .readyToPlay, !player.isExternalPlaybackActive {
+                    if let current = self.output {
+                        if current.suspendForSelection() { self.suspended = current }
+                        else { current.stop() }
+                    }
+                } else {
+                    self.suspended?.stop()
+                    self.suspended = nil
+                    self.output?.stop()
+                }
                 self.output = nil
                 changed()
                 guard self.item === item, item.status == .readyToPlay, !player.isExternalPlaybackActive else { return }
@@ -162,11 +180,21 @@ public final class NativePlaybackGainSession {
                     do {
                         let output = try await reader(player, item, isHLS)
                         guard let self, !Task.isCancelled, self.item === item, player.currentItem === item else { return }
-                        self.output = output
-                        output?.onChange = changed
+                        if let suspended = self.suspended, let output, suspended.adoptSelection(from: output) {
+                            self.output = suspended
+                        } else {
+                            self.suspended?.stop()
+                            self.output = output
+                        }
+                        self.suspended = nil
+                        self.output?.onChange = changed
                         changed()
                     } catch {
-                        if !Task.isCancelled { PlozzLog.playback.debug("Could not read the native audio format for Volume Boost") }
+                        if !Task.isCancelled {
+                            self?.suspended?.stop()
+                            self?.suspended = nil
+                            PlozzLog.playback.debug("Could not read the native audio format for Volume Boost")
+                        }
                     }
                 }
             }
@@ -179,6 +207,8 @@ public final class NativePlaybackGainSession {
     }
 
     public func stop() {
+        suspended?.stop()
+        suspended = nil
         read?.cancel()
         read = nil
         observers.removeAll()

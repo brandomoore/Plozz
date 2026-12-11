@@ -23,15 +23,14 @@ enum EngineSelection {
             // URL/IOReader input.
             return .native
         }
-        if let url = request.streamURL, url.isFileURL,
-           url.pathExtension.lowercased() == "movpkg" {
-            // AVAssetDownload packages are OS-managed assets. Legacy progressive
-            // downloads can share this extension but are ordinary media files.
-            let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
-            if isDirectory || !FileManager.default.fileExists(atPath: url.path) {
-                return .native
-            }
-        }
+        if let url = request.streamURL, isDownloadedHLSPackage(url) { return .native }
         return plozzigenAvailable ? .plozzigen : .native
+    }
+
+    static func isDownloadedHLSPackage(_ url: URL) -> Bool {
+        // Legacy progressive downloads can share this extension but are ordinary files.
+        guard url.isFileURL, url.pathExtension.lowercased() == "movpkg" else { return false }
+        return (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true ||
+            !FileManager.default.fileExists(atPath: url.path)
     }
 }

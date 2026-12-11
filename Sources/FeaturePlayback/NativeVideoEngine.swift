@@ -98,6 +98,7 @@ public final class NativeVideoEngine: VideoEngine {
     private var style: SubtitleStyle
     private let boostState: PlaybackVolumeBoost
     @ObservationIgnored private let gainReader: NativePlaybackGainReader?
+    @ObservationIgnored private let makeGainHLSAsset: (@MainActor (NativeGainAssetSource) -> AVURLAsset?)?
     private let nativeGain = NativePlaybackGainSession()
 
     // MARK: Private playback state
@@ -177,7 +178,8 @@ public final class NativeVideoEngine: VideoEngine {
         startsMuted: Bool = false,
         activePictureAnalyzer: (any NativeVideoActivePictureAnalyzing)? = nil,
         playbackPreferences: PlaybackPreferencesStore? = nil,
-        gainReader: NativePlaybackGainReader? = nil
+        gainReader: NativePlaybackGainReader? = nil,
+        makeGainHLSAsset: (@MainActor (NativeGainAssetSource) -> AVURLAsset?)? = nil
     ) {
         self.style = style
         self.authenticatedHTTPResolver = authenticatedHTTPResolver
@@ -186,6 +188,7 @@ public final class NativeVideoEngine: VideoEngine {
         self.activePictureAnalyzer = activePictureAnalyzer
         self.boostState = PlaybackVolumeBoost(preferences: playbackPreferences)
         self.gainReader = gainReader
+        self.makeGainHLSAsset = makeGainHLSAsset
         PlaybackInstrumentation.increment(.nativeEngine)
     }
 
@@ -332,7 +335,10 @@ public final class NativeVideoEngine: VideoEngine {
         if let initializationRepair {
             let loader = StreamingInitializationLoader(repair: initializationRepair)
             streamingInitializationLoader = loader
-            asset = loader.makeAsset()
+            let repaired = loader.makeAsset()
+            asset = makeGainHLSAsset?(.repairedPlaylist(repaired, origin: streamURL,
+                playlist: initializationRepair.playlist, initializationURL: initializationRepair.initializationURL,
+                initialization: initializationRepair.initialization)) ?? repaired
             item = AVPlayerItem(asset: asset)
             HandoffDiagnostics.emit("native ASSET route=provider-initialization-repair empty-sdtp-removed=true")
         } else if let audioURL = request.externalAudioURL {
@@ -378,7 +384,7 @@ public final class NativeVideoEngine: VideoEngine {
         self.player = player
         if let gainReader {
             let hls = !(item.asset is AVComposition)
-                && (subtitleLoader != nil || request.isManifestStream || streamURL.pathExtension.lowercased() == "movpkg")
+                && (subtitleLoader != nil || request.isManifestStream || EngineSelection.isDownloadedHLSPackage(streamURL))
             nativeGain.bind(player: player, item: item, isHLS: hls, reader: gainReader) { [weak self] in self?.refreshBoost() }
         }
         #if os(iOS)
@@ -562,7 +568,7 @@ public final class NativeVideoEngine: VideoEngine {
         subtitleLoader = nil
         guard !request.isManifestStream else {
             HandoffDiagnostics.emit("native ASSET route=provider-manifest")
-            return AVURLAsset(url: streamURL)
+            return makeGainHLSAsset?(.playlist(streamURL)) ?? AVURLAsset(url: streamURL)
         }
         guard !streamURL.isFileURL,
               !injectableSubtitles.isEmpty,
@@ -579,7 +585,8 @@ public final class NativeVideoEngine: VideoEngine {
         let loader = SubtitleInjectingResourceLoader(composer: composer)
         subtitleLoader = loader
         HandoffDiagnostics.emit("native ASSET route=subtitle-wrapper")
-        return loader.makeAsset()
+        let asset = loader.makeAsset()
+        return makeGainHLSAsset?(.subtitleWrapper(asset, progressive: streamURL)) ?? asset
     }
 
     /// Builds an `AVURLAsset` that pairs a **video-only** trailer stream with a

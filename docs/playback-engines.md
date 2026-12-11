@@ -889,8 +889,8 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/431c4872add90e37534404e05cdcd9f3bcb5373f)
-at commit `431c4872add90e37534404e05cdcd9f3bcb5373f`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/92e401b6389d32caaae03003b3106fddd20c49c1)
+at commit `92e401b6389d32caaae03003b3106fddd20c49c1`, integrating upstream
 **7.78.0** (`be269bb8ce92bd983bb9210636accbbc88060b70`).
 Playback diagnostics show `AetherEngine v7.78.0`, read from the linked engine
 rather than a duplicated version constant. The exact fork commit remains in
@@ -905,9 +905,16 @@ spatial consent follows the selected source track; PCM uses the format actually
 served by the muxer. Older systems can decode the selected audio from a local
 remux's cached fragments. For on-demand playback, the opening video timestamp
 of the buffered run anchors boosted audio after a seek. Live playback uses the
-offset stated by the item's first playlist. Direct
-remote HLS has no such cache and requires OS 27 for decoded output. Neither
-path reloads the video, seeks it, or reopens the provider to change gain.
+offset stated by the item's first playlist. For direct HLS on earlier systems,
+the relay indexes the playlists AVPlayer requests and decodes the selected audio
+on a worker. It retains up to 4 MiB of fragment data before Boost and up to
+64 MiB with a reader; evicted fragments can be fetched through the same
+credential scope. Repaired HEVC uses the same initialization as the player.
+A subtitle-wrapped progressive movie is range-read from the original container.
+None of these paths replaces or seeks the playing item to change gain.
+Protected media, receiver-owned playback, and ambiguous rendition matches keep
+native audio. On pre-27 iOS, AVFoundation also does not expose audio samples
+from OS-managed offline HLS packages; ordinary downloaded files are unaffected.
 Software playback reprocesses queued audio from the playhead, including while
 paused, without seeking the video. If a discontinuity or retention limit leaves
 part of the queue unrecoverable, turning Boost off restores original audio from

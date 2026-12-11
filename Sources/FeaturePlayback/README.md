@@ -627,9 +627,11 @@ iOS/tvOS 27, HLS playback can feed boosted samples alongside the original
 picture. The selected soundtrack determines eligibility; alternate tracks need
 not have the same format. Native audio stays on until boosted audio covers the
 playhead, and resumes if the boosted queue runs low. UI work does not feed that queue.
-On older systems, on-demand and live remuxes can feed the same output by decoding
-the selected soundtrack from cached fragments. HLS played directly by AVPlayer
-requires OS 27 for Boost. Changing Boost never reloads the video.
+On older systems, on-demand and live remuxes decode their cached fragments;
+direct HLS decodes the rendition selected by AVPlayer. Changing Boost never
+reloads the video or changes device volume. Protected or receiver-owned audio
+stays native, as does playback when the selected rendition cannot be identified.
+OS-managed offline HLS downloads need iOS 27 for Boost; ordinary files do not.
 On an eligible native spatial track, the first conflict with a nonzero boost
 prompts the viewer. Spatial audio stays intact until they choose **Keep on**.
 This applies the saved boost in multichannel surround on this and future

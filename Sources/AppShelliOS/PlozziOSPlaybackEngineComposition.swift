@@ -17,7 +17,8 @@ enum PlozziOSPlaybackEngineComposition {
                     style: $0,
                     authenticatedHTTPResolver: authenticatedHTTPResolver,
                     activePictureAnalyzer: PlozzigenNativePictureAnalyzer(),
-                    playbackPreferences: playbackPreferences, gainReader: PlozzigenNativeGain.read
+                    playbackPreferences: playbackPreferences, gainReader: PlozzigenNativeGain.read,
+                    makeGainHLSAsset: PlozzigenNativeGain.makeHLSAsset
                 )
             },
             makePlozzigen: {

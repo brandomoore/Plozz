@@ -1522,6 +1522,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     nonisolated static func applyLiveOutputPolicy(_ policy: LiveChannelOutputPolicy, to options: inout LoadOptions) {
+        options.preparesNativeHLSVolumeGain = !policy.sharesAudioSession
         #if os(tvOS)
         options.displayCriteriaOwner = policy.suppressesDisplayMatching ? .host : .engine
         #endif
@@ -1982,8 +1983,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     private func restoreVolumeBoostIfReady() {
         guard !outputLoadInProgress else { return }
         if !liveOutputPolicy.sharesAudioSession, let player = engine.nativeAudioOnlyPlayer, let item = player.currentItem {
-            let ext = (item.asset as? AVURLAsset)?.url.pathExtension.lowercased()
-            radioGain.bind(player: player, item: item, isHLS: ext == "m3u8" || ext == "movpkg",
+            radioGain.bind(player: player, item: item, isHLS: NativeItemVolumeGain.isHLS(item),
                            reader: PlozzigenNativeGain.read) { [weak self] in self?.restoreVolumeBoostIfReady() }
         } else {
             radioGain.stop()
