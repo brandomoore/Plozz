@@ -183,6 +183,30 @@ extension MediaSourceInfo {
         return quality.permitsOriginal(bitrate: Bitrate, width: video?.Width, height: video?.Height)
     }
 
+    /// Accept a server-issued HLS offer only when both selected streams can be copied.
+    func copyOnlyHLSURL(original: MediaSourceInfo, audio: MediaTrack?) -> String? {
+        guard let TranscodingUrl, var url = URLComponents(string: TranscodingUrl),
+              url.path.lowercased().hasSuffix(".m3u8"),
+              let videoCodec = original.MediaStreams?.first(where: { $0.Type == "Video" })?.Codec?.lowercased(),
+              let audioCodec = audio?.codec?.lowercased() else { return nil }
+        var query = url.queryItems ?? []
+        func values(_ key: String) -> [String] {
+            query.filter { $0.name.caseInsensitiveCompare(key) == .orderedSame }
+                .compactMap { $0.value?.lowercased() }
+        }
+        for (key, codec) in [("VideoCodec", videoCodec), ("AudioCodec", audioCodec)] {
+            let offered = values(key).flatMap { $0.split(separator: ",").map(String.init) }
+            guard offered.contains(codec) || offered.contains("copy") else { return nil }
+        }
+        guard !values("AllowVideoStreamCopy").contains("false"), !values("AllowAudioStreamCopy").contains("false"),
+              !values("SubtitleMethod").contains("encode"),
+              !values("Static").contains("true") else { return nil }
+        query.removeAll { ["videocodec", "audiocodec"].contains($0.name.lowercased()) }
+        query += [.init(name: "VideoCodec", value: "copy"), .init(name: "AudioCodec", value: "copy")]
+        url.queryItems = query
+        return url.string
+    }
+
     /// Apply bounds to the server-issued rendition, never to an original-file URL.
     func boundedTranscodingURL(
         _ options: StreamingPlaybackOptions, supportsHEVC: Bool, forceVideoTranscode: Bool = false,

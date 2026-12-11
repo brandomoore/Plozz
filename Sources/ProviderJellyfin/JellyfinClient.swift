@@ -1460,7 +1460,10 @@ public struct JellyfinClient: Sendable {
         let enableDirectPlay: Bool?
         let enableDirectStream: Bool?
         let allowStreamCopy: Bool?
-        let copyOnly = mode == .remux && streaming?.usesSystemVideoPresentation == true
+        // Jellyfin negotiates even copy-only HLS via its transcoding profile.
+        // PlaybackInfo obtains an offer; the provider pins both codecs to copy
+        // before opening it. Keep Emby's existing direct-stream negotiation.
+        let copyOnly = providerKind == .emby && mode == .remux && streaming?.usesSystemVideoPresentation == true
         // Target a specific version when one was chosen; otherwise the server
         // returns every source and picks its default.
         if let mediaSourceID {

@@ -186,7 +186,9 @@ On iOS 26.4 and later, playable rows request system video presentation; the
 system decides whether to show video or fall back to Now Playing. Verify an
 actual picture on HomeView separately from library visibility. On Jellyfin and
 Emby, HomeView prefers the original file. For Matroska or an HEVC tag that
-needs repair, it requests a remux with transcoding disabled. Verify that
+needs repair, it requests a remux. Jellyfin negotiates HLS using its
+transcoding profile, but the playback URL must request both video and audio
+stream copy; an offer requiring a codec change is not used for repair. Verify that
 compatible MP4 files still direct play.
 
 Normal builds need no Java disc runtime. See

@@ -1859,16 +1859,23 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
             && (container.contains("matroska") || container.contains("mkv") || Self.shouldRequestHvc1Remux(source))
         if !forceTranscode, legacyRepair || externalRepair {
             let selectedSourceID = source.Id ?? mediaSourceID
-            if let remuxInfo = try? await client.playbackInfo(
-                userID: session.userID,
-                itemID: itemID,
-                mediaSourceID: selectedSourceID,
-                mode: .remux, streaming: externalRepair ? streaming : nil
-            ) {
+            do {
+                let remuxInfo = try await client.playbackInfo(
+                    userID: session.userID, itemID: itemID, mediaSourceID: selectedSourceID,
+                    mode: .remux, streaming: externalRepair ? streaming : nil
+                )
+                var candidate = Self.selectSource(selectedSourceID, for: itemID, in: remuxInfo.MediaSources)
+                // Jellyfin can advertise HLS through TranscodingUrl while setting
+                // SupportsDirectStream to false for its separate HTTP direct-stream path.
+                if externalRepair, kind == .jellyfin {
+                    let url = candidate?.copyOnlyHLSURL(original: originalSource, audio: streaming?.audioTrack)
+                    candidate?.TranscodingUrl = url
+                } else if externalRepair, candidate?.SupportsDirectStream != true {
+                    candidate = nil
+                }
                 if remuxInfo.streamingError == nil,
-                   let remuxSource = Self.selectSource(selectedSourceID, for: itemID, in: remuxInfo.MediaSources),
-                   remuxSource.Id == source.Id, remuxSource.TranscodingUrl != nil,
-                   !externalRepair || remuxSource.SupportsDirectStream == true {
+                   let remuxSource = candidate,
+                   remuxSource.Id == source.Id, remuxSource.TranscodingUrl != nil {
                     if let previousSession = pendingSessionID, previousSession != remuxInfo.PlaySessionId {
                         await releaseStreamingEncoding(previousSession)
                     }
@@ -1879,6 +1886,11 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
                 } else if let rejectedSession = remuxInfo.PlaySessionId, rejectedSession != pendingSessionID {
                     await releaseStreamingEncoding(rejectedSession)
                 }
+                if externalRepair {
+                    HandoffDiagnostics.emit("homeview COPY_REPAIR accepted=\(didRemux) offeredURL=\(remuxInfo.MediaSources.contains { $0.TranscodingUrl != nil }) serverError=\(remuxInfo.streamingError != nil)")
+                }
+            } catch {
+                if externalRepair { HandoffDiagnostics.emit("homeview COPY_REPAIR negotiationFailed=true") }
             }
             try Task.checkCancellation()
         }

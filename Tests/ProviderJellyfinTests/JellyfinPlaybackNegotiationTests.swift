@@ -7,17 +7,18 @@ import XCTest
 final class JellyfinPlaybackNegotiationTests: XCTestCase {
     func testHomeViewRequestsCopyOnlyRepairWithoutForcingAnEncode() async throws {
         for (container, tag, external, offeredCopy, expectsRemux) in [
-            ("mkv", "hvc1", true, true, true), ("mp4", "hev1", true, true, true),
+            ("mkv", "hvc1", true, true, true), ("mov", "hev1", true, true, true),
             ("mp4", "hvc1", true, true, false), ("mp4", "hev1", false, true, false),
             ("mkv", "hvc1", true, false, false)
         ] {
             let original = """
             {"PlaySessionId":"direct","MediaSources":[{"Id":"version","Container":"\(container)",
-             "SupportsDirectPlay":true,"MediaStreams":[{"Type":"Video","Index":0,"Codec":"hevc","CodecTag":"\(tag)"}]}]}
+             "SupportsDirectPlay":true,"MediaStreams":[{"Type":"Video","Index":0,"Codec":"hevc","CodecTag":"\(tag)"},
+             {"Type":"Audio","Index":1,"Codec":"aac","IsDefault":true}]}]}
             """
             let rendition = """
             {"PlaySessionId":"rendition","MediaSources":[{"Id":"version","Container":"mp4",
-             "SupportsDirectStream":\(offeredCopy),"TranscodingUrl":"/Videos/movie/master.m3u8"}]}
+             "SupportsDirectStream":false,"TranscodingUrl":"/Videos/movie/master.m3u8?VideoCodec=\(offeredCopy ? "hevc,h264" : "h264")&AudioCodec=aac&MediaSourceId=version"}]}
             """
             let http = fixtureHTTP(decisions: [original, rendition])
             var options = StreamingPlaybackOptions(quality: .original)
@@ -30,9 +31,15 @@ final class JellyfinPlaybackNegotiationTests: XCTestCase {
             if requestedRepair {
                 let data = try XCTUnwrap(http.sentBodies["/Items/movie/PlaybackInfo"])
                 let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-                XCTAssertEqual(body["EnableTranscoding"] as? Bool, false)
+                XCTAssertEqual(body["EnableTranscoding"] as? Bool, true)
                 XCTAssertEqual(body["EnableDirectStream"] as? Bool, true)
                 XCTAssertEqual(releasedSessions(http), [expectsRemux ? "direct" : "rendition"])
+                if expectsRemux {
+                    guard case .authenticatedHTTP(let locator) = result.playbackSource else { return XCTFail("Missing HLS resource") }
+                    for key in ["VideoCodec", "AudioCodec"] {
+                        XCTAssertEqual(locator.resource.queryItems.filter { $0.name == key }.map(\.value), ["copy"])
+                    }
+                }
             }
         }
     }
