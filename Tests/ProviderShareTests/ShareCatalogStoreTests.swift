@@ -1314,6 +1314,39 @@ final class ShareCatalogStoreTests: XCTestCase {
         XCTAssertEqual(ShareCatalogID.sortTitle(from: "  THE   Thing  "), "thing")
     }
 
+    func testLeadingApostrophesInFreshAndPreviouslyIndexedLibraries() async throws {
+        let fixture = ShareCatalogSQLiteFixture()
+        defer { fixture.cleanup() }
+        let movieTitle = "The 'Burbs", showTitle = "The ’Burbs"
+        func checkPages(_ store: ShareCatalogStore) async {
+            for direction in [SortDirection.ascending, .descending] {
+                let sort = CoreModels.SortDescriptor(field: .name, direction: direction)
+                let offset = direction == .ascending ? 2 : 1
+                let movies = await store.movies(offset: offset, limit: 1, sort: sort)
+                let series = await store.series(in: .tv, offset: offset, limit: 1, sort: sort)
+                XCTAssertEqual(movies.map(\.title), [movieTitle])
+                XCTAssertEqual(series.map(\.title), [showTitle])
+                XCTAssertEqual((movies + series).map(MediaItemSortOrder.alphabetBucket), ["B", "B"])
+            }
+        }
+        do {
+            let store = fixture.makeStore()
+            let controls = ["Alpha", "Bravo", "Delta"]
+            await store.upsert(
+                (controls + [movieTitle]).map { movie("\($0).mkv", title: $0, year: nil) } +
+                (controls + [showTitle]).map { episode("\($0)/E01.mkv", series: $0, season: 1, episode: 1) },
+                scanID: 1
+            )
+            await checkPages(store)
+        }
+        try fixture.execute("""
+            UPDATE assets SET sort_title=char(39) || 'burbs' WHERE title='The ''Burbs';
+            UPDATE assets SET sort_title='’burbs' WHERE series_title='The ’Burbs';
+            DELETE FROM meta WHERE key='leading_sort_apostrophes_v1';
+            """)
+        await checkPages(fixture.makeStore())
+    }
+
     func testAnimeAndTvLibrariesAreSeparate() async {
         let store = ShareCatalogStore(accountKey: "a", directory: tempDir())
         await store.upsert([

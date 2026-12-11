@@ -150,6 +150,8 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
     public var seekWithoutPausing: Bool
     /// A light tap on the Apple TV remote controls transport visibility.
     public var showsControlsOnTap: Bool
+    /// A fixed-time jump on Apple TV leaves an already-hidden transport hidden.
+    public var jumpWithoutShowingControls: Bool
 
     /// Whether finishing an episode automatically starts the next one.
     ///
@@ -246,6 +248,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         syncWatchAcrossServers: Bool = true,
         seekWithoutPausing: Bool = true,
         showsControlsOnTap: Bool = true,
+        jumpWithoutShowingControls: Bool = true,
         autoPlayNextEpisode: Bool = true,
         autoPlayNextPlaylistItem: Bool = true,
         showUpNextCard: Bool = true,
@@ -295,6 +298,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
         self.syncWatchAcrossServers = syncWatchAcrossServers
         self.seekWithoutPausing = seekWithoutPausing
         self.showsControlsOnTap = showsControlsOnTap
+        self.jumpWithoutShowingControls = jumpWithoutShowingControls
         self.autoPlayNextEpisode = autoPlayNextEpisode
         self.autoPlayNextPlaylistItem = autoPlayNextPlaylistItem
         self.showUpNextCard = showUpNextCard
@@ -483,6 +487,7 @@ public extension PlaybackSettings {
         case syncWatchAcrossServers
         case seekWithoutPausing
         case showsControlsOnTap
+        case jumpWithoutShowingControls
         case autoPlayNextEpisode
         case autoPlayNextPlaylistItem
         case showUpNextCard
@@ -610,6 +615,8 @@ public extension PlaybackSettings {
             .flatMap { $0 } ?? defaults.seekWithoutPausing
         self.showsControlsOnTap = try container.decodeIfPresent(Bool.self, forKey: .showsControlsOnTap)
             ?? defaults.showsControlsOnTap
+        self.jumpWithoutShowingControls = try container.decodeIfPresent(Bool.self, forKey: .jumpWithoutShowingControls)
+            ?? defaults.jumpWithoutShowingControls
         // Defaults ON for upgrading installs, which is the behaviour they already
         // had — this setting only ever takes something away.
         self.autoPlayNextEpisode =
@@ -716,6 +723,7 @@ public extension PlaybackSettings {
         try container.encode(syncWatchAcrossServers, forKey: .syncWatchAcrossServers)
         try container.encode(seekWithoutPausing, forKey: .seekWithoutPausing)
         try container.encode(showsControlsOnTap, forKey: .showsControlsOnTap)
+        try container.encode(jumpWithoutShowingControls, forKey: .jumpWithoutShowingControls)
         try container.encode(autoPlayNextEpisode, forKey: .autoPlayNextEpisode)
         try container.encode(autoPlayNextPlaylistItem, forKey: .autoPlayNextPlaylistItem)
         try container.encode(showUpNextCard, forKey: .showUpNextCard)

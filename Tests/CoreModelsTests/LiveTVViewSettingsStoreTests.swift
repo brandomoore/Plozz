@@ -92,14 +92,29 @@ final class LiveTVViewSettingsStoreTests: XCTestCase {
         XCTAssertFalse(LiveTVViewSettingsStore(defaults: defaults).load().allowsAutomaticPreview)
     }
 
-    func testPreviouslyAnsweredProfilesDoNotPromptAgainOrMoveVideoToTheCorner() {
-        for enabled in [false, true] {
+    func testUpgradedProfilesNeedAnExplicitStyleChoiceEvenIfAnOlderBuildSavedAStyle() {
+        let upgrades: [(enabled: Bool, style: LiveTVPreviewStyle?)] = [
+            (true, nil), (false, nil), (true, .behindGuide), (true, .topRight), (false, .off)
+        ]
+        for (enabled, legacyStyle) in upgrades {
             let defaults = makeDefaults()
-            defaults.set(true, forKey: LiveTVViewSettingsStore.hasChosenAutoPreviewKey)
+            defaults.set(true, forKey: "com.plozz.liveTV.view.hasChosenAutoPreview")
             defaults.set(enabled, forKey: LiveTVViewSettingsStore.autoPreviewKey)
-            let settings = LiveTVViewSettingsStore(defaults: defaults).load()
-            XCTAssertTrue(settings.hasChosenAutoPreview)
-            XCTAssertEqual(settings.previewStyle, enabled ? .behindGuide : .off)
+            defaults.set(legacyStyle?.rawValue, forKey: LiveTVViewSettingsStore.previewStyleKey)
+            let store = LiveTVViewSettingsStore(defaults: defaults)
+            var settings = store.load()
+            XCTAssertFalse(settings.hasChosenAutoPreview)
+            XCTAssertFalse(settings.allowsAutomaticPreview)
+            settings.favoritesOnly = true
+            store.save(settings)
+            settings = store.load()
+            XCTAssertEqual(settings.previewStyle, legacyStyle ?? (enabled ? .behindGuide : .off))
+            XCTAssertFalse(settings.hasChosenAutoPreview)
+            settings.choosePreviewStyle(.topRight)
+            store.save(settings)
+            let reopened = LiveTVViewSettingsStore(defaults: defaults).load()
+            XCTAssertTrue(reopened.hasChosenAutoPreview)
+            XCTAssertEqual(reopened.previewStyle, .topRight)
         }
     }
 

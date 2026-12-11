@@ -76,7 +76,7 @@ struct ScrubBar: View {
             // curve, while the cluster carrying it translated on the reveal's spring.
             // A thin line growing about its centre while sliding reads as arriving
             // from the wrong direction entirely.
-            let focused = model.controlsVisible && (!model.controlBarVisible || model.controlBar.infoCardOpen)
+            let focused = (model.controlsVisible || model.showsJumpTimeline) && (!model.controlBarVisible || model.controlBar.infoCardOpen)
             let barHeight = focused ? Self.focusedBarHeight : Self.restingBarHeight
             let knobWidth: CGFloat = focused ? 8 : 4
             let knobHeight: CGFloat = focused ? (model.isScrubbing ? 40 : 32) : barHeight
@@ -186,7 +186,7 @@ struct PlayerTimelineTimes: View {
 
     var body: some View {
         PlayerClockTimeline(
-            model: model, enabled: model.timelineClock.isEnabled && !model.isScrubbing,
+            model: model, enabled: model.timelineClock.isEnabled && !model.isScrubbing && !model.showsJumpTimeline,
             paused: !model.controlsVisible
         ) { clock in
             labels(clock: clock)

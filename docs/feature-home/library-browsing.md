@@ -113,6 +113,12 @@ are lowercase; an empty login becomes `guest`. Keep subfolder case and include
 access token. See the [reference encoder](../../Sources/CoreModels/MediaDeepLink.swift)
 and [share ID construction](../../Sources/AppRuntime/MediaShareAccountConfigurationService.swift).
 
+## Sort titles by name
+
+When Plozz derives a sort name, it ignores leading apostrophes: *The ’Burbs*
+sorts under **B** in either direction. Display titles and explicit sort names
+are unchanged. Server-paged libraries use the server’s own ordering.
+
 ## Sort TV shows by their newest episode addition
 
 In a TV library’s Browse grid, **Last Episode Date Added** puts a show first

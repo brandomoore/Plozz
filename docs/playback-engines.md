@@ -1518,6 +1518,14 @@ On demand, `loading.positionSeconds` is the effective start passed to the engine
 after resume rewind. `firstFrame` and `stopped` record the engine clock in whole
 seconds only when it is ready. Native failure snapshots distinguish an item
 with no buffered media at capture time from a missing or unread item.
+Network-file failures in both the error details and the submitted journal distinguish
+source resolution, a failed byte read, and a player failure without an outstanding
+read error. They record whether bytes reached the player, a fixed classification
+of the file prefix (for example EBML or HTML), and any available demux error code.
+WebDAV evidence identifies the last opening request or failed read,
+its HTTP status, redirect/delivery mode, requested and returned ranges, byte counts
+and validator checks. Missing fields mean no observation, not a successful check.
+No URLs, filenames, header values, media bytes or raw errors are exported.
 Stalls, rebuffering and stops include available pipeline counters, including
 dropped video frames; the journal's `discarded` count refers to diagnostic
 entries, not frames. A missing journal before first playback is normal;

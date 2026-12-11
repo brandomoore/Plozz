@@ -113,6 +113,7 @@ struct NativeSidebarDetailFixture: View {
             if let app { RootView(appState: app) } else { ProgressView() }
         }
         .environment(searchInbox)
+        .task { FocusTrailRecorder.shared.start() }
         .task {
             let key = "PLOZZ_FIXTURE_DICTATED_SEARCH"
             guard ProcessInfo.processInfo.environment[key] != nil else { return }

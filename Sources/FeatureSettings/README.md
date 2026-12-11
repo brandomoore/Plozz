@@ -1341,7 +1341,9 @@ watch history and planning-list behavior are documented in
   Pages opened from More use their existing stack's single navigation bar: Back,
   an inline title, and page actions share one row. The outer More bar is hidden
   only while showing a destination and restored on return. Direct tabs keep their
-  normal title styles; deeper pages keep their own back navigation.
+  normal title styles; deeper pages keep their own back navigation. When a
+  navigation edit moves a page out of More, it loses its More Back button
+  even if UIKit's hidden More stack still holds the page.
   The bridge matches an existing controller to its native `UITab` through
   `controller.tab`. It identifies direct pages by their visible bar items and
   attached controllers, without asking tabs to create pages during layout or
@@ -1527,6 +1529,9 @@ watch history and planning-list behavior are documented in
   Live TV and Libraries, then Appearance, Screens & Navigation, Trackers and Language.
   Appearance, Screens & Navigation and Trackers retain concise explanatory subtitles.
   Artwork remains profile-owned; Metadata Providers remains shared under Everyone.
+  Artwork's Metadata Providers row opens a nested page, so Back returns to Artwork and
+  that row; Metadata's Artwork shortcut still replaces the stack, so moving between
+  the two never grows it.
   Kids profiles retain their existing parental authorization and household restrictions.
   About uses the standard uniform panel inset around its version, description,
   release notes and Privacy Policy button. The version row shows Plozzy in blue

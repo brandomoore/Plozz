@@ -361,6 +361,43 @@ final class PlayerScrubInputTests: XCTestCase {
         XCTAssertFalse(model.isPaused)
     }
 
+    func testIntervalJumpRevealsControlsWhenTimelineOnlyJumpsAreTurnedOff() {
+        let (controller, model, recorder) = makeInput()
+        defer { controller.viewDidDisappear(false) }
+        model.skipGesture.jumpWithoutShowingControls = false
+        controller.handleRight()
+        XCTAssertEqual(recorder.targets, [110])
+        XCTAssertTrue(model.controlsVisible)
+        XCTAssertTrue(model.skipGesture.hintVisible)
+        XCTAssertTrue(model.skipGesture.hintForward)
+        XCTAssertFalse(model.showsJumpTimeline)
+    }
+
+    func testDefaultJumpsUseRegularHintWithoutRevealingControls() {
+        let (controller, model, recorder) = makeInput()
+        defer { controller.viewDidDisappear(false) }
+        model.currentSeconds = 15
+        controller.handleLeft()
+        controller.handleLeft()
+        controller.handleLeft()
+        XCTAssertEqual(recorder.targets, [5, 0])
+        XCTAssertTrue(model.showsJumpTimeline)
+        XCTAssertTrue(model.skipGesture.hintVisible)
+        XCTAssertFalse(model.skipGesture.hintForward)
+        XCTAssertEqual(model.displaySeconds, 0)
+        controller.handleRight()
+        XCTAssertTrue(model.skipGesture.hintForward)
+        XCTAssertFalse(model.controlsVisible)
+        controller.handleSurfaceTap()
+        XCTAssertTrue(model.controlsVisible)
+        XCTAssertFalse(model.showsJumpTimeline)
+        controller.handleRight()
+        XCTAssertEqual(recorder.targets.last, 20)
+        XCTAssertTrue(model.controlsVisible)
+        XCTAssertTrue(model.skipGesture.hintVisible)
+        XCTAssertFalse(model.showsJumpTimeline)
+    }
+
     func testDisablingRemoteTapsLeavesHiddenAndVisibleControlsAlone() {
         let (controller, model, _) = makeInput()
         defer { controller.viewDidDisappear(false) }

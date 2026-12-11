@@ -1,5 +1,6 @@
 import Foundation
 import SQLite3
+import CoreModels
 import CoreNetworking
 
 /// The actor-confined SQLite handle for one share catalog: it owns `open`, `close`,
@@ -442,6 +443,15 @@ final class CatalogConnection {
         END;
         """)
         apply("PRAGMA user_version=4;")
+        // Incremental scans skip unchanged directories, so repair their stored keys locally.
+        if !hasMetaFlag("leading_sort_apostrophes_v1") {
+            guard runUpdate("""
+                UPDATE assets SET sort_title=ltrim(sort_title, ?1)
+                WHERE ltrim(sort_title, ?1) NOT IN ('', sort_title);
+                """, bind: { Self.bindText($0, 1, MediaItemSortOrder.leadingApostrophes) })
+            else { return false }
+            apply("INSERT INTO meta(key, value) VALUES('leading_sort_apostrophes_v1', '1');")
+        }
         // One-shot repair: `attempts` was inflated by a bug, not by real background
         // retries. The fast-track path (an item the user opened) intentionally
         // ignores the retry cap, but it was reached through `ShareProvider.item(id:)`
@@ -519,6 +529,7 @@ final class CatalogConnection {
         guard hasMatchTrigger, requiredTables.isSubset(of: presentTables) else { return false }
         return hasColumn(table: "assets", column: "movie_group_key")
             && hasColumn(table: "local_artwork_files", column: "catalog_artwork_id")
+            && hasMetaFlag("leading_sort_apostrophes_v1")
     }
 
     private func open(flags: Int32) -> Bool {

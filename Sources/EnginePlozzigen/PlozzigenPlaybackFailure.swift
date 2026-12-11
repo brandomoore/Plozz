@@ -2,8 +2,72 @@ import AetherEngine
 import CoreModels
 import FeaturePlayback
 import Foundation
+import MediaTransportCore
 
 enum PlozzigenPlaybackFailure {
+    static func networkFileReason(_ error: Error) -> NetworkFilePlaybackEvidence.Reason {
+        if error is CancellationError { return .cancelled }
+        guard let error = error as? MediaTransportError else { return .other }
+        switch error {
+        case .invalidInput: return .invalidInput
+        case .unsupportedCapability: return .unsupportedCapability
+        case .unsupportedRange: return .unsupportedRange
+        case .authentication: return .authentication
+        case .trust: return .trust
+        case .permissionDenied: return .permissionDenied
+        case .protocolViolation: return .protocolViolation
+        case .timeout: return .timeout
+        case .resourceBusy: return .resourceBusy
+        case .sourceChanged: return .sourceChanged
+        case .cancelled: return .cancelled
+        case .transport: return .transport
+        }
+    }
+
+    static func networkFileError(_ error: Error, stage: NetworkFilePlaybackEvidence.Stage) -> NetworkFilePlaybackEvidence {
+        var evidence = NetworkFilePlaybackEvidence(stage: stage)
+        evidence.reason = networkFileReason(error)
+        if case .transport(let code) = error as? MediaTransportError {
+            evidence.transportCode = Int32(exactly: code)
+        } else if let error = error as? URLError {
+            evidence.reason = error.code == .cancelled ? .cancelled : .transport
+            evidence.transportCode = Int32(exactly: error.code.rawValue)
+        }
+        return evidence
+    }
+
+    static func addDecoderEvidence(to evidence: inout NetworkFilePlaybackEvidence, info: PlaybackErrorInfo?, error: Error?) {
+        if let code = info?.ffmpegErrorCode, code < 0 { evidence.ffmpegCode = Int32(exactly: code) }
+        guard let error else { return }
+        // A thrown demux error can precede publication of engine.errorInfo.
+        var underlying: NSError? = error as NSError
+        for _ in 0..<6 {
+            guard let current = underlying else { break }
+            if current.domain == "AetherEngine.DemuxerError" {
+                if let code = current.userInfo["AetherFFmpegErrorCode"] as? Int, code < 0 {
+                    evidence.ffmpegCode = Int32(exactly: code)
+                }
+                if evidence.stage == .engine {
+                    switch current.code {
+                    case 0: evidence.reason = .demuxOpen
+                    case 1: evidence.reason = .demuxStreamInfo
+                    case 2: evidence.reason = .demuxRead
+                    default: break
+                    }
+                }
+                break
+            }
+            underlying = current.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        if evidence.stage == .engine, let engineError = error as? AetherEngineError {
+            switch engineError {
+            case .noVideoStream: evidence.reason = .noVideoStream
+            case .noAudioStream: evidence.reason = .noAudioStream
+            default: break
+            }
+        }
+    }
+
     static func classify(
         _ info: PlaybackErrorInfo?, fallbackError: Error? = nil
     ) -> StreamingPlaybackFailure? {

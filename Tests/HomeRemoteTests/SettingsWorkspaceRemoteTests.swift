@@ -3592,7 +3592,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
         try focus(section("playback", in: app), in: app)
         XCUIRemote.shared.press(.select)
         var trailingEdge: CGFloat?
-        for label in ["Show at least", "Skip backward", "Skip forward", "Rewind on resume"] {
+        for label in ["Show at least", "Jump back", "Jump forward", "Rewind on resume"] {
             let stepper = app.buttons[label]
             XCTAssertTrue(stepper.waitForExistence(timeout: 5), app.debugDescription)
             try focus(stepper, in: app)
@@ -3632,7 +3632,7 @@ final class SettingsWorkspaceRemoteTests: XCTestCase {
             XCTAssertFalse(hasFocus(stepper), "Up must remain native navigation.")
         }
         XCTAssertEqual(
-            app.staticTexts["Skip backward"].firstMatch.frame.height,
+            app.staticTexts["Jump back"].firstMatch.frame.height,
             app.staticTexts["Rewind on resume"].firstMatch.frame.height, accuracy: 1
         )
         #else

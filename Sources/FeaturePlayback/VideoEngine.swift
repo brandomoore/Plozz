@@ -149,6 +149,7 @@ public protocol VideoEngine: AnyObject {
     var isSessionReloading: Bool { get }
     var maximumPlaybackSpeed: Double { get }
     var streamingFailure: StreamingPlaybackFailure? { get }
+    var networkFilePlaybackEvidence: NetworkFilePlaybackEvidence? { get }
     var streamingOutputDynamicRange: SourceDynamicRange? { get }
     var streamingOutputVideoCodec: DirectPlayVideoCodec? { get }
     var diagnosticRoute: PlaybackFailureEvidence.Route? { get }
@@ -471,6 +472,7 @@ public extension VideoEngine {
     func updateFrameSubtitlePresentation(eligible: Bool, offset: Double) -> Bool { false }
     func supportsSubtitleTimingAdjustments(for track: MediaTrack) -> Bool { true }
     var streamingFailure: StreamingPlaybackFailure? { nil }
+    var networkFilePlaybackEvidence: NetworkFilePlaybackEvidence? { nil }
     var streamingOutputDynamicRange: SourceDynamicRange? { nil }
     var streamingOutputVideoCodec: DirectPlayVideoCodec? { nil }
     var diagnosticRoute: PlaybackFailureEvidence.Route? { nil }

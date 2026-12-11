@@ -2,9 +2,37 @@
 import Foundation
 import os
 import AetherEngine
+import CoreModels
 import MediaTransportCore
 
 public typealias TransportByteSource = MediaTransportByteSource
+
+private struct FailedTransportRead: Error {
+    let evidence: NetworkFilePlaybackEvidence
+
+    static func read(_ cursor: MediaTransportSourceCursor, offset: Int64, length: Int) async throws -> Data {
+        let capture = NetworkFileRequestCapture()
+        do {
+            return try await NetworkFileRequestCapture.$current.withValue(capture) {
+                try await cursor.read(at: offset, length: length)
+            }
+        } catch {
+            var evidence = PlozzigenPlaybackFailure.networkFileError(error, stage: .read)
+            evidence.offset = offset
+            evidence.length = length
+            evidence.request = capture.snapshot
+            throw Self(evidence: evidence)
+        }
+    }
+
+    static func evidence(_ error: Error, offset: Int64, length: Int) -> NetworkFilePlaybackEvidence? {
+        var evidence = (error as? Self)?.evidence ?? PlozzigenPlaybackFailure.networkFileError(error, stage: .read)
+        guard evidence.reason != .cancelled else { return nil }
+        evidence.offset = evidence.offset ?? offset
+        evidence.length = evidence.length ?? length
+        return evidence
+    }
+}
 
 private final class TransportInflightRead: @unchecked Sendable {
     private struct State {
@@ -88,14 +116,14 @@ private final class TransportRangePipeline: @unchecked Sendable {
         let epoch: UUID
         let offset: Int64
         let length: Int
-        let onFailure: @Sendable () -> Void
+        let onFailure: @Sendable (NetworkFilePlaybackEvidence?) -> Void
         var task: Task<Void, Never>?
         var result: Result<Data, Error>?
         var cancelled = false
         var borrowed = false
 
         init(owner: UUID, epoch: UUID, offset: Int64, length: Int,
-             onFailure: @escaping @Sendable () -> Void) {
+             onFailure: @escaping @Sendable (NetworkFilePlaybackEvidence?) -> Void) {
             self.owner = owner
             self.epoch = epoch
             self.offset = offset
@@ -136,7 +164,7 @@ private final class TransportRangePipeline: @unchecked Sendable {
     func read(
         owner: UUID, epoch: UUID, cursor: MediaTransportSourceCursor,
         offset: Int64, length: Int, maximumRangeBytes: Int, byteSize: Int64,
-        isCurrent: () -> Bool, onFailure: @escaping @Sendable () -> Void,
+        isCurrent: () -> Bool, onFailure: @escaping @Sendable (NetworkFilePlaybackEvidence?) -> Void,
         consume: (Data, Int64) -> Int32
     ) -> Int32 {
         condition.lock()
@@ -242,7 +270,7 @@ private final class TransportRangePipeline: @unchecked Sendable {
     private func start(
         owner: UUID, epoch: UUID, cursor: MediaTransportSourceCursor,
         offset: Int64, length: Int, byteSize: Int64,
-        onFailure: @escaping @Sendable () -> Void
+        onFailure: @escaping @Sendable (NetworkFilePlaybackEvidence?) -> Void
     ) -> Slot {
         let slot = Slot(owner: owner, epoch: epoch, offset: offset, length: length, onFailure: onFailure)
         slots.append(slot)
@@ -252,7 +280,7 @@ private final class TransportRangePipeline: @unchecked Sendable {
             let result: Result<Data, Error>
             do {
                 try Task.checkCancellation()
-                let data = try await cursor.read(at: offset, length: length)
+                let data = try await FailedTransportRead.read(cursor, offset: offset, length: length)
                 try Task.checkCancellation()
                 guard data.count <= length else {
                     throw MediaTransportError.protocolViolation(reason: "source exceeded requested read length")
@@ -284,10 +312,10 @@ private final class TransportRangePipeline: @unchecked Sendable {
                     probes.append((slot.owner, slot.offset, data))
                     if probes.count > Self.maximumProbes { probes.removeFirst() }
                 }
-            case .failure:
+            case .failure(let error):
                 // Failure is terminal for this reader epoch, even if it arrived
                 // speculatively. Never turn rejection/truncation into EOF/retry.
-                slot.onFailure()
+                slot.onFailure(FailedTransportRead.evidence(error, offset: slot.offset, length: slot.length))
                 for other in slots where other.owner == slot.owner && other.epoch == slot.epoch
                     && other !== slot && other.result == nil && !other.cancelled {
                     other.cancelled = true
@@ -371,6 +399,9 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
         var pipelineEpoch = UUID()
         var pipelineDemand: UUID?
         var pipelineFailed = false
+        var failureEvidence: NetworkFilePlaybackEvidence?
+        var deliveredBytes = false
+        var prefix: NetworkFilePlaybackEvidence.Prefix?
         var pipelineWindowEnd: Int64 = -1
         var pipelineWindowSize = 0
 
@@ -404,6 +435,18 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
     private let pipelineOwner = UUID()
     private let readerState = OSAllocatedUnfairLock(initialState: ReaderState())
     private let avseekSize: Int32 = 65_536
+
+    var playbackEvidence: NetworkFilePlaybackEvidence {
+        readerState.withLock { state in
+            var evidence = state.failureEvidence ?? .init(stage: .engine)
+            evidence.fileSize = lease.byteSize
+            evidence.prepared = usesPreparedSource
+            evidence.deliveredBytes = state.deliveredBytes
+            evidence.prefix = state.prefix
+            evidence.transport = MediaShareTransportKind(mediaShareScheme: resolvedSource?.transportIdentifier)
+            return evidence
+        }
+    }
 
     /// Existing window/chunk limits remain unchanged for transports that do not
     /// advertise efficient larger requests.
@@ -538,6 +581,7 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
                 buffer.update(from: raw.baseAddress!.advanced(by: start).assumingMemoryBound(to: UInt8.self), count: count)
             }
             state.position = offset + Int64(count)
+            state.failureEvidence = nil
             return .hit(count: count)
         }
         switch probe {
@@ -587,9 +631,12 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
                         && $0.pipelineDemand == request.demand && $0.position == request.offset
                 }
             },
-            onFailure: { [weak self] in
+            onFailure: { [weak self] evidence in
                 self?.readerState.withLock { state in
-                    if state.pipelineEpoch == request.epoch { state.pipelineFailed = true }
+                    if !state.isClosed, state.pipelineEpoch == request.epoch, !state.pipelineFailed {
+                        state.pipelineFailed = true
+                        state.failureEvidence = evidence
+                    }
                 }
             },
             consume: { [self] data, start in
@@ -605,6 +652,8 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
                         )
                     }
                     state.position += Int64(count)
+                    state.deliveredBytes = true
+                    if start == 0, state.prefix == nil { state.prefix = .init(bytes: data) }
                     state.pipelineWindowEnd = start + Int64(data.count)
                     state.pipelineWindowSize = data.count
                     return Int32(count)
@@ -670,15 +719,25 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
             guard !state.isClosed, state.demandRead === operation, state.position == offset else { return -1 }
             state.demandRead = nil
             switch outcome {
-            case .failure:
+            case .failure(let error):
                 // Keep the failed window until cancel or an out-of-window seek. AVIO
                 // reads must not silently retry a rejected speculative request.
                 if !operation.isPrefetch { state.pendingRead = nil }
+                state.failureEvidence = FailedTransportRead.evidence(error, offset: operation.offset, length: operation.length)
                 return -1
             case .success(let data):
                 state.pendingRead = nil
                 let start = Int(offset - operation.offset)
-                guard start < data.count else { return 0 }
+                guard start < data.count else {
+                    if offset < lease.byteSize {
+                        var evidence = NetworkFilePlaybackEvidence(stage: .read)
+                        evidence.reason = .prematureEOF
+                        evidence.offset = offset
+                        evidence.length = operation.length
+                        state.failureEvidence = evidence
+                    }
+                    return 0
+                }
                 let readCount = min(data.count - start, requestedLength)
                 data.withUnsafeBytes { raw in
                     buffer.update(from: raw.baseAddress!.advanced(by: start).assumingMemoryBound(to: UInt8.self), count: readCount)
@@ -693,6 +752,9 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
                     }
                 }
                 state.position = offset + Int64(readCount)
+                state.deliveredBytes = true
+                if operation.offset == 0, state.prefix == nil { state.prefix = .init(bytes: data) }
+                state.failureEvidence = nil
                 return Int32(readCount)
             }
         }
@@ -730,7 +792,7 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
                 while assembled.count < operation.length {
                     try Task.checkCancellation()
                     let want = min(chunkSize, operation.length - assembled.count)
-                    let piece = try await cursor.read(at: cursorOffset, length: want)
+                    let piece = try await FailedTransportRead.read(cursor, offset: cursorOffset, length: want)
                     guard piece.count <= want else {
                         throw MediaTransportError.protocolViolation(reason: "source exceeded requested read length")
                     }
@@ -821,6 +883,7 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
             state.pipelineEpoch = UUID()
             state.pipelineDemand = nil
             state.pipelineFailed = false
+            state.failureEvidence = nil
             return (candidate, previousEpoch)
         }
         if let epoch = result.1 { pipeline.cancel(owner: pipelineOwner, epoch: epoch) }
@@ -834,6 +897,7 @@ public final class TransportIOReader: IOReader, @unchecked Sendable {
                 state.pipelineEpoch = UUID()
                 state.pipelineDemand = nil
                 state.pipelineFailed = false
+                state.failureEvidence = nil
                 return previousEpoch
             }
             rangePipeline.cancel(owner: pipelineOwner, epoch: epoch)

@@ -2666,6 +2666,7 @@ final class PlayerViewModelEOFTests: XCTestCase {
         staleFacts(EngineProbedSourceFacts(range: .dolbyVision))
         let firstTransitionToken = viewModel.dynamicRangeTransitionToken
 
+        plozzigenEngines[0].networkFilePlaybackEvidence = .init(stage: .resolve)
         staleFailure(.invalidResponse)
         for _ in 0..<50
         where plozzigenEngines.count < 2 || plozzigenEngines[1].loadCount < 1 {
@@ -2695,9 +2696,15 @@ final class PlayerViewModelEOFTests: XCTestCase {
         await Task.yield()
         XCTAssertEqual(plozzigenEngines.count, 2)
 
+        var readFailure = NetworkFilePlaybackEvidence(stage: .read)
+        readFailure.offset = 4096
+        plozzigenEngines[1].networkFilePlaybackEvidence = readFailure
         plozzigenEngines[1].onFailure?(.invalidResponse)
         for _ in 0..<10 { await Task.yield() }
         XCTAssertEqual(plozzigenEngines.count, 2)
+        let report = try XCTUnwrap(viewModel.playbackFailureReport).supportText
+        XCTAssertTrue(report.contains("file_read_offset=4096"))
+        XCTAssertFalse(report.contains("file_stage=resolve"))
 
         await viewModel.stop()
     }
@@ -3873,6 +3880,7 @@ private struct LocalPlaybackFixture: OfflinePlaybackResolving {
 
 @MainActor
 private final class SpyVideoEngine: VideoEngine {
+    var networkFilePlaybackEvidence: NetworkFilePlaybackEvidence?
     var isSessionReloading = false
     var capabilities: PlayerEngineCapabilities = []
     var canChangeVideoUpscaling = false

@@ -2665,8 +2665,8 @@ struct PlozziOSSettingsTabAction: UIViewControllerRepresentable {
             }
             // Layout also runs inside the native push. Only willShow may change
             // the bar during that transition, using UIKit's animation transaction.
-            if !moreIsTransitioning, let shown = more.topViewController {
-                updateOverflowNavigation(in: more, showing: shown, animated: false)
+            if !moreIsTransitioning {
+                updateOverflowNavigation(in: more, showing: more.topViewController, animated: false)
             }
             func findTable(in view: UIView) -> UITableView? {
                 if let table = view as? UITableView { return table }
@@ -2725,12 +2725,12 @@ struct PlozziOSSettingsTabAction: UIViewControllerRepresentable {
 
         private func updateOverflowNavigation(
             in navigationController: UINavigationController,
-            showing viewController: UIViewController,
+            showing viewController: UIViewController?,
             animated: Bool
         ) {
             guard let owner, overflowNavigation != nil,
                   navigationController === owner.moreNavigationController else { return }
-            let index = tabIndex(of: viewController, in: owner)
+            let index = viewController.flatMap { tabIndex(of: $0, in: owner) }
             // More wraps the tab's existing SwiftUI NavigationStack. Only the
             // inner bar should draw chrome while a destination is on screen.
             let hidesOuterBar = index != nil || previousMoreNavigationBarHidden == true
@@ -2740,16 +2740,20 @@ struct PlozziOSSettingsTabAction: UIViewControllerRepresentable {
             // UIKit already knows which pages are in More before the user taps
             // a row. Don't reconfigure the incoming SwiftUI stack mid-slide.
             guard overflowUpdate == nil else { return }
-            overflowUpdate = Task { @MainActor [weak self, weak owner, weak navigationController] in
+            overflowUpdate = Task { @MainActor [weak self, weak owner] in
                 guard !Task.isCancelled, let self else { return }
                 self.overflowUpdate = nil
-                guard let owner, self.owner === owner, let navigationController,
-                      let shown = navigationController.topViewController,
+                guard let owner, self.owner === owner,
                       let overflow = self.overflowIndices(in: owner) else { return }
-                let index = self.tabIndex(of: shown, in: owner)
-                var indices = IndexSet(overflow)
-                if let index { indices.insert(index) }
-                self.overflowNavigation?.update(destinationIndices: indices, destinationIndex: index, navigationController: navigationController)
+                // More can retain its previous top page after that page becomes a direct tab.
+                let more = owner.moreNavigationController
+                let indices = IndexSet(overflow)
+                let index = more.topViewController.flatMap { self.tabIndex(of: $0, in: owner) }
+                self.overflowNavigation?.update(
+                    destinationIndices: indices,
+                    destinationIndex: index.flatMap { indices.contains($0) ? $0 : nil },
+                    navigationController: more
+                )
             }
         }
 
