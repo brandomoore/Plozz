@@ -1460,6 +1460,7 @@ public struct JellyfinClient: Sendable {
         let enableDirectPlay: Bool?
         let enableDirectStream: Bool?
         let allowStreamCopy: Bool?
+        let copyOnly = mode == .remux && streaming?.usesSystemVideoPresentation == true
         // Target a specific version when one was chosen; otherwise the server
         // returns every source and picks its default.
         if let mediaSourceID {
@@ -1478,6 +1479,7 @@ public struct JellyfinClient: Sendable {
             // tagged `dvh1`). Used to route a DoVi MKV to AVPlayer for true DoVi.
             queryItems.append(URLQueryItem(name: "EnableDirectPlay", value: "false"))
             queryItems.append(URLQueryItem(name: "EnableDirectStream", value: "true"))
+            if copyOnly { queryItems.append(.init(name: "EnableTranscoding", value: "false")) }
             enableDirectPlay = false
             enableDirectStream = true
             allowStreamCopy = nil
@@ -1508,7 +1510,7 @@ public struct JellyfinClient: Sendable {
             MediaSourceId: mediaSourceID,
             EnableDirectPlay: enableDirectPlay,
             EnableDirectStream: enableDirectStream,
-            EnableTranscoding: true,
+            EnableTranscoding: !copyOnly,
             DeviceProfile: capabilityProfile,
             AllowVideoStreamCopy: allowStreamCopy,
             AllowAudioStreamCopy: allowStreamCopy

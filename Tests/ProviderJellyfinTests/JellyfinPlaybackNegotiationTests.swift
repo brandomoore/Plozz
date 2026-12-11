@@ -5,6 +5,38 @@ import XCTest
 @testable import ProviderJellyfin
 
 final class JellyfinPlaybackNegotiationTests: XCTestCase {
+    func testHomeViewRequestsCopyOnlyRepairWithoutForcingAnEncode() async throws {
+        for (container, tag, external, offeredCopy, expectsRemux) in [
+            ("mkv", "hvc1", true, true, true), ("mp4", "hev1", true, true, true),
+            ("mp4", "hvc1", true, true, false), ("mp4", "hev1", false, true, false),
+            ("mkv", "hvc1", true, false, false)
+        ] {
+            let original = """
+            {"PlaySessionId":"direct","MediaSources":[{"Id":"version","Container":"\(container)",
+             "SupportsDirectPlay":true,"MediaStreams":[{"Type":"Video","Index":0,"Codec":"hevc","CodecTag":"\(tag)"}]}]}
+            """
+            let rendition = """
+            {"PlaySessionId":"rendition","MediaSources":[{"Id":"version","Container":"mp4",
+             "SupportsDirectStream":\(offeredCopy),"TranscodingUrl":"/Videos/movie/master.m3u8"}]}
+            """
+            let http = fixtureHTTP(decisions: [original, rendition])
+            var options = StreamingPlaybackOptions(quality: .original)
+            options.usesSystemVideoPresentation = external
+            let result = try await provider(.jellyfin, http: http, hybrid: true).playbackInfo(
+                for: "movie", mediaSourceID: "version", forceTranscode: false, streaming: options)
+            XCTAssertEqual(result.deliveryMode, expectsRemux ? .remux : .directPlay)
+            let requestedRepair = http.sentPaths.filter { $0.hasSuffix("/PlaybackInfo") }.count == 2
+            XCTAssertEqual(requestedRepair, external && (container == "mkv" || tag == "hev1"))
+            if requestedRepair {
+                let data = try XCTUnwrap(http.sentBodies["/Items/movie/PlaybackInfo"])
+                let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+                XCTAssertEqual(body["EnableTranscoding"] as? Bool, false)
+                XCTAssertEqual(body["EnableDirectStream"] as? Bool, true)
+                XCTAssertEqual(releasedSessions(http), [expectsRemux ? "direct" : "rendition"])
+            }
+        }
+    }
+
     func testPlaybackRuntimeUsesSelectedSourceInsteadOfTitleOrOtherVersions() async throws {
         for kind in [ProviderKind.emby, .jellyfin] {
             for forceTranscode in [false, true] {

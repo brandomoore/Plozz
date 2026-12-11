@@ -1850,18 +1850,25 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         // Native-only hosts still need container repair for DoVi MKV / hev1.
         // Aether owns that repair locally; overriding its direct-play decision
         // needlessly introduces another server negotiation and encoding session.
-        if !hybridEngineEnabled, streaming == nil, !forceTranscode,
-           Self.shouldRequestDoViRemux(source) || Self.shouldRequestHvc1Remux(source) {
+        let legacyRepair = !hybridEngineEnabled && streaming == nil
+            && (Self.shouldRequestDoViRemux(source) || Self.shouldRequestHvc1Remux(source))
+        let container = source.Container?.lowercased() ?? ""
+        let externalRepair = streaming?.usesSystemVideoPresentation == true && !mustConvert
+            && source.TranscodingUrl == nil && source.SupportsDirectStream != false
+            && streaming?.subtitleTrack?.isBitmapSubtitle != true
+            && (container.contains("matroska") || container.contains("mkv") || Self.shouldRequestHvc1Remux(source))
+        if !forceTranscode, legacyRepair || externalRepair {
             let selectedSourceID = source.Id ?? mediaSourceID
             if let remuxInfo = try? await client.playbackInfo(
                 userID: session.userID,
                 itemID: itemID,
                 mediaSourceID: selectedSourceID,
-                mode: .remux
+                mode: .remux, streaming: externalRepair ? streaming : nil
             ) {
                 if remuxInfo.streamingError == nil,
                    let remuxSource = Self.selectSource(selectedSourceID, for: itemID, in: remuxInfo.MediaSources),
-                   remuxSource.Id == source.Id, remuxSource.TranscodingUrl != nil {
+                   remuxSource.Id == source.Id, remuxSource.TranscodingUrl != nil,
+                   !externalRepair || remuxSource.SupportsDirectStream == true {
                     if let previousSession = pendingSessionID, previousSession != remuxInfo.PlaySessionId {
                         await releaseStreamingEncoding(previousSession)
                     }

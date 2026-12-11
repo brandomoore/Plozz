@@ -184,7 +184,10 @@ both a cold connection and a switch to a locked profile while browsing. Use a
 session that reports no video support to verify the library remains browsable.
 On iOS 26.4 and later, playable rows request system video presentation; the
 system decides whether to show video or fall back to Now Playing. Verify an
-actual picture on HomeView separately from library visibility.
+actual picture on HomeView separately from library visibility. On Jellyfin and
+Emby, HomeView prefers the original file. For Matroska or an HEVC tag that
+needs repair, it requests a remux with transcoding disabled. Verify that
+compatible MP4 files still direct play.
 
 Normal builds need no Java disc runtime. See
 [disc navigation](../docs/playback-engines.md#native-only-distribution-and-experimental-local-builds)

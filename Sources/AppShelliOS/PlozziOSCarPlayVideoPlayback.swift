@@ -81,6 +81,7 @@ final class PlozziOSCarPlayVideoPlayback {
                 guard authorized(), !Task.isCancelled, let network else { return }
                 options = app.settings.playback.settings.streaming.options(
                     for: .resolve(network: network, locality: provider.connectionLocality, previousConnection: nil))
+                options?.usesSystemVideoPresentation = true
             }
             guard authorized(), !Task.isCancelled else { return }
             let player = app.makeVideoPlayer(item: item, provider: provider, session: session,

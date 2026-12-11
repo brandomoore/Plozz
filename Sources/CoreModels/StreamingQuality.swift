@@ -329,6 +329,8 @@ public struct StreamingPlaybackOptions: Hashable, Sendable {
     public var quality: StreamingQuality
     public var codec: StreamingCodecPreference
     public var forceTranscoding: Bool
+    /// An external system player, rather than the app's local decoder, will render the video.
+    public var usesSystemVideoPresentation = false
     public var preferredAudioLanguages: [String] = []
     public var rememberedMovieAudio: RememberedMovieAudio?
     public var audioTrack: MediaTrack?
