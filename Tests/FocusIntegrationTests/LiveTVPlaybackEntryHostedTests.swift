@@ -186,15 +186,19 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
         return store
     }
 
-    func testUnansweredPreviewChoiceSurvivesLeavingAndBackgroundingWithoutPlayback() async throws {
+    func testUpgradedPreviewChoiceSurvivesLeavingAndBackgroundingWithoutPlayback() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
         let previous = scene.windows.first(where: \.isKeyWindow)
         let probe = PlaybackEntryProbe()
         let suite = "PreviewChoiceLifecycle.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.set(true, forKey: "com.plozz.liveTV.view.hasChosenAutoPreview")
+        defaults.set(true, forKey: "com.plozz.liveTV.view.autoPreview")
         let store = LiveTVViewSettingsStore(defaults: defaults)
-        store.save(.init(startsWithCategories: false))
+        var settings = store.load()
+        settings.startsWithCategories = false
+        store.save(settings)
         probe.settingsStore = store
         probe.active = true
         probe.phase = .active
@@ -336,10 +340,11 @@ final class LiveTVPlaybackEntryHostedTests: XCTestCase {
             background.videoAspectRatioChanged(ratio)
             try await wait {
                 let frame = probe.pictureFrame
+                let right = window.bounds.maxX - frame.maxX
+                let bottom = probe.headerFrame.maxY + PrototypeLayout.sectionGap - frame.maxY
                 return frame.height > 0 && abs(frame.width / frame.height - ratio) < 0.001
-                    && abs(frame.midY - probe.headerFrame.midY) < 1
+                    && abs(frame.minY - right) < 1 && abs(bottom - right) < 1
             }
-            XCTAssertLessThanOrEqual(probe.pictureFrame.maxY, probe.headerFrame.maxY)
             XCTAssertEqual(probe.input?.reportingID, background.reportingID)
         }
 

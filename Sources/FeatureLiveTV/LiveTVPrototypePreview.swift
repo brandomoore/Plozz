@@ -56,19 +56,21 @@ struct PrototypePreviewLayout {
     }
 
     #if os(tvOS)
+    var cornerWidthLimit: CGFloat { contentFrame.width * 0.4 }
+
     var guideMediaFrame: CGRect {
-        let width = min(heroArtworkSize.width, contentFrame.width * 0.4)
+        let width = min(heroArtworkSize.width, cornerWidthLimit)
         return CGRect(x: contentFrame.maxX - width, y: contentFrame.minY, width: width, height: width * 9 / 16)
     }
 
     func cornerPreviewFrame(in screen: CGRect, aspectRatio: CGFloat?, headerHeight: CGFloat?) -> CGRect {
         let inset = bounds.maxX - contentFrame.maxX
-        let height = headerHeight ?? heroHeight
-        let slot = CGRect(x: 0, y: 0, width: guideMediaFrame.width, height: min(guideMediaFrame.height, height))
+        let guideTop = contentFrame.minY + (headerHeight ?? heroHeight) + sectionGap
+        let top = screen.minY + inset
+        let slot = CGRect(x: screen.maxX - inset - cornerWidthLimit, y: top,
+                          width: cornerWidthLimit, height: max(0, guideTop - inset - top))
         let picture = LiveTVMultiviewGeometry.contentFrame(in: slot, aspectRatio: aspectRatio)
-        return CGRect(x: screen.maxX - inset - picture.width,
-                      y: contentFrame.minY + (height - picture.height) / 2,
-                      width: picture.width, height: picture.height)
+        return picture.offsetBy(dx: slot.maxX - picture.maxX, dy: 0)
     }
     #endif
 
@@ -533,7 +535,8 @@ struct PrototypePreviewHero: View {
             } else if let channel {
                 #if os(tvOS)
                 details(channel)
-                    .frame(maxWidth: min(layout.metadataWidth, max(0, layout.heroWidth - layout.guideMediaFrame.width
+                    .frame(maxWidth: min(layout.metadataWidth, max(0, layout.heroWidth
+                        - (reservesPhysicalRightCorner ? layout.cornerWidthLimit : layout.guideMediaFrame.width)
                         - PrototypeLayout.sectionGap)), alignment: .topLeading)
                 #else
                 if layout.compact {
