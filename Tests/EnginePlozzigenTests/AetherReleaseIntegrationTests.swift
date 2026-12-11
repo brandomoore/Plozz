@@ -182,7 +182,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         item.add(native)
         defer { item.remove(native) }
         let cached = RemuxGainSamples(session: session, timeline: .onDemand(item, planOrigin: session.firstKeyframeSeconds),
-                                     sampleRate: 48_000, layout: tag)
+                                     sampleRate: 48_000, layout: kAudioChannelLayoutTag_AAC_5_1)
 
         func leftChannel(_ pcm: CMSampleBuffer) -> [Float] {
             guard let block = pcm.dataBuffer, block.dataLength == pcm.numSamples * 24 else { return [] }
@@ -234,6 +234,9 @@ final class AetherReleaseIntegrationTests: XCTestCase {
                     continue
                 }
                 let produced = packet.render(0, 1, gain) { pcm in
+                    XCTAssertEqual(pcm.formatDescription.flatMap {
+                        CMAudioFormatDescriptionGetChannelLayout($0, sizeOut: nil)?.pointee.mChannelLayoutTag
+                    }, tag, "The label must describe the decoded channels, not the AAC wire order")
                     let start = Int((pcm.presentationTimeStamp.seconds * 48_000).rounded())
                     let skip = window + actual.count - start
                     let samples = leftChannel(pcm)
@@ -381,9 +384,42 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         try await waitForAudio { session.route == .ordinary }
         XCTAssertTrue(session.set(.double, spatial: false))
         try await waitForAudio { session.appliedAmplitude == PlayerVolumeBoost.double.amplitude }
+        host.volume = 0.375
+        XCTAssertEqual(player.volume, 0, "A policy update must not re-enable the native copy of boosted audio")
+        host.volume = 0
         XCTAssertTrue(session.set(.off, spatial: false))
         XCTAssertNil(session.appliedAmplitude)
+        XCTAssertEqual(player.volume, 0, "Stopping gain must preserve the latest mute policy")
         XCTAssertTrue(player.currentItem === item && player.isMuted)
+    }
+
+    @MainActor
+    func testHLSRelayResolvesVariablesBeforeSealingAndCapturingAudio() async throws {
+        let server = try gainHLSServer()
+        addTeardownBlock { await server.stop() }
+        let base = try await server.start()
+        let url = try XCTUnwrap(URL(string: "/variables.m3u8?media=sub%2Fmain", relativeTo: base)?.absoluteURL)
+        let relay = try XCTUnwrap(RemoteHLSSubtitleProxy.relayOnly(originURL: url, httpHeaders: [:],
+                                                                  timelineOrigin: nil, captureAudio: true))
+        defer { relay.tearDown() }
+        let client = URLSession(configuration: .ephemeral)
+        defer { client.invalidateAndCancel() }
+        func lines(_ url: URL) async throws -> [String] {
+            let (body, response) = try await client.data(from: url)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+            return String(decoding: body, as: UTF8.self).components(separatedBy: .newlines)
+        }
+        let master = try await lines(relay.masterURL)
+        let child = try XCTUnwrap(master.first { $0.hasPrefix("http") }.flatMap { URL(string: $0) })
+        let media = try await lines(child)
+        let segment = try XCTUnwrap(media.first { $0.hasPrefix("http") }.flatMap { URL(string: $0) })
+        XCTAssertFalse(segment.absoluteString.contains("main.mp4"))
+        var request = URLRequest(url: segment)
+        request.setValue("bytes=764-21051", forHTTPHeaderField: "Range")
+        let (bytes, response) = try await client.data(for: request)
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 206)
+        let original = try XCTUnwrap(Bundle.module.url(forResource: "main", withExtension: "mp4", subdirectory: "Fixtures/GainHLS"))
+        XCTAssertEqual(bytes, try Data(contentsOf: original).subdata(in: 764..<21052))
     }
 
     @MainActor
@@ -444,9 +480,28 @@ final class AetherReleaseIntegrationTests: XCTestCase {
 
         """.utf8)
         files["/sub.vtt"] = Data("WEBVTT\n\n".utf8)
+        files["/sub/main.mp4"] = files["/main.mp4"]
+        files["/variables.m3u8?media=sub%2Fmain"] = Data("""
+        #EXTM3U
+        #EXT-X-VERSION:11
+        #EXT-X-DEFINE:QUERYPARAM="media"
+        #EXT-X-DEFINE:NAME="asset",VALUE="{$media}.mp4"
+        #EXT-X-STREAM-INF:BANDWIDTH=128000
+        child.m3u8
+        """.utf8)
+        files["/child.m3u8"] = Data("""
+        #EXTM3U
+        #EXT-X-DEFINE:IMPORT="asset"
+        #EXT-X-TARGETDURATION:2
+        #EXT-X-MAP:URI="{$asset}",BYTERANGE="764@0"
+        #EXTINF:2,
+        #EXT-X-BYTERANGE:20288@764
+        {$asset}
+        #EXT-X-ENDLIST
+        """.utf8)
         return try LoopbackHTTPServer { [files] request in
             guard let body = files[request.target] else { return .init(status: 404) }
-            var headers = ["Content-Type": request.target.hasSuffix("m3u8") ? "application/vnd.apple.mpegurl" : "video/mp4",
+            var headers = ["Content-Type": request.target.split(separator: "?").first?.hasSuffix("m3u8") == true ? "application/vnd.apple.mpegurl" : "video/mp4",
                            "Accept-Ranges": "bytes"]
             guard let range = request.headers["range"] else { return .init(headers: headers, body: body) }
             let parts = range.dropFirst(6).split(separator: "-", omittingEmptySubsequences: false)

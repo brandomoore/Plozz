@@ -103,7 +103,7 @@ public final class PlaybackVolumeBoost {
 }
 
 @MainActor
-public protocol NativePlaybackGainOutput: AnyObject {
+public protocol NativePlaybackGainOutput: AnyObject, Sendable {
     var trackID: Int { get }
     var requiresSpatialChoice: Bool { get }
     var refused: Bool { get }
@@ -132,7 +132,7 @@ public final class NativePlaybackGainSession {
     private var suspended: (any NativePlaybackGainOutput)?
     private var read: Task<Void, Never>?
     private var observers: [NSKeyValueObservation] = []
-    private var selection: NSObjectProtocol?
+    private nonisolated(unsafe) var selection: NSObjectProtocol?
 
     public init() {}
 
@@ -221,5 +221,15 @@ public final class NativePlaybackGainSession {
         player = nil
     }
 
-    isolated deinit { stop() }
+    deinit {
+        read?.cancel()
+        if let selection { NotificationCenter.default.removeObserver(selection) }
+        let cleanup: @MainActor @Sendable () -> Void = { [suspended, output] in
+            suspended?.stop()
+            output?.onChange = nil
+            output?.stop()
+        }
+        if Thread.isMainThread { MainActor.assumeIsolated { cleanup() } }
+        else { Task { @MainActor in cleanup() } }
+    }
 }

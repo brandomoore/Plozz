@@ -889,8 +889,8 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/92e401b6389d32caaae03003b3106fddd20c49c1)
-at commit `92e401b6389d32caaae03003b3106fddd20c49c1`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/83952cfc9c29a3ef4812a290e46f81526cb986bc)
+at commit `83952cfc9c29a3ef4812a290e46f81526cb986bc`, integrating upstream
 **7.78.0** (`be269bb8ce92bd983bb9210636accbbc88060b70`).
 Playback diagnostics show `AetherEngine v7.78.0`, read from the linked engine
 rather than a duplicated version constant. The exact fork commit remains in
