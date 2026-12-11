@@ -68,8 +68,11 @@ and byte-source contracts live in `MediaTransportCore`.
 ## File identity and compatibility
 
 Onboarding and connected-session validation use a bounded Depth:0 PROPFIND of
-the configured root. Success requires HTTP 207, exactly one matching self-entry,
-and a collection resource type from a successful propstat. An OPTIONS response
+the configured root. Normally HTTP 207 includes one matching collection self-entry.
+Some servers, including TorBox, instead return only the folder's children.
+Validation also accepts a nonempty listing of immediate children when every response
+supplies a resource type in a successful propstat. This exception is only for
+folder validation; file stat still requires the file's own entry. An OPTIONS response
 or DAV header alone is not proof that a folder exists or is accessible; servers
 that block OPTIONS or omit its DAV header can still work. Authentication,
 permission, TLS and protocol failures retain the existing error paths, and

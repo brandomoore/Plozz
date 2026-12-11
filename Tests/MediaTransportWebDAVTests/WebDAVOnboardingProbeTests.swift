@@ -52,7 +52,9 @@ final class WebDAVOnboardingProbeTests: XCTestCase {
             Data("<multistatus xmlns=\"DAV:\"/>".utf8),
             collectionResponse(property: "<resourcetype/>"),
             collectionResponse(status: "HTTP/1.1 403 Forbidden"),
-            collectionResponse(href: "/dav/Movies%20%25%3F%23/child/"),
+            collectionResponse(href: "/dav/Movies%20%25%3F%23/child/grandchild/"),
+            collectionResponse(href: "/dav/Movies%20%25%3F%23/child/", status: "HTTP/1.1 403 Forbidden"),
+            collectionResponse(href: "/dav/Movies%20%25%3F%23/child/", property: "<getcontentlength>234</getcontentlength>"),
             collectionResponse(href: "/outside/"),
             collectionResponse(href: "https://other.example.com/dav/Movies%20%25%3F%23/"),
             collectionResponse(property: "<extension><resourcetype><collection/></resourcetype></extension>")
@@ -69,6 +71,33 @@ final class WebDAVOnboardingProbeTests: XCTestCase {
                 XCTFail("expected notWebDAV, got \(result)")
                 continue
             }
+        }
+    }
+
+    func testDirectFolderURLAcceptsTypedMembersWithoutSelfEntry() async throws {
+        for property in ["<resourcetype/>", "<resourcetype><collection/></resourcetype>"] {
+            let body = collectionResponse(href: "/dav/Movies%20%25%3F%23/Child", property: property)
+            StubURLProtocol.queue(StubResponse(statusCode: 207, body: body), for: url)
+            try await makeProbe().validate(url: url, credential: .anonymous, trust: .system).get()
+        }
+    }
+
+    func testChildrenCannotOverrideFileOrDeniedSelfResponse() async {
+        for fields in [
+            "<propstat><prop><resourcetype/></prop><status>HTTP/1.1 200 OK</status></propstat>",
+            "<status>HTTP/1.1 403 Forbidden</status>"
+        ] {
+            let xml = """
+            <multistatus xmlns="DAV:">
+              <response><href>/dav/Movies%20%25%3F%23/</href>\(fields)</response>
+              <response><href>/dav/Movies%20%25%3F%23/Movie.mkv</href>
+                <propstat><prop><resourcetype/></prop><status>HTTP/1.1 200 OK</status></propstat>
+              </response>
+            </multistatus>
+            """
+            StubURLProtocol.queue(StubResponse(statusCode: 207, body: Data(xml.utf8)), for: url)
+            let result = await makeProbe().validate(url: url, credential: .anonymous, trust: .system)
+            guard case .failure(.notWebDAV) = result else { return XCTFail("Expected folder validation to fail") }
         }
     }
 
