@@ -2593,6 +2593,10 @@ Server decision codes, HTTP failures, native player errors, and startup timeouts
 remain distinct. Only allowlisted error domains and numeric codes enter the UI
 and playback journal; raw server messages and authenticated URLs do not.
 Transport failures and explicit authorization errors are not treated as codec incompatibility.
+If a remote Plex original movie or episode file returns HTTP 500 before its first
+frame, the player can ask the same server for one authorized HLS rendition of
+the selected version, without changing the saved quality. This does not retry
+access denials, rate limits, or a failed server rendition.
 Ordinary original-quality playback retains the same structured failure evidence
 as quality-limited playback on both platforms. Plozzigen uses the pinned engine's
 typed `errorInfo`, never message parsing. Confirmed expired/missing streams, rate

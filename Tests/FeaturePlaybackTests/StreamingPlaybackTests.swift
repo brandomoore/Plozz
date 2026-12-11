@@ -1630,6 +1630,62 @@ final class StreamingPlaybackTests: XCTestCase {
         await model.stop()
     }
 
+    private func plexPart() throws -> PlaybackSource {
+        .authenticatedHTTP(try .init(
+            provider: .plex, accountID: "account", credentialRevision: CredentialRevision(),
+            itemID: "movie", mediaSourceID: "selected-cut", deliveryMode: .directFile,
+            purpose: .mediaStream, resource: try .init(pathBase: .configuredBaseURL, path: "library/parts/7/file.mkv")
+        ))
+    }
+
+    func testPlexPartOpening500NegotiatesTheSameVersionWithoutRetryingTheFile() async throws {
+        let provider = QualityPlaybackProvider()
+        await provider.setOrdinaryPlaybackSource(try plexPart())
+        let native = QualityEngine(), plozzigen = QualityEngine()
+        let model = PlayerViewModel(
+            provider: provider, itemID: "movie", startPosition: 120,
+            engineFactory: .init(makeNative: { _ in native }, makePlozzigen: { plozzigen })
+        )
+        await model.load()
+        let refusal = StreamingPlaybackFailure(kind: .server, httpStatus: 500, engineFailure: .sourceRefused)
+        plozzigen.streamingFailure = refusal
+        plozzigen.onFailure?(.invalidResponse)
+        await wait { plozzigen.positions.count == 2 && model.phase == .ready }
+        let calls = await provider.calls
+        XCTAssertEqual(calls.map(\.source), ["selected-cut"])
+        XCTAssertEqual(calls.map(\.options.quality), [.original])
+        XCTAssertEqual(calls.map(\.forceTranscode), [true])
+        XCTAssertEqual(plozzigen.positions.first, plozzigen.positions.last, "Do not rewind again on recovery.")
+        XCTAssertTrue(native.positions.isEmpty)
+        plozzigen.onFailure?(.invalidResponse)
+        await wait { if case .failed = model.phase { true } else { false } }
+        let final = await provider.calls
+        XCTAssertEqual(final.count, 1)
+        XCTAssertEqual(model.streamingQualityError, .playback(refusal))
+        await model.stop()
+    }
+
+    func testPlexPartRefusalsDoNotStartConversionAfterFirstFrameOrForDeniedAccess() async throws {
+        for (status, presented) in [(500, true), (403, false), (429, false), (503, false)] {
+            let provider = QualityPlaybackProvider()
+            await provider.setOrdinaryPlaybackSource(try plexPart())
+            let (model, engine, _) = make(options: nil, provider: provider)
+            await model.load()
+            if presented { model.upNextDidPresentFirstFrame() }
+            let failure = StreamingPlaybackFailure(
+                kind: NativePlaybackFailure.classify(nil, httpStatus: status).kind,
+                httpStatus: status, engineFailure: .sourceRefused
+            )
+            engine.streamingFailure = failure
+            engine.onFailure?(.invalidResponse)
+            await wait { if case .failed = model.phase { true } else { false } }
+            let calls = await provider.calls
+            XCTAssertTrue(calls.isEmpty)
+            XCTAssertEqual(model.streamingQualityError, .playback(failure))
+            await model.stop()
+        }
+    }
+
     func testPlexNativeResourceFailureAfterEngineSwapCanPrepareOneServerRendition() async {
         let provider = QualityPlaybackProvider()
         let native = QualityEngine()
@@ -2456,6 +2512,9 @@ private actor QualityPlaybackProvider: StreamingQualityProviding, StreamingSessi
         if let ordinaryPlaybackSource {
             request.playbackSource = ordinaryPlaybackSource
             request.streamURL = nil
+            request.isManifestStream = ordinaryPlaybackSource.isManifestStream
+            request.isTranscoding = request.isManifestStream
+            request.deliveryMode = request.isTranscoding ? .transcode : .directPlay
         }
         return request
     }

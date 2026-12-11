@@ -1121,6 +1121,7 @@ public final class PlayerViewModel {
             Task { [weak self] in
                 guard let self, self.engineToken == callbackEngineToken,
                       self.streamingLoadGeneration == failureGeneration else { return }
+                if self.retryRefusedPlexPartIfNeeded(failureEvidence) { return }
                 let canRetry = failureEvidence?.allowsCodecFallback ?? (error == .invalidResponse)
                 if !self.engineHandoff.isAwaitingMediaServicesRecovery,
                    (canRetry || failureEvidence?.kind == .hdrConversion),
@@ -2022,6 +2023,27 @@ public final class PlayerViewModel {
                 forceTranscode: forceTranscode || self.streamingQuality.fallbackCodec != nil, resumeOverride: position
             )
         }
+    }
+
+    private func retryRefusedPlexPartIfNeeded(_ failure: StreamingPlaybackFailure?) -> Bool {
+        guard !didStop, !Task.isCancelled, !engineHandoff.isAwaitingMediaServicesRecovery,
+              failure?.kind == .server, failure?.httpStatus == 500,
+              failure?.engineFailure == .sourceRefused, failure?.providerReason == nil,
+              diagnosticFirstFrameAttempt != diagnosticAttempt, !engine.hasPresentedVideoFrame,
+              provider is any StreamingQualityProviding, provider.kind == .plex, provider.connectionLocality != .local,
+              let request, !request.isTranscoding, request.externalAudioURL == nil,
+              [.movie, .episode].contains(request.item.kind), !request.usesUnidentifiedDiscTimeline,
+              case .authenticatedHTTP(let locator) = request.playbackSource,
+              locator.provider == .plex, locator.deliveryMode == .directFile, locator.purpose == .mediaStream,
+              let sourceID = locator.mediaSourceID, engineHandoff.takeServerTranscodeFallback() else { return false }
+        // A Plex relay can refuse original-file bytes while serving authorized HLS for the same part.
+        // Switching decoders would just open that file again. Ask Plex for a fresh streaming decision.
+        streamingMediaSourceID = sourceID
+        if streamingQuality.options == nil { streamingQuality.options = .init(quality: .original) }
+        recordPlayback(.compatibilityRetry)
+        let resume = max(engine.currentTime, engine.furthestObservedPosition)
+        restartStreamingRendition(forceTranscode: true, resumeOverride: resume)
+        return true
     }
 
     private func retryStreamingCodecIfNeeded(failure: StreamingPlaybackFailure? = nil) -> Bool {
