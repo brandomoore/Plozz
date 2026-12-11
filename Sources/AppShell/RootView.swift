@@ -45,7 +45,8 @@ private struct DismissSettingsForExternalNavigation: ViewModifier {
 }
 
 @MainActor
-private extension AppState {
+extension AppState {
+    /// The Home view model's scope: shared by `RootView` and Home's startup preload.
     var currentHomeScopeKey: String {
         HomeRuntimeScope.homeScopeKey(
             profileID: profilesModel.activeProfileID, accounts: accountsProviders.homeAccounts.map(\.account),
@@ -132,6 +133,7 @@ public struct RootView: View {
     @State private var startupNotesPrepared = false
     @State private var startupLogoIntroCompleted = false
     @State private var settingsCoverPresented = false
+    @State private var startupHomePreloadTask: Task<Void, Never>?
     @State private var deferredStartupURL: URL?
     @State private var presentedSetupOffer: SyncPairingRendezvous?
     /// Home's view model, owned here because this is the highest view whose
@@ -871,7 +873,8 @@ public struct RootView: View {
                             pendingPlay: appState.pendingPlay,
                             screenshotDirector: appState.screenshotDirector,
                             mediaLinkPresentationReady: allowsStartupContentFocus && !settingsCoverPresented,
-                            resolveMediaLink: { try await appState.identityIndex.resolveMediaLink($0, accounts: $1, scope: $2) }
+                            resolveMediaLink: { try await appState.identityIndex.resolveMediaLink($0, accounts: $1, scope: $2) },
+                            startupWorkGate: appState.startupBackgroundWorkGate
                         ),
                         upcomingAccounts: { appState.upcomingAccounts },
                         upcomingWatchlist: { appState.resolvedUniversalWatchlistItems(candidates: []) },
@@ -1164,6 +1167,13 @@ public struct RootView: View {
             }
             appState.topShelfPublication.start()
             ScreenshotSeed.applyIfRequested(to: appState)
+            if !showsMarkerPreview {
+                startupHomePreloadTask?.cancel()
+                startupHomePreloadTask = HomeTabRuntime.preloadHomeIfAuthorized(
+                    appState: appState,
+                    homeViewModelBox: homeViewModelBox
+                )
+            }
             appState.drainWatchOutbox()
             reconcileCrashReporting()
         }
@@ -1171,9 +1181,16 @@ public struct RootView: View {
             reconcileCrashReporting()
         }
         .onChange(of: appState.isActiveProfileAuthorized) { _, authorized in
-            if authorized { appState.retryWatchOutboxIfAllowed() }
+            if authorized {
+                appState.retryWatchOutboxIfAllowed()
+            } else {
+                startupHomePreloadTask?.cancel()
+                startupHomePreloadTask = nil
+            }
         }
         .onChange(of: appState.profilesModel.activeProfileID) { _, _ in
+            startupHomePreloadTask?.cancel()
+            startupHomePreloadTask = nil
             appState.retryWatchOutboxIfAllowed()
         }
         .onReceive(NotificationCenter.default.publisher(for: MainThreadStallProbe.contextDidChange)) { _ in

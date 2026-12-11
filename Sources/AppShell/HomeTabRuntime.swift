@@ -1,7 +1,10 @@
 #if canImport(SwiftUI)
+import AppRuntime
 import CoreUI
 import CoreModels
 import FeatureHomeCore
+import Foundation
+import MetadataKit
 import TopShelfKit
 
 /// The Home tab's session-scoped handles: things owned **above** the tab so
@@ -43,6 +46,138 @@ struct HomeTabRuntime {
     var mediaLinkPresentationReady = true
     var resolveMediaLink: @MainActor (MediaDeepLink, [ResolvedAccount], LibraryMatchScope) async throws -> [MediaItem] = { _, _, _ in
         throw AppError.notFound
+    }
+    /// Defers non-critical startup work until Home's initial live rows settle.
+    var startupWorkGate: StartupBackgroundWorkGate = .immediatelyReleased
+
+    /// The one `HomeViewModel` builder shared by `RootView` (which overlaps
+    /// Home's first aggregation with the startup logo animation) and `HomeTab`,
+    /// so both resolve the same instance from `box` for a scope.
+    @MainActor
+    static func resolveHomeViewModel(
+        box: LazyViewState<HomeViewModel>,
+        scopeKey: String,
+        accounts: [ResolvedAccount],
+        profileNamespace: String?,
+        homeVisibility: HomeLibraryVisibilityModel,
+        homeLayoutStore: HomeLayoutStoring,
+        homeContentStore: HomeContentStoring,
+        identitySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef],
+        pendingWatchMutations: @escaping @Sendable () async -> [WatchMutation],
+        appliedWatchRecency: @escaping @Sendable () async -> [String: AppliedResumeRecord],
+        mediaItemActionHandler: (any MediaItemActionHandling)?,
+        allowsSnapshot: @escaping @MainActor (String) -> Bool,
+        topShelf: TopShelfPublication,
+        startupWorkGate: StartupBackgroundWorkGate,
+        locale: Locale
+    ) -> HomeViewModel {
+        box.value(forKey: scopeKey, onDiscard: { $0.invalidate() }) {
+            HomeViewModel(
+                accounts: accounts,
+                profileNamespace: profileNamespace,
+                layoutStore: homeLayoutStore,
+                contentStore: homeContentStore,
+                identitySources: identitySources,
+                currentVisibility: { homeVisibility.visibility },
+                prepareHomeVisibility: { [weak box] homeLoad in
+                    // A cached server layout applies at once; its refresh runs
+                    // beside Home's aggregation and reloads only if it changed.
+                    await homeVisibility.prepareServerDefaults(
+                        accounts: accounts,
+                        homeLoad: homeLoad,
+                        refreshCachedInBackground: true,
+                        onBackgroundUpdate: {
+                            guard let existing = box?.existingValue(forKey: scopeKey) else { return }
+                            Task { await existing.load(showLoadingState: false) }
+                        }
+                    )
+                },
+                isSnapshotAccessAllowed: { allowsSnapshot(scopeKey) },
+                sectionDiagnostics: homeVisibility.sectionDiagnostics,
+                pendingWatchMutations: pendingWatchMutations,
+                recentlyAppliedRecency: appliedWatchRecency,
+                mediaItemActionHandler: mediaItemActionHandler,
+                contentPublisher: { continueWatching, latest in
+                    // Top Shelf export waits until Home's initial rows settle.
+                    await startupWorkGate.waitUntilReleased()
+                    guard !Task.isCancelled else { return }
+                    let policy = ArtworkPresentationPolicy(
+                        area: .topShelf,
+                        settings: ArtworkSettingsStore(namespace: profileNamespace).load(),
+                        providers: MetadataProviderSettingsStore().load(),
+                        logoLanguage: locale.identifier
+                    )
+                    await TopShelfPublisher.publish(
+                        for: scopeKey, publication: topShelf,
+                        continueWatching: continueWatching,
+                        latest: latest,
+                        locale: locale,
+                        spoilerSettings: SpoilerSettingsStore(namespace: profileNamespace).load(),
+                        showsContentRatings: ContentRatingSettingsStore(namespace: profileNamespace).load(),
+                        resolveMetadata: { item in
+                            guard let accountID = item.sourceAccountID else { return item }
+                            return try await TopShelfItemResolver.resolve(
+                                .init(id: item.id, accountID: accountID), accounts: accounts
+                            )
+                        },
+                        resolveArtwork: { item in
+                            let source = MediaArtworkSource(
+                                item: item, placement: item.kind == .episode ? .seriesPoster : .poster,
+                                policy: policy
+                            )
+                            guard let artwork = await source.resolve(variant: .posterCard, maxAspectRatio: 1)
+                            else { return nil }
+                            return await TopShelfArtworkEncoder.shared.data(for: artwork.image, format: .png)
+                        },
+                        resolveBackdrop: { item in
+                            let subject = item.kind == .episode ? ArtworkRouter.seriesArtworkItem(for: item) : item
+                            let source = MediaArtworkSource(
+                                item: subject, placements: [.detailBackdrop, .poster], policy: policy
+                            )
+                            guard let artwork = await source.resolve(variant: .heroBackdrop) else { return nil }
+                            return await TopShelfArtworkEncoder.shared.data(for: artwork.image, format: .jpeg)
+                        }
+                    )
+                },
+                onInitialLiveLoadSettled: { startupWorkGate.release() }
+            )
+        }
+    }
+
+    /// Starts Home's first aggregation during the startup logo animation once
+    /// `AppState.bootstrap()` has authorized the active profile. Does nothing
+    /// otherwise, so profile, lock and onboarding gates are untouched.
+    @MainActor
+    @discardableResult
+    static func preloadHomeIfAuthorized(
+        appState: AppState,
+        homeViewModelBox: LazyViewState<HomeViewModel>
+    ) -> Task<Void, Never>? {
+        guard appState.isActiveProfileAuthorized else { return nil }
+        let namespace = appState.profilesModel.activeNamespace
+        let visibilityModel = appState.profileSettings.homeLibraryVisibilityModel
+        let viewModel = resolveHomeViewModel(
+            box: homeViewModelBox,
+            scopeKey: appState.currentHomeScopeKey,
+            accounts: appState.accountsProviders.homeAccounts,
+            profileNamespace: namespace,
+            homeVisibility: visibilityModel,
+            homeLayoutStore: HomeLayoutStore(namespace: namespace),
+            homeContentStore: HomeContentStore(namespace: namespace),
+            identitySources: appState.identityIndex.identitySourcesProvider,
+            pendingWatchMutations: { [weak appState] in await appState?.pendingWatchMutations() ?? [] },
+            appliedWatchRecency: { [weak appState] in await appState?.appliedWatchRecency() ?? [:] },
+            mediaItemActionHandler: appState.mediaItemActionHandler,
+            allowsSnapshot: { [weak appState] key in
+                guard let appState, appState.isActiveProfileAuthorized else { return false }
+                return appState.currentHomeScopeKey == key
+            },
+            topShelf: appState.topShelfPublication,
+            startupWorkGate: appState.startupBackgroundWorkGate,
+            locale: appState.profileSettings.appLanguageModel.locale ?? .autoupdatingCurrent
+        )
+        let initialVisibility = visibilityModel.visibility
+        return Task { await viewModel.loadIfNeeded(for: initialVisibility) }
     }
 }
 #endif
