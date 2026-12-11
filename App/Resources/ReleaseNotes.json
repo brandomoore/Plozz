@@ -2,6 +2,37 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/076.13",
+      "version": "2026.12.11",
+      "marketingVersion": "2026.11.29",
+      "build": "76.13",
+      "releasedAt": "2026-12-11",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            {"text": "Skip forward or back without opening the full playback controls.", "platforms": ["tvOS"]}
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            "Volume Boost works with more video streams and radio stations, with fewer audio dropouts and better sync after seeking.",
+            {"text": "The Live TV corner preview now fits above the guide. Each profile can choose its own preview placement.", "platforms": ["tvOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            "Library titles with a leading apostrophe sort by the word that follows it. Home sorts grouped seasons and episodes by show name.",
+            "Some WebDAV folders that appeared inaccessible now open correctly.",
+            {"text": "Search opens in the right place after you move it from More to the tab bar.", "platforms": ["iOS"]},
+            {"text": "Returning from metadata providers takes you back to the same control in Artwork settings.", "platforms": ["tvOS"]}
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/076.12",
       "version": "2026.12.10",
       "marketingVersion": "2026.11.29",
