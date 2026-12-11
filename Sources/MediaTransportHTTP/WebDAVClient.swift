@@ -82,6 +82,7 @@ public struct WebDAVClient: Sendable {
         root: WebDAVRoot, path: String, depth: PropfindDepth, sessionKey: TransportSessionKey,
         credential: WebDAVCredential, trustPolicy: TrustPolicy, limits: PropfindParseLimits
     ) async throws -> (data: Data, path: String) {
+        NetworkFileRequestCapture.current?.begin(.init(.propfind))
         guard WebDAVPathPolicy.isNormalizedDecodedPath(path),
               WebDAVPathPolicy.isWithinRoot(path, root: root.path) else {
             throw TransportError.pathEscapesRoot
@@ -199,6 +200,8 @@ public struct WebDAVClient: Sendable {
         trustPolicy: TrustPolicy,
         maxReadBytes: Int64 = RangeProbe.defaultMaxReadBytes
     ) async throws -> Data {
+        NetworkFileRequestCapture.current?.begin(.init(.rangeRead, start: start, end: end))
+        NetworkFileRequestCapture.current?.update { $0.anonymous = representation.usesAnonymousSession }
         if representation.validator == .unvalidatedPlayback {
             guard representation.usesAnonymousSession, sessionKey.role == .playback else {
                 throw TransportError.seekableRequiresValidator
@@ -274,6 +277,14 @@ public struct WebDAVClient: Sendable {
         case .success:
             return data
         case .failure(let error):
+            NetworkFileRequestCapture.current?.update {
+                RangeProbe.recordHeaders(headers, in: &$0)
+                switch representation.validator {
+                case .strongETag(let expected): $0.validatorMatches = headers["etag"].flatMap(ETag.init(headerValue:)) == expected
+                case .lastModified(let expected): $0.validatorMatches = headers["last-modified"].flatMap(HTTPDate.parse) == expected
+                case .unvalidatedPlayback: break
+                }
+            }
             HandoffDiagnostics.emit(
                 "webdav READ_REJECTED failure=\(error) anonymous=\(representation.usesAnonymousSession) "
                     + RangeProbe.diagnosticSummary(
@@ -334,6 +345,7 @@ public struct WebDAVClient: Sendable {
             WebDAVPathPolicy.isSelfEntry(resolvedPath: $0.resolvedPath, requestPath: finalPath)
         }
         guard selfEntries.count == 1, let entry = selfEntries.first else {
+            NetworkFileRequestCapture.current?.update { $0.selfEntries = selfEntries.count }
             HandoffDiagnostics.emit(
                 "webdav STAT_REJECTED check=self-entry entries=\(entries.count) matches=\(selfEntries.count)"
             )
@@ -477,6 +489,12 @@ public struct WebDAVClient: Sendable {
         var anonymous = false
         for hop in 0...WebDAVMediaRedirectPolicy.maximumRedirects {
             try Task.checkCancellation()
+            if let capture = NetworkFileRequestCapture.current {
+                var request = NetworkFilePlaybackEvidence.Request(.rangeProbe, start: 0, end: Int64(maxResponseBytes - 1))
+                request.redirects = hop
+                request.anonymous = anonymous
+                capture.begin(request)
+            }
             let result: TransportDataResponse
             if anonymous {
                 do {

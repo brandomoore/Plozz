@@ -3841,7 +3841,8 @@ extension PlayerViewModel: EngineHandoffCoordinatorHost {
         streamingQuality.failureReport = .onDemand(
             error: streamingQuality.error ?? .playback(.init(kind: .unknown)),
             provider: provider.kind, engine: stage == .preparation ? nil : currentEngineKind,
-            stage: stage, negotiatedCodec: streamingNegotiatedVideoCodec, retryCodec: retryCodec
+            stage: stage, negotiatedCodec: streamingNegotiatedVideoCodec, retryCodec: retryCodec,
+            networkFile: diagnosticFailure?.networkFile
         )
     }
 
@@ -3877,7 +3878,13 @@ extension PlayerViewModel: EngineHandoffCoordinatorHost {
     }
 
     private func recordPlaybackFailure(_ error: StreamingQualityError) {
-        let failure = PlaybackDiagnosticJournal.Failure(error)
+        let networkFile: NetworkFilePlaybackEvidence?
+        if case .networkFile = request?.playbackSource {
+            networkFile = engine.networkFilePlaybackEvidence
+        } else {
+            networkFile = nil
+        }
+        let failure = PlaybackDiagnosticJournal.Failure(error, networkFile: networkFile)
         guard diagnosticFailure != failure else { return }
         diagnosticFailure = failure
         refreshDiagnosticOutputFacts()

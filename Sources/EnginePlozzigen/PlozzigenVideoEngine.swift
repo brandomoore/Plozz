@@ -640,6 +640,28 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     // MARK: - VideoEngine Lifecycle
 
     public private(set) var streamingFailure: StreamingPlaybackFailure?
+    private var networkFileOpening: (size: Int64, capture: NetworkFileRequestCapture)?
+    private var networkFileFailure: NetworkFilePlaybackEvidence?
+    public var networkFilePlaybackEvidence: NetworkFilePlaybackEvidence? {
+        networkFileFailure ?? networkFileSnapshot()
+    }
+
+    private func networkFileSnapshot(info: PlaybackErrorInfo? = nil, error: Error? = nil) -> NetworkFilePlaybackEvidence? {
+        guard let opening = networkFileOpening else { return nil }
+        var evidence: NetworkFilePlaybackEvidence
+        if let reader = activeTransportReader {
+            evidence = reader.playbackEvidence
+            if evidence.stage == .engine { evidence.request = opening.capture.snapshot }
+            PlozzigenPlaybackFailure.addDecoderEvidence(to: &evidence, info: info, error: error)
+        } else {
+            evidence = error.map { PlozzigenPlaybackFailure.networkFileError($0, stage: .resolve) } ?? .init(stage: .resolve)
+            evidence.fileSize = opening.size
+            evidence.transport = opening.capture.transport
+            evidence.request = opening.capture.snapshot
+        }
+        if evidence.request != nil { evidence.transport = .webDAV }
+        return evidence
+    }
 
     public func loadArchive(url: URL, httpHeaders: [String: String], requestedDuration: TimeInterval?) async throws {
         // Decoder metadata only: a guide replay is not a library item.
@@ -657,6 +679,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     private func load(request: PlaybackRequest, startPosition: TimeInterval, archiveHeaders: [String: String]?) async {
         guard let outputGeneration = await beginOutputLoad() else { return }
+        networkFileOpening = nil
+        networkFileFailure = nil
         #if PLOZZ_FRAME_ASS
         resetFrameArtwork()
         if !request.isManifestStream, !request.isTranscoding, request.burnedInSubtitleTrackID == nil,
@@ -752,12 +776,21 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             guard probePublicationGate.accepts(probeGeneration), !Task.isCancelled else { return }
             stage = "resolve"
             if case .some(.networkFile(let locator)) = request.playbackSource {
+                let capture = NetworkFileRequestCapture()
+                networkFileOpening = (locator.representation.size, capture)
                 guard let networkFileResolver else {
                     throw MediaTransportError.unsupportedCapability(
                         "network-file playback resolver"
                     )
                 }
-                let resolvedSource = try await networkFileResolver.resolve(locator)
+                let resolvedSource = try await NetworkFileRequestCapture.$current.withValue(capture) {
+                    try await networkFileResolver.resolve(locator)
+                }
+                guard probePublicationGate.accepts(probeGeneration), !Task.isCancelled,
+                      outputLoadGeneration == outputGeneration else {
+                    await resolvedSource.waitForFinalShutdown()
+                    return
+                }
                 activeResolvedSource = resolvedSource
                 stage = "engine.load"
                 let formatHint = Self.networkFileFormatHint(for: locator)
@@ -996,7 +1029,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         } catch is CancellationError {
             return
         } catch {
-            guard probePublicationGate.accepts(probeGeneration) else { return }
+            guard probePublicationGate.accepts(probeGeneration), outputGeneration == outputLoadGeneration,
+                  !Task.isCancelled else { return }
+            networkFileFailure = networkFileSnapshot(info: stage == "resolve" ? nil : engine.errorInfo, error: error)
             // Preserve typed error detail rather than collapsing it to a generic
             // localized error code, and journal WHICH stage threw so a fast
             // re-fail on retry is attributable (SMB/registry resolve vs the
@@ -1785,6 +1820,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     private func stopEngine(resetDisplayCriteria: Bool) {
+        networkFileOpening = nil
+        networkFileFailure = nil
         resetVolumeBoost()
         #if PLOZZ_FRAME_ASS
         resetFrameArtwork()
@@ -2822,6 +2859,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                             + HandoffDiagnostics.redactedDetail(msg)
                     )
                     let info = self.engine.errorInfo.flatMap { $0.message == msg ? $0 : nil }
+                    if self.networkFileFailure == nil { self.networkFileFailure = self.networkFileSnapshot(info: info) }
                     self.streamingFailure = PlozzigenPlaybackFailure.classify(info)
                     let err: AppError = .unknown(msg)
                     self.status = .failed(err)
