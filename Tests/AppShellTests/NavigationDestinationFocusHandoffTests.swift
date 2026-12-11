@@ -50,6 +50,21 @@ final class NavigationDestinationFocusHandoffTests: XCTestCase {
         XCTAssertNil(handoff.completedRequest, "Cancellation must not trigger native content-entry focus.")
     }
 
+    /// ATV: Settings could not be entered from the rail because a hand-off whose page never reported itself presented kept the
+    /// page disabled. The shell's watchdog drops exactly that request, never a newer one.
+    func testAStaleHandoffIsDroppedOnlyWhileItIsStillTheOpenRequest() throws {
+        let handoff = NavigationDestinationFocusHandoff()
+        handoff.begin(.settings)
+        let stale = try XCTUnwrap(handoff.request)
+        XCTAssertTrue(handoff.cancel(ifStill: stale))
+        XCTAssertFalse(handoff.isWaiting, "the page is enabled again")
+        handoff.begin(.settings)
+        let fresh = try XCTUnwrap(handoff.request)
+        XCTAssertFalse(handoff.cancel(ifStill: stale), "an older request never cancels a newer one")
+        XCTAssertEqual(handoff.request, fresh)
+        XCTAssertGreaterThanOrEqual(NavigationDestinationFocusHandoff.staleAfter, .milliseconds(500), "longer than any real hand-off")
+    }
+
     func testReselectingAPendingDestinationDoesNotRestartItsReadiness() {
         let handoff = NavigationDestinationFocusHandoff()
         handoff.begin(.settings)
