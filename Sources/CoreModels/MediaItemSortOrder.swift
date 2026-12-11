@@ -48,14 +48,34 @@ public enum MediaItemSortOrder {
     public static func sorted(
         _ items: [MediaItem], by sort: SortDescriptor, checkCancellation: () throws -> Void
     ) rethrows -> [MediaItem] {
+        try sorted(items, by: sort, groupByShowName: false, checkCancellation: checkCancellation)
+    }
+
+    static func sorted(
+        _ items: [MediaItem], by sort: SortDescriptor, groupByShowName: Bool, checkCancellation: () throws -> Void
+    ) rethrows -> [MediaItem] {
         let names = try items.enumerated().map { index, item in
             if index.isMultiple(of: 256) { try checkCancellation() }
             return sortName(item)
         }
+        // A grouped TV shelf can return a season or episode whose server sort name is
+        // its number within the show. Keep that key within a show, not across shows.
+        let showNames: [String]? = groupByShowName ? try items.indices.map { index in
+            if index.isMultiple(of: 256) { try checkCancellation() }
+            let item = items[index]
+            if item.kind == .season || item.kind == .episode, let title = item.parentTitle,
+               !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return derivedSortName(title)
+            }
+            return names[index]
+        } : nil
         var comparisons = 0
         return try items.indices.sorted {
             comparisons += 1
             if comparisons.isMultiple(of: 256) { try checkCancellation() }
+            if let showNames, let order = compareNames(
+                items[$0], items[$1], ascending: sort.direction == .ascending, names: (showNames[$0], showNames[$1])
+            ) { return order }
             return isOrderedBefore(items[$0], items[$1], sort: sort, identityTieBreak: true, names: (names[$0], names[$1]))
         }.map { items[$0] }
     }
@@ -118,7 +138,11 @@ public enum MediaItemSortOrder {
         if let name = item.librarySortValues?.sortName, !name.isEmpty {
             return name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
         }
-        let folded = item.title
+        return derivedSortName(item.title)
+    }
+
+    private static func derivedSortName(_ title: String) -> String {
+        let folded = title
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         for article in ["the ", "a ", "an "] where folded.hasPrefix(article) {
