@@ -2834,7 +2834,8 @@ newer directional remotes keep their native press behavior.
 On-demand tvOS playback distinguishes short directional clicks from a 0.4-second
 hold. Short clicks use the profile's jump intervals. **Playback → Seeking → Jump
 without showing controls** is on by default. With controls hidden, a jump shows
-only the regular player timeline and its usual jump indicator. Turning the setting
+only the regular player timeline and its usual jump indicator. The title, track
+buttons, and tabs stay hidden throughout the fade in and out. Turning the setting
 off reveals the full controls on a jump. Visible controls, scrubbing, and Skip Intro
 are unchanged. Holding Left/Right (or a first-generation touchpad edge) starts
 continuous preview scanning. Releasing
