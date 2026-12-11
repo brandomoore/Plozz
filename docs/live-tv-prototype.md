@@ -63,8 +63,20 @@ Time labels start at
 their tick, flush with the corresponding cell edge. While a TV preview connects
 or buffers, its player supplies a small activity indicator beside the matching
 channel's header metadata, without resizing the title or guide.
-On Apple TV, live channel previews can play behind the guide or in a rounded
-top-right picture with the same top and right margin as the guide's side inset.
+On Apple TV, live channel previews can play behind the guide or in a top-right
+picture with the same corner radius as the guide panel. It fills the space above
+the guide with equal top, right, and bottom insets. If the channel is too wide
+to fit beside the programme text, the picture stays right-aligned and vertically
+centered rather than cropping. Fullscreen keeps the viewer's zoom setting.
+Select slides the guide down and Back brings it up, whether
+the selected live channel is already playing or still loading. Only native
+fullscreen presentation waits for the guide; a new tune starts immediately.
+A video already playing behind the guide stays fullscreen throughout both
+slides when previews remain enabled after watching. Reduce Motion removes
+the slide. For software-decoded channels, Select expands local rewind
+retention and Back returns it to a bounded playback
+cushion without replacing the decoder or changing the selected live delay.
+Apple TV still controls actual display-mode changes through its Match Content settings.
 Without a visible live preview, the upper trailing corner can show the focused
 programme's picture. Missing artwork, a channel logo without a
 programme image, or a failed image leaves the corner empty. These changes do
@@ -434,8 +446,9 @@ remain Debug-only; neither is a production default or a source offered to users.
 
 On Apple TV, Live TV remains inside the selected native tab/sidebar, including
 its normal title/header. Browsing never presents a separate fullscreen host or
-reparents the player to reveal navigation. One Back from the guide or browsing
-controls belongs to native navigation. The native sidebar also owns the leading
+reparents the player to reveal navigation. One Back from the current guide time
+opens and focuses the guide sidebar. Back from that sidebar belongs to native
+navigation. The native sidebar also owns the leading
 direction from categories (Left in LTR, Right in RTL). Search, dialogs, pending
 channel preparation, and expanded playback retain their own Back handling.
 Menu round trips preserve the guide and playback session; a genuine
@@ -1505,12 +1518,17 @@ is no prior in-memory history to migrate on the first updated launch.
   directly available through channel/programme context menus; failed or empty
   imports also expose Sources beside Retry.
   On Apple TV, a compact “Enable live previews?” dialog appears on each profile’s
-  first Live TV visit with available channels. Behind the guide initially has focus. Focusing it or
-  Top right animates a silent illustration inside the card (static with Reduce
-  Motion); no channel is tuned until selection. No preview and Back both keep
+  first Live TV visit with available channels after installing or upgrading to
+  the new placement prompt, unless the profile already chose in Settings.
+  Behind the guide initially has focus. Focusing it or
+  Top right pans the silent illustrated broadcast behind a stationary miniature
+  guide or inside its corner picture. Both illustrations start with the cable
+  car clear of the title and hold that frame with Reduce Motion. No channel
+  is tuned until selection. No preview and Back both keep
   previews off. Settings > Live TV > Guide preferences > Live previews changes
-  placement later. Existing opt-ins keep background video, and opt-outs stay off
-  without another prompt. Filter saves do not count as a choice. Inactive,
+  placement later. A previous on/off answer or a style saved by an older build
+  does not skip the prompt. After an explicit choice it does not appear again
+  for that profile. Filter saves do not count as a choice. Inactive,
   backgrounded, or unauthorized profiles cannot answer the prompt. iPhone and iPad
   retain tap-to-play and do not show this prompt.
   The loading and populated guide share one view so loading the first channel
@@ -2005,8 +2023,8 @@ protects programme details and a continuous bottom fade blends through the
 translucent upper guide into the solid page background.
 The picture remains anchored while either guide axis scrolls. The backdrop
 extends through the safe-area margins; only text and controls receive the
-navigation rail's leading inset. Selecting a ready preview slides/fades the guide
-away and expands the existing surface to unobscured, aspect-fit playback.
+navigation rail's leading inset. On Apple TV the guide slides away from the
+picture, not the other way around. Its movement does not depend on first-frame readiness.
 Back returns to the guide without clearing its filters or restarting playback.
 Reduced Motion removes the spatial animation.
 On Apple TV, Search and surrounding navigation remain unavailable during the

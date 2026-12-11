@@ -2,6 +2,22 @@ import XCTest
 
 @MainActor
 final class PlayerInfoRevealRemoteTests: XCTestCase {
+    func testRemoteJumpShowsOnlyTheRegularTimelineByDefault() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--player-presentation-back-fixture", "--observe-jump-timeline"]
+        app.launch()
+        defer { app.terminate() }
+        expect(app, "player-back-phase", "ready")
+        expect(app, "player-back-surface-focus", "true")
+        expect(app, "player-back-controls", "false")
+        expect(app, "player-jump-timeline-finished", "false")
+        XCUIRemote.shared.press(.right)
+        expect(app, "player-jump-timeline-finished", "true")
+        expect(app, "player-back-controls", "false")
+        expect(app, "player-back-surface-focus", "true")
+    }
+
     func testDownFromCreditsOpensInfoWithoutSkipping() throws {
         try exerciseSkipDismissal(kind: "credits", label: "Skip Credits", end: 420)
     }

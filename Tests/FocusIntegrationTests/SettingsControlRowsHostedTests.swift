@@ -26,6 +26,51 @@ private struct ChannelNamePreviewFixture: View {
 
 @MainActor
 final class SettingsControlRowsHostedTests: XCTestCase {
+    func testPreviewIllustrationsMoveTheLandscapeOnlyInsideTheSelectedVideoArea() throws {
+        func frame(_ style: LiveTVPreviewStyle, elapsed: TimeInterval) throws -> [UInt8] {
+            let renderer = ImageRenderer(content: LiveTVPreviewIllustration(style: style, elapsed: elapsed)
+                .frame(width: 160, height: 90))
+            renderer.scale = 1
+            return try pixels(XCTUnwrap(renderer.cgImage))
+        }
+        func changes(_ a: [UInt8], _ b: [UInt8], x: Range<Int>, y: Range<Int>) -> Int {
+            var count = 0
+            for row in y {
+                for column in x {
+                    let offset = (row * 160 + column) * 4
+                    if (0..<3).contains(where: { abs(Int(a[offset + $0]) - Int(b[offset + $0])) > 5 }) {
+                        count += 1
+                    }
+                }
+            }
+            return count
+        }
+        for (style, video) in [(LiveTVPreviewStyle.behindGuide, 0..<160), (.topRight, 99..<154)] {
+            let opening = try frame(style, elapsed: 0)
+            let cabin = (0..<41).flatMap { row in
+                video.filter { column in
+                    let i = (row * 160 + column) * 4
+                    return opening[i] > 225 && opening[i + 1] < 145 && opening[i + 2] < 95
+                }
+            }
+            let left = try XCTUnwrap(cabin.min(), "The orange cable car must be visible in \(style).")
+            XCTAssertGreaterThan(left, video.lowerBound + video.count * 54 / 160,
+                                 "The entire cabin starts beyond the title area in broadcast coordinates.")
+        }
+        let background = try frame(.behindGuide, elapsed: 2), panned = try frame(.behindGuide, elapsed: 6)
+        XCTAssertGreaterThan(changes(background, panned, x: 8..<80, y: 4..<41), 500)
+        XCTAssertGreaterThan(changes(background, panned, x: 80..<152, y: 4..<41), 500)
+        XCTAssertGreaterThan(changes(background, panned, x: 8..<152, y: 44..<76), 200)
+        let corner = try frame(.topRight, elapsed: 2), next = try frame(.topRight, elapsed: 6)
+        XCTAssertGreaterThan(changes(corner, next, x: 99..<154, y: 6..<37), 300)
+        XCTAssertEqual(changes(corner, next, x: 0..<99, y: 0..<90), 0)
+        let off = try frame(.off, elapsed: 2)
+        XCTAssertEqual(off, try frame(.off, elapsed: 6))
+        func brightness(_ x: Int, _ y: Int) -> UInt8 { off[(y * 160 + x) * 4] }
+        XCTAssertGreaterThan(brightness(6, 41), brightness(15, 41), "The guide's top corner is rounded.")
+        XCTAssertLessThan(brightness(31, 89), brightness(31, 39), "The guide extends to the bottom.")
+    }
+
     func testChannelNamePreviewUpdatesWithoutLosingNativeToggleFocus() async throws {
         throw XCTSkip(
             "Vision OCR of the rendered preview is not stable enough on the hosted "

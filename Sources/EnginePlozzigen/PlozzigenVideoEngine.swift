@@ -205,6 +205,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 return (start: range.start.seconds, duration: range.duration.seconds)
             }
             range = LiveSeekableWindow(ranges: ranges).map { $0.lowerBound...$0.upperBound }
+        } else if guideRewindRole == .preview, engine.videoRoute == .software {
+            // The clock publishes on its next tick. A preview's feeder cushion isn't seekable history.
+            range = nil
         } else {
             range = engine.clock.seekableLiveRange
         }
@@ -460,6 +463,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     deinit {
         progressTimer?.cancel()
+        rewindCapacityTask?.cancel()
         liveSourceResetCancellable?.cancel()
         outputPolicyReload?.cancel()
     }
@@ -1071,9 +1075,63 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     public func promoteLocalRewind() -> Bool {
-        guard liveAttemptGate.activeGeneration != nil, status == .ready, !outputLoadInProgress,
-              outputPolicyReload == nil, engine.promoteSoftwareLiveDVR() else { return false }
+        guard guideRewindRole == .preview, let generation = liveAttemptGate.activeGeneration, status == .ready, !outputLoadInProgress,
+              outputPolicyReload == nil else { return false }
+        if engine.videoRoute == .software, softwareRewindNeedsPromotion {
+            guard engine.promoteSoftwareLiveDVR() else { return false }
+            softwareRewindNeedsPromotion = false
+        }
+        if engine.videoRoute != .remoteBypass {
+            guard setRewindLimits(Self.noRewind, capacity: nil) else { return false }
+            renewRewindCapacity(generation)
+        }
+        guideRewindRole = .watching
         return true
+    }
+
+    public func demoteLocalRewind() -> Bool {
+        guard guideRewindRole == .watching,
+              engine.videoRoute == .remoteBypass || setRewindLimits(Self.noRewind, capacity: nil) else { return false }
+        rewindCapacityTask?.cancel()
+        rewindCapacityTask = nil
+        guideRewindRole = .preview
+        return true
+    }
+
+    private static let noRewind = LiveDVRLimits(windowSeconds: nil, maximumBytes: 0, minimumFreeBytes: 0)
+
+    @discardableResult
+    private func setRewindLimits(_ limits: LiveDVRLimits, capacity: Int64?) -> Bool {
+        switch engine.videoRoute {
+        case .software: engine.setSoftwareLiveDVRLimits(limits, availableCapacityBytes: capacity)
+        case .loopback: engine.setNativeLiveDVRLimits(limits, availableCapacityBytes: capacity)
+        default: false
+        }
+    }
+
+    private func renewRewindCapacity(_ generation: UInt64) {
+        rewindCapacityTask?.cancel()
+        rewindCapacityTask = Task { [weak self] in
+            while !Task.isCancelled {
+                let sampledAt = ProcessInfo.processInfo.systemUptime
+                let capacity = await Self.rewindVolumeCapacity()
+                guard !Task.isCancelled, self?.liveAttemptGate.accepts(generation) == true else { return }
+                let limits = LiveDVRLimits(windowSeconds: LiveChannelRewindPolicy.maximumLocalSeconds,
+                                           maximumBytes: 2 << 30, minimumFreeBytes: 0, capacityValidUntil: sampledAt + 60)
+                self?.setRewindLimits(limits, capacity: capacity)
+                do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            }
+        }
+    }
+
+    @concurrent private static func rewindVolumeCapacity() async -> Int64? {
+        do {
+            let values = try FileManager.default.temporaryDirectory.resourceValues(forKeys: [.volumeAvailableCapacityKey])
+            return values.volumeAvailableCapacity.map(Int64.init)
+        } catch {
+            PlozzLog.playback.error("Live rewind storage capacity is unavailable")
+            return nil
+        }
     }
 
     public func loadChannel(_ input: LiveChannelInput, localRewind: Bool, preparesRewind: Bool) async throws {
@@ -1113,8 +1171,19 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             var inspection: PlozzigenLiveSourceProbe.Inspection?
             let declaredHLS = url.pathExtension.lowercased() == "m3u8"
                 && LiveTVPlaylistSource.isSupportedURL(url)
-            if PlozzigenLiveSourceProbe.isRequired(for: url) || (localRewind && declaredHLS) {
-                engine.stop(resetDisplayCriteria: false)
+            #if os(tvOS)
+            let inspectRewind = localRewind || preparesRewind
+            #else
+            let inspectRewind = localRewind
+            #endif
+            let needsProbe = PlozzigenLiveSourceProbe.isRequired(for: url) || (inspectRewind && declaredHLS)
+            if needsProbe, engine.state != .idle { engine.stop(resetDisplayCriteria: false) }
+            let cachedRoute = needsProbe && httpHeaders.isEmpty
+                ? await PlozzigenLiveSourceProbe.relayPlaylistRoute(url, forLocalRewind: inspectRewind) : nil
+            guard liveAttemptGate.accepts(liveGeneration), !Task.isCancelled else { return }
+            if cachedRoute == .native || cachedRoute == .local {
+                inspection = .init(format: .hls, localHLS: cachedRoute == .local)
+            } else if needsProbe {
                 stage = .response
                 let probe = PlozzigenLiveSourceProbe()
                 liveSourceProbe = probe
@@ -1123,7 +1192,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                     if liveAttemptGate.accepts(liveGeneration) { liveSourceProbe = nil }
                 }
                 do {
-                    inspection = try await probe.inspect(url: url, headers: httpHeaders, forLocalRewind: localRewind)
+                    inspection = try await probe.inspect(url: url, headers: httpHeaders, forLocalRewind: inspectRewind,
+                                                         cachedRoute: cachedRoute)
                     if declaredHLS, inspection?.format == .other { inspection = .init(format: .hls) }
                 } catch where declaredHLS && !Task.isCancelled && liveDeliveryFailure?.error == nil {
                     // Optional window inspection is not playback admission. AVPlayer may have
@@ -1137,6 +1207,12 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             let options = liveLoadOptions(httpHeaders: httpHeaders, url: url, sourceFormat: inspection?.format,
                                           localRewind: localRewind, preparesRewind: preparesRewind, ingestHLS: inspection?.localHLS == true,
                                           outputPolicy: outputPolicy)
+            softwareRewindNeedsPromotion = options.softwareDVRRetention?.promotionWindowSeconds != nil
+            #if os(tvOS)
+            guideRewindRole = localRewind ? .watching : preparesRewind ? .preview : nil
+            #else
+            guideRewindRole = softwareRewindNeedsPromotion ? .preview : nil
+            #endif
             // A native HLS video-carriage retry can land on an audio decoder. Its lack
             // of video is not proof of radio, even when the engine skips a known-bad bypass.
             liveDemuxPermitsRadio = !options.nativeRemoteHLS && inspection?.advertisesVideo != true
@@ -1420,6 +1496,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         let suffix = url?.pathExtension.lowercased() ?? ""
         let format = sourceFormat ?? (["ts", "m2ts", "mts"].contains(suffix)
             ? .transportStream : suffix == "m3u8" ? .hls : .other)
+        let usesRewindIngest = ingestHLS && (localRewind || preparesRewind)
         // A bypass does not spool. Keep the duration in its options so an engine-initiated
         // reroute onto ingest still honors the watched pane's policy.
         var options = LoadOptions(
@@ -1429,32 +1506,36 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             dvrWindowSeconds: localRewind ? LiveChannelRewindPolicy.maximumLocalSeconds : nil,
             // Raw live sources have no existing HLS window to fill the initial
             // holdback; long GOPs can otherwise outlast AVPlayer's playlist timeout.
-            liveJoinProfile: format == .transportStream || (localRewind && ingestHLS) ? .fastZap : .standard,
+            liveJoinProfile: format == .transportStream || usesRewindIngest ? .fastZap : .standard,
             liveEdgeCushionSeconds: buffer.seconds,
-            nativeRemoteHLS: format == .hls && !(localRewind && ingestHLS),
+            nativeRemoteHLS: format == .hls && !usesRewindIngest,
             nativeRemoteHLSIngestFallback: true
         )
-        if localRewind {
-            // The shared engine ledger further limits this to available volume capacity.
-            // Strict software retention drops an oversized GOP instead of overrunning the cap.
-            options.softwareDVRRetention = .init(startupMaximumBytes: 2 << 30,
-                                                 playbackCushionBytes: 0, playbackCushionSeconds: 0)
-        }
         options.progressiveSegmentDelivery = false
         options.foldsDolbyVisionFEL = false
         options.readsContainerAttachmentsAtOpen = true
         options.dolbyVisionHandling = .profile7MELOnly
         options.liveFastJoin = outputPolicy.allowsFastJoin && buffer == .automatic
+        #if os(tvOS)
         if options.liveFastJoin && format == .transportStream {
-            #if os(tvOS)
-            // Mobile must keep native video available even if AirPlay is selected after tuning.
             options.prefersDirectLiveH264 = true
-            #endif
-            if preparesRewind, !localRewind {
-                options.softwareDVRRetention = .init(startupMaximumBytes: 2 << 30,
-                                                     playbackCushionBytes: 24 << 20, playbackCushionSeconds: 6,
-                                                     promotionWindowSeconds: LiveChannelRewindPolicy.maximumLocalSeconds)
-            }
+        }
+        // Even an HLS or unknown container can ultimately land on the software decoder.
+        let needsGuideCushion = localRewind || preparesRewind
+        #else
+        // Mobile keeps native video available for AirPlay and its existing retention policy.
+        let needsGuideCushion = !localRewind && preparesRewind && options.liveFastJoin && format == .transportStream
+        #endif
+        if localRewind || needsGuideCushion {
+            // A fixed-delay feeder needs its lead plus Aether's 15-second GOP margin even with history off.
+            let cushion = needsGuideCushion ? (buffer.seconds.map { $0 + 15 } ?? 6) : 0
+            // Bound fixed-delay playback by time and the engine's volume budget, not an assumed bitrate.
+            let bytes = needsGuideCushion ? (buffer.seconds == nil ? 24 << 20 : 2 << 30) : 0
+            let armOnSelect = !localRewind && options.liveFastJoin
+            if !localRewind, !armOnSelect { options.dvrWindowSeconds = cushion }
+            options.softwareDVRRetention = .init(startupMaximumBytes: localRewind ? 2 << 30 : bytes,
+                playbackCushionBytes: bytes, playbackCushionSeconds: cushion,
+                promotionWindowSeconds: armOnSelect ? LiveChannelRewindPolicy.maximumLocalSeconds : nil)
         }
         applyLiveOutputPolicy(outputPolicy, to: &options)
         applyVideoUpscaling(PlaybackVideoUpscaling(videoUpscaling), to: &options)
@@ -1562,6 +1643,10 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     private var liveDeliveryFailure: PlaybackDeliveryFailure?
     private var liveFailureCaptureTask: Task<Void, Never>?
     private var liveSourceProbe: PlozzigenLiveSourceProbe?
+    private enum GuideRewindRole { case preview, watching }
+    private var guideRewindRole: GuideRewindRole?
+    private var softwareRewindNeedsPromotion = false
+    private var rewindCapacityTask: Task<Void, Never>?
     private var liveDemuxPermitsRadio = false
 
     public var livePlaybackFailureDiagnostic: PlaybackFailureDiagnostic? {
@@ -1576,6 +1661,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     private func beginLiveAttempt() -> UInt64 {
+        guideRewindRole = nil
+        rewindCapacityTask?.cancel()
+        rewindCapacityTask = nil
         liveDemuxPermitsRadio = false
         liveStartupBuffer = .default
         liveScrubThumbnails = nil
@@ -1603,6 +1691,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     }
 
     private func endLiveAttempt() {
+        guideRewindRole = nil
+        rewindCapacityTask?.cancel()
+        rewindCapacityTask = nil
         liveStartupBuffer = .default
         liveScrubThumbnails = nil
         liveScrubThumbnailSource = nil
@@ -1764,6 +1855,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             guard probePublicationGate.accepts(probeGeneration) else { return }
             if case .error(let message) = engine.state {
                 throw AppError.unknown(message)
+            }
+            if rewindCapacityTask != nil, let generation = liveAttemptGate.activeGeneration {
+                renewRewindCapacity(generation)
             }
             publishProbedSourceFacts(
                 format: engine.sourceVideoFormat,
@@ -2769,6 +2863,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             .sink { [weak self] _ in
                 guard let self, self.engine.isSessionReady else { return }
                 self.hasReachedSessionReadiness = true
+                if self.guideRewindRole == .preview {
+                    self.setRewindLimits(Self.noRewind, capacity: nil)
+                }
                 self.syncTracks()
                 self.applyNativeSubtitleSelection()
                 self.applyAVPlayerSubtitleStyle(to: self.engine.currentAVPlayer)

@@ -833,8 +833,13 @@ engages the root display veil before restoring fixed-output preview playback.
 The retained preview clears its local exit veil after collapse. Profile
 dynamic-range and frame-rate fade preferences apply; guide channel browsing,
 secondary multiview panes, and mobile playback do not acquire an HDMI veil.
-Ready SDR preview/fullscreen transitions still use the in-place engine path.
-Known SDR entry and exit use only the existing **Frame rate** fade preference,
+Opening the same SDR channel already playing behind the guide keeps its renderer
+on screen while the guide slides down. Selecting a channel that is still loading
+uses the same guide movement without delaying the load. The window holds a
+playing renderer until the native fullscreen host can display it; expansion alone does not raise a black
+veil. The **Frame rate** veil can cover an observed tvOS mode
+switch, but returning to the guide without one does not start an exit fade.
+Other known SDR entries and exits use only the **Frame rate** fade preference,
 not the **HDR & Dolby Vision** preference, unless replacing HDR output. Both
 preferences retain their existing defaults; neither changes the Apple TV's
 system Match Content settings. Frame-rate entry has a two-second safety cap.
@@ -1056,8 +1061,17 @@ and its paused/live-edge indicators. tvOS retains its playhead and segmentation.
 On Apple TV, iPhone, and iPad, the expanded single-channel player asks Aether
 for up to 30 minutes of footage received since tuning. It uses the playback
 connection, not a second recorder. Guide previews and all Multiview panes
-(including the audible or enlarged pane) do not request local history. A role
-change reloads the player when it needs to start or stop recording.
+(including the audible or enlarged pane) do not request local history. With
+rewind enabled, a tvOS guide preview chooses the HLS route it will need for
+watching. Short, clear TS playlists use fast-join ingest without a DVR window;
+Select grants the running segment cache a bounded history allowance. Returning
+to the guide withdraws that allowance without replacing the player. A native-only
+or sufficiently long provider playlist keeps using its own window. Software
+playback prepares a bounded packet cushion regardless of the incoming format.
+Select expands retention in place; Back withdraws optional history, keeping
+the feeder alive for the next Select. A fixed live delay keeps its cushion
+in both roles. A role change reloads only when the running route cannot adopt
+the requested policy.
 Changing channels, stopping, or tearing down playback on backgrounding releases
 the session; there is no recent-channel recording or persistent archive.
 
@@ -2818,8 +2832,13 @@ declares both remote profiles and separate micro gamepads in `project.yml`;
 newer directional remotes keep their native press behavior.
 
 On-demand tvOS playback distinguishes short directional clicks from a 0.4-second
-hold. Short clicks retain the profile's skip intervals; holding Left/Right (or a
-first-generation touchpad edge) starts continuous preview scanning. Releasing
+hold. Short clicks use the profile's jump intervals. **Playback → Seeking → Jump
+without showing controls** is on by default. With controls hidden, a jump shows
+only the regular player timeline and its usual jump indicator. The title, track
+buttons, and tabs stay hidden throughout the fade in and out. Turning the setting
+off reveals the full controls on a jump. Visible controls, scrubbing, and Skip Intro
+are unchanged. Holding Left/Right (or a first-generation touchpad edge) starts
+continuous preview scanning. Releasing
 does not stop it. Further same-direction clicks increase the scan level through
 8, 24, 48, 96, 192, 384, 768 and 1536 content-seconds per second. Opposite clicks
 reduce the level, then reverse at level 1 without discarding the preview position.

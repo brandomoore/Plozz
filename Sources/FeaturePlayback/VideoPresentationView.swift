@@ -13,6 +13,7 @@ final class VideoPresentationHandoff: UIView {
     private var completion: (() -> Void)?
     private weak var receiver: VideoPresentationView?
     private var displayLink: CADisplayLink?
+    private var beforeDismissal: (() -> Void)?
     private let retainedPicture: CGRect?
     private let retainedViewportSize: CGSize
 
@@ -25,7 +26,7 @@ final class VideoPresentationHandoff: UIView {
         }
     }
 
-    init?(engine: any VideoEngine, pictureCornerRadius: CGFloat? = nil,
+    init?(engine: any VideoEngine, pictureCornerRadius: CGFloat? = nil, beforeDismissal: (() -> Void)? = nil,
           completion: @escaping () -> Void) {
         let output = engine.makeVideoOutputView()
         guard let window = output.window, !output.bounds.isEmpty else { return nil }
@@ -48,11 +49,16 @@ final class VideoPresentationHandoff: UIView {
         originalCenter = output.center
         originalTransform = output.transform
         self.completion = completion
-        backgroundColor = pictureCornerRadius == nil ? .black : .clear
+        self.beforeDismissal = beforeDismissal
+        backgroundColor = pictureCornerRadius == nil && beforeDismissal == nil ? .black : .clear
         layer.cornerRadius = pictureCornerRadius ?? 0
         isUserInteractionEnabled = false
         clipsToBounds = true
         window.addSubview(self)
+        if beforeDismissal != nil {
+            startPresentationClock()
+            return
+        }
         addSubview(output)
         if pictureCornerRadius != nil {
             output.transform = CGAffineTransform(
@@ -67,7 +73,7 @@ final class VideoPresentationHandoff: UIView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func canReceiveOutput(in view: VideoPresentationView) -> Bool {
-        guard let window, view.window === window, !view.bounds.isEmpty,
+        guard beforeDismissal == nil, let window, view.window === window, !view.bounds.isEmpty,
               view.layer.presentation() != nil else { return false }
         var ancestor: UIView? = view
         while let current = ancestor {
@@ -79,6 +85,10 @@ final class VideoPresentationHandoff: UIView {
 
     func waitForPresentation(of view: VideoPresentationView) {
         receiver = view
+        startPresentationClock()
+    }
+
+    private func startPresentationClock() {
         guard displayLink == nil else { return }
         let link = CADisplayLink(target: PresentationClock(owner: self), selector: #selector(PresentationClock.tick(_:)))
         displayLink = link
@@ -86,6 +96,27 @@ final class VideoPresentationHandoff: UIView {
     }
 
     private func receivePresentedOutput() {
+        if let beforeDismissal {
+            guard let window, let output, output.window === window else {
+                self.beforeDismissal = nil
+                beforeDismissal()
+                complete()
+                return
+            }
+            // Keep the native cover on screen until the renderer has a presented window host.
+            guard layer.presentation()?.superlayer?.model() === window.layer else { return }
+            if output.superview !== self {
+                let center = convert(output.center, from: output.superview)
+                UIView.performWithoutAnimation {
+                    addSubview(output)
+                    output.center = center
+                }
+                return
+            }
+            guard output.layer.presentation()?.superlayer?.model() === layer else { return }
+            self.beforeDismissal = nil
+            beforeDismissal()
+        }
         guard let receiver else { return }
         if let retainedPicture, let output, output.superview === self,
            let window, receiver.window === window,
@@ -125,6 +156,7 @@ final class VideoPresentationHandoff: UIView {
         displayLink?.invalidate()
         displayLink = nil
         receiver = nil
+        beforeDismissal = nil
         completion = nil
         if let output, output.superview === self {
             if restoringOutput, let originalHost, originalHost.window != nil {

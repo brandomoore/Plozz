@@ -153,6 +153,17 @@ the published integration commit omitted it. Its history has not been rewritten.
 - Restoring Picture in Picture to the player on app return:
   [#398](https://github.com/brandomoore/Plozz/pull/398).
 
+## lenisko
+
+2 merged or adopted PRs. [Profile](https://github.com/lenisko)
+
+- Smoother transitions into playback and back to the detail page:
+  [#564](https://github.com/brandomoore/Plozz/pull/564), integrated in
+  [d5435cd406](https://github.com/brandomoore/Plozz/commit/d5435cd406dafa2e6fa234663e9434dcc59538e6).
+- Optional transport feedback for remote jumps, returning focus to Metadata Providers,
+  and explicit side-by-side Apple TV build names, adapted from
+  [#588](https://github.com/brandomoore/Plozz/pull/588).
+
 ## gbballpack
 
 1 merged or adopted PR. [Profile](https://github.com/gbballpack)
@@ -160,14 +171,6 @@ the published integration commit omitted it. Its history has not been rewritten.
 - Preventing an Apple TV crash when opening Playback Info:
   [#525](https://github.com/brandomoore/Plozz/pull/525), integrated in
   [0e56040387](https://github.com/brandomoore/Plozz/commit/0e56040387e25f73833590636c563ffc5128b4c1).
-
-## lenisko
-
-1 merged or adopted PR. [Profile](https://github.com/lenisko)
-
-- Smoother transitions into playback and back to the detail page:
-  [#564](https://github.com/brandomoore/Plozz/pull/564), integrated in
-  [d5435cd406](https://github.com/brandomoore/Plozz/commit/d5435cd406dafa2e6fa234663e9434dcc59538e6).
 
 ## teymourb
 

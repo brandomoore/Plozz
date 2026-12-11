@@ -160,8 +160,12 @@ Plex's real DVR APIs but do not establish hardware-specific HDHomeRun behavior.
 
 `LiveTuneTimingHostedTests` runs cold, muted player sessions against a fresh
 authenticated IPTV lease for raw TS, rolling TS HLS and fragmented-MP4 HLS.
+The TS HLS master-playlist case adds 80 ms to each rendition response; compare
+it separately from the direct media-playlist case. The corresponding continuity
+test counts upstream rendition reads before the first media request.
 The timer starts just before `openLiveTVChannel` on an already discovered
-channel, not at sign-in or on a simulated remote press. The first picture is
+channel, not at sign-in or on a simulated remote press. It includes the
+committed lease's preconnect, which overlaps player startup. The first picture is
 sampled from the render surface. The next four seconds measure changing images
 and the longest gap, including the tail. The raw fixture delivers media in
 two-second bursts: its absolute times are not predictions for real providers.
@@ -169,14 +173,24 @@ two-second bursts: its absolute times are not predictions for real providers.
 Select `-only-testing:PlozzFocusTests/LiveTuneTimingHostedTests` in the hosted
 runner. Set `TEST_RUNNER_PLOZZ_TUNE_PAIRS` (1–30) to enable the probe and choose
 the number of rewind-on/off pairs per format; `TEST_RUNNER_PLOZZ_TUNE_FIRST_PAIR` can split
-a long run into blocks. Pair order alternates. For cross-version comparisons
-use the same optimized probe, fixture bytes and destination; keep simulator and
-physical Apple TV results separate. Rotate revision order across blocks and
+a long run into blocks. Pair order alternates. Set
+`TEST_RUNNER_PLOZZ_TUNE_PREVIEWS=1` to measure guide preview startup instead
+of fullscreen when testing a preview change. Neither arm records local history
+while previewing; the rewind-on arm prepares for an in-place expansion.
+For cross-version comparisons, use the same optimized probe, fixture bytes and
+destination; keep simulator and physical Apple TV results separate. Rotate revision order across blocks and
 exclude pilots. Compare median and p95 startup,
 paired differences, failures, and gaps per format. A fast first still image
 doesn't establish smooth playback or working rewind. `IPTVContinuityHostedTests`
 separately verifies replay of previously seen frames, Go Live, provider
 eviction, and reconnects.
+
+For an already playing behind-guide channel, run the
+`LiveTVPlaybackEntryHostedTests/testPlayingBehindGuideChannelKeepsItsItemAndMotion`
+cases (default rewind and rewind off) and the corresponding master-playlist
+case with default rewind. They measure frame gaps across Select on
+the original player item and check for loading and a visible fullscreen spinner.
+A faster warm Select is not evidence that a cold tune got faster.
 
 `InternalLiveTuneHostedTests` takes the same private `PLOZZ_LIVE_TV_BROKER`
 contract as above, at `/jellyfin`, with one or two authorized video channel

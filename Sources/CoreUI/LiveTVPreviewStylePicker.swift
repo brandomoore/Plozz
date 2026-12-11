@@ -63,32 +63,49 @@ private struct LiveTVPreviewSwatch: View {
     let focused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @State private var motionStart: Date?
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 24, paused: !focused || reduceMotion || style == .off || scenePhase != .active)) { timeline in
-            let phase = focused && !reduceMotion ? timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 6) / 6 : 0.32
-            Canvas { context, size in
-                context.scaleBy(x: size.width / 160, y: size.height / 90)
-                let screen = CGRect(x: 0, y: 0, width: 160, height: 90)
-                context.fill(Path(screen), with: .color(Color(white: 0.12)))
-                if style != .off {
-                    let frame = style == .behindGuide ? screen : CGRect(x: 99, y: 6, width: 55, height: 31)
-                    drawBroadcast(in: frame, phase: phase, context: context)
-                }
-                func bar(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: Color) {
-                    context.fill(Path(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerRadius: 1.5),
-                                 with: .color(color))
-                }
-                bar(7, 17, 47, 4, .white)
-                bar(7, 25, 30, 2, .white.opacity(0.65))
-                bar(5, 41, 150, 44, .black.opacity(0.62))
-                for row in 0..<3 {
-                    let y = CGFloat(45 + row * 13)
-                    let width = CGFloat([49, 68, 36][row])
-                    bar(8, y, 22, 10, .white.opacity(0.3))
-                    bar(33, y, width, 10, .white.opacity(row == 0 ? 0.65 : 0.24))
-                    bar(36 + width, y, 116 - width, 10, .white.opacity(0.18))
-                }
+        let animates = focused && !reduceMotion && style != .off && scenePhase == .active
+        TimelineView(.animation(minimumInterval: 1 / 24, paused: !animates)) { timeline in
+            let elapsed = animates ? motionStart.map { max(0, timeline.date.timeIntervalSince($0)) } ?? 0 : 0
+            LiveTVPreviewIllustration(style: style, elapsed: elapsed)
+        }
+        .onChange(of: animates, initial: true) { _, active in motionStart = active ? .now : nil }
+    }
+}
+
+struct LiveTVPreviewIllustration: View {
+    let style: LiveTVPreviewStyle
+    let elapsed: TimeInterval
+    private let guideRadius: CGFloat = 6
+
+    var body: some View {
+        Canvas { context, size in
+            context.scaleBy(x: size.width / 160, y: size.height / 90)
+            let screen = CGRect(x: 0, y: 0, width: 160, height: 90)
+            context.fill(Path(screen), with: .color(Color(white: 0.12)))
+            if style != .off {
+                let frame = style == .behindGuide ? screen : CGRect(x: 99, y: 6, width: 55, height: 31)
+                // Open with the cable car clear of the title; it can still cross the entire frame.
+                let phase = (0.55 + elapsed / 8).truncatingRemainder(dividingBy: 1)
+                drawBroadcast(in: frame, phase: phase, context: context)
+            }
+            func bar(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: Color) {
+                context.fill(Path(roundedRect: CGRect(x: x, y: y, width: w, height: h), cornerRadius: 1.5),
+                             with: .color(color))
+            }
+            bar(7, 17, 47, 4, .white)
+            bar(7, 25, 30, 2, .white.opacity(0.65))
+            let guide = Path(roundedRect: CGRect(x: 5, y: 41, width: 150, height: 57),
+                             cornerRadius: guideRadius, style: .continuous)
+            context.fill(guide, with: .color(.black.opacity(0.62)))
+            context.clip(to: guide)
+            for (row, width) in [CGFloat(49), 68, 36, 57].enumerated() {
+                let y = CGFloat(45 + row * 13)
+                bar(8, y, 22, 10, .white.opacity(0.3))
+                bar(33, y, width, 10, .white.opacity(row == 0 ? 0.65 : 0.24))
+                bar(36 + width, y, 116 - width, 10, .white.opacity(0.18))
             }
         }
         .clipShape(.rect(cornerRadius: PlozzTheme.Metrics.Radius.content))
@@ -97,18 +114,30 @@ private struct LiveTVPreviewSwatch: View {
 
     private func drawBroadcast(in frame: CGRect, phase: Double, context: GraphicsContext) {
         var scene = context
-        scene.clip(to: Path(roundedRect: frame, cornerRadius: style == .topRight ? 3 : 0))
+        scene.clip(to: Path(roundedRect: frame, cornerRadius: style == .topRight ? guideRadius : 0, style: .continuous))
         scene.translateBy(x: frame.minX, y: frame.minY)
         scene.scaleBy(x: frame.width / 160, y: frame.height / 90)
+        let pan = CGFloat(sin(phase * 2 * .pi))
         scene.fill(Path(CGRect(x: 0, y: 0, width: 160, height: 90)), with: .linearGradient(
             Gradient(colors: [Color(red: 0.13, green: 0.44, blue: 0.56), Color(red: 0.96, green: 0.72, blue: 0.42)]),
-            startPoint: .zero, endPoint: CGPoint(x: 125, y: 90)))
-        scene.fill(Path(ellipseIn: CGRect(x: 110, y: 10, width: 17, height: 17)), with: .color(.white.opacity(0.86)))
-        var ridge = Path()
-        ridge.addLines([CGPoint(x: 0, y: 51), CGPoint(x: 42, y: 25), CGPoint(x: 73, y: 44),
-                        CGPoint(x: 97, y: 30), CGPoint(x: 160, y: 58), CGPoint(x: 160, y: 90), CGPoint(x: 0, y: 90)])
-        ridge.closeSubpath()
-        scene.fill(ridge, with: .color(Color(red: 0.1, green: 0.29, blue: 0.34)))
+            startPoint: CGPoint(x: 22 * pan, y: 0), endPoint: CGPoint(x: 125 + 22 * pan, y: 90)))
+        scene.fill(Path(ellipseIn: CGRect(x: 110 + 8 * pan, y: 10, width: 17, height: 17)), with: .color(.white.opacity(0.86)))
+        func ridge(_ peaks: [CGPoint], offset: CGFloat, color: Color) {
+            var layer = scene
+            layer.translateBy(x: offset, y: 0)
+            var ridge = Path()
+            ridge.addLines(peaks)
+            ridge.addLine(to: CGPoint(x: 200, y: 90))
+            ridge.addLine(to: CGPoint(x: -40, y: 90))
+            ridge.closeSubpath()
+            layer.fill(ridge, with: .color(color))
+        }
+        ridge([.init(x: -40, y: 34), .init(x: 2, y: 53), .init(x: 48, y: 24), .init(x: 79, y: 46),
+               .init(x: 108, y: 29), .init(x: 156, y: 55), .init(x: 200, y: 31)],
+              offset: 19 * pan, color: Color(red: 0.24, green: 0.44, blue: 0.47))
+        ridge([.init(x: -40, y: 64), .init(x: 8, y: 40), .init(x: 69, y: 74), .init(x: 125, y: 47),
+               .init(x: 163, y: 64), .init(x: 200, y: 44)],
+              offset: 34 * pan, color: Color(red: 0.1, green: 0.29, blue: 0.34))
         var cable = Path()
         cable.move(to: CGPoint(x: 0, y: 6))
         cable.addLine(to: CGPoint(x: 160, y: 32))

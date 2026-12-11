@@ -224,7 +224,8 @@ struct AppearanceDetailView: View {
 
     private var metadataProviderLink: some View {
         VStack(alignment: .leading, spacing: SettingsFormMetrics.relatedControlSpacing) {
-            Button(action: settingsNavigation.openMetadataProviders) {
+            // Pushed onto the current stack, so Back returns to Artwork and this row.
+            SettingsRouteLink(value: .metadata) {
                 Label("Metadata Providers (TMDB, TheTVDB…)", systemImage: "globe")
             }
             .buttonStyle(SettingsFormButtonStyle())
@@ -1030,24 +1031,28 @@ struct PlaybackDetailView: View {
         [
             SettingsSplitRow(
                 id: "skip-intervals",
-                title: "Skip Intervals",
+                title: "Jump intervals",
                 description: "How far the remote's left and right buttons jump during playback.",
             ) {
                 SettingsControlRows(nonTVSpacing: 28) {
                     SettingsStepper(
                         options: SkipInterval.allCases,
                         selection: $playback.settings.skipBackwardInterval,
-                        label: "Skip backward",
+                        label: "Jump back",
                         verbatimTitle: { $0.title(locale: locale) }
                     )
                     .settingsSearchAnchor("skip-backward")
                     SettingsStepper(
                         options: SkipInterval.allCases,
                         selection: $playback.settings.skipForwardInterval,
-                        label: "Skip forward",
+                        label: "Jump forward",
                         verbatimTitle: { $0.title(locale: locale) }
                     )
                     .settingsSearchAnchor("skip-forward")
+                    #if os(tvOS)
+                    Toggle("Jump without showing controls", isOn: $playback.settings.jumpWithoutShowingControls)
+                        .settingsSearchAnchor("jump-without-showing-controls")
+                    #endif
                 }
             }
         ]

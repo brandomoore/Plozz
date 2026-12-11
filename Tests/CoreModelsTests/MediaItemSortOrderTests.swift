@@ -82,6 +82,21 @@ final class MediaItemSortOrderTests: XCTestCase {
         )
     }
 
+    func testLeadingApostrophesSortUnderTheFollowingLetterInBothDirections() {
+        for title in ["The 'Burbs", "The ’Burbs", "‘Burbs"] {
+            let burbs = item(title)
+            let items = [item("Delta"), burbs, item("Bravo")]
+            XCTAssertEqual(sorted(items, .init(field: .name, direction: .ascending)), ["Bravo", title, "Delta"])
+            XCTAssertEqual(sorted(items, .init(field: .name, direction: .descending)), ["Delta", title, "Bravo"])
+            XCTAssertEqual(MediaItemSortOrder.alphabetBucket(for: burbs), "B")
+        }
+        XCTAssertEqual(MediaItemSortOrder.sortName(item("O'Brien")), "o'brien")
+        XCTAssertEqual(MediaItemSortOrder.sortName(item("’")), "’")
+        var overridden = item("The ’Burbs")
+        overridden.librarySortValues = .init(sortName: "'Custom")
+        XCTAssertEqual(MediaItemSortOrder.sortName(overridden), "'custom")
+    }
+
     func testDescendingNameSortReverses() {
         let items = [item("Alien"), item("Zodiac")]
         XCTAssertEqual(

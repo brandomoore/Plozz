@@ -376,11 +376,19 @@ final class LiveTVGuideRowLayoutTests: XCTestCase {
         for nav in [EdgeInsets(), EdgeInsets(top: 124, leading: 68, bottom: 0, trailing: 68)] {
             let layout = PrototypePreviewLayout(size: size, nativeNavigation: true, topNavigationInsets: nav)
             let screen = CGRect(origin: CGPoint(x: -40, y: -70), size: size)
-            let corner = layout.cornerPreviewFrame(in: screen)
             let margin = layout.bounds.maxX - layout.contentFrame.maxX
-            XCTAssertEqual(corner.minY - screen.minY, margin)
-            XCTAssertEqual(screen.maxX - corner.maxX, margin)
-            XCTAssertEqual(corner.size, layout.guideMediaFrame.size)
+            for ratio: CGFloat? in [nil, 16 / 9, 4 / 3, 2.39, 9 / 16] {
+                for height: CGFloat? in [nil, layout.heroHeight + 52] {
+                    let corner = layout.cornerPreviewFrame(in: screen, aspectRatio: ratio, headerHeight: height)
+                    let guideTop = layout.contentFrame.minY + (height ?? layout.heroHeight) + layout.sectionGap
+                    let expectedHeight = min(guideTop - screen.minY - 2 * margin, layout.cornerWidthLimit / (ratio ?? 16 / 9))
+                    XCTAssertEqual(corner.width / corner.height, ratio ?? 16 / 9, accuracy: 0.001)
+                    XCTAssertEqual(corner.height, expectedHeight, accuracy: 0.5)
+                    XCTAssertEqual(screen.maxX - corner.maxX, margin, accuracy: 0.5)
+                    XCTAssertEqual(corner.minY - screen.minY, guideTop - corner.maxY, accuracy: 0.5)
+                    XCTAssertGreaterThanOrEqual(corner.minY - screen.minY, margin - 0.5)
+                }
+            }
         }
     }
     #endif

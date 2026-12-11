@@ -121,6 +121,11 @@ public final class LibraryLiveChannelEngine: LiveChannelEngine {
         return underlyingEngine.promoteLocalRewind()
     }
 
+    public func demoteLocalRewind() -> Bool {
+        guard case .stream = currentInput else { return false }
+        return underlyingEngine.demoteLocalRewind()
+    }
+
     public func loadChannel(_ input: LiveChannelInput, localRewind: Bool, preparesRewind: Bool) async throws {
         let result = await loadChannelResult(input, initialErrorsAreThrown: true, localRewind: localRewind,
                                              preparesRewind: preparesRewind)

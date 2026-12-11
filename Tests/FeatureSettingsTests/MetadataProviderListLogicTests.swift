@@ -33,9 +33,14 @@ final class MetadataProviderListLogicTests: XCTestCase {
             XCTAssertEqual(navigation.section, .appearance)
             XCTAssertEqual(navigation.path, [.appearance, .artwork])
             XCTAssertEqual(navigation.appearanceRowID, "artwork")
-            navigation.openMetadataProviders()
-            XCTAssertEqual(navigation.section, .metadata)
-            XCTAssertEqual(navigation.path, [.metadata])
+            // Artwork's Metadata Providers row is a nested route link: Back returns to Artwork.
+            #if os(tvOS)
+            navigation.pages.animationsEnabled = false
+            navigation.pages.push(.metadata, sourceID: UUID())
+            #else
+            navigation.path.append(.metadata)
+            #endif
+            XCTAssertEqual(navigation.path, [.appearance, .artwork, .metadata])
         }
     }
 

@@ -130,11 +130,16 @@ final class PlozzigenLiveSourceProbe: Sendable {
         } onCancel: { cancel() }
     }
 
-    func inspect(url: URL, headers: [String: String], forLocalRewind: Bool) async throws -> Inspection {
+    func inspect(url: URL, headers: [String: String], forLocalRewind: Bool,
+                 cachedRoute: PlaylistRoute? = nil) async throws -> Inspection {
         let format: Format
         let route: PlaylistRoute
         try Task.checkCancellation()
-        if headers.isEmpty, let cached = Self.relayPlaylistRoute(url, forLocalRewind: forLocalRewind) {
+        let cached: PlaylistRoute?
+        if let cachedRoute { cached = cachedRoute }
+        else if headers.isEmpty { cached = await Self.relayPlaylistRoute(url, forLocalRewind: forLocalRewind) }
+        else { cached = nil }
+        if let cached {
             format = .hls
             route = cached
         } else {
@@ -145,13 +150,17 @@ final class PlozzigenLiveSourceProbe: Sendable {
         }
         // Inspect only the rendition Aether's ingest selects. A failed optional classification
         // must not prevent the native player from negotiating the master itself.
-        let childHeaders = IPTVCredential.sameOrigin(url, variant) ? headers : [:]
-        let child = try? await inspectResource(variant, headers: childHeaders, readPlaylist: true, root: false)
+        let sameOrigin = IPTVCredential.sameOrigin(url, variant)
+        let childHeaders = sameOrigin ? headers : [:]
+        let relayRendition = sameOrigin && headers.isEmpty
+            && PlaybackDeliveryFailure.state(for: url) != nil
+        let child = try? await inspectResource(variant, headers: childHeaders, readPlaylist: true, root: false,
+                                               relayRendition: relayRendition)
         try Task.checkCancellation()
         return Inspection(format: format, localHLS: child?.1 == .local, advertisesVideo: advertisesVideo)
     }
 
-    private static func relayPlaylistRoute(_ url: URL, forLocalRewind: Bool) -> PlaylistRoute? {
+    @concurrent static func relayPlaylistRoute(_ url: URL, forLocalRewind: Bool) async -> PlaylistRoute? {
         guard let root = PlaybackDeliveryFailure.state(for: url)?.recentLivePlaylist else { return nil }
         guard forLocalRewind, !root.nativeOnly, let text = String(data: root.data, encoding: .utf8)
         else { return .native }
@@ -159,7 +168,7 @@ final class PlozzigenLiveSourceProbe: Sendable {
     }
 
     private func inspectResource(
-        _ url: URL, headers: [String: String], readPlaylist: Bool, root: Bool
+        _ url: URL, headers: [String: String], readPlaylist: Bool, root: Bool, relayRendition: Bool = false
     ) async throws -> (Format, PlaylistRoute) {
         try Task.checkCancellation()
         guard LiveTVPlaylistSource.isSupportedURL(url) else { throw AppError.invalidResponse }
@@ -169,7 +178,7 @@ final class PlozzigenLiveSourceProbe: Sendable {
             request.timeoutInterval = 4
         }
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
-        if root, url.host == "127.0.0.1" {
+        if root || relayRendition, url.host == "127.0.0.1" {
             // Signals the local IPTVPlaybackProxy to hand off this already-open upstream
             // connection (or rewritten manifest) to the immediately following engine load
             // instead of tearing down and reconnecting a second upstream stream.
@@ -187,7 +196,7 @@ final class PlozzigenLiveSourceProbe: Sendable {
             // the rewritten playlist before sending headers, so don't iterate its body again.
             if root, headers.isEmpty, response.statusCode == 200, response.url == url,
                response.mimeType == "application/vnd.apple.mpegurl",
-               let cached = Self.relayPlaylistRoute(url, forLocalRewind: readPlaylist) {
+               let cached = await Self.relayPlaylistRoute(url, forLocalRewind: readPlaylist) {
                 try Task.checkCancellation()
                 return (.hls, cached)
             }
@@ -198,13 +207,18 @@ final class PlozzigenLiveSourceProbe: Sendable {
                 for try await byte in bytes {
                     try Task.checkCancellation()
                     prefix.append(byte)
-                    if !hls, let format = Self.recognizedFormat(prefix) {
+                    // A playlist signature ends at a newline; a TS signature ends at its third sync byte.
+                    if !hls, byte == 10 || byte == 13 || byte == 0x47, let format = Self.recognizedFormat(prefix) {
                         guard readPlaylist, format == .hls else { return (format, .native) }
                         hls = true
                     }
                     if hls {
                         if prefix.count > PlaybackDeliveryFailure.maximumLivePlaylistProbeBytes { return (.hls, .native) }
-                    } else if prefix.count == Self.maximumBytes { break }
+                    } else if prefix.count == 2 * 204 + 1 {
+                        // All supported packet strides and the 256-byte playlist prefix are now ruled out.
+                        // Hand off to the demuxer without waiting for another network chunk.
+                        break
+                    }
                 }
                 if hls {
                     guard let text = String(data: prefix, encoding: .utf8) else { return (.hls, .native) }

@@ -122,9 +122,19 @@ public enum MediaItemSortOrder {
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         for article in ["the ", "a ", "an "] where folded.hasPrefix(article) {
-            return String(folded.dropFirst(article.count))
+            return ignoringLeadingApostrophes(in: String(folded.dropFirst(article.count)))
         }
-        return folded
+        return ignoringLeadingApostrophes(in: folded)
+    }
+
+    package static let leadingApostrophes = "'‘’"
+
+    /// Only derived keys skip leading apostrophes; an explicit sort name is authoritative.
+    package static func ignoringLeadingApostrophes(in key: String) -> String {
+        let scalars = key.unicodeScalars
+        guard let start = scalars.firstIndex(where: { !leadingApostrophes.unicodeScalars.contains($0) }),
+              start != scalars.startIndex else { return key }
+        return String(scalars[start...])
     }
 
     private static func compareNames(

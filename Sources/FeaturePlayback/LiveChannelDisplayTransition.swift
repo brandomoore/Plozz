@@ -13,6 +13,8 @@ final class LiveChannelDisplayTransition {
     private var generation = UUID()
     private var acceptsDisplayEvents = false
     private var pendingRange: EffectiveDynamicRange?
+    // nil outside a retained SDR promotion; otherwise records what tvOS actually did.
+    private var promotedSDRDidSwitch: Bool?
 
     var hidesControls: Bool { !isExiting && veil.isVeiled }
 
@@ -22,12 +24,16 @@ final class LiveChannelDisplayTransition {
 
     func beginPlayback(
         isFullscreen: Bool, changesSource: Bool, range: SourceDynamicRange?,
-        wasMatchingDisplay: Bool = false, settings: PlaybackSettings
+        wasMatchingDisplay: Bool = false, retainsPresentedPreview: Bool = false, settings: PlaybackSettings
     ) -> UUID {
         reset()
         veil.isDynamicRangeFadeEnabled = settings.fadeOnDynamicRangeChange
         veil.isFrameRateFadeEnabled = settings.fadeOnFrameRateChange
         if isFullscreen {
+            if !changesSource, retainsPresentedPreview, range == .sdr {
+                promotedSDRDidSwitch = false
+                return generation
+            }
             // A replaced player's range describes the old source, not the incoming channel.
             let hint = changesSource ? nil : range
             let previous = changesSource && wasMatchingDisplay ? range.map(HDRDisplayMode.init) : .sdr
@@ -73,6 +79,17 @@ final class LiveChannelDisplayTransition {
         veil.displayDidSettle()
     }
 
+    func displayWillSwitch() {
+        guard acceptsDisplayEvents, !isExiting, promotedSDRDidSwitch != nil else { return }
+        promotedSDRDidSwitch = true
+        veil.beginFrameRateTransition()
+    }
+
+    func exitKindForCurrentPlayback(range: SourceDynamicRange?, settings: PlaybackSettings) -> DisplayTransitionKind? {
+        if range == .sdr, promotedSDRDidSwitch == false { return nil }
+        return Self.exitKind(range: range, settings: settings)
+    }
+
     static func exitKind(
         range: SourceDynamicRange?, settings: PlaybackSettings
     ) -> DisplayTransitionKind? {
@@ -110,6 +127,7 @@ final class LiveChannelDisplayTransition {
         acceptsDisplayEvents = false
         waitsForSourceRange = false
         pendingRange = nil
+        promotedSDRDidSwitch = nil
         isExiting = false
         veil.cancelTransition()
     }

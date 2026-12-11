@@ -106,6 +106,66 @@ final class NativeSidebarHandoffTests: XCTestCase {
         }
     }
 
+    /// Metadata Providers inside Artwork is a nested page: Back returns to Artwork
+    /// and its button rather than to the Settings root.
+    func testMetadataProvidersBackReturnsToArtwork() throws {
+        #if targetEnvironment(simulator)
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        app.launchArguments = ["--native-sidebar-detail-fixture", "--focus-trail", "-com.plozz.syncSetup.enabled", "NO",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        defer { app.terminate() }
+        let card = app.buttons["Fixture movie 0"].firstMatch
+        let settings = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 30), app.debugDescription)
+        if hasFocus(app.buttons["Home"].firstMatch, app: app) { XCUIRemote.shared.press(.right) }
+        assertFocused(card, app: app)
+        XCUIRemote.shared.press(.left)
+        for _ in 0..<10 where !hasFocus(settings, app: app) { XCUIRemote.shared.press(.down) }
+        assertFocused(settings, app: app)
+        XCUIRemote.shared.press(.select)
+
+        func moveDown(to element: XCUIElement) {
+            XCTAssertTrue(element.waitForExistence(timeout: 5), app.debugDescription)
+            for _ in 0..<20 where !hasFocus(element, app: app) { XCUIRemote.shared.press(.down) }
+            assertFocused(element, app: app, timeout: 5)
+        }
+        moveDown(to: app.buttons["settings-section-appearance"].firstMatch)
+        XCUIRemote.shared.press(.select)
+        moveDown(to: app.buttons["settings-page-artwork"].firstMatch)
+        XCUIRemote.shared.press(.select)
+        let providers = app.buttons["artwork-metadata-providers"].firstMatch
+        moveDown(to: providers)
+        let providersFrame = providers.frame
+        let artworkBack = app.buttons["settings-workspace-back"].firstMatch
+        XCTAssertTrue(artworkBack.exists, app.debugDescription)
+        let backFrame = artworkBack.frame
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.buttons["settings-category-back"].firstMatch.waitForExistence(timeout: 5)
+                      || app.buttons["settings-workspace-back"].firstMatch.waitForExistence(timeout: 5),
+                      app.debugDescription)
+        XCTAssertFalse(providers.isHittable, "Metadata must cover Artwork. \(app.debugDescription)")
+        let beforeBack = focusTrail(app).count
+        XCUIRemote.shared.press(.menu)
+        assertFocused(providers, app: app, timeout: 5)
+        // Returning must hand focus straight to the source row: no frame on Back, no other row first.
+        let returned = focusTrail(app).entries(after: beforeBack)
+        let landed = returned.compactMap { $0 }
+        XCTAssertFalse(landed.contains { backFrame.insetBy(dx: -8, dy: -8).contains(CGPoint(x: $0.midX, y: $0.midY)) },
+                       "Back flashed focus on return: \(returned)")
+        let first = try XCTUnwrap(landed.first, "No focus recorded after Back: \(returned)")
+        XCTAssertTrue(providersFrame.insetBy(dx: -24, dy: -24).contains(CGPoint(x: first.midX, y: first.midY)),
+                      "First focus after Back must be Metadata Providers \(providersFrame): \(returned)")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "Back from Metadata Providers"
+        shot.lifetime = .keepAlways
+        add(shot)
+        #else
+        throw XCTSkip("Requires an owned simulator and its FocusHost fixture.")
+        #endif
+    }
+
     func testSearchOpensDirectlyFromPushedTitleDetail() throws {
         try selectFromPushedDetail("Search") { app in
             let field = app.searchFields.firstMatch
@@ -487,6 +547,26 @@ final class NativeSidebarHandoffTests: XCTestCase {
         XCUIRemote.shared.press(.select)
         assertFocused(home, app: app)
         XCTAssertEqual(app.staticTexts["native-handoff-status"].label, "ready")
+    }
+
+    /// Focus history from the fixture's `--focus-trail` recorder: total count plus recent frames.
+    private struct FocusTrail {
+        let count: Int
+        let recent: [CGRect?]
+
+        /// Entries recorded after `count` had been reached, oldest first.
+        func entries(after previous: Int) -> [CGRect?] {
+            Array(recent.suffix(max(0, min(recent.count, count - previous))))
+        }
+    }
+
+    private func focusTrail(_ app: XCUIApplication) -> FocusTrail {
+        let text = app.staticTexts["focus-trail"].firstMatch.label
+        let parts = text.split(separator: "#", maxSplits: 1).map(String.init)
+        let recent = (parts.count > 1 ? parts[1] : "").split(separator: "|").map { entry -> CGRect? in
+            entry == "none" ? nil : NSCoder.cgRect(for: String(entry))
+        }
+        return FocusTrail(count: Int(parts.first ?? "") ?? 0, recent: recent)
     }
 
     private func assertFocused(
