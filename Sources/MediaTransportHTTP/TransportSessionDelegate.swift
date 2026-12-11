@@ -1,3 +1,4 @@
+import CoreModels
 import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
@@ -96,6 +97,7 @@ enum PasswordChallengeDecision {
 final class TransportSessionDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     // Reference storage avoids copying the accumulated body on every callback.
     private final class TaskState {
+        let capture = NetworkFileRequestCapture.current
         var data = Data()
         var response: HTTPURLResponse?
         var policyError: TransportError?
@@ -494,6 +496,18 @@ final class TransportSessionDelegate: NSObject, URLSessionDataDelegate, @uncheck
 
         guard let state else { return }
 
+        state.capture?.update { request in
+            if request.operation == .propfind { request.redirects = state.redirectCount }
+            guard let response = state.response else { return }
+            request.status = response.statusCode
+            request.received = state.receivedBytes
+            request.advertisedLength = response.expectedContentLength >= 0 ? response.expectedContentLength : nil
+            request.responseFormat = .init(mimeType: response.mimeType)
+            if request.operation == .rangeProbe || (request.operation == .rangeRead
+                && (error != nil || state.policyError != nil || response.statusCode != 206)) {
+                RangeProbe.recordHeaders(HTTPHeaderUtilities.normalizedHeaders(from: response.allHeaderFields), in: &request)
+            }
+        }
         if let policyError = state.policyError {
             state.completion(.failure(policyError))
         } else if state.returnsErrorResponseOnCancellation, let response = state.response {
