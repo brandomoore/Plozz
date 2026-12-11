@@ -98,10 +98,7 @@ public final class NativeVideoEngine: VideoEngine {
     private var style: SubtitleStyle
     private let boostState: PlaybackVolumeBoost
     @ObservationIgnored private let gainReader: NativePlaybackGainReader?
-    @ObservationIgnored private var gainOutput: (any NativePlaybackGainOutput)?
-    @ObservationIgnored private var gainRead: Task<Void, Never>?
-    @ObservationIgnored private var gainObservers: [NSKeyValueObservation] = []
-    @ObservationIgnored private var gainSelectionObserver: NSObjectProtocol?
+    private let nativeGain = NativePlaybackGainSession()
 
     // MARK: Private playback state
 
@@ -379,8 +376,11 @@ public final class NativeVideoEngine: VideoEngine {
         player.appliesMediaSelectionCriteriaAutomatically = false
         player.allowsExternalPlayback = true
         self.player = player
-        observeGain(player: player, item: item, isHLS: !(item.asset is AVComposition)
-                    && (subtitleLoader != nil || request.isManifestStream || streamURL.pathExtension.lowercased() == "movpkg"))
+        if let gainReader {
+            let hls = !(item.asset is AVComposition)
+                && (subtitleLoader != nil || request.isManifestStream || streamURL.pathExtension.lowercased() == "movpkg")
+            nativeGain.bind(player: player, item: item, isHLS: hls, reader: gainReader) { [weak self] in self?.refreshBoost() }
+        }
         #if os(iOS)
         updateBackgroundPlaybackPolicy()
         #endif
@@ -769,69 +769,24 @@ public final class NativeVideoEngine: VideoEngine {
     /// Audio/subtitle delay are not exposed by AVPlayer in a useful way (it
     /// owns the audio mix in the asset graph), so we honestly opt out instead
     /// of pretending — the menu hides those rows for this engine.
-    public var capabilities: PlayerEngineCapabilities { boostRoute.capabilities.union([.playbackSpeed, .videoZoom]) }
+    public var capabilities: PlayerEngineCapabilities { nativeGain.route.capabilities.union([.playbackSpeed, .videoZoom]) }
     public var volumeBoost: PlayerVolumeBoost { boostState.applied }
     public var spatialBoostPrompt: SpatialBoostPrompt? { boostState.prompt }
 
-    private var boostRoute: PlaybackVolumeBoost.Route {
-        guard let gainOutput, !gainOutput.refused, player?.isExternalPlaybackActive == false else { return .unavailable }
-        return gainOutput.requiresSpatialChoice ? .spatial(gainOutput.trackID) : .ordinary
-    }
-
-    private func applyBoost(_ level: PlayerVolumeBoost, spatial: Bool) -> Bool {
-        gainOutput?.set(level.amplitude, replacingSpatialAudio: spatial) ?? false
-    }
-
     private func refreshBoost() {
-        if boostState.refresh(route: boostRoute, apply: applyBoost, amplitude: { gainOutput?.appliedAmplitude }) {
+        if boostState.refresh(route: nativeGain.route, apply: nativeGain.set, amplitude: { nativeGain.appliedAmplitude }) {
             onTracksChanged?()
         }
     }
 
     public func setVolumeBoost(_ boost: PlayerVolumeBoost, replacingSpatialAudio: Bool) {
-        boostState.select(boost, replacingSpatial: replacingSpatialAudio, route: boostRoute, apply: applyBoost)
+        boostState.select(boost, replacingSpatial: replacingSpatialAudio, route: nativeGain.route, apply: nativeGain.set)
         refreshBoost()
     }
 
     public func resolveSpatialBoost(_ prompt: SpatialBoostPrompt, keepOn: Bool) {
-        boostState.resolve(prompt, keepOn: keepOn, route: boostRoute)
+        boostState.resolve(prompt, keepOn: keepOn, route: nativeGain.route)
         refreshBoost()
-    }
-
-    private func observeGain(player: AVPlayer, item: AVPlayerItem, isHLS: Bool) {
-        guard let gainReader else { return }
-        let update: @Sendable (Bool) -> Void = { [weak self, weak player, weak item] selectionChanged in
-            Task { @MainActor in
-                guard let self, let player, let item, self.player === player, player.currentItem === item else { return }
-                let active = item.tracks.filter(\.isEnabled).compactMap(\.assetTrack)
-                    .filter { $0.mediaType == .audio }.map { Int($0.trackID) }
-                // Installing a progressive track mix can itself notify media selection.
-                // Reinstalling on that notification repeatedly tears down the audio graph.
-                if (!selectionChanged || !isHLS), let gainOutput = self.gainOutput, active == [gainOutput.trackID],
-                   item.status == .readyToPlay, !player.isExternalPlaybackActive { return }
-                self.gainRead?.cancel()
-                self.gainOutput?.stop()
-                self.gainOutput = nil
-                self.refreshBoost()
-                guard item.status == .readyToPlay, !player.isExternalPlaybackActive else { return }
-                self.gainRead = Task { [weak self] in
-                    do {
-                        let output = try await gainReader(player, item, isHLS)
-                        guard let self, !Task.isCancelled, self.player === player, player.currentItem === item else { return }
-                        self.gainOutput = output
-                        output?.onChange = { [weak self] in self?.refreshBoost() }
-                        self.refreshBoost()
-                    } catch {
-                        if !Task.isCancelled { PlozzLog.playback.debug("Could not read the native audio format for Volume Boost") }
-                    }
-                }
-            }
-        }
-        gainObservers = [item.observe(\.status, options: [.initial]) { _, _ in update(false) },
-                         item.observe(\.tracks) { _, _ in update(false) },
-                         player.observe(\.isExternalPlaybackActive) { _, _ in update(false) }]
-        gainSelectionObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.mediaSelectionDidChangeNotification,
-            object: item, queue: nil) { _ in update(true) }
     }
 
     public var supportsActivePictureAnalysis: Bool { activePictureAnalyzer != nil }
@@ -1211,13 +1166,7 @@ public final class NativeVideoEngine: VideoEngine {
     /// Release media resources even when presentation or diagnostics still retain
     /// the outgoing player. Dropping our reference alone does not stop its item.
     private func teardownPlayer() {
-        gainRead?.cancel()
-        gainRead = nil
-        gainObservers.removeAll()
-        if let gainSelectionObserver { NotificationCenter.default.removeObserver(gainSelectionObserver) }
-        gainSelectionObserver = nil
-        gainOutput?.stop()
-        gainOutput = nil
+        nativeGain.stop()
         boostState.reset()
         stopActivePictureAnalysis()
         activePictureSeeks = 0

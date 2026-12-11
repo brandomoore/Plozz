@@ -504,6 +504,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     private let losslessAudioPreference: @MainActor () -> Bool
     private let videoUpscalingPreference: @MainActor () -> VideoUpscaling
     private let boostState: PlaybackVolumeBoost
+    private let radioGain = NativePlaybackGainSession()
     private var liveOutputPolicy = LiveChannelOutputPolicy()
     private var outputPolicyReload: Task<Void, Never>?
     private var outputLoadGeneration = UUID()
@@ -1953,12 +1954,14 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     public var volumeBoost: PlayerVolumeBoost { boostState.applied }
     public var spatialBoostPrompt: SpatialBoostPrompt? { boostState.prompt }
     private func resetVolumeBoost() {
+        radioGain.stop()
         engine.setVideoVolumeGain(1)
         boostState.reset()
     }
 
     private var boostRoute: PlaybackVolumeBoost.Route {
         guard !liveOutputPolicy.sharesAudioSession else { return .unavailable }
+        if engine.nativeAudioOnlyPlayer != nil { return radioGain.route }
         if engine.supportsVideoVolumeGain { return .ordinary }
         if engine.supportsSurroundVideoVolumeGain, let id = engine.selectedSpatialGainTrackID { return .spatial(id) }
         return .unavailable
@@ -1978,13 +1981,21 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
 
     private func restoreVolumeBoostIfReady() {
         guard !outputLoadInProgress else { return }
+        if !liveOutputPolicy.sharesAudioSession, let player = engine.nativeAudioOnlyPlayer, let item = player.currentItem {
+            let ext = (item.asset as? AVURLAsset)?.url.pathExtension.lowercased()
+            radioGain.bind(player: player, item: item, isHLS: ext == "m3u8" || ext == "movpkg",
+                           reader: PlozzigenNativeGain.read) { [weak self] in self?.restoreVolumeBoostIfReady() }
+        } else {
+            radioGain.stop()
+        }
         if boostState.refresh(route: boostRoute, apply: applyVolumeBoost, amplitude: {
-            engine.appliedSoftwareVideoGain ?? engine.appliedStreamingVideoGain
+            radioGain.appliedAmplitude ?? engine.appliedSoftwareVideoGain ?? engine.appliedStreamingVideoGain
         }) { onTracksChanged?() }
     }
 
     private func applyVolumeBoost(_ boost: PlayerVolumeBoost, spatial: Bool = false) -> Bool {
-        spatial && engine.supportsSurroundVideoVolumeGain
+        if engine.nativeAudioOnlyPlayer != nil { return radioGain.set(boost, spatial: spatial) }
+        return spatial && engine.supportsSurroundVideoVolumeGain
             ? engine.setSurroundVideoVolumeGain(boost.amplitude) : engine.setVideoVolumeGain(boost.amplitude)
     }
 

@@ -889,13 +889,16 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/d6e43edb5750cf8bb4a47b2e6b84f5f76ebf09a8)
-at commit `d6e43edb5750cf8bb4a47b2e6b84f5f76ebf09a8`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/431c4872add90e37534404e05cdcd9f3bcb5373f)
+at commit `431c4872add90e37534404e05cdcd9f3bcb5373f`, integrating upstream
 **7.78.0** (`be269bb8ce92bd983bb9210636accbbc88060b70`).
 Playback diagnostics show `AetherEngine v7.78.0`, read from the linked engine
 rather than a duplicated version constant. The exact fork commit remains in
 attributions because the upstream version does not identify Plozz's patches.
-This fork applies Volume Boost on decoded video audio and progressive native tracks.
+This fork applies Volume Boost on decoded soundtracks and progressive native tracks.
+For audio-only channels, the native host keeps its Now Playing `AVPlayer` and applies
+gain on the selected track. The software host uses its existing PCM renderer. Neither
+path restarts the station, and shared-audio previews do not apply the profile's gain.
 On OS 27 a dedicated audio queue feeds the decoded output of eligible HLS items,
 including player-managed streams, against the original video clock. For a remux,
 spatial consent follows the selected source track; PCM uses the format actually

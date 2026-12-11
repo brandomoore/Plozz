@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreModels
+import CoreNetworking
 import Observation
 
 /// Profile preference and spatial consent are shared by both players. The output, not the
@@ -113,3 +114,82 @@ public protocol NativePlaybackGainOutput: AnyObject {
 }
 
 public typealias NativePlaybackGainReader = @MainActor (AVPlayer, AVPlayerItem, Bool) async throws -> (any NativePlaybackGainOutput)?
+
+/// One binding per playing item, including audio-only players with no video surface.
+@MainActor
+public final class NativePlaybackGainSession {
+    private weak var player: AVPlayer?
+    private weak var item: AVPlayerItem?
+    private var output: (any NativePlaybackGainOutput)?
+    private var read: Task<Void, Never>?
+    private var observers: [NSKeyValueObservation] = []
+    private var selection: NSObjectProtocol?
+
+    public init() {}
+
+    public var route: PlaybackVolumeBoost.Route {
+        guard let output, !output.refused, player?.isExternalPlaybackActive == false else { return .unavailable }
+        return output.requiresSpatialChoice ? .spatial(output.trackID) : .ordinary
+    }
+
+    public var appliedAmplitude: Float? { output?.appliedAmplitude }
+
+    public func set(_ level: PlayerVolumeBoost, spatial: Bool) -> Bool {
+        output?.set(level.amplitude, replacingSpatialAudio: spatial) ?? false
+    }
+
+    public func bind(player: AVPlayer, item: AVPlayerItem, isHLS: Bool, reader: @escaping NativePlaybackGainReader,
+                     changed: @escaping @MainActor () -> Void) {
+        guard self.player !== player || self.item !== item else { return }
+        stop()
+        self.item = item
+        self.player = player
+        let update: @Sendable (Bool) -> Void = { [weak self, weak player, weak item] selectionChanged in
+            Task { @MainActor in
+                guard let self, let player, let item, self.item === item, self.player === player,
+                      player.currentItem === item else { return }
+                let active = item.tracks.filter(\.isEnabled).compactMap(\.assetTrack)
+                    .filter { $0.mediaType == .audio }.map { Int($0.trackID) }
+                // Installing a progressive mix can notify media selection itself.
+                if (!selectionChanged || !isHLS), let output = self.output, active == [output.trackID],
+                   item.status == .readyToPlay, !player.isExternalPlaybackActive { return }
+                self.read?.cancel()
+                self.output?.stop()
+                self.output = nil
+                changed()
+                guard self.item === item, item.status == .readyToPlay, !player.isExternalPlaybackActive else { return }
+                self.read = Task { [weak self] in
+                    do {
+                        let output = try await reader(player, item, isHLS)
+                        guard let self, !Task.isCancelled, self.item === item, player.currentItem === item else { return }
+                        self.output = output
+                        output?.onChange = changed
+                        changed()
+                    } catch {
+                        if !Task.isCancelled { PlozzLog.playback.debug("Could not read the native audio format for Volume Boost") }
+                    }
+                }
+            }
+        }
+        observers = [item.observe(\.status, options: [.initial]) { _, _ in update(false) },
+                     item.observe(\.tracks) { _, _ in update(false) },
+                     player.observe(\.isExternalPlaybackActive) { _, _ in update(false) }]
+        selection = NotificationCenter.default.addObserver(forName: AVPlayerItem.mediaSelectionDidChangeNotification,
+            object: item, queue: nil) { _ in update(true) }
+    }
+
+    public func stop() {
+        read?.cancel()
+        read = nil
+        observers.removeAll()
+        if let selection { NotificationCenter.default.removeObserver(selection) }
+        selection = nil
+        output?.onChange = nil
+        output?.stop()
+        output = nil
+        item = nil
+        player = nil
+    }
+
+    isolated deinit { stop() }
+}

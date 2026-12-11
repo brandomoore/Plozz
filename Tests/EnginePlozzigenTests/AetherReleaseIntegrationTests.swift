@@ -6,8 +6,59 @@ import AVFoundation
 import os
 import XCTest
 @testable import EnginePlozzigen
+@testable import TestSupportNetworking
 
 final class AetherReleaseIntegrationTests: XCTestCase {
+    @MainActor
+    func testRadioBoostFollowsBothAudioOnlyHostsWithoutRestartingTheStation() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = PlaybackPreferencesStore(defaults: defaults, namespace: "radio")
+        let engine = try PlozzigenVideoEngine(playbackPreferences: preferences)
+        defer { engine.stop() }
+        engine.configureLiveOutput(.init(isAudible: false))
+
+        // Identical AAC, in a native container and one that needs the local decoder.
+        for ext in ["m4a", "mka"] {
+            let file = try XCTUnwrap(Bundle.module.url(forResource: "radio-boost", withExtension: ext, subdirectory: "Fixtures"))
+            let audio = try Data(contentsOf: file)
+            let server = try LoopbackHTTPServer { request in
+                var headers = ["Content-Type": ext == "m4a" ? "audio/mp4" : "audio/x-matroska", "Accept-Ranges": "bytes"]
+                guard let range = request.headers["range"] else { return .init(headers: headers, body: audio) }
+                let bounds = range.dropFirst("bytes=".count).split(separator: "-", omittingEmptySubsequences: false)
+                guard range.hasPrefix("bytes="), bounds.count == 2, let start = Int(bounds[0]),
+                      audio.indices.contains(start) else { return .init(status: 416) }
+                let end = min(Int(bounds[1]) ?? audio.count - 1, audio.count - 1)
+                guard end >= start else { return .init(status: 416) }
+                headers["Content-Range"] = "bytes \(start)-\(end)/\(audio.count)"
+                return .init(status: 206, headers: headers, body: audio.subdata(in: start..<(end + 1)))
+            }
+            addTeardownBlock { await server.stop() }
+            let station = try await server.start().appendingPathComponent("radio.\(ext)")
+            await engine.loadLive(url: station, httpHeaders: [:])
+            try await waitForAudio { engine.isAudioOnlyPlaybackReady && engine.capabilities.contains(.volumeBoost) }
+            let decoder = try XCTUnwrap(engine.liveTelemetry?.audioPipelineDescription)
+            XCTAssertEqual(decoder == "AVPlayer", ext == "m4a", decoder)
+            if ext == "mka" {
+                try await waitForAudio { engine.volumeBoost == .quarter }
+            }
+            let before = engine.currentTime
+            engine.setVolumeBoost(.double)
+            try await waitForAudio { engine.volumeBoost == .double && engine.currentTime > before + 0.3 }
+            engine.configureLiveOutput(.init(isAudible: false, sharesAudioSession: true))
+            XCTAssertFalse(engine.capabilities.contains(.volumeBoost))
+            XCTAssertEqual(engine.volumeBoost, .off)
+            XCTAssertEqual(preferences.loadVolumeBoost(), .double)
+            engine.configureLiveOutput(.init(isAudible: false))
+            try await waitForAudio { engine.volumeBoost == .double }
+            engine.setVolumeBoost(.off)
+            XCTAssertEqual(engine.volumeBoost, .off)
+            engine.setVolumeBoost(.quarter)
+            try await waitForAudio { engine.volumeBoost == .quarter }
+        }
+    }
+
     func testStreamingBoostUsesTheSelectedTrackAndPreservesTheSpatialChoice() {
         let plain = TrackInfo(id: 1, name: "Stereo", codec: "aac", language: "en", channels: 2,
                               isDefault: true, sampleRate: 48_000, channelLayout: "stereo")

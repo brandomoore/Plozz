@@ -619,8 +619,10 @@ row and press left or right; on iPhone and iPad, choose a percentage in Audio.
 Percentages are added signal amplitude
 (100% doubles it), not device volume. Gain changes ramp in the running audio
 output. Peak limiting uses the same gain for every speaker, including height
-channels; Off leaves the original samples alone. Decoded video audio can use boost even on non-seekable
-sources. Progressive native playback uses a tap on the enabled audio track. On
+channels; Off leaves the original samples alone. Decoded soundtracks can use Boost even on
+non-seekable sources. Audio-only channels use the same setting without reopening the station:
+progressive native playback amplifies the enabled audio track, and software playback
+amplifies the decoded samples. On
 iOS/tvOS 27, HLS playback can feed boosted samples alongside the original
 picture. The selected soundtrack determines eligibility; alternate tracks need
 not have the same format. Native audio stays on until boosted audio covers the
