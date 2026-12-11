@@ -96,11 +96,8 @@ final class PlozziOSCarPlayVideoPlayback {
             await player.load()
             guard self.generation == id, !Task.isCancelled else { return }
             guard authorized() else { self.stop(); return }
-            guard player.phase == .ready, player.videoEngine.nowPlayingPlayer != nil else {
-                self.stop()
-                failure()
-                return
-            }
+            // load() may return while a compatibility retry is replacing the AVPlayer.
+            // PlayerViewModel checks systemVideoAdmission before publishing .ready.
             self.monitor(player, id: id, isCurrent: authorized, failure: failure)
         }
     }

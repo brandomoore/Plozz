@@ -838,9 +838,17 @@ public final class NativeVideoEngine: VideoEngine {
 
     private func configureAudioSession() async throws {
         #if !os(macOS)
-        try await Task.detached {
+        try await Task.detached { [usesSystemVideoPresentation] in
             let session = AVAudioSession.sharedInstance()
+            #if os(iOS)
+            if usesSystemVideoPresentation {
+                try session.setCategory(.playback, mode: .moviePlayback, policy: .longFormVideo)
+            } else {
+                try session.setCategory(.playback, mode: .moviePlayback, options: [])
+            }
+            #else
             try session.setCategory(.playback, mode: .moviePlayback, options: [])
+            #endif
             try session.setSupportsMultichannelContent(true)
             try session.setActive(true)
         }.value
@@ -861,12 +869,24 @@ public final class NativeVideoEngine: VideoEngine {
             queue: .main
         ) { [weak self] note in
             MainActor.assumeIsolated {
-                guard self != nil else { return }
+                guard let self else { return }
                 let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt)
                     .flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
                 PlozzLog.playback.debug("Audio route changed (reason=\(reason.map { String($0.rawValue) } ?? "unknown"))")
+                #if os(iOS)
+                self.traceSystemVideoRoute()
+                #endif
             }
         }
+    }
+    #endif
+
+    #if os(iOS)
+    private func traceSystemVideoRoute() {
+        guard usesSystemVideoPresentation, let player else { return }
+        let session = AVAudioSession.sharedInstance()
+        let ports = session.currentRoute.outputs.map(\.portType.rawValue).joined(separator: ",")
+        HandoffDiagnostics.emit("native SYSTEM_VIDEO external=\(player.isExternalPlaybackActive) policy=\(session.routeSharingPolicy.rawValue) ports=\(ports)")
     }
     #endif
 
@@ -888,6 +908,9 @@ public final class NativeVideoEngine: VideoEngine {
                     self.onFailure?(self.currentPlayerError())
                     return
                 case .readyToPlay:
+                    #if os(iOS)
+                    self.traceSystemVideoRoute()
+                    #endif
                     PlaybackTrace.note("native item readyToPlay in \(Self.ms(since: monitorStart))ms dur=\(String(format: "%.1f", item.duration.seconds))s")
                     return
                 default:

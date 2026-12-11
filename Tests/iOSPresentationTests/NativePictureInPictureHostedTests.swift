@@ -13,11 +13,17 @@ final class NativePictureInPictureHostedTests: XCTestCase {
         var request = try fixture()
         request.sourceMetadata = .init(video: .init(codec: "h264", videoRangeType: "SDR"))
         for systemPresentation in [true, false] {
+            if systemPresentation {
+                try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, policy: .longFormAudio)
+            }
             let engine = NativeVideoEngine(startsMuted: true, usesSystemVideoPresentation: systemPresentation)
             defer { engine.stop() }
             await engine.load(request: request, startPosition: 0)
             let item = try XCTUnwrap(engine.nowPlayingPlayer?.currentItem)
             XCTAssertEqual(item.outputs.contains { $0 is AVPlayerItemVideoOutput }, !systemPresentation)
+            if systemPresentation {
+                XCTAssertEqual(AVAudioSession.sharedInstance().routeSharingPolicy, .longFormVideo)
+            }
         }
     }
 

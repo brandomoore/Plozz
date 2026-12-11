@@ -177,7 +177,8 @@ Apple HomeView uses the iPhone app's [CarPlay Audio scene](https://developer.app
 not a separate app target. Signed builds require CarPlay Audio on the iOS App ID
 and in its provisioning profile. The iPhone app declares `LongFormVideo` as its
 initial AirPlay route-sharing policy so the system can route video before
-playback starts. Side-by-side builds with a different bundle ID
+playback starts. HomeView movie playback also selects that policy when it
+activates the audio session, including after music playback. Side-by-side builds with a different bundle ID
 do not inherit the canonical app's entitlement. When testing the scene, exercise
 both a cold connection and a switch to a locked profile while browsing. Use a
 session that reports no video support to verify the library remains browsable.
