@@ -1719,11 +1719,10 @@ public final class PlayerViewModel {
         attempt: UUID = UUID()
     ) async throws -> PrefetchedPlayback {
         let streamingGeneration = streamingLoadGeneration
-        if let offlineItem = offlineCandidate ?? self.offlineItem,
-           Self.shouldUseOfflineFastPath(
-               offlineItem: offlineItem,
-               requestedItemID: itemID
-           ),
+        let opened = (offlineCandidate ?? self.offlineItem).flatMap {
+            Self.shouldUseOfflineFastPath(offlineItem: $0, requestedItemID: itemID) ? $0 : nil
+        }
+        if let offlineItem = opened,
            let local = await offlinePlaybackResolver?
                .localPlaybackAsset(for: offlineItem, versionID: mediaSourceID) {
             var request = PlaybackRequest(
@@ -1850,8 +1849,10 @@ public final class PlayerViewModel {
         // play it with zero engine changes. Strictly additive — a no-op when no
         // resolver is injected or no local copy exists (proven byte-identical by
         // `OfflineRequestRewriteTests`).
+        // The provider returns catalog metadata, not the viewer's transient file choice.
+        let lookupItem = opened.flatMap { $0.explicitVersionSelection ? $0 : nil } ?? request.item
         let local = await offlinePlaybackResolver?
-            .localPlaybackAsset(for: request.item, versionID: mediaSourceID)
+            .localPlaybackAsset(for: lookupItem, versionID: mediaSourceID)
         if local != nil {
             await releaseStreamingSession(request, reason: .offlineSelection)
         }

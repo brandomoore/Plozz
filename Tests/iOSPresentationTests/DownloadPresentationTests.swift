@@ -3,6 +3,7 @@ import AppRuntime
 import CoreModels
 import CoreUI
 import FeatureHomeCore
+import FeaturePlayback
 import Foundation
 import MediaDownloads
 import MediaTransportCore
@@ -15,6 +16,55 @@ import XCTest
 
 @MainActor
 final class DownloadPresentationTests: XCTestCase {
+    func testPlaybackUsesTheChosenServerFileUnlessThatOriginalIsDownloaded() async throws {
+        let defaultsName = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsName))
+        defer { defaults.removePersistentDomain(forName: defaultsName) }
+        let settings = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults))
+        settings.settings.versionSelectionMode = .automatic
+        let preferences = VersionPreferenceStore(defaults: defaults)
+        let wasOffline = OfflineMode.shared.isEnabled
+        OfflineMode.shared.setEnabled(false)
+        defer { OfflineMode.shared.setEnabled(wasOffline) }
+        for kind in [MediaItemKind.movie, .episode] {
+            let item = MediaItem(id: "title", title: "Test", kind: kind, sourceAccountID: "fixture",
+                                 versions: [.init(id: "hd", height: 1080), .init(id: "uhd", height: 2160)])
+            let provider = DownloadTrackProvider(kind: .jellyfin, versionedItem: item)
+            let storage = try temporaryStorage()
+            var saved = DownloadedMediaRecord(
+                identity: .external(source: "plozz-account:fixture", value: item.id), versionID: "hd",
+                sourceKind: .managedHTTP, status: .completed, localFileName: "media.mp4",
+                snapshot: PinnedMediaSnapshot(item: item)
+            )
+            let file = try storage.pinnedFileURL(for: saved)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data([1]).write(to: file)
+            let cases: [(String?, DownloadQuality, Bool)] = [
+                ("uhd", DownloadQuality.original, false), ("hd", .original, true),
+                ("hd", .hd720, false), (nil, .hd720, true)
+            ]
+            for (choice, quality, expectedLocal) in cases {
+                saved.quality = quality
+                let registry = DownloadedMediaRegistry(store: InMemoryDownloadedMediaStore(.init(records: [saved.identityKey: saved])))
+                let resolver = RegistryOfflinePlaybackResolver(registry: registry, storage: storage)
+                let opened = DetailPlaybackSelection.resolve(
+                    for: item, sources: [], sourceOverride: nil, versionOverride: choice, libraryOrigin: nil,
+                    isLibraryOriginPinned: false, preferences: preferences, capabilities: .default
+                ).playItem
+                let prepared = try await PlaybackVersionChoiceModel().prepare(
+                    opened, provider: provider, settings: settings, preferences: preferences, offlineResolver: resolver
+                )
+                let player = PlayerViewModel(provider: provider, itemID: prepared.id, mediaSourceID: prepared.selectedVersionID,
+                                             offlineItem: prepared, offlinePlaybackResolver: resolver,
+                                             engineFactory: .init(makeNative: { _ in BackgroundRecoveryEngine() }))
+                await player.load()
+                let expected = expectedLocal ? file : choice.map { provider.session.server.baseURL.appendingPathComponent("\($0).mp4") }
+                XCTAssertEqual(player.diagnosticsStreamURL, expected, "\(kind) \(String(describing: choice)) \(quality)")
+                await player.stop()
+            }
+        }
+    }
+
     func testDownloadNavigationPreservesExactSourceAndSeasonForEveryTransferState() throws {
         let model = PlozziOSDownloadsModel(initializationError: "fixture")
         for status in [DownloadStatus.queued, .preparing, .downloading, .paused, .failed, .completed] {
@@ -2426,6 +2476,7 @@ final class DownloadPresentationTests: XCTestCase {
 
 private struct DownloadTrackProvider: MediaProvider {
     let kind: ProviderKind
+    var versionedItem: MediaItem?
     var sidecars: [MediaTrack] = []
     var audioTracks: [MediaTrack] = [
         .init(id: 1, kind: .audio, displayTitle: "English", language: "en"),
@@ -2444,7 +2495,10 @@ private struct DownloadTrackProvider: MediaProvider {
     }
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] { [] }
-    func item(id: String) async throws -> MediaItem { throw AppError.notFound }
+    func item(id: String) async throws -> MediaItem {
+        guard let versionedItem, versionedItem.id == id else { throw AppError.notFound }
+        return versionedItem
+    }
     func children(of itemID: String) async throws -> [MediaItem] { [] }
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
         throw AppError.notFound
@@ -2452,6 +2506,12 @@ private struct DownloadTrackProvider: MediaProvider {
     func search(query: String, limit: Int) async throws -> [MediaItem] { [] }
     func playbackInfo(for itemID: String) async throws -> PlaybackRequest {
         try await playbackInfo(for: itemID, forceTranscode: false)
+    }
+    func playbackInfo(for itemID: String, mediaSourceID: String?, forceTranscode: Bool) async throws -> PlaybackRequest {
+        guard let versionedItem else { return try await playbackInfo(for: itemID, forceTranscode: forceTranscode) }
+        guard itemID == versionedItem.id, let mediaSourceID, versionedItem.versions.contains(where: { $0.id == mediaSourceID })
+        else { throw AppError.notFound }
+        return PlaybackRequest(item: versionedItem, streamURL: session.server.baseURL.appendingPathComponent("\(mediaSourceID).mp4"))
     }
     func playbackInfo(for itemID: String, forceTranscode: Bool) async throws -> PlaybackRequest {
         let locator = try AuthenticatedHTTPPlaybackLocator(

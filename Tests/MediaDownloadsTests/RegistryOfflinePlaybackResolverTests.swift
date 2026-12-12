@@ -19,7 +19,7 @@ final class RegistryOfflinePlaybackResolverTests: XCTestCase {
         return url
     }
 
-    func testDownloadedCopyWinsOverAnotherServersSelectedVersion() async throws {
+    func testAutomaticPlaybackCanUseAnotherServersVersionButManualPicksRequireTheSameOwner() async throws {
         let root = DownloadTestFactory.tempDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
         let (registry, resolver) = makeResolver(root: root)
@@ -39,6 +39,44 @@ final class RegistryOfflinePlaybackResolverTests: XCTestCase {
             let resolved = await resolver.localPlaybackURL(for: opened, versionID: version)
             XCTAssertEqual(resolved, localURL)
         }
+        opened.explicitVersionSelection = true
+        opened.selectedVersionID = record.versionID
+        for (account, id) in [("jellyfin-account", downloaded.id), ("plex-account", "another-edition")] {
+            opened.sourceAccountID = account
+            opened.id = id
+            let resolved = await resolver.localPlaybackURL(for: opened, versionID: opened.selectedVersionID)
+            XCTAssertNil(resolved, "Provider file IDs alone do not identify the selected file.")
+        }
+    }
+
+    func testPendingOriginalReplacementDoesNotDisguiseReducedBackupAsTheOriginal() async throws {
+        let root = DownloadTestFactory.tempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (registry, resolver) = makeResolver(root: root)
+        var movie = DownloadTestFactory.movie().selectingVersion("selected")
+        movie.sourceAccountID = "account"
+        movie.explicitVersionSelection = true
+        var replacement = try DownloadTestFactory.record(versionID: "selected", status: .downloading)
+        replacement.snapshot = PinnedMediaSnapshot(item: movie)
+        _ = try await registry.beginDownload(replacement)
+        let storage = FixedDownloadStorageLocator(root: root)
+        let folder = try storage.replacementBackupFolderURL(forKey: replacement.identityKey)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var backup = replacement
+        backup.status = .completed
+        backup.quality = .hd720
+        let file = folder.appendingPathComponent(backup.localFileName)
+        try Data([1]).write(to: file)
+        try JSONEncoder().encode(backup).write(to: storage.replacementBackupRecordURL(forKey: backup.identityKey))
+
+        let wasOffline = OfflineMode.shared.isEnabled
+        OfflineMode.shared.setEnabled(false)
+        defer { OfflineMode.shared.setEnabled(wasOffline) }
+        let online = await resolver.localPlaybackURL(for: movie, versionID: movie.selectedVersionID)
+        XCTAssertNil(online)
+        OfflineMode.shared.setEnabled(true)
+        let offline = await resolver.localPlaybackURL(for: movie, versionID: movie.selectedVersionID)
+        XCTAssertEqual(offline, file)
     }
 
     func testUnavailableExactVersionDoesNotHideAnotherCompletedCopy() async throws {

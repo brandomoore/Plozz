@@ -884,7 +884,7 @@ final class PlayerTransportPositionTests: XCTestCase {
 }
 
 @MainActor
-private final class BackgroundRecoveryEngine: VideoEngine {
+final class BackgroundRecoveryEngine: VideoEngine {
     let displayName = "background-recovery-fixture"
     var status: VideoEngineStatus = .idle
     var isPaused = false
