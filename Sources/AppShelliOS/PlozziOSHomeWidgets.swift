@@ -11,14 +11,15 @@ import SwiftUI
 import WidgetKit
 
 extension PlozziOSAppModel {
-    /// External surfaces cannot ask for a profile or parental PIN. Include display policy in
-    /// the grant so old artwork disappears before replacement thumbnails are ready.
+    /// Admission covers pending profile and parental challenges. External surfaces must also
+    /// exclude the admitted viewer's own PIN-protected history.
     var homeWidgetScope: String? {
         guard homeWidgets.store != nil, allowsHomeContentAccess, !isOfflineMode,
-              accountsProviders.hasResolvedAccounts, !profiles.activeProfile.showsPINLock,
-              profiles.activeProfile.isKids || !profiles.enforcesKidsRestrictions,
+              accountsProviders.hasResolvedAccounts, !accountsProviders.profileShowsPINLock(profiles.activeProfile),
               plexHomeUsers.plexReauthentication == nil, plexHomeUsers.pendingPlexUserSelection == nil
         else { return nil }
+        // Effective Plex credentials are not observable themselves.
+        _ = plexHomeUsers.plexIdentityGeneration
         let accounts = accountsProviders.resolvedActiveAccounts
         guard !accounts.isEmpty, Set(accounts.map(\.account.id)) ==
                 Set(accountsProviders.activeAccountIDs(forProfile: profiles.activeProfileID)) else { return nil }
@@ -86,30 +87,39 @@ final class PlozziOSHomeWidgetPublisher {
         let ticket = generation
         let previous = await Task.detached(priority: .utility) { store.loadCurrent() }.value
         guard isCurrent() else { return }
-        let installed: Bool
         do {
-            installed = try await WidgetCenter.shared.currentConfigurations().contains {
-                $0.kind == HomeWidgetStore.watchingKind || $0.kind == HomeWidgetStore.upcomingKind
+            var existing = previous?.scope == input.scope ? previous : nil
+            // The picker needs cards before the first widget is installed. Publish text and
+            // warm art first so a slow poster request can't keep the first timeline blank.
+            if existing == nil {
+                let warm = await cards(fetchArtwork: false)
+                guard isCurrent(), let saved = try await save(warm, replacing: nil) else { return }
+                existing = saved
+                guard [warm.watching, warm.upcoming].contains(where: { $0.prefix(2).contains { $0.artwork == nil } })
+                else { return }
             }
+            let enriched = await cards(fetchArtwork: true)
+            guard isCurrent() else { return }
+            _ = try await save(enriched, replacing: existing)
         } catch {
-            Self.log.notice("Could not check installed Home widgets; using cached artwork.")
-            installed = false
+            if isCurrent() { Self.log.error("Could not publish Home widgets.") }
         }
-        guard isCurrent() else { return }
-        let cards = await PlozziOSHomeWidgetCards.make(watching: input.watching ?? [], upcoming: input.upcoming ?? [],
-                                                      appModel: appModel, allowsArtworkFetch: installed)
-        guard isCurrent() else { return }
-        let existing = previous?.scope == input.scope ? previous : nil
-        let retainsWatching = input.watching == nil && existing?.watching.isEmpty == false
-        let retainsUpcoming = input.upcoming == nil && existing?.upcoming.isEmpty == false
-        let snapshot = HomeWidgetSnapshot(
-            scope: input.scope, updatedAt: (retainsWatching || retainsUpcoming ? existing?.updatedAt : nil) ?? .now,
-            watching: input.watching == nil ? existing?.watching ?? [] : cards.watching,
-            upcoming: input.upcoming == nil ? existing?.upcoming ?? [] : cards.upcoming
-        )
-        if let existing, existing.watching == snapshot.watching, existing.upcoming == snapshot.upcoming,
-           snapshot.updatedAt.timeIntervalSince(existing.updatedAt) < 86_400 { return }
-        do {
+
+        func cards(fetchArtwork: Bool) async -> PlozziOSHomeWidgetCards.Cards {
+            await PlozziOSHomeWidgetCards.make(watching: input.watching ?? [], upcoming: input.upcoming ?? [],
+                                               appModel: appModel, allowsArtworkFetch: fetchArtwork)
+        }
+
+        func save(_ cards: PlozziOSHomeWidgetCards.Cards, replacing existing: HomeWidgetSnapshot?) async throws -> HomeWidgetSnapshot? {
+            let retainsWatching = input.watching == nil && existing?.watching.isEmpty == false
+            let retainsUpcoming = input.upcoming == nil && existing?.upcoming.isEmpty == false
+            let snapshot = HomeWidgetSnapshot(
+                scope: input.scope, updatedAt: (retainsWatching || retainsUpcoming ? existing?.updatedAt : nil) ?? .now,
+                watching: input.watching == nil ? existing?.watching ?? [] : cards.watching,
+                upcoming: input.upcoming == nil ? existing?.upcoming ?? [] : cards.upcoming
+            )
+            if let existing, existing.watching == snapshot.watching, existing.upcoming == snapshot.upcoming,
+               snapshot.updatedAt.timeIntervalSince(existing.updatedAt) < 86_400 { return existing }
             let staged = try await Task.detached(priority: .utility) { try store.stage(snapshot) }.value
             defer {
                 if FileManager.default.fileExists(atPath: staged.path) {
@@ -117,13 +127,12 @@ final class PlozziOSHomeWidgetPublisher {
                     catch { Self.log.notice("Could not discard staged widget artwork.") }
                 }
             }
-            guard isCurrent() else { return }
+            guard isCurrent() else { return nil }
             // Caches, including the grant, can be reclaimed while the process remains alive.
             try store.authorize(input.scope)
-            guard try store.install(staged, scope: input.scope) else { return }
+            guard try store.install(staged, scope: input.scope) else { return nil }
             refreshWidgets()
-        } catch {
-            if isCurrent() { Self.log.error("Could not publish Home widgets.") }
+            return snapshot
         }
 
         func isCurrent() -> Bool {

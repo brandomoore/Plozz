@@ -110,7 +110,7 @@ public struct HomeWidgetStore: Sendable {
         return true
     }
 
-    public static func load() -> HomeWidgetSnapshot? { shared?.loadCurrent() }
+    public static func load(now: Date = Date()) -> HomeWidgetSnapshot? { shared?.loadCurrent(now: now) }
 
     public func loadCurrent(now: Date = Date()) -> HomeWidgetSnapshot? {
         do {

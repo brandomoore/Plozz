@@ -36,19 +36,29 @@ final class HomeWidgetPresentationTests: XCTestCase {
     func testGalleryRendersEachShelfInSupportedFamilySizes() throws {
         let tablet = UIDevice.current.userInterfaceIdiom == .pad
         let date = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 11, hour: 12)))
+        let art = UIGraphicsImageRenderer(size: .init(width: 80, height: 45)).pngData { context in
+            UIColor.systemIndigo.setFill()
+            context.fill(.init(x: 0, y: 0, width: 80, height: 45))
+        }
+        let snapshot = HomeWidgetSnapshot(scope: "viewer", updatedAt: date,
+            watching: (1...5).map { .init(id: "w\($0)", title: "Watching \($0)", progress: 0.4, artwork: art) },
+            upcoming: (1...5).map { .init(id: "u\($0)", title: "Upcoming \($0)",
+                                          releaseDate: date.addingTimeInterval(Double($0) * 86_400), artwork: art) })
         for shelf in [WidgetShelf.watching, .upcoming] {
-            let sample = ShelfEntry.sample(shelf, at: date)
-            for item in sample.items {
-                if case .unavailable = item.artwork { XCTFail("Missing gallery art for \(item.title)") }
-                if case .unavailable = item.wordmark { XCTFail("Missing gallery wordmark for \(item.title)") }
-            }
+            let provider = ShelfProvider(shelf: shelf)
             let families: [(WidgetFamily, CGSize)] = tablet
                 ? [(.systemExtraLarge, .init(width: 710, height: 342))]
                 : [(.systemSmall, .init(width: 170, height: 170)),
                    (.systemMedium, .init(width: 364, height: 170)),
                    (.systemLarge, .init(width: 364, height: 382))]
             for (family, size) in families {
-                let view = HomeShelfView(shelf: shelf, entry: sample, family: family)
+                let entry = provider.entry(snapshot: snapshot, now: date, family: family)
+                let lead = try XCTUnwrap(entry.items.first)
+                XCTAssertEqual(lead.title, shelf == .watching ? "Watching 1" : "Upcoming 1")
+                if case .unavailable = lead.artwork { XCTFail("Preview lost the library artwork") }
+                XCTAssertTrue(provider.entry(snapshot: nil, now: date, family: family).items.isEmpty)
+                XCTAssertTrue(provider.entry(snapshot: snapshot, now: snapshot.expiresAt, family: family).items.isEmpty)
+                let view = HomeShelfView(shelf: shelf, entry: entry, family: family)
                     .frame(width: size.width, height: size.height)
                     .background(Color(uiColor: .secondarySystemBackground))
                     .environment(\.colorScheme, .dark)

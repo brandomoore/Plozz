@@ -12,6 +12,43 @@ import XCTest
 
 @MainActor
 final class LibraryNavigationTests: XCTestCase {
+    func testWidgetPublishesAdmittedProfileDespiteUnrelatedPINsAndRevokesForActivePIN() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = HomeWidgetStore(directory: directory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let app = try makeApp(homeWidgetStore: store)
+        let profile = app.profiles.activeProfile
+        let binding = PlexHomeUserBinding(homeUserID: "other", name: "Other", requiresPIN: true)
+        app.profiles.update(profile.settingHomeUserBinding(binding, forPlexAccount: "inactive-plex"))
+        app.profiles.setParentalPIN(try XCTUnwrap(ParentalPIN.make(pin: "1234", iterations: 1)))
+        let scope = try XCTUnwrap(app.homeWidgetScope)
+        app.homeWidgets.authorize(scope)
+        let film = MediaItem(id: "film", title: "From my library", kind: .movie, sourceAccountID: "jellyfin")
+        await app.homeWidgets.publish(.init(scope: scope, watching: [film], upcoming: nil, language: "en"), appModel: app)
+        let before = try XCTUnwrap(store.loadCurrent())
+        let picker = ShelfProvider(shelf: .watching)
+        XCTAssertEqual(picker.entry(snapshot: before, now: .now, family: .systemMedium).items.first?.title, film.title)
+
+        app.profiles.update(profile.settingHomeUserBinding(binding, forPlexAccount: "plex"))
+        XCTAssertNil(app.homeWidgetScope)
+        app.homeWidgets.authorize(app.homeWidgetScope)
+        XCTAssertTrue(picker.entry(snapshot: store.loadCurrent(), now: .now, family: .systemMedium).items.isEmpty)
+    }
+
+    func testWidgetWithholdsHistoryWhileLeavingAKidsProfileNeedsParentalApproval() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let app = try makeApp(homeWidgetStore: HomeWidgetStore(directory: directory))
+        let adult = app.profiles.activeProfile
+        let kid = app.profiles.add(name: "Kids", activeAccountIDs: ["jellyfin"], isAwaitingSetup: false, isKidsProfile: true)
+        app.profiles.setParentalPIN(try XCTUnwrap(ParentalPIN.make(pin: "1234", iterations: 1)))
+        app.profiles.select(kid.id)
+        app.accountsProviders.reloadAccounts()
+        XCTAssertNotNil(app.homeWidgetScope)
+        app.selectProfile(adult.id)
+        XCTAssertNotNil(app.parentalSwitch)
+        XCTAssertNil(app.homeWidgetScope)
+    }
+
     func testWidgetPublisherReplacesCatalogOnlyReleaseAndRevokesItWhenSpoilerPolicyChanges() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = HomeWidgetStore(directory: directory)

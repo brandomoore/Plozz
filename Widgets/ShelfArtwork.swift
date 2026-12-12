@@ -11,10 +11,6 @@ enum ShelfArtwork {
             self = .unavailable
             return
         }
-        self.init(source: source)
-    }
-
-    private init(source: CGImageSource) {
         let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
@@ -22,14 +18,6 @@ enum ShelfArtwork {
         ] as CFDictionary)
         self = image.map(Self.thumbnail) ?? .unavailable
     }
-
-    static func bundled(_ name: String, extension ext: String = "jpg") -> Self {
-        guard let url = Bundle(for: GalleryBundle.self).url(forResource: "widget-\(name)", withExtension: ext),
-              let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return .unavailable }
-        return Self(source: source)
-    }
-
-    private final class GalleryBundle {}
 }
 
 struct ShelfArtworkView: View {

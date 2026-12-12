@@ -159,7 +159,13 @@ final class HomeWidgetCardMappingTests: XCTestCase {
     func testWideWidgetCardsPreferBackdropsAndOnlyLayerWarmWordmarksOnUntitledArt() async throws {
         let poster = try XCTUnwrap(URL(string: "fixture://art.invalid/widget-poster"))
         let backdrop = try XCTUnwrap(URL(string: "fixture://art.invalid/widget-backdrop"))
-        let logo = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "widget-copper-meridian", withExtension: "png"))
+        let logo = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).png")
+        try UIGraphicsImageRenderer(size: CGSize(width: 120, height: 48)).pngData { _ in
+            ("Film" as NSString).draw(at: CGPoint(x: 8, y: 4), withAttributes: [
+                .font: UIFont.boldSystemFont(ofSize: 32), .foregroundColor: UIColor.white
+            ])
+        }.write(to: logo)
+        defer { try? FileManager.default.removeItem(at: logo) }
         let wide = image(width: 160, height: 90), tall = image(width: 90, height: 160)
         let cache = ArtworkImageCache(derivedCache: .init(), remoteDataLoader: { $0 == backdrop ? wide : tall })
         for url in [poster, backdrop] {

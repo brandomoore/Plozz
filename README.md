@@ -169,7 +169,8 @@ without leaving Plozz.
 - **iPhone and iPad widgets:** Continue Watching shows artwork, progress and remaining time,
   and follows your Home tap preference. Upcoming uses the Home row’s release dates
   and adds a seven-day calendar in the large and extra-large sizes. Widgets refresh
-  from the active profile in Plozz; PIN-protected profiles do not publish personal cards.
+  from the active profile in Plozz. The widget picker previews those same titles and
+  artwork, even before you add a widget. PIN-protected profiles do not publish personal cards.
 
 ## Diagnostics, with your permission
 
