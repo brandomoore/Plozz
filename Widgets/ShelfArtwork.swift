@@ -23,8 +23,6 @@ enum ShelfArtwork {
         self = image.map(Self.thumbnail) ?? .unavailable
     }
 
-    static let brand = bundled("brand", extension: "png")
-
     static func bundled(_ name: String, extension ext: String = "jpg") -> Self {
         guard let url = Bundle(for: GalleryBundle.self).url(forResource: "widget-\(name)", withExtension: ext),
               let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return .unavailable }

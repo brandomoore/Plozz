@@ -15,18 +15,6 @@ struct HomeShelfView: View {
     var body: some View {
         if let lead = entry.items.first {
             content(lead: lead)
-                .overlay(alignment: .topTrailing) {
-                    if shelf == .watching, !typeSize.isAccessibilitySize, case let .thumbnail(mark) = ShelfArtwork.brand {
-                        Image(decorative: mark, scale: 1)
-                            .renderingMode(.template).resizable().scaledToFit()
-                            .frame(width: 27, height: 12)
-                            .foregroundStyle(compact || renderingMode != .fullColor || (family == .systemExtraLarge && entry.items.count > 1)
-                                             ? Color.primary : .white)
-                            .padding(.top, compact ? 4 : 9).padding(.trailing, 12)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                    }
-                }
                 .privacySensitive()
                 .tint(.primary)
         } else {
@@ -38,7 +26,6 @@ struct HomeShelfView: View {
         switch family {
         case .systemSmall:
             poster(lead).padding(shelf == .watching ? 12 : 0)
-                .padding(.top, shelf == .watching && !typeSize.isAccessibilitySize ? 8 : 0)
                 .widgetURL(lead.link)
         case .systemMedium where !compact:
             target(lead) { poster(lead) }
@@ -49,7 +36,6 @@ struct HomeShelfView: View {
                 }
             }
             .padding(shelf == .watching ? 12 : 0)
-            .padding(.top, shelf == .watching && !typeSize.isAccessibilitySize ? 8 : 0)
         default:
             VStack(spacing: 0) {
                 if shelf == .upcoming && !typeSize.isAccessibilitySize {
