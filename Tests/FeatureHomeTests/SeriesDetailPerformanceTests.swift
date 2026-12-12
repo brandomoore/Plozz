@@ -129,6 +129,59 @@ final class SeriesDetailPerformanceTests: XCTestCase {
         XCTAssertEqual(changes.withLock { $0 }, 1)
     }
 
+    func testSwitchingServersDoesNotReuseAnotherSeasonsParentID() async throws {
+        let first = makeSeason("42", number: 1, seriesID: "100")
+        // The second server uses the first server's season ID for the series itself.
+        let second = makeSeries("42")
+        let a = FakeMediaProvider(allItems: [first, makeSeries("100")])
+        let b = FakeMediaProvider(allItems: [second, makeSeries("100", title: "Unrelated")])
+        a.childrenByParent = ["100": [first]]
+        let discovered = [
+            MediaSourceRef(accountID: "a", itemID: "100", kind: .series),
+            MediaSourceRef(accountID: "b", itemID: second.id, kind: .series)
+        ]
+        let vm = ItemDetailViewModel(
+            provider: a, itemID: first.id, initialItem: first, sourceAccountID: "a",
+            alternateProviderResolver: { $0 == "b" ? b : a },
+            crossServerSourceResolver: { _ in .init(sources: discovered) }
+        )
+        defer { vm.suspendEnrichment() }
+        await vm.load()
+        XCTAssertEqual(vm.state.value?.item.id, "100")
+        XCTAssertEqual(a.itemCallCount(for: "42"), 0)
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !vm.sources.contains(where: { $0.accountID == "b" }) {
+            guard ContinuousClock.now < deadline else { return XCTFail("Missing discovered series") }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        await vm.switchToSource(accountID: "b")
+        XCTAssertEqual(vm.state.value?.item.id, second.id)
+        XCTAssertEqual(vm.state.value?.item.sourceAccountID, "b")
+        XCTAssertEqual(b.itemCallCount(for: "100"), 0)
+    }
+
+    func testSuspendBeforeScheduledExtrasStartRetriesOnReturn() async {
+        let show = makeSeries()
+        let season = makeSeason("s1", number: 1)
+        let provider = FakeMediaProvider(allItems: [show, season])
+        provider.childrenByParent = ["show": [season], "s1": []]
+        provider.extrasByItem = ["show": [
+            MediaExtra(item: MediaItem(id: "extra", title: "Interview", kind: .video), kind: .interview)
+        ]]
+        let vm = ItemDetailViewModel(provider: provider, itemID: show.id)
+        await vm.load()
+        // A live empty season is settled. Release and suspend on the same actor
+        // turn, before the queued extras task can enter the provider.
+        vm.seasonState(for: season.id).setEpisodes([])
+        vm.setActiveSeason(season.id)
+        XCTAssertFalse(vm.extrasDeferred)
+        vm.suspendEnrichment()
+        XCTAssertTrue(provider.extrasCallCount.isEmpty)
+        vm.resumeEnrichmentIfNeeded()
+        await vm.waitForDeferredExtras()
+        XCTAssertEqual(vm.extrasState.value?.map(\.item.id), ["extra"])
+    }
+
     func testSeasonPrewarmDoesNotInvalidateActiveSeasonObserver() async {
         let show = makeSeries("show")
         let s1 = makeSeason("s1", number: 1)

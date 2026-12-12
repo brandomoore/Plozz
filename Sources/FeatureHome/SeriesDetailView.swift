@@ -2113,8 +2113,8 @@ struct SeriesRecedeEnabled: ViewModifier {
 
 #if os(tvOS)
 /// Unlocks navigation as soon as the entrance reaches `.controls` when the
-/// selected season's episodes are already on screen (a cached revisit or a fast
-/// load). The remaining visual stages keep playing; see
+/// selected season's episodes are ready (a cached revisit or a fast load).
+/// The browser starts revealing with that unlock; the other stages keep playing. See
 /// ``TVDetailEntranceSession/releaseNavigation()``. Observes the session in its
 /// own body so stage changes never re-run the page.
 struct SeriesEntranceEarlyRelease: View {

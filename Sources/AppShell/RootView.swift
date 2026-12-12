@@ -54,6 +54,10 @@ extension AppState {
             signInGeneration: accountsProviders.activeSignInGeneration
         )
     }
+
+    func allowsHomeAccess(to key: String) -> Bool {
+        isActiveProfileAuthorized && currentHomeScopeKey == key
+    }
 }
 
 @MainActor
@@ -133,7 +137,6 @@ public struct RootView: View {
     @State private var startupNotesPrepared = false
     @State private var startupLogoIntroCompleted = false
     @State private var settingsCoverPresented = false
-    @State private var startupHomePreloadTask: Task<Void, Never>?
     @State private var deferredStartupURL: URL?
     @State private var presentedSetupOffer: SyncPairingRendezvous?
     /// Home's view model, owned here because this is the highest view whose
@@ -865,9 +868,8 @@ public struct RootView: View {
                             // handed them the same model, still holding rows
                             // fetched as the previous user.
                             scopeKey: appState.currentHomeScopeKey,
-                            allowsSnapshot: { [weak appState] key in
-                                guard let appState, appState.isActiveProfileAuthorized else { return false }
-                                return appState.currentHomeScopeKey == key
+                            allowsHomeAccess: { [weak appState] key in
+                                appState?.allowsHomeAccess(to: key) == true
                             },
                             topShelf: appState.topShelfPublication,
                             pendingPlay: appState.pendingPlay,
@@ -1168,8 +1170,7 @@ public struct RootView: View {
             appState.topShelfPublication.start()
             ScreenshotSeed.applyIfRequested(to: appState)
             if !showsMarkerPreview {
-                startupHomePreloadTask?.cancel()
-                startupHomePreloadTask = HomeTabRuntime.preloadHomeIfAuthorized(
+                HomeTabRuntime.preloadHomeIfAuthorized(
                     appState: appState,
                     homeViewModelBox: homeViewModelBox
                 )
@@ -1184,13 +1185,15 @@ public struct RootView: View {
             if authorized {
                 appState.retryWatchOutboxIfAllowed()
             } else {
-                startupHomePreloadTask?.cancel()
-                startupHomePreloadTask = nil
+                homeViewModelBox.discard { $0.invalidate() }
+            }
+        }
+        .onChange(of: appState.currentHomeScopeKey) { previous, _ in
+            if homeViewModelBox.existingValue(forKey: previous) != nil {
+                homeViewModelBox.discard { $0.invalidate() }
             }
         }
         .onChange(of: appState.profilesModel.activeProfileID) { _, _ in
-            startupHomePreloadTask?.cancel()
-            startupHomePreloadTask = nil
             appState.retryWatchOutboxIfAllowed()
         }
         .onReceive(NotificationCenter.default.publisher(for: MainThreadStallProbe.contextDidChange)) { _ in

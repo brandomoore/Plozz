@@ -56,6 +56,9 @@ it opens the series with the advertised episode selected for Play.
 Runtime detail preselection preserves an episode or season together with its
 provider-local parent IDs; only the resolved parent enters ordinary series
 source ranking. Direct playback still selects the best playable child copy.
+Switching sources resolves the season's parent on the newly selected server,
+even when both servers use the same numeric season ID. On Apple TV the episode
+browser can take focus as soon as it starts revealing, never while still masked.
 Opening hydration preserves populated source versions ahead of membership-only
 index refs and applies fresh native stream facts without inventing playable
 versions for series containers. Cold discovery-to-library recovery uses the same

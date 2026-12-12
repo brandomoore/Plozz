@@ -1501,8 +1501,11 @@ private struct TVDetailStageReveal: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
-        let visible = reduceMotion
-            || (session.map { $0.stage >= stage && !$0.isClosing } ?? true)
+        let visible = reduceMotion || (session.map {
+            // An early navigation release must reveal the rail it just made focusable.
+            let earlyEpisodes = stage == .episodes && $0.stage >= .controls && !$0.blocksNavigation
+            return !$0.isClosing && ($0.stage >= stage || earlyEpisodes)
+        } ?? true)
         let isEpisodeEntrance = stage == .episodes && session?.isClosing != true
         let reveal = isEpisodeEntrance ? session?.timing.episodeReveal : session?.timing.reveal
         let duration = session?.isClosing == true ? 0.12 : (reveal ?? 0)

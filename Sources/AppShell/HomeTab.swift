@@ -298,7 +298,7 @@ struct HomeTab: View {
             pendingWatchMutations: pendingWatchMutations,
             appliedWatchRecency: appliedWatchRecency,
             mediaItemActionHandler: mediaItemActionHandler,
-            allowsSnapshot: runtime.allowsSnapshot,
+            allowsHomeAccess: runtime.allowsHomeAccess,
             topShelf: runtime.topShelf,
             startupWorkGate: runtime.startupWorkGate,
             locale: locale

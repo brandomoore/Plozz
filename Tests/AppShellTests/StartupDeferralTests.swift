@@ -13,13 +13,16 @@ final class StartupDeferralTests: XCTestCase {
         let kind: ProviderKind = .jellyfin
         let session: UserSession
 
-        init(session: UserSession) {
+        let latestItems: @Sendable () async -> [MediaItem]
+
+        init(session: UserSession, latestItems: @escaping @Sendable () async -> [MediaItem]) {
             self.session = session
+            self.latestItems = latestItems
         }
 
         func libraries() async throws -> [MediaLibrary] { [] }
         func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
-        func latest(limit: Int) async throws -> [MediaItem] { [] }
+        func latest(limit: Int) async throws -> [MediaItem] { await latestItems() }
         func item(id: String) async throws -> MediaItem { throw AppError.notFound }
         func children(of itemID: String) async throws -> [MediaItem] { [] }
         func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
@@ -38,7 +41,9 @@ final class StartupDeferralTests: XCTestCase {
         return defaults
     }
 
-    private func makeSeededStore() throws -> (AccountStore, ProviderRegistry) {
+    private func makeSeededStore(
+        latestItems: @escaping @Sendable () async -> [MediaItem] = { [] }
+    ) throws -> (AccountStore, ProviderRegistry) {
         let store = AccountStore(secureStore: InMemorySecureStore())
         let server = MediaServer(
             id: "srv-1",
@@ -55,7 +60,7 @@ final class StartupDeferralTests: XCTestCase {
         )
         try store.add(account, token: "token-1")
         let registry = ProviderRegistry()
-        registry.register(.jellyfin) { context in StubHomeProvider(session: context.session) }
+        registry.register(.jellyfin) { context in StubHomeProvider(session: context.session, latestItems: latestItems) }
         return (store, registry)
     }
 
@@ -85,6 +90,32 @@ final class StartupDeferralTests: XCTestCase {
 
         // The preloaded HomeViewModel must be reused under the exact same scope key.
         XCTAssertNotNil(homeBox.existingValue(forKey: appState.currentHomeScopeKey))
+    }
+
+    func testRevokedProfileCannotPublishInFlightHomeResponse() async throws {
+        let started = expectation(description: "Home requested latest items")
+        let (release, continuation) = AsyncStream<Void>.makeStream()
+        defer { continuation.finish() }
+        let lateID = UUID().uuidString
+        let (store, registry) = try makeSeededStore {
+            started.fulfill()
+            for await _ in release { break }
+            return [MediaItem(id: lateID, title: "Late movie", kind: .movie)]
+        }
+        let appState = AppState(
+            accountStore: store, registry: registry,
+            profilesModel: ProfilesModel(store: ProfileStore(defaults: makeDefaults()))
+        )
+        appState.bootstrap()
+        let box = LazyViewState<HomeViewModel>()
+        let task = try XCTUnwrap(HomeTabRuntime.preloadHomeIfAuthorized(appState: appState, homeViewModelBox: box))
+        let model = try XCTUnwrap(box.existingValue(forKey: appState.currentHomeScopeKey))
+        await fulfillment(of: [started], timeout: 5)
+        appState.profileFlow.requestProfileSelection()
+        XCTAssertFalse(appState.isActiveProfileAuthorized)
+        continuation.finish()
+        await task.value
+        XCTAssertFalse(model.state.value?.latest.contains { $0.id == lateID } == true)
     }
 
     func testHomePreloadSkipsWhenProfileIsNotAuthorized() throws {

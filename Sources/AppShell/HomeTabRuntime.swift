@@ -27,7 +27,7 @@ struct HomeTabRuntime {
     let homeViewModel: LazyViewState<HomeViewModel>
     /// Identity of the account/profile scope the view model belongs to.
     let scopeKey: String
-    var allowsSnapshot: @MainActor (String) -> Bool = { _ in true }
+    let allowsHomeAccess: @MainActor (String) -> Bool
     let topShelf: TopShelfPublication
     /// Home's Continue Watching row as shown, for the player (#388).
     @MainActor var continueWatchingRow: [MediaItem] {
@@ -66,7 +66,7 @@ struct HomeTabRuntime {
         pendingWatchMutations: @escaping @Sendable () async -> [WatchMutation],
         appliedWatchRecency: @escaping @Sendable () async -> [String: AppliedResumeRecord],
         mediaItemActionHandler: (any MediaItemActionHandling)?,
-        allowsSnapshot: @escaping @MainActor (String) -> Bool,
+        allowsHomeAccess: @escaping @MainActor (String) -> Bool,
         topShelf: TopShelfPublication,
         startupWorkGate: StartupBackgroundWorkGate,
         locale: Locale
@@ -92,7 +92,7 @@ struct HomeTabRuntime {
                         }
                     )
                 },
-                isSnapshotAccessAllowed: { allowsSnapshot(scopeKey) },
+                isLoadingAllowed: { allowsHomeAccess(scopeKey) },
                 sectionDiagnostics: homeVisibility.sectionDiagnostics,
                 pendingWatchMutations: pendingWatchMutations,
                 recentlyAppliedRecency: appliedWatchRecency,
@@ -168,9 +168,8 @@ struct HomeTabRuntime {
             pendingWatchMutations: { [weak appState] in await appState?.pendingWatchMutations() ?? [] },
             appliedWatchRecency: { [weak appState] in await appState?.appliedWatchRecency() ?? [:] },
             mediaItemActionHandler: appState.mediaItemActionHandler,
-            allowsSnapshot: { [weak appState] key in
-                guard let appState, appState.isActiveProfileAuthorized else { return false }
-                return appState.currentHomeScopeKey == key
+            allowsHomeAccess: { [weak appState] key in
+                appState?.allowsHomeAccess(to: key) == true
             },
             topShelf: appState.topShelfPublication,
             startupWorkGate: appState.startupBackgroundWorkGate,
