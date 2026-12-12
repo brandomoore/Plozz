@@ -164,9 +164,12 @@ private struct SearchCategoryTags: View {
     let selected: SearchSection.Kind
     let focus: FocusState<SearchSection.Kind?>.Binding
     let select: (SearchSection.Kind) -> Void
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
     @State private var leadingFade: CGFloat = 0
 
     var body: some View {
+        let enteringWithRemote = focus.wrappedValue == nil && !voiceOver && !switchControl
         ScrollViewReader { proxy in
             ScrollView(.horizontal) {
                 HStack(spacing: PlozzTheme.Spacing.small) {
@@ -179,6 +182,8 @@ private struct SearchCategoryTags: View {
                         .buttonStyle(PlozzSeasonTabStyle(isSelected: kind == selected))
                         .focusEffectDisabled()
                         .focused(focus, equals: kind)
+                        // Enter on the active filter, not the tag nearest the keyboard key or poster.
+                        .disabled(enteringWithRemote && kind != selected)
                         .accessibilityAddTraits(kind == selected ? .isSelected : [])
                         .accessibilityIdentifier("search-scope-\(kind.rawValue)")
                         .id(kind)

@@ -120,7 +120,8 @@ catalog query. Recheck the public SDK before claiming full Siri AI support.
   without replacing the search field. Result types share one horizontal row of
   tags above the cards. The row scrolls with focus and fades overflow at its
   leading edge, inside the results pane rather than behind the keyboard.
-  Focusing a tag filters the results; it stays marked when focus moves to a card.
+  Entering the row from the keyboard or a result card lands on the active filter.
+  Left and Right then change filters; leaving the row keeps the selection.
   A short press of the Siri Remote's Siri button invokes tvOS in-app dictation
   where supported. Submitting a title opens this same Search page at Top
   Results and leaves video playback; canceling dictation does neither. tvOS

@@ -43,8 +43,7 @@ final class NativeSidebarHandoffTests: XCTestCase {
         for _ in 0..<9 where app.keyboards.firstMatch.hasFocus { remote.press(isGrid ? .right : .down) }
         let focusedTag = tags.matching(NSPredicate(format: "hasFocus == true")).firstMatch
         if !focusedTag.exists { remote.press(.up) }
-        let entry = try XCTUnwrap(labels.firstIndex(of: focusedTag.label), app.debugDescription)
-        for _ in 0..<entry { remote.press(.left) }
+        XCTAssertTrue(buttons[0].wait(for: \.hasFocus, toEqual: true, timeout: 3), app.debugDescription)
         for index in buttons.indices {
             if index != 0 { remote.press(.right) }
             XCTAssertTrue(buttons[index].wait(for: \.hasFocus, toEqual: true, timeout: 3), app.debugDescription)
@@ -61,8 +60,17 @@ final class NativeSidebarHandoffTests: XCTestCase {
         assertFocused(app.buttons["War at Sea"], app: app)
         XCTAssertTrue(buttons[6].isSelected)
         remote.press(.up)
-        let returned = try XCTUnwrap(labels.firstIndex(of: focusedTag.label), app.debugDescription)
-        for _ in 0..<abs(returned - 5) { remote.press(returned < 5 ? .right : .left) }
+        XCTAssertTrue(buttons[6].wait(for: \.hasFocus, toEqual: true, timeout: 3), app.debugDescription)
+        XCTAssertTrue(app.buttons["War at Sea"].exists)
+        if !isGrid {
+            remote.press(.up)
+            XCTAssertTrue(app.keyboards.firstMatch.hasFocus, app.debugDescription)
+            for _ in 0..<4 { remote.press(.left) }
+            for _ in 0..<4 where app.keyboards.firstMatch.hasFocus { remote.press(.down) }
+            XCTAssertTrue(buttons[6].wait(for: \.hasFocus, toEqual: true, timeout: 3), app.debugDescription)
+            XCTAssertTrue(app.buttons["War at Sea"].exists)
+        }
+        remote.press(.left)
         XCTAssertTrue(app.buttons["Warner Lane"].waitForExistence(timeout: 3))
         XCTAssertFalse(app.buttons["War at Sea"].exists)
         for _ in 0..<4 { remote.press(.left) }
