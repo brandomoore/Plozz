@@ -100,6 +100,12 @@ extension PlaybackInfoResponse {
     }
 }
 
+enum CopyOfferRejection: String, Error {
+    case missingURL, invalidURL, notHLS, unknownSourceVideo, unknownSelectedAudio
+    case noVideoOffer, noAudioOffer, incompatibleVideo, incompatibleAudio
+    case videoCopyDisabled, audioCopyDisabled, subtitleBurnIn, staticFile
+}
+
 extension MediaSourceInfo {
     mutating func boundEmbyOriginalTranscodingBitrate() throws {
         guard let TranscodingUrl else { return }
@@ -184,11 +190,13 @@ extension MediaSourceInfo {
     }
 
     /// Accept a server-issued HLS offer only when both selected streams can be copied.
-    func copyOnlyHLSURL(original: MediaSourceInfo, audio: MediaTrack?) -> String? {
-        guard let TranscodingUrl, var url = URLComponents(string: TranscodingUrl),
-              url.path.lowercased().hasSuffix(".m3u8"),
-              let videoCodec = original.MediaStreams?.first(where: { $0.Type == "Video" })?.Codec?.lowercased(),
-              let audioCodec = audio?.codec?.lowercased() else { return nil }
+    func copyOnlyHLSURL(original: MediaSourceInfo, audio: MediaTrack?) throws(CopyOfferRejection) -> String {
+        guard let TranscodingUrl else { throw .missingURL }
+        guard var url = URLComponents(string: TranscodingUrl) else { throw .invalidURL }
+        guard url.path.lowercased().hasSuffix(".m3u8") else { throw .notHLS }
+        guard let videoCodec = original.MediaStreams?.first(where: { $0.Type == "Video" })?.Codec?.lowercased()
+            else { throw .unknownSourceVideo }
+        guard let audioCodec = audio?.codec?.lowercased() else { throw .unknownSelectedAudio }
         var query = url.queryItems ?? []
         func values(_ key: String) -> [String] {
             query.filter { $0.name.caseInsensitiveCompare(key) == .orderedSame }
@@ -196,15 +204,20 @@ extension MediaSourceInfo {
         }
         for (key, codec) in [("VideoCodec", videoCodec), ("AudioCodec", audioCodec)] {
             let offered = values(key).flatMap { $0.split(separator: ",").map(String.init) }
-            guard offered.contains(codec) || offered.contains("copy") else { return nil }
+            guard !offered.isEmpty else { throw key == "VideoCodec" ? .noVideoOffer : .noAudioOffer }
+            guard offered.contains(codec) || offered.contains("copy") else {
+                throw key == "VideoCodec" ? .incompatibleVideo : .incompatibleAudio
+            }
         }
-        guard !values("AllowVideoStreamCopy").contains("false"), !values("AllowAudioStreamCopy").contains("false"),
-              !values("SubtitleMethod").contains("encode"),
-              !values("Static").contains("true") else { return nil }
+        guard !values("AllowVideoStreamCopy").contains("false") else { throw .videoCopyDisabled }
+        guard !values("AllowAudioStreamCopy").contains("false") else { throw .audioCopyDisabled }
+        guard !values("SubtitleMethod").contains("encode") else { throw .subtitleBurnIn }
+        guard !values("Static").contains("true") else { throw .staticFile }
         query.removeAll { ["videocodec", "audiocodec"].contains($0.name.lowercased()) }
         query += [.init(name: "VideoCodec", value: "copy"), .init(name: "AudioCodec", value: "copy")]
         url.queryItems = query
-        return url.string
+        guard let result = url.string else { throw .invalidURL }
+        return result
     }
 
     /// Apply bounds to the server-issued rendition, never to an original-file URL.

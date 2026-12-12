@@ -1865,12 +1865,22 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
                     mode: .remux, streaming: externalRepair ? streaming : nil
                 )
                 var candidate = Self.selectSource(selectedSourceID, for: itemID, in: remuxInfo.MediaSources)
+                var rejection: String?
                 // Jellyfin can advertise HLS through TranscodingUrl while setting
                 // SupportsDirectStream to false for its separate HTTP direct-stream path.
-                if externalRepair, kind == .jellyfin {
-                    let url = candidate?.copyOnlyHLSURL(original: originalSource, audio: streaming?.audioTrack)
-                    candidate?.TranscodingUrl = url
+                if remuxInfo.streamingError != nil {
+                    rejection = "serverRejected"
+                } else if candidate == nil || candidate?.Id != source.Id {
+                    rejection = "sourceMismatch"
+                } else if externalRepair, kind == .jellyfin, let offer = candidate {
+                    do {
+                        candidate?.TranscodingUrl = try offer.copyOnlyHLSURL(original: originalSource, audio: streaming?.audioTrack)
+                    } catch {
+                        rejection = error.rawValue
+                        candidate = nil
+                    }
                 } else if externalRepair, candidate?.SupportsDirectStream != true {
+                    rejection = "directStreamUnavailable"
                     candidate = nil
                 }
                 if remuxInfo.streamingError == nil,
@@ -1887,7 +1897,7 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
                     await releaseStreamingEncoding(rejectedSession)
                 }
                 if externalRepair {
-                    HandoffDiagnostics.emit("homeview COPY_REPAIR accepted=\(didRemux) offeredURL=\(remuxInfo.MediaSources.contains { $0.TranscodingUrl != nil }) serverError=\(remuxInfo.streamingError != nil)")
+                    HandoffDiagnostics.emit("homeview COPY_REPAIR accepted=\(didRemux) reason=\(rejection ?? (didRemux ? "accepted" : "missingURL"))")
                 }
             } catch {
                 if externalRepair { HandoffDiagnostics.emit("homeview COPY_REPAIR negotiationFailed=true") }

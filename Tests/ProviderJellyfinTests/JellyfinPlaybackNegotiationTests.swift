@@ -5,6 +5,22 @@ import XCTest
 @testable import ProviderJellyfin
 
 final class JellyfinPlaybackNegotiationTests: XCTestCase {
+    func testCopyOfferDiagnosesMissingAudioSeparatelyFromIncompatibleVideoAndDisabledCopy() throws {
+        let response = try JSONDecoder().decode(PlaybackInfoResponse.self, from: Data(decision(session: "fixture").utf8))
+        let original = try XCTUnwrap(response.MediaSources.first)
+        let audio = MediaTrack(id: 1, kind: .audio, displayTitle: "AAC", codec: "aac")
+        for (query, expected): (String, CopyOfferRejection) in [
+            ("VideoCodec=hevc", .noAudioOffer),
+            ("VideoCodec=h264&AudioCodec=aac", .incompatibleVideo),
+            ("VideoCodec=hevc&AudioCodec=aac&AllowVideoStreamCopy=false", .videoCopyDisabled)
+        ] {
+            let offer = try mediaSource(url: "/master.m3u8?\(query)")
+            XCTAssertThrowsError(try offer.copyOnlyHLSURL(original: original, audio: audio)) {
+                XCTAssertEqual($0 as? CopyOfferRejection, expected)
+            }
+        }
+    }
+
     func testHomeViewRequestsCopyOnlyRepairWithoutForcingAnEncode() async throws {
         for (container, tag, external, offeredCopy, expectsRemux) in [
             ("mkv", "hvc1", true, true, true), ("mov", "hev1", true, true, true),
