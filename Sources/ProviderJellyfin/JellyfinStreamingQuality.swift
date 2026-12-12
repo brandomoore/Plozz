@@ -103,7 +103,7 @@ extension PlaybackInfoResponse {
 enum CopyOfferRejection: String, Error {
     case missingURL, invalidURL, notHLS, unknownSourceVideo, unknownSelectedAudio
     case noVideoOffer, noAudioOffer, incompatibleVideo, incompatibleAudio
-    case videoCopyDisabled, audioCopyDisabled, subtitleBurnIn, staticFile
+    case videoCopyDisabled, audioCopyDisabled, staticFile
 }
 
 extension MediaSourceInfo {
@@ -211,13 +211,23 @@ extension MediaSourceInfo {
         }
         guard !values("AllowVideoStreamCopy").contains("false") else { throw .videoCopyDisabled }
         guard !values("AllowAudioStreamCopy").contains("false") else { throw .audioCopyDisabled }
-        guard !values("SubtitleMethod").contains("encode") else { throw .subtitleBurnIn }
         guard !values("Static").contains("true") else { throw .staticFile }
+        // The repair path excludes selected bitmap subtitles. Jellyfin can still
+        // return its default Encode method even after we requested external text.
+        Self.useExternalSubtitles(in: &query)
+        query.removeAll { $0.name.caseInsensitiveCompare("alwaysBurnInSubtitleWhenTranscoding") == .orderedSame }
         query.removeAll { ["videocodec", "audiocodec"].contains($0.name.lowercased()) }
         query += [.init(name: "VideoCodec", value: "copy"), .init(name: "AudioCodec", value: "copy")]
         url.queryItems = query
         guard let result = url.string else { throw .invalidURL }
         return result
+    }
+
+    private static func useExternalSubtitles(in query: inout [URLQueryItem]) {
+        let hadIndexes = query.contains { $0.name.caseInsensitiveCompare("SubtitleStreamIndexes") == .orderedSame }
+        query.removeAll { ["subtitlestreamindex", "subtitlestreamindexes", "subtitlemethod", "manifestsubtitles"].contains($0.name.lowercased()) }
+        query += [.init(name: "SubtitleStreamIndex", value: "-1"), .init(name: "SubtitleMethod", value: "External")]
+        if hadIndexes { query.append(.init(name: "SubtitleStreamIndexes", value: "-1")) }
     }
 
     /// Apply bounds to the server-issued rendition, never to an original-file URL.
@@ -263,12 +273,7 @@ extension MediaSourceInfo {
         } else {
             // Emby can still burn its default track when the index is -1 but
             // the delivery method is omitted. Explicitly keep subtitles out of HLS.
-            set("SubtitleStreamIndex", "-1")
-            if query.contains(where: { $0.name.caseInsensitiveCompare("SubtitleStreamIndexes") == .orderedSame }) {
-                set("SubtitleStreamIndexes", "-1")
-            }
-            set("SubtitleMethod", "External")
-            query.removeAll { $0.name.caseInsensitiveCompare("ManifestSubtitles") == .orderedSame }
+            Self.useExternalSubtitles(in: &query)
         }
         let videoCodec = query.first { $0.name.caseInsensitiveCompare("VideoCodec") == .orderedSame }?.value
         let offeredCodecs = (videoCodec ?? "").lowercased().split(separator: ",")

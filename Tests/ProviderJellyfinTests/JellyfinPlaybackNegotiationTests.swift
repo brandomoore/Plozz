@@ -34,7 +34,7 @@ final class JellyfinPlaybackNegotiationTests: XCTestCase {
             """
             let rendition = """
             {"PlaySessionId":"rendition","MediaSources":[{"Id":"version","Container":"mp4",
-             "SupportsDirectStream":false,"TranscodingUrl":"/Videos/movie/master.m3u8?VideoCodec=\(offeredCopy ? "hevc,h264" : "h264")&AudioCodec=aac&MediaSourceId=version"}]}
+             "SupportsDirectStream":false,"TranscodingUrl":"/Videos/movie/master.m3u8?VideoCodec=\(offeredCopy ? "hevc,h264" : "h264")&AudioCodec=aac&MediaSourceId=version&SubtitleMethod=Encode&SubtitleStreamIndex=3&alwaysBurnInSubtitleWhenTranscoding=true"}]}
             """
             let http = fixtureHTTP(decisions: [original, rendition])
             var options = StreamingPlaybackOptions(quality: .original)
@@ -55,6 +55,9 @@ final class JellyfinPlaybackNegotiationTests: XCTestCase {
                     for key in ["VideoCodec", "AudioCodec"] {
                         XCTAssertEqual(locator.resource.queryItems.filter { $0.name == key }.map(\.value), ["copy"])
                     }
+                    XCTAssertEqual(locator.resource.queryItems.filter { $0.name == "SubtitleMethod" }.map(\.value), ["External"])
+                    XCTAssertEqual(locator.resource.queryItems.filter { $0.name == "SubtitleStreamIndex" }.map(\.value), ["-1"])
+                    XCTAssertFalse(locator.resource.queryItems.contains { $0.name == "alwaysBurnInSubtitleWhenTranscoding" })
                 }
             }
         }
