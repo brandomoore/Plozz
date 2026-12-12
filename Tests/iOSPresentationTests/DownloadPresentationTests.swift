@@ -29,7 +29,7 @@ final class DownloadPresentationTests: XCTestCase {
         for kind in [MediaItemKind.movie, .episode] {
             let item = MediaItem(id: "title", title: "Test", kind: kind, sourceAccountID: "fixture",
                                  versions: [.init(id: "hd", height: 1080), .init(id: "uhd", height: 2160)])
-            let provider = DownloadTrackProvider(kind: .jellyfin, versionedItem: item)
+            let provider = DownloadTrackProvider(kind: .jellyfin, versionedItems: [item])
             let storage = try temporaryStorage()
             var saved = DownloadedMediaRecord(
                 identity: .external(source: "plozz-account:fixture", value: item.id), versionID: "hd",
@@ -62,6 +62,55 @@ final class DownloadPresentationTests: XCTestCase {
                 XCTAssertEqual(player.diagnosticsStreamURL, expected, "\(kind) \(String(describing: choice)) \(quality)")
                 await player.stop()
             }
+        }
+    }
+
+    func testManuallyChosenItemBackedEditionPlaysItsOwnOriginal() async throws {
+        let defaultsName = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsName))
+        defer { defaults.removePersistentDomain(forName: defaultsName) }
+        let settings = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults))
+        settings.settings.versionSelectionMode = .automatic
+        let preferences = VersionPreferenceStore(defaults: defaults)
+        let wasOffline = OfflineMode.shared.isEnabled
+        OfflineMode.shared.setEnabled(false)
+        defer { OfflineMode.shared.setEnabled(wasOffline) }
+        let editions = ["hd", "uhd"].map {
+            MediaItem(id: $0, title: "Test", kind: .movie, providerIDs: ["imdb": "tt1234567"], sourceAccountID: "fixture")
+        }
+        let sources = editions.map {
+            MediaSourceRef(accountID: "fixture", itemID: $0.id, kind: .movie, versions: [.synthesized(from: $0)])
+        }
+        let provider = DownloadTrackProvider(kind: .jellyfin, versionedItems: editions)
+        let chosenID = try XCTUnwrap(sources[1].selectableVersions.first?.id)
+        preferences.rememberVersion(sources[0].selectableVersions[0], forTitle: DetailPlaybackSelection.versionPreferenceKey(for: editions[1]))
+        for (downloaded, quality, playsLocally) in [(editions[0], DownloadQuality.original, false),
+                                                    (editions[1], .hd720, false), (editions[1], .original, true)] {
+            let storage = try temporaryStorage()
+            let saved = DownloadedMediaRecord(identity: .external(source: "imdb", value: "tt1234567"), sourceKind: .managedHTTP,
+                                              quality: quality, status: .completed, localFileName: "media.mp4",
+                                              snapshot: PinnedMediaSnapshot(item: downloaded))
+            let file = try storage.pinnedFileURL(for: saved)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data([1]).write(to: file)
+            let registry = DownloadedMediaRegistry(store: InMemoryDownloadedMediaStore(.init(records: [saved.identityKey: saved])))
+            let resolver = RegistryOfflinePlaybackResolver(registry: registry, storage: storage)
+            var title = editions[0]
+            title.sources = sources
+            let opened = DetailPlaybackSelection.resolve(
+                for: title, sources: sources, sourceOverride: nil, versionOverride: chosenID, libraryOrigin: nil,
+                isLibraryOriginPinned: false, preferences: preferences, capabilities: .default
+            ).playItem
+            let prepared = try await PlaybackVersionChoiceModel().prepare(opened, provider: provider, settings: settings,
+                                                                          preferences: preferences, offlineResolver: resolver)
+            XCTAssertEqual(prepared.id, "uhd")
+            XCTAssertNil(prepared.selectedVersionID, "Item-backed versions must not send a synthetic picker ID to the server.")
+            let player = PlayerViewModel(provider: provider, itemID: prepared.id, mediaSourceID: prepared.selectedVersionID,
+                                         offlineItem: prepared, offlinePlaybackResolver: resolver,
+                                         engineFactory: .init(makeNative: { _ in BackgroundRecoveryEngine() }))
+            await player.load()
+            XCTAssertEqual(player.diagnosticsStreamURL, playsLocally ? file : provider.session.server.baseURL.appendingPathComponent("uhd.mp4"))
+            await player.stop()
         }
     }
 
@@ -2476,7 +2525,7 @@ final class DownloadPresentationTests: XCTestCase {
 
 private struct DownloadTrackProvider: MediaProvider {
     let kind: ProviderKind
-    var versionedItem: MediaItem?
+    var versionedItems: [MediaItem] = []
     var sidecars: [MediaTrack] = []
     var audioTracks: [MediaTrack] = [
         .init(id: 1, kind: .audio, displayTitle: "English", language: "en"),
@@ -2496,8 +2545,8 @@ private struct DownloadTrackProvider: MediaProvider {
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] { [] }
     func item(id: String) async throws -> MediaItem {
-        guard let versionedItem, versionedItem.id == id else { throw AppError.notFound }
-        return versionedItem
+        guard let item = versionedItems.first(where: { $0.id == id }) else { throw AppError.notFound }
+        return item
     }
     func children(of itemID: String) async throws -> [MediaItem] { [] }
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
@@ -2508,10 +2557,11 @@ private struct DownloadTrackProvider: MediaProvider {
         try await playbackInfo(for: itemID, forceTranscode: false)
     }
     func playbackInfo(for itemID: String, mediaSourceID: String?, forceTranscode: Bool) async throws -> PlaybackRequest {
-        guard let versionedItem else { return try await playbackInfo(for: itemID, forceTranscode: forceTranscode) }
-        guard itemID == versionedItem.id, let mediaSourceID, versionedItem.versions.contains(where: { $0.id == mediaSourceID })
+        guard !versionedItems.isEmpty else { return try await playbackInfo(for: itemID, forceTranscode: forceTranscode) }
+        let selected = try await item(id: itemID)
+        guard selected.versions.isEmpty ? mediaSourceID == nil : selected.versions.contains(where: { $0.id == mediaSourceID })
         else { throw AppError.notFound }
-        return PlaybackRequest(item: versionedItem, streamURL: session.server.baseURL.appendingPathComponent("\(mediaSourceID).mp4"))
+        return PlaybackRequest(item: selected, streamURL: session.server.baseURL.appendingPathComponent("\(mediaSourceID ?? itemID).mp4"))
     }
     func playbackInfo(for itemID: String, forceTranscode: Bool) async throws -> PlaybackRequest {
         let locator = try AuthenticatedHTTPPlaybackLocator(

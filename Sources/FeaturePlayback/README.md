@@ -1524,7 +1524,8 @@ are refreshed before presenting their files; partial lists and failed
 remote discovery cannot fall through into playback. On iPhone/iPad, ordinary
 Play prefers a usable download and skips server inventory and version prompts.
 If the viewer explicitly chooses a server file, only a downloaded original of
-that same account, item, and file can replace the stream. A reduced-quality
+that same account, item, and file can replace the stream. For editions stored
+as separate single-file items, the selected item identifies the file. A reduced-quality
 download still plays from Downloads or when selected in Offline Mode.
 Incomplete or missing copies cannot hide a completed file. Matching uses captured
 provider identities or account-scoped source references, never a bare server item

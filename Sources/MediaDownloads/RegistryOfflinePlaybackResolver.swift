@@ -71,8 +71,10 @@ public struct RegistryOfflinePlaybackResolver:
             guard item.explicitVersionSelection else { return true }
             let account = saved.snapshot.sourceAccountID ?? saved.managedHTTPSource?.accountID ?? saved.directShareSource?.accountID
             let itemID = saved.snapshot.sourceItemID ?? saved.managedHTTPSource?.itemID
-            guard let account, account == item.sourceAccountID, itemID == item.id,
-                  let selected = versionID ?? item.selectedVersionID else { return false }
+            guard let account, account == item.sourceAccountID, itemID == item.id else { return false }
+            guard let selected = versionID ?? item.selectedVersionID else {
+                return saved.versionID == nil && (offline || saved.quality == .original)
+            }
             if offline { return saved.versionID == selected }
             return saved.quality == .original && (saved.managedHTTPSource?.mediaSourceID ?? saved.versionID) == selected
         }
