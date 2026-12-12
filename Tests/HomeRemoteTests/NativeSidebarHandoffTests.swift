@@ -3,6 +3,76 @@ import notify
 
 @MainActor
 final class NativeSidebarHandoffTests: XCTestCase {
+    func testSearchCategoryRowScrollsAndFiltersWithTheRemote() throws {
+        continueAfterFailure = false
+        try inspectSearchTags(language: "fr", labels: ["Meilleurs résultats", "Films", "Séries TV", "Épisodes",
+                                                      "Autres", "Distribution et équipe", "Pas dans votre bibliothèque"])
+        try inspectSearchTags(language: "en", labels: ["Top Results", "Movies", "TV Shows", "Episodes",
+                                                      "Other", "Cast & Crew", "Not in Your Library"])
+    }
+
+    private func inspectSearchTags(language: String, labels: [String]) throws {
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")
+        let resubmit = "com.thatcube.Plozz.test.search-tags.\(UUID().uuidString)"
+        app.launchEnvironment["PLOZZ_FIXTURE_RESUBMIT_QUERY"] = resubmit
+        app.launchArguments = ["--all-search-scopes", "-AppleLanguages", "(\(language))"]
+        app.launch()
+        defer { app.terminate() }
+        let tags = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'search-scope-'"))
+        let buttons = ["topResults", "movies", "tvShows", "episodes", "other", "castAndCrew", "notInLibrary"].map {
+            tags["search-scope-\($0)"]
+        }
+        let row = app.scrollViews["search-category-row"].firstMatch
+        XCTAssertTrue(buttons[0].waitForExistence(timeout: 12), app.debugDescription)
+        XCTAssertTrue(row.exists, app.debugDescription)
+        let keyboard = app.keyboards.firstMatch.frame
+        XCTAssertFalse(keyboard.isEmpty)
+        let isGrid = keyboard.height > keyboard.width
+        let viewport = row.frame.intersection(app.frame)
+        XCTAssertFalse(viewport.isEmpty)
+        XCTAssertFalse(viewport.intersects(keyboard), "The category row must not cover the keyboard")
+        func capture(_ state: String) {
+            let shot = XCTAttachment(screenshot: app.screenshot())
+            shot.name = "\(language) \(isGrid ? "grid" : "linear") tags - \(state)"
+            shot.lifetime = .keepAlways
+            add(shot)
+        }
+        XCTAssertTrue(viewport.contains(buttons[0].frame), "\(buttons[0].frame) outside \(viewport) at entry")
+        capture("initial")
+        let remote = XCUIRemote.shared
+        for _ in 0..<9 where app.keyboards.firstMatch.hasFocus { remote.press(isGrid ? .right : .down) }
+        let focusedTag = tags.matching(NSPredicate(format: "hasFocus == true")).firstMatch
+        if !focusedTag.exists { remote.press(.up) }
+        let entry = try XCTUnwrap(labels.firstIndex(of: focusedTag.label), app.debugDescription)
+        for _ in 0..<entry { remote.press(.left) }
+        for index in buttons.indices {
+            if index != 0 { remote.press(.right) }
+            XCTAssertTrue(buttons[index].wait(for: \.hasFocus, toEqual: true, timeout: 3), app.debugDescription)
+            XCTAssertTrue(buttons[index].wait(for: \.isSelected, toEqual: true, timeout: 3), buttons[index].label)
+            XCTAssertEqual(buttons[index].label, labels[index])
+            XCTAssertEqual(buttons[index].frame.midY, row.frame.midY, accuracy: 3)
+            XCTAssertTrue(viewport.insetBy(dx: -1, dy: -1).contains(buttons[index].frame), "\(buttons[index].label): \(buttons[index].frame) outside \(viewport)")
+            if index == 0 { capture("first focused") }
+        }
+        capture("last category")
+        XCTAssertTrue(app.buttons["War at Sea"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["Warner Lane"].exists)
+        remote.press(.down)
+        assertFocused(app.buttons["War at Sea"], app: app)
+        XCTAssertTrue(buttons[6].isSelected)
+        remote.press(.up)
+        let returned = try XCTUnwrap(labels.firstIndex(of: focusedTag.label), app.debugDescription)
+        for _ in 0..<abs(returned - 5) { remote.press(returned < 5 ? .right : .left) }
+        XCTAssertTrue(app.buttons["Warner Lane"].waitForExistence(timeout: 3))
+        XCTAssertFalse(app.buttons["War at Sea"].exists)
+        for _ in 0..<4 { remote.press(.left) }
+        XCTAssertTrue(buttons[1].wait(for: \.isSelected, toEqual: true, timeout: 3))
+        remote.press(.down)
+        XCTAssertEqual(notify_post(resubmit), UInt32(NOTIFY_STATUS_OK))
+        XCTAssertTrue(buttons[0].wait(for: \.isSelected, toEqual: true, timeout: 3))
+        XCTAssertTrue(app.buttons["Warner Lane"].waitForExistence(timeout: 3))
+    }
+
     func testUnavailableImportedLinkShowsFailureOnPushedDetail() {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.FocusHost")

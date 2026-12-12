@@ -11,6 +11,7 @@ public struct SearchView: View {
     @State private var browseHasFocus = false
     @Binding private var submittedTerm: String?
     @FocusState private var focusedResultID: String?
+    @FocusState private var focusedScope: SearchSection.Kind?
     @Environment(\.plozzPinnedSidebarInteraction) private var pinnedSidebarInteraction
 
     private let spoilerSettings: SpoilerSettings
@@ -54,7 +55,9 @@ public struct SearchView: View {
 
     public var body: some View {
         let work = SearchWork(query: viewModel.query, refresh: refresh)
+        #if !os(tvOS)
         let scopes = query.isEmpty ? [] : SearchSection.scopes(in: viewModel.state.value ?? [])
+        #endif
         ZStack {
             if hasBrowse {
                 // Keep the actual scroll views mounted, not a reconstruction of their offsets.
@@ -76,13 +79,6 @@ public struct SearchView: View {
                 editor
             }
         }
-        #if os(tvOS)
-        .background {
-            NativeSearchScopes(scopes: scopes, selection: $scope)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
-        #endif
         .searchable(text: $viewModel.query, prompt: "Movies, shows, people, and studios")
         #if !os(tvOS)
         .searchScopes($scope) {
@@ -103,7 +99,7 @@ public struct SearchView: View {
             if !Task.isCancelled { completedSearch = work }
         }
         .onChange(of: query) { _, _ in scope = .topResults }
-        .onChange(of: (isActive && (showsBrowser ? browseHasFocus : focusedResultID != nil)), initial: true) {
+        .onChange(of: (isActive && (showsBrowser ? browseHasFocus : focusedResultID != nil || focusedScope != nil)), initial: true) {
             _, hasFocus in pinnedSidebarInteraction?.setSearchResultsFocused(hasFocus)
         }
         .onDisappear { pinnedSidebarInteraction?.setSearchResultsFocused(false) }
@@ -139,6 +135,11 @@ public struct SearchView: View {
         let items = SearchSection.results(in: sections, scope: selected)
         let outside = Set(SearchSection.results(in: sections, scope: .notInLibrary).map(\.stablePresentationID))
         return ScrollView {
+            #if os(tvOS)
+            if scopes.count > 1 {
+                SearchCategoryTags(scopes: scopes, selected: selected, focus: $focusedScope) { scope = $0 }
+            }
+            #endif
             SearchCards(
                 items: items, outside: outside, spoilerSettings: spoilerSettings,
                 people: sections.first { $0.kind == selected }?.people ?? [],
@@ -158,100 +159,54 @@ public struct SearchView: View {
 }
 
 #if os(tvOS)
-/// The native scope bar replaces the separator under the keyboard. Its titles
-/// arrive with provider results, after the search controller is already active.
-private struct NativeSearchScopes: UIViewControllerRepresentable {
+private struct SearchCategoryTags: View {
     let scopes: [SearchSection.Kind]
-    @Binding var selection: SearchSection.Kind
-    @Environment(\.locale) private var locale
+    let selected: SearchSection.Kind
+    let focus: FocusState<SearchSection.Kind?>.Binding
+    let select: (SearchSection.Kind) -> Void
+    @State private var leadingFade: CGFloat = 0
 
-    func makeUIViewController(context: Context) -> Controller { Controller() }
-
-    func updateUIViewController(_ controller: Controller, context: Context) {
-        controller.titles = scopes.map {
-            var title = $0.title
-            title.locale = locale
-            return String(localized: title) // l10n:content - UIKit scope titles are rebuilt with the current app locale.
-        }
-        controller.selected = scopes.firstIndex(of: selection) ?? 0
-        controller.select = { index in
-            guard scopes.indices.contains(index) else { return }
-            selection = scopes[index]
-        }
-        controller.updateScopes()
-    }
-
-    static func dismantleUIViewController(_ controller: Controller, coordinator: ()) {
-        controller.detach()
-    }
-
-    final class Controller: UIViewController, UISearchBarDelegate {
-        var titles: [String] = []
-        var selected = 0
-        var select: ((Int) -> Void)?
-        private weak var bar: UISearchBar?
-        private weak var previousDelegate: (any UISearchBarDelegate)?
-
-        override func didMove(toParent parent: UIViewController?) {
-            super.didMove(toParent: parent)
-            updateScopes()
-        }
-
-        override func viewDidAppear(_ animated: Bool) {
-            super.viewDidAppear(animated)
-            updateScopes()
-        }
-
-        func updateScopes() {
-            var ancestor = parent
-            while let owner = ancestor {
-                if let search = owner as? UISearchController
-                    ?? (owner as? UISearchContainerViewController)?.searchController {
-                    install(on: search.searchBar)
-                    return
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(spacing: PlozzTheme.Spacing.small) {
+                    ForEach(scopes, id: \.self) { kind in
+                        Button { select(kind) } label: {
+                            Text(kind.title)
+                                .font(.subheadline.weight(.semibold))
+                                .fixedSize()
+                        }
+                        .buttonStyle(PlozzSeasonTabStyle(isSelected: kind == selected))
+                        .focusEffectDisabled()
+                        .focused(focus, equals: kind)
+                        .accessibilityAddTraits(kind == selected ? .isSelected : [])
+                        .accessibilityIdentifier("search-scope-\(kind.rawValue)")
+                        .id(kind)
+                    }
                 }
-                ancestor = owner.parent
+                .padding(PlozzTheme.Spacing.small)
+            }
+            .scrollIndicators(.hidden)
+            .defaultScrollAnchor(.leading)
+            .defaultScrollAnchor(.center, for: .alignment)
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                min(PlozzTheme.Spacing.xLarge, max(0, geometry.contentOffset.x + geometry.contentInsets.leading))
+            } action: { _, width in
+                leadingFade = width
+            }
+            .leadingEdgeFadeMask(fadeWidth: leadingFade)
+            .accessibilityIdentifier("search-category-row")
+            .onChange(of: scopes, initial: true) { _, _ in
+                proxy.scrollTo(selected, anchor: selected == .topResults ? .leading : nil)
+            }
+            .onChange(of: selected) { _, kind in
+                // Focus reveals its own tag; a new query can reset the selection from the keyboard.
+                if focus.wrappedValue != kind { proxy.scrollTo(kind, anchor: kind == .topResults ? .leading : nil) }
             }
         }
-
-        private func install(on bar: UISearchBar) {
-            if self.bar !== bar {
-                detach()
-                self.bar = bar
-            }
-            if bar.delegate !== self {
-                (bar.delegate as? Controller)?.detach()
-                previousDelegate = bar.delegate
-                bar.delegate = self
-            }
-            let visible = titles.count > 1
-            let newTitles = visible ? titles : nil
-            if bar.scopeButtonTitles != newTitles { bar.scopeButtonTitles = newTitles }
-            if bar.showsScopeBar != visible { bar.showsScopeBar = visible }
-            if visible, bar.selectedScopeButtonIndex != selected { bar.selectedScopeButtonIndex = selected }
-        }
-
-        func searchBar(_ searchBar: UISearchBar, selectedScopeButtonIndexDidChange index: Int) {
-            select?(index)
-        }
-
-        func detach() {
-            if let bar, bar.delegate === self {
-                bar.delegate = previousDelegate
-                bar.showsScopeBar = false
-                bar.scopeButtonTitles = nil
-            }
-            bar = nil
-            previousDelegate = nil
-        }
-
-        override func responds(to selector: Selector!) -> Bool {
-            super.responds(to: selector) || previousDelegate?.responds(to: selector) == true
-        }
-
-        override func forwardingTarget(for selector: Selector!) -> Any? {
-            if previousDelegate?.responds(to: selector) == true { return previousDelegate }
-            return super.forwardingTarget(for: selector)
+        .focusSection()
+        .onChange(of: focus.wrappedValue) { _, kind in
+            if let kind { select(kind) }
         }
     }
 }

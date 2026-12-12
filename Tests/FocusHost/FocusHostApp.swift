@@ -111,6 +111,8 @@ struct FocusHostApp: App {
                 DiscReviewFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--detail-information-fixture") {
                 DetailInformationFixture()
+            } else if ProcessInfo.processInfo.arguments.contains("--all-search-scopes") {
+                AllSearchScopesFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--discover-fixture") {
                 DiscoverBrowseFixture()
             } else if ProcessInfo.processInfo.arguments.contains("--profile-pin-transition-fixture") {

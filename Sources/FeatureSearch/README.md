@@ -117,7 +117,10 @@ catalog query. Recheck the public SDK before claiming full Siri AI support.
   stays at the bottom of the poster.
 - Apple TV keeps the native search field and keyboard above Discover when the
   query is empty. Typing replaces the feed with results; clearing restores it
-  without replacing the search field. Result types use the native scope bar.
+  without replacing the search field. Result types share one horizontal row of
+  tags above the cards. The row scrolls with focus and fades overflow at its
+  leading edge, inside the results pane rather than behind the keyboard.
+  Focusing a tag filters the results; it stays marked when focus moves to a card.
   A short press of the Siri Remote's Siri button invokes tvOS in-app dictation
   where supported. Submitting a title opens this same Search page at Top
   Results and leaves video playback; canceling dictation does neither. tvOS
@@ -125,9 +128,6 @@ catalog query. Recheck the public SDK before claiming full Siri AI support.
   authorized profile and respects the available navigation destinations.
   Episode cards label the series and show the season/episode code and episode
   title, respecting spoiler settings.
-  The centered filters and their side rules replace the keyboard separator;
-  results do not repeat the filter or its heading. Down enters the filters
-  before the posters.
 - **Browsing belongs to empty Search.** Discover is on by default for eligible
   adult profiles regardless of Seerr configuration or old tab visibility. The
   opt-out lives in **Settings → Screens & Navigation → Search** and syncs with
