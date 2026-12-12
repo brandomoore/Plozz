@@ -31,9 +31,17 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         host.rootView = content(request)
         try await waitUntil { host.presentedViewController is UIAlertController }
         let alert = try XCTUnwrap(host.presentedViewController as? UIAlertController)
-        XCTAssertEqual(alert.title, "Keep Volume Boost on for videos with spatial audio?")
-        XCTAssertEqual(alert.actions.compactMap(\.title), ["Keep on", "Disable for spatial audio"])
-        XCTAssertTrue(alert.message?.contains("this video and all others with spatial audio") == true)
+        XCTAssertEqual(alert.title, "Prioritize spatial audio or Volume Boost?")
+        XCTAssertEqual(alert.actions.compactMap(\.title), ["Use Volume Boost", "Use spatial audio"])
+        XCTAssertTrue(alert.message?.contains("Other tracks keep your saved boost") == true)
+        try await waitUntil { alert.viewIfLoaded?.window != nil && alert.transitionCoordinator == nil }
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
+            XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
+        }
+        let screenshot = XCTAttachment(image: image)
+        screenshot.name = "Volume Boost on iPhone"
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
         host.rootView = content(nil)
         try await waitUntil { host.presentedViewController == nil }
     }

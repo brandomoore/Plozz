@@ -11,11 +11,17 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
         for keepOn in [true, false] {
             let app = launch(extra: ["--player-spatial-boost"])
             defer { app.terminate() }
-            let alert = app.alerts["Keep Volume Boost on for videos with spatial audio?"]
+            let alert = app.alerts["Prioritize spatial audio or Volume Boost?"]
             XCTAssertTrue(alert.waitForExistence(timeout: 10))
-            let keep = alert.buttons.matching(identifier: "Keep on").firstMatch
-            let disable = alert.buttons.matching(identifier: "Disable for spatial audio").firstMatch
+            let keep = alert.buttons.matching(identifier: "Use Volume Boost").firstMatch
+            let disable = alert.buttons.matching(identifier: "Use spatial audio").firstMatch
             waitUntil("The native alert must own remote focus") { keep.exists && disable.exists && keep.hasFocus }
+            if keepOn {
+                let screenshot = XCTAttachment(screenshot: app.screenshot())
+                screenshot.name = "Volume Boost on Apple TV"
+                screenshot.lifetime = .keepAlways
+                add(screenshot)
+            }
             if !keepOn {
                 XCUIRemote.shared.press(.down)
                 waitUntil("Disable must be reachable with the remote") { disable.hasFocus }

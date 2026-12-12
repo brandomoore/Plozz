@@ -23,7 +23,8 @@ public enum PlozzigenNativeGain {
             return asset
         }
     }
-    @MainActor public static func read(player: AVPlayer, item: AVPlayerItem, isHLS: Bool) async throws -> (any NativePlaybackGainOutput)? {
-        try await NativeItemVolumeGain.read(player: player, item: item, isHLS: isHLS)
+    @MainActor public static func read(player: AVPlayer, item: AVPlayerItem, isHLS: Bool,
+                                      progressiveTrack: AVAssetTrack?) async throws -> (any NativePlaybackGainOutput)? {
+        try await NativeItemVolumeGain.read(player: player, item: item, isHLS: isHLS, progressiveTrack: progressiveTrack)
     }
 }

@@ -15,11 +15,11 @@ struct SpatialBoostAlert: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onChange(of: prompt, initial: true) { _, prompt in isPresented = prompt != nil }
-            .alert("Keep Volume Boost on for videos with spatial audio?", isPresented: $isPresented, presenting: prompt) { request in
-                Button("Keep on") { resolve(request, true) }
-                Button("Disable for spatial audio") { resolve(request, false) }
+            .alert("Prioritize spatial audio or Volume Boost?", isPresented: $isPresented, presenting: prompt) { request in
+                Button("Use Volume Boost") { resolve(request, true) }
+                Button("Use spatial audio") { resolve(request, false) }
             } message: { _ in
-                Text("Volume Boost and spatial audio can’t be used together. With Volume Boost on, this video and all others with spatial audio will play in surround sound instead.")
+                Text("Volume Boost plays spatial tracks as surround sound. Other tracks keep your saved boost.")
             }
     }
 }

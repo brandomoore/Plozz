@@ -621,7 +621,7 @@ Percentages are added signal amplitude
 output. Peak limiting uses the same gain for every speaker, including height
 channels; Off leaves the original samples alone. Decoded soundtracks can use Boost even on
 non-seekable sources. Audio-only channels use the same setting without reopening the station:
-progressive native playback amplifies the enabled audio track, and software playback
+progressive native playback amplifies the selected audio track, and software playback
 amplifies the decoded samples. On
 iOS/tvOS 27, HLS playback can feed boosted samples alongside the original
 picture. The selected soundtrack determines eligibility; alternate tracks need
@@ -633,10 +633,11 @@ reloads the video or changes device volume. Protected or receiver-owned audio
 stays native, as does playback when the selected rendition cannot be identified.
 OS-managed offline HLS downloads need iOS 27 for Boost; ordinary files do not.
 On an eligible native spatial track, the first conflict with a nonzero boost
-prompts the viewer. Spatial audio stays intact until they choose **Keep on**.
+prompts the viewer. Spatial audio stays intact until they choose **Use Volume Boost**.
 This applies the saved boost in multichannel surround on this and future
-eligible tracks. **Disable for spatial audio** preserves the original mix
-without changing the boost on other videos. The decision is remembered for
+eligible spatial tracks. **Use spatial audio** preserves the original mix.
+Switching to an ordinary track, including a 5.1 dub in the same video, restores
+the saved boost without a prompt. The decision is remembered for
 this profile on this device. After declining, explicitly choosing a percentage
 on a spatial track offers the choice again. The menu shows Off until gain is
 actually applied. Choosing Off on a spatial track restores native audio and

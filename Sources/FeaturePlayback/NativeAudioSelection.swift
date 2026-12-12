@@ -10,6 +10,7 @@ struct NativeAudioSelection {
         let option: AVMediaSelectionOption
         let track: MediaTrack
         let facts: MediaSourceMetadata.AudioStream
+        let assetTrack: AVAssetTrack?
     }
 
     let group: AVMediaSelectionGroup
@@ -46,10 +47,12 @@ struct NativeAudioSelection {
 
         var assetRecords: [MediaTrack] = []
         var assetFacts: [MediaSourceMetadata.AudioStream] = []
-        for track in (try? await asset.loadTracks(withMediaType: .audio)) ?? [] {
+        let assetTracks = (try? await asset.loadTracks(withMediaType: .audio)) ?? []
+        for track in assetTracks {
             guard !Task.isCancelled else { break }
             let name = await sourceName(in: (try? await track.load(.metadata)) ?? [])
-            let language = try? await track.load(.extendedLanguageTag)
+            var language = try? await track.load(.extendedLanguageTag)
+            if language == nil { language = try? await track.load(.languageCode) }
             var facts = MediaSourceMetadata.AudioStream()
             if let description = try? await track.load(.formatDescriptions).first {
                 facts = NativeStreamDetailsReader.audioStream(description)
@@ -65,11 +68,10 @@ struct NativeAudioSelection {
             assetFacts.append(facts)
         }
 
-        let facts = records.indices.map { index in
-            // isEnabled can still describe the previous soundtrack after a
-            // confirmed paused switch. Never use it to identify an option.
-            if let match = AudioLanguagePolicy.counterpart(index, in: records, other: assetRecords) { return assetFacts[match] }
-            return .init(codec: records[index].codec)
+        // isEnabled can still describe the previous soundtrack after a confirmed switch.
+        let matches = records.indices.map { AudioLanguagePolicy.counterpart($0, in: records, other: assetRecords) }
+        let facts: [MediaSourceMetadata.AudioStream] = records.indices.map { index in
+            matches[index].map { assetFacts[$0] } ?? .init(codec: records[index].codec)
         }
         for index in records.indices { records[index].channels = facts[index].channels }
 
@@ -89,7 +91,7 @@ struct NativeAudioSelection {
                 row.id = nextID
                 nextID += 1
             }
-            return Choice(option: options[index], track: row, facts: facts[index])
+            return Choice(option: options[index], track: row, facts: facts[index], assetTrack: matches[index].map { assetTracks[$0] })
         }
         return Self(group: group, choices: choices)
     }
