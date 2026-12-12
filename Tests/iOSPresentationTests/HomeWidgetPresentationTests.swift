@@ -97,6 +97,43 @@ final class HomeWidgetPresentationTests: XCTestCase {
         }
     }
 
+    func testGrowingWidgetUsesTheAddedHeightWithAPartialQueue() throws {
+        guard #available(iOS 27.0, *) else { throw XCTSkip("Portrait widgets require iOS 27.") }
+        let now = Date.now
+        let titles = ["First Light", "Golden Hour", "Night Sky"]
+        for count in [1, 3] {
+            let cards = titles.prefix(count).enumerated().map { index, title in
+                HomeWidgetCard(id: "\(index)", title: title, releaseDate: now.addingTimeInterval(86_400),
+                               destination: URL(string: "plozz://library/\(index)"))
+            }
+            let snapshot = HomeWidgetSnapshot(scope: "viewer", updatedAt: now, watching: cards, upcoming: cards)
+            for shelf in [WidgetShelf.watching, .upcoming] {
+                var previousY: CGFloat?
+                for (family, height) in [(WidgetFamily.systemLarge, CGFloat(382)), (.systemExtraLargePortrait, 572)] {
+                    let entry = ShelfProvider(shelf: shelf).entry(snapshot: snapshot, now: now, family: family)
+                    let view = HomeShelfView(shelf: shelf, entry: entry, family: family)
+                        .frame(width: 364, height: height)
+                        .background(Color.black)
+                        .environment(\.colorScheme, .dark)
+                    let renderer = ImageRenderer(content: view)
+                    renderer.scale = 2
+                    let request = VNRecognizeTextRequest()
+                    request.usesLanguageCorrection = false
+                    try VNImageRequestHandler(cgImage: XCTUnwrap(renderer.cgImage)).perform([request])
+                    let last = try XCTUnwrap(request.results?.first {
+                        $0.topCandidates(1).first?.string.contains(titles[count - 1]) == true
+                    }, "\(shelf) \(family) lost the last available title")
+                    let y = (1 - last.boundingBox.midY) * height
+                    if let previousY {
+                        XCTAssertGreaterThan(y - previousY, 150,
+                            "Growing by 190 pt should move the last of \(count) \(shelf) titles with the bottom edge.")
+                    }
+                    previousY = y
+                }
+            }
+        }
+    }
+
     func testCalendarMarksReleasesBeyondTheVisibleCardsAndAdvancesOnQuietMidnights() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/New_York"))

@@ -48,22 +48,10 @@ struct HomeShelfView: View {
                         rows(accessibilityLimit: 2)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
-                } else if family.isTallShelf {
-                    GeometryReader { proxy in
-                        let fullQueue = entry.items.count == HomeWidgetStore.maximumVisibleCards && !typeSize.isAccessibilitySize
-                        VStack(spacing: 0) {
-                            target(lead) { poster(lead) }
-                                .frame(maxHeight: fullQueue ? .infinity : proxy.size.width * 9 / 16)
-                            if entry.items.count > 1 {
-                                rows(accessibilityLimit: 2)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    }
                 } else {
                     target(lead) { poster(lead) }
                     if entry.items.count > 1 {
-                        rows(accessibilityLimit: 1)
+                        rows(accessibilityLimit: family.isTallShelf ? 2 : 1)
                     }
                 }
             }
