@@ -45,13 +45,18 @@ private struct DismissSettingsForExternalNavigation: ViewModifier {
 }
 
 @MainActor
-private extension AppState {
+extension AppState {
+    /// The Home view model's scope: shared by `RootView` and Home's startup preload.
     var currentHomeScopeKey: String {
         HomeRuntimeScope.homeScopeKey(
             profileID: profilesModel.activeProfileID, accounts: accountsProviders.homeAccounts.map(\.account),
             plexIdentityGeneration: plexHomeUsers.plexIdentityGeneration,
             signInGeneration: accountsProviders.activeSignInGeneration
         )
+    }
+
+    func allowsHomeAccess(to key: String) -> Bool {
+        isActiveProfileAuthorized && currentHomeScopeKey == key
     }
 }
 
@@ -119,6 +124,7 @@ enum HomeRuntimeScope {
 /// Top-level view that renders one screen per `SessionState`.
 public struct RootView: View {
     @Environment(TVSearchIntentInbox.self) private var searchInbox: TVSearchIntentInbox?
+    private static let hardwareTier = HardwarePerformanceTier.resolve()
     @State private var appState: AppState
     @State private var providerSetupRouter = ManagedProviderSetupRouter()
     @State private var showSyncReceive = false
@@ -862,15 +868,15 @@ public struct RootView: View {
                             // handed them the same model, still holding rows
                             // fetched as the previous user.
                             scopeKey: appState.currentHomeScopeKey,
-                            allowsSnapshot: { [weak appState] key in
-                                guard let appState, appState.isActiveProfileAuthorized else { return false }
-                                return appState.currentHomeScopeKey == key
+                            allowsHomeAccess: { [weak appState] key in
+                                appState?.allowsHomeAccess(to: key) == true
                             },
                             topShelf: appState.topShelfPublication,
                             pendingPlay: appState.pendingPlay,
                             screenshotDirector: appState.screenshotDirector,
                             mediaLinkPresentationReady: allowsStartupContentFocus && !settingsCoverPresented,
-                            resolveMediaLink: { try await appState.identityIndex.resolveMediaLink($0, accounts: $1, scope: $2) }
+                            resolveMediaLink: { try await appState.identityIndex.resolveMediaLink($0, accounts: $1, scope: $2) },
+                            startupWorkGate: appState.startupBackgroundWorkGate
                         ),
                         upcomingAccounts: { appState.upcomingAccounts },
                         upcomingWatchlist: { appState.resolvedUniversalWatchlistItems(candidates: []) },
@@ -1078,6 +1084,7 @@ public struct RootView: View {
                 systemReduceTransparency: systemReduceTransparency
             )
         )
+        .environment(\.plozzHardwareTier, Self.hardwareTier)
         // So a hairline tuned against an SDR backdrop can compensate for SDR
         // white being mapped brighter once the panel switches to HDR.
         .environment(\.plozzHDRDisplayActive, glassPerformance.budget.contentIsHDR)
@@ -1147,6 +1154,7 @@ public struct RootView: View {
                     appState.profileSettings.transparencyModel.preference.reducesTransparency(
                         systemReduceTransparency: systemReduceTransparency
                     ))
+                .environment(\.plozzHardwareTier, Self.hardwareTier)
                 .environment(appState.profilesModel)
         }
         .task {
@@ -1161,6 +1169,12 @@ public struct RootView: View {
             }
             appState.topShelfPublication.start()
             ScreenshotSeed.applyIfRequested(to: appState)
+            if !showsMarkerPreview {
+                HomeTabRuntime.preloadHomeIfAuthorized(
+                    appState: appState,
+                    homeViewModelBox: homeViewModelBox
+                )
+            }
             appState.drainWatchOutbox()
             reconcileCrashReporting()
         }
@@ -1168,7 +1182,16 @@ public struct RootView: View {
             reconcileCrashReporting()
         }
         .onChange(of: appState.isActiveProfileAuthorized) { _, authorized in
-            if authorized { appState.retryWatchOutboxIfAllowed() }
+            if authorized {
+                appState.retryWatchOutboxIfAllowed()
+            } else {
+                homeViewModelBox.discard { $0.invalidate() }
+            }
+        }
+        .onChange(of: appState.currentHomeScopeKey) { previous, _ in
+            if homeViewModelBox.existingValue(forKey: previous) != nil {
+                homeViewModelBox.discard { $0.invalidate() }
+            }
         }
         .onChange(of: appState.profilesModel.activeProfileID) { _, _ in
             appState.retryWatchOutboxIfAllowed()
@@ -1289,6 +1312,7 @@ public struct RootView: View {
             appState.profileSettings.transparencyModel.preference.reducesTransparency(
                 systemReduceTransparency: systemReduceTransparency
             ))
+        .environment(\.plozzHardwareTier, Self.hardwareTier)
         .environment(appState.profilesModel)
     }
     #endif

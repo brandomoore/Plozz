@@ -67,8 +67,7 @@ public struct SurfaceStyle: Equatable, Sendable {
 /// Ported from my Strozz `ThemePalette` for structural parity, trimmed to the
 /// tokens Plozz needs: a two-stop background (driven into a soft vertical
 /// gradient by `AppBackground`), card surface + border, primary/secondary text,
-/// an accent/tint, and an optional top glow. The accent is **Plozz's own**
-/// `AccentColor` (via `Color.accentColor`) — never Strozz's brand purple.
+/// a neutral accent/tint, and an optional top glow.
 public struct ThemePalette: Equatable, Sendable {
     /// Top stop of the vertical background gradient.
     public let backgroundBase: Color
@@ -272,17 +271,8 @@ public extension ThemePalette {
         )
     }
 
-    /// Plozz's accent — deliberately MONOCHROME, resolved per theme (see
-    /// ``ThemePalette/accent``).
-    ///
-    /// This used to be `Color.accentColor`, but the app ships no accent colour
-    /// asset (the tvOS `AccentColor.colorset` is empty and the iOS catalogue has
-    /// none), so it silently resolved to each platform's OS default — system
-    /// white on tvOS, system blue on iOS/iPadOS. The same selected row or
-    /// checkmark rendered a different colour on each device. Pinning it to the
-    /// theme's own primary-text tone makes the two platforms agree AND keeps the
-    /// interface monochrome; anything that genuinely wants colour reaches for
-    /// ``brandBlue`` explicitly.
+    /// Neutral control tint. The iOS app's `AccentColor` asset mirrors these
+    /// tones for native presentations that don't inherit the SwiftUI palette.
     static func brandAccent(isLight: Bool) -> Color {
         isLight ? Color.black.opacity(0.90) : .white
     }

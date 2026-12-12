@@ -413184,6 +413184,7 @@
       }
     },
     "Disable for spatial audio" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -570325,6 +570326,7 @@
       }
     },
     "Keep Volume Boost on for videos with spatial audio?" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -571022,6 +571024,7 @@
       }
     },
     "Keep on" : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {
@@ -1232080,6 +1232083,238 @@
         }
       }
     },
+    "To boost spatial audio tracks, Plozz converts them to surround sound. Do you want to keep spatial audio for these tracks instead?" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "لرفع مستوى صوت المسارات ذات الصوت المكاني، يحوّلها Plozz إلى صوت محيطي. هل تريد الإبقاء على الصوت المكاني لهذه المسارات بدلًا من ذلك؟"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "За да усили звука на аудиопистите с пространствен звук, Plozz ги преобразува в съраунд звук. Искате ли вместо това да запазите пространствения звук за тези писти?"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "স্থানিক অডিও ট্র্যাকের ভলিউম বাড়াতে Plozz সেগুলোকে সারাউন্ড সাউন্ডে রূপান্তর করে। ওই ট্র্যাকগুলোতে কি এর বদলে স্থানিক অডিও রাখতে চান?"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Per augmentar el volum de les pistes amb àudio espacial, Plozz les converteix en pistes amb so envoltant. Prefereixes mantenir l’àudio espacial en aquestes pistes?"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aby Plozz mohl zvýšit hlasitost stop s prostorovým zvukem, převádí je na surroundový zvuk. Chcete u těchto stop místo toho zachovat prostorový zvuk?"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "For at øge lydstyrken på lydspor med rumlig lyd konverterer Plozz dem til surroundlyd. Vil du i stedet beholde rumlig lyd på disse spor?"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Um Tonspuren mit räumlichem Audio zu verstärken, wandelt Plozz sie in Surround-Sound um. Möchtest du für diese Tonspuren stattdessen räumliches Audio beibehalten?"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Για να ενισχύσει την ένταση των κομματιών με χωρικό ήχο, το Plozz τα μετατρέπει σε ήχο surround. Προτιμάτε να διατηρήσετε τον χωρικό ήχο σε αυτά τα κομμάτια;"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Para amplificar el volumen de las pistas con audio espacial, Plozz las convierte en sonido envolvente. ¿Prefieres conservar el audio espacial en estas pistas?"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "برای تقویت صدا، Plozz مسیرهای صوتی دارای صدای فضایی را به صدای فراگیر تبدیل می‌کند. ترجیح می‌دهید صدای فضایی برای این مسیرهای صوتی حفظ شود؟"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Äänenvoimakkuuden vahvistusta varten Plozz muuntaa tilaääniraidat surround-ääneksi. Haluatko sen sijaan säilyttää näiden raitojen tilaäänen?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pour amplifier le volume des pistes en audio spatial, Plozz les convertit en son surround. Préférez-vous conserver l’audio spatial pour ces pistes ?"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "כדי להגביר את עוצמת השמע ברצועות עם שמע מרחבי, Plozz ממירה אותן לצליל היקפי. להשאיר את השמע המרחבי ברצועות האלה במקום זאת?"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "स्थानिक ऑडियो वाले ट्रैक की आवाज़ बढ़ाने के लिए Plozz उन्हें सराउंड साउंड में बदलता है। क्या आप इसके बजाय इन ट्रैक का स्थानिक ऑडियो बनाए रखना चाहते हैं?"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz pretvara zapise s prostornim zvukom u surround zvuk kako bi pojačao njihovu glasnoću. Želite li ih umjesto toga reproducirati s prostornim zvukom?"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A hangerősítéshez a Plozz térhangzásúvá alakítja a térbeli hangsávokat. Inkább térbeli hanggal szeretné lejátszani ezeket a sávokat?"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Untuk menaikkan volume trek dengan audio spasial, Plozz mengonversinya menjadi suara surround. Tetap putar trek ini dengan audio spasial?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Per aumentare il volume delle tracce con audio spaziale, Plozz le converte in audio surround. Preferisci mantenere l’audio spaziale per queste tracce?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "空間オーディオの音量を増幅するとき、Plozzは音声トラックをサラウンド音声に変換します。これらのトラックは空間オーディオのまま再生しますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz는 공간 음향 트랙의 음량을 높이기 위해 트랙을 서라운드 사운드로 변환합니다. 이 트랙들은 공간 음향으로 그대로 재생할까요?"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Untuk menaikkan kelantangan trek audio ruang, Plozz menukarkannya kepada bunyi keliling. Atau mahu mengekalkan audio ruang untuk trek ini?"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "For å øke volumet på lydspor med romtilpasset lyd konverterer Plozz dem til surroundlyd. Vil du heller beholde romtilpasset lyd for disse sporene?"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Om het volume van audiosporen met ruimtelijke audio te verhogen, zet Plozz ze om naar surroundgeluid. Wil je voor deze sporen liever de ruimtelijke audio behouden?"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Aby zwiększyć głośność ścieżek z dźwiękiem przestrzennym, Plozz konwertuje je na dźwięk surround. Wolisz zachować dźwięk przestrzenny w tych ścieżkach?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Para aumentar o volume das faixas com áudio espacial, o Plozz as converte em som surround. Prefere manter o áudio espacial nessas faixas?"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pentru a mări volumul pistelor cu sunet spațial, Plozz le convertește în sunet surround. Preferi să păstrezi sunetul spațial pentru aceste piste?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Чтобы повысить громкость дорожек с пространственным аудио, Plozz преобразует их в объёмный звук. Хотите вместо этого сохранить пространственное аудио для этих дорожек?"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz prevádza stopy s priestorovým zvukom na viackanálový zvuk, aby mohol zvýšiť ich hlasitosť. Chcete pri týchto stopách radšej zachovať priestorový zvuk?"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Da lahko Plozz poveča glasnost zvočnih stez s prostorskim zvokom, jih pretvori v večkanalni zvok. Želite pri teh stezah raje ohraniti prostorski zvok?"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Da bi povećao jačinu zvuka, Plozz pretvara audio-trake s prostornim zvukom u surround zvuk. Želiš li da ipak zadržiš prostorni zvuk za te trake?"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "För att höja volymen på spår med rumsligt ljud konverterar Plozz dem till surroundljud. Vill du behålla det rumsliga ljudet för de här spåren i stället?"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "เพื่อเพิ่มระดับเสียงของแทร็กที่มีเสียงเชิงพื้นที่ Plozz จะแปลงแทร็กเหล่านั้นเป็นเสียงเซอร์ราวด์ ต้องการคงเสียงเชิงพื้นที่ของแทร็กเหล่านั้นไว้แทนหรือไม่"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Plozz, uzamsal ses içeren parçaların ses düzeyini artırmak için bu parçaları çevresel sese dönüştürür. Bunun yerine bu parçaların uzamsal sesini korumak ister misiniz?"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Щоб підвищити гучність доріжок із просторовим аудіо, Plozz перетворює їх на доріжки з об’ємним звуком. Бажаєте натомість зберегти просторове аудіо для цих доріжок?"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "مکانی آڈیو والے ٹریکس کی آواز بڑھانے کے لیے Plozz انہیں سُراؤنڈ ساؤنڈ میں تبدیل کرتا ہے۔ کیا آپ اس کے بجائے ان ٹریکس کی مکانی آڈیو برقرار رکھنا چاہتے ہیں؟"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Để tăng âm lượng cho các bản âm thanh không gian, Plozz chuyển chúng sang âm thanh vòm. Thay vào đó, bạn có muốn giữ nguyên âm thanh không gian cho các bản này không?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "使用音量放大时，Plozz 会先将带有空间音频的音轨转换为环绕声，再提高音量。要改为保留这些音轨的空间音频吗？"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "使用音量放大時，Plozz 會先將含有空間音訊的音軌轉換為環繞音效，再提高音量。要改為保留這些音軌的空間音訊嗎？"
+          }
+        }
+      }
+    },
     "To lock rotation on iPad, open Playback options in the player. Requires iPadOS 26 or later and a full-screen window." : {
       "extractionState" : "stale",
       "localizations" : {
@@ -1283054,6 +1283289,238 @@
         }
       }
     },
+    "Use Volume Boost" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "استخدام تضخيم الصوت"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Използвай усилване на звука"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ভলিউম বুস্ট ব্যবহার করুন"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Utilitza l’amplificació del volum"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Použít zesílení hlasitosti"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Brug lydforstærkning"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lautstärkeverstärkung verwenden"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Χρήση ενίσχυσης έντασης"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Usar amplificación de volumen"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "استفاده از تقویت صدا"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Käytä äänenvoimakkuuden vahvistusta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Utiliser l’amplification du volume"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "להשתמש בהגברת עוצמת השמע"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "वॉल्यूम बूस्ट इस्तेमाल करें"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Koristi pojačanje glasnoće"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hangerősítés használata"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gunakan penguatan volume"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Usa l’amplificazione del volume"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "音量増幅を使用"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "음량 증폭 사용"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gunakan penguatan audio"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bruk volumforsterkning"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Volumeversterking gebruiken"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Użyj wzmocnienia głośności"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Usar amplificação de volume"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Folosește amplificarea volumului"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Воспроизводить с усилением громкости"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Použiť zosilnenie hlasitosti"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uporabi ojačanje glasnosti"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Koristi pojačavanje zvuka"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Använd volymförstärkning"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ใช้การขยายเสียง"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ses yükseltmeyi kullan"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Застосувати підсилення гучності"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "والیوم بوسٹ استعمال کریں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dùng Khuếch đại âm lượng"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "使用音量放大"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "使用音量放大"
+          }
+        }
+      }
+    },
     "Use WeTrakr" : {
       "localizations" : {
         "ar" : {
@@ -1290486,6 +1290953,238 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "使用來源中繼資料"
+          }
+        }
+      }
+    },
+    "Use spatial audio" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "استخدام الصوت المكاني"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Използвай пространствен звук"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "স্থানিক অডিও ব্যবহার করুন"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Utilitza l’àudio espacial"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Použít prostorový zvuk"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Brug rumlig lyd"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Räumliches Audio verwenden"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Χρήση χωρικού ήχου"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Usar audio espacial"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "استفاده از صدای فضایی"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Käytä tilaääntä"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Utiliser l’audio spatial"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "להשתמש בשמע מרחבי"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "स्थानिक ऑडियो इस्तेमाल करें"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Koristi prostorni zvuk"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Térbeli hang használata"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gunakan audio spasial"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Usa l’audio spaziale"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "空間オーディオを使用"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "공간 음향 사용"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Gunakan audio ruang"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Bruk romtilpasset lyd"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ruimtelijke audio gebruiken"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Użyj dźwięku przestrzennego"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Usar áudio espacial"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Folosește sunetul spațial"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Воспроизводить с пространственным аудио"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Použiť priestorový zvuk"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uporabi prostorski zvok"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Koristi prostorni zvuk"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Använd rumsligt ljud"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ใช้เสียงเชิงพื้นที่"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Uzamsal sesi kullan"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Використати просторове аудіо"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "مکانی آڈیو استعمال کریں"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Dùng âm thanh không gian"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "使用空间音频"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "使用空間音訊"
           }
         }
       }
@@ -1306771,7 +1307470,240 @@
         }
       }
     },
+    "Volume Boost and spatial audio" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تضخيم الصوت والصوت المكاني"
+          }
+        },
+        "bg" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Усилване на звука и пространствен звук"
+          }
+        },
+        "bn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "ভলিউম বুস্ট ও স্থানিক অডিও"
+          }
+        },
+        "ca" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Amplificació del volum i àudio espacial"
+          }
+        },
+        "cs" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zesílení hlasitosti a prostorový zvuk"
+          }
+        },
+        "da" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lydforstærkning og rumlig lyd"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lautstärkeverstärkung und räumliches Audio"
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ενίσχυση έντασης και χωρικός ήχος"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Amplificación de volumen y audio espacial"
+          }
+        },
+        "fa" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "تقویت صدا و صدای فضایی"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Äänenvoimakkuuden vahvistus ja tilaääni"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Amplification du volume et audio spatial"
+          }
+        },
+        "he" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "הגברת עוצמת השמע ושמע מרחבי"
+          }
+        },
+        "hi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "वॉल्यूम बूस्ट और स्थानिक ऑडियो"
+          }
+        },
+        "hr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pojačanje glasnoće i prostorni zvuk"
+          }
+        },
+        "hu" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Hangerősítés és térbeli hang"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Penguatan volume dan audio spasial"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Amplificazione del volume e audio spaziale"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "音量増幅と空間オーディオ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "음량 증폭과 공간 음향"
+          }
+        },
+        "ms" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Penguatan audio dan audio ruang"
+          }
+        },
+        "nb" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Volumforsterkning og romtilpasset lyd"
+          }
+        },
+        "nl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Volumeversterking en ruimtelijke audio"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Wzmocnienie głośności i dźwięk przestrzenny"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Amplificação de volume e áudio espacial"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Amplificarea volumului și sunetul spațial"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Усиление громкости и пространственное аудио"
+          }
+        },
+        "sk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Zosilnenie hlasitosti a priestorový zvuk"
+          }
+        },
+        "sl" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ojačanje glasnosti in prostorski zvok"
+          }
+        },
+        "sr-Latn" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pojačavanje zvuka i prostorni zvuk"
+          }
+        },
+        "sv" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Volymförstärkning och rumsligt ljud"
+          }
+        },
+        "th" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "การขยายเสียงและเสียงเชิงพื้นที่"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Ses yükseltme ve uzamsal ses"
+          }
+        },
+        "uk" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Підсилення гучності та просторове аудіо"
+          }
+        },
+        "ur" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "والیوم بوسٹ اور مکانی آڈیو"
+          }
+        },
+        "vi" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Khuếch đại âm lượng và âm thanh không gian"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "音量放大与空间音频"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "音量放大與空間音訊"
+          }
+        }
+      }
+    },
     "Volume Boost and spatial audio can’t be used together. With Volume Boost on, this video and all others with spatial audio will play in surround sound instead." : {
+      "extractionState" : "stale",
       "localizations" : {
         "ar" : {
           "stringUnit" : {

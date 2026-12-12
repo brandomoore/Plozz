@@ -115,7 +115,7 @@ public protocol NativePlaybackGainOutput: AnyObject, Sendable {
     func stop()
 }
 
-public typealias NativePlaybackGainReader = @MainActor (AVPlayer, AVPlayerItem, Bool) async throws -> (any NativePlaybackGainOutput)?
+public typealias NativePlaybackGainReader = @MainActor (AVPlayer, AVPlayerItem, Bool, AVAssetTrack?) async throws -> (any NativePlaybackGainOutput)?
 
 public enum NativeGainAssetSource {
     case playlist(URL)
@@ -133,6 +133,8 @@ public final class NativePlaybackGainSession {
     private var read: Task<Void, Never>?
     private var observers: [NSKeyValueObservation] = []
     private nonisolated(unsafe) var selection: NSObjectProtocol?
+    private var progressiveChoices: NativeAudioSelection?
+    private var checkedProgressiveChoices = false
 
     public init() {}
 
@@ -157,29 +159,42 @@ public final class NativePlaybackGainSession {
             Task { @MainActor in
                 guard let self, let player, let item, self.item === item, self.player === player,
                       player.currentItem === item else { return }
+                guard item.status == .readyToPlay, !player.isExternalPlaybackActive else {
+                    self.read?.cancel()
+                    self.clearOutputs()
+                    changed()
+                    return
+                }
                 let active = item.tracks.filter(\.isEnabled).compactMap(\.assetTrack)
                     .filter { $0.mediaType == .audio }.map { Int($0.trackID) }
-                // Installing a progressive mix can notify media selection itself.
-                if (!selectionChanged || !isHLS), let output = self.output, active == [output.trackID],
-                   item.status == .readyToPlay, !player.isExternalPlaybackActive { return }
-                self.read?.cancel()
-                if item.status == .readyToPlay, !player.isExternalPlaybackActive {
-                    if let current = self.output {
-                        if current.suspendForSelection() { self.suspended = current }
-                        else { current.stop() }
-                    }
-                } else {
-                    self.suspended?.stop()
-                    self.suspended = nil
-                    self.output?.stop()
+                if isHLS {
+                    if !selectionChanged, let output = self.output, active == [output.trackID] { return }
+                    // Suspend the old rendition immediately; a following tracks notification may
+                    // cancel the read, but must not cancel the suspension across an HLS seek.
+                    self.suspendOutput()
+                    changed()
                 }
-                self.output = nil
-                changed()
-                guard self.item === item, item.status == .readyToPlay, !player.isExternalPlaybackActive else { return }
+                self.read?.cancel()
                 self.read = Task { [weak self] in
+                    guard let self, !Task.isCancelled else { return }
                     do {
-                        let output = try await reader(player, item, isHLS)
-                        guard let self, !Task.isCancelled, self.item === item, player.currentItem === item else { return }
+                        let track = isHLS ? nil : try await self.selectedProgressiveTrack(on: item)
+                        try Task.checkCancellation()
+                        if self.progressiveChoices != nil, track == nil {
+                            self.clearOutputs()
+                            changed()
+                            return
+                        }
+                        if !isHLS {
+                            let selected = track.map { [Int($0.trackID)] } ?? active
+                            // Installing a progressive mix notifies selection without changing it.
+                            if let output = self.output, selected == [output.trackID] { return }
+                            self.suspendOutput()
+                            changed()
+                        }
+                        guard self.item === item, player.currentItem === item else { return }
+                        let output = try await reader(player, item, isHLS, track)
+                        guard !Task.isCancelled, self.item === item, player.currentItem === item else { return }
                         if let suspended = self.suspended, let output, suspended.adoptSelection(from: output) {
                             self.output = suspended
                         } else {
@@ -191,8 +206,8 @@ public final class NativePlaybackGainSession {
                         changed()
                     } catch {
                         if !Task.isCancelled {
-                            self?.suspended?.stop()
-                            self?.suspended = nil
+                            self.clearOutputs()
+                            changed()
                             PlozzLog.playback.debug("Could not read the native audio format for Volume Boost")
                         }
                     }
@@ -206,17 +221,45 @@ public final class NativePlaybackGainSession {
             object: item, queue: nil) { _ in update(true) }
     }
 
-    public func stop() {
+    private func selectedProgressiveTrack(on item: AVPlayerItem) async throws -> AVAssetTrack? {
+        if !checkedProgressiveChoices {
+            if let group = try await item.asset.loadMediaSelectionGroup(for: .audible), group.options.count > 1 {
+                let choices = await NativeAudioSelection.read(group: group, asset: item.asset, provider: [])
+                try Task.checkCancellation()
+                progressiveChoices = choices
+            }
+            try Task.checkCancellation()
+            checkedProgressiveChoices = true
+        }
+        guard let choices = progressiveChoices else { return nil }
+        let selected = await NativeMediaSelectionReader.shared.read(item: item, group: choices.group)?.option
+        return choices.choices.first { $0.option == selected }?.assetTrack
+    }
+
+    private func clearOutputs() {
         suspended?.stop()
         suspended = nil
+        output?.onChange = nil
+        output?.stop()
+        output = nil
+    }
+
+    private func suspendOutput() {
+        guard let output else { return }
+        if output.suspendForSelection() { suspended = output }
+        else { output.stop() }
+        self.output = nil
+    }
+
+    public func stop() {
+        clearOutputs()
         read?.cancel()
         read = nil
         observers.removeAll()
         if let selection { NotificationCenter.default.removeObserver(selection) }
         selection = nil
-        output?.onChange = nil
-        output?.stop()
-        output = nil
+        progressiveChoices = nil
+        checkedProgressiveChoices = false
         item = nil
         player = nil
     }

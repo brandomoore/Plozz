@@ -984,6 +984,12 @@ public final class AppState {
         }
     )
 
+    /// Coordinates non-critical post-launch background work until Home's
+    /// initial live rows settle (or a bounded fallback timer expires).
+    @ObservationIgnored public let startupBackgroundWorkGate: StartupBackgroundWorkGate
+    @ObservationIgnored private var isBootstrapping = false
+    @ObservationIgnored private nonisolated(unsafe) var deferredBootstrapTasks: [Task<Void, Never>] = []
+
     /// App-lifetime main-thread responsiveness probe (dev-only; nil unless
     /// `PLZXMEM=1`). Held so it lives as long as the app state.
     @ObservationIgnored
@@ -1312,9 +1318,11 @@ public final class AppState {
         lastfmService: LastFmService? = nil,
         runtimeFeatureFlags: RuntimeFeatureFlags = .buildDefault,
         appAdmissionStore: any AppAdmissionStoring = AppAdmissionStore(),
-        setupCheckpoints: ProfileSetupCheckpointStore = .init()
+        setupCheckpoints: ProfileSetupCheckpointStore = .init(),
+        startupBackgroundWorkGate: StartupBackgroundWorkGate? = nil
     ) {
         self.setupCheckpoints = setupCheckpoints
+        self.startupBackgroundWorkGate = startupBackgroundWorkGate ?? StartupBackgroundWorkGate()
         self.appAdmission = AppAdmissionModel(store: appAdmissionStore)
         let resolvedAccountStore = accountStore ?? Self.makeDefaultAccountStore()
         let resolvedDurableLocalStateStore: DurableLocalStateStore?
@@ -1565,7 +1573,11 @@ public final class AppState {
             self?.universalWatchlistProfileID = nil
             self?.universalWatchlistRetryScheduler = nil
             self?.universalWatchlistShouldResumeAuthentication = true
-            Task { await self?.prepareUniversalWatchlist() }
+            // During launch bootstrap, `prepareMediaAliasLedger()` owns the
+            // single initial `prepareUniversalWatchlist()` call.
+            if self?.isBootstrapping != true {
+                Task { await self?.prepareUniversalWatchlist() }
+            }
         }
         accountsProviders.onActiveAccountsChanged = { [weak self] resolved, accounts in
             self?.plexHomeUsers.activeAccountsDidChange()
@@ -1716,10 +1728,21 @@ public final class AppState {
         } catch {
             PlozzLog.auth.error("Credential recovery failed; incomplete shares remain hidden")
         }
+        isBootstrapping = true
         accountsProviders.reloadAccounts()
+        isBootstrapping = false
+        deferredBootstrapTasks.forEach { $0.cancel() }
+        deferredBootstrapTasks.removeAll()
+        startupBackgroundWorkGate.armFallbackTimerIfNeeded()
         // Self-heal any stale server names (older accounts stored the placeholder
-        // provider name instead of the server's real name). Shared with iOS.
-        accountsProviders.refreshServerNames()
+        // provider name instead of the server's real name). Deferred until Home's
+        // initial live rows settle (or the fallback timer fires).
+        deferredBootstrapTasks.append(Task(priority: .utility) { @MainActor [weak self] in
+            guard let self else { return }
+            await self.startupBackgroundWorkGate.waitUntilReleased()
+            guard !Task.isCancelled else { return }
+            self.accountsProviders.refreshServerNames()
+        })
         accountsProviders.refreshProfilePhotos()
         PlozzLog.boot("bootstrap accountsProviders.accounts=\(accountsProviders.accounts.count) activeIDs=\(accountsProviders.activeAccountIDs.count)")
         // Only a trusted automatic sign-in skips the normal profile/PIN gates.
@@ -1743,9 +1766,14 @@ public final class AppState {
             service: self.seerService, profiles: profilesModel,
             accounts: accountsProviders, plex: plexHomeUsers
         )
-        Task { [seerService] in
+        // The reachability probe waits until Home's initial live rows settle
+        // (or the startup fallback expires) so it does not compete with Home.
+        deferredBootstrapTasks.append(Task(priority: .utility) { @MainActor [weak self, seerService] in
+            guard let self else { return }
+            await self.startupBackgroundWorkGate.waitUntilReleased()
+            guard !Task.isCancelled else { return }
             await seerService.refreshStatus()
-        }
+        })
 
         // Bring up CloudKit config auto-sync (no-op unless the Sync & Setup flag is
         // on) and start observing local config changes to publish them.

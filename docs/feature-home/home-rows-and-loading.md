@@ -892,6 +892,10 @@ server addresses, credentials, media IDs/titles or response bodies.
 
 ## Home loading
 
+Apple TV can preload Home behind the startup logo after profile authorization.
+Rehosting the tab keeps that load; locking the profile or changing its account
+scope retires it. Late provider responses must not update the retired Home.
+
 On iPhone and iPad, the loading and loaded Home layouts share the hero visibility
 gate. Disabling the hero or deselecting all its sources removes both the carousel
 and its placeholder, including the reserved height. Only an active hero extends

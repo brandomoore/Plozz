@@ -67,13 +67,55 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         let unprobed = TrackInfo(id: 3, name: "Alternate", codec: "eac3", language: "de", channels: 2,
                                  isDefault: false, sampleRate: 48_000, channelLayout: "stereo")
         let tracks = [spatial, plain, unprobed]
-        XCTAssertEqual(AetherEngine.selectedGainTrack(tracks, active: 1).map(AetherEngine.requiresSurroundChoice), false)
-        XCTAssertEqual(AetherEngine.selectedGainTrack(tracks, active: 3).map(AetherEngine.requiresSurroundChoice), false)
-        XCTAssertEqual(AetherEngine.selectedGainTrack(tracks, active: 2).map(AetherEngine.requiresSurroundChoice), true)
+        XCTAssertEqual(AetherEngine.selectedGainTrack(tracks, active: 1).flatMap(AetherEngine.requiresSurroundChoice), false)
+        XCTAssertEqual(AetherEngine.selectedGainTrack(tracks, active: 3).flatMap(AetherEngine.requiresSurroundChoice), false)
+        XCTAssertEqual(AetherEngine.selectedGainTrack(tracks, active: 2).flatMap(AetherEngine.requiresSurroundChoice), true)
+        let unknown = TrackInfo(id: 4, name: "Dub", codec: "eac3", language: "de", channels: 6, isDefault: true)
+        XCTAssertNil(AetherEngine.requiresSurroundChoice(unknown))
         XCTAssertNil(AetherEngine.selectedGainTrack(tracks, active: nil))
         XCTAssertNil(AetherEngine.selectedGainTrack(tracks, active: 99))
         XCTAssertNotEqual(AetherEngine.gainLayout(channels: 3, name: "3.0"), AetherEngine.gainLayout(channels: 3, name: "2.1"))
         XCTAssertNil(AetherEngine.gainLayout(channels: 8, name: "octagonal"))
+    }
+
+    @MainActor
+    func testNativeSpatialPreferenceRestoresBoostOnlyOnTheSelectedDub() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = PlaybackPreferencesStore(defaults: defaults, namespace: "tracks")
+        preferences.saveVolumeBoost(.half)
+        preferences.volumeBoostForSpatialAudio = false
+        let native = NativeVideoEngine(startsMuted: true, playbackPreferences: preferences, gainReader: PlozzigenNativeGain.read)
+        defer { native.stop() }
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "multilingual-boost", withExtension: "mp4", subdirectory: "Fixtures"))
+        await native.load(request: .init(item: .init(id: "languages", title: "Movie", kind: .movie), streamURL: url),
+                          startPosition: 0)
+        let player = try XCTUnwrap(native.underlyingPlayer)
+        let item = try XCTUnwrap(player.currentItem)
+        try await waitForAudio { native.audioTracks.count == 2 }
+        let english = try XCTUnwrap(native.audioTracks.first { LanguageMatch.matches($0.language, "en") })
+        let german = try XCTUnwrap(native.audioTracks.first { LanguageMatch.matches($0.language, "de") })
+        for (track, spatial) in [(english, true), (german, false), (english, true)] {
+            native.selectAudioTrack(track)
+            do {
+                try await waitForAudio {
+                    native.currentAudioTrackID == track.id
+                        && native.capabilities.contains(.volumeBoost)
+                        && native.capabilities.contains(.surroundVolumeBoost) == spatial
+                        && native.volumeBoost == (spatial ? .off : .half)
+                }
+            } catch {
+                let active = item.tracks.filter(\.isEnabled).compactMap(\.assetTrack).filter { $0.mediaType == .audio }
+                XCTFail("Requested \(track.id), selected \(String(describing: native.currentAudioTrackID)), enabled \(active.map(\.trackID)), capabilities \(native.capabilities), gain \(native.volumeBoost), mix \(item.audioMix != nil)")
+                throw error
+            }
+            XCTAssertEqual(item.audioMix == nil, spatial)
+            XCTAssertNil(native.spatialBoostPrompt)
+            XCTAssertTrue(player.currentItem === item && player.isMuted)
+        }
+        XCTAssertEqual(preferences.loadVolumeBoost(), .half)
+        XCTAssertEqual(preferences.volumeBoostForSpatialAudio, false)
     }
 
     @MainActor
@@ -103,7 +145,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
     func testOlderRemuxBoostKeepsRenderingAcrossSegmentsAndSeeks() async throws {
         if #available(tvOS 27, iOS 27, macOS 27, *) { throw XCTSkip("Exercises pre-sample-output playback") }
         // Annex-B keeps AVPlayer's native remux route even without a hardware
-        // decoder in the simulator. The multichannel E-AC-3 needs spatial consent.
+        // decoder in the simulator. Its channel-only E-AC-3 does not require consent.
         let url = try XCTUnwrap(Bundle.module.url(forResource: "seekable-boost", withExtension: "ts", subdirectory: "Fixtures"))
         let engine = try PlozzigenVideoEngine()
         engine.configureLiveOutput(.init(isAudible: false))
@@ -124,9 +166,9 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         engine.pause()
         let position = engine.currentTime
         let selected = try XCTUnwrap(engine.currentAudioTrackID)
-        engine.setVolumeBoost(.half, replacingSpatialAudio: true)
-        let prompt = try XCTUnwrap(engine.spatialBoostPrompt)
-        engine.resolveSpatialBoost(prompt, keepOn: true)
+        XCTAssertFalse(engine.capabilities.contains(.surroundVolumeBoost))
+        engine.setVolumeBoost(.half)
+        XCTAssertNil(engine.spatialBoostPrompt)
         try await waitForAudio { engine.volumeBoost == .half }
         XCTAssertTrue(engine.nowPlayingPlayer === player && player.currentItem === item)
         XCTAssertEqual(player.volume, 0)
@@ -146,11 +188,11 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         XCTAssertGreaterThan(pictures, 10)
         XCTAssertNil(firstInterruption, "Boosted audio should cover the playhead across fragment boundaries")
         XCTAssertEqual(engine.volumeBoost, .half)
-        engine.setVolumeBoost(.double, replacingSpatialAudio: true)
+        engine.setVolumeBoost(.double)
         try await waitForAudio { engine.volumeBoost == .double }
         await engine.seek(to: 3)
         try await waitForAudio { (3.5..<8).contains(engine.currentTime) && engine.volumeBoost == .double }
-        engine.setVolumeBoost(.off, replacingSpatialAudio: true)
+        engine.setVolumeBoost(.off)
         XCTAssertTrue(engine.nowPlayingPlayer === player && player.currentItem === item)
         XCTAssertEqual(engine.liveSnapshot.route, .localHLS)
         XCTAssertFalse(engine.isPaused)

@@ -2,6 +2,21 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/077.0",
+      "version": "2026.12.11",
+      "marketingVersion": "2026.12.11",
+      "build": "77.0",
+      "releasedAt": "2026-12-11",
+      "sections": [
+        {
+          "category": "Fixed",
+          "items": [
+            "Some movies and episodes failed to start from a remote Plex server even when the server could stream them."
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/076.13",
       "version": "2026.12.11",
       "marketingVersion": "2026.11.29",
@@ -472,6 +487,26 @@
             {"text": "On the iPhone Duo outer screen, title artwork stopped short of the right-hand navigation bar.", "platforms": ["iOS"]},
             {"text": "Focus could get stuck on More in Live TV. Subtitles could shift sideways as the picture changed.", "platforms": ["tvOS"]}
           ]
+        }
+      ]
+    },
+    {
+      "id": "release/075.2",
+      "version": "2026.12.2",
+      "marketingVersion": "2026.11.24",
+      "build": "75.2",
+      "releasedAt": "2026-12-02",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            "New branding and app icon for Plozz.",
+            "Change the app icon any time in Settings → Appearance."
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": ["Movies and episodes could fail to play on Emby Server 4.11 beta."]
         }
       ]
     },

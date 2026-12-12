@@ -85,6 +85,16 @@
       ]
     },
     {
+      "file": "tobiasosDev.png",
+      "label": "tobiasosDev",
+      "profile": "https://github.com/tobiasosDev",
+      "source": "https://avatars.githubusercontent.com/u/17859972?v=4&s=256",
+      "retrievedOn": "2026-12-11",
+      "sourceSha256": "f67f3f7283a999365b94f064eb53668ddb9b6812097b5677dc6c82c5715ac0b6",
+      "sha256": "e3365373b44c6989f27e0d4073b4cfc7f0609624a1fec58c654098ea9c946c0f",
+      "dimensions": [128, 128]
+    },
+    {
       "file": "tresby.png",
       "label": "tresby",
       "profile": "https://github.com/tresby",

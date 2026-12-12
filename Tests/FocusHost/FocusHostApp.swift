@@ -83,6 +83,15 @@ struct FocusHostApp: App {
 
     var body: some Scene {
         WindowGroup {
+            fixture
+                // Same process-constant tier RootView injects, so
+                // `-PlozzHardwareTier legacy` renders the legacy compositing path.
+                .environment(\.plozzHardwareTier, HardwarePerformanceTier.resolve())
+        }
+    }
+
+    @ViewBuilder
+    private var fixture: some View {
             if let firstFrame {
                 SignInFirstFrameFixture(run: firstFrame)
             } else if ProcessInfo.processInfo.arguments.contains("--tracker-history-import-fixture") {
@@ -234,7 +243,6 @@ struct FocusHostApp: App {
             } else {
                 Color.black
             }
-        }
     }
 }
 

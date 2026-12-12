@@ -44,6 +44,8 @@ Apple version. New entries use `YYYY.M.D` and an explicit three-part
 `marketingVersion`. The public date matches `releasedAt`; build numbers uniquely
 identify releases and order same-day updates. History continues to group notes
 by public date, while startup announcements track unseen release IDs/builds.
+An older Apple version can receive a later-dated App Store hotfix. Keep its
+original notes in build order; public dates are monotonic within each Apple version.
 
 ```sh
 # Read-only date proposal; never allocates a build or modifies the catalog.

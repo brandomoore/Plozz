@@ -4484,6 +4484,10 @@ final class ItemDetailViewModelTests: XCTestCase {
         )
 
         await vm.load()
+        XCTAssertTrue(vm.extrasDeferred)
+        XCTAssertEqual(vm.extrasState, .idle)
+
+        await vm.retryExtras()
 
         let extras = try? XCTUnwrap(vm.extrasState.value)
         XCTAssertEqual(extras?.map(\.item.id), ["season-extra", "show-extra"])
@@ -4517,6 +4521,10 @@ final class ItemDetailViewModelTests: XCTestCase {
         )
 
         await vm.load()
+        XCTAssertTrue(vm.extrasDeferred)
+        vm.setActiveSeason("s1")
+        await vm.loadEpisodes(for: "s1")
+        await vm.waitForDeferredExtras()
 
         XCTAssertEqual(vm.extrasState.value?.map(\.item.id), ["season-extra"])
     }
@@ -5382,6 +5390,8 @@ final class ItemDetailViewModelTests: XCTestCase {
         await vm.load()
         XCTAssertEqual(vm.state.value?.item.id, "showA")
         XCTAssertEqual(vm.state.value?.children.map(\.id), ["a-s1"])
+        XCTAssertTrue(vm.extrasDeferred)
+        await vm.retryExtras()
         XCTAssertEqual(vm.extrasState.value?.map(\.item.id), ["a-extra"])
 
         await vm.switchToSource(accountID: "plex")
@@ -5390,13 +5400,16 @@ final class ItemDetailViewModelTests: XCTestCase {
         XCTAssertEqual(vm.state.value?.children.map(\.id), ["b-s1"], "Reloads the new server's seasons")
         XCTAssertEqual(vm.state.value?.item.sourceAccountID, "plex", "Hero tagged with the new active account")
         XCTAssertEqual(Set(vm.sources.map(\.accountID)), ["jelly", "plex"], "Cross-server picker stays intact")
-        XCTAssertEqual(vm.extrasState.value?.map(\.item.id), ["b-extra"])
+        XCTAssertTrue(vm.extrasDeferred)
 
         await vm.loadEpisodes(for: "a-s1")
         XCTAssertNil(provider.childrenCallCount["a-s1"], "An obsolete season id must not reach the replacement source")
 
+        vm.setActiveSeason("b-s1")
         await vm.loadEpisodes(for: "b-s1")
+        await vm.waitForDeferredExtras()
         XCTAssertEqual(vm.episodes(for: "b-s1")?.map(\.id), ["b-e1"], "Episodes come from the new server")
+        XCTAssertEqual(vm.extrasState.value?.map(\.item.id), ["b-extra"])
     }
 
     func testInitialLoadCannotOverwriteAnExplicitSourceSwitch() async {

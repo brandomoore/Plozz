@@ -889,8 +889,8 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/83952cfc9c29a3ef4812a290e46f81526cb986bc)
-at commit `83952cfc9c29a3ef4812a290e46f81526cb986bc`, integrating upstream
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/449ca4b81f6ec4da02904752586266e940302170)
+at commit `449ca4b81f6ec4da02904752586266e940302170`, integrating upstream
 **7.78.0** (`be269bb8ce92bd983bb9210636accbbc88060b70`).
 Playback diagnostics show `AetherEngine v7.78.0`, read from the linked engine
 rather than a duplicated version constant. The exact fork commit remains in
@@ -1145,10 +1145,12 @@ unaffected. Explicit track selections, language preferences, buffering and
 progressive segment delivery defaults are unchanged.
 
 Native E-AC-3/JOC stream-copy keeps spatial audio until the viewer chooses
-**Keep on** in the Volume Boost alert. On a compatible OS 27 local remux, the
+**Use Volume Boost** in the Volume Boost alert. On a compatible OS 27 local remux, the
 player reads 5.1 or 7.1 PCM from the same item. Native audio continues until
-the boosted surround renderer is ready. **Disable for spatial audio** keeps
-the original mix without changing boost on ordinary videos. The choice carries
+the boosted surround renderer is ready. **Use spatial audio** keeps
+the original mix without disabling boost on an ordinary dub of the same video.
+Channel count alone does not identify a spatial E-AC-3 track; an unidentified
+multichannel format stays native until there is evidence either way. The choice carries
 to other eligible tracks for the same profile on this device.
 Compatible native spatial audio remains system-owned. Plozz does not override
 the OS's Spatial Audio or head-tracking choices. Source format labels do not
