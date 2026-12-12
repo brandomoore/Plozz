@@ -54,7 +54,7 @@ private struct ResumeCaption: View {
                 let timeLeft = Text("\(remaining) left")
                 ViewThatFits(in: .horizontal) {
                     if let subtitle = item.subtitle {
-                        Text("\(subtitle) · \(timeLeft)").fixedSize()
+                        (Text(verbatim: "\(subtitle) · ") + timeLeft).fixedSize()
                     }
                     timeLeft.lineLimit(1)
                 }
@@ -123,7 +123,7 @@ private struct ReleaseCaption: View {
             if item.hasReleaseTime, let date = item.releaseDate {
                 ViewThatFits(in: .horizontal) {
                     if let subtitle = item.subtitle {
-                        Text("\(subtitle) · \(date, format: .dateTime.hour().minute())").fixedSize()
+                        (Text(verbatim: "\(subtitle) · ") + Text(date, format: .dateTime.hour().minute())).fixedSize()
                     }
                     Text(date, format: .dateTime.hour().minute())
                 }
@@ -203,7 +203,7 @@ struct ShelfItemAccessibility: ViewModifier {
 
     private var label: Text {
         if let subtitle = item.subtitle, !subtitle.isEmpty {
-            Text("\(item.title), \(subtitle)", comment: "VoiceOver: media title and episode or release description.")
+            Text(verbatim: "\(item.title), \(subtitle)")
         } else {
             Text(verbatim: item.title)
         }
@@ -216,10 +216,10 @@ struct ShelfItemAccessibility: ViewModifier {
             let watched = Text("\(progress, format: .percent.precision(.fractionLength(0))) watched",
                                comment: "VoiceOver: the proportion of this movie or episode already watched.")
             if let remaining = item.remainingTime {
-                return Text("\(watched), \(Text("\(remaining) left"))")
+                return watched + Text(verbatim: ", ") + Text("\(remaining) left")
             }
             return watched
         }
-        return Text("")
+        return Text(verbatim: "")
     }
 }

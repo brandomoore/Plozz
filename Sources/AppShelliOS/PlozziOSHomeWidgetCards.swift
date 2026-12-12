@@ -59,7 +59,7 @@ enum PlozziOSHomeWidgetCards {
             let id = release.map(upcomingID)
                 ?? "watching-" + MediaDeepLink.fingerprint(item.stablePresentationID)
             guard seen.insert(id).inserted else { continue }
-            let title: String?
+            let title: String? // l10n:content - media title or already localized spoiler label.
             if item.kind == .episode, let series = displayText(item.parentTitle) {
                 title = series
             } else if context.spoilers.shouldHideText(for: item) {
@@ -69,7 +69,7 @@ enum PlozziOSHomeWidgetCards {
             }
             guard let title else { continue }
             let remaining = release == nil ? item.resumeRemainingText : nil
-            let subtitle: String?
+            let subtitle: String? // l10n:content - media metadata or already localized release cue.
             if let release { subtitle = localized(release.cardCue, context.locale) }
             else if item.kind == .episode {
                 subtitle = displayText(item.seasonEpisodeLabel ?? item.episodeCaptionDetail(spoilers: context.spoilers))
