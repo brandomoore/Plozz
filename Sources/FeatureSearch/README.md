@@ -78,14 +78,16 @@ catalog query. Recheck the public SDK before claiming full Siri AI support.
   metadata. For a complete multiword name, playable results stay first. Seerr can
   append titles the person is known for, but requestable titles that only mention
   the name stay in the media filters rather than displacing the filmography or
-  portrait. **Cast & Crew** stays next to **Top Results** as other filters arrive.
+  portrait. **Cast & Crew** sits next to **Top Results** for a full-name match.
   Matching the final word of a multiword name (`Chalamet`, not `Chalam`)
   puts playable credits before catalog credits and incidental title mentions.
   An exact movie or series title still comes first. Given-name matches alone
   retain normal title ranking. Shares use stored credits without starting a scan.
   Search uses Seerr only when already permitted and does not contact a separate
   online people directory.
-- Person results retain the first visible route. Confirmed person IDs (including
+- A full-name search prefers the first matching library in account order, not
+  the fastest response. Refreshes retain the visible person's route when possible.
+  Confirmed person IDs (including
   Plex role aliases) join across responses. Without a shared person ID, an exact
   name plus two distinct, matching TMDb film or series credits can link sources.
   Credits from enabled libraries still count when their titles fall outside the
@@ -146,9 +148,13 @@ catalog query. Recheck the public SDK before claiming full Siri AI support.
   ownership checks as the full page. Leaving during that lookup does not advance
   pagination. Returning to a mounted Search retains its loaded rails while
   library matches refresh; ownership is not persisted as a shortcut.
-- **Local results need not wait for the slowest server.** Device-only searches
-  skip the network debounce. The first nonempty account result can publish
-  while the other sources finish. Late requests cannot overwrite a new query.
+- **Publish one ranked list per search.** Libraries, studio credits and permitted
+  discovery run concurrently. Search stays loading until it can rank their
+  combined matches; a slow source can delay the first cards, but cannot reorder
+  them after they appear. On-device title and studio lookups skip the network
+  debounce. Season availability badges can update in place without moving cards.
+  A same-query refresh keeps the previous list unless access is revoked; stale
+  responses cannot replace a newer query.
 - **Provider-agnostic.** Search calls go through `MediaProvider`; nothing
   here imports a specific provider.
 - **Federated across active accounts.** Fans out over the active
