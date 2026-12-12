@@ -224,6 +224,64 @@ touch "$R1_RELEASE" "$R2_RELEASE"
 wait "$R1_PID"; wait "$R2_PID"
 wait_for_no_records "$HOME_FIRST"
 
+# A long-lived reader must leave exactly one finalizer waiting. Keep a
+# separate authenticated request unqueued to catch accidental registry sweeps.
+HOME_BATCH="$(new_home batched)"
+test_env "$HOME_BATCH" /usr/bin/python3 "$HELPER" prepare
+test_env "$HOME_BATCH" /usr/bin/python3 - "$SHELL_LIB" "$HELPER" <<'PY'
+import fcntl
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+root = Path(os.environ["APPLE_BUILD_INTERLOCK_TEST_ROOT"])
+lib, helper = sys.argv[1:]
+
+
+def request():
+    lease_id = subprocess.check_output(["/bin/bash", "-ec", """
+        source "$1"
+        acquire_apple_build_shared_lease test/batch
+        /usr/bin/python3 "$2" request-release --mode shared \
+          --owner "$APPLE_BUILD_LEASE_OWNER" --lease-id "$APPLE_BUILD_LEASE_ID" \
+          --token "$APPLE_BUILD_LEASE_TOKEN" --lock-fd 9 --proof-fd 8
+        echo "$APPLE_BUILD_LEASE_ID"
+        abandon_apple_build_lease
+    """, "_", lib, helper], text=True).strip()
+    path = root / "leases" / (lease_id + ".json")
+    return path, [sys.executable, helper, "finalize-release", "--mode", "shared",
+                  "--lease-id", lease_id, "--token", json.loads(path.read_text())["token"]]
+
+
+with (root / "coordination.lock").open("r+") as reader:
+    fcntl.flock(reader, fcntl.LOCK_SH)
+    untouched, invalid = request()
+    invalid[-1] = "00000000-0000-0000-0000-000000000000"
+    assert subprocess.run(invalid, timeout=10, capture_output=True).returncode == 75
+    releases = [request() for _ in range(8)]
+    workers = [subprocess.Popen(cmd) for _, cmd in releases]
+    try:
+        import time
+        deadline = time.monotonic() + 10
+        while sum(w.poll() is None for w in workers) > 1 and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert sum(w.poll() is None for w in workers) == 1
+        assert all(w.returncode in (None, 0) for w in workers)
+        assert all(path.exists() for path, _ in releases)
+        fcntl.flock(reader, fcntl.LOCK_UN)
+        assert all(w.wait(timeout=10) == 0 for w in workers)
+        assert all(not path.exists() for path, _ in releases)
+        assert untouched.exists()
+        assert (root / "finalizers.v1").stat().st_size == 0
+    finally:
+        for worker in workers:
+            if worker.poll() is None:
+                worker.terminate()
+            worker.wait(timeout=5)
+PY
+
 # An exclusive owner blocks a reader until the writer has fully released.
 HOME_WRITER="$(new_home writer-blocks-reader)"
 write_rollout "$HOME_WRITER"

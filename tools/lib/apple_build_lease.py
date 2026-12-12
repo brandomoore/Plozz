@@ -693,6 +693,11 @@ def _close_unrelated_descriptors() -> None:
     os.closerange(3, min(int(limit), 65536))
 
 
+def _release_ticket(record: dict[str, Any]) -> bytes:
+    # Bind the handoff to the exact authenticated record without copying tokens.
+    return hashlib.sha256(json.dumps(record, sort_keys=True).encode()).hexdigest().encode() + b"\n"
+
+
 def finalize_release(args: argparse.Namespace) -> None:
     # Finalizers may outlive their launching shell while descendants retain the
     # shared lock. They must not keep terminal/pipeline descriptors alive.
@@ -703,35 +708,71 @@ def finalize_release(args: argparse.Namespace) -> None:
     ensure_secure_directory(p["leases"], create=False)
     lease_id = validate_uuid(args.lease_id, "lease id")
     token = validate_uuid(args.token, "lease token")
+    queue_path = p["root"] / "finalizers.v1"
     lock_fd = _open_regular_file(p["lock"], os.O_RDWR)
     try:
-        fcntl.flock(lock_fd, fcntl.LOCK_EX)
-        lock_st = validate_fd_path(lock_fd, p["lock"], private=True)
-        registry_fd = open_registry_lock()
-        try:
-            records = scan_records()
-            matches = [record for record in records if record["lease_id"] == lease_id]
-            if len(matches) != 1:
-                fail(f"release finalizer cannot find lease {lease_id}")
-            record = matches[0]
-            if (
-                record["token"] != token
-                or record["mode"] != args.mode
-                or record["state"] != "release_requested"
-            ):
-                fail("release finalizer found mismatched lease evidence")
-            if (record["lock_dev"], record["lock_ino"]) != (
-                lock_st.st_dev,
-                lock_st.st_ino,
-            ):
-                fail("release finalizer opened a replacement coordination lock")
+        queue_fd = _open_regular_file(queue_path, os.O_RDWR | os.O_CREAT | os.O_APPEND)
+        with os.fdopen(queue_fd, "a+b", buffering=0) as queue:
+            # Serialize enqueue/election with the final drain. Never wait for
+            # coordination while holding registry: builds need it to release.
+            registry_fd = open_registry_lock()
             try:
-                record_path(lease_id).unlink()
-            except OSError as exc:
-                fail(f"cannot remove completed lease record: {exc}")
-            fsync_directory(p["leases"])
-        finally:
-            os.close(registry_fd)
+                record = read_record(record_path(lease_id))
+                if (
+                    record["token"] != token
+                    or record["mode"] != args.mode
+                    or record["state"] != "release_requested"
+                ):
+                    fail("release finalizer found mismatched lease evidence")
+                lock_st = validate_fd_path(lock_fd, p["lock"], private=True)
+                identity = (lock_st.st_dev, lock_st.st_ino)
+                if (record["lock_dev"], record["lock_ino"]) != identity:
+                    fail("release finalizer opened a replacement coordination lock")
+                validate_fd_path(queue_fd, queue_path, private=True)
+                if os.fstat(queue_fd).st_nlink != 1:
+                    fail("finalizer queue must not be hard-linked")
+                ticket = _release_ticket(record)
+                if queue.write(ticket) != len(ticket):
+                    fail("incomplete release ticket")
+                os.fsync(queue_fd)
+                try:
+                    fcntl.flock(queue_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    return  # The existing worker will drain this ticket too.
+            finally:
+                os.close(registry_fd)
+
+            fcntl.flock(lock_fd, fcntl.LOCK_EX)
+            registry_fd = open_registry_lock()
+            try:
+                validate_fd_path(lock_fd, p["lock"], private=True)
+                validate_fd_path(queue_fd, queue_path, private=True)
+                queue.seek(0)
+                tickets = set(queue.read().splitlines(keepends=True))
+                if ticket not in tickets or any(
+                    not re.fullmatch(rb"[0-9a-f]{64}\n", item) for item in tickets
+                ):
+                    fail("invalid finalizer queue")
+                records = scan_records()
+                completed = [
+                    pending["lease_id"] for pending in records
+                    if (
+                        pending["state"] == "release_requested"
+                        and (pending["lock_dev"], pending["lock_ino"]) == identity
+                        and _release_ticket(pending) in tickets
+                    )
+                ]
+                if lease_id not in completed:
+                    fail("release evidence changed while waiting for coordination")
+                for completed_id in completed:
+                    record_path(completed_id).unlink()
+                fsync_directory(p["leases"])
+                queue.truncate(0)
+                os.fsync(queue_fd)
+            finally:
+                # A late arrival must either be in this batch or become leader.
+                fcntl.flock(queue_fd, fcntl.LOCK_UN)
+                os.close(registry_fd)
     finally:
         os.close(lock_fd)
 

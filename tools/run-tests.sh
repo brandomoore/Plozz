@@ -401,7 +401,7 @@ _xcb_once() {
 
   # Live-stream the summary lines so the run always shows progress (never a
   # silent multi-minute hang with no feedback).
-  ( tail -n +1 -F "$log" 2>/dev/null | grep --line-buffered -E "$SUMMARY_RE" || true ) &
+  /usr/bin/python3 tools/lib/follow-test-log.py "$log" "$SUMMARY_RE" &
   local tail_pid=$!
 
   # Reset the silence clock when the newly built manifest starts executing.
@@ -460,12 +460,8 @@ _xcb_once() {
 
   local status
   wait "$xcb_pid" 2>/dev/null; status=$?
-  # Kill the WHOLE streamer subtree, not just the subshell: the `tail -F` inside
-  # `( tail -F | grep )` is a child of the subshell, so `kill $tail_pid` leaves it
-  # orphaned — and because it inherited this pipeline's stdout, that orphan holds
-  # the pipe open forever, so `run-tests.sh | tail` never gets EOF and LOOKS hung
-  # long after the build actually finished. kill_tree reaps tail -F + grep too.
-  kill_tree "$tail_pid"
+  # The follower has no children and exits on its own if the runner dies.
+  kill "$tail_pid" 2>/dev/null || true
   wait "$tail_pid" 2>/dev/null || true
   if [[ $hung -eq 1 ]]; then
     return 124
