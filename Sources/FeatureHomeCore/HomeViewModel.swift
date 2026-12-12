@@ -1374,6 +1374,19 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         return .init(items: itemCount, rows: rowCount, credits: creditCount)
     }
 
+    /// A launch cache or a local prediction is not authorization to show a title outside the app.
+    public var confirmedContinueWatchingForExport: [MediaItem]? {
+        guard hasCompletedHomeLoad, !isInvalidated, isSnapshotAccessAllowed() else { return nil }
+        switch state {
+        case .loaded(let content):
+            return content.continueWatching.filter {
+                !serverConfirmedTargets.isDisjoint(with: Self.scopeKeys(of: $0))
+            }
+        case .empty: return []
+        default: return nil
+        }
+    }
+
     public func publishCurrentContent() {
         // The launch cache is per Plozz profile, not per effective server viewer.
         // It can seed Home, but it is never evidence for a system Home Screen export.
@@ -1386,9 +1399,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         }
         let visibility = currentVisibility()
         let isLibraryVisible: (String) -> Bool = { visibility.isVisible($0) }
-        let continueWatching = content.continueWatching.filter {
-            !serverConfirmedTargets.isDisjoint(with: Self.scopeKeys(of: $0))
-        }
+        guard let continueWatching = confirmedContinueWatchingForExport else { return }
         let latest = content.latest.filter { $0.isVisibleOnHome(isLibraryVisible: isLibraryVisible) }
         // Supersede any in-flight publish: the async per-item poster compositing
         // makes a publish take seconds, so two overlapping `load()`s would run two

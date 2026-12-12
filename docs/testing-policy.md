@@ -1944,7 +1944,7 @@ after restore. A checkout gives unchanged
 files fresh timestamps, which can otherwise defeat restored DerivedData.
 After restore, `ci-cache.py` reinstates a saved timestamp **only** when a file
 is still tracked, its bytes have the same SHA-256, and its size/mode match.
-Scope is limited to `Sources`, `Tests`, `App`, `TopShelf`, `Config`, and the
+Scope is limited to `Sources`, `Tests`, `App`, `TopShelf`, `Widgets`, `Config`, and the
 root package/project manifests. Changed, new, deleted, untracked, or
 out-of-scope files are not assigned an old timestamp. Directory/file symlinks,
 hard links, absolute paths, and traversal are rejected; descriptor-relative

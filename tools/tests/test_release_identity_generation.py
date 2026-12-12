@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -17,7 +18,7 @@ class ReleaseIdentityGenerationTests(unittest.TestCase):
     def test_selected_identity_and_local_reset_use_the_catalog_not_the_clock(self):
         with tempfile.TemporaryDirectory(prefix="plozz-release-identity-") as directory:
             root = Path(directory)
-            for path in ["tools/lib", "App/Resources", "Sources", "Tests", "TopShelf", "bin"]:
+            for path in ["tools/lib", "App/Resources", "Sources", "Tests", "TopShelf", "Widgets", "bin"]:
                 (root / path).mkdir(parents=True)
             for filename in ["project.yml", "Package.swift", "Package.resolved"]:
                 (root / filename).write_text("fixture\n")
@@ -38,6 +39,7 @@ class ReleaseIdentityGenerationTests(unittest.TestCase):
             generator = root / "bin/xcodegen"
             generator.write_text("""#!/bin/sh
 mkdir -p Plozz.xcodeproj
+printf '%s\\n' "$PLOZZ_IOS_APP_ENTITLEMENTS" "$PLOZZ_WIDGET_ENTITLEMENTS" > signing-paths
 cat > Plozz.xcodeproj/project.pbxproj <<'EOF'
 MARKETING_VERSION = 0.1;
 CURRENT_PROJECT_VERSION = 1;
@@ -79,6 +81,24 @@ EOF
             result = bake(**selected)
             self.assertEqual(result.returncode, 0, result.stderr)
             project = root / "Plozz.xcodeproj/project.pbxproj"
+            def app_groups():
+                return [
+                    plistlib.loads((ROOT / path).read_bytes()).get("com.apple.security.application-groups", [])
+                    for path in (root / "signing-paths").read_text().splitlines()
+                ]
+
+            self.assertEqual(app_groups(), [["group.com.thatcube.Plozz"]] * 2)
+            for suffix in [".selfbuild", ".first-run.fixture", ".preview"]:
+                result = bake(PLOZZ_BUILD_NUMBER="4000", PLOZZ_ID_SUFFIX=suffix)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(app_groups(), [[], []], suffix)
+            result = bake(**selected)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(app_groups(), [["group.com.thatcube.Plozz"]] * 2)
+            (root / "Widgets/NewWidget.swift").touch()
+            result = bake(**selected)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("regenerating automatically", result.stdout)
             self.assertEqual(project.read_text().count("MARKETING_VERSION = 2026.9.25;"), 2)
             self.assertIn('PLOZZ_RELEASE_VERSION = "2026.9.29";', project.read_text())
             self.assertIn('PLOZZ_RELEASE_ID = "release/045";', project.read_text())

@@ -42,7 +42,7 @@ Both are empty. The practical consequences:
 | iCloud / CloudKit | **No cloud sync.** Config stays device-local. |
 | Push notifications | No silent CloudKit wake-ups (tvOS already ships this way). |
 | Associated Domains (iOS) | `applinks:plozz.app` routes to the canonical app. |
-| App Group (tvOS) | Top Shelf stays empty. |
+| App Group | Top Shelf on tvOS and widgets on iOS have no shared snapshots. Neither reads the canonical app's data. |
 | User Management (tvOS) | Falls back to the normal per-user keychain. |
 
 **The most visible consequence: a branded build will not inherit your servers or
@@ -83,8 +83,8 @@ Each `--new` creates a UUID-labelled app, **Plozz First Run xxxx**, with:
   remain the same; fetches are restricted to the case's zones.
 - Isolated Bonjour pairing and QR/deep links. Normal Plozz cannot discover the
   test's pairing listener, and current clients reject invites from another case.
-- The normal tvOS household Keychain capability. Top Shelf and production
-  universal links are deliberately absent; this is not a Top Shelf test.
+- The normal tvOS household Keychain capability. Production universal links and
+  shared Top Shelf/widget data are deliberately absent.
 
 The tool verifies signed capabilities before installation, preserves exact app
 artifacts under `.build/first-run/<case-uuid>/`, and restores generated project

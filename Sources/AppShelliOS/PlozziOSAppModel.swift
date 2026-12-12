@@ -44,6 +44,7 @@ final class PlozziOSAppModel {
     @ObservationIgnored private let detailCacheFactory = DetailSnapshotCacheFactory()
     @ObservationIgnored private var recentDetailArtwork: (scope: String, replay: ArtworkBitmapReplay)?
     let detailSchedules = PlozziOSDetailScheduleReplay()
+    let homeWidgets: PlozziOSHomeWidgetPublisher
 
     /// The cache for the active profile and its current servers. Switching profile
     /// or Plex Home user switches scope, so one household member never restores
@@ -834,8 +835,10 @@ final class PlozziOSAppModel {
         profileSetupCheckpoints: ProfileSetupCheckpointStore = .init(),
         seerService suppliedSeerService: SeerService? = nil,
         appLanguage: AppLanguageSettingsModel? = nil,
+        homeWidgetStore: HomeWidgetStore? = .shared,
         runtimeFeatureFlags: RuntimeFeatureFlags = .buildDefault
     ) {
+        self.homeWidgets = PlozziOSHomeWidgetPublisher(store: homeWidgetStore)
         self.profileSetupCheckpoints = profileSetupCheckpoints
         let offlineAvailable = runtimeFeatureFlags.isEnabled(.offlineMode) && OfflineMode.shared.isAvailable
         let offline = offlineAvailable && UserDefaults.standard.bool(forKey: OfflineMode.preferenceKey)

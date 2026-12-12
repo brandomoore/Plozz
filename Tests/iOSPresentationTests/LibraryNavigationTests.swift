@@ -12,6 +12,66 @@ import XCTest
 
 @MainActor
 final class LibraryNavigationTests: XCTestCase {
+    func testWidgetPublisherReplacesCatalogOnlyReleaseAndRevokesItWhenSpoilerPolicyChanges() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = HomeWidgetStore(directory: directory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let app = try makeApp(homeWidgetStore: store)
+        let scope = try XCTUnwrap(app.homeWidgetScope)
+        app.homeWidgets.authorize(scope)
+        let announced = MediaItem(id: "announcement", title: "Winter Tide", kind: .movie,
+                                  locallyValidatedPlayableSource: false)
+        let release = UpcomingRelease(id: "winter", titleKey: "winter", item: announced,
+                                      date: .now.addingTimeInterval(86_400), datePrecision: .dateOnly,
+                                      kind: .digital, interests: [.watchlist])
+        await app.homeWidgets.publish(.init(scope: scope, watching: [], upcoming: [release], language: "en"), appModel: app)
+        let snapshot = try XCTUnwrap(store.loadCurrent())
+        let entry = try XCTUnwrap(ShelfProvider(shelf: .upcoming)
+            .timeline(snapshot: snapshot, now: .now, family: .systemMedium).entries.first?.items.first)
+        let tap = try XCTUnwrap(entry.link)
+        XCTAssertEqual(snapshot.route(for: tap, authorizedScope: app.homeWidgetScope),
+                       .upcoming(PlozziOSHomeWidgetCards.upcomingID(release)))
+        XCTAssertNil(snapshot.upcoming.first?.destination)
+        await app.homeWidgets.publish(.init(scope: scope, watching: nil, upcoming: [], language: "en"), appModel: app)
+        XCTAssertEqual(store.loadCurrent()?.upcoming, [])
+        XCTAssertNil(store.loadCurrent()?.route(for: tap, authorizedScope: scope))
+
+        let original = app.settings.spoilers.settings
+        defer { app.settings.spoilers.settings = original }
+        app.settings.spoilers.settings.isEnabled.toggle()
+        XCTAssertNotEqual(scope, app.homeWidgetScope)
+        app.homeWidgets.authorize(app.homeWidgetScope)
+        XCTAssertNil(store.loadCurrent())
+        XCTAssertNil(snapshot.route(for: tap, authorizedScope: app.homeWidgetScope))
+    }
+
+    func testWidgetTapRequiresItsPublishingViewerAndOpensAuthorizedDetail() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = HomeWidgetStore(directory: directory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let app = try makeApp(homeWidgetStore: store)
+        let scope = try XCTUnwrap(app.homeWidgetScope)
+        let account = try XCTUnwrap(app.accountsProviders.resolvedActiveAccounts.first { $0.account.id == "plex" })
+        let url = try XCTUnwrap(MediaDeepLink.itemURL(accountID: account.account.mediaLinkSourceID, itemID: "4242"))
+        let tap = try XCTUnwrap(HomeWidgetStore.link(scope: scope, cardID: "watching-film"))
+        let card = HomeWidgetCard(id: "watching-film", title: "Lighthouse", destination: url)
+        app.homeWidgets.authorize(scope)
+        let old = HomeWidgetSnapshot(scope: scope, updatedAt: .now, watching: [card], upcoming: [])
+        XCTAssertTrue(try store.install(store.stage(old), scope: scope))
+        let fresh = try XCTUnwrap(store.loadCurrent())
+        XCTAssertEqual(fresh.route(for: tap, authorizedScope: app.homeWidgetScope), .watching(url))
+        try await assertLinkShowsDetail(XCTUnwrap(MediaDeepLink.parse(url)), app: app, expectedTitle: "Lighthouse")
+
+        let pending = try store.stage(old)
+        defer { try? FileManager.default.removeItem(at: pending) }
+        app.homeWidgets.authorize(nil)
+        XCTAssertNil(store.loadCurrent())
+        XCTAssertFalse(try store.install(pending, scope: scope))
+        XCTAssertNil(fresh.route(for: tap, authorizedScope: nil))
+        XCTAssertNil(fresh.route(for: tap, authorizedScope: "different-viewer"))
+        XCTAssertNil(fresh.route(for: tap, authorizedScope: scope, now: fresh.expiresAt))
+    }
+
     func testItemLinkWaitsForAdmissionThenShowsTheChosenServersDetail() async throws {
         let fixture = LibraryNavigationFixture()
         let app = try makeApp(fixture: fixture)
@@ -714,7 +774,8 @@ final class LibraryNavigationTests: XCTestCase {
     private func makeApp(
         fixture: LibraryNavigationFixture = LibraryNavigationFixture(),
         usesDuplicateLibraryNames: Bool = false,
-        extraServers: Int = 0
+        extraServers: Int = 0,
+        homeWidgetStore: HomeWidgetStore? = nil
     ) throws -> PlozziOSAppModel {
         let suite = "LibraryNavigationTests.\(UUID())"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -723,7 +784,7 @@ final class LibraryNavigationTests: XCTestCase {
         let profiles = ProfileStore(defaults: defaults)
         let app = PlozziOSAppModel(
             appAdmissionStore: AppAdmissionStore(defaults: defaults),
-            accountStore: store, profileStore: profiles
+            accountStore: store, profileStore: profiles, homeWidgetStore: homeWidgetStore
         )
         let profile = app.profiles.add(name: "Libraries fixture", isAwaitingSetup: false)
         app.profiles.select(profile.id)

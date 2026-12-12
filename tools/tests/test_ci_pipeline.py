@@ -79,6 +79,7 @@ class PrivacyManifestTests(unittest.TestCase):
             ("Plozz", "App/Privacy/tvOS/PrivacyInfo.xcprivacy"),
             ("PlozziOS", "App/Privacy/iOS/PrivacyInfo.xcprivacy"),
             ("PlozzTopShelf", "TopShelf/PrivacyInfo.xcprivacy"),
+            ("PlozzWidgets", "App/Privacy/Widgets/PrivacyInfo.xcprivacy"),
         ):
             with self.subTest(target=target):
                 self.assertIn(f"- path: {path}\n        buildPhase: resources", targets[target])

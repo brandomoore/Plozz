@@ -71,6 +71,7 @@ public struct PlozziOSRootView: View {
     /// `receivePairingURL`.
     @State private var deferredPairingURL: URL?
     @State private var mediaLinks = PlozziOSMediaLinkInbox()
+    @State private var pendingWidgetTap: URL?
     @State private var presentedMediaLink: PlozziOSMediaLinkRequest?
     @State private var checkedStartupNotes = false
     @State private var downloadNotifications = PlozziOSDownloadNotificationNavigation.shared
@@ -183,7 +184,36 @@ public struct PlozziOSRootView: View {
         ) { _, ready in
             if ready { appModel.continueManualICloudSetupIfReady() }
         }
+        .onChange(of: widgetScope, initial: true) { _, scope in
+            appModel.homeWidgets.authorize(scope)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)) { _ in
+            appModel.homeWidgets.authorize(widgetScope)
+        }
+        .task(id: widgetTapResolution) {
+            guard let tap = pendingWidgetTap, let scope = widgetScope, mediaLinkContext.ready else { return }
+            guard tap.path == "/\(scope)" else { pendingWidgetTap = nil; return }
+            let snapshot = await Task.detached(priority: .userInitiated) { HomeWidgetStore.load() }.value
+            guard !Task.isCancelled, widgetScope == scope, pendingWidgetTap == tap,
+                  let snapshot, snapshot.scope == scope else { return }
+            pendingWidgetTap = nil
+            switch snapshot.route(for: tap, authorizedScope: scope) {
+            case .upcoming(let id):
+                appModel.homeWidgets.selection = .init(id: id, scope: scope)
+            case .watching(let url):
+                if let link = MediaDeepLink.parse(url) {
+                    mediaLinks.receive(link, context: mediaLinkContext)
+                    updateMediaLinkPresentation()
+                }
+            case nil: break
+            }
+        }
         .onOpenURL { url in
+            if url.scheme == "plozz", url.host == "widget" {
+                pendingWidgetTap = url
+                return
+            }
+            pendingWidgetTap = nil
             if ExternalPlaybackRuntime.shared.receive(url) { return }
             if let link = MediaDeepLink.parse(url) {
                 mediaLinks.receive(link, context: mediaLinkContext)
@@ -766,6 +796,21 @@ public struct PlozziOSRootView: View {
 
     private var releaseNotesStartupReady: Bool {
         setupPresentationReady && appModel.pendingSyncSetupOffer == nil
+    }
+
+    private var widgetScope: String? {
+        showingProfileSwitcher || showsLaunchProfilePicker ? nil : appModel.homeWidgetScope
+    }
+
+    private struct WidgetTapResolution: Equatable {
+        let url: URL
+        let scope: String?
+        let revision: UInt64
+        let ready: Bool
+    }
+
+    private var widgetTapResolution: WidgetTapResolution? {
+        pendingWidgetTap.map { .init(url: $0, scope: widgetScope, revision: appModel.homeWidgets.revision, ready: mediaLinkContext.ready) }
     }
 
     private var mediaLinkContext: PlozziOSMediaLinkInbox.Context {
@@ -1911,6 +1956,9 @@ struct PlozziOSTabShell: View {
                 .id(request.id)
         }
         .environment(sharedHomeViewModel)
+        .background {
+            PlozziOSWidgetPublication(appModel: appModel, home: sharedHomeViewModel, upcomingScope: upcomingScopeKey)
+        }
         .task(id: "\(upcomingScopeKey)|\(sharedHomeViewModel.upcoming.refreshRevision)|\(appModel.isLiveTVProfileAuthorized)") {
             await refreshUpcoming()
         }

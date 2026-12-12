@@ -23,8 +23,8 @@ settings:
     # survives if the project is generated with a bare `xcodegen generate`.
     CURRENT_PROJECT_VERSION: 1
     # Marketing version (CFBundleShortVersionString) fallback. Defined once here so
-    # the app and Top Shelf extension share the same value (the extension's
-    # CFBundleShortVersionString must match the parent app's). tools/generate-project.sh
+    # both apps and their extensions share the same value (an extension's
+    # CFBundleShortVersionString must match its parent app's). tools/generate-project.sh
     # reads the stable Apple version from the release catalog, or an explicitly
     # validated PLOZZ_MARKETING_VERSION override. Never derive it from today's date.
     MARKETING_VERSION: "0.1"
@@ -500,6 +500,34 @@ targets:
         product: FeaturePlayback
       - package: Plozz
         product: EnginePlozzigen
+      - target: PlozzWidgets
+        embed: true
+
+  PlozzWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: Widgets
+        excludes:
+          - "Info.plist"
+          - "*.entitlements"
+      - path: Sources/CoreModels/HomeWidgetSnapshot.swift
+      - path: App/Resources/Localizable.xcstrings
+      - path: App/Privacy/Widgets/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.thatcube.Plozz${PLOZZ_ID_SUFFIX}.Widgets
+        PRODUCT_NAME: PlozzWidgets
+        TARGETED_DEVICE_FAMILY: "1,2"
+        INFOPLIST_FILE: Widgets/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: ${PLOZZ_WIDGET_ENTITLEMENTS}
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../../Frameworks"
+        SUPPORTS_MACCATALYST: NO
 
   PlozzFocusHost:
     type: application
@@ -629,6 +657,11 @@ targets:
     platform: iOS
     sources:
       - path: Tests/iOSPresentationTests
+      - path: Widgets
+        excludes:
+          - "PlozzWidgets.swift"
+          - "Info.plist"
+          - "*.entitlements"
       - path: Tests/FocusIntegrationTests/PublicMetaDBCatalogHostedTests.swift
       - path: Tests/AppShellTests/WatchlistCloudApplyTests.swift
       - path: Tests/FocusIntegrationTests/ContentRefreshSurfaceHostedTests.swift

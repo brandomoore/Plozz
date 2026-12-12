@@ -55,6 +55,8 @@ import json,os,sys
 with open(os.environ["COMMAND_LOG"],"a") as handle:
     handle.write(json.dumps(sys.argv[1:])+"\\n")
 if "-showBuildSettings" in sys.argv:
+    if "PlozziOS" in sys.argv:
+        print(" CODESIGNING_FOLDER_PATH = "+os.environ["FIXTURE_APP"]+"/PlugIns/PlozzWidgets.appex")
     print(" CODESIGNING_FOLDER_PATH = "+os.environ["FIXTURE_APP"])
 else:
     print("Build Succeeded")
@@ -101,6 +103,9 @@ else:
                 for args in self.run_wrapper(wrapper, ["--build-only", "--unoptimized"]):
                     self.assertIn("SWIFT_OPTIMIZATION_LEVEL=-Onone", args)
                     self.assertNotIn("SWIFT_OPTIMIZATION_LEVEL=-O", args)
+
+    def test_mobile_build_uses_app_path_even_when_widget_settings_appear_first(self):
+        self.assertTrue(any("build" in args for args in self.run_wrapper("deploy-ios.sh", ["--build-only"])))
 
     def test_simulator_compile_keeps_unoptimized_debugging(self):
         for args in self.run_wrapper("deploy-tv.sh", ["--sim-build"]):

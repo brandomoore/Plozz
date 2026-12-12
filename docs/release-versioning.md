@@ -148,7 +148,7 @@ withdraw a submission or blindly reupload binaries to retry screenshots.
 `PLOZZ_MARKETING_VERSION` is an intentional Apple-version override, not the public
 release label. With a selected release it must match the catalog's Apple version.
 Never use that override merely to change the date shown in the app. Both platforms
-and Top Shelf share the Apple version/build; apps additionally bake `PlozzReleaseVersion`
+and their extensions share the Apple version/build; apps additionally bake `PlozzReleaseVersion`
 and `PlozzReleaseID`. About uses the public label; diagnostic reports retain the
 Apple version/build too. Crash-report and protocol version fields retain Apple's
 version identity.
@@ -167,11 +167,19 @@ Update the file when switching the worktree to a different task.
 
 The generator bakes this display-only value as `PlozzDevelopmentFeature`.
 Release configurations and selected distribution identities always suppress it.
-`CFBundleVersion`, Top Shelf parity, crash/protocol identifiers and release
+`CFBundleVersion`, extension parity, crash/protocol identifiers and release
 number allocation remain numeric and unchanged.
 
 Before uploading, both distribution lanes check both exported IPAs' platform, identifier,
 Apple version/build, and public release version/ID. A mismatch stops both uploads.
+
+The canonical iOS archive embeds `PlugIns/PlozzWidgets.appex`
+(`com.thatcube.Plozz.Widgets`). In Certificates, Identifiers & Profiles, the host
+and widget IDs must both be assigned to `group.com.thatcube.Plozz`. WidgetKit
+does not need a separate App Store listing. Verify the app and widget signatures
+and their embedded profiles grant that exact group before distributing a new
+widget build. Do not copy the host's iCloud or Push entitlements to the widget.
+
 After delivery, tags pad the first build component and preserve hotfix suffixes:
 `release/051`, `release/051.1`, or `release/051.1.1`. Existing tags are never
 overwritten; changelogs compare with the preceding numeric release tag.
