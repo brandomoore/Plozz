@@ -11,7 +11,7 @@ final class PlayerPresentationBackRemoteTests: XCTestCase {
         for keepOn in [true, false] {
             let app = launch(extra: ["--player-spatial-boost"])
             defer { app.terminate() }
-            let alert = app.alerts["Prioritize spatial audio or Volume Boost?"]
+            let alert = app.alerts["Volume Boost and spatial audio"]
             XCTAssertTrue(alert.waitForExistence(timeout: 10))
             let keep = alert.buttons.matching(identifier: "Use Volume Boost").firstMatch
             let disable = alert.buttons.matching(identifier: "Use spatial audio").firstMatch

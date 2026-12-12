@@ -31,9 +31,10 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         host.rootView = content(request)
         try await waitUntil { host.presentedViewController is UIAlertController }
         let alert = try XCTUnwrap(host.presentedViewController as? UIAlertController)
-        XCTAssertEqual(alert.title, "Prioritize spatial audio or Volume Boost?")
-        XCTAssertEqual(alert.actions.compactMap(\.title), ["Use Volume Boost", "Use spatial audio"])
-        XCTAssertTrue(alert.message?.contains("Other tracks keep your saved boost") == true)
+        XCTAssertEqual(alert.title, "Volume Boost and spatial audio")
+        XCTAssertEqual(Set(alert.actions.compactMap(\.title)), ["Use Volume Boost", "Use spatial audio"])
+        XCTAssertEqual(alert.preferredAction?.title, "Use Volume Boost")
+        XCTAssertEqual(alert.message, "To boost spatial audio tracks, Plozz converts them to surround sound. Do you want to keep spatial audio for these tracks instead?")
         try await waitUntil { alert.viewIfLoaded?.window != nil && alert.transitionCoordinator == nil }
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
