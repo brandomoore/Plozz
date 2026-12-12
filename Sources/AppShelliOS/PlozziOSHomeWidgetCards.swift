@@ -68,14 +68,21 @@ enum PlozziOSHomeWidgetCards {
             }
             guard let title else { continue }
             let subtitle = release.map { localized($0.cardCue, context.locale) }
-                ?? displayText(item.kind == .episode ? item.episodeCaptionDetail(spoilers: context.spoilers) : item.subtitle)
+                ?? displayText(item.kind == .episode ? item.seasonEpisodeLabel ?? item.episodeCaptionDetail(spoilers: context.spoilers) : item.subtitle)
             let refs = references(for: item, watching: release == nil, context: context)
             let image = await thumbnail(refs, allowsFetch: context.allowsArtworkFetch && result.count < 2, cache: cache)
+            var wordmark: Data?
+            if let image, !context.spoilers.shouldHideText(for: item), !context.spoilers.shouldHideThumbnail(for: item),
+               let logo = await HeroLogoPreloader.cachedCardWordmark(for: item, over: image.reference) {
+                wordmark = encodedImage(logo, preservingAlpha: true)
+            }
             guard !Task.isCancelled else { return [] }
             result.append(HomeWidgetCard(
                 id: id, title: title, subtitle: subtitle == title ? nil : subtitle,
                 progress: release == nil ? item.resumeProgressFraction : nil,
-                releaseDate: release?.date, hasReleaseTime: release?.datePrecision == .dateAndTime, artwork: image,
+                remainingTime: release == nil ? item.resumeRemainingText : nil,
+                releaseDate: release?.date, hasReleaseTime: release?.datePrecision == .dateAndTime,
+                artwork: image?.data, wordmark: wordmark,
                 destination: release == nil ? watchingDestination(for: item, context: context) : nil
             ))
         }
@@ -109,19 +116,20 @@ enum PlozziOSHomeWidgetCards {
     }
 
     private static func references(for item: MediaItem, watching: Bool, context: Context) -> [ArtworkReference] {
-        let portrait = !watching || context.visibility.continueWatchingLayout == .portrait
         // The widget cannot blur an episode frame safely: never export its bytes in either protection mode.
         let seriesOnly = item.kind == .episode && (context.spoilers.shouldHideThumbnail(for: item)
             || (watching && context.visibility.continueWatchingUsesSeriesArtwork))
         let area: ArtworkArea = watching ? .continueWatching : .homeRows
         let subject = seriesOnly ? ArtworkRouter.seriesArtworkItem(for: item) : item
         let placements: [ArtworkPlacement]
-        if item.kind == .episode && !seriesOnly && !portrait {
+        if !watching {
+            placements = [.homeHero, .poster]
+        } else if item.kind == .episode && !seriesOnly {
             placements = [.episodeThumbnail]
         } else {
-            placements = portrait ? [.poster, .detailBackdrop] : [.landscapeCard, .detailBackdrop, .poster]
+            placements = [.landscapeCard, .detailBackdrop, .poster]
         }
-        let library = seriesOnly ? item.seriesArtworkReferences(prefersPortrait: portrait) :
+        let library = seriesOnly ? item.seriesArtworkReferences() :
             placements.flatMap { context.artwork.artworkReferences(for: item, placement: $0, in: area) }
         let online: [ArtworkReference] = subject.supportsExternalArtworkLookup ? placements.flatMap { placement in
             let candidates = subject.metadataArtworkURLs(for: placement)
@@ -141,10 +149,13 @@ enum PlozziOSHomeWidgetCards {
 
     private static func thumbnail(
         _ refs: [ArtworkReference], allowsFetch: Bool, cache: ArtworkImageCache
-    ) async -> Data? {
+    ) async -> (reference: ArtworkReference, data: Data)? {
+        func result(_ image: UIImage, _ reference: ArtworkReference) -> (ArtworkReference, Data)? {
+            encodedImage(image).map { (reference, $0) }
+        }
         for ref in refs {
             for variant in [ArtworkImageVariant.posterPreview, .posterCard, .landscapeCard, .heroPreview] {
-                if let image = cache.cachedImage(for: ref, variant: variant) { return jpeg(image) }
+                if let image = cache.cachedImage(for: ref, variant: variant) { return result(image, ref) }
             }
         }
         // Only the leading cards can start a request, one reference each, serially. Other cards use warm art.
@@ -152,7 +163,7 @@ enum PlozziOSHomeWidgetCards {
         switch first {
         case .networkFile:
             guard let image = await cache.image(for: first, variant: .posterPreview, background: true) else { return nil }
-            return jpeg(image)
+            return result(image, first)
         case let .remote(url):
             guard ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { return nil }
             let request = URLRequest(url: ArtworkImageVariant.posterPreview.requestURL(for: url),
@@ -170,25 +181,25 @@ enum PlozziOSHomeWidgetCards {
                 }
             } catch { return nil }
             guard !Task.isCancelled, let image = ArtworkImageCache.downsample(data, maxPixelSize: 320) else { return nil }
-            return jpeg(image)
+            return result(image, first)
         }
     }
 
-    private static func jpeg(_ image: UIImage) -> Data? {
+    private static func encodedImage(_ image: UIImage, preservingAlpha: Bool = false) -> Data? {
         guard !Task.isCancelled else { return nil }
         return autoreleasepool {
             let size = image.size, longest = max(size.width, size.height)
             guard longest.isFinite, size.width > 0, size.height > 0 else { return nil }
-            let scale = min(1, 320 / longest)
+            let scale = min(1, (preservingAlpha ? 240 : 320) / longest)
             let rect = CGRect(x: 0, y: 0, width: max(1, floor(size.width * scale)), height: max(1, floor(size.height * scale)))
             let format = UIGraphicsImageRendererFormat()
             format.scale = 1
-            format.opaque = true
+            format.opaque = !preservingAlpha
             format.preferredRange = .standard
-            let data = UIGraphicsImageRenderer(size: rect.size, format: format).jpegData(withCompressionQuality: 0.72) { _ in
-                image.draw(in: rect)
-            }
-            return !data.isEmpty && data.count <= 64 * 1_024 ? data : nil
+            let renderer = UIGraphicsImageRenderer(size: rect.size, format: format)
+            let data = preservingAlpha ? renderer.pngData { _ in image.draw(in: rect) }
+                : renderer.jpegData(withCompressionQuality: 0.72) { _ in image.draw(in: rect) }
+            return !data.isEmpty && data.count <= (preservingAlpha ? 32 : 64) * 1_024 ? data : nil
         }
     }
 }

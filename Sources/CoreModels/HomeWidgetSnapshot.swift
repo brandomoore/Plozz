@@ -7,21 +7,25 @@ public struct HomeWidgetCard: Codable, Equatable, Identifiable, Sendable {
     public let title: String
     public let subtitle: String?
     public let progress: Double?
+    public let remainingTime: String?
     public let releaseDate: Date?
     public let hasReleaseTime: Bool
     public let artwork: Data?
+    public let wordmark: Data?
     public let destination: URL?
 
-    public init(id: String, title: String, subtitle: String? = nil, progress: Double? = nil,
+    public init(id: String, title: String, subtitle: String? = nil, progress: Double? = nil, remainingTime: String? = nil,
                 releaseDate: Date? = nil, hasReleaseTime: Bool = false, artwork: Data? = nil,
-                destination: URL? = nil) {
+                wordmark: Data? = nil, destination: URL? = nil) {
         self.id = id
         self.title = title
         self.subtitle = subtitle
         self.progress = progress
+        self.remainingTime = remainingTime
         self.releaseDate = releaseDate
         self.hasReleaseTime = hasReleaseTime
         self.artwork = artwork
+        self.wordmark = wordmark
         self.destination = destination
     }
 }

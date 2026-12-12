@@ -513,6 +513,7 @@ targets:
           - "Info.plist"
           - "*.entitlements"
       - path: Sources/CoreModels/HomeWidgetSnapshot.swift
+      - path: Sources/CoreUI/ReleaseDayMark.swift
       - path: App/Resources/Localizable.xcstrings
       - path: App/Privacy/Widgets/PrivacyInfo.xcprivacy
         buildPhase: resources
@@ -657,6 +658,7 @@ targets:
     platform: iOS
     sources:
       - path: Tests/iOSPresentationTests
+      - path: Sources/CoreUI/ReleaseDayMark.swift
       - path: Widgets
         excludes:
           - "PlozzWidgets.swift"

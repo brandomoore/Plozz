@@ -41,19 +41,24 @@ struct ShelfItem: Identifiable {
     let title: String
     let subtitle: String?
     let progress: Double?
+    let remainingTime: String?
     let releaseDate: Date?
     let hasReleaseTime: Bool
     let artwork: ShelfArtwork
+    let wordmark: ShelfArtwork
     let link: URL?
 
-    init(_ card: HomeWidgetCard, shelf: WidgetShelf, scope: String?, sampleArtwork: ShelfArtwork? = nil) {
+    init(_ card: HomeWidgetCard, shelf: WidgetShelf, scope: String?, sampleArtwork: ShelfArtwork? = nil,
+         sampleWordmark: ShelfArtwork? = nil) {
         id = card.id
         title = card.title
         subtitle = card.subtitle
         progress = card.progress.flatMap { $0.isFinite ? min(1, max(0, $0)) : nil }
+        remainingTime = card.remainingTime
         releaseDate = card.releaseDate
         hasReleaseTime = card.hasReleaseTime
         artwork = sampleArtwork ?? ShelfArtwork(thumbnail: card.artwork)
+        wordmark = sampleWordmark ?? ShelfArtwork(thumbnail: card.wordmark)
         // The app resolves releases by card ID; resume cards need a destination.
         // Only the scoped opaque link is exposed to WidgetKit.
         link = shelf == .upcoming || card.destination != nil
@@ -70,6 +75,7 @@ struct ShelfEntry: TimelineEntry {
     let date: Date
     let items: [ShelfItem]
     let needsRefresh: Bool
+    var releaseDays: Set<Date> = []
 
     static func unavailable(at date: Date) -> Self {
         Self(date: date, items: [], needsRefresh: true)
@@ -108,21 +114,30 @@ struct ShelfProvider: TimelineProvider {
         let count = switch family {
         case .systemSmall: 1
         case .systemMedium: 2
-        case .systemLarge: 3
+        case .systemLarge: shelf == .watching ? 4 : 3
         default: 5
         }
         // Keep Upcoming's bounded reserve so releases can advance offline.
         // Decode each thumbnail once even if it appears in several entries.
         let cards = shelf == .watching ? snapshot.watching.prefix(count) : snapshot.upcoming.prefix(HomeWidgetStore.cardLimit)
         let candidates = cards.map { ShelfItem($0, shelf: shelf, scope: snapshot.scope) }
-        let boundaries: [Date] = shelf == .upcoming
+        var boundaries: [Date] = shelf == .upcoming
             ? candidates.compactMap { $0.releaseEnd(calendar: calendar) }.filter { $0 > now && $0 < snapshot.expiresAt }
             : []
+        if shelf == .upcoming, !candidates.isEmpty {
+            // Both the calendar's "today" and the weekday/month stamp change without a release airing.
+            var day = calendar.startOfDay(for: now)
+            while let next = calendar.date(byAdding: .day, value: 1, to: day), next > day, next < snapshot.expiresAt {
+                boundaries.append(next)
+                day = next
+            }
+        }
         var entries = ([now] + Set(boundaries).sorted()).map { date in
             let visible = candidates.filter { item in
                 shelf != .upcoming || item.releaseEnd(calendar: calendar).map { $0 > date } != false
             }
-            return ShelfEntry(date: date, items: Array(visible.prefix(count)), needsRefresh: false)
+            return ShelfEntry(date: date, items: Array(visible.prefix(count)), needsRefresh: false,
+                              releaseDays: Set(visible.compactMap(\.releaseDate).map { calendar.startOfDay(for: $0) }))
         }
         // WidgetKit can defer reloads. Schedule the removal now rather than
         // relying on another provider invocation to clear private history.
@@ -135,7 +150,8 @@ struct ShelfProvider: TimelineProvider {
 extension ShelfEntry {
     static func sample(_ shelf: WidgetShelf, at now: Date) -> Self {
         let titles = ["Copper Meridian", "The Quiet Array", "Night Orchard", "Saltglass", "Valley of Lanterns"]
-        let episodes = ["S2 · E4", "S1 · E7", nil, "S3 · E2", nil]
+        let illustrations = ["copper-meridian", "quiet-array", "night-orchard", "saltglass", "valley-of-lanterns"]
+        let episodes = ["S2 E4", "S1 E7", nil, "S3 E2", nil]
         let releaseCues = [String(localized: "Season \(2) premiere"), "S1 · E8", String(localized: "Digital release"),
                            "S3 · E3", String(localized: "Series premiere")]
         let calendar = Calendar.current
@@ -146,10 +162,13 @@ extension ShelfEntry {
             let card = HomeWidgetCard(
                 id: "sample-\(index)", title: title, subtitle: shelf == .watching ? episodes[index] : releaseCues[index],
                 progress: shelf == .watching ? [0.62, 0.28, 0.8, 0.42, 0.53][index] : nil,
+                remainingTime: shelf == .watching ? ["19m", "31m", "22m", "27m", "44m"][index] : nil,
                 releaseDate: shelf == .upcoming ? date : nil, hasReleaseTime: timed
             )
-            return ShelfItem(card, shelf: shelf, scope: nil, sampleArtwork: .illustration(index))
+            return ShelfItem(card, shelf: shelf, scope: nil, sampleArtwork: .bundled(illustrations[index]),
+                             sampleWordmark: .bundled(illustrations[index], extension: "png"))
         }
-        return ShelfEntry(date: now, items: items, needsRefresh: false)
+        return ShelfEntry(date: now, items: items, needsRefresh: false,
+                         releaseDays: Set(items.compactMap(\.releaseDate).map { calendar.startOfDay(for: $0) }))
     }
 }
