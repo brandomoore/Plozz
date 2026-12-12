@@ -383,6 +383,36 @@ final class SearchSectionTests: XCTestCase {
 
 @MainActor
 final class SearchViewModelTests: XCTestCase {
+    func testDunePublishesOneCombinedRankingAcrossLibraries() async {
+        let shows = SearchStubProvider(results: [.init(id: "show", title: "Dune: Prophecy", kind: .series)])
+        let films = SearchStubProvider(results: [.init(id: "film", title: "Dune", kind: .movie)], accountID: "films")
+        let model = makeVM(shows, films)
+        model.query = "dune"
+        let rankings = await rankedPages(during: model)
+        XCTAssertEqual(rankings, [["film", "show"]])
+        XCTAssertEqual([shows.callCount, films.callCount], [1, 1])
+    }
+
+    func testLocalStudioSearchSkipsNetworkDebounce() async {
+        let provider = StudioSearchStub(results: [], searchesOnDevice: true)
+        provider.onPage = { _, library, start in
+            .init(items: [.init(id: "up", title: "Up", kind: .movie, libraryID: library)], startIndex: start, totalCount: 1)
+        }
+        let account = ResolvedAccount(account: .init(id: provider.accountID, from: provider.session), provider: provider)
+        let model = SearchViewModel(accounts: [account], debounceMilliseconds: 60_000,
+                                    disabledLibraryKeys: { ["\(provider.accountID):hidden"] })
+        model.query = "Pixar"
+        let finished = expectation(description: "Local title and studio results without waiting for network debounce")
+        let search = Task {
+            await model.search()
+            finished.fulfill()
+        }
+        await fulfillment(of: [finished], timeout: 3)
+        search.cancel()
+        await search.value
+        XCTAssertEqual(model.state.value?.first?.items.map(\.id), ["up"])
+    }
+
     func testStudioOnlySearchPagesMoviesAcrossEnabledLibrariesWithoutTitleMatches() async throws {
         let providers = ["one", "two"].map { StudioSearchStub(results: [], accountID: $0) }
         let accounts = providers.map { ResolvedAccount(account: .init(id: $0.accountID, from: $0.session), provider: $0) }
@@ -465,10 +495,15 @@ final class SearchViewModelTests: XCTestCase {
         XCTAssertEqual(model.state.value?.first?.items.map(\.title), ["Halloween"])
     }
 
-    func testDiscoveryPublishesBeforeStudioLookupAndMergesWithCreditedMovie() async {
+    func testDiscoveryAndStudioRunConcurrentlyAndPublishOnlyThePlayableMovie() async {
         let provider = StudioSearchStub(results: [])
         let release = AsyncStream<Void>.makeStream()
-        provider.beforeLookup = { for await _ in release.stream {} }
+        let studio = expectation(description: "Studio lookup in flight")
+        let discovery = expectation(description: "Discovery is not waiting for studio credits")
+        provider.beforeLookup = {
+            studio.fulfill()
+            for await _ in release.stream {}
+        }
         provider.onPage = { _, library, start in
             .init(items: [.init(id: "up", title: "Up", kind: .movie, providerIDs: ["Tmdb": "14160"], libraryID: library)],
                   startIndex: start, totalCount: 1)
@@ -476,27 +511,30 @@ final class SearchViewModelTests: XCTestCase {
         let account = ResolvedAccount(account: .init(id: provider.accountID, from: provider.session), provider: provider)
         let model = SearchViewModel(accounts: [account], debounceMilliseconds: 0,
                                     disabledLibraryKeys: { ["\(provider.accountID):hidden"] },
-                                    seerSearch: { _ in .init(items: [discoveryItem(14160, "Up", .movie)]) })
+                                    seerSearch: { _ in
+                                        discovery.fulfill()
+                                        return .init(items: [discoveryItem(14160, "Up", .movie)])
+                                    })
         model.query = "Pixar"
-        let published = expectation(description: "Discovery is usable before the studio returns")
-        @MainActor func observe() {
-            if model.state.value?.first?.items.map(\.id) == ["seer:14160"] { published.fulfill() }
-            else { withObservationTracking { _ = model.state } onChange: { Task { @MainActor in observe() } } }
-        }
-        observe()
-        let search = Task { await model.search() }
-        await fulfillment(of: [published], timeout: 5)
+        let search = Task { await rankedPages(during: model) }
+        await fulfillment(of: [studio, discovery], timeout: 5)
+        XCTAssertEqual(model.state, .loading)
         release.continuation.finish()
-        await search.value
-        XCTAssertEqual(model.state.value?.first?.items.map(\.id), ["up"])
+        let rankings = await search.value
+        XCTAssertEqual(rankings, [["up"]])
         XCTAssertEqual(model.state.value?.map(\.kind), [.topResults, .movies])
     }
 
-    func testTitleIsUsableWhileStudiosLoadAndLateFacetIsDiscardedAfterViewerChange() async {
-        let provider = StudioSearchStub(results: [.init(id: "m", title: "Pixar Shorts", kind: .movie, libraryID: "films")])
+    func testPendingTitleAndStudioResultsAreDiscardedAfterViewerChange() async {
+        let provider = StudioSearchStub(results: [])
         let account = ResolvedAccount(account: .init(id: provider.accountID, from: provider.session), provider: provider)
         let release = AsyncStream<Void>.makeStream()
         let waiting = expectation(description: "Studio lookup in flight")
+        let titles = expectation(description: "Titles are fetched concurrently")
+        provider.onSearch = {
+            titles.fulfill()
+            return [.init(id: "m", title: "Pixar Shorts", kind: .movie, libraryID: "films")]
+        }
         provider.beforeLookup = {
             waiting.fulfill()
             for await _ in release.stream {}
@@ -504,22 +542,14 @@ final class SearchViewModelTests: XCTestCase {
         var current = true
         let model = SearchViewModel(accounts: [account], debounceMilliseconds: 0,
                                     disabledLibraryKeys: { ["\(provider.accountID):hidden"] }, libraryIsCurrent: { current })
-        let visible = expectation(description: "Title published independently")
-        @MainActor func observe() {
-            if model.state.value?.first?.items.first?.id == "m" { visible.fulfill() }
-            else {
-                withObservationTracking { _ = model.state } onChange: { Task { @MainActor in observe() } }
-            }
-        }
         model.query = "Pixar"
-        observe()
         let search = Task { await model.search() }
-        await fulfillment(of: [visible, waiting], timeout: 5)
+        await fulfillment(of: [titles, waiting], timeout: 5)
         current = false
         release.continuation.finish()
         await search.value
         current = true
-        XCTAssertEqual(model.state.value?.first?.items.map(\.id), ["m"])
+        XCTAssertNil(model.state.value)
     }
 
     func testWeakHitsRecoverOnlyTheConfirmedSpacedTitleFromItsOwnEnabledLibrary() async {
@@ -741,6 +771,24 @@ final class SearchViewModelTests: XCTestCase {
         }
     }
 
+    private func rankedPages(during model: SearchViewModel) async -> [[String]] {
+        var pages: [[String]] = []
+        var recording = true
+        @MainActor func track(_ model: SearchViewModel) {
+            withObservationTracking {
+                if let top = model.state.value?.first { pages.append(top.items.map(\.id)) }
+            } onChange: { [weak model] in
+                // Observation fires before each write; capture the outgoing page without coalescing updates.
+                MainActor.assumeIsolated { if recording, let model { track(model) } }
+            }
+        }
+        track(model)
+        await model.search()
+        recording = false
+        if let top = model.state.value?.first { pages.append(top.items.map(\.id)) }
+        return pages
+    }
+
     private func makeVM(_ providers: SearchStubProvider..., debounceMilliseconds: Int = 0) -> SearchViewModel {
         let accounts = providers.map { provider in
             ResolvedAccount(account: Account(id: provider.accountID, from: provider.session), provider: provider)
@@ -799,6 +847,30 @@ final class SearchViewModelTests: XCTestCase {
         guard case let .loaded(refreshed) = vm.state else { return XCTFail("Expected refreshed results") }
         XCTAssertEqual(refreshed[0].items.map(\.id), ["i0", "i1", "i2"])
         XCTAssertEqual(provider.callCount, 2)
+    }
+
+    func testRefreshWithdrawsDeniedResultsWhileAnotherAccountIsPending() async {
+        let denied = SearchStubProvider(results: [.init(id: "private", title: "Dune", kind: .movie)])
+        let other = SearchStubProvider(results: [], accountID: "other")
+        let model = makeVM(denied, other)
+        model.query = "dune"
+        await model.search()
+        XCTAssertEqual(model.state.value?.first?.items.map(\.id), ["private"])
+
+        let release = AsyncStream<Void>.makeStream()
+        other.onSearch = {
+            for await _ in release.stream {}
+            return [.init(id: "other", title: "Dune: Prophecy", kind: .series)]
+        }
+        denied.onSearch = { throw AppError.unauthorized }
+        let withdrawn = expectation(description: "Previous results withdrawn before the new ranking is ready")
+        withObservationTracking { _ = model.state } onChange: { withdrawn.fulfill() }
+        let search = Task { await model.search() }
+        await fulfillment(of: [withdrawn], timeout: 3)
+        XCTAssertEqual(model.state, .loading)
+        release.continuation.finish()
+        await search.value
+        XCTAssertEqual(model.state.value?.first?.items.map(\.id), ["other"])
     }
 
     func testChangedQueryStillReplacesOldCardsWithLoading() async {
@@ -1126,27 +1198,24 @@ final class SearchViewModelTests: XCTestCase {
         await vm.search()
     }
 
-    func testLibraryHitPublishesWhileDiscoveryIsBlockedAndLateResponseCannotReplaceEmptySearch() async {
+    func testClearingDuringDiscoveryDiscardsBothLibraryAndLateDiscoveryHits() async {
         let release = AsyncStream<Void>.makeStream()
-        let provider = SearchStubProvider(results: [.init(id: "owned", title: "Time", kind: .series)])
+        let library = expectation(description: "Library search answered")
+        let discovery = expectation(description: "Discovery search in flight")
+        let provider = SearchStubProvider(results: [])
+        provider.onSearch = {
+            library.fulfill()
+            return [.init(id: "owned", title: "Time", kind: .series)]
+        }
         let model = makeVM(providers: [provider], seerSearch: { _ in
+            discovery.fulfill()
             for await _ in release.stream { break }
             return [discoveryItem(8, "Time Bandits", .movie)]
         })
         model.query = "time"
-        let published = expectation(description: "Owned result visible before discovery finishes")
-        @MainActor func observe() {
-            if model.state.value?.first?.items.first?.id == "owned" {
-                published.fulfill()
-            } else {
-                withObservationTracking { _ = model.state } onChange: {
-                    Task { @MainActor in observe() }
-                }
-            }
-        }
-        observe()
         let search = Task { await model.search() }
-        await fulfillment(of: [published], timeout: 3)
+        await fulfillment(of: [library, discovery], timeout: 3)
+        XCTAssertEqual(model.state, .loading)
         model.query = ""
         await model.search()
         release.continuation.finish()
@@ -1154,7 +1223,7 @@ final class SearchViewModelTests: XCTestCase {
         XCTAssertEqual(model.state, .idle)
     }
 
-    func testLateDiscoveryCannotDisplaceFilmographyForAnExactPersonSearch() async throws {
+    func testExactPersonSearchKeepsFilmographyAndRouteInAccountOrder() async throws {
         let person = MediaPerson(id: "500", name: "Tom Cruise", creditIdentity: "tmdb:person:500")
         let films = ["Top Gun: Maverick", "Edge of Tomorrow"].map {
             MediaItem(id: $0, title: $0, kind: .movie, people: [person])
@@ -1164,37 +1233,32 @@ final class SearchViewModelTests: XCTestCase {
         let lateFilm = MediaItem(id: "late", title: "Collateral", kind: .movie, people: [person])
         let laterLibrary = AsyncStream<Void>.makeStream()
         let slow = SearchStubProvider(results: [], accountID: "slow")
+        let fast = SearchStubProvider(results: [])
+        let fastAnswered = expectation(description: "Second account answers before the first")
+        fast.onSearch = { fastAnswered.fulfill(); return films }
         slow.onSearch = {
             for await _ in laterLibrary.stream { break }
             return [lateFilm]
         }
         let release = AsyncStream<Void>.makeStream()
-        let model = makeVM(providers: [slow, SearchStubProvider(results: films)], seerSearch: { _ in
+        let model = makeVM(providers: [slow, fast], seerSearch: { _ in
             for await _ in release.stream { break }
             return documentaries
         })
         model.query = "Tom cruise"
-        let published = expectation(description: "Filmography is usable before discovery returns")
-        @MainActor func observe() {
-            if model.state.value != nil { published.fulfill() } else {
-                withObservationTracking { _ = model.state } onChange: { Task { @MainActor in observe() } }
-            }
-        }
-        observe()
         let search = Task { await model.search() }
-        await fulfillment(of: [published], timeout: 3)
-        let initial = model.state.value ?? []
-        XCTAssertEqual(initial.first?.items.map(\.title), films.map(\.title))
+        await fulfillment(of: [fastAnswered], timeout: 3)
         laterLibrary.continuation.finish()
         release.continuation.finish()
         await search.value
         let final = try XCTUnwrap(model.state.value)
-        XCTAssertEqual(final.first?.items.map(\.title), films.map(\.title) + [lateFilm.title])
-        XCTAssertEqual(final.first?.people.map(\.id), initial.first?.people.map(\.id), "Keep the original account route")
-        XCTAssertEqual(final.first?.people.map(\.person), initial.first?.people.map(\.person), "Keep the original portrait")
+        let filmography = [lateFilm.title] + films.map(\.title)
+        XCTAssertEqual(final.first?.items.map(\.title), filmography)
+        XCTAssertEqual(final.first?.people.first?.accountID, "slow")
+        XCTAssertEqual(final.first?.people.map(\.person), [person])
         XCTAssertEqual(final.first?.people.first?.sources.nativeIDs, ["acct-1": ["500"], "slow": ["500"]])
-        XCTAssertEqual(final.map(\.kind).firstIndex(of: .castAndCrew), initial.map(\.kind).firstIndex(of: .castAndCrew))
-        XCTAssertEqual(SearchSection.results(in: final, scope: .movies).map(\.title), films.map(\.title) + [lateFilm.title, documentaries[0].title])
+        XCTAssertEqual(final.map(\.kind).firstIndex(of: .castAndCrew), 1)
+        XCTAssertEqual(SearchSection.results(in: final, scope: .movies).map(\.title), filmography + [documentaries[0].title])
         XCTAssertEqual(SearchSection.results(in: final, scope: .tvShows).map(\.id), [documentaries[1].id])
     }
 
@@ -1305,6 +1369,7 @@ private final class StudioSearchStub: SearchStubProvider, LibraryStudioProviding
 
 private class SearchStubProvider: MediaProvider, @unchecked Sendable {
     let kind: ProviderKind
+    let searchesOnDevice: Bool
     let session: UserSession
     /// The app account id this stub stands in for; the test pins it as the
     /// `Account.id` so source-tagging assertions are deterministic.
@@ -1321,9 +1386,11 @@ private class SearchStubProvider: MediaProvider, @unchecked Sendable {
         error: AppError? = nil,
         providerKind: ProviderKind = .jellyfin,
         accountID: String = "acct-1",
-        childrenByID: [String: [MediaItem]] = [:]
+        childrenByID: [String: [MediaItem]] = [:],
+        searchesOnDevice: Bool = false
     ) {
         self.kind = providerKind
+        self.searchesOnDevice = searchesOnDevice
         self.accountID = accountID
         self.results = results
         self.error = error

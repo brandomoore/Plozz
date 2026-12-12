@@ -534,8 +534,9 @@ struct CollectionSettingsProvider: MediaProvider, CapabilityReporting, Streaming
         ], startIndex: 0, totalCount: 2)
     }
     func collectionMembers(of collectionID: String, page: PageRequest) async throws -> MediaPage {
-        .init(items: [.init(id: "orbit", title: "Orbit", kind: .movie)], startIndex: 0, totalCount: 1)
+        .init(items: [collectionMovie], startIndex: 0, totalCount: 1)
     }
+    private let collectionMovie = MediaItem(id: "orbit", title: "Orbit", kind: .movie)
     func continueWatching(limit: Int) async throws -> [MediaItem] { [] }
     func latest(limit: Int) async throws -> [MediaItem] { [] }
     func items(in containerID: String, kind: MediaItemKind, page: PageRequest) async throws -> MediaPage {
@@ -558,7 +559,9 @@ struct CollectionSettingsProvider: MediaProvider, CapabilityReporting, Streaming
     func item(id: String) async throws -> MediaItem { throw AppError.notFound }
     func children(of itemID: String) async throws -> [MediaItem] { [] }
     func search(query: String, limit: Int) async throws -> [MediaItem] {
-        guard includesNavigationScrollFixture else { return [] }
+        guard includesNavigationScrollFixture else {
+            return limit > 0 && collectionMovie.title.localizedCaseInsensitiveContains(query) ? [collectionMovie] : []
+        }
         return navigationScrollItems.prefix(limit).map {
             var item = $0
             item.title = "Search \(item.title)"

@@ -2014,6 +2014,60 @@ final class PlexProviderMappingTests: XCTestCase {
         XCTAssertEqual(reserveQuery.first { $0.name == "title" }?.value, "Time")
     }
 
+    func testSparseSearchRecoversFranchiseMoviesBeforeTheSeriesAndEpisodes() async throws {
+        let stub = StubHTTPClient()
+        stub.stub(pathSuffix: "/hubs/search", json: """
+        {"MediaContainer":{"Hub":[
+          {"type":"show","Metadata":[{"ratingKey":"series","type":"show","title":"Dune : Prophecy","librarySectionID":2}]},
+          {"type":"episode","Metadata":[{"ratingKey":"episode","type":"episode","title":"La main","librarySectionID":2}]},
+          {"type":"movie","Metadata":[{"ratingKey":"other","type":"movie","title":"Avatar","librarySectionID":1}]}
+        ]}}
+        """)
+        stub.stub(pathSuffix: "/library/all", json: """
+        {"MediaContainer":{"Metadata":[
+          {"ratingKey":"series","type":"show","title":"Dune : Prophecy","librarySectionID":2},
+          {"ratingKey":"sequel","type":"movie","title":"Dune : Deuxième partie","librarySectionID":1},
+          {"ratingKey":"film","type":"movie","title":"Dune","librarySectionID":1},
+          {"ratingKey":"hidden","type":"movie","title":"Dune","librarySectionID":9},
+          {"ratingKey":"unknown","type":"movie","title":"Dune"},
+          {"ratingKey":"substring","type":"movie","title":"Dunedin","librarySectionID":1},
+          {"ratingKey":"wrong","type":"episode","title":"Dune","librarySectionID":2}
+        ]}}
+        """)
+        let provider = PlexProvider(session: makeSession(), http: stub)
+        let page = try await provider.searchIncludingCredits(query: "dune", limit: 40, excludingLibraries: ["9"])
+        XCTAssertEqual(page.items.prefix(3).map(\.id), ["film", "sequel", "series"])
+        XCTAssertEqual(Set(page.items.map(\.id)), ["film", "sequel", "series", "episode", "other"])
+        XCTAssertEqual(stub.sentPaths, ["/hubs/search", "/library/all"])
+        let query = try XCTUnwrap(stub.queryItems(forPathSuffix: "/library/all"))
+        XCTAssertEqual(query.first { $0.name == "type" }?.value, "1,2")
+        XCTAssertEqual(query.first { $0.name == "title" }?.value, "dune")
+    }
+
+    func testSearchUsesLibraryTitleOrderWithoutReplacingRicherHubRecords() async throws {
+        let stub = StubHTTPClient()
+        stub.stub(pathSuffix: "/hubs/search", json: """
+        {"MediaContainer":{"Hub":[
+          {"type":"show","Metadata":[{"ratingKey":"3","type":"show","title":"Dune: Prophecy"}]},
+          {"type":"movie","Metadata":[
+            {"ratingKey":"2","type":"movie","title":"Dune: Part Two"},
+            {"ratingKey":"1","type":"movie","title":"Dune: Part One","Guid":[{"id":"imdb://tt1160419"}]}
+          ]}
+        ]}}
+        """)
+        stub.stub(pathSuffix: "/library/all", json: """
+        {"MediaContainer":{"Metadata":[
+          {"ratingKey":"1","type":"movie","title":"Dune: Part One"},
+          {"ratingKey":"2","type":"movie","title":"Dune: Part Two"},
+          {"ratingKey":"3","type":"show","title":"Dune: Prophecy"}
+        ]}}
+        """)
+        let provider = PlexProvider(session: makeSession(), http: stub)
+        let hits = try await provider.search(query: "dune", limit: 3)
+        XCTAssertEqual(hits.map(\.id), ["1", "2", "3"])
+        XCTAssertEqual(hits.first?.providerIDs["Imdb"], "tt1160419")
+    }
+
     func testPersonHubUsesRoleSpecificCreditsAndRejectsHiddenAndUnattributedTitles() async throws {
         let stub = StubHTTPClient()
         stub.stub(pathSuffix: "/hubs/search", json: """

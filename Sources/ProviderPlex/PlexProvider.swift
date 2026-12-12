@@ -719,7 +719,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         for start in stride(from: 0, to: titles.count, by: 20) {
             try Task.checkCancellation()
             let batch = Array(titles[start..<min(start + 20, titles.count)])
-            records += try await client.libraryCandidates(titles: batch, type: type).map(map(metadata:))
+            records += try await client.libraryCandidates(titles: batch, types: [type]).map(map(metadata:))
         }
         return records.filter { item in item.libraryID.map { !excludingLibraries.contains($0) } ?? true }
     }
@@ -1180,6 +1180,14 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             [row.title, row.originalTitle].contains { $0?.caseInsensitiveCompare(trimmed) == .orderedSame }
         }
 
+        func leadingTitle(_ row: PlexMetadata) -> Bool {
+            [row.title, row.originalTitle].compactMap { $0 }.contains { title in
+                guard let end = title.range(of: trimmed, options: [.anchored, .caseInsensitive, .diacriticInsensitive])?.upperBound
+                else { return false }
+                return end == title.endIndex || (!title[end].isLetter && !title[end].isNumber)
+            }
+        }
+
         let perHub = min(24, (budget + 1) / 2)
         var lanes: [[PlexMetadata]] = []
         var present = Set<String>()
@@ -1238,15 +1246,35 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             }
         }
 
-        for (type, code) in [("movie", 1), ("show", 2)] {
+        // A short hub page is not proof of title coverage: PMS can return a
+        // series, its episodes and incidental metadata hits but omit the films.
+        let titleRows = candidates.filter { $0.type == "movie" || $0.type == "show" }
+        let recoverTitleOrder = trimmed.count >= 3 && (!titleRows.contains(where: exact)
+            || (!usesLegacy && titleRows.contains { $0.type == "movie" && leadingTitle($0) }
+                && titleRows.contains { $0.type == "show" && leadingTitle($0) }))
+        let reserveTypes = [("movie", 1), ("show", 2)].filter { type, _ in
             let atRisk = crowded.contains(type) || (!present.contains(type) && !crowded.isEmpty) || flatMayOmitTitles
-            guard atRisk, !candidates.contains(where: { $0.type == type && exact($0) }) else { continue }
+            return recoverTitleOrder || (atRisk && !titleRows.contains { $0.type == type && exact($0) })
+        }
+        // Share one title page on sparse modern responses. Keep separate budgets
+        // on crowded or legacy feeds so one type cannot hide the other.
+        let pages = !usesLegacy && crowded.isEmpty ? [reserveTypes] : reserveTypes.map { [$0] }
+        var titleOrder: [String: Int] = [:]
+        for types in pages where !types.isEmpty {
             guard let reserve = try await optionalSearchPage({
-                try await client.libraryCandidates(titles: [trimmed], type: code)
+                try await client.libraryCandidates(titles: [trimmed], types: types.map(\.1))
             }) else { continue }
             // Some servers broaden/ignore filters (including comma-separated
             // titles). Never accept the request parameters as proof of a hit.
-            admit(reserve.filter { $0.type == type && eligible($0) && exact($0) })
+            for (type, _) in types {
+                let matches = reserve.filter { $0.type == type && eligible($0) && (recoverTitleOrder ? leadingTitle($0) : exact($0)) }
+                if recoverTitleOrder {
+                    for row in matches {
+                        if let id = row.ratingKey, titleOrder[id] == nil { titleOrder[id] = titleOrder.count }
+                    }
+                }
+                admit(matches)
+            }
         }
         if !usesLegacy, truncated, candidates.count < budget {
             if let flat = try await optionalSearchPage({ try await client.search(query: trimmed, limit: budget * 2) }) {
@@ -1254,6 +1282,11 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             }
         }
         try Task.checkCancellation()
+        if !titleOrder.isEmpty {
+            // Keep the richer hub record for a duplicate, but use title-page
+            // order rather than hub interleaving to break equal-strength ties.
+            candidates.sort { (titleOrder[$0.ratingKey ?? ""] ?? .max) < (titleOrder[$1.ratingKey ?? ""] ?? .max) }
+        }
         var items = candidates.map(map(metadata:))
         for (field, id, person) in people.prefix(4) {
             try Task.checkCancellation()

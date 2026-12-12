@@ -1602,6 +1602,15 @@ struct PlozziOSTabShell: View {
         return resolvedDestination(selectedDestination)
     }
 
+    private var searchIsFrontmost: Bool {
+        guard !isShowingMorePage, !showingSettings, !showingProfileSwitcher else { return false }
+        // More pushes the row natively without necessarily updating TabView.selection.
+        if let index = overflowNavigation.visibleDestinationIndex, tabDestinations.indices.contains(index) {
+            return tabDestinations[index] == .search
+        }
+        return effectiveSelectedDestination == .search
+    }
+
     private var destinationSelection: Binding<PlozziOSDestination> {
         Binding(
             get: { effectiveSelectedDestination },
@@ -1791,9 +1800,7 @@ struct PlozziOSTabShell: View {
                 onShowSettings: showSettings,
                 keepsNavigationBar: keepsNavigationBar
             )
-            .environment(\.plozziOSSearchIsFrontmost,
-                         effectiveSelectedDestination == .search && !isShowingMorePage
-                            && !showingSettings && !showingProfileSwitcher)
+            .environment(\.plozziOSSearchIsFrontmost, searchIsFrontmost)
             .environment(\.plozziOSSearchFocusRequest, searchFocusRequest)
             .plozziOSItemNavigation(appModel: appModel)
             .toolbarBackground(.hidden, for: .navigationBar)
@@ -2800,7 +2807,9 @@ struct PlozziOSSettingsTabAction: UIViewControllerRepresentable {
                 self.overflowNavigation?.update(
                     destinationIndices: indices,
                     destinationIndex: index.flatMap { indices.contains($0) ? $0 : nil },
-                    navigationController: more
+                    navigationController: more,
+                    isSelected: owner.tabBar.selectedItem === more.tabBarItem
+                        || owner.selectedViewController === more || owner.selectedViewController === more.topViewController
                 )
             }
         }
@@ -2881,6 +2890,7 @@ struct PlozziOSSettingsTabAction: UIViewControllerRepresentable {
 
         func tabBarController(_ tabBarController: UITabBarController, didSelectTab selectedTab: UITab, previousTab: UITab?) {
             previousDelegate?.tabBarController?(tabBarController, didSelectTab: selectedTab, previousTab: previousTab)
+            installOverflowAction(in: tabBarController)
             reportOverflowVisibility()
             reportBottomBarVisibility()
         }

@@ -151,6 +151,35 @@ struct NativeSidebarDetailFixture: View {
     }
 }
 
+struct AllSearchScopesFixture: View {
+    @State private var model: SearchViewModel
+    @State private var submittedTerm: String?
+
+    init() {
+        let art = SearchFixtureCatalog.items[0].posterURL!
+        let provider = ProductionHomeProvider(poster: art, backdrop: art, logo: art)
+        let source = ResolvedAccount(account: .init(id: "home-fixture", from: provider.session), provider: provider)
+        let model = SearchViewModel(accounts: [source], seerSearch: { _ in
+            .init(items: [.init(id: "missing", title: "War at Sea", kind: .movie)],
+                  people: [.init(id: "tmdb:person:42", name: "Warner Lane")])
+        })
+        model.query = "war"
+        _model = State(initialValue: model)
+    }
+
+    var body: some View {
+        NavigationStack {
+            SearchView(viewModel: model, isActive: true, hasBrowse: false, submittedTerm: $submittedTerm, onSelectPerson: { _ in },
+                       browse: { _ in EmptyView() }, onSelect: { _ in })
+        }
+        .preferredColorScheme(.dark)
+        .task {
+            await FixtureLoadGate(notificationKey: "PLOZZ_FIXTURE_RESUBMIT_QUERY").wait()
+            if !Task.isCancelled { submittedTerm = "war" }
+        }
+    }
+}
+
 struct ProductionHomeFixture: View {
     @Environment(\.dynamicTypeSize) private var systemTypeSize
     @State private var fixture: ProductionHomeState?
@@ -1999,6 +2028,11 @@ private struct ProductionHomeProvider: MediaProvider, WatchlistProviding {
 
     func search(query: String, limit: Int) async throws -> [MediaItem] {
         guard query.caseInsensitiveCompare("war") == .orderedSame else { return [] }
+        if ProcessInfo.processInfo.arguments.contains("--all-search-scopes") {
+            return Array((await SearchFixtureCatalog.items + [
+                MediaItem(id: "extra", title: "War Extras", kind: .video)
+            ]).prefix(limit))
+        }
         return Array(await SearchFixtureCatalog.items.prefix(limit))
     }
     func playbackInfo(for itemID: String) async throws -> PlaybackRequest { throw AppError.notFound }

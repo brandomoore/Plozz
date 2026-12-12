@@ -151,8 +151,10 @@ final class NextEpisodeCoordinator {
         guard host?.upNextProvider.kind != .silo else { return nil }
         isPreparingHandoff = true
         defer { isPreparingHandoff = false }
-        if prefetchTarget?.id == episode.id,
-           prefetchTarget?.selectedVersionID == episode.selectedVersionID {
+        if let prefetchTarget, prefetchTarget.id == episode.id,
+           prefetchTarget.sourceAccountID == episode.sourceAccountID,
+           prefetchTarget.selectedVersionID == episode.selectedVersionID,
+           prefetchTarget.explicitVersionSelection == episode.explicitVersionSelection {
             if let task = nextEpisodePrefetchTask {
                 await withTaskCancellationHandler {
                     await task.value

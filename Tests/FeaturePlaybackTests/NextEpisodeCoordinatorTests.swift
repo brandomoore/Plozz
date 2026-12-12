@@ -261,6 +261,19 @@ final class NextEpisodeCoordinatorTests: XCTestCase {
         XCTAssertEqual(stops.count, 1)
     }
 
+    func testManualFileChoiceDoesNotAdoptAnAutomaticDownloadForTheSameVersionID() async {
+        let next = MediaItem(id: "next-1", title: "Next", kind: .episode, selectedVersionID: "uhd")
+        let (sut, host, _, _) = makeSUT(next: next)
+        host.resolveResult = prefetched(itemID: next.id, engineKind: .native)
+        sut.startNextEpisodePrefetch(trigger: "test")
+        await waitUntil { sut.prefetchedNext != nil }
+        var manual = next
+        manual.explicitVersionSelection = true
+        let prepared = await sut.prepareHandoff(to: manual)
+        XCTAssertNil(prepared, "A new player must resolve the explicit file, not adopt the automatic request.")
+        await sut.releaseOrphanedPrefetchIfNeeded()
+    }
+
     func testCancelledJoinReleasesTheInFlightNextSessionOnce() async throws {
         let gate = HandoffProbeGate()
         let (sut, host, _, provider) = makeSUT(providerKind: .jellyfin, probe: { _ in await gate.wait() })

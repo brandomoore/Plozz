@@ -198,18 +198,21 @@ public enum DetailPlaybackSelection {
         sources: [MediaSourceRef]? = nil
     ) -> String? {
         let mode = mode ?? preferences.selectionMode
-        guard versions.count > 1 || (mode == .serverOrder && !versions.isEmpty) else { return nil }
+        guard versions.count > 1 || ((mode == .serverOrder || item.explicitVersionSelection) && !versions.isEmpty) else { return nil }
         if let versionOverride, let selected = matchingVersion(versionOverride, in: versions, for: item) {
             return selected.id
         }
-        if mode != .serverOrder || item.explicitVersionSelection,
-           let selectedID = item.selectedVersionID {
+        if mode != .serverOrder || item.explicitVersionSelection {
             let owned = item.explicitVersionSelection ? versions.filter {
                 ($0.sourceAccountID == nil || $0.sourceAccountID == item.sourceAccountID)
                     && ($0.sourceItemID == nil || $0.sourceItemID == item.id)
             } : versions
-            if let selected = matchingVersion(selectedID, in: owned, for: item) {
+            if let selectedID = item.selectedVersionID,
+               let selected = matchingVersion(selectedID, in: owned, for: item) {
                 return selected.id
+            }
+            if item.explicitVersionSelection, item.selectedVersionID == nil {
+                return owned.first { !$0.isExternalSource }?.id
             }
         }
         let candidates: [MediaVersion]
@@ -292,9 +295,8 @@ public enum DetailPlaybackSelection {
         preferences: any VersionPreferenceStoring,
         capabilities: MediaCapabilities
     ) -> MediaItem {
-        guard item.versions.count > 1,
-              item.selectedVersionID == nil
-                || (preferences.selectionMode == .serverOrder && !item.explicitVersionSelection)
+        guard item.versions.count > 1, !item.explicitVersionSelection,
+              item.selectedVersionID == nil || preferences.selectionMode == .serverOrder
         else { return item }
         guard let id = preferredVersionID(
             for: item,
@@ -348,9 +350,10 @@ public enum DetailPlaybackSelection {
             sources: sources,
             activeAccountID: activeAccountID,
             versionID: versionID,
-            explicit: explicit
+            explicit: explicit || explicitVersion == true
         )
-        selected.explicitVersionSelection = (explicitVersion ?? explicit) && selected.selectedVersionID != nil
+        selected.explicitVersionSelection = (explicitVersion ?? explicit)
+            && (selected.explicitVersionSelection || selected.selectedVersionID != nil)
         return selected
     }
 }
