@@ -1,6 +1,7 @@
 #if os(iOS)
 import CoreModels
 import SwiftUI
+import Vision
 import WidgetKit
 import XCTest
 
@@ -45,19 +46,24 @@ final class HomeWidgetPresentationTests: XCTestCase {
             .init(id: "w2", title: "Caminandes", subtitle: "S1 · E2", progress: 0.5, remainingTime: "2m", artwork: art),
             .init(id: "w3", title: "Agent 327: Operation Barbershop", progress: 0.25, remainingTime: "3m", artwork: art),
             .init(id: "w4", title: "Cosmos Laundromat: First Cycle", subtitle: "2015"),
-            .init(id: "w5", title: "Spring", subtitle: "2019", artwork: art)
+            .init(id: "w5", title: "Spring", subtitle: "2019", artwork: art),
+            .init(id: "w6", title: "Sintel", remainingTime: "8m", artwork: art)
         ]
         let snapshot = HomeWidgetSnapshot(scope: "viewer", updatedAt: date, watching: watching,
-            upcoming: (1...5).map { .init(id: "u\($0)", title: "Upcoming \($0)",
+            upcoming: (1...7).map { .init(id: "u\($0)", title: "Upcoming \($0)",
                                           releaseDate: date.addingTimeInterval(Double($0) * 86_400), artwork: art) })
         for shelf in [WidgetShelf.watching, .upcoming] {
             let provider = ShelfProvider(shelf: shelf)
-            let families: [(WidgetFamily, CGSize)] = tablet
+            var families: [(WidgetFamily, CGSize)] = tablet
                 ? [(.systemExtraLarge, .init(width: 710, height: 342))]
                 : [(.systemSmall, .init(width: 170, height: 170)),
                    (.systemMedium, .init(width: 364, height: 170)),
                    (.systemLarge, .init(width: 364, height: 382))]
+            if #available(iOS 27.0, *) {
+                families.append((.systemExtraLargePortrait, .init(width: 364, height: 572)))
+            }
             for (family, size) in families {
+                XCTAssertTrue(WidgetShelf.homeScreenFamilies.contains(family))
                 let entry = provider.entry(snapshot: snapshot, now: date, family: family)
                 let lead = try XCTUnwrap(entry.items.first)
                 XCTAssertEqual(lead.title, shelf == .watching ? "Big Buck Bunny" : "Upcoming 1")
@@ -73,6 +79,16 @@ final class HomeWidgetPresentationTests: XCTestCase {
                 renderer.scale = 2
                 let image = try XCTUnwrap(renderer.uiImage)
                 XCTAssertEqual(image.size, size)
+                if #available(iOS 27.0, *), family == .systemExtraLargePortrait {
+                    XCTAssertEqual(entry.items.count, 6)
+                    let request = VNRecognizeTextRequest()
+                    request.usesLanguageCorrection = false
+                    try VNImageRequestHandler(cgImage: XCTUnwrap(image.cgImage)).perform([request])
+                    let sixth = shelf == .watching ? "Sintel" : "Upcoming 6"
+                    XCTAssertTrue(try XCTUnwrap(request.results).contains {
+                        $0.topCandidates(1).first?.string == sixth && $0.boundingBox.midY < 0.3
+                    }, "The sixth title must be visible below the featured card, not beside it or clipped.")
+                }
                 let attachment = XCTAttachment(image: image)
                 attachment.name = "\(shelf)-\(family)"
                 attachment.lifetime = .keepAlways

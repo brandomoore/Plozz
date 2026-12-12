@@ -155,13 +155,15 @@ struct ShelfRow: View {
     let shelf: WidgetShelf
     let item: ShelfItem
     let referenceDate: Date
+    let tall: Bool
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(spacing: 11) {
             if !typeSize.isAccessibilitySize {
                 ShelfArtworkView(artwork: item.artwork, symbol: shelf == .watching ? "film" : shelf.symbol)
-                    .frame(width: shelf == .watching ? 86 : 78, height: shelf == .watching ? 48 : 44)
+                    .frame(width: tall ? 96 : shelf == .watching ? 86 : 78,
+                           height: tall ? 54 : shelf == .watching ? 48 : 44)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
             if shelf == .watching {
@@ -173,7 +175,7 @@ struct ShelfRow: View {
                 }
             }
         }
-        .frame(minHeight: 44)
+        .frame(minHeight: tall ? 54 : 44)
     }
 }
 

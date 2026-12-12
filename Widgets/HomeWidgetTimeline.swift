@@ -1,8 +1,21 @@
 import Foundation
 import WidgetKit
 
+extension WidgetFamily {
+    var isTallShelf: Bool {
+        if #available(iOS 27.0, *) { return self == .systemExtraLargePortrait }
+        return false
+    }
+}
+
 enum WidgetShelf {
     case watching, upcoming
+
+    static var homeScreenFamilies: [WidgetFamily] {
+        var families: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge]
+        if #available(iOS 27.0, *) { families.append(.systemExtraLargePortrait) }
+        return families
+    }
 
     var kind: String {
         switch self {
@@ -111,7 +124,8 @@ struct ShelfProvider: TimelineProvider {
         case .systemSmall: 1
         case .systemMedium: 2
         case .systemLarge: shelf == .watching ? 4 : 3
-        default: HomeWidgetStore.maximumVisibleCards
+        case .systemExtraLarge: 5
+        default: family.isTallShelf ? HomeWidgetStore.maximumVisibleCards : 1
         }
         // Keep Upcoming's bounded reserve so releases can advance offline.
         // Decode each thumbnail once even if it appears in several entries.

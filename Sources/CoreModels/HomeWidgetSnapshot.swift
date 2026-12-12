@@ -66,7 +66,10 @@ public struct HomeWidgetStore: Sendable {
     public static let watchingKind = "PlozzContinueWatching"
     public static let upcomingKind = "PlozzUpcoming"
     public static let cardLimit = 8
-    public static let maximumVisibleCards = 5
+    public static var maximumVisibleCards: Int {
+        if #available(iOS 27.0, *) { return 6 }
+        return 5
+    }
     private static let maximumBytes = 4 * 1_024 * 1_024
     private static let log = Logger(subsystem: "com.plozz.app", category: "home-widgets")
     public static let shared: Self? = {

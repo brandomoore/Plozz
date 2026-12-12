@@ -139,7 +139,9 @@ final class HomeWidgetCardMappingTests: XCTestCase {
         XCTAssertEqual(cacheOnly.watching.count, HomeWidgetStore.cardLimit)
         XCTAssertTrue(cacheOnly.watching.allSatisfy { $0.artwork == nil })
         let limited = await PlozziOSHomeWidgetCards.make(watching: items, upcoming: [], context: .init())
-        XCTAssertEqual(limited.watching.map { $0.artwork != nil }, [true, false, true, true, true, false, false, false])
+        let tallWidgetsAvailable: Bool
+        if #available(iOS 27.0, *) { tallWidgetsAvailable = true } else { tallWidgetsAvailable = false }
+        XCTAssertEqual(limited.watching.map { $0.artwork != nil }, [true, false, true, true, true, tallWidgetsAvailable, false, false])
 
         let cancelled = await Task {
             withUnsafeCurrentTask { $0?.cancel() }

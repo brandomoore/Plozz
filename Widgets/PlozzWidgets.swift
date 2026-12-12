@@ -25,7 +25,7 @@ private struct UpcomingWidget: Widget {
         }
         .configurationDisplayName(title)
         .description(description)
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge])
+        .supportedFamilies(WidgetShelf.homeScreenFamilies)
         .contentMarginsDisabled()
     }
 }

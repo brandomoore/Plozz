@@ -45,13 +45,25 @@ struct HomeShelfView: View {
                 if family == .systemExtraLarge && entry.items.count > 1 {
                     HStack(spacing: 0) {
                         target(lead) { poster(lead) }
-                        rows(limit: typeSize.isAccessibilitySize ? 2 : 4)
+                        rows(accessibilityLimit: 2)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                } else if family.isTallShelf {
+                    GeometryReader { proxy in
+                        let fullQueue = entry.items.count == HomeWidgetStore.maximumVisibleCards && !typeSize.isAccessibilitySize
+                        VStack(spacing: 0) {
+                            target(lead) { poster(lead) }
+                                .frame(maxHeight: fullQueue ? .infinity : proxy.size.width * 9 / 16)
+                            if entry.items.count > 1 {
+                                rows(accessibilityLimit: 2)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     }
                 } else {
                     target(lead) { poster(lead) }
                     if entry.items.count > 1 {
-                        rows(limit: typeSize.isAccessibilitySize ? 1 : shelf == .watching ? 3 : 2)
+                        rows(accessibilityLimit: 1)
                     }
                 }
             }
@@ -72,11 +84,12 @@ struct HomeShelfView: View {
         .modifier(ShelfItemAccessibility(shelf: shelf, item: item))
     }
 
-    private func rows(limit: Int) -> some View {
-        VStack(spacing: family == .systemExtraLarge ? 12 : shelf == .watching ? 9 : 7) {
-            ForEach(entry.items.dropFirst().prefix(limit)) { item in
+    private func rows(accessibilityLimit: Int) -> some View {
+        let queue = entry.items.dropFirst()
+        return VStack(spacing: family == .systemExtraLarge || family.isTallShelf ? 12 : shelf == .watching ? 9 : 7) {
+            ForEach(typeSize.isAccessibilitySize ? queue.prefix(accessibilityLimit) : queue) { item in
                 target(item) {
-                    ShelfRow(shelf: shelf, item: item, referenceDate: entry.date)
+                    ShelfRow(shelf: shelf, item: item, referenceDate: entry.date, tall: family.isTallShelf)
                         .contentShape(Rectangle())
                         .modifier(ShelfItemAccessibility(shelf: shelf, item: item))
                 }
