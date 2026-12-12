@@ -10,9 +10,15 @@ import XCTest
 @MainActor
 final class PlayerMoreMenuPresentationTests: XCTestCase {
     func testSpatialBoostConflictPresentsBothChoicesWithoutApplyingGain() async throws {
+        try await checkSpatialBoostAlert(style: .light)
+        try await checkSpatialBoostAlert(style: .dark)
+    }
+
+    private func checkSpatialBoostAlert(style: UIUserInterfaceStyle) async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let previous = scene.windows.first(where: \.isKeyWindow)
         let window = UIWindow(windowScene: scene)
+        window.overrideUserInterfaceStyle = style
         let request = SpatialBoostPrompt(trackID: 2, level: .half)
         func content(_ prompt: SpatialBoostPrompt?) -> some View {
             Color.black.modifier(SpatialBoostAlert(prompt: prompt) { _, _ in
@@ -36,11 +42,17 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         XCTAssertEqual(alert.preferredAction?.title, "Use Volume Boost")
         XCTAssertEqual(alert.message, "To boost spatial audio tracks, Plozz converts them to surround sound. Do you want to keep spatial audio for these tracks instead?")
         try await waitUntil { alert.viewIfLoaded?.window != nil && alert.transitionCoordinator == nil }
+        let tint = alert.view.tintColor.resolvedColor(with: alert.traitCollection)
+        var saturation: CGFloat = 0
+        var brightness: CGFloat = 0
+        XCTAssertTrue(tint.getHue(nil, saturation: &saturation, brightness: &brightness, alpha: nil))
+        XCTAssertLessThan(saturation, 0.02, "The native alert must not fall back to system blue.")
+        XCTAssertEqual(brightness, style == .dark ? 1 : 0, accuracy: 0.1)
         let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in
             XCTAssertTrue(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
         }
         let screenshot = XCTAttachment(image: image)
-        screenshot.name = "Volume Boost on iPhone"
+        screenshot.name = "Volume Boost on iPhone - \(style == .light ? "Light" : "Dark")"
         screenshot.lifetime = .keepAlways
         add(screenshot)
         host.rootView = content(nil)

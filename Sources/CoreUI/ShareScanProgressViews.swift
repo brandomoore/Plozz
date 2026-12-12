@@ -70,12 +70,7 @@ public struct ShareScanProgressBar: View {
         .accessibilityHidden(true)
     }
 
-    /// Plozz's brand blue — the SAME fill every other progress bar in the app
-    /// uses (see ``MediaCardPlaybackIndicators``'s resume bar). Deliberately NOT
-    /// `palette.accent`: that resolves to `Color.accentColor`, which falls back to
-    /// each platform's OS default because the app ships no accent colour — system
-    /// white on tvOS, system blue on iOS/iPadOS — so the same bar rendered a
-    /// different colour on each device.
+    /// Matches the resume bar's brand blue, not the neutral control accent.
     private var tint: Color { ThemePalette.brandBlue }
 
     private func determinateWidth(in width: CGFloat) -> CGFloat {
