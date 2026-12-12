@@ -429,15 +429,22 @@ CHILD_PID_FILE="$TMP/outliving-child.pid"
 test_env "$HOME_CHILD" /bin/bash -c '
   source "$1"
   acquire_apple_build_shared_lease test/outliving-parent
-  /bin/sleep 1.2 >/dev/null 2>&1 &
+  # A fixed sleep can expire before the probe starts on a busy build host.
+  (
+    SECONDS=0
+    while [[ -d "$3" && ! -e "$3/child.release" && $SECONDS -lt 60 ]]; do
+      sleep 0.05
+    done
+  ) >/dev/null 2>&1 &
   echo $! > "$2"
   release_apple_build_lease
-' _ "$SHELL_LIB" "$CHILD_PID_FILE"
+' _ "$SHELL_LIB" "$CHILD_PID_FILE" "$TMP"
 assert_exists "$CHILD_PID_FILE"
 if exclusive_probe "$HOME_CHILD"; then
   fail "parent release dropped the lease while an inherited child was alive"
 fi
-sleep 1.5
+kill -0 "$(cat "$CHILD_PID_FILE")" || fail "inherited child exited before the probe completed"
+touch "$TMP/child.release"
 wait_for_no_records "$HOME_CHILD"
 exclusive_probe "$HOME_CHILD"
 wait_for_no_records "$HOME_CHILD"
