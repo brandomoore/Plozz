@@ -40,8 +40,14 @@ final class HomeWidgetPresentationTests: XCTestCase {
             UIColor.systemIndigo.setFill()
             context.fill(.init(x: 0, y: 0, width: 80, height: 45))
         }
-        let snapshot = HomeWidgetSnapshot(scope: "viewer", updatedAt: date,
-            watching: (1...5).map { .init(id: "w\($0)", title: "Watching \($0)", progress: 0.4, artwork: art) },
+        let watching: [HomeWidgetCard] = [
+            .init(id: "w1", title: "Big Buck Bunny", progress: 0.4, remainingTime: "6m", artwork: art),
+            .init(id: "w2", title: "Caminandes", subtitle: "S1 · E2", progress: 0.5, remainingTime: "2m", artwork: art),
+            .init(id: "w3", title: "Agent 327: Operation Barbershop", progress: 0.25, remainingTime: "3m", artwork: art),
+            .init(id: "w4", title: "Cosmos Laundromat: First Cycle", subtitle: "2015"),
+            .init(id: "w5", title: "Spring", subtitle: "2019", artwork: art)
+        ]
+        let snapshot = HomeWidgetSnapshot(scope: "viewer", updatedAt: date, watching: watching,
             upcoming: (1...5).map { .init(id: "u\($0)", title: "Upcoming \($0)",
                                           releaseDate: date.addingTimeInterval(Double($0) * 86_400), artwork: art) })
         for shelf in [WidgetShelf.watching, .upcoming] {
@@ -54,7 +60,7 @@ final class HomeWidgetPresentationTests: XCTestCase {
             for (family, size) in families {
                 let entry = provider.entry(snapshot: snapshot, now: date, family: family)
                 let lead = try XCTUnwrap(entry.items.first)
-                XCTAssertEqual(lead.title, shelf == .watching ? "Watching 1" : "Upcoming 1")
+                XCTAssertEqual(lead.title, shelf == .watching ? "Big Buck Bunny" : "Upcoming 1")
                 if case .unavailable = lead.artwork { XCTFail("Preview lost the library artwork") }
                 XCTAssertTrue(provider.entry(snapshot: nil, now: date, family: family).items.isEmpty)
                 XCTAssertTrue(provider.entry(snapshot: snapshot, now: snapshot.expiresAt, family: family).items.isEmpty)

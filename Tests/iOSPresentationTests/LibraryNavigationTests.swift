@@ -12,6 +12,32 @@ import XCTest
 
 @MainActor
 final class LibraryNavigationTests: XCTestCase {
+    func testFirstWidgetPublicationEnrichesLaterRowsWhenFirstTwoThumbnailsAreWarm() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let store = HomeWidgetStore(directory: directory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let app = try makeApp(homeWidgetStore: store)
+        let scope = try XCTUnwrap(app.homeWidgetScope)
+        app.homeWidgets.authorize(scope)
+        let bytes = UIGraphicsImageRenderer(size: .init(width: 16, height: 9)).pngData { ctx in
+            UIColor.purple.setFill()
+            ctx.fill(.init(x: 0, y: 0, width: 16, height: 9))
+        }
+        let films = try (0..<5).map { index in
+            MediaItem(id: "film-\(index)", title: "Film \(index)", kind: .movie, posterURL: try cacheWidgetImageResponse(bytes))
+        }
+        for film in films.prefix(2) {
+            let image = await ArtworkImageCache.shared.image(for: try XCTUnwrap(film.posterURL), variant: .landscapeCard)
+            XCTAssertNotNil(image)
+        }
+        let warm = await PlozziOSHomeWidgetCards.make(watching: films, upcoming: [], appModel: app, allowsArtworkFetch: false)
+        XCTAssertEqual(warm.watching.map { $0.artwork != nil }, [true, true, false, false, false])
+        await app.homeWidgets.publish(.init(scope: scope, watching: films, upcoming: nil, language: "en"), appModel: app)
+        let saved = try XCTUnwrap(store.loadCurrent())
+        XCTAssertEqual(saved.watching.map(\.title), films.map(\.title))
+        XCTAssertTrue(saved.watching.allSatisfy { $0.artwork != nil })
+    }
+
     func testWidgetPublishesAdmittedProfileDespiteUnrelatedPINsAndRevokesForActivePIN() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let store = HomeWidgetStore(directory: directory)

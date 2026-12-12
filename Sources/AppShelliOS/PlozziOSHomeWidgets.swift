@@ -95,8 +95,9 @@ final class PlozziOSHomeWidgetPublisher {
                 let warm = await cards(fetchArtwork: false)
                 guard isCurrent(), let saved = try await save(warm, replacing: nil) else { return }
                 existing = saved
-                guard [warm.watching, warm.upcoming].contains(where: { $0.prefix(2).contains { $0.artwork == nil } })
-                else { return }
+                guard [warm.watching, warm.upcoming].contains(where: {
+                    $0.prefix(HomeWidgetStore.maximumVisibleCards).contains { $0.artwork == nil }
+                }) else { return }
             }
             let enriched = await cards(fetchArtwork: true)
             guard isCurrent() else { return }

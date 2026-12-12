@@ -73,7 +73,7 @@ struct HomeShelfView: View {
     }
 
     private func rows(limit: Int) -> some View {
-        VStack(spacing: family == .systemExtraLarge ? 12 : 7) {
+        VStack(spacing: family == .systemExtraLarge ? 12 : shelf == .watching ? 9 : 7) {
             ForEach(entry.items.dropFirst().prefix(limit)) { item in
                 target(item) {
                     ShelfRow(shelf: shelf, item: item, referenceDate: entry.date)
@@ -83,7 +83,7 @@ struct HomeShelfView: View {
             }
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, shelf == .watching ? 12 : 10)
     }
 
     private struct ReleaseWeekStrip: View {

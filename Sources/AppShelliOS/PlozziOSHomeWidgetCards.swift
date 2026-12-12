@@ -44,9 +44,10 @@ enum PlozziOSHomeWidgetCards {
         watching: [MediaItem], upcoming: [UpcomingRelease], context: Context, cache: ArtworkImageCache = .shared
     ) async -> Cards {
         let limit = HomeWidgetStore.cardLimit
-        let watchingCards = await cards(for: watching.prefix(limit).map { ($0, nil) }, context: context, cache: cache)
-        let upcomingCards = await cards(for: upcoming.prefix(limit).map { ($0.item, $0) }, context: context, cache: cache)
-        return Task.isCancelled ? ([], []) : (watchingCards, upcomingCards)
+        async let watchingCards = cards(for: watching.prefix(limit).map { ($0, nil) }, context: context, cache: cache)
+        async let upcomingCards = cards(for: upcoming.prefix(limit).map { ($0.item, $0) }, context: context, cache: cache)
+        let mapped = await (watchingCards, upcomingCards)
+        return Task.isCancelled ? ([], []) : mapped
     }
 
     private static func cards(
@@ -67,10 +68,15 @@ enum PlozziOSHomeWidgetCards {
                 title = displayText(item.title)
             }
             guard let title else { continue }
-            let subtitle = release.map { localized($0.cardCue, context.locale) }
-                ?? displayText(item.kind == .episode ? item.seasonEpisodeLabel ?? item.episodeCaptionDetail(spoilers: context.spoilers) : item.subtitle)
-            let refs = references(for: item, watching: release == nil, context: context)
-            let image = await thumbnail(refs, allowsFetch: context.allowsArtworkFetch && result.count < 2, cache: cache)
+            let remaining = release == nil ? item.resumeRemainingText : nil
+            let subtitle: String?
+            if let release { subtitle = localized(release.cardCue, context.locale) }
+            else if item.kind == .episode {
+                subtitle = displayText(item.seasonEpisodeLabel ?? item.episodeCaptionDetail(spoilers: context.spoilers))
+            } else { subtitle = remaining == nil ? displayText(item.subtitle) : nil }
+            let refs = references(for: item, watching: release == nil, lead: result.isEmpty, context: context)
+            let fetch = context.allowsArtworkFetch && result.count < HomeWidgetStore.maximumVisibleCards
+            let image = await thumbnail(refs, allowsFetch: fetch, cache: cache)
             var wordmark: Data?
             if let image, !context.spoilers.shouldHideText(for: item), !context.spoilers.shouldHideThumbnail(for: item),
                let logo = await HeroLogoPreloader.cachedCardWordmark(for: item, over: image.reference) {
@@ -80,7 +86,7 @@ enum PlozziOSHomeWidgetCards {
             result.append(HomeWidgetCard(
                 id: id, title: title, subtitle: subtitle == title ? nil : subtitle,
                 progress: release == nil ? item.resumeProgressFraction : nil,
-                remainingTime: release == nil ? item.resumeRemainingText : nil,
+                remainingTime: remaining,
                 releaseDate: release?.date, hasReleaseTime: release?.datePrecision == .dateAndTime,
                 artwork: image?.data, wordmark: wordmark,
                 destination: release == nil ? watchingDestination(for: item, context: context) : nil
@@ -115,7 +121,7 @@ enum PlozziOSHomeWidgetCards {
         return link
     }
 
-    private static func references(for item: MediaItem, watching: Bool, context: Context) -> [ArtworkReference] {
+    private static func references(for item: MediaItem, watching: Bool, lead: Bool, context: Context) -> [ArtworkReference] {
         // The widget cannot blur an episode frame safely: never export its bytes in either protection mode.
         let seriesOnly = item.kind == .episode && (context.spoilers.shouldHideThumbnail(for: item)
             || (watching && context.visibility.continueWatchingUsesSeriesArtwork))
@@ -126,6 +132,8 @@ enum PlozziOSHomeWidgetCards {
             placements = [.homeHero, .poster]
         } else if item.kind == .episode && !seriesOnly {
             placements = [.episodeThumbnail]
+        } else if lead {
+            placements = [.homeHero, .landscapeCard, .detailBackdrop, .poster]
         } else {
             placements = [.landscapeCard, .detailBackdrop, .poster]
         }
@@ -155,19 +163,31 @@ enum PlozziOSHomeWidgetCards {
         }
         for ref in refs {
             for variant in [ArtworkImageVariant.posterPreview, .posterCard, .landscapeCard, .heroPreview] {
-                if let image = cache.cachedImage(for: ref, variant: variant) { return result(image, ref) }
+                if let image = cache.cachedImage(for: ref, variant: variant), let hit = result(image, ref) { return hit }
             }
         }
-        // Only the leading cards can start a request, one reference each, serially. Other cards use warm art.
-        guard allowsFetch, !Task.isCancelled, let first = refs.first else { return nil }
-        switch first {
+        guard allowsFetch else { return nil }
+        // One request at a time per shelf; try alternate artwork without probing every source on a slow server.
+        var attempted = Set<ArtworkReference>()
+        for ref in refs {
+            guard !Task.isCancelled, attempted.count < 3 else { return nil }
+            let request: ArtworkReference
+            if case let .remote(url) = ref {
+                guard ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { continue }
+                request = .remote(ArtworkImageVariant.posterPreview.requestURL(for: url))
+            } else { request = ref }
+            guard attempted.insert(request).inserted else { continue }
+            if let image = await fetchThumbnail(request, cache: cache), let hit = result(image, ref) { return hit }
+        }
+        return nil
+    }
+
+    private static func fetchThumbnail(_ reference: ArtworkReference, cache: ArtworkImageCache) async -> UIImage? {
+        switch reference {
         case .networkFile:
-            guard let image = await cache.image(for: first, variant: .posterPreview, background: true) else { return nil }
-            return result(image, first)
+            return await cache.image(for: reference, variant: .posterPreview, background: true)
         case let .remote(url):
-            guard ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { return nil }
-            let request = URLRequest(url: ArtworkImageVariant.posterPreview.requestURL(for: url),
-                                     cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 3)
+            let request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 3)
             guard let (bytes, response) = try? await ArtworkSession.shared.bytes(for: request) else { return nil }
             defer { bytes.task.cancel() }
             let limit = 512 * 1_024
@@ -180,8 +200,8 @@ enum PlozziOSHomeWidgetCards {
                     data.append(byte)
                 }
             } catch { return nil }
-            guard !Task.isCancelled, let image = ArtworkImageCache.downsample(data, maxPixelSize: 320) else { return nil }
-            return result(image, first)
+            guard !Task.isCancelled else { return nil }
+            return ArtworkImageCache.downsample(data, maxPixelSize: 320)
         }
     }
 

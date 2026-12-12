@@ -125,20 +125,13 @@ final class HomeWidgetCardMappingTests: XCTestCase {
         XCTAssertNil(masked.artwork)
     }
 
-    func testColdArtworkRequiresOptInAndOnlyLeadingCardsReadBoundedResponses() async throws {
+    func testColdArtworkCoversVisibleQueueAndFallsBackWithoutExportingOversizedResponses() async throws {
         let bytes = image(width: 64, height: 32)
-        let urlCache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
+        let oversized = try cacheWidgetImageResponse(bytes + Data(repeating: 0, count: 512 * 1_024))
         let items = try (0...HomeWidgetStore.cardLimit).map { index in
-            let url = try XCTUnwrap(URL(string: "https://widget-art.invalid/\(UUID()).png"))
-            let request = URLRequest(url: url)
-            let data = index == 1 ? bytes + Data(repeating: 0, count: 512 * 1_024) : bytes
-            let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: [
-                "Content-Type": "image/png", "Content-Length": String(data.count), "Cache-Control": "max-age=3600"
-            ]))
-            urlCache.storeCachedResponse(.init(response: response, data: data, storagePolicy: .allowedInMemoryOnly),
-                                         for: request)
-            addTeardownBlock { urlCache.removeCachedResponse(for: request) }
-            return MediaItem(id: "movie-\(index)", title: "Movie \(index)", kind: .movie, posterURL: url)
+            let poster = index == 1 ? oversized : try cacheWidgetImageResponse(bytes)
+            return MediaItem(id: "movie-\(index)", title: "Movie \(index)", kind: .movie,
+                             posterURL: poster, backdropURL: index == 3 ? oversized : nil)
         }
 
         let cacheOnly = await PlozziOSHomeWidgetCards.make(watching: items, upcoming: [],
@@ -146,8 +139,7 @@ final class HomeWidgetCardMappingTests: XCTestCase {
         XCTAssertEqual(cacheOnly.watching.count, HomeWidgetStore.cardLimit)
         XCTAssertTrue(cacheOnly.watching.allSatisfy { $0.artwork == nil })
         let limited = await PlozziOSHomeWidgetCards.make(watching: items, upcoming: [], context: .init())
-        XCTAssertNotNil(try XCTUnwrap(limited.watching.first).artwork)
-        XCTAssertTrue(limited.watching.dropFirst().allSatisfy { $0.artwork == nil })
+        XCTAssertEqual(limited.watching.map { $0.artwork != nil }, [true, false, true, true, true, false, false, false])
 
         let cancelled = await Task {
             withUnsafeCurrentTask { $0?.cancel() }
@@ -173,6 +165,7 @@ final class HomeWidgetCardMappingTests: XCTestCase {
             XCTAssertNotNil(loaded)
         }
         var item = MediaItem(id: "film", title: "Film", kind: .movie, posterURL: poster, backdropURL: backdrop)
+        item.artworkSelections = [.init(placement: .landscapeCard, references: [.remote(poster)])]
         item.logoURL = logo
         let release = UpcomingRelease(id: "new", titleKey: "film", item: item, date: .now, datePrecision: .dateOnly,
                                       kind: .digital, interests: [.watchlist])
@@ -182,7 +175,9 @@ final class HomeWidgetCardMappingTests: XCTestCase {
         XCTAssertNil(try XCTUnwrap(cold.watching.first).wordmark)
         let warmed = await HeroLogoPipeline.shared.preparedLogo(for: .remote(logo))
         XCTAssertNotNil(warmed)
-        let cards = await PlozziOSHomeWidgetCards.make(watching: [item], upcoming: [release], context: context, cache: cache)
+        var queued = item
+        queued.id = "queued"
+        let cards = await PlozziOSHomeWidgetCards.make(watching: [item, queued], upcoming: [release], context: context, cache: cache)
         for card in [try XCTUnwrap(cards.watching.first), try XCTUnwrap(cards.upcoming.first)] {
             let bitmap = try XCTUnwrap(UIImage(data: try XCTUnwrap(card.artwork))?.cgImage)
             XCTAssertGreaterThan(bitmap.width, bitmap.height)
@@ -190,6 +185,10 @@ final class HomeWidgetCardMappingTests: XCTestCase {
             XCTAssertEqual(Array(mark.prefix(4)), [137, 80, 78, 71])
             XCTAssertLessThanOrEqual(mark.count, 32 * 1_024)
         }
+        let row = try XCTUnwrap(cards.watching.last)
+        let rowImage = try XCTUnwrap(UIImage(data: try XCTUnwrap(row.artwork))?.cgImage)
+        XCTAssertEqual(rowImage.width, 90)
+        XCTAssertNil(row.wordmark)
         item.backdropURL = nil
         let titled = await PlozziOSHomeWidgetCards.make(watching: [item], upcoming: [], context: context, cache: cache)
         XCTAssertNil(try XCTUnwrap(titled.watching.first).wordmark)
@@ -203,6 +202,20 @@ final class HomeWidgetCardMappingTests: XCTestCase {
             UIColor.red.setFill()
             context.fill(CGRect(origin: .zero, size: size))
         }
+    }
+}
+
+extension XCTestCase {
+    func cacheWidgetImageResponse(_ data: Data) throws -> URL {
+        let cache = try XCTUnwrap(ArtworkSession.shared.configuration.urlCache)
+        let url = try XCTUnwrap(URL(string: "https://widget-art.invalid/\(UUID()).png"))
+        let request = URLRequest(url: url)
+        let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: [
+            "Content-Type": "image/png", "Content-Length": String(data.count), "Cache-Control": "max-age=3600"
+        ]))
+        cache.storeCachedResponse(.init(response: response, data: data, storagePolicy: .allowedInMemoryOnly), for: request)
+        addTeardownBlock { cache.removeCachedResponse(for: request) }
+        return url
     }
 }
 #endif

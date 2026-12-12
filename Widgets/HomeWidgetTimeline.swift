@@ -111,7 +111,7 @@ struct ShelfProvider: TimelineProvider {
         case .systemSmall: 1
         case .systemMedium: 2
         case .systemLarge: shelf == .watching ? 4 : 3
-        default: 5
+        default: HomeWidgetStore.maximumVisibleCards
         }
         // Keep Upcoming's bounded reserve so releases can advance offline.
         // Decode each thumbnail once even if it appears in several entries.

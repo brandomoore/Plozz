@@ -9,7 +9,7 @@ struct ResumeCard: View {
 
     var body: some View {
         if featured && renderingMode == .fullColor && !typeSize.isAccessibilitySize {
-            ShelfArtworkView(artwork: item.artwork, symbol: WidgetShelf.watching.symbol)
+            ShelfArtworkView(artwork: item.artwork, symbol: "film")
                 .overlay { ShelfScrim() }
                 .overlay(alignment: .bottomLeading) {
                     ResumeCaption(item: item, featured: true)
@@ -19,7 +19,7 @@ struct ResumeCard: View {
         } else {
             VStack(alignment: .leading, spacing: 6) {
                 if !typeSize.isAccessibilitySize {
-                    ShelfArtworkView(artwork: item.artwork, symbol: WidgetShelf.watching.symbol)
+                    ShelfArtworkView(artwork: item.artwork, symbol: "film")
                         .aspectRatio(16 / 9, contentMode: .fit)
                         .overlay(alignment: .leading) {
                             if renderingMode == .fullColor, case let .thumbnail(mark) = item.wordmark {
@@ -44,28 +44,28 @@ private struct ResumeCaption: View {
     var body: some View {
         VStack(alignment: .leading, spacing: featured ? 5 : 3) {
             if featured, case let .thumbnail(mark) = item.wordmark {
-                CardWordmark(image: mark, maxWidth: 184, maxHeight: 55)
+                CardWordmark(image: mark, maxWidth: 156, maxHeight: 46)
             } else {
                 Text(verbatim: item.title)
-                    .font(featured ? .title2.bold() : .subheadline.weight(.semibold))
+                    .font(featured ? .headline : .subheadline.weight(.semibold))
                     .lineLimit(featured || typeSize.isAccessibilitySize ? 2 : 1)
             }
-            HStack(spacing: 5) {
-                Image(systemName: "play.fill").font(.caption2.weight(.bold))
-                if let progress = item.progress {
-                    ShelfProgressTrack(progress: progress).frame(width: featured ? 40 : 25)
-                }
+            if let remaining = item.remainingTime {
+                let timeLeft = Text("\(remaining) left")
                 ViewThatFits(in: .horizontal) {
-                    if let subtitle = item.subtitle, let remaining = item.remainingTime {
-                        Text("\(subtitle) · \(remaining)").fixedSize()
+                    if let subtitle = item.subtitle {
+                        Text("\(subtitle) · \(timeLeft)").fixedSize()
                     }
-                    if let text = item.subtitle ?? item.remainingTime {
-                        Text(verbatim: text).lineLimit(1)
-                    }
+                    timeLeft.lineLimit(1)
                 }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            } else if let subtitle = item.subtitle {
+                Text(verbatim: subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-            .font(.caption.weight(.medium))
-            .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -160,8 +160,8 @@ struct ShelfRow: View {
     var body: some View {
         HStack(spacing: 11) {
             if !typeSize.isAccessibilitySize {
-                ShelfArtworkView(artwork: item.artwork, symbol: shelf.symbol)
-                    .frame(width: 78, height: 44)
+                ShelfArtworkView(artwork: item.artwork, symbol: shelf == .watching ? "film" : shelf.symbol)
+                    .frame(width: shelf == .watching ? 86 : 78, height: shelf == .watching ? 48 : 44)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
             if shelf == .watching {
@@ -186,21 +186,6 @@ private struct ShelfScrim: View {
             .init(color: .black.opacity(contrast == .increased ? 0.7 : 0.28), location: 0.60),
             .init(color: .black.opacity(0.94), location: 1)
         ], startPoint: .top, endPoint: .bottom)
-    }
-}
-
-private struct ShelfProgressTrack: View {
-    let progress: Double
-
-    var body: some View {
-        GeometryReader { geometry in
-            Capsule().opacity(0.34)
-                .overlay(alignment: .leading) {
-                    Capsule().frame(width: progress > 0 ? max(4, geometry.size.width * progress) : 0)
-                }
-        }
-        .frame(height: 4)
-        .accessibilityHidden(true)
     }
 }
 
