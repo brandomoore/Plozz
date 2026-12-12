@@ -180,6 +180,13 @@ the published integration commit omitted it. Its history has not been rewritten.
   [#418](https://github.com/brandomoore/Plozz/pull/418), integrated in
   [808dcd7f18](https://github.com/brandomoore/Plozz/commit/808dcd7f1803a90681d4e3de8fece80d905ce9a1).
 
+## tobiasosDev
+
+1 merged or adopted PR. [Profile](https://github.com/tobiasosDev)
+
+- Faster Apple TV startup, Home row navigation, poster rendering and season
+  browsing: [#598](https://github.com/brandomoore/Plozz/pull/598).
+
 ## Keeping credit intact
 
 Original authorship remains in the retained contributor commits for directly

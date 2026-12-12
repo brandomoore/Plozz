@@ -131,8 +131,11 @@ final class MultiServerNetworkPerformanceTests: XCTestCase {
                 let id = "\(namespace)-\(index)"
                 let fixture = try NetworkHomeResponses(id: id, libraries: libraries, overviewBytes: overviewBytes)
                 let server = try LoopbackHTTPServer { request in
-                    await wire.begin(index: index, detail: request.target.contains("/Items/movie-0"))
-                    let response = fixture.response(request)
+                    let components = URLComponents(string: "http://localhost" + request.target)
+                    let projectedDetail = components?.path.hasSuffix("/Items") == true
+                        && components?.queryItems?.contains(URLQueryItem(name: "Ids", value: "movie-0")) == true
+                    await wire.begin(index: index, detail: projectedDetail || components?.path.hasSuffix("/Items/movie-0") == true)
+                    let response = fixture.response(components, projectedDetail: projectedDetail)
                     do { try await Task.sleep(for: adverse && index == 0 ? .milliseconds(300) : delay) }
                     catch is CancellationError {
                         await wire.end(bytes: 0, unexpected: false)
@@ -209,6 +212,7 @@ private struct NetworkHomeResponses: Sendable {
     let latest: Data
     let resume: Data
     let detail: Data
+    let projectedDetail: Data
 
     init(id: String, libraries: Int, overviewBytes: Int) throws {
         self.id = id
@@ -225,14 +229,15 @@ private struct NetworkHomeResponses: Sendable {
         latest = try JSONSerialization.data(withJSONObject: items)
         resume = try JSONSerialization.data(withJSONObject: ["Items": items, "TotalRecordCount": items.count])
         detail = try JSONSerialization.data(withJSONObject: items[0])
+        projectedDetail = try JSONSerialization.data(withJSONObject: ["Items": [items[0]]])
     }
 
-    func response(_ request: LoopbackHTTPServer.Request) -> LoopbackHTTPServer.Response {
-        let components = URLComponents(string: "http://localhost" + request.target)
+    func response(_ components: URLComponents?, projectedDetail: Bool) -> LoopbackHTTPServer.Response {
         let path = components?.path ?? ""
         if path.hasSuffix("/System/Info/Public") { return .json(#"{"Id":"\#(id)","ServerName":"Fixture"}"#) }
         if path.hasSuffix("/Views") { return .init(body: views) }
         if path.hasSuffix("/Items/movie-0") { return .init(body: detail) }
+        if projectedDetail { return .init(body: self.projectedDetail) }
         if path.hasSuffix("/Items/Latest") { return .init(body: latest) }
         if path.hasSuffix("/Items/Resume") { return .init(body: resume) }
         if path.hasSuffix("/Shows/NextUp") { return .json(#"{"Items":[],"TotalRecordCount":0}"#) }
