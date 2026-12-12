@@ -160,8 +160,10 @@ household multi-user UI on top of `CoreModels.ProfileStore`.
   can become the selected viewer; choosing everyone seeds it with the Home
   admin when present.
   A same-server reconnect restores the previous bindings and source choices,
-  even when the initiating profile was not one of them. A batch that includes
-  another, new server asks only about the new server. Unavailable membership
+  even when the initiating profile was not one of them. **Add Source** is
+  different: selecting a household server that isn't connected to this viewer
+  opens its normal Plex Home choice, or library selection if there's no Home.
+  Servers already connected to the viewer keep their choices. Unavailable membership
   storage, a failed Home-user lookup, a changed initiating profile, and a
   stale server credential do not authorize an owner sign-in.
   Import preserves existing profiles and their customization. New profiles have

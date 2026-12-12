@@ -276,7 +276,7 @@ final class AppAdmissionIntegrationTests: XCTestCase {
             await MainActor.run { app.skipFirstProfileSource(generation: generation) }
             return []
         }
-        let request = app.plexHomeUsers.beginOnboarding(accountIDs: ["media-account"], forNewProfile: true)
+        let request = app.plexHomeUsers.beginOnboarding(accountIDs: ["media-account"], intent: .profileSetup)
         do {
             _ = try await app.plexHomeUsers.prepareOnboarding(request, isFirstRun: false)
             XCTFail("A Plex lookup that finishes after Not Now must not connect the account.")
@@ -309,6 +309,47 @@ final class AppAdmissionIntegrationTests: XCTestCase {
         XCTAssertEqual(pending.applyToAccountIDs, [account.id])
         XCTAssertEqual(harness.accounts.loadAccounts().count, 1)
         XCTAssertTrue(app.accountsProviders.activeAccountIDs.isEmpty)
+    }
+
+    func testAddingAnotherProfilesPlexServerFromSettingsConnectsTheCurrentViewer() async throws {
+        let harness = try makeHarness(profileSetupComplete: true, withAccount: true, accountProvider: .plex)
+        let app = harness.state
+        let login = try XCTUnwrap(harness.accounts.loadAccounts().first)
+        let original = harness.profiles.activeProfileID
+        harness.profiles.setActiveAccountIDs([login.id], for: original)
+        let profile = harness.profiles.add(name: "Local viewer", isAwaitingSetup: false)
+        harness.profiles.clearActiveAccountIDs(for: profile.id)
+        harness.profiles.select(profile.id)
+        let viewer = PlexHomeUser(id: "managed", name: "Managed", requiresPIN: true)
+        app.plexHomeUsers.plexHomeUsersFetch = { _, _ in [viewer] }
+        app.plexHomeUsers.plexHomeUserSwitch = { _, pin, _, _ in
+            XCTAssertEqual(pin, "2468")
+            return "viewer-cloud"
+        }
+        app.plexHomeUsers.plexServerTokenResolve = { _, _, _ in "viewer-server" }
+        app.bootstrap()
+        app.addAccount()
+        XCTAssertTrue(app.didAuthenticate(login.session(token: "test-token")))
+        let choice = try await waitForPlexChooser(in: app)
+        XCTAssertEqual(choice.applyToAccountIDs, [login.id])
+        XCTAssertTrue(app.accountsProviders.navigationAccounts.isEmpty)
+        XCTAssertTrue(app.selectPlexUserDuringOnboarding(viewer))
+        await app.plexHomeUsers.waitForPlexPINRequirementCheck()
+        XCTAssertEqual(app.state, .onboarding(.selectLibraries, canReturnToApp: true))
+        XCTAssertNil(app.plexHomeUsers.resolvedToken(for: login.id))
+        app.confirmLibrarySelection()
+        XCTAssertEqual(app.pendingLibrarySelectionAccountIDs, [login.id])
+        app.plexHomeUsers.submitPlexPIN("2468")
+        await app.plexHomeUsers.waitForPlexPINRequirementCheck()
+        app.confirmLibrarySelection()
+        XCTAssertEqual(app.state, .ready)
+        XCTAssertEqual(harness.profiles.activeProfileID, profile.id)
+        XCTAssertEqual(try harness.profiles.confirmedSourceMembership(for: profile.id), [login.id])
+        XCTAssertEqual(app.accountsProviders.navigationAccounts.map(\.id), [login.id])
+        XCTAssertEqual(app.plexHomeUsers.resolvedToken(for: login.id), "viewer-server")
+        XCTAssertEqual(try harness.profiles.confirmedSourceMembership(for: original), [login.id])
+        XCTAssertNil(harness.profiles.profiles.first { $0.id == original }?.homeUserBinding(forPlexAccount: login.id))
+        XCTAssertEqual(harness.accounts.loadAccounts().map(\.id), [login.id])
     }
 
     func testPlexEnrollmentAfterAnUnreadableLaunchPreservesTheHouseholdAndRequiresItsPIN() async throws {

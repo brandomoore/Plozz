@@ -726,6 +726,54 @@ final class PlexHomeUsersModelTests: XCTestCase {
         }
     }
 
+    func testAddingSeveralServersWithAnEmptyRosterCannotGrantOwnerAccessToAProtectedSibling() async throws {
+        let (model, hub, profiles) = try makeModel(accountIDs: ["new", "protected"], samePlexLogin: true)
+        let viewer = profiles.activeProfileID
+        profiles.setActiveAccountIDs([], for: viewer)
+        let other = profiles.add(name: "Other", activeAccountIDs: ["protected"], plexHomeUserBindings: [
+            "protected": .init(homeUserID: "managed", name: "Managed", requiresPIN: true)
+        ])
+        hub.refreshActiveAccountSelection()
+        model.plexHomeUsersFetch = { _, _ in [] }
+        let request = model.beginOnboarding(accountIDs: ["new", "protected"], intent: .addSource)
+        do {
+            _ = try await model.prepareOnboarding(request, isFirstRun: false)
+            XCTFail("An empty roster must not grant either connection in this batch.")
+        } catch let error as AppError {
+            XCTAssertEqual(error, .unauthorized)
+        }
+        XCTAssertEqual(try profiles.confirmedSourceMembership(for: viewer), [])
+        XCTAssertEqual(try profiles.confirmedSourceMembership(for: other.id), ["protected"])
+        XCTAssertNil(model.resolvedToken(for: "protected"))
+    }
+
+    func testAddingKnownServerCannotGrantOwnerAccessWhenASavedHomeBindingChangesDuringLookup() async throws {
+        let store = ProfileStore(defaults: makeDefaults())
+        let (model, hub, profiles) = try makeModel(accountIDs: ["shared"], profileStore: store)
+        let viewer = profiles.activeProfileID
+        profiles.setActiveAccountIDs([], for: viewer)
+        let other = profiles.add(name: "Other", activeAccountIDs: ["shared"])
+        hub.refreshActiveAccountSelection()
+        model.plexHomeUsersFetch = { _, _ in
+            await MainActor.run {
+                let changed = other.settingHomeUserBinding(
+                    .init(homeUserID: "managed", name: "Managed", requiresPIN: true), forPlexAccount: "shared"
+                )
+                store.saveProfiles(profiles.profiles.map { $0.id == other.id ? changed : $0 })
+            }
+            return []
+        }
+        let request = model.beginOnboarding(accountIDs: ["shared"], intent: .addSource)
+        do {
+            _ = try await model.prepareOnboarding(request, isFirstRun: false)
+            XCTFail("An empty Home response must not override a newer household binding.")
+        } catch let error as AppError {
+            XCTAssertEqual(error, .conflict)
+        }
+        XCTAssertEqual(try profiles.confirmedSourceMembership(for: viewer), [])
+        XCTAssertNil(model.resolvedToken(for: "shared"))
+    }
+
     func testRosterFailureAndViewerRoundTripDuringLookupCannotConnectTheOwner() async throws {
         for roundTrip in [true, false] {
             let (model, hub, profiles) = try makeModel(accountIDs: ["new"])

@@ -3438,11 +3438,7 @@ final class PlozziOSAppModel {
                         guideAccountIDs.append(account.id)
                     }
                 }
-                if account.server.provider == .plex {
-                    if try isConnectingFirstProfileSource || accountsProviders.needsPlexConnectionDecision(for: account.id) {
-                        addedAccounts.append(account)
-                    }
-                } else {
+                if !addedAccounts.contains(where: { $0.id == account.id }) {
                     addedAccounts.append(account)
                 }
             }
@@ -3628,7 +3624,9 @@ final class PlozziOSAppModel {
             )
             return
         }
-        let request = plexHomeUsers.beginOnboarding(accountIDs: plexAccounts.map(\.id), forNewProfile: isConnectingFirstProfileSource)
+        let intent: PlexHomeUsersModel.OnboardingIntent = isConnectingFirstProfileSource ? .profileSetup
+            : isManagedServerPresentationActive ? .addSource : .restoreConnections
+        let request = plexHomeUsers.beginOnboarding(accountIDs: plexAccounts.map(\.id), intent: intent)
         Task {
             do {
                 let route = try await plexHomeUsers.prepareOnboarding(
