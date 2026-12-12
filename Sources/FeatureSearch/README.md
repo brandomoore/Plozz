@@ -162,8 +162,13 @@ catalog query. Recheck the public SDK before claiming full Siri AI support.
 
 ## Candidate retrieval
 
-Plex uses typed search hubs when supported, with bounded flat-feed and exact
-movie/show fallbacks for crowded responses. A restricted search excludes
+Plex uses typed search hubs when supported. Even a short page can contain
+episodes and incidental matches but omit the film. For terms of three or more
+characters with no whole movie/show title, or competing movie and series
+prefixes in the hubs, Search checks a bounded library title page. An exact
+title still wins; for equally strong leading titles on that page, films keep
+their Plex title order ahead of series. Crowded and legacy feeds retain
+separate movie/show lookup budgets. A restricted search excludes
 unattributed Plex hits. Jellyfin and Emby retain their ordinary single search
 for short pages; on a saturated page, type-scoped requests can recover films
 and series without dropping the selected library's `ParentId`. Silo keeps its

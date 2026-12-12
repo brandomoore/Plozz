@@ -582,9 +582,9 @@ public struct PlexClient: Sendable {
         ).MediaContainer.Metadata ?? []
     }
 
-    func libraryCandidates(titles: [String], type: Int) async throws -> [PlexMetadata] {
+    func libraryCandidates(titles: [String], types: [Int]) async throws -> [PlexMetadata] {
         let query = containerQuery(start: 0, size: 100) + [
-            URLQueryItem(name: "type", value: String(type)),
+            URLQueryItem(name: "type", value: types.map(String.init).joined(separator: ",")),
             URLQueryItem(name: "title", value: titles.joined(separator: ","))
         ]
         return try await decode(PlexMediaContainerResponse.self,

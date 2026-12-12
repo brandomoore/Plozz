@@ -855,6 +855,10 @@ final class SettingsInteractionTests: XCTestCase {
                 XCTAssertGreaterThan(heading.frame.midY, back.frame.midY)
                 XCTAssertLessThan(heading.frame.maxY, field.frame.minY)
                 XCTAssertFalse(app.keyboards.firstMatch.exists)
+                field.tap()
+                field.typeText("Orbit")
+                XCTAssertTrue(app.buttons["search-result-account:navigation-library:orbit"].waitForExistence(timeout: 8),
+                              "A query typed inside More must reach the provider and display its matching movie.")
             }
             back.tap()
             XCTAssertTrue(app.navigationBars["More"].waitForExistence(timeout: 5), app.debugDescription)

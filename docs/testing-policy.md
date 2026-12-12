@@ -651,6 +651,8 @@ last-destination safeguard, and iPhone overflow labels when six tabs are enabled
 On compact layouts with overflow, UIKit's More list pushes the existing tab
 stacks. Check placement before selecting a row: Search should already use its
 subpage header, and the same placement should survive the push and return.
+Typing in Search opened from More must reach results or the empty state even
+when UIKit pushes the page without changing the SwiftUI tab selection.
 A pending More row selection must not push another page once the list has left
 or while it is returning. After Back settles, the same row must open again.
 More uses the same page background as Search, including the flat fill when
