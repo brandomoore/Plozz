@@ -31,6 +31,9 @@ struct SeerDiscoverResult: Decodable {
     var releaseDate: String?
     var firstAirDate: String?
     var popularity: Double?
+    var genreIds: [Int]?
+    var originCountry: [String]?
+    var voteCount: Int?
     var mediaInfo: SeerMediaInfo?
     var adult: Bool?
     var profilePath: String?
@@ -39,7 +42,7 @@ struct SeerDiscoverResult: Decodable {
     enum CodingKeys: String, CodingKey {
         case id, mediaType, title, name, originalTitle, originalName
         case overview, posterPath, backdropPath, releaseDate, firstAirDate, mediaInfo, adult, popularity
-        case profilePath, knownFor
+        case profilePath, knownFor, genreIds, originCountry, voteCount
     }
 
     init(from decoder: Decoder) throws {
@@ -58,6 +61,9 @@ struct SeerDiscoverResult: Decodable {
         releaseDate = try c.decodeIfPresent(String.self, forKey: .releaseDate)
         firstAirDate = try c.decodeIfPresent(String.self, forKey: .firstAirDate)
         popularity = try c.decodeIfPresent(Double.self, forKey: .popularity)
+        genreIds = try c.decodeIfPresent([Int].self, forKey: .genreIds)
+        originCountry = try c.decodeIfPresent([String].self, forKey: .originCountry)
+        voteCount = try c.decodeIfPresent(Int.self, forKey: .voteCount)
         mediaInfo = try c.decodeIfPresent(SeerMediaInfo.self, forKey: .mediaInfo)
         adult = try c.decodeIfPresent(Bool.self, forKey: .adult)
         profilePath = try c.decodeIfPresent(String.self, forKey: .profilePath)
