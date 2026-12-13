@@ -672,6 +672,7 @@ final class VideoPresentationView: UIView {
             source.clipsToBounds = true
             addSubview(topReplicas)
             layer.insertSublayer(glow, at: 0)
+            glow.opacity = 0
             glow.startPoint = CGPoint(x: 0, y: 0.5)
             glow.endPoint = CGPoint(x: 1, y: 0.5)
             topReplicas.addSubview(replicas)
@@ -701,25 +702,7 @@ final class VideoPresentationView: UIView {
 
         func updateDarkReflection(isActive: Bool, animated: Bool = true) {
             let target: Float = isActive || lightAppearance ? 1 : 0
-            let animates = animated && !UIAccessibility.isReduceMotionEnabled
-            guard surroundingVisibility.opacity != target else {
-                if !animates { surroundingVisibility.removeAllAnimations() }
-                return
-            }
-            let current = surroundingVisibility.presentation()?.opacity ?? surroundingVisibility.opacity
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            surroundingVisibility.opacity = target
-            CATransaction.commit()
-            guard animates else {
-                surroundingVisibility.removeAllAnimations()
-                return
-            }
-            let transition = CABasicAnimation(keyPath: "opacity")
-            transition.fromValue = current
-            transition.toValue = target
-            transition.duration = 0.6
-            surroundingVisibility.add(transition, forKey: "visibility")
+            surroundingVisibility.setVideoGlowOpacity(target, animated: animated && !UIAccessibility.isReduceMotionEnabled)
         }
 
         func updateColors(_ samples: [SIMD4<Float>], animated: Bool = true) {

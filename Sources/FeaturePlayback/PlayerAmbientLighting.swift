@@ -1,6 +1,10 @@
 #if os(iOS) || os(tvOS)
 import UIKit
 
+enum VideoGlowTiming {
+    static let fadeIn: TimeInterval = 3
+}
+
 /// A palette for the margins only. Never filter, resize, or duplicate the playing surface.
 @MainActor
 final class PlayerAmbientLighting {
@@ -13,10 +17,10 @@ final class PlayerAmbientLighting {
 
     init() {
         let gradient = layer
-        sampler = VideoPreviewColorSampler { [weak gradient] in gradient?.updateVideoColors($0) }
+        sampler = VideoPreviewColorSampler { [weak gradient] in gradient?.updateVideoColors($0, visibleOpacity: 0.38) }
         layer.startPoint = CGPoint(x: 0, y: 0.5)
         layer.endPoint = CGPoint(x: 1, y: 0.5)
-        layer.opacity = 0.38
+        layer.opacity = 0
         layer.zPosition = 1
         layer.mask = margins
         margins.fillRule = .evenOdd
@@ -76,26 +80,51 @@ final class PlayerAmbientLighting {
     }
 }
 
+extension CALayer {
+    @MainActor
+    func setVideoGlowOpacity(_ target: Float, animated: Bool) {
+        guard opacity != target else {
+            if !animated { removeAnimation(forKey: "visibility") }
+            return
+        }
+        let current = animation(forKey: "visibility") == nil ? opacity : presentation()?.opacity ?? opacity
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        opacity = target
+        CATransaction.commit()
+        guard animated else { removeAnimation(forKey: "visibility"); return }
+        let transition = CABasicAnimation(keyPath: "opacity")
+        transition.fromValue = current
+        transition.toValue = target
+        transition.duration = target > 0 ? VideoGlowTiming.fadeIn : 0.6
+        transition.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        add(transition, forKey: "visibility")
+    }
+}
+
 extension CAGradientLayer {
     @MainActor
-    func updateVideoColors(_ samples: [SIMD4<Float>], animated: Bool = true) {
+    func updateVideoColors(_ samples: [SIMD4<Float>], visibleOpacity: Float = 1, animated: Bool = true) {
+        let animates = animated && !UIAccessibility.isReduceMotionEnabled
+        let wasVisible = opacity > 0 || (animation(forKey: "visibility") != nil && (presentation()?.opacity ?? 0) > 0)
+        // Palette updates must not restart or shorten the visibility ramp.
+        let hasLight = !samples.isEmpty && (opacity > 0 || samples.contains { $0.w > 0 })
+        setVideoGlowOpacity(hasLight ? visibleOpacity : 0, animated: animates)
+        if samples.isEmpty && animates { return }
         let next = samples.map {
             UIColor(red: CGFloat($0.x), green: CGFloat($0.y), blue: CGFloat($0.z), alpha: CGFloat($0.w)).cgColor
         }
         let previous = colors as? [CGColor] ?? []
-        let animates = animated && !UIAccessibility.isReduceMotionEnabled
-        let transparent = { (colors: [CGColor]) in colors.map { UIColor(cgColor: $0).withAlphaComponent(0).cgColor } }
-        let target = next.isEmpty && animates ? transparent(previous) : next
-        if animates, previous == target { return }
+        if animates, previous == next { return }
         let displayed = presentation()?.colors as? [CGColor] ?? previous
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        colors = target.isEmpty ? nil : target
+        colors = next.isEmpty ? nil : next
         CATransaction.commit()
-        guard animates, !target.isEmpty else { removeAllAnimations(); return }
+        guard animates, wasVisible, !displayed.isEmpty, !next.isEmpty else { removeAnimation(forKey: "colors"); return }
         let transition = CABasicAnimation(keyPath: "colors")
-        transition.fromValue = displayed.isEmpty ? transparent(target) : displayed
-        transition.toValue = target
+        transition.fromValue = displayed
+        transition.toValue = next
         transition.duration = 0.6
         add(transition, forKey: "colors")
     }

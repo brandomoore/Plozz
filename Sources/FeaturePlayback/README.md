@@ -403,12 +403,12 @@ software-frame access only for its current, ready source; direct-decoder tests
 alone do not cover this Live TV integration boundary.
 Pictures with space on both horizontal sides use the shared content corner radius.
 The glow follows the page theme independently of dark player controls. Dark pages
-retain their original reflection treatment without sampling, fading its surrounding
-mask in and out over 0.6 seconds without changing the playing picture's opacity.
+retain their original reflection treatment without sampling. Only the surrounding
+mask fades; the playing picture's opacity does not change.
 Both appearances keep reflection bounds during channel changes and retarget
-interrupted fades from the currently displayed state. Glow colors fade
-in, out, and between palettes over 0.6 seconds, retargeting from their currently
-displayed colors if interrupted. Channel changes stop sampling immediately but
+interrupted fades from the currently displayed state. Both start their three-second
+fade-in without a dwell delay and fade out over 0.6 seconds. Sampled colors
+crossfade over 0.6 seconds without restarting the reveal. Channel changes stop sampling immediately but
 keep the light-mode glow's bounds while its old colors fade out; no decoded
 frame is retained for the fade. Reduce Motion disables these color animations.
 Leaving the visible inline presentation clears its colors and animations immediately.
@@ -423,11 +423,10 @@ the unchanged outer blur keeps a similarly broad, gradual tail into the surround
 black without changing picture size.
 It reuses the same 2 Hz, 24-by-14-pixel color sampler
 and native/software frame access. Neutral footage uses a faint neutral glow.
-The indicator waits for one second of continuous activation before fading in.
-Moving away cancels that pending activation and starts fading the old glow out
-immediately. Fade-in takes three seconds; fade-out and palette changes retain
+The indicator starts fading in as soon as the video becomes audible and fades out
+when another video takes over. Fade-in takes three seconds; fade-out and palette changes retain
 their 1.5-second duration, retargeting from their displayed state without resizing
-or replacing the renderer. Audio changes immediately; only the glow waits.
+or replacing the renderer.
 Moving focus to the toolbar leaves it
 on the audible video.
 When the video is not visibly focused, a rim uses a brighter tint of
@@ -487,8 +486,10 @@ preview and multiview effects. The glow falls off over a distance relative to th
 screen, not the width of each bar: narrow bars stay lit to the edge, while wider
 bars have room to darken gradually. The player uses its displayed video bounds and,
 on supported engines, its existing active-picture detector for bars encoded in
-the video. No color sampler runs when the picture fills the player. Reduce
-Transparency disables the effect; Reduce Motion disables palette crossfades.
+the video. No color sampler runs when the picture fills the player. The first
+sampled color starts the same three-second fade-in as Live TV, with no dwell delay;
+later colors change without restarting it. Reduce Transparency disables the
+effect; Reduce Motion shows the sampled colors without animation.
 
 **Continue Watching** uses Home's visible row and profile-scoped artwork, label,
 and playback-detail preferences. Artwork + logo, thumbnails and portrait posters

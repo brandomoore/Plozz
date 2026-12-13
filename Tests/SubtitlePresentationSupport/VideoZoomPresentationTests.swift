@@ -121,7 +121,6 @@ final class VideoZoomPresentationTests: XCTestCase {
                                format: .RGBAf, colorSpace: CGColorSpaceCreateDeviceRGB())
             return (value[0] + value[1] + value[2]) / 3
         }
-        try await Task.sleep(for: .milliseconds(1300))
         for scale: CGFloat in [1, 2] {
             let borderPixels = 2 + Int(scale)
             let samplePixels = 0..<(borderPixels + 3)
@@ -178,7 +177,7 @@ final class VideoZoomPresentationTests: XCTestCase {
         try await assertAudioGlowTransitions(reduceMotion: false)
     }
 
-    func testAudioGlowKeepsItsDwellDelayButSkipsFadesWithReducedMotion() async throws {
+    func testAudioGlowAppearsImmediatelyWithoutFadesWithReducedMotion() async throws {
         try await assertAudioGlowTransitions(reduceMotion: true)
     }
 
@@ -192,10 +191,12 @@ final class VideoZoomPresentationTests: XCTestCase {
             let surface: UIView
             let glow: VideoAudioGlowState
             let active: Bool
+            let glowID: Int
             var body: some View {
                 Surface(view: surface)
                     .videoCardFocusSurface { focused in
                         VideoAudioGlow(state: glow, isActive: active, cornerRadius: 20, isFocused: focused)
+                            .id(glowID)
                     }
                     .environment(\.videoCardFocus, VideoCardFocus(
                         identifier: "audio-glow-test", title: "Video", audible: active, presentsEffect: true,
@@ -212,8 +213,12 @@ final class VideoZoomPresentationTests: XCTestCase {
         let surface = UIView()
         surface.backgroundColor = .blue
         let glow = VideoAudioGlowState()
-        let fixture = { (active: Bool) in
-            Fixture(surface: surface, glow: glow, active: active)
+        if !reduceMotion {
+            // A decoded palette makes the first part of the ramp measurable in the 8-bit window snapshot.
+            glow.updatePalette(Array(repeating: SIMD4<Float>(0.6, 0.8, 1, 0.9), count: 3))
+        }
+        func fixture(_ active: Bool, glowID: Int = 0) -> some View {
+            Fixture(surface: surface, glow: glow, active: active, glowID: glowID)
                 .environment(\._accessibilityReduceMotion, reduceMotion)
         }
         let host = UIHostingController(rootView: fixture(false))
@@ -246,16 +251,13 @@ final class VideoZoomPresentationTests: XCTestCase {
         let initial = try edgeIntensity()
         host.rootView = fixture(true)
         try await Task.sleep(for: .milliseconds(650))
-        XCTAssertEqual(try edgeIntensity(), initial, accuracy: 0.001,
-                       "A newly audible picture must wait before showing its glow.")
-        try await Task.sleep(for: .milliseconds(1250))
         let entering = try edgeIntensity()
-        try await Task.sleep(for: .milliseconds(800))
+        XCTAssertGreaterThan(entering, initial, "The glow must already be visible during the former one-second dwell.")
+        try await Task.sleep(for: .milliseconds(1050))
         let midway = try edgeIntensity()
         try await Task.sleep(for: .milliseconds(1700))
         let active = try edgeIntensity()
         if !reduceMotion {
-            XCTAssertGreaterThan(entering, initial)
             XCTAssertGreaterThan(midway, entering)
             XCTAssertGreaterThan(active, midway, "The three-second fade-in must continue beyond its old 1.5-second duration.")
         } else {
@@ -273,7 +275,8 @@ final class VideoZoomPresentationTests: XCTestCase {
         XCTAssertGreaterThan(active - inactive, 0.005, "The glow must remain visible 73-80 points beyond the lifted picture.")
         XCTAssertGreaterThan(falloff[1], falloff[0] * 0.25, "The outer glow must fade gradually, not end at a narrow rim.")
         XCTAssertGreaterThan(falloff[2], 0.0006, "A soft tail must remain visible 133-140 points beyond the picture.")
-        XCTAssertLessThan(falloff[3], 0.002, "The glow must eventually fade into the surrounding black.")
+        XCTAssertLessThanOrEqual(falloff[3], reduceMotion ? 0.002 : 1.0 / 255,
+                                 "Even the bright palette's far tail must be within one 8-bit level of black.")
         for (near, far) in zip(falloff, falloff.dropFirst()) {
             XCTAssertGreaterThan(near, far, "The glow must weaken smoothly with distance: \(falloff)")
         }
@@ -286,14 +289,11 @@ final class VideoZoomPresentationTests: XCTestCase {
         host.rootView = fixture(true)
         try await Task.sleep(for: .milliseconds(350))
         host.rootView = fixture(false)
-        try await Task.sleep(for: .milliseconds(900))
+        try await Task.sleep(for: .milliseconds(1600))
         XCTAssertEqual(try edgeIntensity(), inactive, accuracy: 0.001,
-                       "Passing briefly over a picture must cancel its pending glow.")
-        host.rootView = fixture(true)
+                       "A brief activation must fade away without a delayed reveal.")
+        host.rootView = fixture(true, glowID: 1)
         try await Task.sleep(for: .milliseconds(650))
-        XCTAssertEqual(try edgeIntensity(), inactive, accuracy: 0.001,
-                       "Returning to the picture must start a fresh dwell delay.")
-        try await Task.sleep(for: .milliseconds(1250))
         let appearing = try edgeIntensity()
         try await Task.sleep(for: .milliseconds(2500))
         let restored = try edgeIntensity()
@@ -396,6 +396,12 @@ final class VideoZoomPresentationTests: XCTestCase {
         video.ambientMode = true
         try await waitUntil { video.ambientLighting?.layer.colors?.isEmpty == false }
         let glow = try XCTUnwrap(video.ambientLighting?.layer)
+        if !UIAccessibility.isReduceMotionEnabled {
+            let reveal = try XCTUnwrap(glow.animation(forKey: "visibility") as? CABasicAnimation)
+            XCTAssertEqual(reveal.fromValue as? Float, 0)
+            XCTAssertEqual(reveal.toValue as? Float, glow.opacity)
+            XCTAssertEqual(reveal.duration, 3, accuracy: 0.001)
+        }
         let image = UIGraphicsImageRenderer(bounds: glow.bounds).image { glow.render(in: $0.cgContext) }
         let ci = try XCTUnwrap(CIImage(image: image))
         func opacity(at point: CGPoint) -> Float {
@@ -432,7 +438,8 @@ final class VideoZoomPresentationTests: XCTestCase {
         for (dx, dy): (CGFloat, CGFloat) in [(12, 0), (0, 60), (12, 60)] {
             let picture = host.bounds.insetBy(dx: dx, dy: dy)
             lighting.update(in: host, picture: picture, engine: engine)
-            lighting.layer.updateVideoColors(Array(repeating: SIMD4<Float>(repeating: 1), count: 3), animated: false)
+            lighting.layer.updateVideoColors(Array(repeating: SIMD4<Float>(repeating: 1), count: 3),
+                                            visibleOpacity: 0.38, animated: false)
             let rendered = renderer.image { lighting.layer.render(in: $0.cgContext) }
             let image = try XCTUnwrap(CIImage(image: rendered))
             func alpha(_ x: CGFloat, _ y: CGFloat) -> Float {
