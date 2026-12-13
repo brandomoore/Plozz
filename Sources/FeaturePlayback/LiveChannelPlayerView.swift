@@ -27,7 +27,7 @@ public final class LiveChannelSystemSession {
                 update: @escaping @MainActor (LiveTVPlaybackUpdate) -> Void,
                 failed: @escaping @MainActor (LiveChannelFailureReport) -> Void) {
         model = LiveChannelPlayerModel(engine: engine, channelID: channelID, input: input,
-                                       isAudible: false, allowsDisplayMatching: false, allowsFastJoin: false,
+                                       isAudible: false, allowsDisplayMatching: false, allowsFastJoin: true,
                                        trackPreferences: trackPreferences)
         model.setSessionReporting(.init(id: reportID, update: update, failed: failed))
         model.setWatching(false)

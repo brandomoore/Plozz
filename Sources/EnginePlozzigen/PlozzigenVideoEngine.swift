@@ -570,6 +570,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         self.losslessAudioPreference = losslessAudioPreference
         self.videoUpscalingPreference = videoUpscalingPreference
         self.playbackPreferences = playbackPreferences
+        #if os(iOS)
+        if usesSystemLiveVideoPresentation { engine.setAirPlayReceiverShowsVideo(true) }
+        #endif
         #if canImport(UIKit)
         let surface = AetherPlayerView()
         engine.bind(view: surface)
@@ -1395,6 +1398,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         // A wireless receiver fetches a bypass URL itself. Ingest phone-owned IPTV
         // relays locally so only the engine's receiver-facing media playlist travels.
         let receiverNeedsRelay = usesSystemLiveVideoPresentation && url.flatMap { PlaybackDeliveryFailure.state(for: $0) } != nil
+        let fastRelayJoin = receiverNeedsRelay && buffer == .automatic && outputPolicy.allowsFastJoin
         var options = LoadOptions(
             httpHeaders: httpHeaders,
             audioBridgeMode: losslessAudioEnabled ? .lossless : .surroundCompat,
@@ -1402,7 +1406,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             dvrWindowSeconds: localRewind ? LiveChannelRewindPolicy.maximumLocalSeconds : nil,
             // Raw live sources have no existing HLS window to fill the initial
             // holdback; long GOPs can otherwise outlast AVPlayer's playlist timeout.
-            liveJoinProfile: format == .transportStream || (localRewind && ingestHLS) ? .fastZap : .standard,
+            liveJoinProfile: format == .transportStream || (localRewind && ingestHLS) || fastRelayJoin ? .fastZap : .standard,
             liveEdgeCushionSeconds: buffer.seconds,
             nativeRemoteHLS: format == .hls && !receiverNeedsRelay && !(localRewind && ingestHLS),
             nativeRemoteHLSIngestFallback: true
@@ -1430,7 +1434,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             }
         }
         applyLiveOutputPolicy(outputPolicy, to: &options)
-        applyVideoUpscaling(PlaybackVideoUpscaling(videoUpscaling), to: &options)
+        // Upscaling draws on the phone's software surface, not the receiver's AVPlayer.
+        applyVideoUpscaling(PlaybackVideoUpscaling(usesSystemLiveVideoPresentation ? .off : videoUpscaling), to: &options)
         return options
     }
 

@@ -334,7 +334,6 @@ final class PlozziOSCarPlayVideoLivePlayer {
                 authenticatedHTTPResolver: app.authenticatedHTTPResolver,
                 usesSystemLiveVideoPresentation: true,
                 liveBufferPreference: { LivePlaybackBufferStore().load() },
-                videoUpscalingPreference: { PlaybackSettingsStore(namespace: namespace).load().videoUpscaling },
                 playbackPreferences: PlaybackPreferencesStore(namespace: namespace)
             )) { [weak self, weak app] item, token in
                 guard let self, let app, self.authorized, self.catalog.library.history.authorizationID == token else {
@@ -364,7 +363,14 @@ final class PlozziOSCarPlayVideoLivePlayer {
             }
             await player.start()
             guard !stopped, !Task.isCancelled else { return }
-            guard bindSystemOutput() else { finished(true); return }
+            guard bindSystemOutput() else {
+                if authorized, engine.liveSnapshot.route == .software {
+                    failureMessage = LiveTVPlaybackPreparationError.unsupportedPlaybackMode.userDescription
+                    HandoffDiagnostics.emit("homeview LIVE_TV unsupportedLocalVideoOutput")
+                }
+                finished(true)
+                return
+            }
             publish()
             onPublished()
         } catch {

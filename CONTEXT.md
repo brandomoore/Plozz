@@ -12,7 +12,9 @@ Browsing leaves phone playback alone. Selecting something to play pauses the
 phone's video or closes its live channel to release the tuner.
 For IPTV over HLS, the phone keeps its authenticated relay private. HomeView
 uses the playback engine's receiver-facing stream instead of the phone's
-loopback URL; this does not request server transcoding.
+loopback URL; this does not request server transcoding. With automatic Live TV
+buffering, relayed channels use the fast channel-change setting. An explicit
+buffer duration still takes precedence.
 
 **Home section**:
 A configurable part of Home, such as Continue Watching, a library's Recently

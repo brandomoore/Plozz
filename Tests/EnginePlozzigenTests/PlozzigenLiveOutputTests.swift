@@ -101,6 +101,16 @@ final class PlozzigenLiveOutputTests: XCTestCase {
             httpHeaders: [:], url: relay, sourceFormat: .hls, usesSystemLiveVideoPresentation: true)
         XCTAssertFalse(external.nativeRemoteHLS)
         XCTAssertNil(external.dvrWindowSeconds)
+        XCTAssertEqual(external.liveJoinProfile, .fastZap)
+        XCTAssertTrue(external.liveFastJoin)
+        XCTAssertFalse(external.upscalesLowResolutionVideo)
+        let buffered = PlozzigenVideoEngine.liveLoadOptions(
+            httpHeaders: [:], url: relay, sourceFormat: .hls, usesSystemLiveVideoPresentation: true,
+            buffer: .tenSeconds, videoUpscaling: .standard)
+        XCTAssertEqual(buffered.liveEdgeCushionSeconds, 10)
+        XCTAssertEqual(buffered.liveJoinProfile, .standard)
+        XCTAssertFalse(buffered.liveFastJoin)
+        XCTAssertFalse(buffered.upscalesFullHDVideo)
         XCTAssertTrue(PlozzigenVideoEngine.liveLoadOptions(httpHeaders: [:], url: relay, sourceFormat: .hls).nativeRemoteHLS)
         XCTAssertTrue(PlozzigenVideoEngine.liveLoadOptions(
             httpHeaders: [:], url: origin, usesSystemLiveVideoPresentation: true).nativeRemoteHLS)
