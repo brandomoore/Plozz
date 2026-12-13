@@ -141,6 +141,42 @@ final class HomeAggregatorTests: XCTestCase {
         XCTAssertEqual(Set(content.continueWatching.map(\.id)), [successor.id, unrelated.id])
     }
 
+    func testMixedServerSuccessorsSurviveOutageButNotAuthoritativeEmptyFeed() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let kinds: [ProviderKind] = [.plex, .jellyfin, .emby, .silo, .mediaShare, .plex, .mediaShare]
+        let profile = Profile(id: suite, name: "Viewer")
+        let cards = kinds.indices.map { index in
+            MediaItem(id: "episode\(index)", title: "Next episode", kind: .episode,
+                      seasonNumber: 1, episodeNumber: index + 2, seriesID: "show\(index)",
+                      providerIDs: ["SeriesTvdb": "539"], sourceAccountID: "source\(index)")
+        }
+        func source(_ i: Int, cards: [MediaItem], offline: Bool = false) -> ResolvedAccount {
+            resolved("source\(i)", user: "viewer", server: "server\(i)", kind: kinds[i],
+                     provider: AggregatorStub(kind: kinds[i], continueWatching: cards, shouldFail: offline))
+        }
+        let all = kinds.indices.map { source($0, cards: [cards[$0]]) }
+        for i in kinds.indices {
+            var played = cards[i]
+            played.id = "watched\(i)"
+            played.episodeNumber = 1
+            let owner = all[i].account
+            ContinueWatchingOrigin.record(played, viewer: .init(account: owner, profile: profile), namespace: suite,
+                                         defaults: defaults, now: Date(timeIntervalSince1970: Double(i + 1)))
+            var aggregator = HomeAggregator()
+            aggregator.historyOrigin = .init(namespace: suite, accounts: all, defaults: defaults)
+            let peers = all.enumerated().filter { $0.offset != i }.map(\.element)
+            let selected = await aggregator.content(from: peers + [all[i]])
+            XCTAssertEqual(selected.continueWatching.map(\.id), [cards[i].id], owner.id)
+            aggregator.previousHistory = [owner.id: [cards[i]]]
+            let outage = await aggregator.content(from: peers + [source(i, cards: [], offline: true)])
+            XCTAssertEqual(outage.continueWatching.map(\.id), [cards[i].id], owner.id)
+            let recovered = await aggregator.content(from: peers + [source(i, cards: [])])
+            XCTAssertTrue(recovered.continueWatching.isEmpty, owner.id)
+        }
+    }
+
     func testContentMergesTagsAndInterleavesAcrossAccounts() async {
         let plex = AggregatorStub(
             libraries: [library("L1", "Movies")],
@@ -565,7 +601,7 @@ final class HomeAggregatorTests: XCTestCase {
 
 /// Configurable `MediaProvider` stub for aggregation tests.
 private final class AggregatorStub: MediaProvider, @unchecked Sendable {
-    let kind: ProviderKind = .jellyfin
+    let kind: ProviderKind
     let session: UserSession
     private let stubbedLibraries: [MediaLibrary]
     private let stubbedContinueWatching: [MediaItem]
@@ -574,19 +610,21 @@ private final class AggregatorStub: MediaProvider, @unchecked Sendable {
     private let serverResults: [String: Result<[MediaItem], AppError>]
 
     init(
+        kind: ProviderKind = .jellyfin,
         libraries: [MediaLibrary] = [],
         continueWatching: [MediaItem] = [],
         latest: [MediaItem] = [],
         shouldFail: Bool = false,
         serverResults: [String: Result<[MediaItem], AppError>] = [:]
     ) {
+        self.kind = kind
         self.stubbedLibraries = libraries
         self.stubbedContinueWatching = continueWatching
         self.stubbedLatest = latest
         self.shouldFail = shouldFail
         self.serverResults = serverResults
         self.session = UserSession(
-            server: MediaServer(id: "s", name: "Home", baseURL: URL(string: "http://host")!, provider: .jellyfin),
+            server: MediaServer(id: "s", name: "Home", baseURL: URL(string: "http://host")!, provider: kind),
             userID: "u", userName: "User", deviceID: "d", accessToken: "TOKEN"
         )
     }

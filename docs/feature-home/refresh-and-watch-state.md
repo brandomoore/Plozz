@@ -108,8 +108,36 @@ parents, and be able to restore and verify the original history, including an
 absent last-played date. Restoration is the broker's responsibility even if
 XCTest exits early.
 
+The five `testRealFiveSourceMovieHistory…` cases use
+`PLOZZ_LIVE_MIXED_HISTORY_BROKER`. Each combines four disposable server viewers
+(`/plex`, `/jellyfin`, `/emby`, `/silo`) with one read-only share (`/webdav`,
+`/smb`, `/nfs`, `/sftp`, or `/ftp`). Start with the same unwatched movie at
+zero progress. Each viewer must authorize writes to its `matchedMovieID`.
+The test checks the share file's length and three byte ranges against the
+original before seeding its IMDb ID. Before any writes, it requires the production
+identity index to resolve exactly the five authorized copies. This exercises an
+already matched share, not automatic metadata discovery or matching by filename.
+
+Each source takes a turn as playback origin. The test reads back every copy after
+an origin-only stop, a stop synced to a two-, three-, or four-account scope, a
+stop synced to all five, and an origin-only reset. Copies outside the selected
+scope must keep their previous positions even when the index matches them. The test compares the
+merged card with the origin's native feed for every account subset containing
+that origin. Teardown verifies the four original watched flags and positions
+and rechecks the share file's size and modification time. Share history stays
+in a temporary local profile. Server activity logs and last-played timestamps
+are not restored by this test.
+
+`testRealMixedSeriesUsesOnlyItsPlaybackSourcesEpisodes` uses
+`PLOZZ_LIVE_SERIES_HISTORY_BROKER` and does not change managed-server history.
+Use one catalog-matched series whose native feeds offer competing episodes and
+at least one empty result. The broker verifies two consecutive WebDAV episodes
+against the original files before supplying their series IMDb ID. With all five
+sources enabled, Home must return the playback origin's exact episodes and
+positions, or omit the series if that origin omits it.
+
 `HomeLoadingLayoutTests.testLiveJellyfinCompletedEpisodeRemainsOnHome` reuses
-that broker's authorized Jellyfin series scope in the mobile hosted target.
+the `PLOZZ_LIVE_REFRESH_BROKER` Jellyfin series scope in the mobile hosted target.
 It seeds a five-minute resume point, then completes that episode independently.
 It checks the exact episode in the production provider feed, progress policy,
 fresh Home models, and one retained Home model across a silent reload. The
