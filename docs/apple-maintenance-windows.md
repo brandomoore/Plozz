@@ -9,10 +9,11 @@ enable global cleanup.
 
 The v1 namespace and record format originate at
 `b1d24c0def3e980a9487d9042420a149298db867` (the protocol base commit).
-The Python helper below also includes batched finalization. Use the listed
-hashes to verify the actual bundle. Older worktrees still start a waiter per
-release until updated. Vendor these four paths byte-for-byte,
-preserving relative layout:
+The bundle with batched finalization is pinned at
+`9c9f47f87e01fc57832cb5ed1af707b93ebe6b4d`. Older worktrees still start a
+waiter per release until updated. To qualify as a wrapped root under the updated
+maintenance policy, vendor these four paths byte-for-byte from the bundle
+commit, preserving relative layout:
 
 | File | SHA-256 |
 | --- | --- |
