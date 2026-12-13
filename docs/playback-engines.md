@@ -889,10 +889,10 @@ headers when updating the vendored sources, and update sources, public headers,
 binary checksums, and bundled notices together.
 
 Plozz pins the playback-corrected
-[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/449ca4b81f6ec4da02904752586266e940302170)
-at commit `449ca4b81f6ec4da02904752586266e940302170`, integrating upstream
-**7.78.0** (`be269bb8ce92bd983bb9210636accbbc88060b70`).
-Playback diagnostics show `AetherEngine v7.78.0`, read from the linked engine
+[AetherEngine fork](https://github.com/brandomoore/AetherEngine/tree/b7b10e641620c094fb72fdfbebec643a6eab3a1f)
+at commit `b7b10e641620c094fb72fdfbebec643a6eab3a1f`, integrating upstream
+**7.82.0** (`422784f7f1309129537f307decddb29acb093062`).
+Playback diagnostics show `AetherEngine v7.82.0`, read from the linked engine
 rather than a duplicated version constant. The exact fork commit remains in
 attributions because the upstream version does not identify Plozz's patches.
 This fork applies Volume Boost on decoded soundtracks and progressive native tracks.
@@ -923,7 +923,7 @@ Native audio readback and subtitle selection use bounded off-main media-selectio
 reads, so an unresponsive media service does not block the UI actor. Plozz treats
 AVFoundation's media-services reset as one fresh same-engine recovery, not a
 codec failure, and retains numeric audio-session failure evidence.
-The 7.78.0 integration uses FFmpegBuild 3.19.3 and LibDovi 2.2.0.
+The 7.82.0 integration uses FFmpegBuild 4.1.3 (FFmpeg n9.1) and LibDovi 2.2.0.
 The fork preserves authored seek intervals alongside the upstream HLS timeline
 origin and reports native subtitle selection from the bounded readback. MetalFX
 spatial scaling requires tvOS 27.2; earlier systems retain their existing fallback.
@@ -993,7 +993,8 @@ Automatic enhances only sources at most 1280 pixels wide and 720 pixels tall.
 Higher resolutions (including cropped 1080p movies) use normal display scaling.
 The cap applies to both the initial probe and subsequent decoded size changes.
 Within that limit Automatic uses the animation scaler for anime identities or animation
-genres/tags and the general-purpose scaler otherwise. Episodes can use their exact
+genres/tags. For other eligible SDR video, the engine uses Lanczos above SD (including
+720p) and keeps its existing super-resolution route for SD. Episodes can use their exact
 same-account series metadata, with a two-second cooperative timeout. If that lookup
 fails, the player logs the failure and keeps the general-purpose scaler. Classification uses metadata, not visual
 analysis, and cannot reliably distinguish drawn animation from CGI. Explicit
@@ -1001,8 +1002,8 @@ Standard and Animation override classification. Raw IPTV without item metadata
 uses the general-purpose scaler in Automatic; library channels use the playing item's metadata.
 Bitrate is not used as a quality threshold for this selection.
 
-Standard scales eligible 1080p SDR (8- or 10-bit, including cropped movies)
-to a larger display with Lanczos-3. For lower-resolution 8-bit SDR it uses
+Standard scales eligible SDR above SD through 1080p (8- or 10-bit, including
+cropped movies) to a larger display with Lanczos-3. For 8-bit SD it uses
 VideoToolbox super resolution where supported and MetalFX spatial scaling
 where available. Animation requests Anime4K for drawn content
 up to 1920x1080 inclusive, including 10-bit SDR. Neither mode enhances 4K.
@@ -1103,9 +1104,8 @@ LibDTSX **1.0.1**. Upstream 7.36.0 added another object-audio rendering path, co
 spatial speaker positions and a tvOS spatial-output activator for receivers that need it.
 It also includes live-replay recovery, software-video recovery after a screen lock,
 and the intervening 7.35.x playback fixes; these are upstream changes, not new
-Plozz-specific implementations. The current pin uses FFmpegBuild **3.15.0**
-and LibDovi **2.2.x**. LibTrueHD and LibDTSX are no longer linked in Plozz. It also includes
-single-connection spatial-audio probe safeguards and system-composited Dolby Vision
+Plozz-specific implementations. LibTrueHD and LibDTSX are no longer linked in Plozz.
+The fork also includes single-connection spatial-audio probe safeguards and system-composited Dolby Vision
 held pictures. The fork retains the persistent HTTP body-reader isolation
 correction from its previous integration.
 

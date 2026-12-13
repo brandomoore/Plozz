@@ -442,7 +442,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         let base = try await server.start()
         let url = try XCTUnwrap(URL(string: "/variables.m3u8?media=sub%2Fmain", relativeTo: base)?.absoluteURL)
         let relay = try XCTUnwrap(RemoteHLSSubtitleProxy.relayOnly(originURL: url, httpHeaders: [:],
-                                                                  timelineOrigin: nil, captureAudio: true))
+                                                                  timelineOrigin: nil, captureAudio: true, proxied: false))
         defer { relay.tearDown() }
         let client = URLSession(configuration: .ephemeral)
         defer { client.invalidateAndCancel() }
@@ -564,7 +564,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         addTeardownBlock { await server.stop() }
         let url = try await server.start().appendingPathComponent("master.m3u8")
         let relay = try XCTUnwrap(RemoteHLSSubtitleProxy.relayOnly(originURL: url, httpHeaders: [:],
-                                                                  timelineOrigin: nil, captureAudio: true))
+                                                                  timelineOrigin: nil, captureAudio: true, proxied: false))
         defer { relay.tearDown() }
         let media = try XCTUnwrap(relay.server.relay?.gainMedia)
         let player = AVPlayer(url: relay.masterURL)
@@ -1403,11 +1403,11 @@ final class AetherReleaseIntegrationTests: XCTestCase {
         let cases: [(PlaybackVideoUpscaling, Int, Int, Bool, Bool, UpscaleScaler?)] = [
             (.off, 1280, 720, true, false, nil),
             (.off, 1920, 1080, true, false, nil),
-            (.standard, 1280, 720, true, false, .automatic),
+            (.standard, 1280, 720, true, false, .lanczos),
             (.standard, 1920, 800, true, false, .lanczos),
             (.standard, 1920, 1080, true, false, .lanczos),
             (.automatic(isAnimation: false), 720, 480, true, false, .automatic),
-            (.automatic(isAnimation: false), 1280, 720, true, false, .automatic),
+            (.automatic(isAnimation: false), 1280, 720, true, false, .lanczos),
             (.automatic(isAnimation: true), 1280, 720, true, true, .lineArt),
             (.automatic(isAnimation: false), 1282, 720, true, false, nil),
             (.automatic(isAnimation: true), 1280, 722, true, false, nil),
@@ -1417,7 +1417,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
             (.automatic(isAnimation: true), 1920, 1080, true, true, nil),
             (.animation, 1920, 1080, true, false, .lineArt),
             (.animation, 1920, 1080, true, true, .lineArt),
-            (.standard, 1280, 720, true, true, nil),
+            (.standard, 1280, 720, true, true, .lanczos),
             (.animation, 3840, 2160, true, false, nil),
             (.standard, 3840, 2160, true, false, nil),
             (.animation, 1280, 720, false, true, nil),
@@ -1519,7 +1519,7 @@ final class AetherReleaseIntegrationTests: XCTestCase {
     }
 
     func testResolvedEngineAndSourceCreditIdentifyPinnedReleaseIntegration() throws {
-        XCTAssertEqual(AetherEngine.version, "7.78.0")
+        XCTAssertEqual(AetherEngine.version, "7.82.0")
         XCTAssertTrue(PlozzigenVideoEngine.onDemandLoadOptions().readsContainerAttachmentsAtOpen)
         XCTAssertTrue(PlozzigenVideoEngine.liveLoadOptions(httpHeaders: [:]).readsContainerAttachmentsAtOpen)
         let credit = try XCTUnwrap(PlozzAttributions.entries.first { $0.title == "AetherEngine" })
