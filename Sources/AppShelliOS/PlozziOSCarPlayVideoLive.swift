@@ -332,6 +332,7 @@ final class PlozziOSCarPlayVideoLivePlayer {
             let engine = try catalog.library.makeEngine(engine: PlozzigenVideoEngine(
                 networkFileResolver: app.mediaShareRuntime.networkFileResolver,
                 authenticatedHTTPResolver: app.authenticatedHTTPResolver,
+                usesSystemLiveVideoPresentation: true,
                 liveBufferPreference: { LivePlaybackBufferStore().load() },
                 videoUpscalingPreference: { PlaybackSettingsStore(namespace: namespace).load().videoUpscaling },
                 playbackPreferences: PlaybackPreferencesStore(namespace: namespace)

@@ -92,6 +92,20 @@ final class PlozzigenLiveOutputTests: XCTestCase {
         XCTAssertEqual(detected.liveJoinProfile, .standard)
     }
 
+    func testSystemDisplayIngestsOwnedIPTVRelayButPreservesDirectHLSForPhoneAndReachableOrigins() throws {
+        let relay = try XCTUnwrap(URL(string: "http://127.0.0.1:12345/\(UUID())/channel"))
+        _ = PlaybackDeliveryFailure.register(loopbackURL: relay)
+        defer { PlaybackDeliveryFailure.unregister(loopbackURL: relay) }
+        let origin = try XCTUnwrap(URL(string: "https://example.invalid/live.m3u8"))
+        let external = PlozzigenVideoEngine.liveLoadOptions(
+            httpHeaders: [:], url: relay, sourceFormat: .hls, usesSystemLiveVideoPresentation: true)
+        XCTAssertFalse(external.nativeRemoteHLS)
+        XCTAssertNil(external.dvrWindowSeconds)
+        XCTAssertTrue(PlozzigenVideoEngine.liveLoadOptions(httpHeaders: [:], url: relay, sourceFormat: .hls).nativeRemoteHLS)
+        XCTAssertTrue(PlozzigenVideoEngine.liveLoadOptions(
+            httpHeaders: [:], url: origin, usesSystemLiveVideoPresentation: true).nativeRemoteHLS)
+    }
+
     func testOnlyOwnedLocalRewindRequestsRetentionAndShortHLSIngest() {
         for format in [PlozzigenLiveSourceProbe.Format.transportStream, .hls] {
             for local in [false, true] {

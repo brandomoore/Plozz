@@ -497,6 +497,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     private let authenticatedHTTPResolver: (any AuthenticatedHTTPResourceResolving)?
     private let readAheadPreference: @MainActor () -> PlaybackReadAhead
     private let liveBufferPreference: @MainActor () -> LivePlaybackBuffer
+    private let usesSystemLiveVideoPresentation: Bool
     private let losslessAudioPreference: @MainActor () -> Bool
     private let videoUpscalingPreference: @MainActor () -> VideoUpscaling
     private let playbackPreferences: PlaybackPreferencesStore?
@@ -548,6 +549,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     public init(
         networkFileResolver: (any MediaTransportNetworkFileResolving)? = nil,
         authenticatedHTTPResolver: (any AuthenticatedHTTPResourceResolving)? = nil,
+        usesSystemLiveVideoPresentation: Bool = false,
         readAheadPreference: @escaping @MainActor () -> PlaybackReadAhead = { .default },
         liveBufferPreference: @escaping @MainActor () -> LivePlaybackBuffer = { .default },
         losslessAudioPreference: @escaping @MainActor () -> Bool = { LosslessAudioSettingsStore().load() },
@@ -564,6 +566,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         self.authenticatedHTTPResolver = authenticatedHTTPResolver
         self.readAheadPreference = readAheadPreference
         self.liveBufferPreference = liveBufferPreference
+        self.usesSystemLiveVideoPresentation = usesSystemLiveVideoPresentation
         self.losslessAudioPreference = losslessAudioPreference
         self.videoUpscalingPreference = videoUpscalingPreference
         self.playbackPreferences = playbackPreferences
@@ -1369,6 +1372,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         return Self.liveLoadOptions(
             httpHeaders: httpHeaders, url: url, sourceFormat: sourceFormat,
             localRewind: localRewind, preparesRewind: preparesRewind, ingestHLS: ingestHLS,
+            usesSystemLiveVideoPresentation: usesSystemLiveVideoPresentation,
             buffer: buffer, losslessAudioEnabled: losslessAudioPreference(),
             videoUpscaling: videoUpscalingPreference(), outputPolicy: outputPolicy
         )
@@ -1378,6 +1382,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         httpHeaders: [String: String], url: URL? = nil,
         sourceFormat: PlozzigenLiveSourceProbe.Format? = nil,
         localRewind: Bool = false, preparesRewind: Bool = false, ingestHLS: Bool = false,
+        usesSystemLiveVideoPresentation: Bool = false,
         buffer: LivePlaybackBuffer = .default,
         losslessAudioEnabled: Bool = LosslessAudioSettingsStore.defaultEnabled,
         videoUpscaling: VideoUpscaling = .default, outputPolicy: LiveChannelOutputPolicy = .init()
@@ -1387,6 +1392,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             ? .transportStream : suffix == "m3u8" ? .hls : .other)
         // A bypass does not spool. Keep the duration in its options so an engine-initiated
         // reroute onto ingest still honors the watched pane's policy.
+        // A wireless receiver fetches a bypass URL itself. Ingest phone-owned IPTV
+        // relays locally so only the engine's receiver-facing media playlist travels.
+        let receiverNeedsRelay = usesSystemLiveVideoPresentation && url.flatMap { PlaybackDeliveryFailure.state(for: $0) } != nil
         var options = LoadOptions(
             httpHeaders: httpHeaders,
             audioBridgeMode: losslessAudioEnabled ? .lossless : .surroundCompat,
@@ -1396,7 +1404,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             // holdback; long GOPs can otherwise outlast AVPlayer's playlist timeout.
             liveJoinProfile: format == .transportStream || (localRewind && ingestHLS) ? .fastZap : .standard,
             liveEdgeCushionSeconds: buffer.seconds,
-            nativeRemoteHLS: format == .hls && !(localRewind && ingestHLS),
+            nativeRemoteHLS: format == .hls && !receiverNeedsRelay && !(localRewind && ingestHLS),
             nativeRemoteHLSIngestFallback: true
         )
         if localRewind {
