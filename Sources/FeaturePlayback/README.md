@@ -494,7 +494,8 @@ effect; Reduce Motion shows the sampled colors without animation.
 **Circadian Mode** sits beside Ambient Mode in the player's More menu. On and
 Off are listed in that order, with a checkmark on the active profile's selection.
 Each profile keeps its own settings on each device; neither iCloud sync nor
-device setup transfers them.
+device setup transfers them. A settings refresh for the same profile keeps the
+player and the visible tint connected to the same Circadian settings model.
 On reveals the schedule, warmth and dimness below a divider. On Apple TV, this
 inset line uses the same HDR-aware stroke as the menu header. Off hides the
 settings without resetting them. On follows the schedule; it does not mean

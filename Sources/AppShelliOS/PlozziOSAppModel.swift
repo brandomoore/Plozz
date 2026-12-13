@@ -2231,6 +2231,7 @@ final class PlozziOSAppModel {
     func refreshActiveProfileSettings() {
         settings = PlozziOSSettingsModel(
             namespace: profiles.activeNamespace,
+            retainingLocalSettingsFrom: settings,
             allowsDiscovery: { [profiles] in !profiles.activeProfile.isKids },
             isSeerrConfigured: { [seerService] in seerService.isConfigured }
         )

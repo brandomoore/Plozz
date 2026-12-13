@@ -10,6 +10,15 @@ import CoreModels
 /// as immutable and never rebuilt.
 @MainActor
 final class ProfileSettingsModelTests: XCTestCase {
+    func testPlayerCircadianModelSurvivesOnlySameProfileRefresh() {
+        let model = ProfileSettingsModel(namespace: nil)
+        let player = model.nightShiftModel
+        model.rebuild(namespace: nil)
+        XCTAssertTrue(model.nightShiftModel === player)
+        model.rebuild(namespace: UUID().uuidString)
+        XCTAssertFalse(model.nightShiftModel === player)
+    }
+
     func testNewProfileKeepsLibraryHeroDefaultsAfterLeavingCollectionsOnlyProfile() {
         let first = "HeroDefaults.first.\(UUID())"
         let second = "HeroDefaults.second.\(UUID())"

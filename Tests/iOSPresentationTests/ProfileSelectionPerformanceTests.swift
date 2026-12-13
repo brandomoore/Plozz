@@ -13,6 +13,23 @@ import XCTest
 
 @MainActor
 final class ProfileSelectionPerformanceTests: XCTestCase {
+    func testPlayerCircadianModelSurvivesOnlySameProfileRefresh() throws {
+        let suite = "CircadianRefresh.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let app = PlozziOSAppModel(
+            appAdmissionStore: AppAdmissionStore(defaults: defaults),
+            accountStore: AccountStore(secureStore: InMemorySecureStore()), profileStore: ProfileStore(defaults: defaults)
+        )
+        let player = app.settings.nightShift
+        app.refreshActiveProfileSettings()
+        XCTAssertTrue(app.settings.nightShift === player)
+        let other = app.profiles.add(name: "Other", activeAccountIDs: []).id
+        defer { removeOwnedProfileSettings([other]) }
+        app.selectProfile(other)
+        XCTAssertFalse(app.settings.nightShift === player)
+    }
+
     func testPerformanceLibrarySelectionWithAppShell() async throws {
         try PerformanceProbe.requireEnabled()
         try await exerciseLibrarySelectionWithAppShell(measuring: true)
