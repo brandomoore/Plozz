@@ -83,7 +83,9 @@ struct PlaybackOptionsPane: View {
             }
             ForEach(rows) { row in
                 if screen == .circadian, row.slot == Self.circadianScheduleSlot {
-                    Divider().padding(.horizontal, 16)
+                    PlayerOptionsDivider()
+                        .padding(.horizontal, 16)
+                        .accessibilityHidden(true)
                 }
                 PlayerOptionsRow(row: row, palette: palette, focus: $focus)
                     .disabled(returningToLocation && row.slot != Self.circadianLocationSlot)

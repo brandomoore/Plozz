@@ -495,7 +495,8 @@ effect; Reduce Motion shows the sampled colors without animation.
 Off are listed in that order, with a checkmark on the active profile's selection.
 Each profile keeps its own settings on each device; neither iCloud sync nor
 device setup transfers them.
-On reveals the schedule, warmth and dimness below a divider. Off hides these
+On reveals the schedule, warmth and dimness below a divider. On Apple TV, this
+inset line uses the same HDR-aware stroke as the menu header. Off hides the
 settings without resetting them. On follows the schedule; it does not mean
 the picture is tinted outside the scheduled hours.
 Auto shows the sunset-to-sunrise hours for the selected location;
