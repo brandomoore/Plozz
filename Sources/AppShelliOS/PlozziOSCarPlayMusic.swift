@@ -6,13 +6,13 @@ import Observation
 
 extension PlozziOSCarPlaySceneDelegate {
     func recentMusicHomeRow() -> CPListItem? {
-        CarPlayMusicBrowser(scene: self)?.recentRow(title: String(localized: "Recent Music"))
+        CarPlayMusicBrowser(scene: self)?.recentRow(title: LocalizedStringResource("Recent Music").carPlayText(in: self.model))
     }
 
     func musicRoot() -> CPTemplate {
         guard let browser = CarPlayMusicBrowser(scene: self) else {
-            let list = CPListTemplate(title: String(localized: "Music"), sections: [])
-            list.emptyViewTitleVariants = [String(localized: "No music available.")]
+            let list = CPListTemplate(title: LocalizedStringResource("Music").carPlayText(in: self.model), sections: [])
+            list.emptyViewTitleVariants = [LocalizedStringResource("No music available.").carPlayText(in: self.model)]
             return list
         }
         return browser.root()
@@ -73,22 +73,22 @@ private final class CarPlayMusicBrowser {
     func root() -> CPTemplate {
         var rows: [CPListItem] = []
         if let track = model?.music?.player.controller.currentTrack, source(track.sourceAccountID) != nil {
-            rows.append(row(String(localized: "Now Playing"), symbol: "waveform") { browser in
+            rows.append(row(LocalizedStringResource("Now Playing").carPlayText(in: self.model), symbol: "waveform") { browser in
                 guard let track = browser.model?.music?.player.controller.currentTrack,
                       browser.source(track.sourceAccountID) != nil else { return }
                 browser.scene?.push(CPNowPlayingTemplate.shared)
             })
         }
-        rows.append(recentRow(title: String(localized: "Recently Played")))
-        rows.append(row(String(localized: "Artists"), symbol: "music.mic") { $0.browse(.artist) })
-        rows.append(row(String(localized: "Albums"), symbol: "square.stack") { $0.browse(.album) })
-        rows.append(row(String(localized: "Playlists"), symbol: "music.note.list") { $0.browse(.playlist) })
-        let list = CPListTemplate(title: String(localized: "Music"), sections: sections(rows))
+        rows.append(recentRow(title: LocalizedStringResource("Recently Played").carPlayText(in: self.model)))
+        rows.append(row(LocalizedStringResource("Artists").carPlayText(in: self.model), symbol: "music.mic") { $0.browse(.artist) })
+        rows.append(row(LocalizedStringResource("Albums").carPlayText(in: self.model), symbol: "square.stack") { $0.browse(.album) })
+        rows.append(row(LocalizedStringResource("Playlists").carPlayText(in: self.model), symbol: "music.note.list") { $0.browse(.playlist) })
+        let list = CPListTemplate(title: LocalizedStringResource("Music").carPlayText(in: self.model), sections: sections(rows))
         watchScope(of: list)
         return list
     }
 
-    func recentRow(title: String) -> CPListItem {
+    func recentRow(title: String) -> CPListItem { // l10n:content - resolved CarPlay text or provider media title.
         row(title, symbol: "clock") { $0.recent() }
     }
 
@@ -97,7 +97,7 @@ private final class CarPlayMusicBrowser {
         return context.musicAccounts.first { $0.accountID == accountID }
     }
 
-    private func row(_ title: String, detail: String? = nil, symbol: String? = nil, disclosure: Bool = true,
+    private func row(_ title: String, detail: String? = nil, symbol: String? = nil, disclosure: Bool = true, // l10n:content - resolved CarPlay text or provider media title.
                      action: @escaping @MainActor (CarPlayMusicBrowser) async throws -> Void) -> CPListItem {
         let item = CPListItem(text: title, detailText: detail, image: symbol.flatMap { UIImage(systemName: $0) })
         item.accessoryType = disclosure ? .disclosureIndicator : .none
@@ -112,9 +112,9 @@ private final class CarPlayMusicBrowser {
         return item
     }
 
-    private func page(_ title: String, load: @escaping @MainActor () async throws -> [CPListItem]) {
+    private func page(_ title: String, load: @escaping @MainActor () async throws -> [CPListItem]) { // l10n:content - resolved CarPlay text or provider media title.
         let list = CPListTemplate(title: title, sections: [])
-        list.emptyViewTitleVariants = [String(localized: "Loading")]
+        list.emptyViewTitleVariants = [LocalizedStringResource("Loading").carPlayText(in: self.model)]
         if #available(iOS 18.4, *) { list.showsSpinnerWhileEmpty = true }
         scene?.push(list)
         // A popped page owns neither a new navigation request nor a lingering fetch.
@@ -124,12 +124,12 @@ private final class CarPlayMusicBrowser {
                 let rows = try await load()
                 guard isCurrent, let list else { return }
                 if #available(iOS 18.4, *) { list.showsSpinnerWhileEmpty = false }
-                list.emptyViewTitleVariants = [String(localized: "No music available.")]
+                list.emptyViewTitleVariants = [LocalizedStringResource("No music available.").carPlayText(in: self.model)]
                 list.updateSections(sections(rows))
             } catch {
                 guard isCurrent, let list else { return }
                 if #available(iOS 18.4, *) { list.showsSpinnerWhileEmpty = false }
-                list.emptyViewTitleVariants = [String(localized: "Couldn’t load this item.")]
+                list.emptyViewTitleVariants = [LocalizedStringResource("Couldn’t load this item.").carPlayText(in: self.model)]
             }
         })
         watchScope(of: list)
@@ -149,12 +149,12 @@ private final class CarPlayMusicBrowser {
         guard !valid else { return }
         list.userInfo = nil
         if #available(iOS 18.4, *) { list.showsSpinnerWhileEmpty = false }
-        list.emptyViewTitleVariants = [String(localized: "Reopen Music to browse this library.")]
+        list.emptyViewTitleVariants = [LocalizedStringResource("Reopen Music to browse this library.").carPlayText(in: self.model)]
         list.updateSections([])
     }
 
     private func recent() {
-        page(String(localized: "Recently Played")) {
+        page(LocalizedStringResource("Recently Played").carPlayText(in: self.model)) {
             let landing = MusicLandingViewModel(context: self.context, sampleSize: min(30, self.limit))
             await landing.load()
             guard self.isCurrent else { throw CancellationError() }
@@ -174,11 +174,11 @@ private final class CarPlayMusicBrowser {
     }
 
     private func browse(_ kind: MusicItemKind) {
-        let title: String
+        let title: String // l10n:content - resolved CarPlay text or provider media title.
         switch kind {
-        case .artist: title = String(localized: "Artists")
-        case .album: title = String(localized: "Albums")
-        case .playlist: title = String(localized: "Playlists")
+        case .artist: title = LocalizedStringResource("Artists").carPlayText(in: self.model)
+        case .album: title = LocalizedStringResource("Albums").carPlayText(in: self.model)
+        case .playlist: title = LocalizedStringResource("Playlists").carPlayText(in: self.model)
         default: return
         }
         page(title) {
@@ -229,7 +229,7 @@ private final class CarPlayMusicBrowser {
         }
     }
 
-    private func tracks(title: String, id: String, accountID: String?, playlist: Bool) {
+    private func tracks(title: String, id: String, accountID: String?, playlist: Bool) { // l10n:content - resolved CarPlay text or provider media title.
         guard let account = source(accountID) else { return }
         page(title) {
             let tracks = try await account.provider.tracks(in: id)

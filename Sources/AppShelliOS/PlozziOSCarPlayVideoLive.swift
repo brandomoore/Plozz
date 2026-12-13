@@ -18,7 +18,7 @@ extension PlozziOSCarPlayVideoBrowser {
         var catalog: CarPlayLiveCatalog?
         var displayed: [(CPListItem, LiveTVPrototypeChannel)] = []
         weak var list: CPListTemplate?
-        let template = pagedList(String(localized: "Live TV"), empty: String(localized: "No channels available."), afterDisplay: { [self] start in
+        let template = pagedList(LocalizedStringResource("Live TV").carPlayText(in: self.app), empty: LocalizedStringResource("No channels available.").carPlayText(in: self.app), afterDisplay: { [self] start in
             guard let source = catalog, source.validateScope() else { throw AppError.accessRestricted }
             let rows = displayed
             HandoffDiagnostics.emit("homeview LIVE_TV pageDisplayed rows=\(rows.count)")

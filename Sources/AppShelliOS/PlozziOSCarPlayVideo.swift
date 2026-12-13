@@ -68,14 +68,14 @@ final class PlozziOSCarPlayVideoBrowser: NSObject, CPSearchTemplateDelegate {
     var pageSize: Int { max(1, min(80, CPListTemplate.maximumItemCount - 2)) }
 
     func pagedList(
-        _ title: String,
+        _ title: String, // l10n:content - resolved CarPlay text or provider media title.
         empty: String,
         sections: @escaping ([CPListItem]) -> [CPListSection] = { [CPListSection(items: $0)] },
         afterDisplay: (@MainActor (Int) async throws -> Void)? = nil,
         load: @escaping @MainActor (Int) async throws -> (rows: [CPListItem], next: Int?)
     ) -> CPListTemplate {
         let list = CPListTemplate(title: title, sections: [])
-        list.emptyViewTitleVariants = [String(localized: "Loading…")]
+        list.emptyViewTitleVariants = [LocalizedStringResource("Loading…").carPlayText(in: self.app)]
         let page = VideoListPage(list: list, browser: self, empty: empty, sections: sections, afterDisplay: afterDisplay, load: load)
         list.userInfo = page
         page.show(0)
@@ -88,12 +88,12 @@ final class PlozziOSCarPlayVideoBrowser: NSObject, CPSearchTemplateDelegate {
         return (values[start..<end].compactMap(row), end < values.count ? end : nil)
     }
 
-    func action(_ title: String, detail: String? = nil, disclosure: Bool = false,
+    func action(_ title: String, detail: String? = nil, disclosure: Bool = false, // l10n:content - resolved CarPlay text or provider media title.
                 perform: @escaping @MainActor () -> Void) -> CPListItem {
         selectionRow(title, detail: detail, disclosure: disclosure) { done in perform(); done() }
     }
 
-    func selectionRow(_ title: String, detail: String?, disclosure: Bool = false,
+    func selectionRow(_ title: String, detail: String?, disclosure: Bool = false, // l10n:content - resolved CarPlay text or provider media title.
                       select: @escaping @MainActor (@escaping () -> Void) -> Void) -> CPListItem {
         let row = CPListItem(text: title, detailText: detail)
         if disclosure { row.accessoryType = .disclosureIndicator }
@@ -140,12 +140,12 @@ final class PlozziOSCarPlayVideoBrowser: NSObject, CPSearchTemplateDelegate {
     func home() -> CPListTemplate {
         var cached: [MediaItem]?
         weak var recent: CPListItem?
-        return pagedList(String(localized: "Home"), empty: String(localized: "Nothing to continue watching."), sections: { rows in
+        return pagedList(LocalizedStringResource("Home").carPlayText(in: self.app), empty: LocalizedStringResource("Nothing to continue watching.").carPlayText(in: self.app), sections: { rows in
             let hasMusic = recent != nil && rows.first === recent
             guard !hasMusic || CPListTemplate.maximumSectionCount > 1 else { return [CPListSection(items: rows)] }
             let videos = hasMusic ? Array(rows.dropFirst()) : rows
             return (hasMusic ? [CPListSection(items: [rows[0]])] : []) + (videos.isEmpty ? [] : [
-                CPListSection(items: videos, header: String(localized: "Continue Watching"), sectionIndexTitle: nil)
+                CPListSection(items: videos, header: LocalizedStringResource("Continue Watching").carPlayText(in: self.app), sectionIndexTitle: nil)
             ])
         }) { [self] start in
             if cached == nil {
@@ -195,7 +195,7 @@ final class PlozziOSCarPlayVideoBrowser: NSObject, CPSearchTemplateDelegate {
     }
 
     func libraries() -> CPListTemplate {
-        pagedList(String(localized: "Library"), empty: String(localized: "No video libraries available.")) { [self] start in
+        pagedList(LocalizedStringResource("Library").carPlayText(in: self.app), empty: LocalizedStringResource("No video libraries available.").carPlayText(in: self.app)) { [self] start in
             if start == 0 { _ = await app.refreshNavigationLibraries() }
             try check()
             let libraries = app.visibleNavigationLibraries.filter {
@@ -203,7 +203,7 @@ final class PlozziOSCarPlayVideoBrowser: NSObject, CPSearchTemplateDelegate {
             }
             var result: [CPListItem] = []
             if start == 0, app.downloads.profileID == app.profiles.activeProfileID, !app.downloads.playableRecords.isEmpty {
-                result.append(action(String(localized: "Downloads"), disclosure: true) { [weak self] in
+                result.append(action(LocalizedStringResource("Downloads").carPlayText(in: self.app), disclosure: true) { [weak self] in
                     guard let self else { return }
                     self.scene?.push(self.downloads())
                 })
@@ -224,14 +224,14 @@ final class PlozziOSCarPlayVideoBrowser: NSObject, CPSearchTemplateDelegate {
     }
 
     private func libraryName(_ entry: AggregatedLibrary) -> String {
-        app.settings.navigation.libraryLayout.customNames[entry.key] ?? entry.library.localizedTitle.map { String(localized: $0) }
+        app.settings.navigation.libraryLayout.customNames[entry.key] ?? entry.library.localizedTitle.map { $0.carPlayText(in: self.app) }
             ?? entry.library.title
     }
 
     private func titles(in library: AggregatedLibrary, name: String) -> CPListTemplate {
         var path = [(id: library.library.id, name: name)]
         weak var list: CPListTemplate?
-        let template = pagedList(name, empty: String(localized: "No titles available.")) { [self] start in
+        let template = pagedList(name, empty: LocalizedStringResource("No titles available.").carPlayText(in: self.app)) { [self] start in
             guard app.visibleNavigationLibraries.contains(where: { $0.key == library.key }),
                   let parent = path.last,
                   let provider = app.accountsProviders.provider(forAccountID: library.accountID) else { throw AppError.accessRestricted }
@@ -255,7 +255,7 @@ final class PlozziOSCarPlayVideoBrowser: NSObject, CPSearchTemplateDelegate {
                 return mediaRow(item)
             }
             if path.count > 1 {
-                rows.insert(action(String(localized: "Back"), detail: path[path.count - 2].name) {
+                rows.insert(action(LocalizedStringResource("Back").carPlayText(in: self.app), detail: path[path.count - 2].name) {
                     guard path.count > 1 else { return }
                     path.removeLast()
                     if let list { Self.refresh(list) }
@@ -270,7 +270,7 @@ final class PlozziOSCarPlayVideoBrowser: NSObject, CPSearchTemplateDelegate {
 
     private func children(of parent: MediaItem) -> CPListTemplate {
         var cached: [MediaItem]?
-        return pagedList(parent.title, empty: String(localized: "No episodes available.")) { [self] start in
+        return pagedList(parent.title, empty: LocalizedStringResource("No episodes available.").carPlayText(in: self.app)) { [self] start in
             guard allowed(parent), let provider = app.provider(for: parent) else { throw AppError.accessRestricted }
             if cached == nil {
                 let children: [MediaItem]
@@ -287,7 +287,7 @@ final class PlozziOSCarPlayVideoBrowser: NSObject, CPSearchTemplateDelegate {
     }
 
     private func downloads() -> CPListTemplate {
-        pagedList(String(localized: "Downloads"), empty: String(localized: "No downloaded videos.")) { [self] start in
+        pagedList(LocalizedStringResource("Downloads").carPlayText(in: self.app), empty: LocalizedStringResource("No downloaded videos.").carPlayText(in: self.app)) { [self] start in
             guard app.downloads.profileID == app.profiles.activeProfileID else { throw AppError.accessRestricted }
             return localPage(app.downloads.playableRecords, start: start) { record in
                 app.downloads.playbackItem(for: record).flatMap { mediaRow($0, downloadID: record.identityKey) }
@@ -365,13 +365,13 @@ private final class VideoListPage {
                 guard let self, let list else { return }
                 var rows = items
                 if let last = previous.last {
-                    rows.insert(browser.action(String(localized: "Previous")) { [weak self] in
+                    rows.insert(browser.action(LocalizedStringResource("Previous").carPlayText(in: browser.app)) { [weak self] in
                         _ = self?.previous.popLast()
                         self?.show(last)
                     }, at: 0)
                 }
                 if let next {
-                    rows.append(browser.action(String(localized: "Next")) { [weak self] in
+                    rows.append(browser.action(LocalizedStringResource("Next").carPlayText(in: browser.app)) { [weak self] in
                         self?.previous.append(start)
                         self?.show(next)
                     })
@@ -381,7 +381,7 @@ private final class VideoListPage {
                 if !items.isEmpty { try await afterDisplay?(start) }
             } catch {
                 guard !Task.isCancelled, browser.current, let list else { return }
-                list.updateSections([CPListSection(items: [browser.action(String(localized: "Try again")) { [weak self] in
+                list.updateSections([CPListSection(items: [browser.action(LocalizedStringResource("Try again").carPlayText(in: browser.app)) { [weak self] in
                     self?.show(start)
                 }])])
             }

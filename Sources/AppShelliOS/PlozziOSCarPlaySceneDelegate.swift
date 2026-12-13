@@ -5,6 +5,15 @@ import CoreModels
 import CoreNetworking
 import Observation
 
+extension LocalizedStringResource {
+    @MainActor
+    func carPlayText(in model: PlozziOSAppModel?) -> String {
+        var resource = self
+        resource.locale = model?.appLanguage.locale ?? .current
+        return String(localized: resource) // l10n:content - CarPlay templates require resolved text.
+    }
+}
+
 @MainActor @Observable
 private final class CarPlayLaunchState {
     static let shared = CarPlayLaunchState()
@@ -81,6 +90,7 @@ public final class PlozziOSCarPlaySceneDelegate: UIResponder, CPTemplateApplicat
 
     private struct Menu: Equatable {
         let authorization: String?
+        let locale: Locale
         let music: Bool
         let video: Bool
         let live: Bool
@@ -103,7 +113,7 @@ public final class PlozziOSCarPlaySceneDelegate: UIResponder, CPTemplateApplicat
         let scope = authorization
         let music = model?.music?.availability.hasMusic == true && model?.isOfflineMode == false
         let live = model.map { !$0.isOfflineMode && PlozziOSTabShell.configuredDestinations(appModel: $0).contains(.liveTV) } ?? false
-        let menu = Menu(authorization: scope, music: music, video: canBrowseVideo, live: live)
+        let menu = Menu(authorization: scope, locale: model?.appLanguage.locale ?? .current, music: music, video: canBrowseVideo, live: live)
         let previous = rendered
         guard menu != previous else { return }
         if scope != previous?.authorization || (previous?.video == true && !menu.video)
@@ -123,7 +133,7 @@ public final class PlozziOSCarPlaySceneDelegate: UIResponder, CPTemplateApplicat
         rendered = menu
         var rows: [CPListItem] = []
         if let scope {
-            func add(_ title: String, _ symbol: String, _ make: @escaping (PlozziOSCarPlaySceneDelegate) -> CPTemplate) {
+            func add(_ title: String, _ symbol: String, _ make: @escaping (PlozziOSCarPlaySceneDelegate) -> CPTemplate) { // l10n:content - resolved CarPlay text or provider media title.
                 let item = CPListItem(text: title, detailText: nil, image: UIImage(systemName: symbol))
                 item.accessoryType = .disclosureIndicator
                 item.handler = { [weak self] _, done in
@@ -133,24 +143,24 @@ public final class PlozziOSCarPlaySceneDelegate: UIResponder, CPTemplateApplicat
                 }
                 rows.append(item)
             }
-            if menu.video { add(String(localized: "Home"), "house") { $0.videoRoot(.home) } }
-            if menu.music { add(String(localized: "Music"), "music.note") { $0.musicRoot() } }
+            if menu.video { add(LocalizedStringResource("Home").carPlayText(in: self.model), "house") { $0.videoRoot(.home) } }
+            if menu.music { add(LocalizedStringResource("Music").carPlayText(in: self.model), "music.note") { $0.musicRoot() } }
             if menu.video {
-                add(String(localized: "Library"), "books.vertical") { $0.videoRoot(.library) }
-                if menu.live { add(String(localized: "Live TV"), "tv") { $0.videoRoot(.liveTV) } }
-                add(String(localized: "Search"), "magnifyingglass") { $0.videoRoot(.search) }
+                add(LocalizedStringResource("Library").carPlayText(in: self.model), "books.vertical") { $0.videoRoot(.library) }
+                if menu.live { add(LocalizedStringResource("Live TV").carPlayText(in: self.model), "tv") { $0.videoRoot(.liveTV) } }
+                add(LocalizedStringResource("Search").carPlayText(in: self.model), "magnifyingglass") { $0.videoRoot(.search) }
             }
         }
         let sections = rows.isEmpty ? [] : [CPListSection(items: rows)]
-        if let previous, previous.authorization == menu.authorization,
+        if let previous, previous.authorization == menu.authorization, previous.locale == menu.locale,
            previous.video == menu.video, previous.live == menu.live, !previous.music && menu.music,
            let root = interface.rootTemplate as? CPListTemplate {
             root.updateSections(sections)
             return
         }
         let root = CPListTemplate(title: "Plozz", sections: sections)
-        root.emptyViewTitleVariants = [scope == nil ? String(localized: "Open Plozz on iPhone to continue.") :
-            String(localized: "No playable media available.")]
+        root.emptyViewTitleVariants = [scope == nil ? LocalizedStringResource("Open Plozz on iPhone to continue.").carPlayText(in: self.model) :
+            LocalizedStringResource("No playable media available.").carPlayText(in: self.model)]
         if interface.presentedTemplate != nil { interface.dismissTemplate(animated: false, completion: Self.finished) }
         interface.setRootTemplate(root, animated: false, completion: Self.finished)
     }
@@ -162,10 +172,10 @@ public final class PlozziOSCarPlaySceneDelegate: UIResponder, CPTemplateApplicat
 
     func showFailure(_ message: LocalizedStringResource = "Couldn’t load this item.") {
         guard let interface, authorization != nil, interface.presentedTemplate == nil else { return }
-        let dismiss = CPAlertAction(title: String(localized: "OK"), style: .default) { [weak self] _ in
+        let dismiss = CPAlertAction(title: LocalizedStringResource("OK").carPlayText(in: self.model), style: .default) { [weak self] _ in
             self?.interface?.dismissTemplate(animated: true, completion: Self.finished)
         }
-        interface.presentTemplate(CPAlertTemplate(titleVariants: [String(localized: message)],
+        interface.presentTemplate(CPAlertTemplate(titleVariants: [message.carPlayText(in: self.model)],
                                                  actions: [dismiss]), animated: true, completion: Self.finished)
     }
 
