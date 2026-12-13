@@ -127,6 +127,12 @@ public final class NightShiftSettingsModel {
 
     /// Minute granularity the manual on/off time steppers nudge by.
     public static let manualStepMinutes = 15
+    public static let manualClockOptions = Array(stride(from: 0, to: 1440, by: manualStepMinutes))
+
+    public static func nearestManualClockOption(to minutes: Int) -> Int {
+        let wrapped = (minutes % 1440 + 1440) % 1440
+        return ((wrapped + manualStepMinutes / 2) / manualStepMinutes * manualStepMinutes) % 1440
+    }
 
     private let store: NightShiftSettingsStoring
     /// Bumped by the timer so time-derived values recompute.
@@ -328,6 +334,25 @@ public final class NightShiftSettingsModel {
 
     // MARK: Schedule summary
 
+    /// The saved window, independent of the master switch and calibration previews.
+    public func scheduleMenuLabel(now: Date? = nil, locale: Locale = .current) -> LocalizedStringResource {
+        switch settings.scheduleMode {
+        case .alwaysOn:
+            return settings.scheduleMode.displayName
+        case .manual:
+            let on = clockLabel(minutes: settings.manualOnMinutes, locale: locale)
+            let off = clockLabel(minutes: settings.manualOffMinutes, locale: locale)
+            return "Manual · \(on)–\(off)"
+        case .solar:
+            guard let window = solarWindow(at: now ?? tick) else {
+                return "Sunrise/sunset unavailable at this location today."
+            }
+            let clock = Date.FormatStyle(date: .omitted, time: .shortened, locale: locale, timeZone: region.timeZone)
+            let sunset = window.dusk.formatted(clock), sunrise = window.dawn.formatted(clock)
+            return "Auto · \(sunset)–\(sunrise)"
+        }
+    }
+
     /// A human-readable status line for Settings, covering both schedule modes.
     /// City names and formatted clock times/percentages are content interpolated
     /// into our own sentence copy.
@@ -369,9 +394,7 @@ public final class NightShiftSettingsModel {
         case .solar:
             let region = self.region
             let tz = region.timeZone
-            guard let today = SolarTime.sunriseSunset(
-                latitude: region.latitude, longitude: region.longitude, on: now, timeZone: tz
-            ) else {
+            guard let window = solarWindow(at: now) else {
                 return "Sunrise/sunset unavailable at this location today."
             }
 
@@ -380,8 +403,8 @@ public final class NightShiftSettingsModel {
             formatter.locale = locale
             formatter.setLocalizedDateFormatFromTemplate("jmm")
 
-            let sunset = formatter.string(from: today.sunset)
-            let sunrise = formatter.string(from: today.sunrise)
+            let sunset = formatter.string(from: window.dusk)
+            let sunrise = formatter.string(from: window.dawn)
 
             if !settings.isEnabled {
                 return "Off. \(region.name): sunset \(sunset), sunrise \(sunrise)."
@@ -432,38 +455,30 @@ public final class NightShiftSettingsModel {
     }
 
     private func solarIntensity(at date: Date) -> Double {
+        guard let window = solarWindow(at: date) else { return 0 }
+        return ramp(now: date, dusk: window.dusk, dawn: window.dawn)
+    }
+
+    /// The current night before sunrise, otherwise the night beginning at today's sunset.
+    private func solarWindow(at date: Date) -> (dusk: Date, dawn: Date)? {
         let region = self.region
         let tz = region.timeZone
         guard let today = SolarTime.sunriseSunset(
             latitude: region.latitude, longitude: region.longitude, on: date, timeZone: tz
         ) else {
-            return 0
+            return nil
         }
 
-        if date < today.sunrise {
-            // Pre-dawn: the night began at yesterday's sunset.
-            let yesterday = SolarTime.sunriseSunset(
-                latitude: region.latitude,
-                longitude: region.longitude,
-                on: date.addingTimeInterval(-86_400),
-                timeZone: tz
-            )
-            let dusk = yesterday?.sunset ?? today.sunset.addingTimeInterval(-86_400)
-            return ramp(now: date, dusk: dusk, dawn: today.sunrise)
-        } else if date < today.sunset {
-            // Daytime.
-            return 0
-        } else {
-            // After dusk: the night ends at tomorrow's sunrise.
-            let tomorrow = SolarTime.sunriseSunset(
-                latitude: region.latitude,
-                longitude: region.longitude,
-                on: date.addingTimeInterval(86_400),
-                timeZone: tz
-            )
-            let dawn = tomorrow?.sunrise ?? today.sunrise.addingTimeInterval(86_400)
-            return ramp(now: date, dusk: today.sunset, dawn: dawn)
-        }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = tz
+        let beforeSunrise = date < today.sunrise
+        guard let adjacentDay = calendar.date(byAdding: .day, value: beforeSunrise ? -1 : 1, to: date) else { return nil }
+        let adjacent = SolarTime.sunriseSunset(
+            latitude: region.latitude, longitude: region.longitude, on: adjacentDay, timeZone: tz
+        )
+        return beforeSunrise
+            ? (adjacent?.sunset ?? today.sunset.addingTimeInterval(-86_400), today.sunrise)
+            : (today.sunset, adjacent?.sunrise ?? today.sunrise.addingTimeInterval(86_400))
     }
 
     /// Triangle-clamped ramp: 0 at `dusk`, up over `transitionInterval`, hold at

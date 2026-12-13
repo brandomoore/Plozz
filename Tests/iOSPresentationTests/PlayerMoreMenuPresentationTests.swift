@@ -171,7 +171,23 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         model.circadian = profile
         XCTAssertFalse(PlayerMoreMenu.sections(model, availability: .init(video: false)).contains(.circadian))
         let off = try menu()
-        XCTAssertEqual(off.children.map(\.title), ["Enabled"])
+        XCTAssertEqual(off.children.map(\.title), ["Enabled", "Schedule"])
+        let schedule = try submenu("Schedule", in: off)
+        XCTAssertTrue(try XCTUnwrap(schedule.subtitle).contains(profile.clockLabel(minutes: expected.manualOnMinutes)))
+        let start = try submenu("Turns on", in: schedule)
+        let later = try XCTUnwrap(visible(start).compactMap { $0 as? UIAction }.last)
+        XCTAssertTrue(later.attributes.contains(.keepsMenuPresented))
+        perform(later)
+        expected.manualOnMinutes += 1
+        let automatic = try XCTUnwrap(visible(schedule).first { $0.title == "Auto" } as? UIAction)
+        perform(automatic)
+        expected.scheduleMode = .solar
+        perform(later) // A stale manual control cannot change the saved clock in Auto.
+        let location = try submenu("Location", in: submenu("Schedule", in: menu()))
+        let london = try XCTUnwrap(location.children.first { $0.title == "London" } as? UIAction)
+        perform(london)
+        expected.regionID = "Europe/London"
+        XCTAssertEqual(store.load(), expected)
         let toggle = try XCTUnwrap(off.children.first as? UIAction)
         perform(toggle)
         expected.isEnabled = true
@@ -199,6 +215,7 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         let otherStore = NightShiftSettingsStore(defaults: defaults, namespace: "guest")
         model.circadian = NightShiftSettingsModel(store: otherStore)
         let guest = otherStore.load()
+        perform(london)
         perform(toggle)
         perform(dark)
         XCTAssertEqual(store.load(), expected)

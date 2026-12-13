@@ -3,6 +3,77 @@ import XCTest
 
 @MainActor
 final class PlayerLayoutInteractionTests: XCTestCase {
+    func testCircadianScheduleCanChangeFromThePlayerWhileDisabled() {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
+        defer { app.terminate() }
+        app.launchArguments = ["--player-layout-fixture", "--populated-player", "--video",
+                               "--capture-player-landscape", "--circadian-schedule",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        func captureSchedule(_ name: String) {
+            capture(app, name: name)
+            let hierarchy = XCTAttachment(string: app.debugDescription)
+            hierarchy.name = "\(name) hierarchy"
+            hierarchy.lifetime = .keepAlways
+            add(hierarchy)
+        }
+        func row(_ title: String) -> XCUIElement {
+            app.collectionViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+        }
+        func openCircadian() {
+            let more = app.buttons["player-settings"]
+            XCTAssertTrue(more.waitForExistence(timeout: 10))
+            more.tap()
+            let circadian = row("Circadian Mode")
+            XCTAssertTrue(circadian.waitForExistence(timeout: 5))
+            XCTAssertTrue(circadian.label.contains("Off"), circadian.label)
+            circadian.tap()
+        }
+        openCircadian()
+        let schedule = row("Schedule")
+        XCTAssertTrue(schedule.waitForExistence(timeout: 5))
+        XCTAssertTrue(schedule.label.contains("Auto"), schedule.label)
+        schedule.tap()
+        XCTAssertTrue(row("Location").waitForExistence(timeout: 5), app.debugDescription)
+        captureSchedule("Automatic schedule in the player menu")
+        row("Manual").tap()
+        let start = row("Turns on")
+        XCTAssertTrue(start.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(row("Turns off").isHittable)
+        XCTAssertFalse(app.navigationBars["Schedule"].exists)
+        captureSchedule("Manual schedule in the player menu")
+        start.tap()
+        let quarterHour = app.buttons["+15 min"].firstMatch
+        XCTAssertTrue(quarterHour.waitForExistence(timeout: 5), app.debugDescription)
+        quarterHour.tap()
+        quarterHour.tap()
+        XCTAssertTrue(start.label.contains("8:30"), start.label)
+        captureSchedule("Adjusting the start time in the player menu")
+        start.tap()
+        let end = row("Turns off")
+        XCTAssertTrue(end.waitForExistence(timeout: 5))
+        end.tap()
+        app.buttons["+1 min"].firstMatch.tap()
+        XCTAssertTrue(end.label.contains("6:01"), end.label)
+        captureSchedule("Adjusting the end time in the player menu")
+        end.tap()
+        XCTAssertTrue(start.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertTrue(start.isHittable)
+        XCTAssertTrue(end.isHittable)
+        XCTAssertTrue(start.label.contains("8:30"), start.label)
+        XCTAssertTrue(end.label.contains("6:01"), end.label)
+        XCTAssertFalse(app.navigationBars["Schedule"].exists)
+        captureSchedule("Updated manual schedule over video")
+        app.coordinate(withNormalizedOffset: .init(dx: 0.05, dy: 0.5)).tap()
+        openCircadian()
+        XCTAssertTrue(schedule.waitForExistence(timeout: 5))
+        XCTAssertTrue(schedule.label.contains("Manual"), schedule.label)
+        XCTAssertTrue(schedule.label.contains("8:30"), schedule.label)
+        XCTAssertTrue(schedule.label.contains("6:01"), schedule.label)
+        captureSchedule("Saved manual schedule with Circadian off")
+    }
+
     func testContinueWatchingArtworkAndPaddingSelectTheCard() {
         assertContinueWatchingCardTaps(options: [])
     }

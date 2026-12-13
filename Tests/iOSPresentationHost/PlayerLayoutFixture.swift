@@ -60,6 +60,10 @@ struct PlayerLayoutFixture: View {
         if ProcessInfo.processInfo.arguments.contains("--playback-menu") {
             model.controls.engineCapabilities.formUnion([.videoZoom, .dialogEnhance])
         }
+        if ProcessInfo.processInfo.arguments.contains("--circadian-schedule") {
+            let defaults = UserDefaults(suiteName: "CircadianScheduleFixture.\(UUID().uuidString)")!
+            model.controls.circadian = NightShiftSettingsModel(store: NightShiftSettingsStore(defaults: defaults))
+        }
         if Self.populated {
             model.controls.audioOptions = TrackMenuBuilder.audioOptions(
                 tracks: PlayerLayoutLiveEngine.audio, selectedID: 1, preferred: []

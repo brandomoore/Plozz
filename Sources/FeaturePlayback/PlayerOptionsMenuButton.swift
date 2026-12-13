@@ -1,4 +1,5 @@
 #if os(iOS)
+import CoreModels
 import CoreUI
 import SwiftUI
 import UIKit
@@ -62,6 +63,7 @@ public struct PlayerOptionsMenuButton: UIViewRepresentable {
     private let kind: Kind
     private let valueTitle: String?
     private var overflowOrigin: PlayerOverflowOrigin?
+    private var circadianSettings: NightShiftSettings?
     private let accessibilityIdentifier: String
     private let makeMenu: @MainActor () -> UIMenu?
     private let onPresentationChange: @MainActor (UUID, Bool) -> Void
@@ -100,6 +102,12 @@ public struct PlayerOptionsMenuButton: UIViewRepresentable {
         return copy
     }
 
+    func refreshingCircadianSettings(_ settings: NightShiftSettings?) -> Self {
+        var copy = self
+        copy.circadianSettings = settings
+        return copy
+    }
+
     public func makeUIView(context: Context) -> UIButton {
         let button = PlayerOptionsMenuControl(type: .system)
         if valueTitle == nil {
@@ -123,6 +131,7 @@ public struct PlayerOptionsMenuButton: UIViewRepresentable {
         guard let button = uiView as? PlayerOptionsMenuControl else { return }
         button.tintColor = context.environment.playerControlTint
         button.menuProvider = makeMenu
+        button.updateCircadianSettings(circadianSettings)
         button.setTitle(valueTitle, for: .normal)
         button.accessibilityValue = valueTitle
         let owner = button.presentationOwner
@@ -186,6 +195,25 @@ final class PlayerOptionsMenuControl: UIButton {
     var onPresentationChange: (@MainActor (Bool) -> Void)?
     private var snapshot: UIMenu?
     var presentedMenu: UIMenu? { overflowAnchor?.presentedMenu ?? snapshot }
+    private var circadianSettings: NightShiftSettings?
+
+    func updateCircadianSettings(_ settings: NightShiftSettings?) {
+        guard settings != circadianSettings else { return }
+        circadianSettings = settings
+        let owner = overflowAnchor ?? self
+        guard owner.snapshot != nil, let menu = menuProvider?() else { return }
+        owner.snapshot = menu
+        // UIKit asks separately for the root and every open submenu. Replacing
+        // each by its stable ID keeps the clock open through repeated adjustments.
+        func replacement(for visible: UIMenu, in candidate: UIMenu) -> UIMenu? {
+            if candidate.identifier == visible.identifier { return candidate }
+            for case let child as UIMenu in candidate.children {
+                if let match = replacement(for: visible, in: child) { return match }
+            }
+            return nil
+        }
+        owner.contextMenuInteraction?.updateVisibleMenu { replacement(for: $0, in: menu) ?? $0 }
+    }
 
     override func contextMenuInteraction(
         _ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint

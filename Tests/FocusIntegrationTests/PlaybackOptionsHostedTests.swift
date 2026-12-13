@@ -156,24 +156,44 @@ final class PlaybackOptionsHostedTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suite) }
         let store = NightShiftSettingsStore(defaults: defaults, namespace: "viewer")
         let profile = NightShiftSettingsModel(store: store)
-        profile.settings.isEnabled = true
         profile.settings.warmth = .light
+        profile.settings.manualOnMinutes = 23 * 60 + 58
         try await withPanel { probe, host, window in
-            let input = try XCTUnwrap(self.inputController(in: host))
+            @MainActor func pressRight() throws {
+                let input = try XCTUnwrap(self.inputController(in: host))
+                input.beginPress(.right)
+                input.stopRepeating()
+            }
             probe.model.circadian = profile
             probe.request(.row(PlaybackOptionsPane.circadianSlot))
             try await self.waitUntil { probe.focus == .row(PlaybackOptionsPane.circadianSlot) }
-            input.beginPress(.right)
-            input.stopRepeating()
+            try pressRight()
             try await self.waitUntil {
                 probe.screen == .circadian && probe.focus == .row(PlaybackOptionsPane.circadianToggleSlot)
             }
             try await Task.sleep(for: .milliseconds(350))
             try self.assertFocusedText("Enabled", in: window)
+            probe.request(.row(PlaybackOptionsPane.circadianLocationSlot))
+            try await self.waitUntil { probe.focus == .row(PlaybackOptionsPane.circadianLocationSlot) }
+            try pressRight()
+            let regionIndex = try XCTUnwrap(NightShiftRegion.sortedCatalog.firstIndex(of: profile.region))
+            try await self.waitUntil { probe.screen == .circadianLocation && probe.focus == .row(regionIndex) }
+            probe.backRequest += 1
+            try await self.waitUntil { probe.screen == .circadian && probe.focus == .row(PlaybackOptionsPane.circadianLocationSlot) }
+            probe.request(.row(PlaybackOptionsPane.circadianScheduleSlot))
+            try await self.waitUntil { probe.focus == .row(PlaybackOptionsPane.circadianScheduleSlot) }
+            try pressRight()
+            try await self.waitUntil { store.load().scheduleMode == .manual }
+            XCTAssertEqual(store.load().manualOnMinutes, 23 * 60 + 58)
+            probe.request(.row(4))
+            try await self.waitUntil { probe.focus == .row(4) }
+            try pressRight()
+            try await self.waitUntil { store.load().manualOnMinutes == 15 }
+            XCTAssertFalse(store.load().isEnabled)
+            profile.settings.isEnabled = true
             probe.request(.row(1))
             try await self.waitUntil { probe.focus == .row(1) }
-            input.beginPress(.right)
-            input.stopRepeating()
+            try pressRight()
             try await self.waitUntil { store.load().warmth == .warm }
             probe.backRequest += 1
             try await self.waitUntil {

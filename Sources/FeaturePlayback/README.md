@@ -493,8 +493,12 @@ effect; Reduce Motion shows the sampled colors without animation.
 
 **Circadian Mode** sits beside Ambient Mode in the player's More menu. Its switch,
 warmth and dimness edit the active profile's Appearance settings, not a temporary
-filter for the current video. Enabling it follows the saved schedule; times,
-location and fade duration are configured in Settings.
+filter for the current video. Schedule is visible and editable even when the
+switch is off. Auto shows the sunset-to-sunrise hours for the selected location;
+Manual lets you edit both times. On iPhone and iPad, the player's native menu
+stays over the video while you adjust either clock by hours, quarter-hours or
+single minutes. Choose Always On to apply the tint regardless
+of the hour. Editing a schedule doesn't turn the switch on or change the fade duration.
 
 **Continue Watching** uses Home's visible row and profile-scoped artwork, label,
 and playback-detail preferences. Artwork + logo, thumbnails and portrait posters

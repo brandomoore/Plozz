@@ -219,6 +219,9 @@ struct PlayerOptionsPanel: View {
             return .row(PlaybackOptionsPane.speedSlot)
         case .playback:
             if playbackScreen == .circadian { return .row(PlaybackOptionsPane.circadianToggleSlot) }
+            if playbackScreen == .circadianLocation {
+                return NightShiftRegion.sortedCatalog.firstIndex { $0.id == model.circadian?.region.id }.map { .row($0) }
+            }
             if playbackScreen == .version {
                 return .row(selectedRowIndex(for: .version, model: model))
             }
@@ -436,6 +439,10 @@ struct PlayerOptionsPanel: View {
                 height: min(bodyHeight, maximumBodyHeight),
                 alignment: .top
             )
+            // A scrolled city list or schedule must not carry its offset into
+            // the shorter parent menu when Back restores the entry row.
+            .id(category == .playback && (playbackScreen == .circadian || playbackScreen == .circadianLocation)
+                ? playbackScreen : nil)
         } else {
             // Pre-measurement (first frame of a fresh open — always the track list,
             // as the Style editor is only reached from it). Render the body as a plain
@@ -594,6 +601,7 @@ struct PlayerOptionsPanel: View {
             case .options: return category.title
             case .zoom: return "Zoom Mode"
             case .circadian: return "Circadian Mode"
+            case .circadianLocation: return "Location"
             case .upscaling: return "Upscaling"
             case .version: return Category.version.title
             }
@@ -713,11 +721,13 @@ struct PlayerOptionsPanel: View {
         if screen == .options {
             switch previous {
             case .zoom: restoreFocus(.row(PlaybackOptionsPane.zoomSlot))
-            case .circadian: restoreFocus(.row(PlaybackOptionsPane.circadianSlot))
+            case .circadian, .circadianLocation: restoreFocus(.row(PlaybackOptionsPane.circadianSlot))
             case .upscaling: restoreFocus(.row(PlaybackOptionsPane.upscalingSlot))
             case .version: restoreFocus(.row(PlaybackOptionsPane.versionSlot))
             case .options: restoreFocus(preferredFocus)
             }
+        } else if screen == .circadian, previous == .circadianLocation {
+            restoreFocus(.row(PlaybackOptionsPane.circadianLocationSlot))
         } else {
             restoreFocus(preferredFocus)
         }
