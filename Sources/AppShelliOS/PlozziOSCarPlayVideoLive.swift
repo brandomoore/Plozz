@@ -4,6 +4,7 @@ import AVFoundation
 import CarPlay
 import Combine
 import CoreModels
+import CoreNetworking
 import CoreSecureStore
 import CoreUI
 import EnginePlozzigen
@@ -15,9 +16,29 @@ import Observation
 extension PlozziOSCarPlayVideoBrowser {
     func liveTV() -> CPListTemplate {
         var catalog: CarPlayLiveCatalog?
+        var displayed: [(CPListItem, LiveTVPrototypeChannel)] = []
         weak var list: CPListTemplate?
-        let template = pagedList(String(localized: "Live TV"), empty: String(localized: "No channels available.")) { [self] start in
+        let template = pagedList(String(localized: "Live TV"), empty: String(localized: "No channels available."), afterDisplay: { [self] start in
+            guard let source = catalog, source.validateScope() else { throw AppError.accessRestricted }
+            let rows = displayed
+            HandoffDiagnostics.emit("homeview LIVE_TV pageDisplayed rows=\(rows.count)")
+            do {
+                try await source.loadPrograms(start: start, count: pageSize)
+            } catch {
+                try check()
+                guard source.validateScope() else { throw AppError.accessRestricted }
+                PlozzLog.app.error("HomeView Live TV listings could not be updated.")
+                return
+            }
+            try check()
+            guard source.validateScope() else { throw AppError.accessRestricted }
+            for (row, channel) in rows where source.allows(channel) {
+                if let title = source.model.currentProgram(for: channel.id)?.title { row.setDetailText(title) }
+            }
+        }) { [self] start in
+            displayed = []
             if catalog?.valid != true {
+                HandoffDiagnostics.emit("homeview LIVE_TV catalogBegin")
                 try await enrollLiveServers()
                 try check()
                 let source = try CarPlayLiveCatalog(browser: self)
@@ -27,11 +48,9 @@ extension PlozziOSCarPlayVideoBrowser {
                 }
                 try await source.load()
                 try check()
+                HandoffDiagnostics.emit("homeview LIVE_TV catalogReady channels=\(source.channels.count)")
             }
             guard let catalog, catalog.validateScope() else { throw AppError.accessRestricted }
-            try await catalog.loadPrograms(start: start, count: pageSize)
-            try check()
-            guard catalog.validateScope() else { throw AppError.accessRestricted }
             return localPage(catalog.channels, start: start) { channel in
                 guard catalog.allows(channel) else { return nil }
                 let program = catalog.model.currentProgram(for: channel.id)
@@ -43,6 +62,7 @@ extension PlozziOSCarPlayVideoBrowser {
                     scene.videoPlayback.playLive(live) { [weak scene] in scene?.showFailure() }
                 }
                 if catalog.guideOnly(channel) { row.isEnabled = false } else { configurePlayback(row) }
+                displayed.append((row, channel))
                 return row
             }
         }
@@ -182,7 +202,7 @@ final class CarPlayLiveCatalog {
             let missing = imports.playlistSources.contains { $0.source.isEnabled && $0.phase != .loaded }
                 || imports.serverSources.contains { $0.source.isEnabled && $0.phase != .loaded }
             if missing {
-                await imports.reload(into: model, forceServerRefresh: false)
+                await imports.reload(into: model, forceServerRefresh: false, warmServerGuides: false)
                 try requireScope()
             }
             await library.refresh(accounts: browser.app.accountsProviders)

@@ -189,7 +189,9 @@ Emby, HomeView prefers the original file. For Matroska or an HEVC tag that
 needs repair, it requests a remux. Jellyfin negotiates HLS using its
 transcoding profile, but the playback URL must request both video and audio
 stream copy; an offer requiring a codec change is not used for repair. Verify that
-compatible MP4 files still direct play.
+compatible MP4 files still direct play. After switching profiles, verify that
+HomeView Live TV shows the new profile's channels without waiting for program
+titles and that no channels from the previous profile remain selectable.
 
 Normal builds need no Java disc runtime. See
 [disc navigation](../docs/playback-engines.md#native-only-distribution-and-experimental-local-builds)

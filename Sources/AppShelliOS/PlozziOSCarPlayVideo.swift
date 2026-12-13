@@ -71,11 +71,12 @@ final class PlozziOSCarPlayVideoBrowser: NSObject, CPSearchTemplateDelegate {
         _ title: String,
         empty: String,
         sections: @escaping ([CPListItem]) -> [CPListSection] = { [CPListSection(items: $0)] },
+        afterDisplay: (@MainActor (Int) async throws -> Void)? = nil,
         load: @escaping @MainActor (Int) async throws -> (rows: [CPListItem], next: Int?)
     ) -> CPListTemplate {
         let list = CPListTemplate(title: title, sections: [])
         list.emptyViewTitleVariants = [String(localized: "Loading…")]
-        let page = VideoListPage(list: list, browser: self, empty: empty, sections: sections, load: load)
+        let page = VideoListPage(list: list, browser: self, empty: empty, sections: sections, afterDisplay: afterDisplay, load: load)
         list.userInfo = page
         page.show(0)
         return list
@@ -331,16 +332,19 @@ private final class VideoListPage {
     let browser: PlozziOSCarPlayVideoBrowser
     let empty: String
     let sections: ([CPListItem]) -> [CPListSection]
+    let afterDisplay: (@MainActor (Int) async throws -> Void)?
     let load: @MainActor (Int) async throws -> ([CPListItem], Int?)
     var task: Task<Void, Never>?
     var previous: [Int] = []
 
     init(list: CPListTemplate, browser: PlozziOSCarPlayVideoBrowser, empty: String, sections: @escaping ([CPListItem]) -> [CPListSection],
+         afterDisplay: (@MainActor (Int) async throws -> Void)?,
          load: @escaping @MainActor (Int) async throws -> ([CPListItem], Int?)) {
         self.list = list
         self.browser = browser
         self.empty = empty
         self.sections = sections
+        self.afterDisplay = afterDisplay
         self.load = load
     }
 
@@ -348,7 +352,7 @@ private final class VideoListPage {
 
     func show(_ start: Int) {
         task?.cancel()
-        task = Task { [weak self, weak list, load, browser] in
+        task = Task { [weak self, weak list, load, afterDisplay, browser] in
             do {
                 try browser.check()
                 let (items, next) = try await load(start)
@@ -369,6 +373,7 @@ private final class VideoListPage {
                 }
                 list.emptyViewTitleVariants = [self.empty]
                 list.updateSections(rows.isEmpty ? [] : self.sections(Array(rows.prefix(CPListTemplate.maximumItemCount))))
+                if !items.isEmpty { try await afterDisplay?(start) }
             } catch {
                 guard !Task.isCancelled, browser.current, let list else { return }
                 list.updateSections([CPListSection(items: [browser.action(String(localized: "Try again")) { [weak self] in

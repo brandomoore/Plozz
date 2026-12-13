@@ -7,6 +7,20 @@ import XCTest
 final class LiveTVServerGuideImportTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
 
+    func testChannelBrowserLoadsIPTVLineupBeforeRequestingVisibleListings() async throws {
+        let provider = WindowGuideProvider(channels: channels, programs: [program("current")], usesPerChannelLiveTVGuide: true)
+        let (imports, model) = makeImport(provider, kind: .iptv)
+        await imports.reload(into: model, forceServerRefresh: false, warmServerGuides: false)
+        let id = try globalID("one", in: imports)
+        let initialCalls = await provider.guideCalls
+        XCTAssertTrue(initialCalls.isEmpty)
+        XCTAssertNotNil(model.channel(id: id))
+        await imports.reloadServerGuides(channelIDs: [id], from: now, to: now.addingTimeInterval(60), into: model)
+        let calls = await provider.guideCalls
+        XCTAssertEqual(calls.map(\.channelIDs), [["one"]])
+        XCTAssertEqual(model.currentProgram(for: id)?.title, "current")
+    }
+
     func testGuideOnlyKeepsUnrequestedPerChannelGuidesDiscoverableUntilChecked() async throws {
         let lineup = (0..<14).map { ServerLiveTVChannel(id: "channel-\($0)", name: "Channel \($0)") }
         let provider = WindowGuideProvider(

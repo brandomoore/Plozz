@@ -112,7 +112,7 @@ extension LiveTVPrototypeImportModel {
     }
 
     func reloadServersResult(
-        into model: LiveTVPrototypeModel, forceRefresh: Bool, sourceID: String? = nil
+        into model: LiveTVPrototypeModel, forceRefresh: Bool, sourceID: String? = nil, warmGuides: Bool = true
     ) async -> ReloadResult {
         if let sourceID { serverSourceRevisions[sourceID, default: 0] &+= 1 }
         else { serverRevision &+= 1 }
@@ -312,7 +312,7 @@ extension LiveTVPrototypeImportModel {
                     }
                     guard supportsGuide else { continue }
                 }
-                guard let catalog = cachedServerCatalogs[source.id] else { continue }
+                guard warmGuides, let catalog = cachedServerCatalogs[source.id] else { continue }
                 let warmup = context.kind == .plex || context.provider.usesPerChannelLiveTVGuide
                     ? Array(catalog.channels.prefix(Self.serverGuideWarmupChannelLimit)) : catalog.channels
                 // An explicit per-channel refresh already invalidated its windows at admission.
