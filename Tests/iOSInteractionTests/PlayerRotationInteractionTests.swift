@@ -1,3 +1,4 @@
+import AVKit
 import XCTest
 
 @MainActor
@@ -36,6 +37,23 @@ final class PlayerRotationInteractionTests: XCTestCase {
         openPlayer()
         rotate(.landscapeLeft)
         XCTAssertEqual(app.staticTexts["rotation-load-count"].label, "Loads 2")
+    }
+
+    func testGoingHomeAutomaticallyContinuesVideoInPictureInPicture() throws {
+        try XCTSkipUnless(AVPictureInPictureController.isPictureInPictureSupported(),
+                          "System Picture in Picture is unsupported on this destination.")
+        launch("--auto", "--gesture-player-fixture")
+        openPlayer()
+        XCTAssertTrue(app.buttons["Picture in Picture"].waitForExistence(timeout: 10))
+        XCUIDevice.shared.press(.home)
+        let home = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let pip = home.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS[c] 'Picture in Picture'")
+        ).firstMatch
+        XCTAssertTrue(pip.waitForExistence(timeout: 10), home.debugDescription)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["gesture-rate"].wait(for: \.label, toEqual: "1.0", timeout: 10))
+        XCTAssertEqual(app.staticTexts["rotation-load-count"].label, "Loads 1")
     }
 
     func testLandscapeDefaultAllowsBothSidesAndPersistsOnReopen() {

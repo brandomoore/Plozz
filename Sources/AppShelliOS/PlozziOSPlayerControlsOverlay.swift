@@ -619,6 +619,14 @@ struct PlozziOSPlayerControlsOverlay: View {
     private func attachPictureInPicture() {
         guard let engine = viewModel.pictureInPictureEngine else { return }
         pictureInPicture.attach(engine: engine)
+        viewModel.canStartAutomaticPictureInPicture = { [weak pictureInPicture] in
+            pictureInPicture?.canStartAutomatically == true
+        }
+        pictureInPicture.onContinuationChanged = { [weak viewModel] continuing in
+            if continuing || UIApplication.shared.applicationState == .background {
+                viewModel?.externalPlaybackChanged(continuing: continuing)
+            }
+        }
         pictureInPicture.onRestoreUI = { @MainActor in
             // Nothing to rebuild today: the player stays mounted behind the PiP
             // window. The handler still has to run so AVKit completes the
