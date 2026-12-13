@@ -1374,7 +1374,9 @@ final class SettingsInteractionTests: XCTestCase {
         let trackerOnly = app.switches["tracker-only-watch-history"].firstMatch
         let crossServer = app.switches["cross-server-watch-sync"].firstMatch
         XCTAssertTrue(trackerOnly.waitForExistence(timeout: 5))
+        XCTAssertTrue(trackerOnly.label.contains("Experimental"), trackerOnly.label)
         XCTAssertTrue(crossServer.exists)
+        capture("tracker-only-experimental")
         let previous = crossServer.value as? String
         tapNativeSwitch(trackerOnly)
         XCTAssertTrue(crossServer.waitForNonExistence(timeout: 5))
