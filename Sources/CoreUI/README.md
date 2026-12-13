@@ -111,7 +111,9 @@ explains when a row needs a helper instead of a group footer.
 separator follows the description rather than splitting it from the control.
 On Apple TV, leave slightly less space below the last line of help than between
 the title and the help. Rows without help keep their normal height. On mobile,
-no extra gap separates the control's minimum-height area from its helper.
+the shared Settings switch reserves vertical padding inside the row minimum.
+This keeps at least 12 points above a switch inside a card and 8 points before
+its helper, even when a wrapped label or badge exceeds the minimum row height.
 Supporting copy uses `SettingsRowMetrics.descriptionFont`
 through `settingsHelperText()` (including group footers); do not add local font
 sizes or manually spaced control/description stacks.

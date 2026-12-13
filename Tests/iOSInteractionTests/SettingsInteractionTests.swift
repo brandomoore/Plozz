@@ -1376,6 +1376,11 @@ final class SettingsInteractionTests: XCTestCase {
         XCTAssertTrue(trackerOnly.waitForExistence(timeout: 5))
         XCTAssertTrue(trackerOnly.label.contains("Experimental"), trackerOnly.label)
         XCTAssertTrue(crossServer.exists)
+        let card = app.cells.containing(.switch, identifier: "tracker-only-watch-history").firstMatch
+        let title = trackerOnly.staticTexts["Use only trackers for watch history"]
+        let helper = card.staticTexts["Media servers won’t supply watch history or receive playback progress."]
+        XCTAssertGreaterThanOrEqual((title.frame.minY - card.frame.minY).rounded(), 12)
+        XCTAssertGreaterThanOrEqual((helper.frame.minY - trackerOnly.frame.maxY).rounded(), 8)
         capture("tracker-only-experimental")
         let previous = crossServer.value as? String
         tapNativeSwitch(trackerOnly)
