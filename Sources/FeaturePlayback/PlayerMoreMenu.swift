@@ -410,9 +410,12 @@ public enum PlayerMoreMenu {
             func clock(_ title: LocalizedStringResource, id: String, key: WritableKeyPath<NightShiftSettings, Int>) -> UIMenu {
                 let time = profile.clockLabel(minutes: profile.settings[keyPath: key], locale: locale)
                 let steps = [60, 15, 1].map { increment in
-                    let duration = NightShiftSettingsModel.fadeLabel(minutes: increment, locale: locale)
                     let actions = [-increment, increment].map { delta in
-                        let label = delta < 0 ? localized("−\(duration)") : localized("+\(duration)")
+                        let minutes = Measurement(value: Double(delta), unit: UnitDuration.minutes)
+                        let step = increment == 60 ? minutes.converted(to: .hours) : minutes
+                        let label = step.formatted(.measurement(
+                            width: .abbreviated, usage: .asProvided, numberFormatStyle: .number.sign(strategy: .always())
+                        ).locale(locale))
                         return UIAction(title: label, attributes: .keepsMenuPresented) { _ in
                             guard isCurrent(), profile.settings.scheduleMode == .manual else { return }
                             let minutes = profile.settings[keyPath: key]
