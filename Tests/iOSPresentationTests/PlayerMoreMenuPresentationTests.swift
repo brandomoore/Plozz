@@ -171,7 +171,8 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         model.circadian = profile
         XCTAssertFalse(PlayerMoreMenu.sections(model, availability: .init(video: false)).contains(.circadian))
         let off = try menu()
-        XCTAssertEqual(off.children.map(\.title), ["Enabled", "Schedule"])
+        XCTAssertEqual(off.subtitle, "Off")
+        XCTAssertEqual(off.children.map(\.title), ["Turn On", "Schedule"])
         let schedule = try submenu("Schedule", in: off)
         XCTAssertTrue(try XCTUnwrap(schedule.subtitle).contains(profile.clockLabel(minutes: expected.manualOnMinutes)))
         let start = try submenu("Turns on", in: schedule)
@@ -188,13 +189,18 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         perform(london)
         expected.regionID = "Europe/London"
         XCTAssertEqual(store.load(), expected)
-        let toggle = try XCTUnwrap(off.children.first as? UIAction)
-        perform(toggle)
+        let turnOn = try XCTUnwrap(off.children.first as? UIAction)
+        perform(turnOn)
+        perform(turnOn) // A previously displayed command must not turn the feature off.
         expected.isEnabled = true
         XCTAssertEqual(store.load(), expected)
 
         profile.settings.warmth = .light // Changed from Appearance while the player is present.
         let on = try menu()
+        XCTAssertEqual(on.subtitle, "On")
+        let turnOff = try XCTUnwrap(on.children.first as? UIAction)
+        XCTAssertEqual(turnOff.title, "Turn Off")
+        XCTAssertEqual(turnOff.state, .off, "A command should not have a checkmark.")
         let warmth = try submenu("Warmth", in: on).children.compactMap { $0 as? UIAction }
         XCTAssertEqual(warmth.filter { $0.state == .on }.map(\.title), ["Kinda Warm"])
         let warm = try XCTUnwrap(warmth.first { $0.title == "Warm" })
@@ -204,11 +210,11 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         expected.warmth = .warm
         expected.dimness = .strong
         XCTAssertEqual(store.load(), expected)
-        perform(toggle)
+        perform(turnOff)
         expected.isEnabled = false
         XCTAssertEqual(store.load(), expected)
         current = false
-        perform(toggle)
+        perform(turnOn)
         XCTAssertEqual(store.load(), expected)
 
         current = true
@@ -216,7 +222,7 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         model.circadian = NightShiftSettingsModel(store: otherStore)
         let guest = otherStore.load()
         perform(london)
-        perform(toggle)
+        perform(turnOn)
         perform(dark)
         XCTAssertEqual(store.load(), expected)
         XCTAssertEqual(otherStore.load(), guest)

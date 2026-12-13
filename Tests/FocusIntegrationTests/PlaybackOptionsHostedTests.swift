@@ -172,7 +172,7 @@ final class PlaybackOptionsHostedTests: XCTestCase {
                 probe.screen == .circadian && probe.focus == .row(PlaybackOptionsPane.circadianToggleSlot)
             }
             try await Task.sleep(for: .milliseconds(350))
-            try self.assertFocusedText("Enabled", in: window)
+            try self.assertFocusedText("Turn On", in: window)
             probe.request(.row(PlaybackOptionsPane.circadianLocationSlot))
             try await self.waitUntil { probe.focus == .row(PlaybackOptionsPane.circadianLocationSlot) }
             try pressRight()
@@ -191,6 +191,10 @@ final class PlaybackOptionsHostedTests: XCTestCase {
             try await self.waitUntil { store.load().manualOnMinutes == 15 }
             XCTAssertFalse(store.load().isEnabled)
             profile.settings.isEnabled = true
+            probe.request(.row(PlaybackOptionsPane.circadianToggleSlot))
+            try await self.waitUntil { probe.focus == .row(PlaybackOptionsPane.circadianToggleSlot) }
+            try await Task.sleep(for: .milliseconds(350))
+            try self.assertFocusedText("Turn Off", in: window)
             probe.request(.row(1))
             try await self.waitUntil { probe.focus == .row(1) }
             try pressRight()

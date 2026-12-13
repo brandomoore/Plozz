@@ -491,10 +491,12 @@ sampled color starts the same three-second fade-in as Live TV, with no dwell del
 later colors change without restarting it. Reduce Transparency disables the
 effect; Reduce Motion shows the sampled colors without animation.
 
-**Circadian Mode** sits beside Ambient Mode in the player's More menu. Its switch,
-warmth and dimness edit the active profile's Appearance settings, not a temporary
-filter for the current video. Schedule is visible and editable even when the
-switch is off. Auto shows the sunset-to-sunrise hours for the selected location;
+**Circadian Mode** sits beside Ambient Mode in the player's More menu. The parent
+row shows On or Off; inside, Turn On or Turn Off changes the active profile's
+Appearance setting. On means the schedule is enabled, not necessarily that the
+picture is tinted right now. Warmth and dimness also apply to the profile, not
+just the current video. Schedule stays editable while off.
+Auto shows the sunset-to-sunrise hours for the selected location;
 Manual lets you edit both times. On iPhone and iPad, the player's native menu
 stays over the video while you adjust either clock by hours, quarter-hours or
 single minutes. Choose Always On to apply the tint regardless

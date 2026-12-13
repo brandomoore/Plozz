@@ -138,7 +138,7 @@ struct PlaybackOptionsPane: View {
             }
             if let profile = model.circadian {
                 rows.append(.init(slot: circadianSlot, title: "Circadian Mode", kind: .submenu(
-                    summary: Text(profile.settings.isEnabled ? profile.settings.scheduleMode.displayName : "Off"),
+                    summary: profile.settings.isEnabled ? Text("On") : Text("Off"),
                     open: { openScreen(.circadian) }
                 )))
             }
@@ -166,12 +166,11 @@ struct PlaybackOptionsPane: View {
         _ profile: NightShiftSettingsModel, model: PlayerControlsModel, locale: Locale,
         openScreen: @escaping (PlayerControls.PlaybackScreen) -> Void
     ) -> [PlayerOptionsRowSpec] {
-        let enabled = PlayerOptionsRowSpec(slot: circadianToggleSlot, title: "Enabled", kind: .toggle(
-            isOn: profile.settings.isEnabled, flip: {
-                guard model.circadian === profile else { return }
-                profile.settings.isEnabled.toggle()
-            }
-        ))
+        let turnOn = !profile.settings.isEnabled
+        let power = PlayerOptionsRowSpec(slot: circadianToggleSlot, title: turnOn ? "Turn On" : "Turn Off", kind: .action {
+            guard model.circadian === profile else { return }
+            profile.settings.isEnabled = turnOn
+        })
         let modes = NightShiftScheduleMode.allCases
         func stepSchedule(_ delta: Int) {
             guard model.circadian === profile, let index = modes.firstIndex(of: profile.settings.scheduleMode) else { return }
@@ -182,7 +181,7 @@ struct PlaybackOptionsPane: View {
             value: Text(mode == .solar ? profile.scheduleMenuLabel(locale: locale) : mode.displayName),
             prev: { stepSchedule(-1) }, next: { stepSchedule(1) }
         ))
-        var rows = [enabled, schedule]
+        var rows = [power, schedule]
         switch mode {
         case .alwaysOn:
             break
