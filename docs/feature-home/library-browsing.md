@@ -214,6 +214,8 @@ theme's solid color when gradients are off). Opening a row shows its already-loa
 titles and cached posters immediately. A paged shelf still fetches from its original
 cursor, not the number of visible cards. Matching cards keep the Home row's order
 with fresh metadata; removed or ineligible cards are not copied from the preview.
+If another server becomes the primary copy of a merged title, its matching
+account and item references keep that title in its original Home position.
 Additional cards follow in source order. A first page without a usable preview or a
 replacement sort/filter shows grid placeholders; pagination keeps visible cards in place.
 Library Browse places Filter before Sort on both platforms, keeping Sort at the
@@ -250,6 +252,10 @@ the corresponding web Home section), the first explicit query uses a count and
 a complete native Latest response instead of downloading growing page prefixes.
 Later sorts and filters reuse those cards until the browser closes. This also
 applies to Emby library and legacy web shelves, not its native Home sections.
+Combined Recently Added completes each account independently: grouped feeds use
+their native snapshots, while offset-based feeds continue from their existing
+cursor. A custom row that includes a scoped web Recent feed uses the same native
+inventory for a saved or explicitly selected sort/filter.
 Pending or failed queries never display a partially sorted page as a
 complete answer. This can require more requests and memory than opening the
 default-order grid, especially for large collections. Custom rows retain their

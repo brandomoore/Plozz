@@ -53,7 +53,7 @@ enum HomeRowBrowseFactory {
             )
         }
         var loaders: [HomeRowBrowseModel.PageLoader] = []
-        var completeShelf: (@Sendable () async throws -> [MediaItem])?
+        var completeShelves: [Int: HomeRowBrowseModel.ShelfLoader] = [:]
         var snapshot: [MediaItem] = []
         var title = row.choice.title
         var localizedTitle = row.choice.localizedTitle
@@ -68,6 +68,7 @@ enum HomeRowBrowseFactory {
         func append(
             accountID: String, libraryID: String? = nil, history: Bool = false,
             recentlyAdded: Bool = false, feed: HomeContentSource.Feed? = nil,
+            snapshotLoader: HomeRowBrowseModel.ShelfLoader? = nil,
             fetch: @escaping @Sendable (any MediaProvider, Int, Int) async throws -> HomeRowPage
         ) {
             @Sendable func admit(_ items: [MediaItem], provider: any MediaProvider) async throws -> [MediaItem] {
@@ -76,10 +77,13 @@ enum HomeRowBrowseFactory {
                 return items.map { $0.taggingSource(accountID).taggingLibrary($0.libraryID ?? libraryID) }
                     .filter { history || $0.isVisibleOnHome(isLibraryVisible: visibility.isEnabled) }
             }
-            if recentlyAdded, let feed, let libraryID, visibility.isEnabled("\(accountID):\(libraryID)"),
-               let provider = accounts.first(where: { $0.account.id == accountID })?.provider as? any HomeGroupedRecentShelfProviding,
-               let fetchAll = provider.completeRecentShelf(in: libraryID, feed: feed) {
-                completeShelf = {
+            let provider = accounts.first(where: { $0.account.id == accountID })?.provider
+            var full = snapshotLoader
+            if recentlyAdded, let feed, let libraryID, visibility.isEnabled("\(accountID):\(libraryID)") {
+                full = (provider as? any HomeGroupedRecentShelfProviding)?.completeRecentShelf(in: libraryID, feed: feed)
+            }
+            if let fetchAll = full, let provider {
+                completeShelves[loaders.count] = {
                     guard recommendationScope?.isActive != false else { throw CancellationError() }
                     return try await HomeRecommendationScope.$current.withValue(recommendationScope) {
                         try await admit(fetchAll(), provider: provider)
@@ -111,28 +115,36 @@ enum HomeRowBrowseFactory {
                 for account in accounts {
                     let hasDisabledLibraries = visibility.disabledKeys.contains { $0.hasPrefix(account.account.id + ":") }
                     let known = libraries.filter { $0.accountID == account.account.id }
-                    append(accountID: account.account.id, recentlyAdded: true) {
-                        provider, start, limit in
-                        let allowed: [String]?
+                    @Sendable func allowedLibraries() async throws -> [String]? {
                         if !known.isEmpty {
-                            allowed = known.filter { !$0.library.isMusic && visibility.isEnabled($0.key) }.map(\.library.id)
-                        } else {
-                            let discovered = try await provider.libraries()
-                            allowed = discovered.isEmpty && !hasDisabledLibraries ? nil : discovered.filter {
-                                !$0.isMusic && visibility.isEnabled("\(account.account.id):\($0.id)")
-                            }.map(\.id)
+                            return known.filter { !$0.library.isMusic && visibility.isEnabled($0.key) }.map(\.library.id)
                         }
+                        let discovered = try await account.provider.libraries()
+                        return discovered.isEmpty && !hasDisabledLibraries ? nil : discovered.filter {
+                            !$0.isMusic && visibility.isEnabled("\(account.account.id):\($0.id)")
+                        }.map(\.id)
+                    }
+                    @Sendable func scoped(_ items: [MediaItem], to libraries: [String]?) -> [MediaItem] {
+                        guard let libraries else { return items }
+                        let allowed = Set(libraries)
+                        return items.filter { $0.libraryID.map(allowed.contains) ?? true }
+                    }
+                    var full: HomeRowBrowseModel.ShelfLoader?
+                    if let native = account.provider as? any HomeLatestSnapshotProviding {
+                        full = {
+                            let allowed = try await allowedLibraries()
+                            if allowed?.isEmpty == true { return [] }
+                            return try await scoped(native.latestSnapshot(inLibraries: allowed), to: allowed)
+                        }
+                    }
+                    append(accountID: account.account.id, recentlyAdded: true, snapshotLoader: full) {
+                        provider, start, limit in
+                        let allowed = try await allowedLibraries()
                         if allowed?.isEmpty == true { return .init(items: [], nextOffset: nil) }
                         let page = try await provider.homeRowPage(
                             .latest(libraryIDs: allowed), startIndex: start, limit: limit
                         )
-                        let allowedIDs = allowed.map(Set.init)
-                        return .init(
-                            items: page.items.filter { item in
-                                item.libraryID.map { allowedIDs?.contains($0) ?? true } ?? true
-                            },
-                            nextOffset: page.nextOffset
-                        )
+                        return .init(items: scoped(page.items, to: allowed), nextOffset: page.nextOffset)
                     }
                 }
             }
@@ -217,7 +229,7 @@ enum HomeRowBrowseFactory {
         return HomeRowBrowseModel(
             title: title, localizedTitle: localizedTitle, titleSuffix: titleSuffix,
             style: style,
-            snapshot: snapshot, loaders: loaders, completeShelf: completeShelf, snapshotProvider: snapshotProvider,
+            snapshot: snapshot, loaders: loaders, completeShelves: completeShelves, snapshotProvider: snapshotProvider,
             watchlistDates: watchlistDates, preservesNextUpSuggestions: isContinueWatching || isNextUp,
             isCurrent: { isAdmitted && isCurrent() }
         ) { groups in

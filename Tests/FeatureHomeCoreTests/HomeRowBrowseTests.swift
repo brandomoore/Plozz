@@ -451,9 +451,9 @@ final class HomeRowBrowseTests: XCTestCase {
         XCTAssertEqual(requests, [0, 60, 120])
     }
 
-    func testLibraryAndWebRecentSortReadTheNativeShelfOnce() async throws {
-        for webSection in [false, true] {
-            let http = GroupedShelfHTTP()
+    func testRecentSortReadsTheNativeShelfOnceAcrossRowScopes() async throws {
+        for scope in ["library", "server", "customWeb", "combined"] {
+            let http = GroupedShelfHTTP(combined: scope == "combined")
             let session = UserSession(
                 server: .init(id: "server", name: "Server", baseURL: URL(string: "https://media.test")!, provider: .jellyfin),
                 userID: "viewer", userName: "Viewer", deviceID: "device", accessToken: "test-token"
@@ -465,14 +465,25 @@ final class HomeRowBrowseTests: XCTestCase {
             let section = LibrarySection(id: "recentlyAdded", title: "Latest", items: [])
             let server = HomeServerRowDefinition(accountID: "account", serverName: "Server", providerKind: .jellyfin,
                 section: .init(id: "web:latest:tv", kind: .recentlyAdded, libraryID: "tv"))
-            let choice = webSection ? HomeRowChoice(serverRow: server) : HomeRowChoice(section: section, library: library)
+            let custom = CollectionSection(sources: [.init(feed: .server(server.section), accountID: "account",
+                serverUserID: "viewer", libraryID: "tv", title: "Latest")])
+            let row: HomePresentationRow
+            switch scope {
+            case "combined":
+                let choice = try XCTUnwrap(HomeRowChoice.shared.first { $0.id == .global(.recentlyAdded) })
+                row = .init(choice: choice, source: .home(.init(kind: .recentlyAdded)))
+            case "customWeb":
+                row = .init(choice: .init(collectionSection: custom), source: .library(HomeCollectionRow(definition: custom).row))
+            default:
+                row = .init(choice: scope == "server" ? .init(serverRow: server) : .init(section: section, library: library),
+                            source: .library(.init(section: section, isLoading: false, failure: nil)))
+            }
             var visibility = HomeLibraryVisibility(rowCustomization: .init(
-                defaults: .custom, order: [choice.id], shown: [choice.id], serverRows: webSection ? [server] : []
-            ))
+                defaults: .custom, order: [row.id], shown: [row.id], serverRows: scope == "server" ? [server] : []
+            ), collectionSections: scope == "customWeb" ? [custom] : [])
             visibility.hideWatchedRecentlyAdded = false
             let browser = HomeRowBrowseFactory.make(
-                .init(choice: choice, source: .library(.init(section: section, isLoading: false, failure: nil))),
-                accounts: [account], visibility: visibility, isCurrent: { true }
+                row, accounts: [account], visibility: visibility, libraries: [library], isCurrent: { true }
             )
             await browser.load()
             XCTAssertNil(browser.error)
@@ -480,7 +491,8 @@ final class HomeRowBrowseTests: XCTestCase {
             XCTAssertEqual(browser.items.first?.id, "episode")
             XCTAssertTrue(browser.hasMore)
             let openingRequests = await http.returnedRecords
-            XCTAssertEqual(openingRequests, [61])
+            let expectedOpening = scope == "customWeb" ? [21, 41, 61] : [61]
+            XCTAssertEqual(openingRequests, expectedOpening)
 
             let names = (0..<308).map { String(format: "%03d", $0) }
             for direction in [SortDirection.ascending, .descending] {
@@ -491,12 +503,26 @@ final class HomeRowBrowseTests: XCTestCase {
                 XCTAssertFalse(browser.hasMore)
                 XCTAssertTrue(browser.items.allSatisfy { $0.libraryID == "tv" && $0.sourceAccountID == "account" })
             }
-            browser.query = .init()
+            // Custom rows have a separate bounded pager when switching back to their unsorted preview.
+            browser.query = scope == "customWeb" ? .init(media: .shows) : .init()
             await browser.load()
             XCTAssertEqual(browser.items.map(\.id), Array(names.reversed()))
             let allRequests = await http.returnedRecords
-            XCTAssertEqual(allRequests, [61, 1, 308], "Opening, count hint, then one authoritative grouped shelf")
+            XCTAssertEqual(allRequests, expectedOpening + [1, 308], "Count hint, one terminal shelf, no warm reads")
         }
+    }
+
+    func testRicherMergedCopyKeepsHomePositionWithoutMatchingAnUnrelatedSource() async {
+        let film = MediaItem(id: "film", title: "Home film", kind: .movie).taggingSource("first")
+        let next = MediaItem(id: "next", title: "Next", kind: .movie).taggingSource("first")
+        var rich = MediaItem(id: "copy", title: "Fresh film", kind: .movie).taggingSource("second")
+        rich.sources = [.init(accountID: "first", itemID: "film", kind: .movie)]
+        var unrelated = MediaItem(id: "film", title: "Other", kind: .episode).taggingSource("third")
+        unrelated.sources = [.init(accountID: "first", itemID: "film", kind: .movie)]
+        let page = HomeRowPage(items: [unrelated, next, rich], nextOffset: nil)
+        let browser = HomeRowBrowseModel(title: "Combined", snapshot: [film, next], loaders: [{ _, _ in page }])
+        await browser.load()
+        XCTAssertEqual(browser.items, [rich, next, unrelated])
     }
 
     func testFailedCompleteQueryDoesNotPublishPartialSortedResultsAndCanRetry() async {
@@ -720,11 +746,14 @@ private actor Pages {
 }
 
 private actor GroupedShelfHTTP: HTTPClient {
+    let combined: Bool
     private(set) var returnedRecords: [Int] = []
 
+    init(combined: Bool) { self.combined = combined }
+
     func send(_ endpoint: Endpoint, baseURL: URL) async throws -> (Data, HTTPURLResponse) {
-        let query = Dictionary(uniqueKeysWithValues: endpoint.queryItems.map { ($0.name, $0.value) })
-        guard query["ParentId"] == "tv", query["IncludeItemTypes"] == "Movie,Series,Season,Episode,Video",
+        let query = Dictionary(uniqueKeysWithValues: endpoint.queryItems.map { ($0.name, $0.value ?? "") })
+        guard query["ParentId"] == "tv", query["IncludeItemTypes"] == (combined ? nil : "Movie,Series,Season,Episode,Video"),
               let limit = endpoint.queryItems.first(where: { $0.name == "Limit" })?.value.flatMap(Int.init)
         else { throw AppError.invalidResponse }
         let body: String
