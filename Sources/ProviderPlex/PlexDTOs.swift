@@ -49,6 +49,17 @@ struct PlexMediaContainerResponse: Decodable {
     let MediaContainer: PlexMediaContainer
 }
 
+struct PlexWatchlistUserStateResponse: Decodable {
+    struct Container: Decodable {
+        let UserState: [State]
+    }
+    struct State: Decodable {
+        let ratingKey: String
+        @LenientInt var watchlistedAt: Int?
+    }
+    let MediaContainer: Container
+}
+
 struct PlexMediaContainer: Decodable {
     let size: Int?
     let totalSize: Int?

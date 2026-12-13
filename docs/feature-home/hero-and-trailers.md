@@ -103,7 +103,9 @@ for a covered page, another item's theme, or a settings preview.
   the header and navigation to the top.
   Date Added uses the Watchlist add time, never a library/catalog add date or
   import time. Local actions and available Plex, Trakt, and Simkl dates survive
-  publication and native caching. Undated/tied entries retain source order after
+  publication and native caching. When Plex Discover omits add times from a
+  watchlist page, Plozz reads them in batches from the same viewer's user state.
+  Undated/tied entries retain source order after
   dated entries in either direction; duplicate native entries use the earliest
   known add across enabled sources. Release dates survive alias presentation and
   owned-copy retargeting; missing exact dates use the shared library comparator.

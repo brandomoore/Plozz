@@ -3137,6 +3137,10 @@ struct PlozziOSWatchlistLandingView: View {
             watchlistIntentRevision &+= 1
         }
         .navigationTitle(navigationTitles(NavigationLibraryLayout.watchlistKey, default: Text("Watchlist")))
+        .task {
+            guard appModel.allowsHomeContentLoading else { return }
+            await appModel.refreshWatchlistOnRevisit()
+        }
         .environment(\.plozzCardCaptionView, .watchlist)
         .toolbarTitleDisplayMode(isOverflowDestination ? .inline : .large)
         .toolbar {
