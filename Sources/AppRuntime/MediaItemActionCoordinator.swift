@@ -371,8 +371,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling {
         enqueueWatchMutation(mutation)
     }
 
-    /// Clears the title's saved position on every server holding it, taking it off
-    /// Continue Watching without claiming it was watched.
+    /// Dismisses the title from watch history without marking it watched.
     ///
     /// The optimistic post carries `resumePosition: 0`, which every surface already
     /// reads as "no longer in progress" — the card leaves the row at once and its
@@ -396,6 +395,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling {
         MediaItemMutation(
             itemIDs: ids,
             scopedItemIDs: scoped,
+            dismissesWatchHistory: true,
             resumePosition: 0,
             playedPercentage: 0
         ).post()

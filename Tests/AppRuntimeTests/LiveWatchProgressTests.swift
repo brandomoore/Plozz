@@ -46,6 +46,7 @@ final class LiveWatchProgressTests: XCTestCase {
         let token: String
         let allowWatchStateWrites: Bool
         let resetEpisodeIDs: [String]?
+        let dismissalIDs: [String]?
     }
 
     private struct InvalidConfiguration: Error {}
@@ -57,9 +58,9 @@ final class LiveWatchProgressTests: XCTestCase {
         var resetEpisodeIDs: [String] = []
     }
 
-    private func provider(_ kind: ProviderKind) async throws -> Fixture {
-        guard let input = ProcessInfo.processInfo.environment["PLOZZ_LIVE_WATCH_BROKER"] else {
-            throw XCTSkip("Set PLOZZ_LIVE_WATCH_BROKER for explicitly authorized internal watch-history tests.")
+    private func configuration(_ kind: ProviderKind, variable: String) async throws -> Configuration {
+        guard let input = ProcessInfo.processInfo.environment[variable] else {
+            throw XCTSkip("Set \(variable) for explicitly authorized internal watch-history tests.")
         }
         guard let broker = URL(string: input), broker.scheme == "http", broker.host == "127.0.0.1",
               broker.user == nil, broker.password == nil, broker.query == nil else {
@@ -76,10 +77,19 @@ final class LiveWatchProgressTests: XCTestCase {
               config.baseURL.password == nil, config.baseURL.query == nil else {
             throw InvalidConfiguration()
         }
-        let session = UserSession(
+        return config
+    }
+
+    private func session(_ config: Configuration, kind: ProviderKind) -> UserSession {
+        UserSession(
             server: .init(id: config.serverID, name: "Internal watch verification", baseURL: config.baseURL, provider: kind),
             userID: config.userID, userName: config.username, deviceID: config.deviceID, accessToken: config.token
         )
+    }
+
+    private func provider(_ kind: ProviderKind) async throws -> Fixture {
+        let config = try await configuration(kind, variable: "PLOZZ_LIVE_WATCH_BROKER")
+        let session = session(config, kind: kind)
         if kind == .plex {
             try await PlexProvider.verifyAddress(config.baseURL, serverID: config.serverID)
             let backend = InMemorySecureStore()
@@ -97,6 +107,82 @@ final class LiveWatchProgressTests: XCTestCase {
         }
         let provider = JellyfinProvider(session: session, playbackRequests: .init())
         return Fixture(provider: provider, raw: provider, resetEpisodeIDs: config.resetEpisodeIDs ?? [])
+    }
+
+    @MainActor
+    func testRealHomeRowDismissals() async throws {
+        for kind in [ProviderKind.plex, .emby, .jellyfin, .silo] {
+            let config = try await configuration(kind, variable: "PLOZZ_LIVE_DISMISSAL_BROKER")
+            let ids = try XCTUnwrap(config.dismissalIDs)
+            guard !ids.isEmpty else { throw InvalidConfiguration() }
+            let session = session(config, kind: kind)
+            let backing = InMemorySecureStore()
+            let accounts = AccountStore(secureStore: backing)
+            try accounts.add(Account(id: "test-origin", from: session), token: config.token)
+            let account = try XCTUnwrap(accounts.loadAccounts().first)
+            let context = ProviderResolutionContext(
+                session: session, accountID: account.id, credentialRevision: account.credentialRevision,
+                localMediaContext: .init(accountID: account.id, profileID: UUID().uuidString,
+                                         profileNamespace: nil, serverUserID: config.userID)
+            )
+            func reopen() throws -> any MediaProvider {
+                try ManagedProviderRegistry.make(siloCredentials: accounts, durableStore: DurableLocalStateStore(secureStore: backing))
+                    .provider(for: context)
+            }
+            func rows(_ provider: any MediaProvider) async throws -> [MediaItem] {
+                var cards = try await provider.homeContinueWatching(limit: 200, inLibraries: nil, separateNextUp: false)
+                cards += try await provider.homeContinueWatching(limit: 200, inLibraries: nil, separateNextUp: true)
+                for section in try await provider.serverHomeLayout()?.sections ?? []
+                    where section.kind.isWatchHistory {
+                    cards += try await provider.serverHomeItems(section: section, limit: 200, excludingLibraryIDs: [])
+                }
+                for library in try await provider.libraries() where library.kind == .series {
+                    cards += try await provider.homeNextUp(libraryID: library.id, limit: 200)
+                }
+                return cards.map { $0.taggingSource(account.id) }
+            }
+            let provider = try reopen()
+            let before = try await rows(provider)
+            let displayed = Set(before.map(\.id))
+            guard Set(ids) == displayed, ids.count == displayed.count else {
+                XCTFail("\(kind.rawValue): expected an explicit allowlist for all \(displayed.count) distinct displayed titles; got \(ids.count)")
+                return
+            }
+            let applier = AppShellWatchMutationApplier(
+                resolveProvider: { $0 == account.id ? provider : nil },
+                applyTrakt: { _ in throw InvalidConfiguration() }, applySimkl: { _ in throw InvalidConfiguration() },
+                applyAniList: { _ in throw InvalidConfiguration() }, applyMAL: { _ in throw InvalidConfiguration() }
+            )
+            let outbox = WatchStateReconciler(store: InMemoryWatchMutationStore(), applier: applier)
+            var queued: [WatchMutation] = []
+            let menu = MediaItemActionCoordinator(
+                providerResolver: { $0 == account.id ? provider : nil },
+                providerCapabilityResolver: { $0 == account.id ? (provider is any WatchStateProviding, false, false) : nil },
+                primaryAccountID: { account.id },
+                crossServerWatchSyncEnabled: { false }, enqueueWatchMutation: { queued.append($0) }
+            )
+            let row = MediaItemActionContext(isWatchHistoryRow: true)
+            for card in before {
+                XCTAssertTrue(menu.actions(for: card, context: row).contains(.removeFromContinueWatching), kind.rawValue)
+            }
+            for id in ids {
+                let card = try XCTUnwrap(before.first { $0.id == id })
+                menu.perform(.removeFromContinueWatching, on: card, context: row)
+                try await outbox.enqueue(XCTUnwrap(queued.popLast()))
+            }
+            await outbox.drain()
+            let pending = await outbox.pendingCount
+            XCTAssertEqual(pending, 0, kind.rawValue)
+            let fresh = try reopen()
+            let remaining = Set(try await rows(fresh).map(\.id))
+            XCTAssertTrue(remaining.isDisjoint(with: ids), kind.rawValue)
+            for id in ids {
+                let original = try XCTUnwrap(before.first { $0.id == id })
+                let actual = try await fresh.item(id: id)
+                XCTAssertEqual(actual.isPlayed, original.isPlayed, kind.rawValue)
+            }
+            print("Live \(kind.rawValue): menu checked on \(displayed.count) titles; dismissed \(ids.count) through the outbox and refetched.")
+        }
     }
 
     private func verify(_ kind: ProviderKind) async throws {

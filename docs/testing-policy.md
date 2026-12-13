@@ -286,6 +286,17 @@ item. The broker may supply two explicit `resetEpisodeIDs` from a bounded approv
 sample. These cases verify persisted zero progress and an unplayed flag, not just
 successful HTTP writes. They restore the sampled item's watched/resume values.
 
+`LiveWatchProgressTests/testRealHomeRowDismissals` uses a separate
+`TEST_RUNNER_PLOZZ_LIVE_DISMISSAL_BROKER`. Its Plex, Emby, Jellyfin and Silo
+routes also provide an explicit `dismissalIDs` allowlist for every distinct
+playable title in that fixture's displayed history. Seed a real untouched
+successor, include a resume card where possible, and use only disposable watch
+state. The broker owns fixture restoration; some native exclusions have no undo.
+The test checks menu eligibility on every returned card, dispatches only the
+allowlisted removals through the outbox, then recreates the provider and refetches
+the merged, separate, native and library Next Up rows. An empty or partial
+allowlist fails before writing to that provider.
+
 ## Live share and music smoke tests
 
 `LiveProviderSmokeTests` in `PlozziOSPresentationTests` uses

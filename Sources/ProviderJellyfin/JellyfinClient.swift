@@ -282,6 +282,14 @@ public struct JellyfinClient: Sendable {
         return try await http.decode(HomeDisplayPreferencesDto.self, from: endpoint, baseURL: baseURL)
     }
 
+    func hideFromResume(userID: String, itemID: String) async throws {
+        try await WatchMutationDeliveryAuthorization.check()
+        _ = try await http.send(Endpoint(
+            method: .post, path: "/Users/\(userID)/Items/\(itemID)/HideFromResume",
+            queryItems: [URLQueryItem(name: "Hide", value: "true")], headers: authHeaders
+        ), baseURL: baseURL)
+    }
+
     func nativeHomeSections(userID: String) async throws -> [EmbyHomeSectionDto] {
         try await http.decode(
             [EmbyHomeSectionDto].self,

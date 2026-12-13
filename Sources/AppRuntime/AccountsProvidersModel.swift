@@ -618,7 +618,7 @@ public final class AccountsProvidersModel {
         for account: Account,
         token: String
     ) -> ProviderResolutionContext {
-        let localMediaContext = [.mediaShare, .iptv, .plex].contains(account.server.provider)
+        let localMediaContext = [.mediaShare, .iptv, .plex, .jellyfin].contains(account.server.provider)
             ? LocalMediaContext(
                 accountID: account.id,
                 profileID: profilesModel.activeProfileID,

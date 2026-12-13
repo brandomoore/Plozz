@@ -177,21 +177,10 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
     }
 
     public func continueWatching(limit: Int, inLibraries libraryIDs: [String]?) async throws -> [MediaItem] {
-        try await historyItems(limit: limit, libraryIDs: libraryIDs, forHome: false)
-    }
-
-    public func homeContinueWatching(
-        limit: Int, inLibraries libraryIDs: [String]?, separateNextUp: Bool
-    ) async throws -> [MediaItem] {
-        try await historyItems(limit: limit, libraryIDs: libraryIDs, forHome: true)
-    }
-
-    private func historyItems(limit: Int, libraryIDs: [String]?, forHome: Bool) async throws -> [MediaItem] {
         guard limit > 0 else { return [] }
         let scopes: [String?] = libraryIDs.map { $0.map(Optional.some) } ?? [nil]
         guard !scopes.isEmpty else { return [] }
         var result: [MediaItem] = []
-        var briefByID: [String: MediaItem] = [:]
         var seen = Set<String>()
         var requested = Set<String>()
         for scope in scopes {
@@ -238,9 +227,7 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
                         return items
                     }
                     for item in items {
-                        if forHome, !ContinueWatchingPolicy.admits(item) {
-                            briefByID[item.id] = item
-                        } else if seen.insert(item.id).inserted {
+                        if seen.insert(item.id).inserted {
                             scopeCount += 1
                             result.append(item)
                         }
@@ -262,12 +249,6 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
                     parentSeries[summary.id] = parent
                 }
                 let playableID = dto.play_content_id ?? dto.content_id
-                if let brief = briefByID[playableID] {
-                    if section.section_type == "next_up", brief.kind == .episode, seen.insert(playableID).inserted {
-                        result.append(ContinueWatchingPolicy.presentingNextUp(brief))
-                    }
-                    continue
-                }
                 guard !seen.contains(playableID), !requested.contains(playableID) else { continue }
                 var candidate = summary
                 if let target = dto.play_content_id, target != dto.content_id {
@@ -282,13 +263,6 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
                     candidate.libraryID = membership
                 }
                 guard candidate.kind == .movie || candidate.kind == .episode else { continue }
-                if forHome, section.section_type == "next_up" {
-                    candidate = ContinueWatchingPolicy.presentingNextUp(candidate)
-                }
-                guard !forHome || ContinueWatchingPolicy.admits(candidate) else {
-                    briefByID[candidate.id] = candidate
-                    continue
-                }
                 if seen.insert(candidate.id).inserted { result.append(candidate) }
             }
         }
@@ -802,7 +776,34 @@ extension SiloProvider: SeriesResumeProviding, SeriesIdentityProviding {
     }
 }
 
-extension SiloProvider: WatchStateProviding, ResumeStateWriting, WatchlistProviding {
+extension SiloProvider: ContinueWatchingRemovable, WatchStateProviding, ResumeStateWriting, WatchlistProviding {
+    public func removeFromContinueWatching(itemID: String) async throws {
+        let sections: SiloSections = try await client.request("/home/sections")
+        for section in sections.sections where ["continue_watching", "next_up"].contains(section.section_type) {
+            guard let card = section.items.first(where: { ($0.play_content_id ?? $0.content_id) == itemID }) else { continue }
+            let fields: [String: String]
+            let surface: String
+            let sectionKind: ServerHomeSection.Kind = section.section_type == "continue_watching" ? .continueWatching : .nextUp
+            let kind = card.historyKind(in: sectionKind)
+            if kind == .continueWatching, let stamp = card.progress_updated_at {
+                fields = ["progress_updated_at": stamp]
+                surface = "continue_watching"
+            } else if kind == .nextUp, let series = card.series_id ?? (card.type == "series" ? card.content_id : nil) {
+                fields = ["series_id": series]
+                surface = "next_up"
+            } else {
+                throw AppError.invalidResponse
+            }
+            try await WatchMutationDeliveryAuthorization.check()
+            try await client.send(
+                "/home/dismissals/\(surface)/\(try SiloAPI.pathComponent(itemID))",
+                method: .put, body: try JSONEncoder().encode(fields)
+            )
+            return
+        }
+        // Already absent from both native surfaces (including a retried delivery).
+    }
+
     public func setPlayed(_ played: Bool, itemID: String) async throws {
         try await client.send("/watched/\(try SiloAPI.pathComponent(itemID))", method: played ? .post : .delete)
     }

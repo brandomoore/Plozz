@@ -30,7 +30,7 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
     @ObservationIgnored private let merge: @Sendable ([[MediaItem]]) -> [MediaItem]
     @ObservationIgnored private let snapshotProvider: (@MainActor () -> [MediaItem]?)?
     @ObservationIgnored private let watchlistDates: Bool
-    @ObservationIgnored private let preservesNextUpSuggestions: Bool
+    public let preservesNextUpSuggestions: Bool
     @ObservationIgnored private var mutations: [MediaItemMutation] = []
     @ObservationIgnored private var openingPreview: [MediaItem]?
     @ObservationIgnored private var groups: [[MediaItem]]
@@ -146,11 +146,23 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
             let projection = Task.detached {
                 try Task.checkCancellation()
                 let updated = try mutations.isEmpty ? groups : groups.map { group in
-                    try group.enumerated().map { index, item in
+                    try group.enumerated().compactMap { index, item -> MediaItem? in
                         if index.isMultiple(of: 256) { try Task.checkCancellation() }
-                        return mutations.reduce(item) { card, mutation in
-                            preservesNextUp && mutation.preservesNextUp(card) ? card : mutation.applied(to: card)
+                        var card = item
+                        var dismissed = false
+                        for mutation in mutations {
+                            if preservesNextUp, mutation.targets(card) {
+                                if mutation.dismissesWatchHistory {
+                                    dismissed = true
+                                } else if let position = mutation.resumePosition, position > 0,
+                                          !ContinueWatchingPolicy.isBriefResume(position, duration: card.runtime) {
+                                    dismissed = false
+                                }
+                                if mutation.preservesNextUp(card) { continue }
+                            }
+                            card = mutation.applied(to: card)
                         }
+                        return dismissed ? nil : card
                     }
                 }
                 let all = merge(updated)

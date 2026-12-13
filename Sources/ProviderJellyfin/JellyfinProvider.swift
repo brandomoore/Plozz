@@ -42,6 +42,7 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
     public let accountID: String
     public let credentialRevision: CredentialRevision
     let client: JellyfinClient
+    let homeDismissals: JellyfinHomeDismissals?
     let libraryRequests = JellyfinDiscoveryRequests<[MediaLibrary]>()
     private static let catalogSearchWidth = 4
     private let catalogSearchLimit = ConcurrencyLimiter(limit: Self.catalogSearchWidth)
@@ -78,6 +79,8 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         session: UserSession,
         accountID: String? = nil,
         credentialRevision: CredentialRevision = CredentialRevision(),
+        localMediaContext: LocalMediaContext? = nil,
+        durableStore: DurableLocalStateStore? = nil,
         http: HTTPClient = URLSessionHTTPClient(),
         interactiveHTTP: HTTPClient? = nil,
         embyConnectionToken: (@Sendable () async throws -> String)? = nil,
@@ -95,6 +98,9 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         self.session = session
         self.accountID = accountID ?? session.server.id
         self.credentialRevision = credentialRevision
+        homeDismissals = localMediaContext.flatMap { context in
+            durableStore.map { JellyfinHomeDismissals(context: context, session: session, store: $0) }
+        }
         self.themeArchiveResolver = themeArchiveResolver
         self.authenticatedStreamProber = authenticatedStreamProber
         self.hybridEngineEnabled = hybridEngineEnabled
@@ -266,12 +272,13 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         } ?? [nil]
         var items: [MediaItem] = []
         var seen = Set<String>()
+        let dismissals = try homeDismissals?.snapshot() ?? .init()
         for parentID in parents {
             try Task.checkCancellation()
             let resume = try await client.resumeItems(
-                userID: session.userID, limit: limit, parentID: parentID
+                userID: session.userID, limit: dismissals.fetchLimit(limit), parentID: parentID
             )
-            items += resume.filter { seen.insert($0.Id).inserted }.map { dto in
+            items += resume.filter { dismissals.admits($0) && seen.insert($0.Id).inserted }.map { dto in
                 let item = map(item: dto)
                 return parentID.map { item.taggingLibrary($0) } ?? item
             }
@@ -281,10 +288,12 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
     }
 
     public func homeNextUp(libraryID: String, limit: Int) async throws -> [MediaItem] {
+        guard limit > 0 else { return [] }
+        let dismissals = try homeDismissals?.snapshot() ?? .init()
         let items = try await client.nextUpItems(
-            userID: session.userID, limit: limit, parentID: libraryID
+            userID: session.userID, limit: dismissals.fetchLimit(limit), parentID: libraryID
         )
-        return items.map { ContinueWatchingPolicy.presentingNextUp(map(item: $0)) }
+        return items.lazy.filter(dismissals.admits).prefix(limit).map { ContinueWatchingPolicy.presentingNextUp(map(item: $0)) }
     }
 
     /// Continue Watching = in-progress items (`/Items/Resume`) followed by the
@@ -448,14 +457,16 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         seriesID: String? = nil,
         forHome: Bool = false
     ) async throws -> ContinueWatchingDTOOutcome {
+        let dismissals = try forHome ? homeDismissals?.snapshot() ?? .init() : .init()
+        let fetchLimit = dismissals.fetchLimit(limit)
         async let resumeTask = client.resumeItems(
             userID: session.userID,
-            limit: limit,
+            limit: fetchLimit,
             parentID: parentID
         )
         async let nextUpTask = client.nextUpItems(
             userID: session.userID,
-            limit: limit,
+            limit: fetchLimit,
             parentID: parentID,
             seriesID: seriesID
         )
@@ -503,7 +514,7 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
                 duration: JellyfinTicks.seconds(fromTicks: dto.RunTimeTicks)
             )
         }
-        let merged = (preferredResume + nextUp).filter { seen.insert($0.Id).inserted }
+        let merged = (preferredResume + nextUp).filter { dismissals.admits($0) && seen.insert($0.Id).inserted }
         let scope = parentID == nil ? "account" : seriesID == nil ? "library" : "series"
         PlozzLog.networking.info(
             "\(kind.rawValue) history scope=\(scope) resume=\(resume.count) nextUp=\(nextUp.count) successfulFeeds=\(successfulEndpointCount)/2 items=\(merged.count)"
@@ -3420,7 +3431,27 @@ extension JellyfinProvider: WatchStateProviding {
     }
 }
 
-extension JellyfinProvider: ResumeStateWriting {
+extension JellyfinProvider: ContinueWatchingRemovable, ResumeStateWriting {
+    public func removeFromContinueWatching(itemID: String) async throws {
+        if kind == .emby {
+            try await client.hideFromResume(userID: session.userID, itemID: itemID)
+            return
+        }
+        let item = try await client.item(userID: session.userID, id: itemID)
+        guard item.Id == itemID, let state = item.UserData else { throw AppError.invalidResponse }
+        let lastPlay = Self.parseDate(state.LastPlayedDate)
+        let stamp = Date()
+        if item.Type == "Episode" {
+            guard let homeDismissals else { throw DurableLocalStateError.storageUnavailable }
+            try await WatchMutationDeliveryAuthorization.check()
+            try homeDismissals.hide(itemID, asOf: max(stamp, lastPlay ?? .distantPast))
+        }
+        if (state.PlaybackPositionTicks ?? 0) > 0 {
+            try await WatchMutationDeliveryAuthorization.check()
+            try await setResumePosition(0, itemID: itemID, capturedAt: lastPlay ?? stamp)
+        }
+    }
+
     /// Writes a resume position **out-of-band** (convergence/durability path)
     /// without disturbing any live now-playing session.
     ///

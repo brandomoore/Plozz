@@ -1099,7 +1099,7 @@ let package = Package(
         ),
         .testTarget(
             name: "ProviderJellyfinTests",
-            dependencies: ["ProviderJellyfin", "ProviderPlex", "CoreModels", "CoreNetworking", "TestSupportPerformance"]
+            dependencies: ["ProviderJellyfin", "ProviderPlex", "CoreModels", "CoreNetworking", "CoreSecureStore", "TestSupportPerformance"]
         ),
         .testTarget(
             name: "ProviderSiloTests",

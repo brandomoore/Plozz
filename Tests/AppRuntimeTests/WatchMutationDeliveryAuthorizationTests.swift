@@ -114,7 +114,7 @@ final class WatchMutationDeliveryAuthorizationTests: XCTestCase {
         XCTAssertTrue(writes.isEmpty)
     }
 
-    func testRevokedDismissalCannotFallBackToAnotherMutationButOrdinaryBehaviorIsUnchanged() async {
+    func testFailedDismissalNeverFallsBackToAProgressWrite() async {
         for requiresAuthorization in [true, false] {
             let provider = DeliveryProvider()
             let scope = DeliveryScope()
@@ -129,7 +129,7 @@ final class WatchMutationDeliveryAuthorizationTests: XCTestCase {
             _ = await reconciler.enqueue(intent)
             await reconciler.drain()
             let writes = await provider.writes
-            XCTAssertEqual(writes, requiresAuthorization ? ["dismiss"] : ["dismiss", "resume"])
+            XCTAssertEqual(writes, ["dismiss"])
         }
     }
 

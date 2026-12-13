@@ -4,6 +4,35 @@ import XCTest
 
 @MainActor
 final class HomeRowBrowseTests: XCTestCase {
+    func testPendingDismissalFiltersOnlyObservedHistoryForItsSource() {
+        let next = MediaItem(id: "episode", title: "Next episode", kind: .episode)
+        let now = Date()
+        let target = WatchMutationTarget(accountID: "a", itemID: "episode")
+        let removal = WatchMutation(capturedAt: now, canonicalMediaID: "episode", clearResume: true, targets: [target])
+        let pending = HomeViewModel.PendingHistory([removal])
+        XCTAssertTrue(pending.dismisses(next.taggingSource("a")))
+        XCTAssertFalse(pending.dismisses(next.taggingSource("b")))
+        var replay = next.taggingSource("a")
+        replay.lastPlayedAt = now.addingTimeInterval(10)
+        XCTAssertFalse(pending.dismisses(replay))
+        let resumed = WatchMutation(capturedAt: now.addingTimeInterval(20), canonicalMediaID: "episode",
+                                    resumePosition: 90, targets: [target])
+        XCTAssertFalse(HomeViewModel.PendingHistory([resumed, removal]).dismisses(next.taggingSource("a")))
+    }
+
+    func testHistoryDismissalSurvivesReloadUntilMeaningfulPlayback() async {
+        let next = MediaItem(id: "episode", title: "Next episode", kind: .episode)
+        let model = HomeRowBrowseModel(title: "History", snapshot: [next.taggingSource("a"), next.taggingSource("b")],
+                                       preservesNextUpSuggestions: true)
+        let targets: Set<String> = ["a:episode"]
+        await model.applyMutation(.init(itemIDs: ["episode"], scopedItemIDs: targets, dismissesWatchHistory: true, resumePosition: 0))
+        await model.load()
+        await model.applyMutation(.init(itemIDs: ["episode"], scopedItemIDs: targets, favorite: true))
+        XCTAssertEqual(model.items.map(\.sourceAccountID), ["b"])
+        await model.applyMutation(.init(itemIDs: ["episode"], scopedItemIDs: targets, resumePosition: 120))
+        XCTAssertEqual(model.items.map(\.sourceAccountID), ["a", "b"])
+    }
+
     func testCombinedHistoryBrowserKeepsUnstartedSuccessorAfterBriefPlay() async throws {
         let next = MediaItem(id: "next", title: "Next episode", kind: .episode)
         let choice = try XCTUnwrap(HomeRowChoice.shared.first { $0.id == .global(.continueWatching) })
