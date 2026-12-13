@@ -331,6 +331,40 @@ final class SimklHistorySnapshotTests: XCTestCase {
         XCTAssertEqual(result.observations[0].fact, .resumePercentage(percent: 100, updatedAt: nil))
     }
 
+    func testNamedEpisodePauseResumesOnlyTheCorroboratedLibraryEpisodeWithoutAuthorizingImports() async throws {
+        let record = #"{"id":9,"progress":35,"paused_at":"\#(date)","type":"episode","show":{"ids":{"simkl":1,"tvdb":"71","imdb":"tt123"}},"episode":{"season":1,"number":2,"title":"The Crossing"}}"#
+        let result = try await snapshot(reader(http(playback: ["[\(record)]"])))
+        let history = TrackerWatchHistory(enabled: true)
+        history.replace(snapshots: [result])
+        let episode = MediaItem(id: "e", title: "The Crossing", kind: .episode, seasonNumber: 1, episodeNumber: 2,
+                                runtime: 1_000, providerIDs: ["SeriesTvdb": "71", "Tvdb": "900"])
+        XCTAssertEqual(history.project(episode).resumePosition, 350)
+        let pause = try XCTUnwrap(result.observations.first)
+        XCTAssertFalse(pause.matches(episode))
+        XCTAssertFalse(pause.matchesHistoryExport(episode))
+        var other = episode
+        other.title = "Another episode"
+        XCTAssertNil(history.project(other).resumePosition)
+        other = episode
+        other.episodeNumberEnd = 3
+        XCTAssertNil(history.project(other).resumePosition)
+        other = episode
+        other.providerIDs["SeriesImdb"] = "tt456"
+        XCTAssertNil(history.project(other).resumePosition)
+        other = episode
+        other.providerIDs["seriesTVDB"] = "1234"
+        XCTAssertNil(history.project(other).resumePosition)
+        other = episode
+        other.episodeNumber = 3
+        XCTAssertNil(history.project(other).resumePosition)
+        other = episode
+        other.title = "Episode 2"
+        let generic = record.replacingOccurrences(of: "The Crossing", with: other.title)
+        let fallback = try await snapshot(reader(http(playback: ["[\(generic)]"])))
+        history.replace(snapshots: [fallback])
+        XCTAssertNil(history.project(other).resumePosition)
+    }
+
     func testMalformedAndDuplicateResponsesDoNotBecomeEmptyComparisons() async throws {
         for json in [
             #"{"movies":[\#(movie()),\#(movie())]}"#,

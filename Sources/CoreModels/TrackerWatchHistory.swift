@@ -116,7 +116,7 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                     if let date { item.lastPlayedAt = max(item.lastPlayedAt ?? .distantPast, date) }
                     continue
                 }
-                guard record.matches(item) else { continue }
+                guard record.matches(item) || Self.matchesTitledPause(record, item: item, parentIDs: parentIDs) else { continue }
                 switch record.fact {
                 case .watched(let date):
                     completed = max(completed ?? .distantPast, date ?? .distantPast)
@@ -173,6 +173,26 @@ public final class TrackerWatchHistory: @unchecked Sendable {
                 item.sources[i].unwatchedEpisodeCount = item.unwatchedEpisodeCount
             }
             return item
+        }
+
+        /// Simkl playback names the episode but supplies only show IDs. This is
+        /// read-only resume evidence, never authority for a history import or export.
+        private static func matchesTitledPause(
+            _ record: TrackerHistoryObservation, item: MediaItem, parentIDs: [MediaIdentity]
+        ) -> Bool {
+            guard case .pausedPercentage = record.fact, record.kind == .episode, item.kind == .episode,
+                  record.verifiedEpisodeIdentities == nil, record.requiresExactEpisodeIdentity,
+                  record.season == item.seasonNumber, record.episode == item.episodeNumber,
+                  item.episodeNumberEnd == nil || item.episodeNumberEnd == item.episodeNumber,
+                  let sourceTitle = record.sourceTitle else { return false }
+            let parents = record.seriesIdentities
+            guard parents.count == record.identities.count, !Set(parents).isDisjoint(with: parentIDs),
+                  !MediaItemIdentity.externalIdentitiesConflict(parents, parentIDs),
+                  TrackerHistoryObservation.hasUnambiguousEpisodeIDs(item) else { return false }
+            let title = MediaItemIdentity.normalizedTitle(sourceTitle)
+            return title == MediaItemIdentity.normalizedTitle(item.title) && title.contains(where: \.isLetter)
+                && title.range(of: #"^(episode|ep|special|part|chapter|e) *[0-9]*$|^s[0-9]+ *e[0-9]+$|^(untitled|unknown|tba|tbd)$"#,
+                               options: .regularExpression) == nil
         }
 
         private static func consider(_ fraction: Double, at date: Date?, for current: inout (fraction: Double, at: Date)?) {

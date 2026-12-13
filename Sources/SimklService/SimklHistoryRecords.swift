@@ -163,6 +163,7 @@ struct SimklHistoryPlayback: Decodable, Sendable {
     struct Episode: Decodable, Sendable {
         let season: Int?
         let number: Int
+        let title: String?
     }
     let id: Int
     let progress: Double
@@ -201,7 +202,8 @@ struct SimklHistoryPlayback: Decodable, Sendable {
             return try .init(
                 recordID: "resume/\(id)", kind: .episode,
                 identities: ids.historyIdentities(prefix: "series-", suffix: ":s\(season)e\(episode.number)"),
-                season: season, episode: episode.number, requiresExactEpisodeIdentity: true, fact: fact
+                sourceTitle: episode.title, season: season, episode: episode.number,
+                requiresExactEpisodeIdentity: true, fact: fact
             )
         }
         return try .init(recordID: "resume/\(id)", kind: .series, identities: ids.historyIdentities(), fact: fact)

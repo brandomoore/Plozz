@@ -48,7 +48,10 @@ are invented, and PRO/VIP rewatch-session reads are not requested.
 The current detailed playback documentation uses `paused_at`; some published
 schemas still use `watched_at`. Both shapes can retain percentage observations,
 but only an explicit `paused_at` becomes a pause date. These observations cannot
-authorize server progress writes.
+authorize server progress writes. Simkl returns only show IDs for a paused TV
+episode. In tracker-only mode, Plozz can display its resume position when the
+library agrees on the parent identity, single-episode coordinates and a
+non-placeholder episode title. Import and export still require exact identities.
 
 TV and mobile use the shared `TrackerHistoryImportSession` and approval UI.
 The destination is the exact active Plex/Jellyfin server user, not a parallel
