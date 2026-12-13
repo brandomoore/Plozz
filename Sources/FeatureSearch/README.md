@@ -145,7 +145,9 @@ catalog query. Recheck the public SDK before claiming full Siri AI support.
   the filter until editing ends. It does not reserve a separate row.
   When Jellyfin is among the active accounts, Trending can show its first four
   verified cards before the rest of page one. Filters and badges use the same
-  ownership checks as the full page. Leaving during that lookup does not advance
+  ownership checks as the full page. **Not in your library** excludes matches
+  verified in the viewer's enabled libraries. It replaces **Available now**;
+  either choice can be combined with **Hide watched**. Leaving during that lookup does not advance
   pagination. Returning to a mounted Search retains its loaded rails while
   library matches refresh; ownership is not persisted as a shortcut.
 - **Publish one ranked list per search.** Libraries, studio credits and permitted

@@ -94,4 +94,25 @@ final class DiscoverFeedProviderTests: XCTestCase {
         XCTAssertNil(page.nextPage)
         XCTAssertTrue(page.items.allSatisfy { !$0.locallyValidatedPlayableSource })
     }
+
+    func testUpcomingUsesViewerLanguageWithoutRemovingInternationalTitlesOrPenalizingAnime() async throws {
+        let fixture = TMDbTVDBDiscoveryFixture { _, _ in .init(json: """
+        {"page":1,"total_pages":1,"results":[
+          {"id":1,"name":"Turkish drama","original_language":"tr","poster_path":"/1"},
+          {"id":2,"name":"Anime","original_language":"ja","genre_ids":[16],"poster_path":"/2"},
+          {"id":3,"name":"Japanese drama","original_language":"ja","genre_ids":[18],"poster_path":"/3"},
+          {"id":4,"name":"English drama","original_language":"en","poster_path":"/4"},
+          {"id":5,"name":"Unspecified","poster_path":"/5"},
+          {"id":6,"name":"Another premiere","original_language":"en","poster_path":"/6"},
+          {"id":7,"name":"Later premiere","original_language":"en","poster_path":"/7"}
+        ]}
+        """) }
+        let provider = TMDbDiscoveryProvider(access: .directToken("fixture"), http: fixture.http)
+        let english = try await provider.browse(.upcomingSeries, language: "en@rg=uszzzz", region: nil)
+        let turkish = try await provider.browse(.upcomingSeries, language: "tr_TR", region: nil)
+        XCTAssertEqual(english.items.map(\.title), [
+            "Anime", "English drama", "Unspecified", "Another premiere", "Turkish drama", "Later premiere", "Japanese drama"
+        ])
+        XCTAssertEqual(turkish.items.prefix(2).map(\.title), ["Turkish drama", "Anime"])
+    }
 }

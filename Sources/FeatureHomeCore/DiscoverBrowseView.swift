@@ -55,7 +55,9 @@ public struct DiscoverBrowseView<RowContent: View, PageActions: View, ScrollHead
             }
             .padding(.bottom, 24)
             #else
-            LazyVStack(alignment: .leading, spacing: metrics.rowSpacing) {
+            // A lazy vertical stack culls still-visible rows beyond Search's inset
+            // viewport. Keep the five rail containers; their poster lists stay lazy.
+            VStack(alignment: .leading, spacing: metrics.rowSpacing) {
                 if !embeddedInSearch {
                     @Bindable var browse = model
                     HStack {

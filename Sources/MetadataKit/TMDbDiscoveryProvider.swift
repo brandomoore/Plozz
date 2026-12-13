@@ -94,7 +94,7 @@ public struct TMDbDiscoveryProvider: HeroDiscoveryProviding {
             URLQueryItem(name: "language", value: language.replacingOccurrences(of: "_", with: "-")),
             URLQueryItem(name: "include_adult", value: "false")
         ]
-        let chart = DiscoverChartPolicy(feed: feed, region: region, now: now)
+        let chart = DiscoverChartPolicy(feed: feed, language: language, region: region, now: now)
         switch feed {
         case .trending:
             path = "3/trending/all/day"
@@ -143,7 +143,7 @@ public struct TMDbDiscoveryProvider: HeroDiscoveryProviding {
         }
         var seen = Set<String>()
         let ranked = chart.ranked(response.results, genres: \.genre_ids, countries: \.origin_country,
-                                  votes: \.vote_count, poster: \.poster_path)
+                                  language: \.original_language, votes: \.vote_count, poster: \.poster_path)
         let items = ranked.compactMap { record -> MediaItem? in
             let kind = feed.kind ?? (record.media_type == "movie" ? .movie : .series)
             return record.mediaItem(kind: kind)
@@ -276,6 +276,7 @@ public struct TMDbDiscoveryProvider: HeroDiscoveryProviding {
         let success: Bool?
         let genre_ids: [Int]?
         let origin_country: [String]?
+        let original_language: String?
         let vote_count: Int?
 
         func mediaItem(kind: MediaItemKind) -> MediaItem? {

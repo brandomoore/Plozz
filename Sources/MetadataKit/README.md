@@ -232,13 +232,18 @@ The public movie query uses release dates in the device region. For series,
 one production from the region can enter the first six cards without displacing
 the top five. This is a market relevance signal, not regional viewing data or a
 restriction to the display language. Entries without posters and very low-vote
-daily trends follow established candidates. Connected Seerr retains its own
-catalog settings, localization and request status; its upcoming endpoint has no
+daily trends follow established candidates. Within each page, a known original
+language different from the viewer's app language incurs a five-position penalty.
+Japanese-language animation and unknown languages keep their catalog priority.
+This changes Discover order only, not text-search results or audio selection.
+Connected Seerr retains its own catalog settings, localization and request
+status; its upcoming endpoint has no
 upper date filter, so Plozz filters each returned page and stops on a page with
 no eligible candidates rather than scanning ahead. No external charts are
 scraped at runtime. Public candidates do not prove local playback access.
 `AppRuntime.DiscoverRuntime` shares Home's live library-identity verification
-before the page applies Available now or Hide watched. These profile-specific
+before the page applies the mutually exclusive Available now / Not in your
+library filters. Hide watched works with either. These profile-specific
 results are never written to the public metadata cache.
 
 Chart comparisons should use like-for-like categories: [JustWatch](https://www.justwatch.com/us/streaming-charts)

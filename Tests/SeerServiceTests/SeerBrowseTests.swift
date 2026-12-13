@@ -80,6 +80,23 @@ final class SeerBrowseTests: XCTestCase {
         XCTAssertEqual(http.sent.count, 1)
     }
 
+    func testPopularMovieRankingUsesOriginalLanguageNotTitleOrProductionCountry() async throws {
+        let http = SeerRecordingHTTPClient()
+        let service = SeerService(connectionStore: InMemorySeerConnectionStore(
+            connection: SeerConnection(baseURL: URL(string: "https://requests.example")!, apiKey: "fixture")
+        ), http: http)
+        http.stub(pathSuffix: "/discover/movies", json: """
+        {"page":1,"totalPages":1,"totalResults":3,"results":[
+          {"id":1,"mediaType":"movie","title":"English title","originalLanguage":"tr","originCountry":["US"],"posterPath":"/1"},
+          {"id":2,"mediaType":"movie","title":"Anime","originalLanguage":"ja","genreIds":[16],"posterPath":"/2"},
+          {"id":3,"mediaType":"movie","title":"English film","originalLanguage":"en","originCountry":["GB"],"posterPath":"/3"}
+        ]}
+        """)
+        let page = try await service.discover(.popularMovies, language: "en_US")
+        XCTAssertEqual(page.items.map(\.title), ["Anime", "English film", "English title"])
+        XCTAssertEqual(http.sent.count, 1)
+    }
+
     func testPopularRoutesDoNotFilterByRegionalOrBareDisplayLanguage() async throws {
         let http = SeerRecordingHTTPClient()
         let client = SeerClient(config: SeerConfig(

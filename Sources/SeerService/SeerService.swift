@@ -669,7 +669,7 @@ public final class SeerService {
         let revision = connectionRevision
         let activeClient = client
         try Task.checkCancellation()
-        let chart = DiscoverChartPolicy(feed: feed, region: region, now: now)
+        let chart = DiscoverChartPolicy(feed: feed, language: language, region: region, now: now)
         let result = try await activeClient.discover(chart, page: page, language: language)
         try Task.checkCancellation()
         guard revision == connectionRevision else { throw CancellationError() }
@@ -688,7 +688,7 @@ public final class SeerService {
             candidates = result.results
         }
         let ranked = chart.ranked(candidates, genres: \.genreIds, countries: \.originCountry,
-                                  votes: \.voteCount, poster: \.posterPath)
+                                  language: \.originalLanguage, votes: \.voteCount, poster: \.posterPath)
         let items = ranked.filter { $0.adult != true }.compactMap(SeerMapper.mediaItem).filter {
             (feed.kind == nil || $0.kind == feed.kind) && seen.insert($0.id).inserted
         }

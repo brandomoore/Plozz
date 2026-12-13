@@ -195,6 +195,32 @@ final class DiscoverBrowseModelTests: XCTestCase {
         XCTAssertEqual(model.filters, .init())
     }
 
+    func testMissingLibraryFilterReplacesAvailableNowAndPreservesLegacyWatchedPreference() throws {
+        let suite = "DiscoverBrowseModelTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(Data(#"{"availableNow":true,"hideWatched":true}"#.utf8), forKey: DiscoverFiltersStore.storageKey)
+        let store = DiscoverFiltersStore(defaults: defaults)
+        let model = DiscoverBrowseModel(store: store, isCurrent: { true }) { _, _ in
+            .init(items: [], nextPage: nil)
+        }
+        XCTAssertEqual(model.filters, .init(availableNow: true, hideWatched: true))
+        model.filters.notInLibrary = true
+        let saved = store.load()
+        XCTAssertTrue(saved.notInLibrary)
+        XCTAssertFalse(saved.availableNow)
+        XCTAssertEqual(model.visibleRows.map(\.feed), DiscoverFeed.defaultOrder)
+        let remote = MediaItem(id: "seer:tv:1", title: "Series", kind: .series, availability: .available,
+                               locallyValidatedPlayableSource: false)
+        var owned = remote
+        owned.locallyValidatedPlayableSource = true
+        XCTAssertTrue(saved.includes(remote))
+        XCTAssertFalse(saved.includes(owned))
+        XCTAssertTrue(saved.hideWatched)
+        model.filters.availableNow = true
+        XCTAssertFalse(store.load().notInLibrary)
+    }
+
     func testCancelledPageAdmissionPreservesPreviouslyLoadedRows() async throws {
         let suite = "DiscoverBrowseModelTests.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -238,10 +264,13 @@ final class DiscoverBrowseModelTests: XCTestCase {
                           locallyValidatedPlayableSource: false)
             ], nextPage: 2)
         }
+        model.filters.notInLibrary = true
         await model.loadMore(.trending)
         XCTAssertFalse(model.rows[0].items[0].locallyValidatedPlayableSource)
+        XCTAssertEqual(model.rows[0].displayedItems.filter(model.filters.includes).map(\.id), ["external"])
         await model.refreshLibrarySources(.indexUpdate)
         XCTAssertTrue(model.rows[0].items[0].locallyValidatedPlayableSource)
+        XCTAssertTrue(model.rows[0].displayedItems.filter(model.filters.includes).isEmpty)
         XCTAssertEqual(model.rows[0].nextPage, 2)
         XCTAssertEqual(probe.requests, [.trending])
         probe.allowed = false
