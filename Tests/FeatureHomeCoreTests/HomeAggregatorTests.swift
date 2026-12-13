@@ -68,6 +68,79 @@ final class HomeAggregatorTests: XCTestCase {
         XCTAssertEqual(HomeAggregator.interleave([[], ["x"], []]), ["x"])
     }
 
+    func testPlaybackOriginControlsMembershipAndProgressAcrossRefreshes() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profile = Profile(id: "one", name: "One")
+        var a = MediaItem(id: "100", title: "Movie", kind: .movie, resumePosition: 80,
+                          providerIDs: ["Imdb": "tt100"], sourceAccountID: "a")
+        var b = a.taggingSource("b")
+        b.id = "200"
+        b.resumePosition = 200
+        b.lastPlayedAt = .now
+        b.overview = "A richer peer with newer progress"
+        func account(_ id: String, _ items: [MediaItem], fails: Bool = false) -> ResolvedAccount {
+            resolved(id, user: id, server: id, kind: .plex, provider: AggregatorStub(continueWatching: items, shouldFail: fails))
+        }
+        let accounts = [account("a", [a]), account("b", [b])]
+        func play(_ item: MediaItem, _ index: Int, at time: TimeInterval) {
+            ContinueWatchingOrigin.record(item, viewer: .init(account: accounts[index].account, profile: profile),
+                                         namespace: profile.id, defaults: defaults, now: Date(timeIntervalSince1970: time))
+        }
+        func load(_ accounts: [ResolvedAccount], cached: [String: [MediaItem]] = [:], namespace: String = "one") async -> [MediaItem] {
+            var aggregator = HomeAggregator()
+            aggregator.historyOrigin = ContinueWatchingOrigin(namespace: namespace, accounts: accounts, defaults: defaults)
+            aggregator.previousHistory = cached
+            return await aggregator.content(from: accounts).continueWatching
+        }
+        play(a, 0, at: 1)
+        let merged = await load(accounts)
+        XCTAssertEqual(merged.map(\.id), [a.id])
+        XCTAssertEqual(merged.first?.resumePosition, 80)
+        XCTAssertEqual(Set(merged.first?.allSourceAccountIDs ?? []), ["a", "b"])
+        let absent = await load([account("a", []), accounts[1]], cached: ["a": [a]])
+        XCTAssertTrue(absent.isEmpty, "A successful empty feed overrides a peer and the previous feed.")
+        let offline = await load([account("a", [], fails: true), accounts[1]], cached: ["a": [a]])
+        XCTAssertEqual(offline.map(\.id), [a.id])
+        let otherProfile = await load([account("a", []), accounts[1]], namespace: "two")
+        XCTAssertEqual(otherProfile.map(\.id), [b.id])
+        let differentUser = ResolvedAccount(account: accounts[0].account, provider: AggregatorStub(), plexHomeUserID: "other")
+        let otherViewer = await load([differentUser, accounts[1]])
+        XCTAssertEqual(otherViewer.map(\.id), [b.id])
+        play(b, 1, at: 2)
+        a.lastPlayedAt = .distantFuture
+        let switched = await load([account("a", [a]), accounts[1]])
+        XCTAssertEqual(switched.map(\.id), [b.id])
+        XCTAssertEqual(switched.first?.resumePosition, 200)
+    }
+
+    func testSeriesOriginChoosesItsOwnNextEpisodeNotPeersSuccessor() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let played = MediaItem(id: "episode1", title: "Pilot", kind: .episode, seasonNumber: 1,
+                               episodeNumber: 1, seriesID: "showA", providerIDs: ["SeriesTvdb": "200"], sourceAccountID: "a")
+        var successor = played
+        successor.id = "episode2"
+        successor.episodeNumber = 2
+        var stale = played.taggingSource("b")
+        stale.seriesID = "showB"
+        var unrelated = stale
+        unrelated.id = "other"
+        unrelated.providerIDs = ["SeriesTvdb": "300"]
+        unrelated.seriesID = "otherShow"
+        let a = resolved("a", user: "a", server: "a", kind: .emby, provider: AggregatorStub(continueWatching: [successor]))
+        let b = resolved("b", user: "b", server: "b", kind: .jellyfin, provider: AggregatorStub(continueWatching: [stale, unrelated]))
+        let profile = Profile(id: "profile", name: "Profile")
+        ContinueWatchingOrigin.record(played, viewer: .init(account: a.account, profile: profile),
+                                     namespace: profile.id, defaults: defaults)
+        var aggregator = HomeAggregator()
+        aggregator.historyOrigin = ContinueWatchingOrigin(namespace: profile.id, accounts: [a, b], defaults: defaults)
+        let content = await aggregator.unmergedContent(from: [a, b])
+        XCTAssertEqual(Set(content.continueWatching.map(\.id)), [successor.id, unrelated.id])
+    }
+
     func testContentMergesTagsAndInterleavesAcrossAccounts() async {
         let plex = AggregatorStub(
             libraries: [library("L1", "Movies")],

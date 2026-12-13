@@ -9,7 +9,7 @@ import CoreModels
 /// the next episode; movies and in-place progress do not need that refresh.
 @MainActor
 final class HomeViewModelNewResumeReloadTests: XCTestCase {
-    func testBriefResumeAndTrailerCannotBypassCurationViaProviderOrOptimisticUpdates() async {
+    func testUnconfirmedBriefResumeAndTrailerCannotBypassCurationViaOptimisticUpdates() async {
         let movie = MediaItem(
             id: "movie", title: "Movie", kind: .movie, runtime: 7_200,
             resumePosition: 2, sourceAccountID: "a"
@@ -24,7 +24,7 @@ final class HomeViewModelNewResumeReloadTests: XCTestCase {
         await vm.load()
         XCTAssertEqual(cw(vm).map(\.id), ["next"])
         vm.applyWatchedState(.init(
-            itemIDs: ["movie"], scopedItemIDs: ["a:movie"], resumePosition: 59.999, item: movie
+            itemIDs: ["movie"], scopedItemIDs: ["a:movie"], resumePosition: 59.999, item: ContinueWatchingPolicy.serverMember(movie)
         ))
         vm.applyWatchedState(.init(
             itemIDs: ["trailer"], scopedItemIDs: ["a:trailer"], resumePosition: 100, item: trailer
@@ -36,8 +36,10 @@ final class HomeViewModelNewResumeReloadTests: XCTestCase {
         XCTAssertEqual(cw(vm).map(\.id), ["movie", "next"])
     }
 
-    func testBriefPlayPreservesAnEarnedSuggestionInLiveAndPendingHomeState() async throws {
-        let episode = MediaItem(id: "next", title: "Next", kind: .episode, runtime: 900, sourceAccountID: "a")
+    func testBriefPlayPreservesServerSuggestionAndItsProgressInLiveAndPendingHomeState() async throws {
+        let episode = ContinueWatchingPolicy.serverMember(
+            MediaItem(id: "next", title: "Next", kind: .episode, runtime: 900, sourceAccountID: "a")
+        )
         let provider = FakeMediaProvider(allItems: [])
         provider.continueWatchingItems = [episode]
         let vm = makeViewModel(provider: provider)
@@ -45,12 +47,12 @@ final class HomeViewModelNewResumeReloadTests: XCTestCase {
         vm.applyWatchedState(.init(itemIDs: ["next"], scopedItemIDs: ["a:next"], resumePosition: 2, item: episode))
         let live = try XCTUnwrap(cw(vm).first)
         XCTAssertEqual(live.id, episode.id)
-        XCTAssertNil(live.resumePosition)
+        XCTAssertEqual(live.resumePosition, 2)
         let pending = WatchMutation(
             capturedAt: Date(), canonicalMediaID: episode.id, resumePosition: 2,
             targets: [.init(accountID: "a", itemID: episode.id)]
         )
-        XCTAssertEqual(HomeViewModel.reconcileContinueWatching([episode], pending: [pending]), [episode])
+        XCTAssertEqual(HomeViewModel.reconcileContinueWatching([episode], pending: [pending]).map(\.resumePosition), [2])
         XCTAssertTrue(HomeViewModel.reconcileContinueWatching([], pending: [pending]).isEmpty)
     }
 
@@ -64,7 +66,7 @@ final class HomeViewModelNewResumeReloadTests: XCTestCase {
             targets: [.init(accountID: "a", itemID: "movie")]
         )
         XCTAssertTrue(HomeViewModel.reconcileContinueWatching([movie], pending: [pending]).isEmpty)
-        var brief = movie
+        var brief = ContinueWatchingPolicy.serverMember(movie)
         brief.resumePosition = 5
         XCTAssertTrue(HomeViewModel.reconcileContinueWatching(
             [], pending: [pending], carryForward: [brief]
@@ -139,7 +141,9 @@ final class HomeViewModelNewResumeReloadTests: XCTestCase {
         let provider = FakeMediaProvider(allItems: [], kind: .emby)
         provider.libraryItems = [.init(id: "shows", title: "Shows", kind: .series)]
         provider.separatesHomeResume = true
-        let episode = MediaItem(id: "e1", title: "Episode", kind: .episode, seriesID: "show")
+        let episode = ContinueWatchingPolicy.serverMember(
+            MediaItem(id: "e1", title: "Episode", kind: .episode, seriesID: "show")
+        )
         provider.nextUpItems = [episode]
         var visibility = HomeLibraryVisibility.default
         visibility.mergeNextUpIntoContinueWatching = false
@@ -157,7 +161,7 @@ final class HomeViewModelNewResumeReloadTests: XCTestCase {
             itemIDs: ["e1"], scopedItemIDs: ["a:e1"], resumePosition: 2, item: started
         ))
         XCTAssertEqual(nextUp().map(\.id), ["e1"])
-        XCTAssertNil(nextUp().first?.resumePosition)
+        XCTAssertEqual(nextUp().first?.resumePosition, 2)
         XCTAssertTrue(cw(vm).isEmpty)
         started.resumePosition = 60
         provider.continueWatchingItems = [started]

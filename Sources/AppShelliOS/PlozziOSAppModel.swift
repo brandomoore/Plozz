@@ -2515,6 +2515,9 @@ final class PlozziOSAppModel {
         let identity = externalPlaybackContext().identity
         guard try await result.enqueue(mutation, using: watchReconciler),
               externalPlaybackContext().identity == identity else { return }
+        if let viewer = mutation.serverScope?.accounts.first(where: { $0.accountID == result.item.sourceAccountID }) {
+            ContinueWatchingOrigin.record(result.item, viewer: viewer, namespace: profiles.activeNamespace, now: result.reportedAt)
+        }
         await downloads.applyWatchMutation(mutation)
         publishPlaybackMutation(mutation, item: result.item, watchedPercent: result.watchedPercent)
     }
@@ -2548,6 +2551,9 @@ final class PlozziOSAppModel {
             return
         }
         let reconciler = session.reconciler
+        if isCurrentPlaybackSession(session), let viewer = session.serverScope.accounts.first(where: { $0.accountID == accountID }) {
+            ContinueWatchingOrigin.record(item.taggingSource(accountID), viewer: viewer, namespace: session.namespace)
+        }
         Task {
             await reconciler.beginLiveSession(
                 accountID: accountID,

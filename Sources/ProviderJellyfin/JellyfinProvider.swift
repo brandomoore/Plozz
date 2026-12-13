@@ -278,8 +278,9 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
             let resume = try await client.resumeItems(
                 userID: session.userID, limit: dismissals.fetchLimit(limit), parentID: parentID
             )
-            items += resume.filter { dismissals.admits($0) && seen.insert($0.Id).inserted }.map { dto in
-                let item = map(item: dto)
+            items += resume.filter { dismissals.admits($0) && seen.insert($0.Id).inserted }.compactMap { dto in
+                let item = historyItem(dto)
+                guard ContinueWatchingPolicy.admits(item) else { return nil }
                 return parentID.map { item.taggingLibrary($0) } ?? item
             }
         }
@@ -293,7 +294,8 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         let items = try await client.nextUpItems(
             userID: session.userID, limit: dismissals.fetchLimit(limit), parentID: libraryID
         )
-        return items.lazy.filter(dismissals.admits).prefix(limit).map { ContinueWatchingPolicy.presentingNextUp(map(item: $0)) }
+        let visible = items.lazy.filter(dismissals.admits).map(historyItem).filter(ContinueWatchingPolicy.admits)
+        return Array(visible.prefix(limit))
     }
 
     /// Continue Watching = in-progress items (`/Items/Resume`) followed by the
@@ -331,7 +333,7 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         // must be able to survive the `limit` cut on its stamped recency rather than
         // being dropped merely because in-progress Resume items filled the limit
         // first (r6-jf-precap).
-        let stamped = merged.map { historyItem($0, outcome: outcome, seriesDates: seriesDates) }
+        let stamped = merged.map { stampingSeriesRecency(historyItem($0), using: seriesDates) }
         logContinueWatchingFeed(merged, endpoint: "Items/Resume + Shows/NextUp")
         let ordered = orderedByEffectiveRecency(forHome ? stamped.filter(ContinueWatchingPolicy.admits) : stamped)
         return limit == Int.max ? ordered : Array(ordered.prefix(limit))
@@ -433,24 +435,16 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
 
     private struct ContinueWatchingDTOOutcome {
         let items: [BaseItemDto]
-        let nextUpIDs: Set<String>
         let successfulEndpointCount: Int
         let firstError: AppError?
     }
 
-    private func historyItem(
-        _ dto: BaseItemDto, outcome: ContinueWatchingDTOOutcome, seriesDates: [String: Date]
-    ) -> MediaItem {
-        let item = map(item: dto)
-        return stampingSeriesRecency(
-            outcome.nextUpIDs.contains(dto.Id) ? ContinueWatchingPolicy.presentingNextUp(item) : item,
-            using: seriesDates
-        )
+    private func historyItem(_ dto: BaseItemDto) -> MediaItem {
+        ContinueWatchingPolicy.serverMember(map(item: dto))
     }
 
     /// Fetches the two server-owned Continue Watching feeds independently.
-    /// Raw history keeps Resume's position. Home can prefer an independently
-    /// earned Next Up card over a brief resume of the same episode.
+    /// When both feeds return an episode, keep Resume's saved position.
     private func continueWatchingDTOs(
         limit: Int,
         parentID: String?,
@@ -505,23 +499,13 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         }
 
         var seen = Set<String>()
-        let nextUpIDs: Set<String> = forHome ? Set(nextUp.map(\.Id)) : []
-        // Prefer useful resume progress, but not a brief play over the same
-        // episode independently returned by the non-resumable Next Up feed.
-        let preferredResume = resume.filter { dto in
-            !nextUpIDs.contains(dto.Id) || !ContinueWatchingPolicy.isBriefResume(
-                JellyfinTicks.seconds(fromTicks: dto.UserData?.PlaybackPositionTicks),
-                duration: JellyfinTicks.seconds(fromTicks: dto.RunTimeTicks)
-            )
-        }
-        let merged = (preferredResume + nextUp).filter { dismissals.admits($0) && seen.insert($0.Id).inserted }
+        let merged = (resume + nextUp).filter { dismissals.admits($0) && seen.insert($0.Id).inserted }
         let scope = parentID == nil ? "account" : seriesID == nil ? "library" : "series"
         PlozzLog.networking.info(
             "\(kind.rawValue) history scope=\(scope) resume=\(resume.count) nextUp=\(nextUp.count) successfulFeeds=\(successfulEndpointCount)/2 items=\(merged.count)"
         )
         return ContinueWatchingDTOOutcome(
             items: merged,
-            nextUpIDs: nextUpIDs,
             successfulEndpointCount: successfulEndpointCount,
             firstError: firstError
         )
@@ -758,7 +742,7 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         var result: [MediaItem] = []
         for (libraryID, outcome) in zip(libraryIDs, perLibrary) {
             for dto in outcome.items {
-                let item = historyItem(dto, outcome: outcome, seriesDates: seriesDates)
+                let item = stampingSeriesRecency(historyItem(dto), using: seriesDates)
                 guard !forHome || ContinueWatchingPolicy.admits(item), seen.insert(dto.Id).inserted else { continue }
                 result.append(item.taggingLibrary(libraryID))
             }

@@ -43,6 +43,8 @@ public protocol MediaProvider: Sendable {
     func libraries() async throws -> [MediaLibrary]
 
     /// "Continue Watching" — resumable items and the provider's next-up episodes.
+    /// Mark `MediaItem.isServerWatchHistoryMember` only for cards returned in the
+    /// viewer's server-owned history feed, never for a local resume record alone.
     /// `Int.max` requests the complete feed; network providers must page with
     /// bounded request sizes rather than send that value as a server limit.
     func continueWatching(limit: Int) async throws -> [MediaItem]

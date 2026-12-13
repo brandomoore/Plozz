@@ -29,8 +29,7 @@ extension SiloProvider {
         for row in response.sections where row.definition.kind.isWatchHistory {
             let cards = try await homeItems(row, limit: .max, scope: &scope, historyKinds: kinds)
             items += cards.filter {
-                [.movie, .episode, .video].contains($0.kind) && ContinueWatchingPolicy.admits($0)
-                    && seen.insert($0.id).inserted
+                [.movie, .episode, .video].contains($0.kind) && seen.insert($0.id).inserted
             }
         }
         return Array(items.sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }.prefix(limit))
@@ -198,7 +197,10 @@ extension SiloProvider {
                 }
                 candidate.libraryID = membership
             }
-            if kind == .nextUp { candidate = ContinueWatchingPolicy.presentingNextUp(candidate) }
+            if kind.isWatchHistory {
+                candidate.isServerWatchHistoryMember = true
+                guard ContinueWatchingPolicy.admits(candidate) else { continue }
+            }
             guard seen.insert(candidate.id).inserted else { continue }
             items.append(candidate)
             if items.count == limit { break }

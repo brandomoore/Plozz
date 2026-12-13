@@ -877,7 +877,7 @@ final class PlexProviderMappingTests: XCTestCase {
         XCTAssertFalse(stub.sentPaths.contains { $0.hasSuffix("/library/all") })
     }
 
-    func testBriefOnDeckEpisodeNeedsCompletedSeriesHistory() async throws {
+    func testServerHistoryKeepsBriefEpisodeRegardlessOfCompletedSeriesHistory() async throws {
         for watched in [0, 1] {
             let stub = StubHTTPClient()
             stub.stub(pathSuffix: "/hubs/continueWatching/items", json: """
@@ -889,10 +889,16 @@ final class PlexProviderMappingTests: XCTestCase {
             """)
             let provider = PlexProvider(session: makeSession(), http: stub)
             let items = try await provider.homeContinueWatching(limit: 10, inLibraries: nil, separateNextUp: false)
-            XCTAssertEqual(items.map(\.id), watched == 0 ? [] : ["ep"])
-            XCTAssertNil(items.first?.resumePosition)
+            let native = try await provider.serverHomeItems(
+                section: .init(id: "plex:continueWatching", kind: .continueWatching), limit: 10, excludingLibraryIDs: []
+            )
             let history = try await provider.continueWatching(limit: 10)
-            XCTAssertEqual(history.first?.resumePosition, 2)
+            for result in [items, native, history] {
+                let curated = ContinueWatchingPolicy.default.curated(result)
+                XCTAssertEqual(curated.map(\.id), ["ep"])
+                XCTAssertEqual(curated.first?.resumePosition, 2)
+                XCTAssertEqual(curated.first?.playedPercentage ?? 0, 2.0 / 1800, accuracy: 0.00001)
+            }
         }
     }
 

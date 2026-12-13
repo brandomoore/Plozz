@@ -12,6 +12,8 @@ import CoreUI
 /// never wait for its slowest source. Queries remain indexed and limited.
 public struct HomeAggregator: Sendable {
     public init() {}
+    var historyOrigin = ContinueWatchingOrigin()
+    var previousHistory: [String: [MediaItem]] = [:]
 
     /// The merged Home content across all active accounts.
     public struct Content: Equatable, Sendable {
@@ -45,6 +47,7 @@ public struct HomeAggregator: Sendable {
         public var loadingRows: Set<HomeRowKind>
         public var failures: [HomeRowKind: AppError]
         public var continueWatchingDiagnostic: LibraryLoadDiagnostic? = nil
+        var sourceHistory: [String: [MediaItem]]? = nil
     }
 
     /// Loads and merges Continue Watching, Recently Added, and Libraries across
@@ -73,7 +76,7 @@ public struct HomeAggregator: Sendable {
             latestLimit: latestLimit, watchlistLimit: watchlistLimit,
             perLibraryLimit: nil, visibility: visibility, homeLoad: homeLoad,
             releaseRows: releaseRows, forceLibraryScoping: forceLibraryScoping,
-            identitySources: identitySources,
+            historyOrigin: historyOrigin, previousHistory: previousHistory, identitySources: identitySources,
             onContinueWatching: onContinueWatching, onProgress: onProgress
         )
         return Content(
@@ -265,7 +268,7 @@ public struct HomeAggregator: Sendable {
             continueWatchingLimit: continueWatchingLimit ?? policy.rowLimit,
             latestLimit: latestLimit, watchlistLimit: watchlistLimit,
             perLibraryLimit: perLibraryLimit, visibility: visibility, homeLoad: homeLoad, releaseRows: releaseRows,
-            identitySources: identitySources,
+            historyOrigin: historyOrigin, previousHistory: previousHistory, identitySources: identitySources,
             onContinueWatching: onContinueWatching, onProgress: onProgress
         )
     }
@@ -466,6 +469,8 @@ public struct HomeAggregator: Sendable {
         homeLoad: HomeLoadLibraryInventory?,
         releaseRows: UpcomingHomeReleases,
         forceLibraryScoping: Bool = false,
+        historyOrigin: ContinueWatchingOrigin,
+        previousHistory: [String: [MediaItem]],
         identitySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef],
         onContinueWatching: @escaping @Sendable (String, [MediaItem]) async -> Void,
         onProgress: @escaping @Sendable (Progress) async -> Void
@@ -671,6 +676,7 @@ public struct HomeAggregator: Sendable {
                     let librariesComplete = perAccount.allSatisfy { $0.completed.contains(.libraries) }
                     content.libraries = perAccount.flatMap(\.libraries).filter { !$0.library.isMusic }
                     let previousSnapshotCount = snapshots.count
+                    var sourceHistory: [String: [MediaItem]]?
                     for row in HomeRowKind.allCases where !publishedRows.contains(row) {
                         guard perAccount.allSatisfy({ $0.completed.contains(row) }),
                             row == .watchlist || librariesComplete
@@ -695,11 +701,20 @@ public struct HomeAggregator: Sendable {
                         case .continueWatching:
                             logContinueWatchingCuration(perAccount.map(\.continueWatching), curated: groups)
                             logContinueWatchingMergeInputs(groups)
-                            content.continueWatching = mergedRow(
-                                from: groups, limit: continueWatchingLimit,
-                                serverInfo: { serverInfo[$0] }, identitySources: identitySources,
-                                sortByRecency: true
-                            ).filter(ContinueWatchingPolicy.admits)
+                            let history = accounts.indices.map { index in
+                                let id = accounts[index].account.id
+                                let feed = perAccount[index]
+                                if let failure = feed.failures[.continueWatching], !failure.deniesLibraryAccess,
+                                   feed.failures[.libraries]?.deniesLibraryAccess != true {
+                                    return previousHistory[id] ?? []
+                                }
+                                return groups[index]
+                            }
+                            sourceHistory = Dictionary(uniqueKeysWithValues: zip(accounts.map(\.account.id), history))
+                            content.continueWatching = Array(sortedByRecency(mergedHistory(
+                                interleave(history), origin: historyOrigin,
+                                serverInfo: { serverInfo[$0] }, identitySources: identitySources
+                            )).prefix(max(0, continueWatchingLimit)))
                             supply(.continueWatching, content.continueWatching, failure: failures[row])
                             PlozzLog.app.info(
                                 "Home history accounts=\(accounts.count) returned=\(perAccount.reduce(0) { $0 + $1.continueWatching.count }) curated=\(groups.reduce(0) { $0 + $1.count }) visible=\(content.continueWatching.count) failedAccounts=\(perAccount.filter { $0.failures[.continueWatching] != nil }.count)"
@@ -769,7 +784,7 @@ public struct HomeAggregator: Sendable {
                             failures: failures,
                             continueWatchingDiagnostic: publishedRows.contains(.continueWatching)
                                 ? perAccount.first { $0.failures[.continueWatching] != nil }?.continueWatchingDiagnostic
-                                : nil
+                                : nil, sourceHistory: sourceHistory
                         ))
                 }
                 PlozzLog.boot("HomeAgg.fanout accounts=\(accounts.count) ms=\(elapsedMS(from: started, to: clock.now))")
@@ -1165,22 +1180,6 @@ public struct HomeAggregator: Sendable {
         )
     }
 
-    /// Interleaves and de-duplicates one Home row, then caps the rendered count so
-    /// Home remains responsive with many accounts.
-    ///
-    /// When `sortByRecency` is set (the Continue Watching row) the merged result is
-    /// stable-sorted by ``sortedByRecency(_:)`` so the row reflects what the user
-    /// actually watched last instead of a round-robin interleave that shuffles
-    /// between launches. Recency comes straight from each card's `lastPlayedAt`,
-    /// which the cross-server merge already folds to the newest timestamp across a
-    /// title's servers (``MediaItemMerger`` — most-recent-wins). Untimestamped "Next
-    /// Up" cards — which each provider stamps with their series' recency up front,
-    /// and which only remain untimestamped when that lookup genuinely fails — keep
-    /// their interleave order *after* the timestamped ones (they never inherit a
-    /// neighbouring show's timestamp).
-    /// TEMPORARY on-device diagnostic for the Continue Watching duplicate bug.
-    /// Emits one line per pre-merge card so a duplicate pair can be compared by
-    /// the exact fields the merge keys on. Remove once the cause is confirmed.
     /// Names every next-up suggestion the policy retired, so a title vanishing from
     /// the row is an observation rather than a mystery. Gated; free when off.
     private static func logContinueWatchingCuration(_ raw: [[MediaItem]], curated: [[MediaItem]]) {
@@ -1220,29 +1219,59 @@ public struct HomeAggregator: Sendable {
         from groups: [[MediaItem]],
         limit: Int,
         serverInfo: (String) -> SourceServerInfo?,
-        identitySources: (MediaItem) -> [MediaSourceRef] = { _ in [] },
-        sortByRecency: Bool = false
+        identitySources: (MediaItem) -> [MediaSourceRef] = { _ in [] }
     ) -> [MediaItem] {
         guard limit > 0 else { return [] }
-        var merged = MediaItemMerger.merge(
+        let merged = MediaItemMerger.merge(
             Self.interleave(groups),
             serverInfo: serverInfo,
             identitySources: identitySources
         )
-        if sortByRecency {
-            merged = sortedByRecency(merged)
-        }
         guard merged.count > limit else { return merged }
         return Array(merged.prefix(limit))
     }
 
+    /// Only actual feed rows establish membership. The index and peer rows
+    /// can identify playable copies, but cannot vote an absent origin back in.
+    public static func mergedHistory(
+        _ items: [MediaItem], origin: ContinueWatchingOrigin,
+        serverInfo: (String) -> SourceServerInfo?,
+        identitySources: (MediaItem) -> [MediaSourceRef],
+        previousContributors: [MediaItem]? = nil
+    ) -> [MediaItem] {
+        let rows = MediaItemMerger.merge(items, serverInfo: serverInfo, identitySources: identitySources)
+        guard !rows.isEmpty else { return [] }
+        let contributors = previousContributors ?? items
+        let corroborated = origin.corroborating(contributors)
+        let bySource = Dictionary(contributors.compactMap { item in
+            item.sourceAccountID.map { (MediaItemSourceIdentity(accountID: $0, itemID: item.id), item) }
+        }, uniquingKeysWith: { first, _ in first })
+        let result = rows.compactMap { row -> MediaItem? in
+            guard let owner = corroborated.account(for: row, identitySources: identitySources) else {
+                if row.isServerWatchHistoryMember || row.sources.isEmpty { return row }
+                let confirmed = row.sources.contains {
+                    bySource[.init(accountID: $0.accountID, itemID: $0.itemID)]?.isServerWatchHistoryMember == true
+                }
+                return confirmed ? ContinueWatchingPolicy.serverMember(row) : row
+            }
+            let ownID = row.sourceAccountID == owner ? row.id : nil
+            let ids = [ownID].compactMap { $0 } + row.sources.filter { $0.accountID == owner }.map(\.itemID)
+            guard var actual = ids.lazy.compactMap({ bySource[.init(accountID: owner, itemID: $0)] }).first else { return nil }
+            actual.sources = row.sources.sorted { $0.accountID == owner && $1.accountID != owner }
+            actual.additionalSourceAccountIDs = row.allSourceAccountIDs.filter { $0 != owner }
+            actual.rejectedSourceIDs = row.rejectedSourceIDs
+            actual.isMergedTitle = row.isMergedTitle
+            actual.usesPlaybackOriginForHistory = true
+            return actual
+        }
+        return result.filter(ContinueWatchingPolicy.admits)
+    }
+
     /// Stable descending sort of a merged Continue Watching row by `lastPlayedAt`.
     ///
-    /// Each card's recency is its own `lastPlayedAt`, which for a cross-server card
-    /// the merger already sets to the newest timestamp across every server backing
-    /// it (``MediaItemMerger`` — most-recent-wins), and which each provider stamps
-    /// onto "Next Up" suggestions from their series' recency before the feed ever
-    /// reaches here. Cards we still can't timestamp (a suggestion whose series
+    /// Each card's recency is its own `lastPlayedAt`: the playback origin's timestamp
+    /// when known, otherwise the merged timestamp. Providers stamp "Next Up" from
+    /// the series' recency before the feed reaches here. Cards we still can't timestamp (a suggestion whose series
     /// recency lookup failed) sort *after* the timestamped ones in their incoming
     /// order — they are never handed a neighbouring show's timestamp.
     ///

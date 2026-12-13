@@ -249,8 +249,9 @@ Home and library Continue Watching share the same endpoint selection: items hub,
 plain hub, then legacy on-deck only after an initial unsupported, invalid-response,
 or decode failure. An empty successful hub is authoritative. Authentication,
 rate-limit, cancellation, transport, and failures after a decoded page do not
-switch feeds or publish partial results. Home still applies its video and
-hidden-library filtering after the complete feed is available.
+switch feeds or publish partial results. A returned card keeps even a brief
+offset; it does not need additional evidence that the viewer finished a prior
+episode. Home still applies its video and hidden-library filtering.
 
 Exhaustive feed pagination detects repeated server items using namespaced
 `ratingKey` and metadata `key` aliases. A global Plex GUID is only a fallback

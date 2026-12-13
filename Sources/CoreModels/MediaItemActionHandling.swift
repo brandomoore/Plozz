@@ -381,6 +381,11 @@ public struct MediaItemMutation: Sendable, Equatable {
         return matches(accountID: item.sourceAccountID, itemID: seasonID)
     }
 
+    public func canUpdateHistory(of item: MediaItem) -> Bool {
+        !item.usesPlaybackOriginForHistory || targetsSeason(of: item)
+            || matches(accountID: item.sourceAccountID, itemID: item.id)
+    }
+
     /// Only meaningful for a card already selected by a history feed. Ordinary
     /// detail and library cards must continue to reflect the stored position.
     public func preservesNextUp(_ item: MediaItem) -> Bool {

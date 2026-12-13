@@ -98,6 +98,16 @@ out of launch arguments, result attachments, logs, and committed configuration.
 Without that opt-in, the live tests skip rather than impersonating a passing
 server check.
 
+`LiveWatchProgressTests.testRealMatchedEpisodeProgressSyncAndBriefEmbyNextUp`
+uses `PLOZZ_LIVE_CROSS_SERVER_BROKER` to test the same episode on Emby and
+Jellyfin. It checks a five-second Emby stop, switches the playback server, and
+reads back both positions with cross-server sync off and on. The loopback broker
+serves `/emby` and `/jellyfin` only for authorized test users. Before allowing
+writes, it must snapshot the matched episodes, the Emby predecessor and their
+parents, and be able to restore and verify the original history, including an
+absent last-played date. Restoration is the broker's responsibility even if
+XCTest exits early.
+
 `HomeLoadingLayoutTests.testLiveJellyfinCompletedEpisodeRemainsOnHome` reuses
 that broker's authorized Jellyfin series scope in the mobile hosted target.
 It seeds a five-minute resume point, then completes that episode independently.
@@ -124,11 +134,19 @@ the negative controls. Local evidence:
 
 ## Continue Watching watch actions
 
-A brief first play does not add a series to Home. When a provider already
-identifies an unwatched successor, a below-threshold play leaves it available
-from the beginning. The same rule applies to combined and separate Next Up
-rows, including while a progress write is pending. It does not mark episodes
-watched, infer history from episode numbers, or override an explicit dismissal.
+A brief first play alone does not add a title to Home. If a media server includes
+it in Continue Watching or Next Up, the card stays with its actual resume
+position. This applies to combined and separate rows; queued progress does not
+erase membership or override a dismissal. Shares still use local viewing history
+to select a successor, not episode numbering alone.
+
+When matched copies disagree, the server actually used for playback controls the
+merged card's membership, progress and next episode. Before playback establishes
+an origin, Home merges the available feeds. Turning cross-server watch sync off
+changes which copies receive writes, not which feed Home follows. A failed
+refresh can reuse that account's last feed from the same authorized Home session
+and row configuration; a successful empty response clears it. An old launch
+snapshot is not proof of the current server viewer's history.
 
 In-progress movies, episodes and videos offer both **Mark as Watched** and
 **Mark as Unwatched** in the shared TV/mobile menu. Mark as Unwatched resets

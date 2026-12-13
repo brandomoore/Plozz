@@ -239,6 +239,7 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
         }
         let sections: SiloSections = try await client.request("/home/sections")
         var parentSeries: [String: MediaItem] = [:]
+        var serverMembers = Set<String>()
         for section in sections.sections where ["continue_watching", "next_up"].contains(section.section_type) {
             for dto in section.items {
                 let summary = map(dto)
@@ -249,6 +250,7 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
                     parentSeries[summary.id] = parent
                 }
                 let playableID = dto.play_content_id ?? dto.content_id
+                serverMembers.insert(playableID)
                 guard !seen.contains(playableID), !requested.contains(playableID) else { continue }
                 var candidate = summary
                 if let target = dto.play_content_id, target != dto.content_id {
@@ -267,6 +269,8 @@ public final class SiloProvider: MediaProvider, CapabilityReporting, MediaSortFi
             }
         }
         for index in result.indices {
+            // /progress also contains dismissed titles. Only a Home section confirms membership.
+            result[index].isServerWatchHistoryMember = serverMembers.contains(result[index].id)
             guard let seriesID = result[index].seriesID, let parent = parentSeries[seriesID] else { continue }
             result[index] = inheritingSeriesArtwork(result[index], from: parent)
         }

@@ -47,6 +47,9 @@ final class LiveWatchProgressTests: XCTestCase {
         let allowWatchStateWrites: Bool
         let resetEpisodeIDs: [String]?
         let dismissalIDs: [String]?
+        let matchedEpisodeID: String?
+        let precedingEpisodeID: String?
+        let brokerRestoresHistory: Bool?
     }
 
     private struct InvalidConfiguration: Error {}
@@ -63,7 +66,8 @@ final class LiveWatchProgressTests: XCTestCase {
             throw XCTSkip("Set \(variable) for explicitly authorized internal watch-history tests.")
         }
         guard let broker = URL(string: input), broker.scheme == "http", broker.host == "127.0.0.1",
-              broker.user == nil, broker.password == nil, broker.query == nil else {
+              broker.port != nil, broker.path.count > 1, broker.user == nil,
+              broker.password == nil, broker.query == nil, broker.fragment == nil else {
             throw InvalidConfiguration()
         }
         let (data, response) = try await URLSession.shared.data(for: URLRequest(
@@ -107,6 +111,156 @@ final class LiveWatchProgressTests: XCTestCase {
         }
         let provider = JellyfinProvider(session: session, playbackRequests: .init())
         return Fixture(provider: provider, raw: provider, resetEpisodeIDs: config.resetEpisodeIDs ?? [])
+    }
+
+    private final class EpisodeAllowlist: Sendable {
+        let ids: [String: String]
+        init(_ ids: [String: String]) { self.ids = ids }
+    }
+
+    /// The broker pins internal identities, snapshots complete native UserData
+    /// for all three episode copies and restores it even if XCTest fails or exits.
+    func testRealMatchedEpisodeProgressSyncAndBriefEmbyNextUp() async throws {
+        let variable = "PLOZZ_LIVE_CROSS_SERVER_BROKER"
+        let embyConfig = try await configuration(.emby, variable: variable)
+        let jellyfinConfig = try await configuration(.jellyfin, variable: variable)
+        let embySession = session(embyConfig, kind: .emby)
+        let jellyfinSession = session(jellyfinConfig, kind: .jellyfin)
+        guard embyConfig.brokerRestoresHistory == true, jellyfinConfig.brokerRestoresHistory == true,
+              embyConfig.baseURL != jellyfinConfig.baseURL,
+              let embyID = embyConfig.matchedEpisodeID, let priorID = embyConfig.precedingEpisodeID,
+              let jellyfinID = jellyfinConfig.matchedEpisodeID, priorID != embyID else {
+            throw InvalidConfiguration()
+        }
+        func emby() -> JellyfinProvider { .init(session: embySession, accountID: "emby") }
+        func jellyfin() -> JellyfinProvider { .init(session: jellyfinSession, accountID: "jellyfin") }
+        let origin = try await emby().item(id: embyID)
+        let prior = try await emby().item(id: priorID)
+        let peer = try await jellyfin().item(id: jellyfinID)
+        guard origin.kind == .episode, prior.kind == .episode, peer.kind == .episode,
+              !origin.isPlayed, !peer.isPlayed,
+              let season = origin.seasonNumber, season == prior.seasonNumber, season == peer.seasonNumber,
+              let ep = origin.episodeNumber, ep == peer.episodeNumber, prior.episodeNumber == ep - 1,
+              let series = origin.seriesID, series == prior.seriesID, let peerSeries = peer.seriesID,
+              Self.sharesCatalogID(origin, peer), (origin.runtime ?? 0) > 600, (peer.runtime ?? 0) > 600 else {
+            throw InvalidConfiguration()
+        }
+        let originShow = try await emby().item(id: series)
+        let peerShow = try await jellyfin().item(id: peerSeries)
+        guard Self.sharesCatalogID(originShow, peerShow) else { throw InvalidConfiguration() }
+
+        let allowlist = EpisodeAllowlist(["emby": embyID, "jellyfin": jellyfinID])
+        defer { withExtendedLifetime(allowlist) {} }
+        let providers: [String: any MediaProvider] = ["emby": emby(), "jellyfin": jellyfin()]
+        let accounts = [
+            ResolvedAccount(account: .init(id: "emby", from: embySession), provider: emby()),
+            ResolvedAccount(account: .init(id: "jellyfin", from: jellyfinSession), provider: jellyfin())
+        ]
+        let serverInfo = accounts.sourceServerInfo()
+        let index = IdentityIndex()
+        await index.ingest([originShow], accountID: "emby", serverInfo: serverInfo["emby"])
+        await index.ingest([peerShow], accountID: "jellyfin", serverInfo: serverInfo["jellyfin"])
+        let snapshot = await index.snapshot()
+        let profile = Profile(name: "Internal protocol test")
+        let defaultsName = "live-cross-server-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsName))
+        defer { defaults.removePersistentDomain(forName: defaultsName) }
+        let applier = AppShellWatchMutationApplier(
+            resolveProvider: { providers[$0] },
+            applyTrakt: { _ in throw InvalidConfiguration() }, applySimkl: { _ in throw InvalidConfiguration() },
+            applyAniList: { _ in throw InvalidConfiguration() }, applyMAL: { _ in throw InvalidConfiguration() },
+            allAccountIDs: { Array(providers.keys) }
+        )
+        let outbox = WatchStateReconciler(store: InMemoryWatchMutationStore(), applier: applier)
+        func stop(_ item: MediaItem, account: String, seconds: Double, sync: Bool) async throws {
+            let mutation = try XCTUnwrap(WatchMutationFactory.playbackStop(
+                item: item.taggingSource(account), position: seconds, watchedPercent: seconds / (item.runtime ?? 1) * 100,
+                primaryAccountID: account, crossServerSync: sync
+            )).requiringAuthorization(owner: allowlist, sourcePrecondition: { allowed, provider, target in
+                guard allowed.ids[target.accountID] == target.itemID,
+                      provider.kind.rawValue == target.accountID else { throw InvalidConfiguration() }
+            }, validator: { _ in true })
+            let accepted = await outbox.enqueue(mutation)
+            XCTAssertTrue(accepted)
+            await outbox.drain()
+            let pending = await outbox.pendingCount
+            XCTAssertEqual(pending, 0, "A queued retry isn't successful cross-server delivery.")
+        }
+        func checkPositions(_ e: Double, _ j: Double) async throws {
+            let a = try await readPosition(e, itemID: embyID, provider: emby())
+            let b = try await readPosition(j, itemID: jellyfinID, provider: jellyfin())
+            XCTAssertEqual(a.resumePosition ?? 0, e, accuracy: 0.1, "Emby readback")
+            XCTAssertEqual(b.resumePosition ?? 0, j, accuracy: 0.1, "Jellyfin readback")
+            XCTAssertFalse(a.isPlayed)
+            XCTAssertFalse(b.isPlayed)
+        }
+        func embyHomeEpisode() async throws -> MediaItem? {
+            let rows = try await emby().homeContinueWatching(limit: 100, inLibraries: nil, separateNextUp: false)
+            return HomeViewModel.reconcileContinueWatching(rows, pending: []).first {
+                $0.id == embyID && !$0.isPlayed
+            }
+        }
+        func checkCombinedHome(origin accountID: String, embyOffset: Double, jellyfinOffset: Double) async throws {
+            var rows: [String: MediaItem] = [:]
+            for entry in accounts {
+                let id = entry.account.id
+                let feed = try await entry.provider.homeContinueWatching(limit: 100, inLibraries: nil, separateNextUp: false)
+                let row = try XCTUnwrap(feed.first { $0.id == allowlist.ids[id] }, "\(id) must supply its real history row.")
+                XCTAssertEqual(row.resumePosition ?? 0, id == "emby" ? embyOffset : jellyfinOffset, accuracy: 0.1)
+                rows[id] = row.taggingSource(id)
+            }
+            let otherID = accountID == "emby" ? "jellyfin" : "emby"
+            let other = try XCTUnwrap(rows[otherID])
+            let actual = try XCTUnwrap(rows[accountID])
+            let selectedAccount = try XCTUnwrap(accounts.first { $0.account.id == accountID })
+            let stopped = accountID == "emby" ? origin : peer
+            ContinueWatchingOrigin.record(
+                stopped.taggingSource(accountID), viewer: .init(account: selectedAccount.account, profile: profile),
+                namespace: profile.id, defaults: defaults
+            )
+            let merged = HomeAggregator.mergedHistory(
+                [other, actual], origin: .init(namespace: profile.id, accounts: accounts, defaults: defaults),
+                serverInfo: { serverInfo[$0] }, identitySources: { snapshot.sourceRefs(for: $0) }
+            )
+            XCTAssertEqual(merged.count, 1, "The same episode on both real servers must yield one card.")
+            let card = try XCTUnwrap(merged.first)
+            XCTAssertTrue(card.sourceAccountID == accountID && card.id == actual.id,
+                          "The server where playback stopped, not the peer listed first, owns this card.")
+            XCTAssertEqual(card.resumePosition ?? 0, accountID == "emby" ? embyOffset : jellyfinOffset, accuracy: 0.1)
+        }
+
+        if !prior.isPlayed { try await emby().setPlayed(true, itemID: priorID) }
+        try await emby().setResumePosition(0, itemID: embyID)
+        let completed = try await emby().item(id: priorID)
+        let suggested = try await embyHomeEpisode()
+        guard completed.isPlayed, suggested != nil else {
+            XCTFail("Expected the real Emby successor to be on Home before the brief stop.")
+            return
+        }
+
+        // A nonzero, different peer position makes an accidental cross-write observable.
+        try await jellyfin().setResumePosition(91, itemID: jellyfinID)
+        try await checkPositions(0, 91)
+        try await stop(origin, account: "emby", seconds: 5, sync: false)
+        try await checkPositions(5, 91)
+        let afterBriefStop = try await embyHomeEpisode()
+        let card = try XCTUnwrap(afterBriefStop, "A five-second stop must not hide this real server-selected episode.")
+        XCTAssertEqual(card.resumePosition ?? 0, 5, accuracy: 0.1, "The Home card must retain Emby's actual offset.")
+        try await checkCombinedHome(origin: "emby", embyOffset: 5, jellyfinOffset: 91)
+        try await stop(origin, account: "emby", seconds: 125, sync: true)
+        try await checkPositions(125, 125)
+        try await stop(peer, account: "jellyfin", seconds: 155, sync: false)
+        try await checkPositions(125, 155)
+        try await checkCombinedHome(origin: "jellyfin", embyOffset: 125, jellyfinOffset: 155)
+        try await stop(peer, account: "jellyfin", seconds: 185, sync: true)
+        try await checkPositions(185, 185)
+    }
+
+    private static func sharesCatalogID(_ lhs: MediaItem, _ rhs: MediaItem) -> Bool {
+        lhs.providerIDs.contains { key, value in
+            !value.isEmpty && ["imdb", "tmdb", "tvdb"].contains(key.lowercased())
+                && rhs.providerIDs.contains { $0.key.caseInsensitiveCompare(key) == .orderedSame && $0.value == value }
+        }
     }
 
     @MainActor
@@ -225,11 +379,11 @@ final class LiveWatchProgressTests: XCTestCase {
                 }
                 let feed = try await provider.continueWatching(limit: 100)
                 let curated = HomeViewModel.reconcileContinueWatching(feed, pending: [])
-                if position < 60 || expectedPosition == 0 {
-                    XCTAssertFalse(curated.contains { $0.id == movie.id })
-                } else {
-                    XCTAssertTrue(curated.contains { $0.id == movie.id },
-                                  "Eligible saved progress must reach the actual provider Home feed.")
+                let serverSelected = feed.contains { $0.id == movie.id }
+                XCTAssertEqual(curated.contains { $0.id == movie.id }, serverSelected,
+                               "Home must honor the real server's selected movie even below the local threshold.")
+                if position >= 60 && expectedPosition > 0 {
+                    XCTAssertTrue(serverSelected, "Eligible saved progress must reach the actual provider Home feed.")
                 }
             }
             try await verifyTrailer(

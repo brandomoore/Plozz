@@ -238,17 +238,18 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
             endpoint: endpoint,
             requestedLimit: limit
         )
-        let stamped = try await historyItems(items, forHome: forHome)
+        let stamped = try await historyItems(items)
         return forHome ? stamped.filter(ContinueWatchingPolicy.admits) : stamped
     }
 
-    func historyItems(_ items: [PlexMetadata], forHome: Bool, enrichAll: Bool = true) async throws -> [MediaItem] {
-        let mapped = items.map(map(metadata:))
+    func historyItems(_ items: [PlexMetadata], enrichAll: Bool = true) async throws -> [MediaItem] {
+        let mapped = items.map { ContinueWatchingPolicy.serverMember(map(metadata: $0)) }
+        // The native shelf's narrower parent lookup fills artwork and recency only.
         let needingSeries = enrichAll ? items : zip(items, mapped).compactMap { dto, item in
             item.kind == .episode && ContinueWatchingPolicy.isBriefResume(item.resumePosition, duration: item.runtime) ? dto : nil
         }
         let seriesMetadata = try await seriesMetadataBestEffort(for: needingSeries)
-        let stamped = mapped.map { stampingSeriesMetadata($0, using: seriesMetadata, forHome: forHome) }
+        let stamped = mapped.map { stampingSeriesMetadata($0, using: seriesMetadata) }
         logSeriesRecencyLifts(from: mapped, to: stamped)
         return stamped
     }
@@ -392,7 +393,6 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
     }
 
     private struct ContinueWatchingSeriesMetadata {
-        let hasCompletedEpisodes: Bool
         let lastPlayedAt: Date?
         let logoURL: URL?
         let providerIDs: [String: String]
@@ -448,7 +448,6 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
                     continue
                 }
                 result[ratingKey] = ContinueWatchingSeriesMetadata(
-                    hasCompletedEpisodes: (show.viewedLeafCount ?? 0) > 0,
                     lastPlayedAt: show.lastViewedAt.map { Date(timeIntervalSince1970: TimeInterval($0)) },
                     logoURL: logoURL(from: show),
                     providerIDs: Self.providerIDs(from: show)
@@ -463,7 +462,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
     /// parent supplies missing logos and series-scoped external IDs; playable
     /// episode identity and watched/resume state remain unchanged.
     private func stampingSeriesMetadata(
-        _ item: MediaItem, using seriesMetadata: [String: ContinueWatchingSeriesMetadata], forHome: Bool
+        _ item: MediaItem, using seriesMetadata: [String: ContinueWatchingSeriesMetadata]
     ) -> MediaItem {
         guard item.kind == .episode,
               let seriesID = item.seriesID,
@@ -474,7 +473,7 @@ public struct PlexProvider: DownloadVersionBatchProviding, LibraryCatalogCandida
         }
         if copy.logoURL == nil { copy.logoURL = series.logoURL }
         copy.providerIDs.mergeSeriesProviderIDs(from: series.providerIDs)
-        return forHome && series.hasCompletedEpisodes && !copy.hasBeenPlayed ? ContinueWatchingPolicy.presentingNextUp(copy) : copy
+        return copy
     }
 
     public func latest(limit: Int) async throws -> [MediaItem] {

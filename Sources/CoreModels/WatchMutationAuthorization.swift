@@ -12,12 +12,15 @@ public struct WatchMutationServerScope: Codable, Hashable, Sendable {
         public let plexHomeUserID: String?
 
         public init(account: Account, profile: Profile) {
+            self.init(account: account, plexHomeUserID: profile.homeUserBinding(forPlexAccount: account.id)?.homeUserID)
+        }
+
+        init(account: Account, plexHomeUserID: String?) {
             accountID = account.id
             providerKind = account.server.provider
             serverID = account.server.id
             userID = account.userID
-            plexHomeUserID = account.server.provider == .plex
-                ? profile.homeUserBinding(forPlexAccount: account.id)?.homeUserID : nil
+            self.plexHomeUserID = account.server.provider == .plex ? plexHomeUserID : nil
         }
 
         public var downloadUserID: String {

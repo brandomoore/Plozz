@@ -178,7 +178,13 @@ final class PlozziOSCarPlayVideoBrowser: NSObject, CPSearchTemplateDelegate {
                 try check()
                 if !anySucceeded, let failure, scene?.recentMusicHomeRow() == nil { throw failure }
                 let servers = accounts.sourceServerInfo()
-                let merged = HomeAggregator.sortedByRecency(MediaItemMerger.merge(hits, serverInfo: { servers[$0] }))
+                let scope = libraryScope
+                let sources = app.identityIndex.identitySourcesProvider
+                let merged = HomeAggregator.sortedByRecency(HomeAggregator.mergedHistory(
+                    hits, origin: ContinueWatchingOrigin(namespace: app.profiles.activeNamespace, accounts: accounts),
+                    serverInfo: { servers[$0] }, identitySources: { item in
+                        sources(item).filter { scope.allows(accountID: $0.accountID, libraryID: $0.libraryID) }
+                    }))
                 let pending = await app.pendingWatchMutations()
                 try check()
                 let recency = await app.appliedWatchRecency()

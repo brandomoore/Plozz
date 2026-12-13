@@ -396,6 +396,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     /// (a loading row with no cards) until a request actually settles.
     @ObservationIgnored private var rowsAwaitingRetry: Set<HomeRowKind> = []
     @ObservationIgnored private var detailResumeByAccount: [String: [MediaItem]] = [:]
+    @ObservationIgnored private var lastSourceHistory: [String: [MediaItem]] = [:]
+    @ObservationIgnored private var historyVisibility: HomeLibraryVisibility?
     /// Detail opens can use a server's native episode ids before the other servers
     /// finish, and after the visible row merges those copies into a single card.
     public var continueWatchingForDetail: [MediaItem] {
@@ -1083,8 +1085,17 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             state = .loading
         }
 
-        let aggregator = self.aggregator
         let accounts = self.accounts
+        let namespace = profileNamespace
+        var configuredAggregator = self.aggregator
+        if accounts.count > 1 {
+            configuredAggregator.historyOrigin = await Task.detached(priority: .userInitiated) {
+                ContinueWatchingOrigin(namespace: namespace, accounts: accounts)
+            }.value
+            guard canLoadContent, generation == loadGeneration, currentVisibility() == visibility else { return }
+        }
+        configuredAggregator.previousHistory = historyVisibility == visibility ? lastSourceHistory : [:]
+        let aggregator = configuredAggregator
         let identitySources = self.identitySources
         let policy = self.policy
         let receiveResume: @Sendable (String, [MediaItem]) async -> Void = { [weak self] accountID, items in
@@ -1466,6 +1477,12 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
               generation == loadGeneration, currentVisibility() == visibility else { return }
         loadFailures = progress.failures
         loadContinueWatchingDiagnostic = progress.continueWatchingDiagnostic
+        if let sourceHistory = progress.sourceHistory {
+            lastSourceHistory = sourceHistory.mapValues { items in
+                mutationsDuringLoad.reduce(items) { applying($1, toContinueWatching: $0) }
+            }
+            historyVisibility = visibility
+        }
         let ready = Set(HomeRowKind.allCases).subtracting(progress.loadingRows)
         let newlyReady = ready.subtracting(publishedLoadRows)
         guard publishesProgress || newlyReady.contains(.continueWatching) else { return }
@@ -1625,6 +1642,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         _ mutation: MediaItemMutation, toContinueWatching items: [MediaItem]
     ) -> [MediaItem] {
         items.compactMap { item in
+            guard mutation.canUpdateHistory(of: item) else { return item }
             if mutation.targets(item),
                mutation.played == true || mutation.resumePosition == 0 {
                 return nil
@@ -1748,6 +1766,9 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         for (accountID, items) in detailResumeByAccount {
             detailResumeByAccount[accountID] = applying(mutation, toContinueWatching: items)
         }
+        for (accountID, items) in lastSourceHistory {
+            lastSourceHistory[accountID] = applying(mutation, toContinueWatching: items)
+        }
         guard case var .loaded(content) = state else {
             // There may be no card to update yet, but a completed episode still
             // refreshes Home through the deferred playback reload above.
@@ -1783,6 +1804,10 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         // row only need an in-place update; episode finishes also fetch Next Up.
         let isInProgressResume = (mutation.resumePosition ?? 0) > 0 && !(mutation.played ?? false)
         let alreadyOnHome = content.continueWatching.contains { mutation.targets($0) }
+        let changedPlaybackSource = isInProgressResume && content.continueWatching.contains { card in
+            guard card.usesPlaybackOriginForHistory, let source = mutation.item?.sourceAccountID else { return false }
+            return source != card.sourceAccountID && mutation.targets(card)
+        }
         // A title played for the first time has never been on this row, so there is
         // nothing to update in place. The card is right here on the mutation — the
         // player was holding it the whole time — so put it on the row now rather
@@ -1793,6 +1818,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         var placedCard = false
         if isInProgressResume, !alreadyOnHome, let played = mutation.item {
             var card = played
+            // A card retained by the player is not a current history-feed observation.
+            card.isServerWatchHistoryMember = false
             card.resumePosition = mutation.resumePosition
             card.playedPercentage = mutation.playedPercentage
             card.lastPlayedAt = Date()
@@ -1812,7 +1839,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
                 serverConfirmedTargets.remove(target)
             }
         }
-        if isInProgressResume && !alreadyOnHome {
+        if isInProgressResume && (!alreadyOnHome || changedPlaybackSource) {
             // Still refresh, so the placed card is reconciled with the server's own
             // view — cross-server sources, episode linkage, artwork it may know
             // better — once that view catches up.
@@ -1822,7 +1849,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             played: mutation.played,
             resumePosition: mutation.resumePosition,
             onRow: alreadyOnHome || placedCard,
-            reloadScheduled: completedEpisode || (isInProgressResume && !alreadyOnHome),
+            reloadScheduled: completedEpisode || changedPlaybackSource || (isInProgressResume && !alreadyOnHome),
             state: placedCard ? "loaded placed-card" : "loaded"
         ))
 
@@ -1833,13 +1860,14 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         // says nothing about position, while 0 says there is no longer one.
         let clearedResume = mutation.resumePosition == 0
         if mutation.played == true || clearedResume {
-            content.continueWatching.removeAll { mutation.targets($0) }
+            content.continueWatching.removeAll { mutation.canUpdateHistory(of: $0) && mutation.targets($0) }
             unconfirmedContinueWatchingIDs.subtract(
                 content.continueWatching.map(\.id)
             )
         } else if reflectsPlayback {
             let now = Date()
             let stamped = content.continueWatching.map { item -> MediaItem in
+                guard mutation.canUpdateHistory(of: item) else { return item }
                 if mutation.preservesNextUp(item) { return item }
                 var updated = apply(mutation, to: item)
                 if mutation.targets(item) {
@@ -1867,7 +1895,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             // partition ("just watched" → top, everyone else in place) is the correct,
             // focus-preserving reorder.
             func justPlayed(_ item: MediaItem) -> Bool {
-                mutation.targets(item) && !mutation.preservesNextUp(item)
+                mutation.canUpdateHistory(of: item) && mutation.targets(item) && !mutation.preservesNextUp(item)
             }
             let played = stamped.filter { justPlayed($0) }
             let rest = stamped.filter { !justPlayed($0) }
@@ -1983,10 +2011,13 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             return policy.curated(applying(mutation, toContinueWatching: items))
         }
         return items.compactMap { item in
-            if kind == .nextUp, mutation.dismissesWatchHistory, mutation.targets(item) { return nil }
-            if kind == .nextUp, mutation.preservesNextUp(item) { return item }
-            if kind == .nextUp, mutation.targets(item), mutation.played == true || (mutation.resumePosition ?? 0) > 0 {
-                return nil
+            if kind == .nextUp, mutation.targets(item) {
+                if mutation.dismissesWatchHistory || mutation.played == true { return nil }
+                if mutation.preservesNextUp(item) { return item }
+                if let position = mutation.resumePosition, position > 0,
+                   !item.isServerWatchHistoryMember || !ContinueWatchingPolicy.isBriefResume(position, duration: item.runtime) {
+                    return nil
+                }
             }
             return apply(mutation, to: item)
         }
@@ -2667,6 +2698,14 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         return keys
     }
 
+    nonisolated private static func historyKeys(of item: MediaItem) -> Set<String> {
+        if item.usesPlaybackOriginForHistory, let account = item.sourceAccountID {
+            return [account + "\u{1}" + item.id]
+        }
+
+        return scopeKeys(of: item)
+    }
+
     /// Persists the launch snapshot with predictions stripped out.
     ///
     /// What is on screen and what is worth repainting next launch are different
@@ -3053,7 +3092,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
 
         func current(for item: MediaItem) -> WatchMutation? {
             guard !newest.isEmpty else { return nil }
-            let best = HomeViewModel.scopeKeys(of: item).compactMap { newest[$0] }.max { $0.capturedAt < $1.capturedAt }
+            let best = HomeViewModel.historyKeys(of: item).compactMap { newest[$0] }.max { $0.capturedAt < $1.capturedAt }
             guard let best, best.capturedAt >= (item.lastPlayedAt ?? .distantPast)
                     || (best.clearResume && best.playbackObservation.includes(item)) else { return nil }
             return best
@@ -3109,14 +3148,15 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             // Only ever carry something genuinely in progress. A finish is supposed
             // to leave the row, so its absence is the intended outcome.
             guard (candidate.resumePosition ?? 0) > 0 else { continue }
-            var keys = Set(candidate.sources.map { scopeKey($0.accountID, $0.itemID) })
-            if let account = candidate.sourceAccountID { keys.insert(scopeKey(account, candidate.id)) }
+            let keys = historyKeys(of: candidate)
             guard !keys.isDisjoint(with: queued) || !keys.isDisjoint(with: recentlyWritten) else { continue }
             guard keys.isDisjoint(with: present) else { continue }
             // The server already acknowledged this write once. Its absence now is an
             // answer, not a lag, and it outranks anything we predicted.
             guard keys.isDisjoint(with: serverConfirmed) else { continue }
-            carried.append(candidate)
+            var prediction = candidate
+            prediction.isServerWatchHistoryMember = false
+            carried.append(prediction)
         }
         if !carried.isEmpty {
             ContinueWatchingDiagnostics.emit(ContinueWatchingDiagnostics.carryForwardLine(
@@ -3201,7 +3241,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         }
 
         var updated = item
-        if !updated.sources.isEmpty {
+        if !updated.sources.isEmpty, !item.usesPlaybackOriginForHistory {
             var didClamp = false
             updated.sources = updated.sources.map { ref in
                 guard let capturedAt = freshCapture(ref.accountID, ref.itemID),
@@ -3282,21 +3322,28 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         guard canLoadContent else { return }
         reenrichGeneration &+= 1
         let generation = reenrichGeneration
+        let accounts = self.accounts
         let serverInfoMap = accounts.sourceServerInfo()
         let sources = identitySources
+        let namespace = profileNamespace
 
         while !Task.isCancelled, canLoadContent, generation == reenrichGeneration {
             guard case let .loaded(current) = state else { return }
             let revision = stateRevision
+            let history = historyVisibility == currentVisibility() ? lastSourceHistory : [:]
             // Identity graph traversal and title normalization can take seconds
             // for a large library. Only the final publication belongs on MainActor.
             let merge = Task.detached(priority: .utility) { () -> Content? in
                 let resolve: (String) -> SourceServerInfo? = { serverInfoMap[$0] }
                 var updated = current
                 guard !Task.isCancelled else { return nil }
-                updated.continueWatching = MediaItemMerger.merge(
-                    current.continueWatching, serverInfo: resolve, identitySources: sources
-                ).filter(ContinueWatchingPolicy.admits)
+                let origin = accounts.count > 1
+                    ? ContinueWatchingOrigin(namespace: namespace, accounts: accounts) : ContinueWatchingOrigin()
+                updated.continueWatching = HomeAggregator.mergedHistory(
+                    current.continueWatching, origin: origin, serverInfo: resolve, identitySources: sources,
+                    previousContributors: !origin.isEmpty && !history.isEmpty
+                        ? accounts.flatMap { history[$0.account.id] ?? [] } : nil
+                )
                 guard !Task.isCancelled else { return nil }
                 updated.latest = MediaItemMerger.merge(
                     current.latest, serverInfo: resolve, identitySources: sources

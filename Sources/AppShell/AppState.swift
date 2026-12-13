@@ -858,9 +858,12 @@ public final class AppState {
                 && self.accountsProviders.watchMutationServerScope == serverScope
         }
         return WatchOutboxBridge(
-            beginLiveSession: { accountID, itemID in
+            beginLiveSession: { accountID, item in
+                if isCurrent(), let viewer = serverScope.accounts.first(where: { $0.accountID == accountID }) {
+                    ContinueWatchingOrigin.record(item, viewer: viewer, namespace: namespace)
+                }
                 Task {
-                    await reconciler.beginLiveSession(accountID: accountID, itemID: itemID, serverScope: serverScope)
+                    await reconciler.beginLiveSession(accountID: accountID, itemID: item.id, serverScope: serverScope)
                 }
             },
             finishPlayback: { [weak self] accountID, itemID, percent, mutation, item in
@@ -1907,6 +1910,9 @@ public final class AppState {
         let identity = externalPlaybackContext().identity
         guard try await result.enqueue(mutation, using: watchReconciler),
               externalPlaybackContext().identity == identity else { return }
+        if let viewer = mutation.serverScope?.accounts.first(where: { $0.accountID == result.item.sourceAccountID }) {
+            ContinueWatchingOrigin.record(result.item, viewer: viewer, namespace: profilesModel.activeNamespace, now: result.reportedAt)
+        }
         publishOptimisticWatchState(
             itemID: result.item.id, mutation: mutation, watchedPercent: result.watchedPercent, item: result.item
         )

@@ -153,10 +153,10 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
                         // A fresh server play supersedes the dismissal and earlier
                         // local watch updates, but not independent favorite changes.
                         let supersededThrough = preservesNextUp && item.lastPlayedAt != nil
-                            ? mutations.lastIndex { $0.historyDismissal?.includes(item) == false && $0.targets(item) }
+                            ? mutations.lastIndex { $0.canUpdateHistory(of: item) && $0.historyDismissal?.includes(item) == false && $0.targets(item) }
                             : nil
                         for (offset, mutation) in mutations.enumerated() {
-                            if let supersededThrough, offset <= supersededThrough {
+                            if supersededThrough.map({ offset <= $0 }) == true || (preservesNextUp && !mutation.canUpdateHistory(of: card)) {
                                 if let favorite = mutation.favorite {
                                     card = MediaItemMutation(itemIDs: mutation.itemIDs, scopedItemIDs: mutation.scopedItemIDs,
                                                              favorite: favorite).applied(to: card)

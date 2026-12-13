@@ -814,7 +814,7 @@ public final class PlayerViewModel {
     /// server as a live session so the convergence reconciler defers out-of-band
     /// writes against it until playback ends — a mid-play drain can never disturb
     /// the now-playing session. Idempotent on the receiver. Defaults to a no-op.
-    private let onPlaybackStarted: @Sendable () -> Void
+    private let onPlaybackStarted: @Sendable (MediaItem) -> Void
     private let scrobblesLibraryItem: Bool
 
     /// Periodic mid-playback convergence hook, called roughly every
@@ -896,7 +896,7 @@ public final class PlayerViewModel {
         seriesIDResolver: (@Sendable () async -> [String: String]?)? = nil,
         onPlaybackStopped: @escaping @Sendable (_ position: TimeInterval, _ watchedPercent: Double) -> Void = { _, _ in },
         onPlaybackStoppedWithoutProgress: @escaping @Sendable () -> Void = {},
-        onPlaybackStarted: @escaping @Sendable () -> Void = {},
+        onPlaybackStarted: @escaping @Sendable (MediaItem) -> Void = { _ in },
         onPlaybackCheckpoint: @escaping @Sendable (_ position: TimeInterval, _ watchedPercent: Double) -> Void = { _, _ in },
         onTrackerPlayback: @escaping @Sendable (TrackerPlaybackSample) -> Void = { _ in },
         checkpointInterval: TimeInterval = 60,
@@ -2560,7 +2560,7 @@ public final class PlayerViewModel {
         // Register the live session (idempotent) now that the server has a real
         // now-playing session, so convergence writes against this server defer
         // until stop() ends it.
-        if !request.usesUnidentifiedDiscTimeline { onPlaybackStarted() }
+        if !request.usesUnidentifiedDiscTimeline { onPlaybackStarted(self.request?.item ?? request.item) }
         // Begin periodic mid-play convergence checkpoints from the resumed point so
         // progress fans out to other servers without waiting for Back. Seeded so the
         // first checkpoint only fires after real forward progress past the resume.

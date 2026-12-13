@@ -479,19 +479,29 @@ final class JellyfinProviderMappingTests: XCTestCase {
         XCTAssertEqual(items.first?.resumePosition, 1800, "Dedup must keep the Resume copy that carries resume position")
     }
 
-    func testBriefResumeRequiresIndependentNextUpEvidence() async throws {
+    func testServerResumeAndNextUpKeepBriefProgressAcrossHistoryReads() async throws {
         for kind in [ProviderKind.jellyfin, .emby] {
             let stub = StubHTTPClient()
-            let next = #"{"Id":"next","Name":"Next","Type":"Episode","UserData":{"PlaybackPositionTicks":20000000}}"#
-            let other = next.replacingOccurrences(of: "next", with: "first")
-            stub.stub(pathSuffix: "/Users/u1/Items/Resume", json: #"{"Items":[\#(other),\#(next)],"TotalRecordCount":2}"#)
-            stub.stub(pathSuffix: "/Shows/NextUp", json: #"{"Items":[\#(next)],"TotalRecordCount":1}"#)
+            let first = #"{"Id":"first","Type":"Movie","UserData":{"PlaybackPositionTicks":20000000}}"#
+            let both = #"{"Id":"both","Type":"Episode","UserData":{"PlaybackPositionTicks":50000000,"PlayedPercentage":0.5}}"#
+            let next = #"{"Id":"next","Type":"Episode","UserData":{"PlaybackPositionTicks":150000000}}"#
+            stub.stub(pathSuffix: "/Users/u1/Items/Resume", json: #"{"Items":[\#(first),\#(both)],"TotalRecordCount":2}"#)
+            stub.stub(pathSuffix: "/Shows/NextUp", json: #"{"Items":[{"Id":"both","Type":"Episode"},\#(next)],"TotalRecordCount":2}"#)
             let provider = JellyfinProvider(session: makeSession(provider: kind), http: stub)
-            let items = try await provider.homeContinueWatching(limit: 1, inLibraries: nil, separateNextUp: false)
-            XCTAssertEqual(items.map(\.id), ["next"])
-            XCTAssertNil(items.first?.resumePosition)
-            let history = try await provider.continueWatching(limit: .max, includeSeriesRecency: false)
-            XCTAssertEqual(history.first { $0.id == "next" }?.resumePosition, 2)
+            let raw = try await provider.continueWatching(limit: 10, includeSeriesRecency: false)
+            let combined = try await provider.homeContinueWatching(limit: 10, inLibraries: nil, separateNextUp: false)
+            let scoped = try await provider.homeContinueWatching(limit: 10, inLibraries: ["shows"], separateNextUp: false)
+            for items in [raw, combined, scoped] {
+                let curated = ContinueWatchingPolicy.default.curated(items)
+                XCTAssertEqual(curated.map(\.id), ["first", "both", "next"])
+                XCTAssertEqual(curated.map(\.resumePosition), [2, 5, 15])
+                XCTAssertEqual(curated.first { $0.id == "both" }?.playedPercentage, 0.005)
+            }
+            let resume = try await provider.homeContinueWatching(limit: 10, inLibraries: nil, separateNextUp: true)
+            let nextUp = try await provider.homeNextUp(libraryID: "shows", limit: 10)
+            XCTAssertEqual(ContinueWatchingPolicy.default.curated(resume).map(\.resumePosition), [2, 5])
+            XCTAssertEqual(ContinueWatchingPolicy.default.curated(nextUp).map(\.id), ["both", "next"])
+            XCTAssertEqual(nextUp.last?.resumePosition, 15)
         }
     }
 

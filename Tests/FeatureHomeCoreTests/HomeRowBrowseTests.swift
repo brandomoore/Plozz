@@ -60,17 +60,18 @@ final class HomeRowBrowseTests: XCTestCase {
         XCTAssertEqual(model.items.first?.isFavorite, true)
     }
 
-    func testCombinedHistoryBrowserKeepsUnstartedSuccessorAfterBriefPlay() async throws {
+    func testCombinedHistoryBrowserPreservesBriefServerProgressAndLocalSuccessor() async throws {
         let next = MediaItem(id: "next", title: "Next episode", kind: .episode)
+        let server = ContinueWatchingPolicy.serverMember(MediaItem(id: "server", title: "Server episode", kind: .episode))
         let choice = try XCTUnwrap(HomeRowChoice.shared.first { $0.id == .global(.continueWatching) })
         let browser = HomeRowBrowseFactory.make(
-            .init(choice: choice, source: .home(.init(kind: .continueWatching, items: [next]))),
+            .init(choice: choice, source: .home(.init(kind: .continueWatching, items: [next, server]))),
             accounts: [], visibility: .default, isCurrent: { true }
         )
-        await browser.applyMutation(.init(itemIDs: ["next"], resumePosition: 2))
-        XCTAssertEqual(browser.items, [next])
+        await browser.applyMutation(.init(itemIDs: ["next", "server"], resumePosition: 2))
+        XCTAssertEqual(browser.items.map(\.resumePosition), [nil, 2])
         await browser.applyMutation(.init(itemIDs: ["next"], resumePosition: 60))
-        XCTAssertEqual(browser.items.first?.resumePosition, 60)
+        XCTAssertEqual(browser.items.map(\.resumePosition), [60, 2])
     }
 
     func testContinueWatchingBrowserCuratesWithoutChangingProviderOffsets() async throws {
