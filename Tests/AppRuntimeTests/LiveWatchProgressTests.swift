@@ -148,31 +148,7 @@ final class LiveWatchProgressTests: XCTestCase {
                 XCTFail("\(kind.rawValue): expected an explicit allowlist for all \(displayed.count) distinct displayed titles; got \(ids.count)")
                 return
             }
-            let applier = AppShellWatchMutationApplier(
-                resolveProvider: { $0 == account.id ? provider : nil },
-                applyTrakt: { _ in throw InvalidConfiguration() }, applySimkl: { _ in throw InvalidConfiguration() },
-                applyAniList: { _ in throw InvalidConfiguration() }, applyMAL: { _ in throw InvalidConfiguration() }
-            )
-            let outbox = WatchStateReconciler(store: InMemoryWatchMutationStore(), applier: applier)
-            var queued: [WatchMutation] = []
-            let menu = MediaItemActionCoordinator(
-                providerResolver: { $0 == account.id ? provider : nil },
-                providerCapabilityResolver: { $0 == account.id ? (provider is any WatchStateProviding, false, false) : nil },
-                primaryAccountID: { account.id },
-                crossServerWatchSyncEnabled: { false }, enqueueWatchMutation: { queued.append($0) }
-            )
-            let row = MediaItemActionContext(isWatchHistoryRow: true)
-            for card in before {
-                XCTAssertTrue(menu.actions(for: card, context: row).contains(.removeFromContinueWatching), kind.rawValue)
-            }
-            for id in ids {
-                let card = try XCTUnwrap(before.first { $0.id == id })
-                menu.perform(.removeFromContinueWatching, on: card, context: row)
-                try await outbox.enqueue(XCTUnwrap(queued.popLast()))
-            }
-            await outbox.drain()
-            let pending = await outbox.pendingCount
-            XCTAssertEqual(pending, 0, kind.rawValue)
+            try await Self.dismissDisplayed(before, ids: ids, provider: provider, accountID: account.id)
             let fresh = try reopen()
             let remaining = Set(try await rows(fresh).map(\.id))
             XCTAssertTrue(remaining.isDisjoint(with: ids), kind.rawValue)
@@ -183,6 +159,37 @@ final class LiveWatchProgressTests: XCTestCase {
             }
             print("Live \(kind.rawValue): menu checked on \(displayed.count) titles; dismissed \(ids.count) through the outbox and refetched.")
         }
+    }
+
+    @MainActor
+    static func dismissDisplayed(
+        _ cards: [MediaItem], ids: [String], provider: any MediaProvider, accountID: String
+    ) async throws {
+        let applier = AppShellWatchMutationApplier(
+            resolveProvider: { $0 == accountID ? provider : nil },
+            applyTrakt: { _ in throw InvalidConfiguration() }, applySimkl: { _ in throw InvalidConfiguration() },
+            applyAniList: { _ in throw InvalidConfiguration() }, applyMAL: { _ in throw InvalidConfiguration() }
+        )
+        let outbox = WatchStateReconciler(store: InMemoryWatchMutationStore(), applier: applier)
+        var queued: [WatchMutation] = []
+        let menu = MediaItemActionCoordinator(
+            providerResolver: { $0 == accountID ? provider : nil },
+            providerCapabilityResolver: { $0 == accountID ? (provider is any WatchStateProviding, false, false) : nil },
+            primaryAccountID: { accountID },
+            crossServerWatchSyncEnabled: { false }, enqueueWatchMutation: { queued.append($0) }
+        )
+        let row = MediaItemActionContext(isWatchHistoryRow: true)
+        for card in cards {
+            XCTAssertTrue(menu.actions(for: card, context: row).contains(.removeFromContinueWatching))
+        }
+        for id in ids {
+            let card = try XCTUnwrap(cards.first { $0.id == id })
+            menu.perform(.removeFromContinueWatching, on: card, context: row)
+            try await outbox.enqueue(XCTUnwrap(queued.popLast()))
+        }
+        await outbox.drain()
+        let pending = await outbox.pendingCount
+        XCTAssertEqual(pending, 0)
     }
 
     private func verify(_ kind: ProviderKind) async throws {

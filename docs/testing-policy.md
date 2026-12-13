@@ -297,6 +297,18 @@ allowlisted removals through the outbox, then recreates the provider and refetch
 the merged, separate, native and library Next Up rows. An empty or partial
 allowlist fails before writing to that provider.
 
+For file shares, `LiveShareDismissalTests` uses `PLOZZ_SHARE_DISMISSAL_BROKER`
+with the same private loopback protections. Each `/smb`, `/webdav`, `/nfs`,
+`/sftp` or `/ftp` route supplies a scoped `baseURL` and three relative paths:
+`movie`, `previousEpisode` and `nextEpisode` (consecutive in one season).
+Use dedicated internal credentials (`username` and `password` where required),
+the advertised `exportPath` for NFS, and the base64 `hostKeySHA256` pin for
+SFTP. The test only reads remote file metadata. It builds a temporary catalog
+from those entries, seeds a movie resume and a completed episode in an isolated
+profile, and dismisses both displayed cards through the action menu and outbox.
+It reopens the provider and checks both row layouts, watched flags, the movie's
+saved position, and the remote files' sizes and modification times.
+
 ## Live share and music smoke tests
 
 `LiveProviderSmokeTests` in `PlozziOSPresentationTests` uses
