@@ -9,6 +9,7 @@ struct PlaybackOptionsPane: View {
     static let upscalingSlot = 4
     static let versionSlot = 5
     static let multiviewSlot = 6
+    static let ambientSlot = 7
     static var customSlot: Int { modeSlot(.custom) }
 
     static func modeSlot(_ mode: PlayerVideoZoom.Mode) -> Int { 10 + mode.rawValue }
@@ -110,6 +111,11 @@ struct PlaybackOptionsPane: View {
                 summary: Text(zoom.settings.mode.title),
                 open: { openScreen(.zoom) }
             )))
+            if let profile = zoom.profileSettings {
+                rows.append(.init(slot: Self.ambientSlot, title: "Ambient Mode", kind: .toggle(
+                    isOn: profile.settings.ambientMode, flip: { profile.settings.ambientMode.toggle() }
+                )))
+            }
         }
         if model.upscaling.isAvailable {
             rows.append(.init(slot: Self.upscalingSlot, title: "Upscaling", kind: .submenu(

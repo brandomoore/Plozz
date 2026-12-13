@@ -20,7 +20,7 @@ public enum PlayerMenuLayout: Equatable {
 }
 
 public enum PlayerMenuSection: String, CaseIterable, Identifiable {
-    case subtitles, audio, speed = "playback-speed", quality, multiview, zoom, versions, upscaling, fel
+    case subtitles, audio, speed = "playback-speed", quality, multiview, zoom, ambientMode, versions, upscaling, fel
     case discMenu, discVideos, playVideo, discRegion
     public var id: Self { self }
 
@@ -31,6 +31,7 @@ public enum PlayerMenuSection: String, CaseIterable, Identifiable {
         case .speed: "Playback Speed"
         case .quality: "Quality"
         case .zoom: "Zoom"
+        case .ambientMode: "Ambient Mode"
         case .upscaling: "Upscaling"
         case .fel: "P7 FEL → P8.1 conversion"
         case .versions: "Version"
@@ -168,7 +169,10 @@ public enum PlayerMoreMenu {
         if availability.maximumSpeed != nil, model.engineCapabilities.contains(.playbackSpeed) { sections.append(.speed) }
         if availability.quality != nil { sections.append(.quality) }
         if availability.multiview { sections.append(.multiview) }
-        if availability.video && model.engineCapabilities.contains(.videoZoom) { sections.append(.zoom) }
+        if availability.video && model.engineCapabilities.contains(.videoZoom) {
+            sections.append(.zoom)
+            if (availability.videoModel ?? model.videoZoom).profileSettings != nil { sections.append(.ambientMode) }
+        }
         if availability.versions { sections.append(.versions) }
         if model.upscaling.isAvailable { sections.append(.upscaling) }
         if model.felConversion.isAvailable { sections.append(.fel) }
@@ -285,6 +289,13 @@ public enum PlayerMoreMenu {
                 actions.request(.zoom)
             }
             entries[.zoom] = UIMenu(title: localized(PlayerMenuSection.zoom.title), options: .singleSelection, children: zoom.children)
+            if let profile = (availability.videoModel ?? model.videoZoom).profileSettings {
+                entries[.ambientMode] = UIAction(title: localized(PlayerMenuSection.ambientMode.title),
+                                                  state: profile.settings.ambientMode ? .on : .off) { _ in
+                    guard actions.isCurrent() else { return }
+                    profile.settings.ambientMode.toggle()
+                }
+            }
         }
         if let quality = availability.quality {
             let support = availability.qualitySupport

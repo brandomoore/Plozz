@@ -11,6 +11,23 @@ import XCTest
 @MainActor
 final class VideoZoomPresentationTests: XCTestCase {
     #if os(tvOS)
+    func testPlaybackMenuTogglesAmbientModeWithoutChangingZoom() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = PlaybackSettingsStore(defaults: defaults)
+        let model = PlayerControlsModel()
+        model.engineCapabilities = [.videoZoom]
+        model.videoZoom.bindAutoCropFraming(to: PlaybackSettingsModel(store: store), platform: .television)
+        let rows = PlaybackOptionsPane.rows(model: model, zoom: model.videoZoom, actions: .init()) { _ in }
+        let row = try XCTUnwrap(rows.first { $0.slot == PlaybackOptionsPane.ambientSlot })
+        guard case let .toggle(isOn, flip) = row.kind else { return XCTFail("Expected a toggle beside Zoom.") }
+        XCTAssertFalse(isOn)
+        flip()
+        XCTAssertTrue(store.load().ambientMode)
+        XCTAssertEqual(model.videoZoom.settings.mode, .fit)
+    }
+
     func testCornerPreviewFitsRenderedVideoWithoutLosingFullscreenZoom() async throws {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
@@ -348,6 +365,86 @@ final class VideoZoomPresentationTests: XCTestCase {
     }
     #endif
 
+    func testAmbientModeLightsOnlyTheBarsAndReleasesTheFrameOutput() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let host = UIViewController()
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        let engine = NativeVideoEngine(startsMuted: true)
+        let video = VideoPresentationView(frame: CGRect(x: 0, y: 0, width: 320, height: 320))
+        host.view.addSubview(video)
+        video.attach(engine)
+        defer {
+            engine.stop()
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        let folder = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Fixtures", withExtension: nil))
+        await engine.load(request: PlaybackRequest(
+            item: MediaItem(id: "ambient", title: "Synthetic video", kind: .movie),
+            streamURL: folder.appendingPathComponent("glow-hd.mp4")), startPosition: 0)
+        try await waitUntil { engine.hasPresentedVideoFrame && engine.videoAspectRatio != nil }
+        video.update(zoom: .init())
+        let before = try XCTUnwrap(video.videoRect)
+        let item = try XCTUnwrap(engine.nowPlayingPlayer?.currentItem)
+        let outputCount = item.outputs.count
+        XCTAssertNil(video.ambientLighting)
+        video.ambientMode = true
+        try await waitUntil { video.ambientLighting?.layer.colors?.isEmpty == false }
+        let glow = try XCTUnwrap(video.ambientLighting?.layer)
+        let image = UIGraphicsImageRenderer(bounds: glow.bounds).image { glow.render(in: $0.cgContext) }
+        let ci = try XCTUnwrap(CIImage(image: image))
+        func opacity(at point: CGPoint) -> Float {
+            var pixel = [Float](repeating: 0, count: 4)
+            CIContext().render(ci, toBitmap: &pixel, rowBytes: 16,
+                               bounds: CGRect(x: point.x * image.scale, y: point.y * image.scale, width: 1, height: 1),
+                               format: .RGBAf, colorSpace: CGColorSpaceCreateDeviceRGB())
+            return pixel[3]
+        }
+        XCTAssertGreaterThan(opacity(at: CGPoint(x: before.midX, y: before.minY - 5)), 0.01)
+        XCTAssertEqual(opacity(at: CGPoint(x: before.midX, y: before.midY)), 0)
+        XCTAssertEqual(before, video.videoRect)
+        XCTAssertTrue(engine.nowPlayingPlayer?.currentItem === item)
+        video.ambientMode = false
+        XCTAssertNil(video.ambientLighting)
+        XCTAssertNil(glow.superlayer)
+        XCTAssertEqual(item.outputs.count, outputCount)
+        video.update(zoom: .init(mode: .stretch))
+        video.ambientMode = true
+        XCTAssertNil(video.ambientLighting, "Edge-to-edge pictures need no color output.")
+    }
+
+    func testAmbientModeFindsEncodedBarsWithoutZooming() async throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .first { $0.activationState == .foregroundActive })
+        let previous = scene.windows.first(where: \.isKeyWindow)
+        let window = UIWindow(windowScene: scene)
+        let host = UIViewController()
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+            previous?.makeKeyAndVisible()
+        }
+        let engine = CropSeekVideoEngine()
+        let video = VideoPresentationView(frame: CGRect(x: 0, y: 0, width: 320, height: 180))
+        host.view.addSubview(video)
+        video.attach(engine)
+        video.update(zoom: .init())
+        XCTAssertEqual(engine.samples, 0)
+        video.ambientMode = true
+        try await waitUntil { video.ambientLighting != nil }
+        XCTAssertEqual(engine.output.transform, .identity)
+        XCTAssertEqual(video.activePictureRect?.height ?? 0, 126, accuracy: 0.01)
+        video.removeFromSuperview()
+        XCTAssertNil(video.ambientLighting)
+    }
+
     func testPerformancePictureEnabled() async throws {
         try await measurePicture(players: 1, enabled: true)
     }
@@ -456,6 +553,11 @@ final class VideoZoomPresentationTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .first { $0.activationState == .foregroundActive })
         let folder = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Fixtures", withExtension: nil))
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profile = PlaybackSettingsModel(store: PlaybackSettingsStore(defaults: defaults))
+        profile.settings.ambientMode = true
         for (expanded, multiview) in [(true, false), (false, false), (true, true)] {
             let previous = scene.windows.first(where: \.isKeyWindow)
             let window = UIWindow(windowScene: scene)
@@ -467,7 +569,7 @@ final class VideoZoomPresentationTests: XCTestCase {
                 isFavorite: false, canToggleFavorite: false, onToggleFavorite: {},
                 isExpanded: expanded, onExpandPreview: {}, isAudible: false, isMultiview: multiview,
                 trackPreferences: LiveChannelTrackPreferences()
-            ).environment(\.scenePhase, .active))
+            ).environment(profile).environment(\.scenePhase, .active))
             host.safeAreaRegions = []
             window.rootViewController = host
             window.makeKeyAndVisible()
@@ -479,7 +581,14 @@ final class VideoZoomPresentationTests: XCTestCase {
             }
             try await waitUntil {
                 window.layoutIfNeeded()
-                return self.presentationView(for: engine.makeVideoOutputView())?.subtitleViewport != nil
+                guard let view = self.presentationView(for: engine.makeVideoOutputView()) else { return false }
+                return view.subtitleViewport != nil && engine.hasPresentedVideoFrame
+                    && view.ambientMode == (expanded && !multiview)
+            }
+            if expanded && !multiview {
+                profile.settings.ambientMode = false
+                try await waitUntil { self.presentationView(for: engine.makeVideoOutputView())?.ambientMode == false }
+                profile.settings.ambientMode = true
             }
         }
     }
@@ -1402,6 +1511,7 @@ final class VideoZoomPresentationTests: XCTestCase {
 @MainActor
 private final class CropSeekVideoEngine: VideoEngine {
     let output = UIView()
+    var hasPresentedVideoFrame: Bool { true }
     var videoAspectRatio: Double? = 16 / 9
     var supportsActivePictureAnalysis: Bool { true }
     var activePictureSourceID: UUID? = UUID()

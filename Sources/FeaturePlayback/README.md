@@ -479,6 +479,15 @@ watchdog, periodic reload or engine-phase inference is added. See
 
 ## Player appearance
 
+**Ambient Mode**, next to Zoom in the player, softly lights the black bars with
+colors from the video. It is off by default and remembered per profile on Apple
+TV, iPhone, and iPad. It applies to local fullscreen playback, including live
+channels, without changing picture framing, subtitles, or the existing Live TV
+preview and multiview effects. The player uses its displayed video bounds and,
+on supported engines, its existing active-picture detector for bars encoded in
+the video. No color sampler runs when the picture fills the player. Reduce
+Transparency disables the effect; Reduce Motion disables palette crossfades.
+
 **Continue Watching** uses Home's visible row and profile-scoped artwork, label,
 and playback-detail preferences. Artwork + logo, thumbnails and portrait posters
 reuse Home's artwork renderer, including spoiler protection and fallback rules.

@@ -115,6 +115,32 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         XCTAssertEqual((disabled.children.first as? UIAction)?.state, .off)
     }
 
+    func testAmbientModeTogglePersistsForOnlyTheCurrentProfileAndRejectsStaleActions() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = PlaybackSettingsStore(defaults: defaults)
+        let profile = PlaybackSettingsModel(store: store)
+        let model = controls()
+        model.videoZoom.bindAutoCropFraming(to: profile, platform: .phone)
+        var current = true
+        var actions = PlayerMoreMenuActions()
+        actions.isCurrent = { current }
+        func toggle() throws -> UIAction {
+            let menu = PlayerMoreMenu.make(model: model, availability: .init(), section: .ambientMode, actions: actions)
+            return try XCTUnwrap(menu.children.first as? UIAction)
+        }
+        XCTAssertFalse(PlayerMoreMenu.sections(model, availability: .init(video: false)).contains(.ambientMode))
+        XCTAssertEqual(try toggle().state, .off)
+        perform(try toggle())
+        XCTAssertEqual(try toggle().state, .on)
+        XCTAssertTrue(store.load().ambientMode)
+        XCTAssertFalse(PlaybackSettingsStore(defaults: defaults, namespace: "guest").load().ambientMode)
+        current = false
+        perform(try toggle())
+        XCTAssertTrue(store.load().ambientMode)
+    }
+
     func testLayoutFollowsTheActualPlayerViewport() {
         XCTAssertEqual(PlayerMenuLayout(size: .zero), .consolidated)
         XCTAssertEqual(PlayerMenuLayout(size: CGSize(width: 390, height: 844)), .consolidated)

@@ -120,6 +120,7 @@ public struct PlaybackSettings: Codable, Equatable, Sendable {
     /// iPhone full-screen player preference. iPad follows system rotation.
     public var orientation: PlaybackOrientation
     public var videoZoom: VideoZoomDefaults
+    public var ambientMode = false
     public var streaming: StreamingQualitySettings
     /// Legacy profile selection, decoded only for migration to device settings.
     public var externalPlayer: ExternalPlayerSettings
@@ -480,6 +481,7 @@ public extension PlaybackSettings {
         case controlsAutoHide
         case orientation
         case videoZoom
+        case ambientMode
         case streaming
         case externalPlayer
         case versionSelectionMode
@@ -601,6 +603,7 @@ public extension PlaybackSettings {
             ?? defaults.orientation
         self.videoZoom = try container.decodeIfPresent(VideoZoomDefaults.self, forKey: .videoZoom)
             ?? defaults.videoZoom
+        ambientMode = try container.decodeIfPresent(Bool.self, forKey: .ambientMode) ?? defaults.ambientMode
         self.streaming = (try? container.decode(StreamingQualitySettings.self, forKey: .streaming)) ?? .default
         self.externalPlayer = (try? container.decodeIfPresent(ExternalPlayerSettings.self, forKey: .externalPlayer)) ?? .init()
         self.versionSelectionMode = try? container.decode(PlaybackVersionSelectionMode.self, forKey: .versionSelectionMode)
@@ -717,6 +720,7 @@ public extension PlaybackSettings {
         try container.encode(controlsAutoHide, forKey: .controlsAutoHide)
         try container.encode(orientation, forKey: .orientation)
         try container.encode(videoZoom, forKey: .videoZoom)
+        try container.encode(ambientMode, forKey: .ambientMode)
         try container.encode(streaming, forKey: .streaming)
         try container.encodeIfPresent(versionSelectionMode, forKey: .versionSelectionMode)
         try container.encode(rememberVersionPerSeries, forKey: .rememberVersionPerSeries)

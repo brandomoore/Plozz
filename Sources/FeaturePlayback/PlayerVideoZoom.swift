@@ -111,7 +111,8 @@ public final class PlayerVideoZoomModel {
     }
     @ObservationIgnored var onUserChange: ((PlayerVideoZoom) -> Void)?
     @ObservationIgnored private var isRestoring = false
-    @ObservationIgnored private var autoCropPreference: (model: PlaybackSettingsModel, platform: VideoZoomDefaults.Platform)?
+    private var autoCropPreference: (model: PlaybackSettingsModel, platform: VideoZoomDefaults.Platform)?
+    var profileSettings: PlaybackSettingsModel? { autoCropPreference?.model }
     public var supportsActivePicture = false
     public var availableModes: [PlayerVideoZoom.Mode] {
         supportsActivePicture ? [.fit, .picture, .fill, .stretch, .custom] : [.fit, .fill, .stretch, .custom]

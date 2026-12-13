@@ -2105,7 +2105,7 @@ struct MainTabView: View {
         .environment(\.heroTrailerPlayerFactory, HeroTrailerPlayerFactory { player, surface, title, dismiss in
             BorrowedTrailerPlayer(
                 player: player, surface: surface, title: title,
-                settings: playbackModel.settings, palette: resolvedPalette, onDismiss: dismiss
+                playbackSettings: playbackModel, palette: resolvedPalette, onDismiss: dismiss
             )
         })
         .onChange(of: isLiveTVProfileAuthorized(), initial: true) { _, authorized in
