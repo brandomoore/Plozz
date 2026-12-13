@@ -20,8 +20,6 @@ final class PlaybackOptionsHostedTests: XCTestCase {
             try await self.waitUntil { probe.focus == .row(3) }
             try await Task.sleep(for: .milliseconds(350))
             try self.assertFocusedText("P7 FEL → P8.1 conversion", in: window)
-            XCTAssertFalse(try self.text(in: DetailTransitionSnapshot.image(of: window))
-                .contains { $0.text.contains("Playback Speed") })
             let rows = PlaybackOptionsPane.rows(
                 model: probe.model, zoom: probe.model.videoZoom,
                 actions: .init(setDolbyVisionFELConversion: { probe.model.felConversion.isEnabled = $0 }),
@@ -129,7 +127,7 @@ final class PlaybackOptionsHostedTests: XCTestCase {
             let image = DetailTransitionSnapshot.image(of: window)
             let lines = try self.text(in: image).map(\.text)
             XCTAssertTrue(lines.contains { $0.contains("Zoom Mode") })
-            XCTAssertFalse(lines.contains { $0.contains("Playback Speed") })
+            XCTAssertTrue(lines.contains { $0.contains("Speed") })
             XCTAssertFalse(lines.contains { $0.contains("Zoom Amount") })
             input.beginPress(.left)
             input.stopRepeating()

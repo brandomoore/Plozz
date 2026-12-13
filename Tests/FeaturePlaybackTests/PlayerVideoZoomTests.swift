@@ -526,16 +526,14 @@ final class PlayerVideoZoomTests: XCTestCase {
         var opened: [PlayerControls.PlaybackScreen] = []
         let actions = PlayerOptionsActions(setPlaybackSpeed: { model.playbackSpeed = $0 })
         let rows = PlaybackOptionsPane.rows(model: model, zoom: model.videoZoom, actions: actions) { opened.append($0) }
-        XCTAssertEqual(rows.map(\.slot), [PlaybackOptionsPane.zoomSlot])
+        XCTAssertEqual(rows.map(\.slot), [PlaybackOptionsPane.zoomSlot, PlaybackOptionsPane.speedSlot])
         guard case let .submenu(_, open) = rows[0].kind else {
             return XCTFail("Zoom must open a normal submenu.")
         }
         open()
         XCTAssertEqual(opened, [.zoom])
         XCTAssertEqual(model.videoZoom.settings.mode, .fit)
-        let speedRows = PlaybackOptionsPane.rows(model: model, zoom: model.videoZoom, actions: actions,
-                                                 speedOnly: true, openScreen: { _ in })
-        guard case let .number(_, changeSpeed) = try XCTUnwrap(speedRows.first).kind else {
+        guard case let .number(_, changeSpeed) = try XCTUnwrap(rows.first { $0.slot == PlaybackOptionsPane.speedSlot }).kind else {
             return XCTFail("Speed must use the existing inline numeric row.")
         }
         changeSpeed(1)
@@ -564,7 +562,8 @@ final class PlayerVideoZoomTests: XCTestCase {
         XCTAssertEqual(model.videoZoom.settings.customPercent, 134)
         XCTAssertEqual(PlaybackOptionsPane.rows(
             model: model, zoom: model.videoZoom, actions: actions, openScreen: { _ in }
-        ).map(\.slot), [0], "Custom zoom must never add another parent row.")
+        ).map(\.slot), rows.map(\.slot), "Custom zoom must never add another parent row.")
+        model.engineCapabilities.remove(.playbackSpeed)
         let live = PlaybackOptionsPane.rows(
             model: model, zoom: model.videoZoom, actions: actions,
             additionalRows: [.init(slot: PlaybackOptionsPane.multiviewSlot, title: "Multiview", kind: .action {})],
@@ -581,9 +580,9 @@ final class PlayerVideoZoomTests: XCTestCase {
             for: .playback, subtitleScreen: .tracks, model: model
         ), .row(PlaybackOptionsPane.zoomSlot))
         model.engineCapabilities = [.playbackSpeed]
-        XCTAssertEqual(model.trackControlCategories, [.speed])
+        XCTAssertEqual(model.trackControlCategories, [.playback])
         XCTAssertEqual(PlayerOptionsPanel.preferredFocus(
-            for: .speed, subtitleScreen: .tracks, model: model
+            for: .playback, subtitleScreen: .tracks, model: model
         ), .row(PlaybackOptionsPane.speedSlot))
         model.videoZoom.settings.mode = .custom
         XCTAssertEqual(PlayerOptionsPanel.preferredFocus(

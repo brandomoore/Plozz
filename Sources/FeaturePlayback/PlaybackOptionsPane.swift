@@ -19,7 +19,6 @@ struct PlaybackOptionsPane: View {
     let actions: PlayerOptionsActions
     let screen: PlayerControls.PlaybackScreen
     @FocusState.Binding var focus: PlayerControls.FocusSlot?
-    var speedOnly = false
     var additionalRows: [PlayerOptionsRowSpec] = []
     let openScreen: (PlayerControls.PlaybackScreen) -> Void
 
@@ -74,7 +73,7 @@ struct PlaybackOptionsPane: View {
     var rows: [PlayerOptionsRowSpec] {
         Self.rows(
             model: model, zoom: zoom, actions: actions, screen: screen,
-            speedOnly: speedOnly, additionalRows: additionalRows, openScreen: openScreen
+            additionalRows: additionalRows, openScreen: openScreen
         )
     }
 
@@ -82,21 +81,9 @@ struct PlaybackOptionsPane: View {
         model: PlayerControlsModel, zoom: PlayerVideoZoomModel,
         actions: PlayerOptionsActions,
         screen: PlayerControls.PlaybackScreen = .options,
-        speedOnly: Bool = false,
         additionalRows: [PlayerOptionsRowSpec] = [],
         openScreen: @escaping (PlayerControls.PlaybackScreen) -> Void
     ) -> [PlayerOptionsRowSpec] {
-        if speedOnly {
-            guard model.engineCapabilities.contains(.playbackSpeed) else { return [] }
-            return [.init(slot: Self.speedSlot, title: "Speed", kind: .number(
-                value: Text(verbatim: PlayerControls.speedLabel(model.playbackSpeed)),
-                step: { delta in
-                    let index = PlayerControls.nearestSpeedIndex(model.playbackSpeed)
-                    let next = min(max(index + delta, 0), PlayerControls.speedGridCount - 1)
-                    actions.setPlaybackSpeed(PlayerControls.speedGridValue(next))
-                }
-            ))]
-        }
         if screen == .upscaling || screen == .version { return [] }
         if screen == .zoom {
             return [.init(slot: Self.customSlot, title: "Custom", kind: .number(
@@ -109,6 +96,16 @@ struct PlaybackOptionsPane: View {
             rows.append(.init(slot: Self.zoomSlot, title: "Zoom Mode", kind: .submenu(
                 summary: Text(zoom.settings.mode.title),
                 open: { openScreen(.zoom) }
+            )))
+        }
+        if model.engineCapabilities.contains(.playbackSpeed) {
+            rows.append(.init(slot: Self.speedSlot, title: "Speed", kind: .number(
+                value: Text(verbatim: PlayerControls.speedLabel(model.playbackSpeed)),
+                step: { delta in
+                    let index = PlayerControls.nearestSpeedIndex(model.playbackSpeed)
+                    let next = min(max(index + delta, 0), PlayerControls.speedGridCount - 1)
+                    actions.setPlaybackSpeed(PlayerControls.speedGridValue(next))
+                }
             )))
         }
         if model.upscaling.isAvailable {

@@ -1838,11 +1838,11 @@ path. None of these diagnostics change the audio selection policy.
 
 ## Playback options and zoom
 
-The tvOS Playback control replaces the standalone Speed control. Its two rows
-stay fixed: Playback Speed adjusts inline (0.25–2x, in 0.05 steps), while Zoom
-Mode opens a normal submenu. Normal, Crop, and Stretch apply and return; Custom
+On Apple TV, open **More (…) → Speed** during on-demand playback. Press Left or
+Right to adjust the rate inline (0.25–2×, in 0.05 steps). Speed has no separate
+transport button. Zoom Mode opens a submenu. Normal, Crop, and Stretch apply and return; Custom
 adjusts directly on its row (50–200%, in 1% steps), including values below 100%
-for zooming out. Back returns to Playback and restores the Zoom Mode row.
+for zooming out. Back returns to More and restores the Zoom Mode row.
 The rows and native input scope are shared with subtitle appearance. All screens
 retain one native input host and menu width. The host forwards presentation
 environment values explicitly, not the outer SwiftUI graph's focus environment,

@@ -42,7 +42,7 @@ struct PlayerOptionsActions {
 ///  * **Options panel slot** — the now-playing title, which cross-fades to an open
 ///    options panel. It sits ABOVE the track-control row, so a menu always opens
 ///    over its own buttons rather than under them.
-///  * **Track controls** — Audio · Subtitles · current speed · More above the scrub bar.
+///  * **Track controls** — Audio · Subtitles · More above the scrub bar.
 ///    Reached by pressing **Up** from the scrub surface; Menu (or the idle
 ///    auto-hide) returns to the video, since nothing sits above them.
 ///  * **Scrub bar** — buffered/played fill + floating trickplay thumbnail.
@@ -68,7 +68,7 @@ struct PlayerControls: View {
     let onExitToSurface: () -> Void
 
     enum Category: Hashable {
-        case subtitles, audio, speed, playback, sync, info, cast, chapters, episodes, playlist, version
+        case subtitles, audio, playback, sync, info, cast, chapters, episodes, playlist, version
         case continueWatching
 
         var title: LocalizedStringResource {
@@ -87,7 +87,6 @@ struct PlayerControls: View {
                     defaultValue: "Audio",
                     comment: "Tab in the in-player options panel listing audio tracks."
                 )
-            case .speed: return "Playback Speed"
             case .playback: return "More"
             case .sync:
                 return LocalizedStringResource(
@@ -144,7 +143,6 @@ struct PlayerControls: View {
             case .version: return "rectangle.stack"
             case .subtitles: return "captions.bubble"
             case .audio: return "waveform"
-            case .speed: return "speedometer"
             case .playback:
                 #if os(tvOS)
                 return "ellipsis"
@@ -918,18 +916,8 @@ struct PlayerControls: View {
     private var trackControlButtons: some View {
         HStack(spacing: 20) {
             ForEach(model.trackControlCategories, id: \.self) { category in
-                Group {
-                    if category == .speed {
-                        let rate = Self.speedLabel(model.playbackSpeed)
-                        Button { toggle(category) } label: { Text(verbatim: rate).monospacedDigit() }
-                            .playerGlassButton(prominent: openPanel == category)
-                            .accessibilityLabel(Text(category.title))
-                            .accessibilityValue(Text(verbatim: rate))
-                    } else {
-                        PlayerControlButton(category.title, systemImage: category.icon, prominent: openPanel == category) {
-                            toggle(category)
-                        }
-                    }
+                PlayerControlButton(category.title, systemImage: category.icon, prominent: openPanel == category) {
+                    toggle(category)
                 }
                 .accessibilityIdentifier("player-control-\(category.icon)")
                 .focused($focus, equals: .button(category))
@@ -1237,7 +1225,7 @@ struct PlayerControls: View {
         visibleCardTabs.contains(tab)
     }
 
-    /// The floating options menu (Speed · Audio · Subtitles), including the Subtitle
+    /// The floating options menu (Audio · Subtitles · More), including the Subtitle
     /// Style editor it morphs into.
     ///
     /// ONE panel whose position flips between two anchors — not two panels swapping
@@ -1789,8 +1777,7 @@ extension PlayerControlsModel {
         if hasSelectableSubtitles || subtitleDownload.canSearch {
             result.append(.subtitles)
         }
-        if engineCapabilities.contains(.playbackSpeed) { result.append(.speed) }
-        if engineCapabilities.contains(.videoZoom) || upscaling.isAvailable || felConversion.isAvailable
+        if !engineCapabilities.intersection([.videoZoom, .playbackSpeed]).isEmpty || upscaling.isAvailable || felConversion.isAvailable
             || versions.isAvailable || controlBar.hasDiscActions { result.append(.playback) }
         return result
     }
