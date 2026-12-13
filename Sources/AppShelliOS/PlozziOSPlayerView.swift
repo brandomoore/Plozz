@@ -121,6 +121,7 @@ struct PlozziOSPlayerView: View {
     @State private var playbackSession: PlozziOSAppModel.PlaybackSession?
     @State private var playerIdentity = UUID()
     @State private var handoffTask: Task<Void, Never>?
+    @State private var preparationSuperseded = false
     @State private var showedPrePlayChooser = false
     @State private var isPresented = false
     @State private var heroPlaybackOwner: UUID?
@@ -260,6 +261,7 @@ struct PlozziOSPlayerView: View {
                 showVersionChoiceFailure(error)
                 return
             }
+            guard !preparationSuperseded else { return }
             if showedPrePlayChooser {
                 showedPrePlayChooser = false
                 // Let the portrait chooser finish fading before the player rotates.
@@ -297,7 +299,14 @@ struct PlozziOSPlayerView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: HomeViewPlaybackHandoff.requested)) { _ in
-            viewModel?.setPaused(true)
+            handoffTask?.cancel()
+            if let viewModel {
+                viewModel.yieldToHomeView()
+            } else {
+                preparationSuperseded = true
+                versionChoice.cancel()
+                dismiss()
+            }
         }
         .onChange(of: versionChoice.prompt?.id) { _, id in
             if id != nil { viewModel?.setPaused(true) }
@@ -635,7 +644,7 @@ struct PlozziOSPlayerView: View {
     }
 
     private var isCurrentPlaybackSession: Bool {
-        isMediaLinkCurrent() && (playbackSession.map { appModel.isCurrentPlaybackSession($0) } ?? false)
+        !preparationSuperseded && isMediaLinkCurrent() && (playbackSession.map { appModel.isCurrentPlaybackSession($0) } ?? false)
     }
 
     private func makeViewModel(

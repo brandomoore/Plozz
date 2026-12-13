@@ -42,12 +42,12 @@ extension PlozziOSCarPlayVideoBrowser {
                 try await enrollLiveServers()
                 try check()
                 let source = try CarPlayLiveCatalog(browser: self)
-                catalog = source
                 source.onInvalidate = { [weak list] in
                     if let list { Self.refresh(list) }
                 }
                 try await source.load()
                 try check()
+                catalog = source
                 HandoffDiagnostics.emit("homeview LIVE_TV catalogReady channels=\(source.channels.count)")
             }
             guard let catalog, catalog.validateScope() else { throw AppError.accessRestricted }
@@ -202,8 +202,9 @@ final class CarPlayLiveCatalog {
             let missing = imports.playlistSources.contains { $0.source.isEnabled && $0.phase != .loaded }
                 || imports.serverSources.contains { $0.source.isEnabled && $0.phase != .loaded }
             if missing {
-                await imports.reload(into: model, forceServerRefresh: false, warmServerGuides: false)
+                let result = await imports.reload(into: model, forceServerRefresh: false, warmServerGuides: false)
                 try requireScope()
+                guard result != .cancelled else { throw CancellationError() }
             }
             await library.refresh(accounts: browser.app.accountsProviders)
             try requireScope()
@@ -215,6 +216,7 @@ final class CarPlayLiveCatalog {
             }
             guard model.preferencesIssue == nil else { throw AppError.accessRestricted }
             let visible = model.unhiddenCatalogChannels
+            if visible.isEmpty { try ApplicationStorageLifecycle.shared.checkAccess() }
             let favorites = model.favoriteIDs
             let ordered = Dictionary(uniqueKeysWithValues: model.favoriteOrder.enumerated().map { ($0.element, $0.offset) })
             channels = visible.filter { favorites.contains($0.id) }.sorted {

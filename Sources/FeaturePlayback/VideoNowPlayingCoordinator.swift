@@ -58,6 +58,7 @@ final class VideoNowPlayingCoordinator {
     private var title = ""
     private var subtitle = ""
     private var startPosition: TimeInterval = 0
+    private var initialActivationDeferred = false
 
     init(
         host: any VideoNowPlayingHost,
@@ -85,12 +86,17 @@ final class VideoNowPlayingCoordinator {
         }
         // A fallback may finish loading after another player took ownership.
         // Only a new session or an explicit Play may reclaim system controls.
-        if firstStart || publisher.isActive {
+        if (firstStart && !initialActivationDeferred) || publisher.isActive {
             activate()
         }
     }
 
+    func deferInitialActivation() {
+        initialActivationDeferred = true
+    }
+
     func activate() {
+        initialActivationDeferred = false
         guard let item else { return }
         if !publisher.isActive {
             publisher.activate(

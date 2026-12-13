@@ -3088,6 +3088,11 @@ public final class PlayerViewModel {
         applyPaused(paused, origin: "transport")
     }
 
+    public func yieldToHomeView() {
+        nowPlaying?.deferInitialActivation()
+        applyPaused(true, origin: "homeView")
+    }
+
     @discardableResult
     private func applyPaused(_ paused: Bool, origin: String) -> Bool {
         guard !didStop, !didReachNaturalEnd else { return false }

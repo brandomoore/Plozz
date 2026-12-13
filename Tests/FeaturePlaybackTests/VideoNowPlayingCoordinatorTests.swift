@@ -112,6 +112,18 @@ final class VideoNowPlayingCoordinatorTests: XCTestCase {
         sut.end()
     }
 
+    func testHandsetLoadFinishingAfterHandoffNeedsExplicitPlayToClaimControls() {
+        let host = NowPlayingHostSpy()
+        let publisher = VideoNowPlayingPublisherSpy()
+        let sut = makeCoordinator(host, publisher)
+        sut.deferInitialActivation()
+        sut.begin(item: movie(), title: "Movie", subtitle: "", position: 0)
+        XCTAssertFalse(publisher.isActive)
+        sut.activate()
+        XCTAssertTrue(publisher.isActive)
+        sut.end()
+    }
+
     func testResignedPlayerCannotReclaimControlsWhenFallbackFinishes() {
         let host = NowPlayingHostSpy()
         let publisher = VideoNowPlayingPublisherSpy()
