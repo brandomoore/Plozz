@@ -16,7 +16,8 @@ loopback URL; this does not request server transcoding. With automatic Live TV
 buffering, relayed channels use the fast channel-change setting. An explicit
 buffer duration still takes precedence. Selecting a station identifies it as live
 video immediately. Each station gets its own system playback session, and the
-selection completes when its video item is ready.
+selection completes as soon as the video player is registered. It does not wait
+for the phone's item to become ready before the receiver can start loading.
 
 **Home section**:
 A configurable part of Home, such as Continue Watching, a library's Recently

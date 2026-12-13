@@ -287,8 +287,6 @@ final class PlozziOSCarPlayVideoLivePlayer {
     private let hold: LiveTVPlaybackIdentityHold
     private let nowPlaying = NowPlayingSession()
     private weak var boundPlayer: AVPlayer?
-    private var itemReadiness: NSKeyValueObservation?
-    private var selectionReady: (@MainActor () -> Void)?
     private var player: LiveChannelSystemSession?
     private var engine: (any LiveChannelEngine)?
     private var stopped = false
@@ -315,7 +313,6 @@ final class PlozziOSCarPlayVideoLivePlayer {
 
     func start(onPublished: @escaping @MainActor () -> Void) async {
         guard let finished, !stopped else { return }
-        selectionReady = onPublished
         let app = catalog.browser.app
         guard authorized else { finished(true); return }
         // The hold protects catalog identity across players; only the provider can decide tuner availability.
@@ -369,7 +366,7 @@ final class PlozziOSCarPlayVideoLivePlayer {
             engine.onPresentationLayerChanged = { [weak self] in
                 guard let self, self.bindSystemOutput() else { return }
                 self.publish()
-                self.completeReadySelection()
+                onPublished()
             }
             await player.start()
             guard !stopped, !Task.isCancelled else { return }
@@ -382,7 +379,7 @@ final class PlozziOSCarPlayVideoLivePlayer {
                 return
             }
             publish()
-            completeReadySelection()
+            onPublished()
         } catch {
             if !stopped, !Task.isCancelled { finished(true) }
         }
@@ -417,11 +414,6 @@ final class PlozziOSCarPlayVideoLivePlayer {
         nowPlaying.bind(player: avPlayer)
         if boundPlayer !== avPlayer {
             boundPlayer = avPlayer
-            if selectionReady != nil {
-                itemReadiness = avPlayer.observe(\.currentItem?.status, options: [.new]) { [weak self] _, _ in
-                    Task { @MainActor in self?.completeReadySelection() }
-                }
-            }
             HandoffDiagnostics.emit("homeview LIVE_TV systemPlayerBound external=\(avPlayer.isExternalPlaybackActive)")
         }
         avPlayer.volume = 1
@@ -429,20 +421,11 @@ final class PlozziOSCarPlayVideoLivePlayer {
         return true
     }
 
-    private func completeReadySelection() {
-        // A registered AVPlayer can still have no playable item. Completing the
-        // row then lets the system choose its audio fallback before video is ready.
-        guard selectionReady != nil, authorized, boundPlayer?.currentItem?.status == .readyToPlay else { return }
-        let completion = selectionReady
-        selectionReady = nil
-        itemReadiness = nil
-        completion?()
-    }
-
     private func publish() {
         nowPlaying.publish([MPMediaItemPropertyTitle: channel.name, MPNowPlayingInfoPropertyIsLiveStream: true,
                             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue],
-                           state: player?.paused == false ? .playing : .paused, transport: .init(canPlay: player?.canPause == true))
+                           state: player.map { $0.paused ? .paused : .playing } ?? .unknown,
+                           transport: .init(canPlay: player?.canPause == true))
         if player?.isComplete == true { finished?(false) }
     }
 
@@ -460,8 +443,6 @@ final class PlozziOSCarPlayVideoLivePlayer {
 
     func stop() {
         stopped = true
-        itemReadiness = nil
-        selectionReady = nil
         finished = nil
         catalog.onPlayerInvalidated = nil
         catalog.network.onPolicyChange = nil

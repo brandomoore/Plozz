@@ -154,7 +154,9 @@ final class PlozziOSCarPlayVideoPlayback {
             await handoff.waitForCleanup()
             guard let self, self.generation == id, !Task.isCancelled else { return }
             await channel.start { [weak self] in
-                if self?.generation == id { self?.completeSelection() }
+                guard let self, self.generation == id, self.selectionProcessed != nil else { return }
+                HandoffDiagnostics.emit("homeview LIVE_TV selectionHandedToSystem")
+                self.completeSelection()
             }
         }
     }
