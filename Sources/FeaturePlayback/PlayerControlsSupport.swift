@@ -180,6 +180,39 @@ struct ScrubBar: View {
     }
 }
 
+/// The scrub bar with its time labels underneath. The timeline maps time to a physical
+/// position (the knob is an absolute offset, the thumbnail and the current-time label
+/// are placed with `.position`, the remaining time is trailing-aligned) and the Siri
+/// Remote pan that drives it is physical too. Under a right-to-left layout SwiftUI
+/// mirrors all of those together, so a right swipe moves time forward while the
+/// whole timeline moves left. The player controls live in their own hosting
+/// controller, outside the app's language scope, so they follow the system's
+/// direction even when the app is set to English. A timeline reads left to right in
+/// every language, so the knob, thumbnail and labels are pinned together here.
+struct PlayerTimeline: View {
+    let model: PlayerControlsModel
+    let palette: ThemePalette
+    let leadingInset: CGFloat
+    let trailingInset: CGFloat
+
+    var body: some View {
+        VStack(spacing: 8) {
+            ScrubBar(
+                model: model,
+                palette: palette,
+                leadingInset: leadingInset,
+                trailingInset: trailingInset
+            )
+                .frame(height: 44)
+                .frame(maxWidth: .infinity)
+            PlayerTimelineTimes(model: model)
+                .frame(height: 30)
+                .frame(maxWidth: .infinity)
+        }
+        .environment(\.layoutDirection, .leftToRight)
+    }
+}
+
 /// Keep per-sample clock reads out of the full controls tree without changing
 /// the transport's established geometry or animation policies.
 struct PlayerTimelineTimes: View {
