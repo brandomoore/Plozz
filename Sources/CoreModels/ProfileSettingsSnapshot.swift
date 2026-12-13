@@ -30,6 +30,7 @@ public enum ProfileSettingsTransfer {
     ///
     /// Deliberately EXCLUDED:
     ///  - `com.plozz.uiDensity` (touch vs. TV density — platform-specific)
+    ///  - `com.plozz.nightShift` (each profile configures Circadian Mode per device)
     ///  - `navigationStyle` (tab bar vs. sidebar — platform-specific)
     ///  - `preventsAccidentalExit` (tvOS remote behavior — platform-specific)
     ///  - `detailZoomEnabled` (retired title-transition preference)
@@ -53,7 +54,6 @@ public enum ProfileSettingsTransfer {
         WatchStatusIndicatorSettingsStore.progressBarsStorageKey,
         WatchStatusIndicatorSettingsStore.episodeCountStyleStorageKey,
         WatchStatusIndicatorSettingsStore.colorStorageKey,
-        "com.plozz.nightShift",
         "com.plozz.playbackSettings",
         "com.plozz.playback.preferredVersions",
         "com.plozz.playback.speed",

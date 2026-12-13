@@ -70,6 +70,7 @@ public protocol NightShiftSettingsStoring: Sendable {
 }
 
 public final class NightShiftSettingsStore: NightShiftSettingsStoring, @unchecked Sendable {
+    public static let storageKey = "com.plozz.nightShift"
     private let defaults: UserDefaults
     private let key: String
 
@@ -78,7 +79,7 @@ public final class NightShiftSettingsStore: NightShiftSettingsStoring, @unchecke
     ///   `Profile.id`.
     public init(defaults: UserDefaults = .standard, namespace: String? = nil) {
         self.defaults = defaults
-        self.key = SettingsKey.scoped("com.plozz.nightShift", namespace: namespace)
+        self.key = SettingsKey.scoped(Self.storageKey, namespace: namespace)
     }
 
     public func load() -> NightShiftSettings {

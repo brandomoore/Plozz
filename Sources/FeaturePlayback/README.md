@@ -493,6 +493,8 @@ effect; Reduce Motion shows the sampled colors without animation.
 
 **Circadian Mode** sits beside Ambient Mode in the player's More menu. On and
 Off are listed in that order, with a checkmark on the active profile's selection.
+Each profile keeps its own settings on each device; neither iCloud sync nor
+device setup transfers them.
 On reveals the schedule, warmth and dimness below a divider. Off hides these
 settings without resetting them. On follows the schedule; it does not mean
 the picture is tinted outside the scheduled hours.
