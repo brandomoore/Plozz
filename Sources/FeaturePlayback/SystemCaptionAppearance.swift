@@ -34,10 +34,60 @@ struct SystemCaptionAppearance: Equatable {
     var windowColor: SubtitleColor? = nil
     var windowCornerRadius: Double = 0
 
+    /// Maps Apple's five quantised `MACaptionAppearanceGetRelativeCharacterSize`
+    /// buckets onto Plozz's `fontScale` percentages (40%, 70%, 100%, 175%, 250%).
+    static let sizeLadder: [(reported: Double, scale: Double)] = [
+        (0.35, 0.40),
+        (0.60, 0.70),
+        (1.00, 1.00),
+        (1.50, 1.75),
+        (2.00, 2.50)
+    ]
+
+    /// Resolves a reported `MACaptionAppearance` relative character size to
+    /// Plozz's `fontScale`, interpolating linearly between rungs and scaling
+    /// proportionally beyond the endpoints so non-standard system sizes are not
+    /// clamped.
+    static func fontScale(forRelativeSize relativeSize: Double) -> Double {
+        guard relativeSize.isFinite, relativeSize > 0 else { return 1 }
+        guard let first = sizeLadder.first, let last = sizeLadder.last else { return relativeSize }
+        if relativeSize == first.reported { return first.scale }
+        if relativeSize < first.reported {
+            return relativeSize * (first.scale / first.reported)
+        }
+        if relativeSize == last.reported { return last.scale }
+        if relativeSize > last.reported {
+            return relativeSize * (last.scale / last.reported)
+        }
+        for (low, high) in zip(sizeLadder, sizeLadder.dropFirst()) where relativeSize <= high.reported {
+            if relativeSize == high.reported { return high.scale }
+            let t = (relativeSize - low.reported) / (high.reported - low.reported)
+            return low.scale + t * (high.scale - low.scale)
+        }
+        return last.scale
+    }
+
+    /// Proportional box geometry derived from the effective caption point size
+    /// (matching Rivulet/AVKit proportions), rounded to even points so values
+    /// align with the style editor's stepper ticks when frozen on first edit.
+    private static func evenPoints(_ value: Double) -> Double {
+        min(40, max(2, (value / 2).rounded() * 2))
+    }
+
+    static func systemBackgroundMetrics(fontSize: Double) -> (cornerRadius: Double, horizontalPadding: Double, verticalPadding: Double) {
+        (
+            cornerRadius: evenPoints(fontSize * 0.25),
+            horizontalPadding: evenPoints(fontSize * 0.30),
+            verticalPadding: evenPoints(fontSize * 0.10)
+        )
+    }
+
     /// `style` drawn in this appearance. The device decides the typeface, size,
     /// colours, backgrounds, edge and per-field content-override policy. `style`
-    /// keeps placement, Plozz padding, HDR brightness and dual subtitles, for
-    /// which the device exposes no caption appearance preference.
+    /// keeps placement, HDR brightness and dual subtitles, for which the device
+    /// exposes no caption appearance preference. Padding (and fallback corner
+    /// radius when the device reports none) scales proportionally with the
+    /// resolved point size while system-style matching is active.
     @MainActor func applied(to style: SubtitleStyle) -> SubtitleStyle {
         var resolved = style
         resolved.fontFamily = Self.family(named: fontFamilyName)
@@ -45,7 +95,7 @@ struct SystemCaptionAppearance: Equatable {
         resolved.fontDescriptor = fontDescriptor.flatMap(SubtitleSystemFonts.capture)
         resolved.fontWeight = isBold ? .bold : .regular
         if relativeSize.isFinite, relativeSize > 0 {
-            resolved.fontScale = relativeSize
+            resolved.fontScale = Self.fontScale(forRelativeSize: relativeSize)
         } else {
             PlozzLog.playback.error("System caption size is invalid; using the normal caption size.")
             resolved.fontScale = 1
@@ -65,9 +115,11 @@ struct SystemCaptionAppearance: Equatable {
         resolved.border.isEnabled = false
         resolved.background.isEnabled = (windowColor?.alpha ?? 0) > 0
         resolved.background.color = windowColor ?? .clear
-        resolved.background.cornerRadius = windowCornerRadius
-        // Apple exposes neither caption padding nor outline color/thickness.
-        // Keep Plozz's layout values, never label them as system measurements.
+        let effectiveFontSize = Double(SubtitleOverlayView.baseFontSize) * resolved.fontScale
+        let metrics = Self.systemBackgroundMetrics(fontSize: effectiveFontSize)
+        resolved.background.cornerRadius = windowCornerRadius > 0 ? windowCornerRadius : metrics.cornerRadius
+        resolved.background.horizontalPadding = metrics.horizontalPadding
+        resolved.background.verticalPadding = metrics.verticalPadding
         return resolved
     }
 

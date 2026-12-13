@@ -29,7 +29,7 @@ final class SystemCaptionAppearanceTests: XCTestCase {
         let style = largeYellowOnBlackBox.applied(to: .default)
         XCTAssertEqual(style.fontFamily, .avenirNext)
         XCTAssertEqual(style.fontWeight, .bold)
-        XCTAssertEqual(style.fontScale, 1.5)
+        XCTAssertEqual(style.fontScale, 1.75)
         XCTAssertEqual(style.textColor, SubtitleColor(red: 1, green: 1, blue: 0, alpha: 0.9))
         XCTAssertEqual(style.opacity, 1, "the device's text opacity is in its colour")
         XCTAssertEqual(style.edge.style, .uniform)
@@ -89,13 +89,16 @@ final class SystemCaptionAppearanceTests: XCTestCase {
         saved.background.verticalPadding = 11
         saved.secondary = .init(differentiate: true, relativeScale: 0.73, gap: 13)
         let effective = system.resolved(saved)
-        XCTAssertEqual(effective.fontScale, 1.5)
+        XCTAssertEqual(effective.fontScale, 1.75)
         XCTAssertEqual(effective.opacity, 1)
         XCTAssertNotNil(effective.fontDescriptor)
         XCTAssertNil(effective.systemFont, "A stale custom font must not masquerade as the current device font.")
         XCTAssertEqual(effective.glyphBackground, appearance.background)
-        XCTAssertEqual(effective.background.horizontalPadding, 23, "Padding is a Plozz value, not a public system measurement.")
-        XCTAssertEqual(effective.background.verticalPadding, 11)
+        let expectedMetrics = SystemCaptionAppearance.systemBackgroundMetrics(
+            fontSize: Double(SubtitleOverlayView.baseFontSize) * effective.fontScale
+        )
+        XCTAssertEqual(effective.background.horizontalPadding, expectedMetrics.horizontalPadding)
+        XCTAssertEqual(effective.background.verticalPadding, expectedMetrics.verticalPadding)
 
         let mutations: [(inout SubtitleStyle) -> Void] = [
             { $0.fontScale += 0.01 },
@@ -128,12 +131,12 @@ final class SystemCaptionAppearanceTests: XCTestCase {
     func testNoOpAndRepeatedFineStepsDoNotReapplyOrRebaseSystemAppearance() {
         let system = SystemCaptionStyle(readAppearance: { self.largeYellowOnBlackBox }, notifications: NotificationCenter())
         let saved = SubtitleStyle.profileDefault
-        XCTAssertEqual(system.editing(saved) { $0.fontScale = 1.5 }, saved)
+        XCTAssertEqual(system.editing(saved) { $0.fontScale = 1.75 }, saved)
         XCTAssertEqual(system.editing(saved) { _ in }, saved)
         var edited = saved
         for step in 1...30 {
-            edited = system.editing(edited) { $0.fontScale = Double(150 + step) / 100 }
-            XCTAssertEqual(edited.fontScale, Double(150 + step) / 100)
+            edited = system.editing(edited) { $0.fontScale = Double(175 + step) / 100 }
+            XCTAssertEqual(edited.fontScale, Double(175 + step) / 100)
             XCTAssertFalse(edited.followsSystemStyle)
             XCTAssertEqual(edited.glyphBackground, largeYellowOnBlackBox.background)
         }
@@ -159,7 +162,7 @@ final class SystemCaptionAppearanceTests: XCTestCase {
         let matching = system.editing(frozen) { $0.followsSystemStyle = true }
         XCTAssertTrue(matching.followsSystemStyle)
         XCTAssertEqual(system.resolved(matching).textColor, .cyan)
-        XCTAssertEqual(system.resolved(matching).fontScale, 0.73)
+        XCTAssertEqual(system.resolved(matching).fontScale, SystemCaptionAppearance.fontScale(forRelativeSize: 0.73))
         XCTAssertTrue(system.resolved(matching).usesSourceColors, "An old frozen source policy must not win over current settings.")
         appearance.background = .yellow
         appearance.windowCornerRadius = 8.7
@@ -171,11 +174,20 @@ final class SystemCaptionAppearanceTests: XCTestCase {
     func testCurrentSnapshotReadsEveryPublicVisualValueAndBehavior() {
         let appearance = SystemCaptionAppearance.current()
         let style = appearance.applied(to: .profileDefault)
-        XCTAssertEqual(style.fontScale, Double(MACaptionAppearanceGetRelativeCharacterSize(.user, nil)))
+        XCTAssertEqual(
+            style.fontScale,
+            SystemCaptionAppearance.fontScale(forRelativeSize: Double(MACaptionAppearanceGetRelativeCharacterSize(.user, nil)))
+        )
         XCTAssertEqual(style.textColor.alpha, Double(MACaptionAppearanceGetForegroundOpacity(.user, nil)))
         XCTAssertEqual(style.glyphBackground.alpha, Double(MACaptionAppearanceGetBackgroundOpacity(.user, nil)))
         XCTAssertEqual(style.background.color.alpha, Double(MACaptionAppearanceGetWindowOpacity(.user, nil)))
-        XCTAssertEqual(style.background.cornerRadius, Double(MACaptionAppearanceGetWindowRoundedCornerRadius(.user, nil)))
+        let rawRadius = Double(MACaptionAppearanceGetWindowRoundedCornerRadius(.user, nil))
+        let expectedRadius = rawRadius > 0
+            ? rawRadius
+            : SystemCaptionAppearance.systemBackgroundMetrics(
+                fontSize: Double(SubtitleOverlayView.baseFontSize) * style.fontScale
+            ).cornerRadius
+        XCTAssertEqual(style.background.cornerRadius, expectedRadius)
         XCTAssertEqual(style.captionEdgeStyleRawValue, Int(MACaptionAppearanceGetTextEdgeStyle(.user, nil).rawValue))
         let readers: [(WritableKeyPath<SubtitleCaptionSourceOverrides, Bool>, (UnsafeMutablePointer<MACaptionAppearanceBehavior>) -> Void)] = [
             (\.font, { _ = MACaptionAppearanceCopyFontDescriptorForStyle(.user, $0, .default).takeRetainedValue() }),
@@ -234,12 +246,46 @@ final class SystemCaptionAppearanceTests: XCTestCase {
         XCTAssertNil(style.textStyleRules())
     }
 
+    func testSystemBackgroundPaddingAndFallbackRadiusScaleWithFontSize() {
+        var small = largeYellowOnBlackBox
+        small.relativeSize = 0.35
+        small.windowCornerRadius = 0
+        let smallStyle = small.applied(to: .default)
+
+        var large = largeYellowOnBlackBox
+        large.relativeSize = 2.0
+        large.windowCornerRadius = 0
+        let largeStyle = large.applied(to: .default)
+
+        XCTAssertLessThan(smallStyle.background.horizontalPadding, largeStyle.background.horizontalPadding)
+        XCTAssertLessThan(smallStyle.background.verticalPadding, largeStyle.background.verticalPadding)
+        XCTAssertLessThan(smallStyle.background.cornerRadius, largeStyle.background.cornerRadius)
+        XCTAssertEqual(Int(smallStyle.background.horizontalPadding) % 2, 0)
+        XCTAssertEqual(Int(smallStyle.background.verticalPadding) % 2, 0)
+        XCTAssertEqual(Int(smallStyle.background.cornerRadius) % 2, 0)
+    }
+
+    func testSystemSizeBucketsMapToTargetLadder() {
+        let expected: [(Double, Double)] = [
+            (0.35, 0.40),
+            (0.60, 0.70),
+            (1.00, 1.00),
+            (1.50, 1.75),
+            (2.00, 2.50)
+        ]
+        for (reported, scale) in expected {
+            var appearance = largeYellowOnBlackBox
+            appearance.relativeSize = reported
+            XCTAssertEqual(appearance.applied(to: .default).fontScale, scale, accuracy: 0.0001, "reported=\(reported)")
+        }
+    }
+
     func testSystemSizesAreNotClampedToTheCustomEditorRange() {
         var appearance = largeYellowOnBlackBox
         appearance.relativeSize = 0.1
-        XCTAssertEqual(appearance.applied(to: .default).fontScale, 0.1)
+        XCTAssertLessThan(appearance.applied(to: .default).fontScale, SubtitleStyle.fontScaleRange.lowerBound)
         appearance.relativeSize = 4
-        XCTAssertEqual(appearance.applied(to: .default).fontScale, 4)
+        XCTAssertGreaterThan(appearance.applied(to: .default).fontScale, SubtitleStyle.fontScaleRange.upperBound)
         appearance.relativeSize = .nan
         XCTAssertEqual(appearance.applied(to: .default).fontScale, 1)
     }
