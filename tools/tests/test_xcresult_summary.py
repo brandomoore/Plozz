@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """XCTest crash/restart verdicts must come from xcresult, not survivor logs."""
 
+import fcntl
 import importlib.util
 import json
 import os
 from pathlib import Path
+import select
 import signal
 import subprocess
 import sys
@@ -42,6 +44,40 @@ class ResultSummaryTests(unittest.TestCase):
     def write(self, value):
         self.path.write_text(json.dumps(value))
         return self.path
+
+    def test_progress_reader_drops_lease_and_exits_when_runner_dies(self):
+        log = self.root / "progress.log"
+        log.write_text("ignored\nerror: fixture\n")
+        follower = ROOT / "tools/lib/follow-test-log.py"
+        lock = self.root / "coordination.lock"
+        with lock.open("w") as lease:
+            fcntl.flock(lease, fcntl.LOCK_SH)
+            runner = subprocess.Popen(
+                [sys.executable, "-c", """
+import os, subprocess, sys
+fd = int(sys.argv[1])
+child = subprocess.Popen([sys.executable, sys.argv[2], sys.argv[3], "error:"], pass_fds=(fd,))
+os.close(fd)
+child.wait()
+""", str(lease.fileno()), follower, log],
+                pass_fds=(lease.fileno(),), stdout=subprocess.PIPE, start_new_session=True,
+            )
+        try:
+            self.assertTrue(select.select([runner.stdout], [], [], 5)[0])
+            self.assertEqual(runner.stdout.readline(), b"error: fixture\n")
+            with lock.open("w") as probe:
+                fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            runner.kill()
+            runner.wait(timeout=5)
+            self.assertTrue(select.select([runner.stdout], [], [], 5)[0])
+            self.assertEqual(runner.stdout.read(), b"")
+        finally:
+            try:
+                os.killpg(runner.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            runner.wait(timeout=5)
+            runner.stdout.close()
 
     def test_clean_run_passes(self):
         self.assertTrue(results.passed(results.read_summary(self.write(summary()))))

@@ -89,8 +89,12 @@ owner, and mode. Partial, forged, closed, replaced, or stale inherited state
 fails; it never falls back to a new lease.
 
 Every lease also publishes a durable JSON identity under `leases/`. Normal
-completion authenticates a release request, then a background finalizer waits
-for all inherited shared descriptors to close before removing that record.
+completion authenticates a release request. Each finalizer queues a digest of
+its authenticated record in `finalizers.v1`. One worker waits for every shared
+descriptor to close, then removes only queued, unchanged release requests under
+the exclusive coordination and registry locks. Other finalizers exit after
+handoff. A later release can resume a queued batch after worker interruption.
+The test log follower drops inherited descriptors and exits with its runner.
 Signals, hard crashes, failed lanes, helper errors, malformed records, unknown
 files, or finalizer failure leave evidence behind. Exclusive cleanup refuses
 every remaining record and never infers safety from PID age, an empty process
