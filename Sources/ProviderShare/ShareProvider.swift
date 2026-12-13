@@ -288,14 +288,14 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
     }
 
     private func historyItems(
-        limit: Int, libraryIDs: [String]?, separateNextUp: Bool, forHome: Bool
+        limit: Int, libraryIDs: [String]?, separateNextUp: Bool, forHome: Bool, requireComplete: Bool = false
     ) async throws -> [MediaItem] {
         guard limit > 0 else { return [] }
         // Canonicalize ALL stored state before filtering/limiting so several legacy
         // file-version records collapse to one movie without pushing distinct
         // titles off the row.
         let isPersonalVideos = libraryConfiguration?.contentType == .personalVideos
-        let byCanonical = await watchState.allCanonicalRecords()
+        let byCanonical = try await requireComplete ? watchState.confirmedCanonicalRecords() : watchState.allCanonicalRecords()
         let resumable = byCanonical.filter {
             !$0.value.played
                 && $0.value.position > 1
@@ -321,12 +321,14 @@ public struct ShareProvider: MediaLibraryQueryProviding, LibraryStudioProviding,
                let rawItem = await store.item(id: itemID) {
                 base = rawItem
             } else if isPersonalVideos {
+                if requireComplete { throw AppError.invalidResponse }
                 continue
             } else if let indexed = await catalog.item(id: itemID) {
                 base = indexed
             } else if let rawItem = await store.item(id: itemID) {
                 base = rawItem
             } else {
+                if requireComplete { throw AppError.invalidResponse }
                 continue
             }
             if libraryIDs?.contains(base.libraryID ?? ShareLibraryStore.rootLibraryID) != false {
@@ -1337,6 +1339,12 @@ extension ShareProvider: ContinueWatchingRemovable {
     /// server there is no need to trade one for the other.
     public func removeFromContinueWatching(itemID: String) async throws {
         await watchState.dismissFromContinueWatching(itemID: itemID)
+    }
+}
+
+extension ShareProvider: CompleteWatchHistoryProviding {
+    public func completeWatchHistory() async throws -> [MediaItem] {
+        try await historyItems(limit: .max, libraryIDs: nil, separateNextUp: false, forHome: true, requireComplete: true)
     }
 }
 

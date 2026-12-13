@@ -34,7 +34,7 @@ extension JellyfinProvider: ServerProfilePhotoProviding {
 /// Holds an authenticated `JellyfinClient` and maps Jellyfin DTOs onto the
 /// provider-agnostic `CoreModels` types. Feature modules depend only on
 /// `MediaProvider`; this is the single place Jellyfin specifics live.
-public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCandidateProviding, ServerRatingsProviding, SeriesResumeProviding, SeriesIdentityProviding, SeriesPremiereProviding, AuthenticatedHTTPOriginProviding, ServerAddressUpdating, EpisodeListingEvidenceProviding {
+public struct JellyfinProvider: CompleteWatchHistoryProviding, DownloadVersionBatchProviding, LibraryCatalogCandidateProviding, ServerRatingsProviding, SeriesResumeProviding, SeriesIdentityProviding, SeriesPremiereProviding, AuthenticatedHTTPOriginProviding, ServerAddressUpdating, EpisodeListingEvidenceProviding {
     public var playbackInventoryRequiresEnrichment: Bool { true }
 
     public let kind: ProviderKind
@@ -258,6 +258,13 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
             userID: session.userID, parentID: libraryID, limit: limit
         )
         return recommendationSections(recommendations, limit: limit, forHome: true)
+    }
+
+    public func completeWatchHistory() async throws -> [MediaItem] {
+        let outcome = try await continueWatchingDTOs(limit: .max, parentID: nil, forHome: true)
+        if let error = outcome.firstError { throw error }
+        guard outcome.items.allSatisfy({ $0.Type?.isEmpty == false }) else { throw AppError.invalidResponse }
+        return outcome.items.map(historyItem)
     }
 
     public func homeContinueWatching(

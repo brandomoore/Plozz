@@ -94,6 +94,23 @@ extension SiloProviderTests {
         .init(body: #"{"content_id":"live","type":"episode","title":"Episode","series_id":"series:2"}"#)
     }
 
+    func testOnlyCompleteNativeSectionsCanProveAHistoryRemoval() async throws {
+        let raw = try credential().encoded()
+        for (fields, complete) in [(#""total_count":0"#, true), (#""total_count":1"#, false),
+                                   (#""total_count":0,"has_more":true"#, false), (#""item_limit":20"#, false)] {
+            let http = SiloContinueWatchingHTTP(replies: ["/api/v2/home/sections": .init(body:
+                #"{"sections":[{"id":"history","section_type":"continue_watching","items":[],\#(fields)}]}"#
+            )])
+            let provider = try SiloProvider(context: context(raw), credentials: SiloCredentialStub(raw), http: http)
+            do {
+                let rows = try await provider.completeWatchHistory()
+                XCTAssertTrue(complete && rows.isEmpty)
+            } catch AppError.invalidResponse {
+                XCTAssertFalse(complete)
+            }
+        }
+    }
+
     func testContinueWatchingSkipsMissingProgressAndDoesNotRefetchItFromNextUp() async throws {
         let raw = try credential().encoded()
         let http = SiloContinueWatchingHTTP(

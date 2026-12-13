@@ -1,6 +1,28 @@
 import Foundation
 import CoreModels
 
+extension SiloProvider: CompleteWatchHistoryProviding {
+    public func completeWatchHistory() async throws -> [MediaItem] {
+        let response: SiloHomeResponse = try await client.request("/home/sections")
+        try Self.validateHomeSections(response.sections)
+        let rows = response.sections.filter { $0.definition.kind.isWatchHistory }
+        guard rows.contains(where: { $0.definition.kind == .continueWatching }) else { throw AppError.invalidResponse }
+        var scope = HomeItemScope(allowedLibraryIDs: nil)
+        var items: [MediaItem] = []
+        for row in rows {
+            guard let cards = row.items, row.total_count == cards.count, row.has_more != true else {
+                throw AppError.invalidResponse
+            }
+            let mapped = try await homeItems(row, limit: .max, scope: &scope)
+            guard Set(mapped.map(\.id)) == Set(cards.map { $0.play_content_id ?? $0.content_id }) else {
+                throw AppError.invalidResponse
+            }
+            items += mapped
+        }
+        return items
+    }
+}
+
 extension SiloProvider {
     public func homeContinueWatching(
         limit: Int, inLibraries libraryIDs: [String]?, separateNextUp: Bool
@@ -251,6 +273,8 @@ private struct SiloHomeSection: Decodable, Sendable {
     let section_type: String
     let title: String?
     let items: [SiloItem]?
+    let total_count: Int?
+    let has_more: Bool?
 
     var definition: ServerHomeSection {
         let kind: ServerHomeSection.Kind

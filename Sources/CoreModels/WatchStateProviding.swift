@@ -100,3 +100,15 @@ public protocol ResumeStateWriting: Sendable {
 public protocol ContinueWatchingRemovable: Sendable {
     func removeFromContinueWatching(itemID: String) async throws
 }
+
+/// An unfiltered, account-wide Resume + Next Up inventory. Unlike a Home preview,
+/// partial success or an unknown continuation must throw: absence can cause a write.
+public protocol CompleteWatchHistoryProviding: MediaProvider {
+    func completeWatchHistory() async throws -> [MediaItem]
+}
+
+@MainActor
+public protocol HistoryRemovalSyncHandling: AnyObject, Sendable {
+    typealias Destination = (scope: WatchMutationServerScope, outbox: WatchStateReconciler)
+    func historyRemovalDestination(namespace: String?) -> Destination?
+}

@@ -176,6 +176,17 @@ refresh can reuse that account's last feed from the same authorized Home session
 and row configuration; a successful empty response clears it. An old launch
 snapshot is not proof of the current server viewer's history.
 
+With cross-server watch sync enabled, Home also mirrors a disappearance from
+the playback origin. It must see the title in a complete account history and
+later verify its absence from that same history (including Next Up). An age-out
+counts; a capped row, outage, or failed page does not. Plozz dismisses only
+confirmed catalog matches still listed on the profile's other active accounts.
+It doesn't mark them watched or write to trackers. For episodes the match is the
+series, so a peer can dismiss its own successor even if its episode number differs.
+Native dismissals preserve progress where the provider supports it; Jellyfin
+Next Up exclusions and media-share history are local to Plozz. With sync off,
+the origin still controls the merged card, but other sources are left alone.
+
 In-progress movies, episodes and videos offer both **Mark as Watched** and
 **Mark as Unwatched** in the shared TV/mobile menu. Mark as Unwatched resets
 completion and saved progress, as if the selected item had not been started.

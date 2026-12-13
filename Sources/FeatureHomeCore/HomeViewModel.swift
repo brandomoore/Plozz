@@ -397,6 +397,9 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     @ObservationIgnored private var rowsAwaitingRetry: Set<HomeRowKind> = []
     @ObservationIgnored private var detailResumeByAccount: [String: [MediaItem]] = [:]
     @ObservationIgnored private var lastSourceHistory: [String: [MediaItem]] = [:]
+    @ObservationIgnored private var liveHistoryPreviews: [String: [MediaItem]] = [:]
+    @ObservationIgnored private nonisolated(unsafe) var historyRemovalTask: Task<Void, Never>?
+    private let historyRemovalSync = ContinueWatchingRemovalSync()
     @ObservationIgnored private var historyVisibility: HomeLibraryVisibility?
     /// Detail opens can use a server's native episode ids before the other servers
     /// finish, and after the visible row merges those copies into a single card.
@@ -795,6 +798,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
 
     deinit {
         recommendationContext.invalidate()
+        historyRemovalTask?.cancel()
         if let watchMutationObserver { NotificationCenter.default.removeObserver(watchMutationObserver) }
         if let watchlistProviderObserver { NotificationCenter.default.removeObserver(watchlistProviderObserver) }
         collectionRefreshTask?.cancel()
@@ -824,6 +828,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
     /// Settings/setup can pause the retained model without cancelling a valid
     /// load merely because SwiftUI re-hosted Home or pushed a detail page.
     public func cancelPendingLoad() {
+        historyRemovalTask?.cancel()
         loadGeneration &+= 1
         loadingVisibility = nil
         wantsReloadAfterCurrent = false
@@ -1012,6 +1017,8 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         loadFailures = [:]
         loadContinueWatchingDiagnostic = nil
         detailResumeByAccount = [:]
+        historyRemovalTask?.cancel()
+        liveHistoryPreviews = [:]
         defer {
             // The view may be covered when settings change, so a discarded load
             // must arrange its own replacement instead of leaving loading rows.
@@ -1353,6 +1360,18 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         // The model accepted this load. Re-hosting Home can cancel the calling
         // view task, but must not leave the shelf on the previous accepted row.
         publishCurrentContent()
+        if accounts.count > 1, !aggregator.historyOrigin.isEmpty, !liveHistoryPreviews.isEmpty,
+           let handler = mediaItemActionHandler as? any HistoryRemovalSyncHandling {
+            let previews = liveHistoryPreviews
+            historyRemovalTask = Task { [weak self, historyRemovalSync] in
+                await historyRemovalSync.reconcile(previews: previews, accounts: accounts, namespace: namespace,
+                                                   identitySources: identitySources, handler: handler) { [weak self] in
+                    guard let self else { return false }
+                    return !Task.isCancelled && canLoadContent && isSnapshotAccessAllowed()
+                        && loadGeneration == generation && currentVisibility() == visibility
+                }
+            }
+        }
     }
 
     private func notifyInitialLiveLoadSettledIfNeeded() {
@@ -1712,6 +1731,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
         guard !Task.isCancelled, canLoadContent,
               generation == loadGeneration, currentVisibility() == visibility,
               accounts.contains(where: { $0.account.id == accountID }) else { return }
+        liveHistoryPreviews[accountID] = items
         let reconciled = Self.reconcileContinueWatching(
             items, pending: pending, appliedRecency: recency
         ).filter { $0.sourceAccountID == accountID }

@@ -3224,6 +3224,15 @@ extension PlexProvider: ContinueWatchingRemovable {
     }
 }
 
+extension PlexProvider: CompleteWatchHistoryProviding {
+    public func completeWatchHistory() async throws -> [MediaItem] {
+        // Never infer a removal from the legacy On Deck fallback.
+        let rows = try await client.continueWatchingHub(limit: .max, requireCompleteHub: true)
+        guard rows.allSatisfy({ $0.type?.isEmpty == false && $0.ratingKey?.isEmpty == false }) else { throw AppError.invalidResponse }
+        return rows.map { ContinueWatchingPolicy.serverMember(map(metadata: $0)) }
+    }
+}
+
 extension PlexProvider: ResumeStateWriting {
     /// Writes a resume position **out-of-band** (convergence/durability path) via
     /// `/:/progress`, which updates the saved `viewOffset` without opening or

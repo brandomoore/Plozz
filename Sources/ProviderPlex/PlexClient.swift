@@ -999,19 +999,19 @@ public struct PlexClient: Sendable {
     ///
     /// Older servers may not route the `items` variant; the provider falls back to
     /// the plain hub and then the legacy feed only when an endpoint fails.
-    func continueWatchingHub(limit: Int, itemsVariant: Bool = true) async throws -> [PlexMetadata] {
+    func continueWatchingHub(limit: Int, itemsVariant: Bool = true, requireCompleteHub: Bool = false) async throws -> [PlexMetadata] {
         try await HTTPResponseDiagnostics.$route.withValue(itemsVariant ? .continueWatchingItems : .continueWatchingHub) {
-            try await continueWatchingHubPage(limit: limit, itemsVariant: itemsVariant)
+            try await continueWatchingHubPage(limit: limit, itemsVariant: itemsVariant, requireCompleteHub: requireCompleteHub)
         }
     }
 
-    private func continueWatchingHubPage(limit: Int, itemsVariant: Bool) async throws -> [PlexMetadata] {
+    private func continueWatchingHubPage(limit: Int, itemsVariant: Bool, requireCompleteHub: Bool) async throws -> [PlexMetadata] {
         let path = itemsVariant ? "/hubs/continueWatching/items" : "/hubs/continueWatching"
         if limit == Int.max {
             return try await exhaustiveResumeFeed(
                 path: path,
                 acceptsNestedHubs: true,
-                streamEnriched: false
+                streamEnriched: false, requireCompleteHub: requireCompleteHub
             )
         }
         let container = try await decode(
@@ -1046,7 +1046,7 @@ public struct PlexClient: Sendable {
     private func exhaustiveResumeFeed(
         path: String,
         acceptsNestedHubs: Bool,
-        streamEnriched: Bool
+        streamEnriched: Bool, requireCompleteHub: Bool = false
     ) async throws -> [PlexMetadata] {
         let pageSize = 100
         var collected: [PlexMetadata] = []
@@ -1077,6 +1077,14 @@ public struct PlexClient: Sendable {
                 }
                 receivedResponse = true
 
+                if requireCompleteHub {
+                    if let hubs = container.Hub, !hubs.isEmpty {
+                        guard hubs.count == 1, let hub = hubs.first, container.Metadata?.isEmpty != false,
+                              hub.Metadata != nil || hub.size == 0 else { throw AppError.invalidResponse }
+                    } else {
+                        guard container.Metadata != nil || container.size == 0 else { throw AppError.invalidResponse }
+                    }
+                }
                 let page = resumeFeedPage(
                     from: container,
                     acceptsNestedHubs: acceptsNestedHubs

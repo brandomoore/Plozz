@@ -424,6 +424,13 @@ public final class AppState {
             crossServerWatchSyncEnabled: { [unowned self] in
                 self.profileSettings.playbackModel.settings.syncWatchAcrossServers
             },
+            scopedHistoryOutbox: { [weak self] namespace in
+                guard let self, isActiveProfileAuthorized, accountsProviders.hasResolvedAccounts,
+                      profilesModel.activeNamespace == namespace else { return nil }
+                let scope = accountsProviders.watchMutationServerScope
+                guard accountsProviders.isCurrentWatchMutationServerScope(scope, isPlexIdentityResolved: plexHomeUsers.hasResolvedWatchMutationIdentity) else { return nil }
+                return (scope, watchReconciler)
+            },
             enqueueWatchMutation: { [unowned self] mutation in
                 self.enqueueWatchMutation(mutation)
             },

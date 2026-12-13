@@ -38,6 +38,12 @@ public struct WatchMutationServerScope: Codable, Hashable, Sendable {
             .sorted { $0.accountID < $1.accountID }
     }
 
+    public init(profileID: String, resolvedAccounts: [ResolvedAccount]) {
+        self.init(profileID: profileID, accounts: resolvedAccounts.map {
+            AccountIdentity(account: $0.account, plexHomeUserID: $0.plexHomeUserID)
+        }.sorted { $0.accountID < $1.accountID })
+    }
+
     public func selectingAccounts(_ accountIDs: Set<String>) throws -> Self {
         guard !accountIDs.isEmpty, accountIDs.isSubset(of: Set(accounts.map(\.accountID))) else {
             throw TrackerHistoryError.invalidSelection

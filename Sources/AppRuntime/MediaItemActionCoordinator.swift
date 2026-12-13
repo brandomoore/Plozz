@@ -13,7 +13,7 @@ import CoreNetworking
 /// Resolution is always live through injected app-runtime seams so account and
 /// profile changes are picked up without rebuilding the handler.
 @MainActor
-public final class MediaItemActionCoordinator: MediaItemActionHandling {
+public final class MediaItemActionCoordinator: MediaItemActionHandling, HistoryRemovalSyncHandling {
     private let providerResolver: (String?) -> (any MediaProvider)?
     private let providerCapabilityResolver:
         (String?) -> (
@@ -24,6 +24,11 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling {
     private let additionalSources: (MediaItem) -> [MediaSourceRef]
     private let primaryAccountID: () -> String?
     private let crossServerWatchSyncEnabled: () -> Bool
+    private let scopedHistoryOutbox: (String?) -> HistoryRemovalSyncHandling.Destination?
+
+    public func historyRemovalDestination(namespace: String?) -> HistoryRemovalSyncHandling.Destination? {
+        crossServerWatchSyncEnabled() ? scopedHistoryOutbox(namespace) : nil
+    }
     private let enqueueWatchMutation: (WatchMutation) -> Void
     private let universalWatchlistEnabled: () -> Bool
     private let watchlistMembership: (MediaItem) -> Bool
@@ -145,6 +150,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling {
         additionalSources: @escaping (MediaItem) -> [MediaSourceRef] = { _ in [] },
         primaryAccountID: @escaping () -> String?,
         crossServerWatchSyncEnabled: @escaping () -> Bool,
+        scopedHistoryOutbox: @escaping (String?) -> HistoryRemovalSyncHandling.Destination? = { _ in nil },
         enqueueWatchMutation: @escaping (WatchMutation) -> Void,
         universalWatchlistEnabled: @escaping () -> Bool = { false },
         watchlistMembership: @escaping (MediaItem) -> Bool = { _ in false },
@@ -181,6 +187,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling {
         self.additionalSources = additionalSources
         self.primaryAccountID = primaryAccountID
         self.crossServerWatchSyncEnabled = crossServerWatchSyncEnabled
+        self.scopedHistoryOutbox = scopedHistoryOutbox
         self.enqueueWatchMutation = enqueueWatchMutation
         self.universalWatchlistEnabled = universalWatchlistEnabled
         self.watchlistMembership = watchlistMembership

@@ -127,6 +127,31 @@ final class LiveWatchProgressTests: XCTestCase {
     func testRealFiveSourceMovieHistorySFTP() async throws { try await verifyMixedHistory(.sftp) }
     func testRealFiveSourceMovieHistoryFTP() async throws { try await verifyMixedHistory(.ftp) }
 
+    func testPlexDisappearanceAcrossFiveSources() async throws { try await verifyMixedHistory(.webDAV, removalOrigin: .plex) }
+    func testJellyfinDisappearanceAcrossFiveSources() async throws { try await verifyMixedHistory(.webDAV, removalOrigin: .jellyfin) }
+    func testEmbyDisappearanceAcrossFiveSources() async throws { try await verifyMixedHistory(.webDAV, removalOrigin: .emby) }
+    func testSiloDisappearanceAcrossFiveSources() async throws { try await verifyMixedHistory(.webDAV, removalOrigin: .silo) }
+    func testShareDisappearanceAcrossFiveSources() async throws { try await verifyMixedHistory(.webDAV, removalOrigin: .mediaShare) }
+
+    private struct DismissalAllowlist: WatchMutationAuthorizationEnforcing {
+        let ids: [String: String]
+        let origin: String
+        let base: AppShellWatchMutationApplier
+        func requireServerScope(_ scope: WatchMutationServerScope) async throws { try await base.requireServerScope(scope) }
+        func serverPlaybackSupersedes(_ mutation: WatchMutation, on target: WatchMutationTarget) async throws -> Bool {
+            try await base.serverPlaybackSupersedes(mutation, on: target)
+        }
+        func removeFromContinueWatching(on target: WatchMutationTarget, capturedAt: Date) async throws {
+            guard target.accountID != origin, ids[target.accountID] == target.itemID else {
+                throw InvalidConfiguration()
+            }
+            try await base.removeFromContinueWatching(on: target, capturedAt: capturedAt)
+        }
+        func setPlayed(_ played: Bool, on target: WatchMutationTarget) async throws { throw InvalidConfiguration() }
+        func setResumePosition(_ seconds: TimeInterval, on target: WatchMutationTarget, capturedAt: Date) async throws { throw InvalidConfiguration() }
+        func scrobbleTrakt(_ intent: TraktScrobbleIntent) async throws { throw InvalidConfiguration() }
+    }
+
     @MainActor
     private func managedHistoryProvider(_ config: Configuration, kind: ProviderKind, profile: Profile) throws -> any MediaProvider {
         let backing = InMemorySecureStore()
@@ -228,8 +253,9 @@ final class LiveWatchProgressTests: XCTestCase {
     }
 
     @MainActor
-    private func verifyMixedHistory(_ transport: MediaShareTransportKind) async throws {
+    private func verifyMixedHistory(_ transport: MediaShareTransportKind, removalOrigin: ProviderKind? = nil) async throws {
         let variable = "PLOZZ_LIVE_MIXED_HISTORY_BROKER"
+        let mirrorRemoval = removalOrigin != nil
         let kinds: [ProviderKind] = [.plex, .jellyfin, .emby, .silo, .mediaShare]
         var sources: [ResolvedAccount] = []
         var copies: [MediaItem] = []
@@ -248,6 +274,9 @@ final class LiveWatchProgressTests: XCTestCase {
                 copy = try await provider.item(id: movie.id)
             } else {
                 let config = try await configuration(kind, variable: variable)
+                guard !mirrorRemoval || config.brokerRestoresHistory == true else {
+                    throw XCTSkip("Cross-server dismissals require a broker that restores native history and visibility.")
+                }
                 let itemID = try XCTUnwrap(config.matchedMovieID)
                 provider = try managedHistoryProvider(config, kind: kind, profile: profile)
                 copy = try await provider.item(id: itemID)
@@ -310,11 +339,22 @@ final class LiveWatchProgressTests: XCTestCase {
             }
         }
         var expected = Array(repeating: 0.0, count: kinds.count)
+        let mirror = ContinueWatchingRemovalSync(defaults: defaults)
+        func reconcile(_ enabled: Bool, _ previews: [String: [MediaItem]], using mirrorOutbox: WatchStateReconciler) async {
+            let handler = MediaItemActionCoordinator(providerResolver: { providers[$0 ?? ""] }, primaryAccountID: { nil },
+                crossServerWatchSyncEnabled: { enabled }, scopedHistoryOutbox: { $0 == profile.id ? (household, mirrorOutbox) : nil },
+                enqueueWatchMutation: { _ in XCTFail("Unscoped write") })
+            await mirror.reconcile(previews: previews, accounts: sources, namespace: profile.id,
+                                   identitySources: { snapshot.sourceRefs(for: $0) }, handler: handler, isCurrent: { true })
+        }
         enum Step { case originOnly, syncSubset, syncAll, clearOrigin }
-        for (n, kind) in kinds.enumerated() {
+        for (n, kind) in kinds.enumerated() where removalOrigin == nil || removalOrigin == kind {
             let key = kind.rawValue
             let copy = copies[n]
-            for step in [Step.originOnly, .syncSubset, .syncAll, .clearOrigin] {
+            let mirrorOutbox = WatchStateReconciler(store: InMemoryWatchMutationStore(),
+                                                   applier: DismissalAllowlist(ids: ids.ids, origin: key, base: applier))
+            let steps: [Step] = mirrorRemoval ? [.syncAll, .clearOrigin] : [.originOnly, .syncSubset, .syncAll, .clearOrigin]
+            for step in steps {
                 let sync = step == .syncSubset || step == .syncAll
                 // Leave one or more matching copies outside the viewer's scope. Keep all
                 // five in the index so scope enforcement, not a missing match, protects them.
@@ -361,11 +401,28 @@ final class LiveWatchProgressTests: XCTestCase {
                     if let row = rows.first(where: { $0.id == copies[i].id }) { feeds.append(row.taggingSource(peer)) }
                 }
                 let ownerRow = feeds.first { $0.sourceAccountID == key }
+                if mirrorRemoval, step == .syncAll {
+                    try await reconcile(true, [key: [XCTUnwrap(ownerRow)]], using: mirrorOutbox)
+                }
                 // Put peers first; an equal offset after sync must not conceal wrong source selection.
                 let peers = feeds.filter { $0.sourceAccountID != key }
                 if step == .clearOrigin {
                     XCTAssertNil(ownerRow?.sourceAccountID, "\(key): reset must clear native movie membership")
                     XCTAssertEqual(peers.count, 4, "All four peers must still present the movie after an origin-only reset")
+                    if mirrorRemoval {
+                        for enabled in [false, true] {
+                            await reconcile(enabled, [key: []], using: mirrorOutbox)
+                            for (i, source) in sources.enumerated() {
+                                let rows = try await source.provider.homeContinueWatching(limit: 100, inLibraries: nil, separateNextUp: false)
+                                XCTAssertEqual(rows.contains { $0.id == copies[i].id }, i != n && !enabled,
+                                               "\(source.provider.kind.rawValue): native membership with sync \(enabled)")
+                                let detail = try await source.provider.item(id: copies[i].id)
+                                XCTAssertFalse(detail.isPlayed)
+                            }
+                            let pending = await mirrorOutbox.pendingCount
+                            XCTAssertEqual(pending, 0)
+                        }
+                    }
                 } else {
                     XCTAssertEqual(ownerRow?.resumePosition ?? 0, seconds, accuracy: 1, "\(key): native Home offset")
                 }

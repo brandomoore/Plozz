@@ -94,6 +94,7 @@ public actor LocalMediaWatchStore {
     private let refreshOnAccess: Bool
     private var records: [String: Record]?
     private var loadFailed = false
+    private var saveFailed = false
 
     public init(
         localMediaContext: LocalMediaContext,
@@ -164,6 +165,14 @@ public actor LocalMediaWatchStore {
     /// of issuing catalog queries per visible item.
     public func recordsSnapshot() -> [String: Record] {
         loaded()
+    }
+
+    package func confirmedRecordsSnapshot() throws -> [String: Record] {
+        let snapshot = loaded()
+        guard !loadFailed, !saveFailed, durableStore != nil, durableKey != nil else {
+            throw DurableLocalStateError.storageUnavailable
+        }
+        return snapshot
     }
 
     /// Selected records without copying/iterating the whole watch history at the
@@ -317,10 +326,12 @@ public actor LocalMediaWatchStore {
                 PersistedState(records: bounded),
                 for: durableKey
             )
+            saveFailed = false
             PlozzLog.playback.info(
                 "Durable share watch state wrote \(bounded.count) record(s)"
             )
         } catch {
+            saveFailed = true
             PlozzLog.playback.error(
                 "Durable share watch state write failed"
             )

@@ -271,7 +271,18 @@ struct ShareWatchStateService: Sendable {
     /// Full-history fold used only by Continue Watching, which inherently needs all
     /// resumable state before sorting/limiting.
     func allCanonicalRecords() async -> [String: ShareWatchStore.Record] {
-        let snapshot = await watchStore.recordsSnapshot()
+        await canonicalRecords(await watchStore.recordsSnapshot())
+    }
+
+    func confirmedCanonicalRecords() async throws -> [String: ShareWatchStore.Record] {
+        let records = try await watchStore.confirmedRecordsSnapshot()
+        // A partially indexed share can't prove that a watched episode has no successor.
+        if usesCatalogClassification, records.contains(where: { $0.value.played && ShareCatalogID.relPath(forFileID: $0.key) != nil }),
+           !(await catalog().hasCompletePlayableInventory()) { throw AppError.invalidResponse }
+        return await canonicalRecords(records)
+    }
+
+    private func canonicalRecords(_ snapshot: [String: ShareWatchStore.Record]) async -> [String: ShareWatchStore.Record] {
         let catalog = await self.catalog()
         var result: [String: ShareWatchStore.Record] = [:]
         for (id, record) in snapshot {
