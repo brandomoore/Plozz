@@ -137,22 +137,25 @@ final class PlozziOSCarPlayVideoPlayback {
 
     func playLive(_ channel: PlozziOSCarPlayVideoLivePlayer, processed: @escaping () -> Void,
                   failure: @escaping @MainActor (LocalizedStringResource) -> Void) {
+        if let live { channel.inheritPresentation(from: live) }
         stop()
         selectionProcessed = processed
         let handoff = HomeViewPlaybackHandoff.request()
         let id = generation
         let previous = drain
         live = channel
+        channel.announceSelection { [weak self, weak channel] failed in
+            guard let self, let channel, self.generation == id else { return }
+            self.stop()
+            if failed { failure(channel.failureMessage) }
+        }
+        guard generation == id else { return }
         operation = Task { [weak self] in
             await previous?.value
             await handoff.waitForCleanup()
             guard let self, self.generation == id, !Task.isCancelled else { return }
-            await channel.start(onPublished: { [weak self] in
+            await channel.start { [weak self] in
                 if self?.generation == id { self?.completeSelection() }
-            }) { [weak self, weak channel] failed in
-                guard let self, let channel, self.generation == id else { return }
-                self.stop()
-                if failed { failure(channel.failureMessage) }
             }
         }
     }

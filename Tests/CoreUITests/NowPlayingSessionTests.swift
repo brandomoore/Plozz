@@ -88,8 +88,35 @@ final class NowPlayingSessionTests: XCTestCase {
         next.invalidate()
     }
 
+    func testChannelHandoffKeepsSessionAndDropsQueuedCommandsFromOldStation() async throws {
+        let ownership = NowPlayingOwnership()
+        let backend = Backend()
+        let first = NowPlayingSession(ownership: ownership, backend: backend)
+        let next = NowPlayingSession(ownership: ownership, backend: Backend())
+        first.activate(onCommand: { _ in XCTFail("Obsolete channel command") }, onResigned: {})
+        let stale = try XCTUnwrap(backend.handler)
+        let delivered = expectation(description: "New channel receives play")
+        next.takeOver(from: first, onCommand: { command in
+            XCTAssertEqual(command, .play)
+            delivered.fulfill()
+        }, onResigned: {})
+        first.invalidate()
+        stale(.stop)
+        next.bind(player: AVPlayer())
+        next.publish(["title": "Station"], state: .playing, transport: .init())
+        backend.handler?(.play)
+        await fulfillment(of: [delivered], timeout: 1)
+        XCTAssertEqual(backend.replacements, 1)
+        XCTAssertEqual(backend.clearCount, 0)
+        XCTAssertEqual(backend.publications.last?["title"] as? String, "Station")
+        next.invalidate()
+        XCTAssertEqual(backend.clearCount, 1)
+    }
+
     private final class Backend: NowPlayingBackend {
         func bind(player: AVPlayer?) {}
+        var replacements = 0
+        func replacePlayer(_ player: AVPlayer) { replacements += 1 }
         var handler: (@Sendable (NowPlayingCommand) -> Void)?
         var publications: [[String: Any]] = []
         var transport = NowPlayingTransport()

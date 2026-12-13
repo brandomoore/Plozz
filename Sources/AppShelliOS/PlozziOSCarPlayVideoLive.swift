@@ -287,6 +287,8 @@ final class PlozziOSCarPlayVideoLivePlayer {
     private let hold: LiveTVPlaybackIdentityHold
     private let nowPlaying = NowPlayingSession()
     private weak var boundPlayer: AVPlayer?
+    private var itemReadiness: NSKeyValueObservation?
+    private var selectionReady: (@MainActor () -> Void)?
     private var player: LiveChannelSystemSession?
     private var engine: (any LiveChannelEngine)?
     private var stopped = false
@@ -303,8 +305,23 @@ final class PlozziOSCarPlayVideoLivePlayer {
                                          libraryChannelResolver: { [weak catalog] in try catalog?.libraryReference($0) })
     }
 
-    func start(onPublished: @escaping @MainActor () -> Void, finished: @escaping (Bool) -> Void) async {
+    func inheritPresentation(from previous: PlozziOSCarPlayVideoLivePlayer) {
+        guard catalog === previous.catalog, authorized else { return }
+        nowPlaying.takeOver(from: previous.nowPlaying, onCommand: { [weak self] in self?.perform($0) },
+                            onResigned: { [weak self] in self?.finished?(false) })
+    }
+
+    func announceSelection(finished: @escaping (Bool) -> Void) {
         self.finished = finished
+        guard authorized else { finished(true); return }
+        nowPlaying.activate(onCommand: { [weak self] in self?.perform($0) },
+                            onResigned: { [weak self] in self?.finished?(false) })
+        publish()
+    }
+
+    func start(onPublished: @escaping @MainActor () -> Void) async {
+        guard let finished, !stopped else { return }
+        selectionReady = onPublished
         let app = catalog.browser.app
         guard authorized else { finished(true); return }
         // The hold protects catalog identity across players; only the provider can decide tuner availability.
@@ -353,13 +370,12 @@ final class PlozziOSCarPlayVideoLivePlayer {
                 })
             self.player = player
             guard authorized else { finished(true); return }
-            nowPlaying.activate(onCommand: { [weak self] in self?.perform($0) }, onResigned: { [weak self] in self?.finished?(false) })
             // HomeView owns the display surface. Register the AVPlayer when created,
             // rather than waiting for load or a phone-side first-frame report.
             engine.onPresentationLayerChanged = { [weak self] in
                 guard let self, self.bindSystemOutput() else { return }
                 self.publish()
-                onPublished()
+                self.completeReadySelection()
             }
             await player.start()
             guard !stopped, !Task.isCancelled else { return }
@@ -372,7 +388,7 @@ final class PlozziOSCarPlayVideoLivePlayer {
                 return
             }
             publish()
-            onPublished()
+            completeReadySelection()
         } catch {
             if !stopped, !Task.isCancelled { finished(true) }
         }
@@ -407,6 +423,11 @@ final class PlozziOSCarPlayVideoLivePlayer {
         nowPlaying.bind(player: avPlayer)
         if boundPlayer !== avPlayer {
             boundPlayer = avPlayer
+            if selectionReady != nil {
+                itemReadiness = avPlayer.observe(\.currentItem?.status, options: [.new]) { [weak self] _, _ in
+                    Task { @MainActor in self?.completeReadySelection() }
+                }
+            }
             HandoffDiagnostics.emit("homeview LIVE_TV systemPlayerBound external=\(avPlayer.isExternalPlaybackActive)")
         }
         avPlayer.volume = 1
@@ -414,18 +435,28 @@ final class PlozziOSCarPlayVideoLivePlayer {
         return true
     }
 
+    private func completeReadySelection() {
+        // A registered AVPlayer can still have no playable item. Completing the
+        // row then lets the system choose its audio fallback before video is ready.
+        guard selectionReady != nil, authorized, boundPlayer?.currentItem?.status == .readyToPlay else { return }
+        let completion = selectionReady
+        selectionReady = nil
+        itemReadiness = nil
+        completion?()
+    }
+
     private func publish() {
-        guard let player else { return }
         nowPlaying.publish([MPMediaItemPropertyTitle: channel.name, MPNowPlayingInfoPropertyIsLiveStream: true,
                             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue],
-                           state: player.paused ? .paused : .playing, transport: .init(canPlay: player.canPause))
-        if player.isComplete { finished?(false) }
+                           state: player?.paused == false ? .playing : .paused, transport: .init(canPlay: player?.canPause == true))
+        if player?.isComplete == true { finished?(false) }
     }
 
     private func perform(_ command: NowPlayingCommand) {
-        guard authorized, let player else { finished?(false); return }
+        guard authorized else { finished?(false); return }
+        if command == .stop { finished?(false); return }
+        guard let player else { return }
         switch command {
-        case .stop: finished?(false)
         case .play where player.paused, .pause where !player.paused, .togglePlayPause:
             player.togglePause()
             publish()
@@ -435,6 +466,8 @@ final class PlozziOSCarPlayVideoLivePlayer {
 
     func stop() {
         stopped = true
+        itemReadiness = nil
+        selectionReady = nil
         finished = nil
         catalog.onPlayerInvalidated = nil
         catalog.network.onPolicyChange = nil
