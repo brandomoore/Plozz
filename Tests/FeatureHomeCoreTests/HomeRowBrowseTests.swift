@@ -6,6 +6,62 @@ import XCTest
 
 @MainActor
 final class HomeRowBrowseTests: XCTestCase {
+    func testPendingDismissalFiltersOnlyObservedHistoryForItsSource() {
+        let next = MediaItem(id: "episode", title: "Next episode", kind: .episode)
+        let now = Date()
+        let target = WatchMutationTarget(accountID: "a", itemID: "episode")
+        let removal = WatchMutation(capturedAt: now, canonicalMediaID: "episode", clearResume: true, targets: [target])
+        let pending = HomeViewModel.PendingHistory([removal])
+        XCTAssertTrue(pending.dismisses(next.taggingSource("a")))
+        XCTAssertFalse(pending.dismisses(next.taggingSource("b")))
+        var replay = next.taggingSource("a")
+        replay.lastPlayedAt = now.addingTimeInterval(10)
+        XCTAssertFalse(pending.dismisses(replay))
+        let resumed = WatchMutation(capturedAt: now.addingTimeInterval(20), canonicalMediaID: "episode",
+                                    resumePosition: 90, targets: [target])
+        XCTAssertFalse(HomeViewModel.PendingHistory([resumed, removal]).dismisses(next.taggingSource("a")))
+    }
+
+    func testHistoryDismissalSurvivesReloadUntilMeaningfulPlayback() async {
+        let next = MediaItem(id: "episode", title: "Next episode", kind: .episode)
+        let model = HomeRowBrowseModel(title: "History", snapshot: [next.taggingSource("a"), next.taggingSource("b")],
+                                       preservesNextUpSuggestions: true)
+        let targets: Set<String> = ["a:episode"]
+        let dismissal = WatchMutation(capturedAt: .now, canonicalMediaID: "episode", clearResume: true,
+                                      targets: [.init(accountID: "a", itemID: "episode")])
+        await model.applyMutation(.init(itemIDs: ["episode"], scopedItemIDs: targets,
+                                        historyDismissal: dismissal.playbackObservation, resumePosition: 0))
+        await model.load()
+        await model.applyMutation(.init(itemIDs: ["episode"], scopedItemIDs: targets, favorite: true))
+        XCTAssertEqual(model.items.map(\.sourceAccountID), ["b"])
+        await model.applyMutation(.init(itemIDs: ["episode"], scopedItemIDs: targets, resumePosition: 120))
+        XCTAssertEqual(model.items.map(\.sourceAccountID), ["a", "b"])
+    }
+
+    func testFreshHistorySnapshotRestoresPlaybackNewerThanDismissedServerPosition() async {
+        let actionDate = Date(timeIntervalSince1970: 1_000)
+        let observed = actionDate.addingTimeInterval(30)
+        var snapshot = MediaItem(id: "movie", title: "Movie", kind: .movie, resumePosition: 120).taggingSource("a")
+        snapshot.lastPlayedAt = observed
+        let model = HomeRowBrowseModel(title: "History", snapshot: [snapshot], snapshotProvider: { [snapshot] },
+                                       preservesNextUpSuggestions: true)
+        let removal = WatchMutation(capturedAt: actionDate, canonicalMediaID: "movie", clearResume: true,
+                                    targets: [.init(accountID: "a", itemID: "movie")],
+                                    observedLastPlayedAt: ["a:movie": observed])
+        let mutation = MediaItemMutation(itemIDs: ["movie"], scopedItemIDs: ["a:movie"],
+                                         historyDismissal: removal.playbackObservation, resumePosition: 0)
+        await model.applyMutation(.init(itemIDs: ["movie"], scopedItemIDs: ["a:movie"], resumePosition: 150))
+        await model.applyMutation(.init(itemIDs: ["movie"], scopedItemIDs: ["a:movie"], favorite: true))
+        await model.applyMutation(mutation)
+        await model.load()
+        XCTAssertTrue(model.items.isEmpty)
+        snapshot.lastPlayedAt = observed.addingTimeInterval(1)
+        snapshot.resumePosition = 240
+        await model.load()
+        XCTAssertEqual(model.items.map(\.resumePosition), [240])
+        XCTAssertEqual(model.items.first?.isFavorite, true)
+    }
+
     func testCombinedHistoryBrowserKeepsUnstartedSuccessorAfterBriefPlay() async throws {
         let next = MediaItem(id: "next", title: "Next episode", kind: .episode)
         let choice = try XCTUnwrap(HomeRowChoice.shared.first { $0.id == .global(.continueWatching) })

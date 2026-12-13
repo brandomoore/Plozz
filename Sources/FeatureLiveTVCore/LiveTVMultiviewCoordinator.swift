@@ -282,6 +282,11 @@ public final class LiveTVMultiviewCoordinator {
         for cleanup in retiring { await cleanup.value }
     }
 
+    public func pendingCleanup() -> Task<Void, Never> {
+        let retiring = Array(cleanups.values) + panes.map { $0.preparation.pendingCleanup() }
+        return Task { for cleanup in retiring { await cleanup.value } }
+    }
+
     public func validateAuthorization() {
         for pane in panes {
             if let requested = pane.requestedChannel,

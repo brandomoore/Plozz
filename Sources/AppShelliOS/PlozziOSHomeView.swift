@@ -1062,6 +1062,7 @@ struct PlozziOSHomeView: View {
                     }
                 }
                 .environment(\.plozzLandscapeTitleLogo, presentation.appearance.titleLogo)
+                .mediaItemActionContext(.init(isWatchHistoryRow: presentation.isWatchHistoryRow))
                 .environment(\.homeRowEditAction, {
                     viewModel.noteHomeNavigationInteraction()
                     editingHomeRow = PlozziOSHomeRowSettingsRoute(

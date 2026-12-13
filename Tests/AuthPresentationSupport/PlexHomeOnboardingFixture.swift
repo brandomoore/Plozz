@@ -5,6 +5,7 @@ import SwiftUI
 struct PlexHomeOnboardingFixture: View {
     @State private var result: String?
     @State private var imported = false
+    @State private var importedLocalProfile: String?
 
     private var users: [PlexHomeUser] {
         let initial: [PlexHomeUser] = [
@@ -26,11 +27,16 @@ struct PlexHomeOnboardingFixture: View {
                     .accessibilityIdentifier("plex-home-result")
             } else {
                 PlexHomeOnboardingContent(serverName: "Cedar House", users: users, existingUserIDs: ["parent"],
-                    reduceMotion: ProcessInfo.processInfo.arguments.contains("--plex-home-reduce-motion"), onImportAll: {
+                    profileChoices: ProcessInfo.processInfo.arguments.contains("--plex-home-shared-user")
+                        ? ["parent": ["first": "First viewer", "second": "Second viewer"]] : [:],
+                    reduceMotion: ProcessInfo.processInfo.arguments.contains("--plex-home-reduce-motion"), onImportAll: { choices in
                     imported = true
+                    importedLocalProfile = choices["parent"]
                     return .added
-                }) { user, addAll in
+                }) { user, addAll, choices in
                     result = addAll != imported ? "incorrect-import" : "\(user.id):\(addAll ? "all" : "one")"
+                    if let id = choices["parent"] { result? += ":\(id)" }
+                    if addAll, importedLocalProfile != choices["parent"] { result = "incorrect-profile" }
                     return true
                 }
             }

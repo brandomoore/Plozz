@@ -213,10 +213,6 @@ public struct AppShellWatchMutationApplier: WatchMutationAuthorizationEnforcing 
         }
         guard await isActive() else { throw AppError.serverUnreachable }
         try await WatchMutationDeliveryAuthorization.check()
-        guard let resumeWriter = provider as? ResumeStateWriting else {
-            FanoutDiagnostics.emit("write.setResume acct=\(target.accountID) item=\(target.itemID) -> provider=\(provider.kind.rawValue) NOT ResumeStateWriting (no write, treated success)")
-            return
-        }
         try await WatchMutationDeliveryAuthorization.checkSourcePrecondition(provider: provider, target: target)
         // Clearing a position and dismissing a title are different acts, and the
         // difference is worth having: a server that can dismiss hides the title
@@ -224,22 +220,16 @@ public struct AppShellWatchMutationApplier: WatchMutationAuthorizationEnforcing 
         // later resumes rather than restarts. Clearing the position as well would
         // throw that away for nothing — the title is already off the row.
         //
-        // So: dismiss where possible and stop there. Only fall back to clearing
-        // when there is no dismissal to be had, either because the provider cannot
-        // express one (Jellyfin, where losing the position IS the mechanism) or
-        // because the server refused it. The endpoint is undocumented on Plex, so a
-        // refusal must degrade to the approximation rather than fail the write and
-        // leave it retrying forever.
+        // A failed dismissal must stay pending: writing zero cannot dismiss an
+        // unstarted episode and destroys a resumed title's saved position.
         if dismiss, let dismisser = provider as? ContinueWatchingRemovable {
-            do {
-                try await dismisser.removeFromContinueWatching(itemID: target.itemID)
-                FanoutDiagnostics.emit("write.removeFromCW acct=\(target.accountID) item=\(target.itemID) -> OK (position kept)")
-                return
-            } catch {
-                guard await isActive() else { throw AppError.serverUnreachable }
-                try await WatchMutationDeliveryAuthorization.check()
-                FanoutDiagnostics.emit("write.removeFromCW acct=\(target.accountID) item=\(target.itemID) -> FAILED, clearing position instead")
-            }
+            try await dismisser.removeFromContinueWatching(itemID: target.itemID)
+            return
+        }
+        guard let resumeWriter = provider as? ResumeStateWriting else {
+            if dismiss { throw AppError.invalidResponse }
+            FanoutDiagnostics.emit("write.setResume acct=\(target.accountID) item=\(target.itemID) -> provider=\(provider.kind.rawValue) NOT ResumeStateWriting (no write, treated success)")
+            return
         }
         try await resumeWriter.setResumePosition(seconds, itemID: target.itemID, capturedAt: capturedAt)
     }

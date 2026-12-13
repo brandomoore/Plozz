@@ -69,6 +69,7 @@ public struct HomeRowBrowseView<Card: View>: View {
         }
         .scrollClipDisabled()
         .accessibilityIdentifier("home-row-browser")
+        .mediaItemActionContext(.init(isWatchHistoryRow: model.preservesNextUpSuggestions))
         .task(id: LoadKey(query: model.query, snapshot: model.liveSnapshot)) {
             await model.load()
             if !Task.isCancelled { finishedOpeningLoad = true }

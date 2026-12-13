@@ -282,6 +282,14 @@ public struct JellyfinClient: Sendable {
         return try await http.decode(HomeDisplayPreferencesDto.self, from: endpoint, baseURL: baseURL)
     }
 
+    func hideFromResume(userID: String, itemID: String) async throws {
+        try await WatchMutationDeliveryAuthorization.check()
+        _ = try await http.send(Endpoint(
+            method: .post, path: "/Users/\(userID)/Items/\(itemID)/HideFromResume",
+            queryItems: [URLQueryItem(name: "Hide", value: "true")], headers: authHeaders
+        ), baseURL: baseURL)
+    }
+
     func nativeHomeSections(userID: String) async throws -> [EmbyHomeSectionDto] {
         try await http.decode(
             [EmbyHomeSectionDto].self,
@@ -1460,6 +1468,10 @@ public struct JellyfinClient: Sendable {
         let enableDirectPlay: Bool?
         let enableDirectStream: Bool?
         let allowStreamCopy: Bool?
+        // Jellyfin negotiates even copy-only HLS via its transcoding profile.
+        // PlaybackInfo obtains an offer; the provider pins both codecs to copy
+        // before opening it. Keep Emby's existing direct-stream negotiation.
+        let copyOnly = providerKind == .emby && mode == .remux && streaming?.usesSystemVideoPresentation == true
         // Target a specific version when one was chosen; otherwise the server
         // returns every source and picks its default.
         if let mediaSourceID {
@@ -1478,6 +1490,7 @@ public struct JellyfinClient: Sendable {
             // tagged `dvh1`). Used to route a DoVi MKV to AVPlayer for true DoVi.
             queryItems.append(URLQueryItem(name: "EnableDirectPlay", value: "false"))
             queryItems.append(URLQueryItem(name: "EnableDirectStream", value: "true"))
+            if copyOnly { queryItems.append(.init(name: "EnableTranscoding", value: "false")) }
             enableDirectPlay = false
             enableDirectStream = true
             allowStreamCopy = nil
@@ -1508,7 +1521,7 @@ public struct JellyfinClient: Sendable {
             MediaSourceId: mediaSourceID,
             EnableDirectPlay: enableDirectPlay,
             EnableDirectStream: enableDirectStream,
-            EnableTranscoding: true,
+            EnableTranscoding: !copyOnly,
             DeviceProfile: capabilityProfile,
             AllowVideoStreamCopy: allowStreamCopy,
             AllowAudioStreamCopy: allowStreamCopy

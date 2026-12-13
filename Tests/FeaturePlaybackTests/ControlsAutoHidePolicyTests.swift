@@ -26,7 +26,7 @@ final class ControlsAutoHidePolicyTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(PlaybackSettings.self, from: saved).controlsAutoHide, .whilePlayingOrPaused)
     }
 
-    // MARK: hideDate — max(load+1s, input+4s)
+    // MARK: hideDate — playback grace and input floors
 
     func testLongLoadHidesOneSecondAfterLoadFinishes() {
         // Load took much longer than the 4s input floor: the input floor is
@@ -47,6 +47,20 @@ final class ControlsAutoHidePolicyTests: XCTestCase {
         let hideAt = ControlsAutoHidePolicy.hideDate(loadDoneAt: loadDoneAt, inputAt: inputAt)
         XCTAssertEqual(hideAt.timeIntervalSince(inputAt), 4.0, accuracy: 0.0001,
                        "a short load still holds the full 4s after the last input")
+    }
+
+    func testResumingShortensOnlyTheTransportFloorAndStillWaitsForPlayback() {
+        let press = Date(timeIntervalSince1970: 100)
+        func delay(advancingAfter lag: TimeInterval, info: Bool = false, episodes: Bool = false) -> TimeInterval {
+            ControlsAutoHidePolicy.hideDate(
+                loadDoneAt: press.addingTimeInterval(lag), inputAt: press, afterResume: true,
+                infoCardOpen: info, episodeBrowserOpen: episodes
+            ).timeIntervalSince(press)
+        }
+        XCTAssertEqual(delay(advancingAfter: 0.8), 2)
+        XCTAssertEqual(delay(advancingAfter: 5), 6)
+        XCTAssertEqual(delay(advancingAfter: 0.8, info: true), 9)
+        XCTAssertEqual(delay(advancingAfter: 0.8, episodes: true), 15)
     }
 
     func testFloorsExactlyAtCrossover() {

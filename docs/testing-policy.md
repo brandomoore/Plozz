@@ -295,6 +295,29 @@ item. The broker may supply two explicit `resetEpisodeIDs` from a bounded approv
 sample. These cases verify persisted zero progress and an unplayed flag, not just
 successful HTTP writes. They restore the sampled item's watched/resume values.
 
+`LiveWatchProgressTests/testRealHomeRowDismissals` uses a separate
+`TEST_RUNNER_PLOZZ_LIVE_DISMISSAL_BROKER`. Its Plex, Emby, Jellyfin and Silo
+routes also provide an explicit `dismissalIDs` allowlist for every distinct
+playable title in that fixture's displayed history. Seed a real untouched
+successor, include a resume card where possible, and use only disposable watch
+state. The broker owns fixture restoration; some native exclusions have no undo.
+The test checks menu eligibility on every returned card, dispatches only the
+allowlisted removals through the outbox, then recreates the provider and refetches
+the merged, separate, native and library Next Up rows. An empty or partial
+allowlist fails before writing to that provider.
+
+For file shares, `LiveShareDismissalTests` uses `PLOZZ_SHARE_DISMISSAL_BROKER`
+with the same private loopback protections. Each `/smb`, `/webdav`, `/nfs`,
+`/sftp` or `/ftp` route supplies a scoped `baseURL` and three relative paths:
+`movie`, `previousEpisode` and `nextEpisode` (consecutive in one season).
+Use dedicated internal credentials (`username` and `password` where required),
+the advertised `exportPath` for NFS, and the base64 `hostKeySHA256` pin for
+SFTP. The test only reads remote file metadata. It builds a temporary catalog
+from those entries, seeds a movie resume and a completed episode in an isolated
+profile, and dismisses both displayed cards through the action menu and outbox.
+It reopens the provider and checks both row layouts, watched flags, the movie's
+saved position, and the remote files' sizes and modification times.
+
 ## Live share and music smoke tests
 
 `LiveProviderSmokeTests` in `PlozziOSPresentationTests` uses
@@ -1955,7 +1978,7 @@ after restore. A checkout gives unchanged
 files fresh timestamps, which can otherwise defeat restored DerivedData.
 After restore, `ci-cache.py` reinstates a saved timestamp **only** when a file
 is still tracked, its bytes have the same SHA-256, and its size/mode match.
-Scope is limited to `Sources`, `Tests`, `App`, `TopShelf`, `Config`, and the
+Scope is limited to `Sources`, `Tests`, `App`, `TopShelf`, `Widgets`, `Config`, and the
 root package/project manifests. Changed, new, deleted, untracked, or
 out-of-scope files are not assigned an old timestamp. Directory/file symlinks,
 hard links, absolute paths, and traversal are rejected; descriptor-relative

@@ -138,12 +138,19 @@ account-scoped server writes are queued, including after relaunch.
 Queued resets retain the server playback timestamps already observed when the
 action was chosen, so a server clock ahead of the device cannot revive that same
 resume point. The same observed-time protection applies to watched and remove
-actions. Genuinely newer server playback still takes precedence in Home.
+actions. Genuinely newer server playback still takes precedence in Home and in
+an already-open Continue Watching or Next Up **See All** view.
 Other episodes are not reset; the provider's Next Up feed remains authoritative.
 Existing cross-server sync preferences apply. External tracker history is not deleted.
 
-**Remove from Continue Watching** stays separate: it dismisses the title where
-supported, or clears resume as a fallback, without changing its watched status.
+**Remove from Continue Watching** is available on every playable card in Continue
+Watching and Next Up, including a suggested episode that has never been started.
+Outside those rows, the action still requires a resume point. Plex, Emby and Silo
+receive a native dismissal; a refusal isn't converted into a progress reset.
+Shares use their profile-scoped watch store. Jellyfin can clear a saved position,
+but has no native Next Up dismissal: Plozz remembers the excluded episode for
+this profile, server and user on this device. Jellyfin's own client can still
+suggest it. Removal never marks the episode or its siblings watched.
 
 ### Delayed writes and live verification
 

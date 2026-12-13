@@ -1669,9 +1669,9 @@ private struct OnboardingPageContent: View {
                     selection: selection,
                     onSetupBack: appState.isConnectingFirstProfileSource
                         ? { if ownsPage() { appState.backInProfileSetup(for: setupID, visit: setupVisit) } } : nil,
-                    onImportAll: { ownsPage() ? appState.importPlexHomeProfilesDuringOnboarding() : .failed },
-                    onSelect: { user, addAll in
-                        ownsPage() && appState.selectPlexUserDuringOnboarding(user, addAllProfiles: addAll)
+                    onImportAll: { ownsPage() ? appState.importPlexHomeProfilesDuringOnboarding(profileChoices: $0) : .failed },
+                    onSelect: { user, addAll, choices in
+                        ownsPage() && appState.selectPlexUserDuringOnboarding(user, addAllProfiles: addAll, profileChoices: choices)
                     }
                 )
             } else {

@@ -389,6 +389,7 @@ struct PlozziOSLibraryGridView: View {
                         onSelect: { selectedRecommendedItem = .init(item: $0, source: $1) }
                     )
                     .environment(\.plozzArtworkArea, section.id == "continueWatching" ? .continueWatching : .recommended)
+                    .mediaItemActionContext(.init(isWatchHistoryRow: section.isWatchHistory))
                 }
             }
         case .failed(let error):

@@ -33,7 +33,7 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
     @ObservationIgnored private let merge: @Sendable ([[MediaItem]]) -> [MediaItem]
     @ObservationIgnored private let snapshotProvider: (@MainActor () -> [MediaItem]?)?
     @ObservationIgnored private let watchlistDates: Bool
-    @ObservationIgnored private let preservesNextUpSuggestions: Bool
+    public let preservesNextUpSuggestions: Bool
     @ObservationIgnored private var mutations: [MediaItemMutation] = []
     @ObservationIgnored private var openingPreview: [MediaItem]?
     @ObservationIgnored private var groups: [[MediaItem]]
@@ -186,11 +186,35 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
             let projection = Task.detached {
                 try Task.checkCancellation()
                 let updated = try mutations.isEmpty ? groups : groups.map { group in
-                    try group.enumerated().map { index, item in
+                    try group.enumerated().compactMap { index, item -> MediaItem? in
                         if index.isMultiple(of: 256) { try Task.checkCancellation() }
-                        return mutations.reduce(item) { card, mutation in
-                            preservesNextUp && mutation.preservesNextUp(card) ? card : mutation.applied(to: card)
+                        var card = item
+                        var dismissed = false
+                        // A fresh server play supersedes the dismissal and earlier
+                        // local watch updates, but not independent favorite changes.
+                        let supersededThrough = preservesNextUp && item.lastPlayedAt != nil
+                            ? mutations.lastIndex { $0.historyDismissal?.includes(item) == false && $0.targets(item) }
+                            : nil
+                        for (offset, mutation) in mutations.enumerated() {
+                            if let supersededThrough, offset <= supersededThrough {
+                                if let favorite = mutation.favorite {
+                                    card = MediaItemMutation(itemIDs: mutation.itemIDs, scopedItemIDs: mutation.scopedItemIDs,
+                                                             favorite: favorite).applied(to: card)
+                                }
+                                continue
+                            }
+                            if preservesNextUp, mutation.targets(card) {
+                                if mutation.dismissesWatchHistory {
+                                    dismissed = true
+                                } else if let position = mutation.resumePosition, position > 0,
+                                          !ContinueWatchingPolicy.isBriefResume(position, duration: card.runtime) {
+                                    dismissed = false
+                                }
+                                if mutation.preservesNextUp(card) { continue }
+                            }
+                            card = mutation.applied(to: card)
                         }
+                        return dismissed ? nil : card
                     }
                 }
                 var all = merge(updated)

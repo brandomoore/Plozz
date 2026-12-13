@@ -224,6 +224,76 @@ touch "$R1_RELEASE" "$R2_RELEASE"
 wait "$R1_PID"; wait "$R2_PID"
 wait_for_no_records "$HOME_FIRST"
 
+# A long-lived reader must leave exactly one finalizer waiting. Keep a
+# separate authenticated request unqueued to catch accidental registry sweeps.
+HOME_BATCH="$(new_home batched)"
+test_env "$HOME_BATCH" /usr/bin/python3 "$HELPER" prepare
+test_env "$HOME_BATCH" /usr/bin/python3 - "$SHELL_LIB" "$HELPER" <<'PY'
+import fcntl
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+root = Path(os.environ["APPLE_BUILD_INTERLOCK_TEST_ROOT"])
+lib, helper = sys.argv[1:]
+
+
+def request():
+    lease_id = subprocess.check_output(["/bin/bash", "-ec", """
+        source "$1"
+        acquire_apple_build_shared_lease test/batch
+        /usr/bin/python3 "$2" request-release --mode shared \
+          --owner "$APPLE_BUILD_LEASE_OWNER" --lease-id "$APPLE_BUILD_LEASE_ID" \
+          --token "$APPLE_BUILD_LEASE_TOKEN" --lock-fd 9 --proof-fd 8
+        echo "$APPLE_BUILD_LEASE_ID"
+        abandon_apple_build_lease
+    """, "_", lib, helper], text=True).strip()
+    path = root / "leases" / (lease_id + ".json")
+    return path, [sys.executable, helper, "finalize-release", "--mode", "shared",
+                  "--lease-id", lease_id, "--token", json.loads(path.read_text())["token"]]
+
+
+with (root / "coordination.lock").open("r+") as reader:
+    fcntl.flock(reader, fcntl.LOCK_SH)
+    untouched, invalid = request()
+    invalid[-1] = "00000000-0000-0000-0000-000000000000"
+    assert subprocess.run(invalid, timeout=10, capture_output=True).returncode == 75
+    releases = [request() for _ in range(8)]
+    workers = [subprocess.Popen(cmd) for _, cmd in releases]
+    try:
+        deadline = time.monotonic() + 10
+        while sum(w.poll() is None for w in workers) > 1 and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert sum(w.poll() is None for w in workers) == 1
+        assert all(w.returncode in (None, 0) for w in workers)
+        assert all(path.exists() for path, _ in releases)
+        # The elected worker can die after every other finalizer has exited.
+        leader = next(w for w in workers if w.returncode is None)
+        leader.kill()
+        leader.wait(timeout=5)
+        changed, _ = releases.pop()
+        record = json.loads(changed.read_text())
+        record["owner"] = "test/changed"
+        changed.write_text(json.dumps(record))
+        releases.append(request())
+        replacement = subprocess.Popen(releases[-1][1])
+        workers.append(replacement)
+        fcntl.flock(reader, fcntl.LOCK_UN)
+        assert replacement.wait(timeout=10) == 0
+        assert all(not path.exists() for path, _ in releases)
+        assert untouched.exists()
+        assert changed.exists()
+        assert (root / "finalizers.v1").stat().st_size == 0
+    finally:
+        for worker in workers:
+            if worker.poll() is None:
+                worker.terminate()
+            worker.wait(timeout=5)
+PY
+
 # An exclusive owner blocks a reader until the writer has fully released.
 HOME_WRITER="$(new_home writer-blocks-reader)"
 write_rollout "$HOME_WRITER"
@@ -371,15 +441,22 @@ CHILD_PID_FILE="$TMP/outliving-child.pid"
 test_env "$HOME_CHILD" /bin/bash -c '
   source "$1"
   acquire_apple_build_shared_lease test/outliving-parent
-  /bin/sleep 1.2 >/dev/null 2>&1 &
+  # A fixed sleep can expire before the probe starts on a busy build host.
+  (
+    SECONDS=0
+    while [[ -d "$3" && ! -e "$3/child.release" && $SECONDS -lt 60 ]]; do
+      sleep 0.05
+    done
+  ) >/dev/null 2>&1 &
   echo $! > "$2"
   release_apple_build_lease
-' _ "$SHELL_LIB" "$CHILD_PID_FILE"
+' _ "$SHELL_LIB" "$CHILD_PID_FILE" "$TMP"
 assert_exists "$CHILD_PID_FILE"
 if exclusive_probe "$HOME_CHILD"; then
   fail "parent release dropped the lease while an inherited child was alive"
 fi
-sleep 1.5
+kill -0 "$(cat "$CHILD_PID_FILE")" || fail "inherited child exited before the probe completed"
+touch "$TMP/child.release"
 wait_for_no_records "$HOME_CHILD"
 exclusive_probe "$HOME_CHILD"
 wait_for_no_records "$HOME_CHILD"

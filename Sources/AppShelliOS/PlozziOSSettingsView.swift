@@ -133,12 +133,7 @@ struct PlozziOSSettingsView: View {
                 .presentationSizing(.page)
         }
         .plozzSheet(item: plexUserSelectionBinding) { selection in
-            PlozziOSPlexUserSelectionView(
-                appModel: appModel,
-                selection: selection,
-                onImportAll: appModel.importPlexHomeProfilesDuringOnboarding,
-                onSelect: appModel.selectPlexUserDuringOnboarding
-            )
+            PlozziOSPlexUserSelectionView(appModel: appModel, selection: selection)
         }
         .plozzSheet(item: plexPINBinding) { request in
             PlozziOSPlexPINView(

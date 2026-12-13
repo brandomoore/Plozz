@@ -51,7 +51,7 @@ playback entitlement to lose.
 | `com.apple.developer.ubiquity-kvstore-identifier` | Sync & Setup presence beacon stops |
 | `com.apple.developer.icloud-container-identifiers` / `-services` | Device-local only; `CloudConfigSyncService` checks entitlement proof first and never traps |
 | `com.apple.developer.associated-domains` | `applinks:plozz.app` / QR pairing into the app stops |
-| `com.apple.security.application-groups` (tvOS) | Top Shelf stays empty; `TopShelfStore` guards the nil container |
+| `com.apple.security.application-groups` | The iOS widgets and tvOS Top Shelf cannot read shared snapshots. |
 | `com.apple.developer.user-management` (tvOS) | Household keychain falls back per system user |
 
 None of these are in the playback path. A free Personal Team profile cannot
@@ -85,6 +85,8 @@ Consequences for this app:
   progress do not.
 - An **explicit App ID** is only required if you need one of those capabilities.
   If you use one, its bundle id must be exactly `com.thatcube.Plozz.selfbuild`.
+  Sign the embedded extension too: `.Widgets` on iOS or `.TopShelf` on tvOS,
+  appended to that host ID. Do not grant the canonical Plozz App Group.
 - Do not change the bundle id in the signer. `BGTaskSchedulerPermittedIdentifiers`
   and the external-player callback scheme are baked from it at build time, so a
   rename silently breaks background handoff and callbacks. If a rename is

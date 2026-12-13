@@ -231,8 +231,6 @@ struct PlayerOptionsPanel: View {
             case .styleOutline, .styleBackground, .styleFileFormatting:
                 return .row(0)
             }
-        case .speed:
-            return .row(PlaybackOptionsPane.speedSlot)
         case .playback:
             if playbackScreen == .circadian {
                 return .row(model.circadian?.settings.isEnabled == true ? PlaybackOptionsPane.circadianOnSlot : PlaybackOptionsPane.circadianOffSlot)
@@ -499,11 +497,11 @@ struct PlayerOptionsPanel: View {
         case .subtitles: subtitleBody
         case .audio:
             audioBody
-        case .playback, .speed:
+        case .playback:
             PlaybackOptionsPane(
                 model: model, zoom: videoZoom, palette: palette, actions: actions,
                 screen: playbackScreen, focus: $focus,
-                speedOnly: category == .speed, additionalRows: additionalPlaybackRows,
+                additionalRows: additionalPlaybackRows,
                 returningToLocation: returningToCircadianLocationRow,
                 openScreen: openPlaybackScreen
             )
@@ -1034,7 +1032,6 @@ struct PlayerOptionsPanel: View {
         case .audio:
             let rows = audioRows(model: model, actions: actions)
             return rows.first(where: { !$0.isToggle && $0.isSelected })?.id ?? rows.first?.id ?? 0
-        case .speed: return PlaybackOptionsPane.speedSlot
         case .playback:
             return PlaybackOptionsPane.rows(model: model, zoom: model.videoZoom, actions: actions, openScreen: { _ in }).first?.slot ?? 0
         case .sync:

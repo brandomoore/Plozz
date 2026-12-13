@@ -1686,6 +1686,7 @@ public final class AppState {
                 session: context.session,
                 accountID: context.accountID,
                 credentialRevision: context.credentialRevision,
+                localMediaContext: context.localMediaContext, durableStore: durableLocalStateStore,
                 interactiveHTTP: URLSessionHTTPClient(session: .plozzInteractive),
                 hybridEngineEnabled: HybridPlayback.enabled
             )
@@ -1955,15 +1956,10 @@ public final class AppState {
     public func didAuthenticate(_ session: UserSession, activateIPTVAccount: Bool = false) -> Bool {
         let isFirstRun: Bool
         let registration: AccountRegistration
-        let newPlexAccountIDs: [String]
         do {
             try accountsProviders.beginSourceAuthentication()
             isFirstRun = try accountsProviders.beginsFirstRun(adding: session.server.provider)
             registration = try accountsProviders.accountStore.registerAuthenticatedSession(session)
-            if registration.account.server.provider == .plex,
-               try accountsProviders.needsPlexConnectionDecision(for: registration.account.id) {
-                newPlexAccountIDs = [registration.account.id]
-            } else { newPlexAccountIDs = [] }
             if registration.account.server.provider != .iptv || registration.previousAccount == nil || activateIPTVAccount {
                 try accountsProviders.connectAuthenticatedSource(registration.account)
                 if registration.account.server.provider == .iptv { profileSettings.navigationStyleModel.showsLiveTV = true }
@@ -1977,8 +1973,7 @@ public final class AppState {
             session: session,
             account: registration.account,
             previousAccount: registration.previousAccount,
-            isFirstRun: isFirstRun,
-            newPlexAccountIDs: newPlexAccountIDs
+            isFirstRun: isFirstRun
         )
         if registration.account.server.provider == .iptv,
            registration.previousAccount == nil || activateIPTVAccount {
@@ -1995,8 +1990,7 @@ public final class AppState {
         session: UserSession,
         account: Account,
         previousAccount: Account?,
-        isFirstRun: Bool,
-        newPlexAccountIDs: [String] = []
+        isFirstRun: Bool
     ) {
         let completesAdditionalIdentity =
             (account.server.provider.usesMediaBrowserAPI || account.server.provider == .silo)
@@ -2032,7 +2026,7 @@ public final class AppState {
         }
         pendingLibrarySelectionAccountIDs = [account.id]
         pendingPlexUserApplyToAccountIDs = session.server.provider == .plex ? [account.id] : []
-        finishAuthentication(session: session, isFirstRun: isFirstRun, newPlexAccountIDs: newPlexAccountIDs)
+        finishAuthentication(session: session, isFirstRun: isFirstRun)
     }
 
     /// Batch sibling of `didAuthenticate` for a multi-server Plex sign-in: adds
@@ -2045,15 +2039,11 @@ public final class AppState {
 
         let isFirstRun: Bool
         var addedIDs: [String] = []
-        var newPlexAccountIDs: [String] = []
         do {
             try accountsProviders.beginSourceAuthentication()
             isFirstRun = try accountsProviders.beginsFirstRun(adding: .plex)
             for session in sessions {
                 let registration = try accountsProviders.accountStore.registerAuthenticatedSession(session)
-                if try accountsProviders.needsPlexConnectionDecision(for: registration.account.id) {
-                    newPlexAccountIDs.append(registration.account.id)
-                }
                 clearRemovalTombstone(for: registration.account.id)
                 accountsProviders.didAuthenticateLocally(accountID: registration.account.id)
                 if let previousAccount = registration.previousAccount,
@@ -2078,15 +2068,13 @@ public final class AppState {
         }
         pendingLibrarySelectionAccountIDs = addedIDs
         pendingPlexUserApplyToAccountIDs = addedIDs
-        finishAuthentication(session: first, isFirstRun: isFirstRun, newPlexAccountIDs: newPlexAccountIDs)
+        finishAuthentication(session: first, isFirstRun: isFirstRun)
         return true
     }
 
     /// An empty profile must choose its own Plex viewer even for a known server.
     /// Ordinary reauthentication restores the existing connections unchanged.
-    private func finishAuthentication(
-        session: UserSession, isFirstRun: Bool, newPlexAccountIDs: [String]
-    ) {
+    private func finishAuthentication(session: UserSession, isFirstRun: Bool) {
         let isFirstRun = isFirstRun && !isConnectingFirstProfileSource
         // A media share exposes exactly one browsable "library" (its root
         // folder), so the "choose your libraries" opt-out step is pure friction —
@@ -2105,7 +2093,7 @@ public final class AppState {
         }
         if session.server.provider == .plex {
             preparePlexSource(
-                accountIDs: isConnectingFirstProfileSource ? pendingPlexUserApplyToAccountIDs : newPlexAccountIDs,
+                accountIDs: pendingPlexUserApplyToAccountIDs,
                 isFirstRun: isFirstRun, seedName: session.userName, seedAvatar: session.avatarURL?.absoluteString
             )
         } else {
@@ -2124,7 +2112,9 @@ public final class AppState {
         let owner = isConnectingFirstProfileSource ? firstProfileSource : nil
         let visit = profileFlow.setupVisit
         let pageVisit = onboardingVisit
-        let request = plexHomeUsers.beginOnboarding(accountIDs: accountIDs, forNewProfile: owner != nil)
+        let intent: PlexHomeUsersModel.OnboardingIntent = owner != nil ? .profileSetup
+            : accountSetupOriginProfileID == profilesModel.activeProfileID ? .addSource : .restoreConnections
+        let request = plexHomeUsers.beginOnboarding(accountIDs: accountIDs, intent: intent)
         Task { [weak self] in
             guard let self else { return }
             do {
@@ -2241,7 +2231,9 @@ public final class AppState {
     }
 
     @discardableResult
-    public func selectPlexUserDuringOnboarding(_ user: PlexHomeUser, addAllProfiles: Bool = false) -> Bool {
+    public func selectPlexUserDuringOnboarding(
+        _ user: PlexHomeUser, addAllProfiles: Bool = false, profileChoices: [String: String] = [:]
+    ) -> Bool {
         let stageOwner = isConnectingFirstProfileSource ? firstProfileSource?.id : nil
         guard let pending = plexHomeUsers.pendingPlexUserSelection else { return false }
         if let stageOwner {
@@ -2249,7 +2241,7 @@ public final class AppState {
             guard Set(validatedPlexAccounts(refs, for: stageOwner, visit: profileFlow.setupVisit).map(\.id))
                     == Set(pending.applyToAccountIDs) else { return false }
         }
-        guard plexHomeUsers.selectOnboardingUser(user, addAllProfiles: addAllProfiles),
+        guard plexHomeUsers.selectOnboardingUser(user, addAllProfiles: addAllProfiles, profileChoices: profileChoices),
               let profileID = plexHomeUsers.importedOnboardingProfileID(for: user) else { return false }
         profileFlow.switchProfileForPlexOnboarding(to: profileID) { [weak self] in
             guard let self, plexHomeUsers.pendingPlexUserSelection?.id == pending.id,
@@ -2260,8 +2252,8 @@ public final class AppState {
         return true
     }
 
-    public func importPlexHomeProfilesDuringOnboarding() -> PlexHomeProfileImportResult {
-        plexHomeUsers.importOnboardingProfiles()
+    public func importPlexHomeProfilesDuringOnboarding(profileChoices: [String: String] = [:]) -> PlexHomeProfileImportResult {
+        plexHomeUsers.importOnboardingProfiles(profileChoices: profileChoices)
     }
 
     private func finishPlexUserOnboarding(

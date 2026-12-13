@@ -9,13 +9,13 @@ import CoreUI
 struct PlexUserSelectionView: View {
     let selection: PlexHomeUsersModel.PendingPlexUserSelection
     var onSetupBack: (() -> Void)? = nil
-    let onImportAll: () -> PlexHomeProfileImportResult
-    let onSelect: (PlexHomeUser, Bool) -> Bool
+    let onImportAll: ([String: String]) -> PlexHomeProfileImportResult
+    let onSelect: (PlexHomeUser, Bool, [String: String]) -> Bool
 
     var body: some View {
         PlexHomeOnboardingView(
             serverName: selection.serverName, users: selection.users, existingUserIDs: selection.existingUserIDs,
-            onSetupBack: onSetupBack, onImportAll: onImportAll, onSelect: onSelect
+            profileChoices: selection.profileChoices, onSetupBack: onSetupBack, onImportAll: onImportAll, onSelect: onSelect
         )
             .id(selection.id)
     }

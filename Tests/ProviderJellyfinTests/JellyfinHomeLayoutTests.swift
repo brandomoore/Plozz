@@ -1,8 +1,34 @@
 import XCTest
 import CoreModels
+import CoreSecureStore
 @testable import ProviderJellyfin
 
 final class JellyfinHomeLayoutTests: XCTestCase {
+    func testNextUpDismissalIsViewerScopedAndYieldsToNewServerPlayback() async throws {
+        let store = try DurableLocalStateStore(secureStore: InMemorySecureStore())
+        let stub = StubHTTPClient()
+        let next = #"{"Id":"next","Type":"Episode","Name":"Next","UserData":{"Played":false}}"#
+        let replay = #"{"Id":"next","Type":"Episode","Name":"Next","UserData":{"Played":false,"LastPlayedDate":"2099-01-01T00:00:00Z"}}"#
+        stub.stub(pathSuffix: "/Items/next", json: next)
+        let path = "/Shows/NextUp"
+        stub.stubSequence(pathSuffix: path, jsons: ([next, next, next, next, next, replay]).map { #"{"Items":[\#($0)]}"# })
+        func provider(_ profile: String = "p", _ account: String = "a", _ server: String = "s", _ user: String = "u") -> JellyfinProvider {
+            var viewer = session()
+            viewer.server.id = server
+            viewer.userID = user
+            return JellyfinProvider(session: viewer, accountID: account,
+                localMediaContext: .init(accountID: account, profileID: profile, profileNamespace: nil, serverUserID: user),
+                durableStore: store, http: stub)
+        }
+        try await provider().removeFromContinueWatching(itemID: "next")
+        for (index, viewer) in [provider(), provider("other"), provider("p", "other"),
+                                provider("p", "a", "other"), provider("p", "a", "s", "other"), provider()].enumerated() {
+            let cards = try await viewer.homeNextUp(libraryID: "shows", limit: 1)
+            XCTAssertEqual(cards.map(\.id), index == 0 ? [] : ["next"])
+        }
+        XCTAssertTrue(stub.sentMethods.allSatisfy { $0 == .get })
+    }
+
     func testLibraryRecentlyAddedKeepsEpisodeDrivenServerOrderAcrossPages() async throws {
         for kind: ProviderKind in [.jellyfin, .emby] {
             let stub = StubHTTPClient()

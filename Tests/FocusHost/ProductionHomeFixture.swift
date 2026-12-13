@@ -1380,7 +1380,7 @@ private final class ProductionHomeActions: MediaItemActionHandling {
     private(set) var performed: [MediaItemAction] = []
 
     func actions(for item: MediaItem, context: MediaItemActionContext) -> [MediaItemAction] {
-        [.markWatched, .addToWatchlist, .removeFromContinueWatching]
+        MediaItemActionCatalog.actions(for: item, supportsWatchState: true, supportsWatchlist: true, context: context)
     }
 
     func perform(_ action: MediaItemAction, on item: MediaItem, context: MediaItemActionContext) {
@@ -1845,6 +1845,7 @@ private struct ProductionHomeProvider: MediaProvider, WatchlistProviding {
             item.seasonID = "fixture-season"
             item.seasonNumber = 1
             item.episodeNumber = index + 1
+            if index == 0, ProcessInfo.processInfo.arguments.contains("--untouched-next-up") { item.resumePosition = nil }
             item.overview = "Episode-specific synopsis for fixture \(index)."
         }
         if ProcessInfo.processInfo.arguments.contains("--held-home-artwork") {

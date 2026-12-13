@@ -472,6 +472,12 @@ public final class LiveTVPlaybackPreparation {
         await drain(work)
     }
 
+    /// Capture only work that already exists. Waiting must not stop a subsequent tune.
+    public func pendingCleanup() -> Task<Void, Never> {
+        let work = StoppedWork(generation: generation, operations: Array(operations.values), cleanups: Array(cleanups.values))
+        return Task { await drain(work) }
+    }
+
     /// Explicit, consented one-tuner recovery. The caller must match the current
     /// prepared ID and target account, then separately call `prepare` only when
     /// this returns true. No channel is automatically opened or retried.

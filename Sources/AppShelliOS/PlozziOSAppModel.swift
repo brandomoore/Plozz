@@ -44,6 +44,7 @@ final class PlozziOSAppModel {
     @ObservationIgnored private let detailCacheFactory = DetailSnapshotCacheFactory()
     @ObservationIgnored private var recentDetailArtwork: (scope: String, replay: ArtworkBitmapReplay)?
     let detailSchedules = PlozziOSDetailScheduleReplay()
+    let homeWidgets: PlozziOSHomeWidgetPublisher
 
     /// The cache for the active profile and its current servers. Switching profile
     /// or Plex Home user switches scope, so one household member never restores
@@ -834,8 +835,10 @@ final class PlozziOSAppModel {
         profileSetupCheckpoints: ProfileSetupCheckpointStore = .init(),
         seerService suppliedSeerService: SeerService? = nil,
         appLanguage: AppLanguageSettingsModel? = nil,
+        homeWidgetStore: HomeWidgetStore? = .shared,
         runtimeFeatureFlags: RuntimeFeatureFlags = .buildDefault
     ) {
+        self.homeWidgets = PlozziOSHomeWidgetPublisher(store: homeWidgetStore)
         self.profileSetupCheckpoints = profileSetupCheckpoints
         let offlineAvailable = runtimeFeatureFlags.isEnabled(.offlineMode) && OfflineMode.shared.isAvailable
         let offline = offlineAvailable && UserDefaults.standard.bool(forKey: OfflineMode.preferenceKey)
@@ -3435,11 +3438,7 @@ final class PlozziOSAppModel {
                         guideAccountIDs.append(account.id)
                     }
                 }
-                if account.server.provider == .plex {
-                    if try isConnectingFirstProfileSource || accountsProviders.needsPlexConnectionDecision(for: account.id) {
-                        addedAccounts.append(account)
-                    }
-                } else {
+                if !addedAccounts.contains(where: { $0.id == account.id }) {
                     addedAccounts.append(account)
                 }
             }
@@ -3486,7 +3485,9 @@ final class PlozziOSAppModel {
     }
 
     @discardableResult
-    func selectPlexUserDuringOnboarding(_ user: PlexHomeUser, addAllProfiles: Bool) -> Bool {
+    func selectPlexUserDuringOnboarding(
+        _ user: PlexHomeUser, addAllProfiles: Bool, profileChoices: [String: String] = [:]
+    ) -> Bool {
         let setupOwner = profileSetupOwnsSourcePresentation ? profileOnboardingID : nil
         guard let pending = plexHomeUsers.pendingPlexUserSelection else { return false }
         if isConnectingFirstProfileSource, let setupOwner {
@@ -3495,7 +3496,7 @@ final class PlozziOSAppModel {
                   Set(plexHomeUsers.stagedSetupAccounts(matching: refs, for: setupOwner).map(\.id)) == Set(pending.applyToAccountIDs)
             else { return false }
         }
-        guard plexHomeUsers.selectOnboardingUser(user, addAllProfiles: addAllProfiles),
+        guard plexHomeUsers.selectOnboardingUser(user, addAllProfiles: addAllProfiles, profileChoices: profileChoices),
               let profileID = plexHomeUsers.importedOnboardingProfileID(for: user) else { return false }
         selectProfileForPlexOnboarding(profileID) { [weak self] in
             guard let self, plexHomeUsers.pendingPlexUserSelection?.id == pending.id,
@@ -3506,8 +3507,8 @@ final class PlozziOSAppModel {
         return true
     }
 
-    func importPlexHomeProfilesDuringOnboarding() -> PlexHomeProfileImportResult {
-        plexHomeUsers.importOnboardingProfiles()
+    func importPlexHomeProfilesDuringOnboarding(profileChoices: [String: String] = [:]) -> PlexHomeProfileImportResult {
+        plexHomeUsers.importOnboardingProfiles(profileChoices: profileChoices)
     }
 
     private func finishPlexUserOnboarding(_ pending: PlexHomeUsersModel.PendingPlexUserSelection) {
@@ -3625,7 +3626,9 @@ final class PlozziOSAppModel {
             )
             return
         }
-        let request = plexHomeUsers.beginOnboarding(accountIDs: plexAccounts.map(\.id), forNewProfile: isConnectingFirstProfileSource)
+        let intent: PlexHomeUsersModel.OnboardingIntent = isConnectingFirstProfileSource ? .profileSetup
+            : isManagedServerPresentationActive ? .addSource : .restoreConnections
+        let request = plexHomeUsers.beginOnboarding(accountIDs: plexAccounts.map(\.id), intent: intent)
         Task {
             do {
                 let route = try await plexHomeUsers.prepareOnboarding(

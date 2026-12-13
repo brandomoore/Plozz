@@ -166,6 +166,13 @@ without leaving Plozz.
 - **Circadian mode:** automatically dim and warm Plozz, including video
   playback, from sunset to sunrise or on your own schedule.
 - **Apple TV Top Shelf:** Continue Watching and Recently Added on the Home Screen.
+- **iPhone and iPad widgets:** Continue Watching shows artwork, episode numbers and time left,
+  and follows your Home tap preference. Upcoming uses the Home row’s release dates
+  and adds a seven-day calendar in the large and extra-large sizes. Both widgets
+  support the tall extra-large layout on iOS 27 and iPadOS 27 where available.
+  Its featured artwork expands when there are fewer titles to show. Widgets refresh
+  from the active profile in Plozz. The widget picker previews those same titles and
+  artwork, even before you add a widget. PIN-protected profiles do not publish personal cards.
 
 ## Diagnostics, with your permission
 

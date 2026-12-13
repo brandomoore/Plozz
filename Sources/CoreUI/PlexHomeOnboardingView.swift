@@ -16,21 +16,23 @@ public struct PlexHomeOnboardingView: View {
     private let users: [PlexHomeUser]
     private let serverName: String
     private let existingUserIDs: Set<String>
-    private let onSelect: (PlexHomeUser, Bool) -> Bool
-    private let onImportAll: () -> PlexHomeProfileImportResult
+    private let profileChoices: [String: [String: String]]
+    private let onSelect: (PlexHomeUser, Bool, [String: String]) -> Bool
+    private let onImportAll: ([String: String]) -> PlexHomeProfileImportResult
     private let onSetupBack: (() -> Void)?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(
         serverName: String, users: [PlexHomeUser], existingUserIDs: Set<String>,
-        onSetupBack: (() -> Void)? = nil,
-        onImportAll: @escaping () -> PlexHomeProfileImportResult,
-        onSelect: @escaping (PlexHomeUser, Bool) -> Bool
+        profileChoices: [String: [String: String]], onSetupBack: (() -> Void)? = nil,
+        onImportAll: @escaping ([String: String]) -> PlexHomeProfileImportResult,
+        onSelect: @escaping (PlexHomeUser, Bool, [String: String]) -> Bool
     ) {
         self.users = users
         self.serverName = serverName
         self.existingUserIDs = existingUserIDs
+        self.profileChoices = profileChoices
         self.onSetupBack = onSetupBack
         self.onImportAll = onImportAll
         self.onSelect = onSelect
@@ -39,7 +41,8 @@ public struct PlexHomeOnboardingView: View {
     public var body: some View {
         PlexHomeOnboardingContent(
             serverName: serverName, users: users, existingUserIDs: existingUserIDs,
-            reduceMotion: reduceMotion, onSetupBack: onSetupBack, onImportAll: onImportAll, onSelect: onSelect
+            profileChoices: profileChoices, reduceMotion: reduceMotion,
+            onSetupBack: onSetupBack, onImportAll: onImportAll, onSelect: onSelect
         )
     }
 }
@@ -48,26 +51,32 @@ struct PlexHomeOnboardingContent: View {
     let serverName: String
     let users: [PlexHomeUser]
     let existingUserIDs: Set<String>
+    let profileChoices: [String: [String: String]]
     let reduceMotion: Bool
-    let onSelect: (PlexHomeUser, Bool) -> Bool
-    let onImportAll: () -> PlexHomeProfileImportResult
+    let onSelect: (PlexHomeUser, Bool, [String: String]) -> Bool
+    let onImportAll: ([String: String]) -> PlexHomeProfileImportResult
     let onSetupBack: (() -> Void)?
     private enum Stage: Hashable { case choice, added, existing, allProfiles, pendingAllProfiles, oneUser }
     @State private var stage: Stage = .choice
+    private enum Action { case importAll, select(PlexHomeUser, Bool) }
+    @State private var pendingAction: Action?
+    @State private var selectedProfiles: [String: String] = [:]
     @State private var importFailed = false
     @State private var expandsExisting = false
     @State private var expandsNew = false
     @FocusState private var focused: String?
 
     init(
-        serverName: String, users: [PlexHomeUser], existingUserIDs: Set<String>, reduceMotion: Bool,
+        serverName: String, users: [PlexHomeUser], existingUserIDs: Set<String>,
+        profileChoices: [String: [String: String]], reduceMotion: Bool,
         onSetupBack: (() -> Void)? = nil,
-        onImportAll: @escaping () -> PlexHomeProfileImportResult,
-        onSelect: @escaping (PlexHomeUser, Bool) -> Bool
+        onImportAll: @escaping ([String: String]) -> PlexHomeProfileImportResult,
+        onSelect: @escaping (PlexHomeUser, Bool, [String: String]) -> Bool
     ) {
         self.serverName = serverName
         self.users = users
         self.existingUserIDs = existingUserIDs
+        self.profileChoices = profileChoices
         _stage = State(initialValue: users.count == 1 ? .oneUser : .choice)
         self.reduceMotion = reduceMotion
         self.onSetupBack = onSetupBack
@@ -92,16 +101,20 @@ struct PlexHomeOnboardingContent: View {
     var body: some View {
         ScrollView {
             ZStack(alignment: .top) {
-                switch stage {
-                case .allProfiles, .pendingAllProfiles, .oneUser:
-                    userSelection(addAllProfiles: stage != .oneUser)
-                        .transition(pageTransition)
-                case .added, .existing:
-                    importConfirmation
-                        .transition(pageTransition)
-                case .choice:
-                    importChoice
-                        .transition(pageTransition)
+                if let action = pendingAction, let user = unresolvedUser(for: action) {
+                    localProfileSelection(for: user, action: action)
+                } else {
+                    switch stage {
+                    case .allProfiles, .pendingAllProfiles, .oneUser:
+                        userSelection(addAllProfiles: stage != .oneUser)
+                            .transition(pageTransition)
+                    case .added, .existing:
+                        importConfirmation
+                            .transition(pageTransition)
+                    case .choice:
+                        importChoice
+                            .transition(pageTransition)
+                    }
                 }
             }
             .padding(.horizontal, 32)
@@ -116,9 +129,10 @@ struct PlexHomeOnboardingContent: View {
             if let onSetupBack {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Back", systemImage: "chevron.backward") {
-                        if (stage == .oneUser || stage == .pendingAllProfiles) && users.count > 1 {
-                            importFailed = false
-                            stage = .choice
+                        if pendingAction != nil {
+                            cancelProfileChoice()
+                        } else if (stage == .oneUser || stage == .pendingAllProfiles) && users.count > 1 {
+                            returnToImportChoice()
                         } else { onSetupBack() }
                     }
                 }
@@ -152,15 +166,7 @@ struct PlexHomeOnboardingContent: View {
             profileGroups
             OnboardingHeader(Text("Who should use \(serverName)?"))
             VStack(spacing: 16) {
-                Button {
-                    importFailed = false
-                    switch onImportAll() {
-                    case .added: stage = .added
-                    case .existing: stage = .existing
-                    case .chooseViewer: stage = .pendingAllProfiles
-                    case .failed: importFailed = true
-                    }
-                } label: {
+                Button { perform(.importAll) } label: {
                     if users.count == 2 { Text("Connect both profiles") }
                     else { Text("Connect all \(users.count) profiles") }
                 }
@@ -273,7 +279,7 @@ struct PlexHomeOnboardingContent: View {
             VStack(spacing: 14) {
                 ForEach(orderedUsers) { user in
                     Button {
-                        importFailed = !onSelect(user, addAllProfiles)
+                        perform(.select(user, addAllProfiles))
                     } label: {
                         PlexHomeUserRow(user: user, showsOwnerBadge: user.isAdmin)
                             .padding(.horizontal, 16)
@@ -290,7 +296,7 @@ struct PlexHomeOnboardingContent: View {
             }
             if importFailed { connectionError }
             if stage != .allProfiles && users.count > 1 && showsInlineBack {
-                Button("Back") { importFailed = false; stage = .choice }
+                Button("Back", action: returnToImportChoice)
                     .plozzActionButton(role: .secondary)
                     .accessibilityIdentifier("plex-home-back")
             }
@@ -298,9 +304,75 @@ struct PlexHomeOnboardingContent: View {
         }
         #if os(tvOS)
         .onExitCommand {
-            if stage != .allProfiles && users.count > 1 { importFailed = false; stage = .choice }
+            if stage != .allProfiles && users.count > 1 { returnToImportChoice() }
             else { onSetupBack?() }
         }
+        #endif
+    }
+
+    private func unresolvedUser(for action: Action) -> PlexHomeUser? {
+        let targets: [PlexHomeUser]
+        switch action {
+        case .importAll, .select(_, true): targets = orderedUsers
+        case .select(let user, false): targets = [user]
+        }
+        return targets.first { profileChoices[$0.id] != nil && selectedProfiles[$0.id] == nil }
+    }
+
+    private func perform(_ action: Action) {
+        importFailed = false
+        guard unresolvedUser(for: action) == nil else { pendingAction = action; return }
+        pendingAction = nil
+        switch action {
+        case .importAll:
+            switch onImportAll(selectedProfiles) {
+            case .added: stage = .added
+            case .existing: stage = .existing
+            case .chooseViewer: stage = .pendingAllProfiles
+            case .failed: importFailed = true; selectedProfiles = [:]
+            }
+        case .select(let user, let all):
+            importFailed = !onSelect(user, all, selectedProfiles)
+            if importFailed || !all { selectedProfiles = [:] }
+        }
+    }
+
+    private func cancelProfileChoice() {
+        pendingAction = nil
+        selectedProfiles = [:]
+    }
+
+    private func returnToImportChoice() {
+        cancelProfileChoice()
+        importFailed = false
+        stage = .choice
+    }
+
+    private func localProfileSelection(for user: PlexHomeUser, action: Action) -> some View {
+        let choices = (profileChoices[user.id] ?? [:]).sorted {
+            let order = $0.value.localizedCaseInsensitiveCompare($1.value)
+            return order == .orderedSame ? $0.key < $1.key : order == .orderedAscending
+        }
+        return VStack(spacing: 16) {
+            OnboardingHeader(Text("Choose your profile"))
+            Text(verbatim: user.name)
+            ForEach(choices, id: \.key) { choice in
+                Button {
+                    selectedProfiles[user.id] = choice.key
+                    perform(action)
+                } label: { Text(verbatim: choice.value) }
+                .plozzActionButton(role: .secondary)
+                .focused($focused, equals: choice.key)
+                .accessibilityIdentifier("plex-home-local-profile-\(choice.key)")
+            }
+            if showsInlineBack {
+                Button("Back", action: cancelProfileChoice)
+                    .plozzActionButton(role: .secondary)
+            }
+        }
+        .task(id: user.id) { focused = choices.first?.key }
+        #if os(tvOS)
+        .onExitCommand(perform: cancelProfileChoice)
         #endif
     }
 

@@ -277,7 +277,7 @@ private final class ChannelActionsEngine: LiveChannelEngine {
     private var hasTransportTracks: Bool {
         ToolbarFootageView.requested || ProcessInfo.processInfo.arguments.contains("--more-first-transport")
     }
-    var capabilities: PlayerEngineCapabilities { hasTransportTracks ? [.videoZoom] : [] }
+    var capabilities: PlayerEngineCapabilities { hasTransportTracks ? [.videoZoom, .playbackSpeed] : [] }
     var audioTracks: [MediaTrack] { hasTransportTracks ? [
         .init(id: 1, kind: .audio, displayTitle: "English", language: "en"),
         .init(id: 2, kind: .audio, displayTitle: "Commentary", language: "en")

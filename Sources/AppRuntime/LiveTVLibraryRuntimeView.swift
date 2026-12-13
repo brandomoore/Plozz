@@ -61,7 +61,8 @@ private struct LiveTVLibraryRuntimeHost<Content: View>: View {
 
     var body: some View {
         content(runtime)
-            .task(id: Request(authorization: accounts?.liveTVAuthorizationID ?? "", reload: runtime.refreshRequest)) {
+            .task(id: refreshRequest) {
+                guard refreshRequest != nil else { return }
                 await runtime.refresh(accounts: accounts)
             }
             .task(id: libraryChangeRevision) {
@@ -120,6 +121,13 @@ private struct LiveTVLibraryRuntimeHost<Content: View>: View {
     private struct Request: Hashable {
         let authorization: String
         let reload: Int
+    }
+
+    private var refreshRequest: Request? {
+        #if os(iOS)
+        guard scenePhase == .active, ApplicationStorageLifecycle.shared.acceptsCatalogLoads else { return nil }
+        #endif
+        return Request(authorization: accounts?.liveTVAuthorizationID ?? "", reload: runtime.refreshRequest)
     }
 
     private struct AutomaticRefreshRequest: Hashable {

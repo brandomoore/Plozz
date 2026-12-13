@@ -134,6 +134,28 @@ final class PlexHomeOnboardingInteractionTests: XCTestCase {
         XCTAssertEqual(result.label, "child:one")
     }
 
+    func testConnectAllLetsTheViewerChooseBetweenLocalProfilesSharingAPlexUser() {
+        let app = app
+        app.launchArguments = ["--plex-home-onboarding-fixture", "--plex-home-shared-user"]
+        app.launch()
+        defer { app.terminate() }
+        activate(app.buttons["plex-home-add-all"])
+        let second = app.buttons["plex-home-local-profile-second"]
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
+        #if os(tvOS)
+        waitForFocus(app.buttons["plex-home-local-profile-first"])
+        XCUIRemote.shared.press(.down)
+        waitForFocus(second)
+        XCUIRemote.shared.press(.select)
+        #else
+        second.tap()
+        #endif
+        activate(app.buttons["plex-home-user-parent"])
+        let result = app.staticTexts["plex-home-result"]
+        XCTAssertTrue(result.waitForExistence(timeout: 5))
+        XCTAssertEqual(result.label, "parent:all:second")
+    }
+
     func testSingleHomeUserStillRequiresAnExplicitViewerChoice() {
         let app = app
         app.launchArguments = ["--plex-home-onboarding-fixture", "--plex-home-single-user"]

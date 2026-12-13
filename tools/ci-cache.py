@@ -25,7 +25,7 @@ BUILD_PARTS = (
     "SourcePackages",
     "source-timestamps.json",
 )
-SOURCE_DIRECTORIES = ("Sources", "Tests", "App", "TopShelf", "Config")
+SOURCE_DIRECTORIES = ("Sources", "Tests", "App", "TopShelf", "Widgets", "Config")
 SOURCE_FILES = ("Package.swift", "Package.resolved", "project.yml")
 CONFIG_INPUTS = (
     "Package.swift",

@@ -23,6 +23,31 @@ private final class RuntimeMembershipSecureStore: SecureStoring, @unchecked Send
 
 final class LiveTVLibraryRuntimeTests: XCTestCase {
     @MainActor
+    func testSuspendedSnapshotRestoreDoesNotReportAccessChangeAndRecoversOnResume() async throws {
+        let suite = "LibraryRuntimeStorage.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profiles = ProfilesModel(store: ProfileStore(defaults: defaults))
+        let lifecycle = ApplicationStorageLifecycle()
+        let runtime = LiveTVLibraryRuntime(profileID: profiles.activeProfileID, profiles: profiles,
+                                           definitionsStore: RuntimeLibraryDefinitions(),
+                                           snapshotStore: LibraryChannelSnapshotStore(databaseURL: nil, storageLifecycle: lifecycle))
+        await lifecycle.setApplicationActive(false, revision: 1)
+        await runtime.refresh(accounts: nil)
+        XCTAssertNil(runtime.issue)
+        XCTAssertNil(runtime.authorizationID)
+        await lifecycle.setApplicationActive(true, revision: 2)
+        await runtime.refresh(accounts: nil)
+        XCTAssertNotNil(runtime.authorizationID)
+        XCTAssertNil(runtime.issue)
+
+        profiles.select(profiles.add(name: "Other", activeAccountIDs: []).id)
+        await runtime.refresh(accounts: nil)
+        XCTAssertNil(runtime.authorizationID)
+        XCTAssertEqual(runtime.issue, .authorizationChanged)
+    }
+
+    @MainActor
     func testAutomaticChannelsDistinguishUnsupportedAndUnresolvedSourcesFromEmptyMedia() async throws {
         for resolves in [true, false] {
             let suite = "UnsupportedLibrarySourceTests.\(UUID().uuidString)"

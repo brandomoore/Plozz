@@ -4,6 +4,7 @@ import CoreSecureStore
 import FeatureAuthCore
 import Foundation
 import MediaTransportCore
+import ProviderIPTV
 import ProviderJellyfin
 import ProviderSilo
 @testable import TestSupportNetworking
@@ -11,6 +12,34 @@ import XCTest
 
 @MainActor
 final class ManagedHTTPAddressResolutionTests: XCTestCase {
+    func testIPTVLineupOwnerSurvivesAccountRefreshButNotViewerChange() throws {
+        let address = URL(string: "https://iptv.test/list.m3u")!
+        let account = Account(id: "iptv", server: MediaServer(id: "playlist", name: "TV", baseURL: address, provider: .iptv),
+                              userID: "viewer", userName: "Viewer", deviceID: "device")
+        let store = AccountStore(secureStore: InMemorySecureStore())
+        try store.add(account, token: IPTVCredential(mode: .playlist, address: address).encoded())
+        let suite = "IPTVLineupRefresh.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let profiles = ProfilesModel(store: ProfileStore(defaults: defaults))
+        let first = profiles.add(name: "First", activeAccountIDs: [account.id])
+        profiles.select(first.id)
+        let model = AccountsProvidersModel(accountStore: store, registry: ManagedProviderRegistry.make(),
+                                           profilesModel: profiles, removedAccountIDs: { [] })
+        model.tokenResolver = { store.token(for: $0) }
+        func lineupOwner() throws -> IPTVProvider {
+            try XCTUnwrap(model.liveTVProviderResolver()(account.id)?.provider as? IPTVProvider)
+        }
+        model.reloadAccounts()
+        let original = try lineupOwner()
+        model.reloadAccounts()
+        XCTAssertTrue(try lineupOwner() === original)
+        let second = profiles.add(name: "Second", activeAccountIDs: [account.id])
+        profiles.select(second.id)
+        model.reloadAccounts()
+        XCTAssertFalse(try lineupOwner() === original)
+    }
+
     func testSharedEmbyRegistrationUsesConnectionCredential() async throws {
         let server = MediaServer(id: "server", name: "Emby", baseURL: URL(string: "https://emby.test")!, provider: .emby)
         let session = UserSession(server: server, userID: "viewer", userName: "Viewer", deviceID: "device", accessToken: "old")

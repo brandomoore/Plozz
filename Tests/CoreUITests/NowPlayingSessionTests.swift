@@ -88,8 +88,31 @@ final class NowPlayingSessionTests: XCTestCase {
         next.invalidate()
     }
 
+    func testRapidStationSwitchesRejectLatePlayerBindings() {
+        let ownership = NowPlayingOwnership()
+        var previous: NowPlayingSession?
+        var previousBackend: Backend?
+        for _ in 0..<3 {
+            let backend = Backend()
+            let current = NowPlayingSession(ownership: ownership, backend: backend)
+            let player = AVPlayer()
+            previous?.invalidate()
+            current.activate(onCommand: { _ in }, onResigned: {})
+            current.bind(player: player)
+            previous?.bind(player: player)
+            previous?.invalidate()
+            XCTAssertNil(previousBackend?.player)
+            XCTAssertTrue(backend.player === player)
+            XCTAssertEqual(backend.clearCount, 0)
+            previous = current
+            previousBackend = backend
+        }
+        previous?.invalidate()
+    }
+
     private final class Backend: NowPlayingBackend {
-        func bind(player: AVPlayer?) {}
+        var player: AVPlayer?
+        func bind(player: AVPlayer?) { self.player = player }
         var handler: (@Sendable (NowPlayingCommand) -> Void)?
         var publications: [[String: Any]] = []
         var transport = NowPlayingTransport()
@@ -111,6 +134,7 @@ final class NowPlayingSessionTests: XCTestCase {
         }
 
         func clear() {
+            player = nil
             clearCount += 1
         }
     }

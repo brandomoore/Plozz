@@ -1865,11 +1865,11 @@ path. None of these diagnostics change the audio selection policy.
 
 ## Playback options and zoom
 
-The tvOS Playback control replaces the standalone Speed control. Its two rows
-stay fixed: Playback Speed adjusts inline (0.25–2x, in 0.05 steps), while Zoom
-Mode opens a normal submenu. Normal, Crop, and Stretch apply and return; Custom
+On Apple TV, open **More (…) → Speed** during on-demand playback. Press Left or
+Right to adjust the rate inline (0.25–2×, in 0.05 steps). Speed has no separate
+transport button. Zoom Mode opens a submenu. Normal, Crop, and Stretch apply and return; Custom
 adjusts directly on its row (50–200%, in 1% steps), including values below 100%
-for zooming out. Back returns to Playback and restores the Zoom Mode row.
+for zooming out. Back returns to More and restores the Zoom Mode row.
 The rows and native input scope are shared with subtitle appearance. All screens
 retain one native input host and menu width. The host forwards presentation
 environment values explicitly, not the outer SwiftUI graph's focus environment,
@@ -2875,10 +2875,16 @@ position while leaving UIKit in charge of input and menu focus. The tvOS app
 declares both remote profiles and separate micro gamepads in `project.yml`;
 newer directional remotes keep their native press behavior.
 
+On resume, the normal transport starts fading two seconds after Play, or one
+second after playback is confirmed moving, whichever is later. Other control
+interactions keep their four-second idle timer; Info and Episodes retain
+their longer reading times.
+
 On-demand tvOS playback distinguishes short directional clicks from a 0.4-second
 hold. Short clicks use the profile's jump intervals. **Playback → Seeking → Jump
 without showing controls** is on by default. With controls hidden, a jump shows
-only the regular player timeline and its usual jump indicator. The title, track
+only the regular player timeline and its usual jump indicator. Both start
+fading 0.55 seconds after the last jump. The title, track
 buttons, and tabs stay hidden throughout the fade in and out. Turning the setting
 off reveals the full controls on a jump. Visible controls, scrubbing, and Skip Intro
 are unchanged. Holding Left/Right (or a first-generation touchpad edge) starts

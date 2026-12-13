@@ -8,6 +8,7 @@ enum HomeRowBrowseFactory {
         libraries: [AggregatedLibrary] = [],
         identitySources: @escaping @Sendable (MediaItem) -> [MediaSourceRef] = { _ in [] },
         snapshotProvider: (@MainActor () -> [MediaItem]?)? = nil,
+        pendingWatchMutations: @escaping @Sendable () async -> [WatchMutation] = { [] },
         recommendationScope: HomeRecommendationScope? = nil,
         homeSnapshot: @escaping HomeContentPageLoader.HomeSnapshot = { _ in throw AppError.notFound },
         allowHiddenSource: Bool = false,
@@ -65,6 +66,7 @@ enum HomeRowBrowseFactory {
         var isContinueWatching = false
         var isNextUp = false
 
+        let isWatchHistory = row.isWatchHistoryRow
         func append(
             accountID: String, libraryID: String? = nil, history: Bool = false,
             recentlyAdded: Bool = false, feed: HomeContentSource.Feed? = nil,
@@ -74,8 +76,10 @@ enum HomeRowBrowseFactory {
             @Sendable func admit(_ items: [MediaItem], provider: any MediaProvider) async throws -> [MediaItem] {
                 let items = recentlyAdded && visibility.hideWatchedRecentlyAdded
                     ? try await provider.recentlyAddedWatchState(items) : items
+                let pending = isWatchHistory ? await pendingWatchMutations() : []
+                let overlay = HomeViewModel.PendingHistory(pending)
                 return items.map { $0.taggingSource(accountID).taggingLibrary($0.libraryID ?? libraryID) }
-                    .filter { history || $0.isVisibleOnHome(isLibraryVisible: visibility.isEnabled) }
+                    .filter { (history || $0.isVisibleOnHome(isLibraryVisible: visibility.isEnabled)) && !overlay.dismisses($0) }
             }
             let provider = accounts.first(where: { $0.account.id == accountID })?.provider
             var full = snapshotLoader

@@ -179,6 +179,7 @@ public final class LibraryBrowseViewModel {
     }
 
     private let provider: any MediaProvider
+    private let pendingWatchMutations: @Sendable () async -> [WatchMutation]
     private let containerID: String
     private let containerKind: MediaItemKind
     public let browseScope: LibraryBrowseScope
@@ -328,9 +329,11 @@ public final class LibraryBrowseViewModel {
         browseScope: LibraryBrowseScope = .library,
         initialContentMode: LibraryContentMode? = nil,
         settingsNamespace: String? = nil,
-        presentation: LibraryPresentationSettingsModel? = nil
+        presentation: LibraryPresentationSettingsModel? = nil,
+        pendingWatchMutations: @escaping @Sendable () async -> [WatchMutation] = { [] }
     ) {
         self.provider = provider
+        self.pendingWatchMutations = pendingWatchMutations
         self.containerID = containerID
         self.containerKind = containerKind
         self.browseScope = browseScope
@@ -686,9 +689,15 @@ public final class LibraryBrowseViewModel {
         }
         if case .loaded(var sections) = recommendationState {
             for index in sections.indices {
+                if mutation.dismissesWatchHistory, sections[index].isWatchHistory {
+                    sections[index].items.removeAll(where: mutation.targets)
+                }
                 sections[index].items = sections[index].items.map { mutation.applied(to: $0) }
             }
-            recommendationState = .loaded(sections)
+            if mutation.dismissesWatchHistory {
+                sections.removeAll { $0.isWatchHistory && $0.items.isEmpty }
+            }
+            recommendationState = sections.isEmpty ? .empty : .loaded(sections)
         }
         guard browseScope == .library else { return }
         watchQueryDirty = true
@@ -1318,6 +1327,18 @@ public final class LibraryBrowseViewModel {
         }
         guard !Task.isCancelled, generation == recommendationGeneration,
               watchRevision == recommendationWatchRevision else { return }
+        if sections.contains(where: \.isWatchHistory) {
+            let pending = await pendingWatchMutations()
+            guard !Task.isCancelled, generation == recommendationGeneration,
+                  watchRevision == recommendationWatchRevision else { return }
+            if !pending.isEmpty {
+                let history = HomeViewModel.PendingHistory(pending)
+                for i in sections.indices where sections[i].isWatchHistory {
+                    sections[i].items.removeAll(where: history.dismisses)
+                }
+                sections.removeAll { $0.isWatchHistory && $0.items.isEmpty }
+            }
+        }
         let firstError = failures.first?.error
         errorServers = failedServers
         recommendationDiagnostic = failures.isEmpty ? nil : .init(provider: provider.kind, failures: failures)

@@ -32,7 +32,8 @@ struct PlozziOSAllLibrariesDestinationView: View {
                         sortKeySuffix: AllLibrariesBrowse.sortKeySuffix,
                         sourceAccountID: nil,
                         settingsNamespace: appModel.profiles.activeNamespace,
-                        presentation: appModel.settings.libraryPresentation
+                        presentation: appModel.settings.libraryPresentation,
+                        pendingWatchMutations: { [weak appModel] in await appModel?.pendingWatchMutations() ?? [] }
                     ),
                     title: title,
                     provider: provider,

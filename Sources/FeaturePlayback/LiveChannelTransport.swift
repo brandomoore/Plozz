@@ -601,9 +601,11 @@ struct LiveChannelOverlay: View {
 
     private var menuCapabilities: PlayerEngineCapabilities {
         #if os(tvOS)
-        if tracks.continuesExternally { return tracks.engine.capabilities.subtracting(.videoZoom) }
-        #endif
+        let capabilities = tracks.engine.capabilities.subtracting(.playbackSpeed)
+        return tracks.continuesExternally ? capabilities.subtracting(.videoZoom) : capabilities
+        #else
         return tracks.engine.capabilities
+        #endif
     }
 
     /// The channel's tracks as the VOD menus list them (`TrackMenuBuilder`: the

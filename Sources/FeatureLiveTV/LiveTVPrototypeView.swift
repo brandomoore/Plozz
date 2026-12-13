@@ -128,6 +128,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     @State private var toolbarFocusRequest = 0
     @State private var focusedProgram: LiveTVPrototypeProgram?
     @State private var loadedRequest: Int?
+    @State private var interruptedRequest: Int?
     @State private var guideOffset: TimeInterval = 0
     @State private var timelineOffset: CGFloat = 0
     @State private var timeAnchor = Date(timeIntervalSince1970: floor(Date().timeIntervalSince1970 / 1_800) * 1_800)
@@ -184,6 +185,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     private let isActive: Bool
     /// Reads the lineup while the destination is mounted but not yet shown.
     private let preloadsCatalog: Bool
+    private let catalogStorageAvailable: Bool
     private let profileID: String
     private let allowsPlayback: Bool
     private let playbackUnavailableReason: LocalizedStringResource?
@@ -216,6 +218,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     public init(
         isActive: Bool = true,
         preloadsCatalog: Bool = false,
+        catalogStorageAvailable: Bool = true,
         usesNativeFullscreen: Bool = false,
         preferencesStore: (any LiveTVPreferencesStoring)? = nil,
         viewSettingsStore: (any LiveTVViewSettingsStoring)? = nil,
@@ -253,6 +256,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     ) {
         self.isActive = isActive
         self.preloadsCatalog = preloadsCatalog
+        self.catalogStorageAvailable = catalogStorageAvailable
         self.profileID = profileID
         _portableIdentityHold = State(initialValue: LiveTVPlaybackIdentityHold(profileID: profileID))
         self.allowsPlayback = allowsPlayback
@@ -930,6 +934,11 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             libraryNavigationIssue = .authorizationChanged
             return
         }
+        relinquishPlayback()
+        onOpenTitle(item.navigationSubject)
+    }
+
+    private func relinquishPlayback() {
         pendingSheetWatch = nil
         externalPlayback = nil
         multiviewSelection = nil
@@ -937,7 +946,6 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         multiview.stop()
         playback.stop()
         onExpandedChange(false)
-        onOpenTitle(item.navigationSubject)
     }
 
     private func countsAsWatching(paneID: UUID) -> Bool {
@@ -1281,6 +1289,14 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
 
     private var playbackObservedContent: some View {
         playerStateObservedContent
+        #if os(iOS)
+        .onReceive(NotificationCenter.default.publisher(for: HomeViewPlaybackHandoff.requested)) { notification in
+            guard let handoff = notification.object as? HomeViewPlaybackHandoff else { return }
+            relinquishPlayback()
+            handoff.retainCleanup(playback.preparation.pendingCleanup())
+            handoff.retainCleanup(multiview.pendingCleanup())
+        }
+        #endif
         .onChange(of: sources?.mutationRevision) { _, _ in
             guard applySourceConfiguration() else { return }
             loadedRequest = nil
@@ -1674,6 +1690,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
 
     private var isInitialCatalogLoading: Bool {
         guard model.channels.isEmpty else { return false }
+        if interruptedRequest == reloadRequest, catalogStorageAvailable { return false }
         // An empty saved source list is not final while enrollment or library
         // hydration/publication can still supply channels.
         if loadedRequest != reloadRequest || imports.catalogPhase == .loading
@@ -1761,7 +1778,8 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
     private var catalogActivation: LiveTVCatalogActivation {
         LiveTVCatalogActivation(
             isActive: isActive, hasBeenActive: hasBeenActive,
-            preloadsCatalog: preloadsCatalog, isAuthorized: isProfileAuthorized()
+            preloadsCatalog: preloadsCatalog, isAuthorized: isProfileAuthorized(),
+            storageAvailable: catalogStorageAvailable
         )
     }
 
@@ -1773,6 +1791,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
         guard loadsCatalog, isProfileAuthorized(), loadedRequest != reloadRequest else { return }
         installCatalogHooks()
         let request = reloadRequest
+        interruptedRequest = nil
         if let sources {
             sources.reload()
             guard sources.hasLoaded, applySourceConfiguration() else {
@@ -1781,13 +1800,16 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
             }
         }
         async let enrolled = enrollAuthorizedServers()
-        await imports.reload(into: model, forceServerRefresh: pendingServerRefresh)
+        let result = await imports.reload(into: model, forceServerRefresh: pendingServerRefresh)
         let added = await enrolled
         guard !Task.isCancelled, request == reloadRequest, isProfileAuthorized() else { return }
+        guard result != .cancelled else { interruptedRequest = request; return }
         if !added.isEmpty, let sources {
             sources.reload()
             guard sources.hasLoaded, applySourceConfiguration() else { return }
-            await imports.reloadServers(into: model, forceRefresh: false)
+            let result = await imports.reloadServers(into: model, forceRefresh: false)
+            guard !Task.isCancelled, request == reloadRequest, isProfileAuthorized() else { return }
+            guard result != .cancelled else { interruptedRequest = request; return }
         }
         if !Task.isCancelled, request == reloadRequest {
             loadedRequest = request
@@ -2062,7 +2084,7 @@ public struct LiveTVPrototypeView<PlayerContent: View>: View {
                 toolbarFocusRequest &+= 1
             },
             isLoading: isInitialCatalogLoading,
-            loadFailed: imports.catalogPhase == .failed || libraryIssue != nil || libraryGuideIssue != nil,
+            loadFailed: interruptedRequest == reloadRequest || imports.catalogPhase == .failed || libraryIssue != nil || libraryGuideIssue != nil,
             reload: { reloadLibrary?(); requestCatalogRefresh() },
             openChannelManagement: { sheet = .organization },
             hideChannel: hideChannel,

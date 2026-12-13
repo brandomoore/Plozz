@@ -1463,8 +1463,7 @@ public struct PlexClient: Sendable {
     /// surface it — an unwatched next episode being the usual reason — so it comes
     /// back looking untouched.
     ///
-    /// Undocumented but long-standing, and used by Plex's own clients. Treated as
-    /// best-effort by the caller for exactly that reason.
+    /// Propagate refusal rather than acknowledging a position reset as a dismissal.
     func removeFromContinueWatching(ratingKey: String) async throws {
         let endpoint = Endpoint(
             method: .put,

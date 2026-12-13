@@ -438,6 +438,7 @@ public struct LibraryBrowseView: View {
             onSelect: onSelect
         )
         .adaptingPersonalVideoSlots(section.id != "continueWatching")
+        .mediaItemActionContext(.init(isWatchHistoryRow: section.isWatchHistory))
         .environment(\.plozzArtworkArea, recommendedRowArtworkArea(section))
         .navigationEntryFocus(.content)
     }
@@ -490,6 +491,7 @@ public struct LibraryBrowseView: View {
                     onSelect: onSelect
                 )
                 .adaptingPersonalVideoSlots(section.id != "continueWatching")
+                .mediaItemActionContext(.init(isWatchHistoryRow: section.isWatchHistory))
                 .environment(\.plozzArtworkArea, recommendedRowArtworkArea(section))
                 .navigationEntryFocus(.content)
             }

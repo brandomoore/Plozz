@@ -470,7 +470,8 @@ struct HomeTab: View {
                     containerKind: library.kind,
                     sourceAccountID: browse.sourceAccountID,
                     settingsNamespace: libraryPreferencesNamespace,
-                    presentation: libraryPresentation
+                    presentation: libraryPresentation,
+                    pendingWatchMutations: pendingWatchMutations
                 ),
                 title: navigationTitles(
                     "\(browse.sourceAccountID ?? library.sourceAccountID ?? ""):\(library.id)",
@@ -514,7 +515,8 @@ struct HomeTab: View {
                     sortKeySuffix: AllLibrariesBrowse.sortKeySuffix,
                     sourceAccountID: nil,
                     settingsNamespace: libraryPreferencesNamespace,
-                    presentation: libraryPresentation
+                    presentation: libraryPresentation,
+                    pendingWatchMutations: pendingWatchMutations
                 ),
                 title: navigationTitles(NavigationLibraryLayout.allLibrariesKey, default: Text(AllLibrariesBrowse.title)),
                 isNavigationRoot: true,

@@ -115,6 +115,7 @@ public final class NativeVideoEngine: VideoEngine {
         (any AuthenticatedHTTPResourceResolving)?
     @ObservationIgnored private let streamingPlaylistClient: (any HTTPClient)?
     @ObservationIgnored private let startsMuted: Bool
+    @ObservationIgnored private let usesSystemVideoPresentation: Bool
     @ObservationIgnored private var timeObserver: (owner: AVPlayer, token: Any)?
     /// Fences reentrant async loads. A newer load or stop invalidates every older
     /// continuation before it can publish or start a stale player.
@@ -176,6 +177,7 @@ public final class NativeVideoEngine: VideoEngine {
         authenticatedHTTPResolver: (any AuthenticatedHTTPResourceResolving)? = nil,
         streamingPlaylistClient: (any HTTPClient)? = nil,
         startsMuted: Bool = false,
+        usesSystemVideoPresentation: Bool = false,
         activePictureAnalyzer: (any NativeVideoActivePictureAnalyzing)? = nil,
         playbackPreferences: PlaybackPreferencesStore? = nil,
         gainReader: NativePlaybackGainReader? = nil,
@@ -185,6 +187,7 @@ public final class NativeVideoEngine: VideoEngine {
         self.authenticatedHTTPResolver = authenticatedHTTPResolver
         self.streamingPlaylistClient = streamingPlaylistClient
         self.startsMuted = startsMuted
+        self.usesSystemVideoPresentation = usesSystemVideoPresentation
         self.activePictureAnalyzer = activePictureAnalyzer
         self.boostState = PlaybackVolumeBoost(preferences: playbackPreferences)
         self.gainReader = gainReader
@@ -445,7 +448,8 @@ public final class NativeVideoEngine: VideoEngine {
 
         // Watch for an item that plays audio but renders no video (e.g. an HEVC
         // stream AVPlayer can't display) so we can swap to the on-device engine.
-        monitorForMissingVideo(item: item, request: request)
+        // The system can render on HomeView without supplying decoded pixels on the phone.
+        if !usesSystemVideoPresentation { monitorForMissingVideo(item: item, request: request) }
 
         // Auto-notify when this item plays through to its natural end so the
         // owner can react (e.g. dismiss a finished trailer).
@@ -454,7 +458,9 @@ public final class NativeVideoEngine: VideoEngine {
         // Inspect the *real* container video format as soon as it loads (in
         // parallel — adds no startup delay) so a known AVPlayer-hostile codec can
         // swap to the on-device engine near-instantly, before the no-frames probe.
-        if !inspectsConvertedFormat { inspectVideoFormat(asset: asset, item: item, request: request) }
+        if !inspectsConvertedFormat && !usesSystemVideoPresentation {
+            inspectVideoFormat(asset: asset, item: item, request: request)
+        }
 
         installTimeObserver(on: player)
         status = .ready
@@ -869,9 +875,17 @@ public final class NativeVideoEngine: VideoEngine {
 
     private func configureAudioSession() async throws {
         #if !os(macOS)
-        try await Task.detached {
+        try await Task.detached { [usesSystemVideoPresentation] in
             let session = AVAudioSession.sharedInstance()
+            #if os(iOS)
+            if usesSystemVideoPresentation {
+                try session.setCategory(.playback, mode: .moviePlayback, policy: .longFormVideo)
+            } else {
+                try session.setCategory(.playback, mode: .moviePlayback, options: [])
+            }
+            #else
             try session.setCategory(.playback, mode: .moviePlayback, options: [])
+            #endif
             try session.setSupportsMultichannelContent(true)
             try session.setActive(true)
         }.value
@@ -892,12 +906,24 @@ public final class NativeVideoEngine: VideoEngine {
             queue: .main
         ) { [weak self] note in
             MainActor.assumeIsolated {
-                guard self != nil else { return }
+                guard let self else { return }
                 let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt)
                     .flatMap(AVAudioSession.RouteChangeReason.init(rawValue:))
                 PlozzLog.playback.debug("Audio route changed (reason=\(reason.map { String($0.rawValue) } ?? "unknown"))")
+                #if os(iOS)
+                self.traceSystemVideoRoute()
+                #endif
             }
         }
+    }
+    #endif
+
+    #if os(iOS)
+    private func traceSystemVideoRoute() {
+        guard usesSystemVideoPresentation, let player else { return }
+        let session = AVAudioSession.sharedInstance()
+        let ports = session.currentRoute.outputs.map(\.portType.rawValue).joined(separator: ",")
+        HandoffDiagnostics.emit("native SYSTEM_VIDEO external=\(player.isExternalPlaybackActive) policy=\(session.routeSharingPolicy.rawValue) ports=\(ports)")
     }
     #endif
 
@@ -919,6 +945,9 @@ public final class NativeVideoEngine: VideoEngine {
                     self.onFailure?(self.currentPlayerError())
                     return
                 case .readyToPlay:
+                    #if os(iOS)
+                    self.traceSystemVideoRoute()
+                    #endif
                     PlaybackTrace.note("native item readyToPlay in \(Self.ms(since: monitorStart))ms dur=\(String(format: "%.1f", item.duration.seconds))s")
                     return
                 default:

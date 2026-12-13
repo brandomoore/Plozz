@@ -26,7 +26,6 @@ struct PlaybackOptionsPane: View {
     let screen: PlayerControls.PlaybackScreen
     @FocusState.Binding var focus: PlayerControls.FocusSlot?
     @Environment(\.locale) private var locale
-    var speedOnly = false
     var additionalRows: [PlayerOptionsRowSpec] = []
     var returningToLocation = false
     let openScreen: (PlayerControls.PlaybackScreen) -> Void
@@ -98,7 +97,7 @@ struct PlaybackOptionsPane: View {
     var rows: [PlayerOptionsRowSpec] {
         Self.rows(
             model: model, zoom: zoom, actions: actions, screen: screen,
-            speedOnly: speedOnly, additionalRows: additionalRows, locale: locale, openScreen: openScreen
+            additionalRows: additionalRows, locale: locale, openScreen: openScreen
         )
     }
 
@@ -106,22 +105,10 @@ struct PlaybackOptionsPane: View {
         model: PlayerControlsModel, zoom: PlayerVideoZoomModel,
         actions: PlayerOptionsActions,
         screen: PlayerControls.PlaybackScreen = .options,
-        speedOnly: Bool = false,
         additionalRows: [PlayerOptionsRowSpec] = [],
         locale: Locale = .current,
         openScreen: @escaping (PlayerControls.PlaybackScreen) -> Void
     ) -> [PlayerOptionsRowSpec] {
-        if speedOnly {
-            guard model.engineCapabilities.contains(.playbackSpeed) else { return [] }
-            return [.init(slot: Self.speedSlot, title: "Speed", kind: .number(
-                value: Text(verbatim: PlayerControls.speedLabel(model.playbackSpeed)),
-                step: { delta in
-                    let index = PlayerControls.nearestSpeedIndex(model.playbackSpeed)
-                    let next = min(max(index + delta, 0), PlayerControls.speedGridCount - 1)
-                    actions.setPlaybackSpeed(PlayerControls.speedGridValue(next))
-                }
-            ))]
-        }
         if screen == .upscaling || screen == .version || screen == .circadianLocation { return [] }
         if screen == .circadian {
             guard model.engineCapabilities.contains(.videoZoom), let profile = model.circadian else { return [] }
@@ -149,6 +136,16 @@ struct PlaybackOptionsPane: View {
                     summary: Text(verbatim: ""), open: { openScreen(.circadian) }
                 )))
             }
+        }
+        if model.engineCapabilities.contains(.playbackSpeed) {
+            rows.append(.init(slot: Self.speedSlot, title: "Speed", kind: .number(
+                value: Text(verbatim: PlayerControls.speedLabel(model.playbackSpeed)),
+                step: { delta in
+                    let index = PlayerControls.nearestSpeedIndex(model.playbackSpeed)
+                    let next = min(max(index + delta, 0), PlayerControls.speedGridCount - 1)
+                    actions.setPlaybackSpeed(PlayerControls.speedGridValue(next))
+                }
+            )))
         }
         if model.upscaling.isAvailable {
             rows.append(.init(slot: Self.upscalingSlot, title: "Upscaling", kind: .submenu(

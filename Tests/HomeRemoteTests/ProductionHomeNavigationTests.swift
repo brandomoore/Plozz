@@ -24,6 +24,7 @@ final class ProductionHomeNavigationTests: XCTestCase {
                     "-AppleLanguages", "(en)", "-AppleLocale", "en_US"
                 ] + (framed ? ["--framed-cards"] : [])
                     + (episode ? ["--continue-watching-episode"] : [])
+                    + (episode && !framed ? ["--untouched-next-up"] : [])
                     + (portrait ? ["--continue-watching-posters"] : [])
                 app.launch()
                 defer { app.terminate() }

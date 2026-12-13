@@ -7,14 +7,14 @@ import XCTest
 final class PlayerVersionMenuTests: XCTestCase {
     func testVersionControlAppearsOnlyForRealAlternativesAndPreservesOtherControls() {
         let controls = controlsWithoutSystemAudio()
-        controls.engineCapabilities = [.playbackSpeed]
-        XCTAssertEqual(controls.trackControlCategories, [.speed])
+        controls.engineCapabilities = [.audioDelay]
+        XCTAssertEqual(controls.trackControlCategories, [.audio])
         controls.versions.options = [
             .init(version: .init(id: "current"), isSelected: true)
         ]
-        XCTAssertEqual(controls.trackControlCategories, [.speed])
+        XCTAssertEqual(controls.trackControlCategories, [.audio])
         controls.versions.options.append(.init(version: .init(id: "alternate"), isSelected: false))
-        XCTAssertEqual(controls.trackControlCategories, [.speed, .playback])
+        XCTAssertEqual(controls.trackControlCategories, [.audio, .playback])
     }
 
     func testSelectionForwardsQualifiedIdentityAndNeverRestartsTheSelectedFile() {

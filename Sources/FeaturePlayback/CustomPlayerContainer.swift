@@ -1509,7 +1509,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             flashControls()
         } else {
             actions.togglePlayPause()
-            flashControls()
+            revealAfterPlayPause()
         }
     }
 
@@ -1518,12 +1518,12 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             guard model.remotePlayPause.admit(.press) else { return }
             resumeAfterScrub = true
             commitScrub()
-            flashControls()
+            revealAfterPlayPause()
             return
         }
         if model.isScrubbing { commitScrub() }
         togglePlayPauseFromPress()
-        flashControls()
+        revealAfterPlayPause()
     }
 
     /// Play/Pause while focus is in the control bar. The transport is already up;
@@ -1544,7 +1544,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     /// delivered it: reveal the transport and count the idle timeout from now.
     private func revealAfterPlayPause() {
         guard ControlsAutoHidePolicy.playPauseRevealsTransport(focus: focusContext.policyFocus) else { return }
-        flashControls()
+        flashControls(afterResume: !model.intendsPause)
     }
 
     @objc func handleMenu() {
@@ -1582,7 +1582,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
     }
 
     /// An Up press from the scrub surface reveals the transport and lands focus in
-    /// the track-control row above the scrubber (Speed · Audio · Subtitles); nothing
+    /// the track-control row above the scrubber (Audio · Subtitles · More); nothing
     /// sits above that row, so a further Up is a no-op and Menu is the way back to
     /// the video. If a Skip button is
     /// currently showing passively (a grace-window seek landed in a segment), Up
@@ -1646,9 +1646,9 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
 
     // MARK: Controls visibility
 
-    private func flashControls() {
+    private func flashControls(afterResume: Bool = false) {
         model.controlsVisible = true
-        scheduleAutoHide()
+        scheduleAutoHide(afterResume: afterResume)
     }
 
     private func hideControls() {
@@ -1656,7 +1656,7 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
         model.controlsVisible = false
     }
 
-    private func scheduleAutoHide() {
+    private func scheduleAutoHide(afterResume: Bool = false) {
         cancelAutoHide()
         guard autoHideMode.allowsHiding(paused: model.intendsPause) else { return }
         autoHideTask = Task { [weak self] in
@@ -1703,15 +1703,11 @@ final class PlayerInputViewController: UIViewController, UIGestureRecognizerDele
             let inputAt = Date()
             guard await awaitPlaybackPresenting() else { return }
             while !Task.isCancelled {
-                // Hide 1s after the load finishes (the playhead is confirmed
-                // advancing again), but never sooner than 4s after the last input.
-                // So a long load clears the transport quickly once the picture is
-                // up, while a short load / hands-on interaction keeps it around the
-                // full 4s the viewer needs to act on the controls they summoned.
                 let loadDoneAt = Date()
                 let hideAt = ControlsAutoHidePolicy.hideDate(
                     loadDoneAt: loadDoneAt,
                     inputAt: inputAt,
+                    afterResume: afterResume,
                     infoCardOpen: self?.model.controlBar.infoCardOpen ?? false,
                     episodeBrowserOpen: self?.model.controlBar.episodeBrowserOpen ?? false
                 )
