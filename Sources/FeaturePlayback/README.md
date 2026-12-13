@@ -2848,10 +2848,16 @@ position while leaving UIKit in charge of input and menu focus. The tvOS app
 declares both remote profiles and separate micro gamepads in `project.yml`;
 newer directional remotes keep their native press behavior.
 
+On resume, the normal transport starts fading two seconds after Play, or one
+second after playback is confirmed moving, whichever is later. Other control
+interactions keep their four-second idle timer; Info and Episodes retain
+their longer reading times.
+
 On-demand tvOS playback distinguishes short directional clicks from a 0.4-second
 hold. Short clicks use the profile's jump intervals. **Playback → Seeking → Jump
 without showing controls** is on by default. With controls hidden, a jump shows
-only the regular player timeline and its usual jump indicator. The title, track
+only the regular player timeline and its usual jump indicator. Both start
+fading 0.55 seconds after the last jump. The title, track
 buttons, and tabs stay hidden throughout the fade in and out. Turning the setting
 off reveals the full controls on a jump. Visible controls, scrubbing, and Skip Intro
 are unchanged. Holding Left/Right (or a first-generation touchpad edge) starts

@@ -13,9 +13,9 @@ enum ControlsAutoHidePolicy {
     /// Grace after the load finishes (playhead confirmed advancing) before the
     /// transport may hide.
     static let postLoadGrace: TimeInterval = 1.0
-    /// Floor measured from the last input (a reveal, skip, or control-bar focus
-    /// move) — the transport never hides sooner than this after the viewer acted.
+    /// Floor for ordinary input, such as a reveal, skip, or control-bar focus move.
     static let minSinceInput: TimeInterval = PlaybackControlsInactivity.defaultGrace
+    static let minAfterResume: TimeInterval = 2
     /// The same floor while the Info card is open. Longer because the card is
     /// something to READ — a synopsis, episode number, runtime and badges — rather
     /// than a row of buttons to act on, so the 4s that suits the transport cuts a
@@ -23,17 +23,15 @@ enum ControlsAutoHidePolicy {
     static let minSinceInputWithInfoCard: TimeInterval = 9.0
     static let minSinceInputWithEpisodes: TimeInterval = 15.0
 
-    /// When the transport should hide: 1s after the load finishes, but never
-    /// sooner than the input floor. A long load therefore clears the transport
-    /// quickly once the picture is genuinely up, while a short load or a hands-on
-    /// interaction keeps the controls around for the time the viewer needs to act on
-    /// what they just summoned — longer when that's the Info card, which is read
-    /// rather than operated.
+    /// Resuming uses a shorter floor than navigating controls. Open cards keep
+    /// their reading time, and buffering never consumes the post-load grace.
     static func hideDate(
-        loadDoneAt: Date, inputAt: Date, infoCardOpen: Bool = false, episodeBrowserOpen: Bool = false
+        loadDoneAt: Date, inputAt: Date, afterResume: Bool = false,
+        infoCardOpen: Bool = false, episodeBrowserOpen: Bool = false
     ) -> Date {
+        let transportFloor = afterResume ? minAfterResume : minSinceInput
         let floor = episodeBrowserOpen ? minSinceInputWithEpisodes
-            : (infoCardOpen ? minSinceInputWithInfoCard : minSinceInput)
+            : (infoCardOpen ? minSinceInputWithInfoCard : transportFloor)
         return max(loadDoneAt.addingTimeInterval(postLoadGrace),
                    inputAt.addingTimeInterval(floor))
     }
