@@ -2,6 +2,47 @@
   "schemaVersion": 1,
   "releases": [
     {
+      "id": "release/078.1",
+      "version": "2026.12.13",
+      "marketingVersion": "2026.12.13",
+      "build": "78.1",
+      "releasedAt": "2026-12-13",
+      "sections": [
+        {
+          "category": "New",
+          "items": [
+            "Ambient Mode extends the picture’s colors into the space around fullscreen video.",
+            "Adjust Circadian Mode’s schedule, warmth, and dimness without leaving the player.",
+            {"text": "Add Continue Watching and Upcoming widgets to your Home Screen.", "platforms": ["iOS"]},
+            {"text": "Browse your library, music, and Live TV in CarPlay. Video playback requires a compatible display and is available only when the system allows it.", "platforms": ["iOS"]}
+          ]
+        },
+        {
+          "category": "Updated",
+          "items": [
+            "Each profile keeps its own Circadian settings on each device.",
+            "See All keeps titles in the same order as the Home row.",
+            "Remove playable items from watch history, including items from file shares.",
+            {"text": "Playback speed is now in More, and the controls hide sooner after you resume.", "platforms": ["tvOS"]},
+            {"text": "Updated how Home and series pages load as you browse.", "platforms": ["tvOS"]}
+          ]
+        },
+        {
+          "category": "Fixed",
+          "items": [
+            "Plex searches could show TV results but omit matching movies. Results now keep their order as searches finish.",
+            {"text": "Search categories stay reachable, and returning to the filters keeps your selection.", "platforms": ["tvOS"]},
+            {"text": "Search now opens correctly from More.", "platforms": ["iOS"]},
+            "Choosing a specific version of a title could play a different file.",
+            "A saved Plex server can now be connected to another profile, including profiles that share a Plex Home user.",
+            "Refreshing accounts could interrupt Live TV.",
+            {"text": "The Live TV guide could open empty on launch until you switched tabs.", "platforms": ["iOS"]},
+            "Volume Boost could stay unavailable after switching away from a spatial soundtrack."
+          ]
+        }
+      ]
+    },
+    {
       "id": "release/078",
       "version": "2026.12.13",
       "marketingVersion": "2026.12.13",
