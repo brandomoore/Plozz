@@ -23,6 +23,8 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
     public var query = HomeRowBrowseQuery()
     public private(set) var appliedQuery = HomeRowBrowseQuery()
     @ObservationIgnored private let loaders: [PageLoader]
+    @ObservationIgnored private var completeShelf: (@Sendable () async throws -> [MediaItem])?
+    @ObservationIgnored private let previewPositions: [String: Int]
     @ObservationIgnored private let contentPager: HomeContentPager?
     @ObservationIgnored private let expandedContentPager: HomeContentPager?
     @ObservationIgnored private var usesExpandedPager = false
@@ -40,7 +42,8 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
     public init(
         title: String, localizedTitle: LocalizedStringResource? = nil, titleSuffix: String? = nil, // l10n:content — original Home row heading; app copy uses localizedTitle
         style: LibrarySection.Style = .poster,
-        snapshot: [MediaItem] = [], loaders: [PageLoader] = [], contentPager: HomeContentPager? = nil,
+        snapshot: [MediaItem] = [], loaders: [PageLoader] = [],
+        completeShelf: (@Sendable () async throws -> [MediaItem])? = nil, contentPager: HomeContentPager? = nil,
         expandedContentPager: HomeContentPager? = nil,
         snapshotProvider: (@MainActor () -> [MediaItem]?)? = nil, watchlistDates: Bool = false,
         preservesNextUpSuggestions: Bool = false,
@@ -53,6 +56,7 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
         self.titleSuffix = titleSuffix
         self.style = style
         self.loaders = loaders
+        self.completeShelf = completeShelf
         self.contentPager = contentPager
         self.expandedContentPager = expandedContentPager
         self.isCurrent = isCurrent
@@ -64,10 +68,14 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
         let snapshot = isCurrent() ? snapshot : []
         groups = contentPager != nil ? [[]] : loaders.isEmpty ? [snapshot] : Array(repeating: [], count: loaders.count)
         offsets = Array(repeating: 0, count: loaders.count)
-        hasMore = contentPager != nil || !loaders.isEmpty
+        let isPaged = contentPager != nil || !loaders.isEmpty
+        hasMore = isPaged
         // A Home preview can be filtered or merged across servers. It is display
         // data, not a fetched page or a count of consumed provider records.
-        openingPreview = hasMore && !snapshot.isEmpty ? snapshot : nil
+        openingPreview = isPaged && !snapshot.isEmpty ? snapshot : nil
+        previewPositions = isPaged && query.sort == nil ? Dictionary(
+            snapshot.enumerated().map { ($0.element.stablePresentationID, $0.offset) }, uniquingKeysWith: min
+        ) : [:]
         items = query.applying(to: snapshot, watchlistDates: watchlistDates)
         appliedQuery = query
     }
@@ -118,6 +126,16 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
         }
         defer { if token == generation { isLoading = false } }
         do {
+            if !requested.isDefault, let completeShelf {
+                let items = try await completeShelf()
+                try Task.checkCancellation()
+                guard token == generation, isCurrent() else { throw CancellationError() }
+                var seen = Set<String>()
+                groups = [items.filter { seen.insert($0.stablePresentationID).inserted }]
+                offsets = [nil]
+                hasMore = false
+                self.completeShelf = nil
+            }
             repeat {
                 if hasMore { try await appendPage(generation: token, complete: !requested.isDefault) }
                 try Task.checkCancellation()
@@ -139,6 +157,7 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
         let merge = merge
         let watchlistDates = watchlistDates
         let preservesNextUp = preservesNextUpSuggestions
+        let positions = previewPositions
         while true {
             let preview = isMutation ? openingPreview : nil
             let groups = preview.map { [$0] } ?? self.groups
@@ -153,8 +172,18 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
                         }
                     }
                 }
-                let all = merge(updated)
+                var all = merge(updated)
                 try Task.checkCancellation()
+                if query.sort == nil, !positions.isEmpty {
+                    // Keep the rail's order, but use only current, admitted cards and their fresh metadata.
+                    var prefix = [MediaItem?](repeating: nil, count: (positions.values.max() ?? 0) + 1)
+                    all.removeAll { item in
+                        guard let index = positions[item.stablePresentationID] else { return false }
+                        prefix[index] = item
+                        return true
+                    }
+                    all.insert(contentsOf: prefix.compactMap { $0 }, at: 0)
+                }
                 return try query.applying(
                     to: all, watchlistDates: watchlistDates, checkCancellation: Task.checkCancellation
                 )
@@ -177,6 +206,7 @@ public final class HomeRowBrowseModel: Identifiable, Hashable {
     public func invalidate() {
         generation += 1
         openingPreview = nil
+        completeShelf = nil
         groups = []
         offsets = []
         items = []

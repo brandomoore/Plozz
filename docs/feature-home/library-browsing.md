@@ -212,8 +212,9 @@ content header.
 On iPhone and iPad, the expanded row keeps Home's ambient background (or the
 theme's solid color when gradients are off). Opening a row shows its already-loaded
 titles and cached posters immediately. A paged shelf still fetches from its original
-cursor: the response replaces the preview rather than appending duplicate cards or
-skipping records filtered out of Home. A first page without a usable preview or a
+cursor, not the number of visible cards. Matching cards keep the Home row's order
+with fresh metadata; removed or ineligible cards are not copied from the preview.
+Additional cards follow in source order. A first page without a usable preview or a
 replacement sort/filter shows grid placeholders; pagination keeps visible cards in place.
 Library Browse places Filter before Sort on both platforms, keeping Sort at the
 trailing end of the query controls.
@@ -223,7 +224,7 @@ inputs. Capturing the entire Home view causes a navigation update loop on iOS 18
 inside the production tab shell; standalone Home navigation does not reproduce
 it. Keep the shell-backed Films heading regression when changing this boundary.
 
-`HomeRowBrowseModel` preserves source order by default and loads additional
+`HomeRowBrowseModel` preserves the Home row's order by default and loads additional
 bounded pages as the grid advances. Library and collection rows use their existing
 container APIs. Provider Home feeds continue the exact feed: Plex uses its
 same-origin shelf key where available, while limit-only feeds extend their
@@ -244,7 +245,12 @@ Its hide-watched policy is reapplied after watch mutations for combined,
 per-library, and server rows; retained candidates can reappear when marked unwatched.
 
 Sorting and filtering first complete the shelf, then publish the whole-row
-result. Pending or failed queries never display a partially sorted page as a
+result. For a Jellyfin grouped movie/TV Recently Added library shelf (including
+the corresponding web Home section), the first explicit query uses a count and
+a complete native Latest response instead of downloading growing page prefixes.
+Later sorts and filters reuse those cards until the browser closes. This also
+applies to Emby library and legacy web shelves, not its native Home sections.
+Pending or failed queries never display a partially sorted page as a
 complete answer. This can require more requests and memory than opening the
 default-order grid, especially for large collections. Custom rows retain their
 previous projection when any source fails a complete query; Retry resumes the

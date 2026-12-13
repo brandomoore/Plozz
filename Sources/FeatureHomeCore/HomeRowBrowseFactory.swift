@@ -53,6 +53,7 @@ enum HomeRowBrowseFactory {
             )
         }
         var loaders: [HomeRowBrowseModel.PageLoader] = []
+        var completeShelf: (@Sendable () async throws -> [MediaItem])?
         var snapshot: [MediaItem] = []
         var title = row.choice.title
         var localizedTitle = row.choice.localizedTitle
@@ -66,9 +67,25 @@ enum HomeRowBrowseFactory {
 
         func append(
             accountID: String, libraryID: String? = nil, history: Bool = false,
-            recentlyAdded: Bool = false,
+            recentlyAdded: Bool = false, feed: HomeContentSource.Feed? = nil,
             fetch: @escaping @Sendable (any MediaProvider, Int, Int) async throws -> HomeRowPage
         ) {
+            @Sendable func admit(_ items: [MediaItem], provider: any MediaProvider) async throws -> [MediaItem] {
+                let items = recentlyAdded && visibility.hideWatchedRecentlyAdded
+                    ? try await provider.recentlyAddedWatchState(items) : items
+                return items.map { $0.taggingSource(accountID).taggingLibrary($0.libraryID ?? libraryID) }
+                    .filter { history || $0.isVisibleOnHome(isLibraryVisible: visibility.isEnabled) }
+            }
+            if recentlyAdded, let feed, let libraryID, visibility.isEnabled("\(accountID):\(libraryID)"),
+               let provider = accounts.first(where: { $0.account.id == accountID })?.provider as? any HomeGroupedRecentShelfProviding,
+               let fetchAll = provider.completeRecentShelf(in: libraryID, feed: feed) {
+                completeShelf = {
+                    guard recommendationScope?.isActive != false else { throw CancellationError() }
+                    return try await HomeRecommendationScope.$current.withValue(recommendationScope) {
+                        try await admit(fetchAll(), provider: provider)
+                    }
+                }
+            }
             loaders.append { start, limit in
                 guard let account = accounts.first(where: { $0.account.id == accountID }) else {
                     throw AppError.notFound
@@ -77,13 +94,8 @@ enum HomeRowBrowseFactory {
                 let page = try await HomeRecommendationScope.$current.withValue(recommendationScope) {
                     try await fetch(account.provider, start, limit)
                 }
-                let items = recentlyAdded && visibility.hideWatchedRecentlyAdded
-                    ? try await account.provider.recentlyAddedWatchState(page.items) : page.items
-                return HomeRowPage(
-                    items: items.map { $0.taggingSource(accountID).taggingLibrary($0.libraryID ?? libraryID) }
-                        .filter { history || $0.isVisibleOnHome(isLibraryVisible: visibility.isEnabled) },
-                    nextOffset: page.nextOffset
-                )
+                let items = try await admit(page.items, provider: account.provider)
+                return HomeRowPage(items: items, nextOffset: page.nextOffset)
             }
         }
 
@@ -148,7 +160,7 @@ enum HomeRowBrowseFactory {
                 })
                 append(accountID: server.accountID, libraryID: server.section.libraryID,
                        history: server.section.isAccountWideHistory,
-                       recentlyAdded: server.section.kind == .recentlyAdded) { provider, start, limit in
+                       recentlyAdded: isRecentlyAdded, feed: .server(server.section)) { provider, start, limit in
                     try await provider.homeRowPage(
                         .server(
                             server.section, excludedLibraryIDs: server.section.isAccountWideHistory ? [] : excluded,
@@ -160,7 +172,8 @@ enum HomeRowBrowseFactory {
             } else if let library = row.choice.library {
                 if section.id == LibraryHomeRowKind.recentlyAdded.rawValue {
                     isRecentlyAdded = true
-                    append(accountID: library.accountID, libraryID: library.library.id, recentlyAdded: true) {
+                    append(accountID: library.accountID, libraryID: library.library.id, recentlyAdded: true,
+                           feed: .recommendation(sectionID: section.id, kind: library.library.kind)) {
                         provider, start, limit in
                         try await provider.libraryRecentlyAddedPage(
                             in: library.library.id, kind: library.library.kind, startIndex: start, limit: limit
@@ -204,7 +217,7 @@ enum HomeRowBrowseFactory {
         return HomeRowBrowseModel(
             title: title, localizedTitle: localizedTitle, titleSuffix: titleSuffix,
             style: style,
-            snapshot: snapshot, loaders: loaders, snapshotProvider: snapshotProvider,
+            snapshot: snapshot, loaders: loaders, completeShelf: completeShelf, snapshotProvider: snapshotProvider,
             watchlistDates: watchlistDates, preservesNextUpSuggestions: isContinueWatching || isNextUp,
             isCurrent: { isAdmitted && isCurrent() }
         ) { groups in
