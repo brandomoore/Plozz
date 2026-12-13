@@ -353,12 +353,13 @@ public enum PlayerMoreMenu {
             }
         }
         func choices<Value: Equatable>(
-            _ title: LocalizedStringResource, _ key: WritableKeyPath<NightShiftSettings, Value>,
+            _ title: LocalizedStringResource, id: UIMenu.Identifier, _ key: WritableKeyPath<NightShiftSettings, Value>,
             _ values: [Value], _ name: KeyPath<Value, LocalizedStringResource>
         ) -> UIMenu {
             let selected = profile.settings[keyPath: key]
-            let menu = UIMenu(title: localized(title), options: .singleSelection, children: values.map { value in
-                UIAction(title: localized(value[keyPath: name]), state: value == selected ? .on : .off) { _ in
+            let menu = UIMenu(title: localized(title), identifier: id, options: .singleSelection, children: values.map { value in
+                UIAction(title: localized(value[keyPath: name]), attributes: .keepsMenuPresented,
+                         state: value == selected ? .on : .off) { _ in
                     guard isCurrent(), profile.settings.isEnabled else { return }
                     profile.settings[keyPath: key] = value
                 }
@@ -372,8 +373,8 @@ public enum PlayerMoreMenu {
                 circadianSchedule(profile, locale: locale, localized: localized, isCurrent: {
                     isCurrent() && profile.settings.isEnabled
                 }),
-                choices("Warmth", \.warmth, NightShiftWarmth.allCases, \.displayName),
-                choices("Dimness", \.dimness, NightShiftDimness.allCases, \.displayName)
+                choices("Warmth", id: .init("circadian.warmth"), \.warmth, NightShiftWarmth.allCases, \.displayName),
+                choices("Dimness", id: .init("circadian.dimness"), \.dimness, NightShiftDimness.allCases, \.displayName)
             ]))
         }
         return UIMenu(title: localized(PlayerMenuSection.circadian.title), identifier: .init("player.circadian"), children: items)

@@ -498,7 +498,8 @@ device setup transfers them.
 On reveals the schedule, warmth and dimness below a divider. On Apple TV, this
 inset line uses the same HDR-aware stroke as the menu header. Off hides the
 settings without resetting them. On follows the schedule; it does not mean
-the picture is tinted outside the scheduled hours.
+the picture is tinted outside the scheduled hours. On iPhone and iPad, the
+Warmth and Dimness menus stay open as you select levels to compare the picture.
 Auto shows the sunset-to-sunrise hours for the selected location;
 Manual lets you edit both times. On iPhone and iPad, the player's native menu
 stays over the video while you adjust either clock by hours, quarter-hours or

@@ -62,7 +62,12 @@ struct PlayerLayoutFixture: View {
         }
         if ProcessInfo.processInfo.arguments.contains("--circadian-schedule") {
             let defaults = UserDefaults(suiteName: "CircadianScheduleFixture.\(UUID().uuidString)")!
-            model.controls.circadian = NightShiftSettingsModel(store: NightShiftSettingsStore(defaults: defaults))
+            let profile = NightShiftSettingsModel(store: NightShiftSettingsStore(defaults: defaults))
+            if ProcessInfo.processInfo.arguments.contains("--circadian-always-on") {
+                profile.settings.isEnabled = true
+                profile.settings.scheduleMode = .alwaysOn
+            }
+            model.controls.circadian = profile
         }
         if Self.populated {
             model.controls.audioOptions = TrackMenuBuilder.audioOptions(
@@ -147,6 +152,11 @@ struct PlayerLayoutFixture: View {
             }
         }
         .statusBarHidden()
+        .background {
+            if let profile = model.controls.circadian {
+                Color.clear.installNightShiftOverlay(profile)
+            }
+        }
         .onChange(of: model.controls.isScrubbing) { _, active in
             if active { scrubStarts += 1 }
         }

@@ -3,6 +3,46 @@ import XCTest
 
 @MainActor
 final class PlayerLayoutInteractionTests: XCTestCase {
+    func testCircadianPictureChangesWhileWarmthAndDimnessChoicesStayOpen() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
+        defer { app.terminate() }
+        XCUIDevice.shared.orientation = .portrait
+        app.launchArguments = ["--player-layout-fixture", "--playback-menu", "--white-video",
+                               "--circadian-schedule", "--circadian-always-on",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let more = app.buttons.matching(NSPredicate(
+            format: "identifier IN %@", ["player-playback-options", "player-settings"]
+        )).firstMatch
+        XCTAssertTrue(more.waitForExistence(timeout: 10))
+        more.tap()
+        app.buttons["Circadian Mode"].tap()
+        let picture = CGRect(x: 8, y: app.frame.midY, width: 6, height: 6)
+        func pictureLevel() throws -> Double {
+            try brightness(XCUIScreen.main.screenshot().image, in: picture, screen: app.frame)
+        }
+        for (title, first, second) in [("Warmth", "Toasty", "Roasting"), ("Dimness", "Low", "Dark")] {
+            let submenu = app.collectionViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+            submenu.tap()
+            let lighter = app.buttons[first]
+            let darker = app.buttons[second]
+            lighter.tap()
+            XCTAssertTrue(lighter.wait(for: \.isSelected, toEqual: true, timeout: 5))
+            let before = try pictureLevel()
+            darker.tap()
+            XCTAssertTrue(darker.wait(for: \.isSelected, toEqual: true, timeout: 5))
+            XCTAssertFalse(lighter.isSelected)
+            let after = try pictureLevel()
+            XCTAssertLessThan(after, before - 0.01, "\(title) must affect the picture while its choices are open")
+            lighter.tap()
+            XCTAssertTrue(lighter.wait(for: \.isSelected, toEqual: true, timeout: 5))
+            XCTAssertFalse(darker.isSelected)
+            XCTAssertGreaterThan(try pictureLevel(), after + 0.01)
+            submenu.tap()
+        }
+    }
+
     func testCircadianSelectionShowsSettingsOnlyWhenOnAndPreservesTheSchedule() {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
