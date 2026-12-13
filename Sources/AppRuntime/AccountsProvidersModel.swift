@@ -858,10 +858,10 @@ public final class AccountsProvidersModel {
             registry.updateServerAddresses(accountID: addressAccountID,
                                            alternatives: account.server.alternateConnectionURLs ?? [])
         } else {
-            // Silo locators refer to grants owned by the instance that negotiated
-            // them. An unchanged login must survive refreshes on either side of start.
+            // Silo grants and IPTV lineup requests and stream proxies belong to their
+            // provider instance. An unchanged login must survive an account refresh.
             let retained = updated.compactMap { account -> ProviderResolutionContext? in
-                guard account.server.provider == .silo, viewer == lastReloadedViewer,
+                guard [.silo, .iptv].contains(account.server.provider), viewer == lastReloadedViewer,
                       localProviders == nil, !accountSelectionIsUnavailable,
                       activeAccountIDs.contains(account.id), selectedIDs.contains(account.id),
                       let token = tokenResolver(account.id), !token.isEmpty else { return nil }

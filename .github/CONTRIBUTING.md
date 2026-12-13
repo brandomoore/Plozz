@@ -194,6 +194,8 @@ HomeView Live TV shows the new profile's channels without waiting for program
 titles and that no channels from the previous profile remain selectable.
 Try a known-working channel with a phone guide preview already active. The
 preview must not veto a HomeView tune; provider tuner limits still apply.
+Also cold-launch the iPhone into an IPTV profile: an unchanged account refresh
+must not interrupt the first lineup load or an active channel stream.
 
 Normal builds need no Java disc runtime. See
 [disc navigation](../docs/playback-engines.md#native-only-distribution-and-experimental-local-builds)

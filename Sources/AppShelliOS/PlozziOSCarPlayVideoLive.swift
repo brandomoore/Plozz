@@ -286,6 +286,7 @@ final class PlozziOSCarPlayVideoLivePlayer {
     private let lease: LiveTVPlaybackPreparation
     private let hold: LiveTVPlaybackIdentityHold
     private let nowPlaying = NowPlayingSession()
+    private weak var boundPlayer: AVPlayer?
     private var player: LiveChannelSystemSession?
     private var engine: (any LiveChannelEngine)?
     private var stopped = false
@@ -353,6 +354,12 @@ final class PlozziOSCarPlayVideoLivePlayer {
             self.player = player
             guard authorized else { finished(true); return }
             nowPlaying.activate(onCommand: { [weak self] in self?.perform($0) }, onResigned: { [weak self] in self?.finished?(false) })
+            // HomeView owns the display surface. Register the AVPlayer when created,
+            // rather than waiting for load or a phone-side first-frame report.
+            engine.onPresentationLayerChanged = { [weak self] in
+                guard let self, self.bindSystemOutput() else { return }
+                self.publish()
+            }
             await player.start()
             guard !stopped, !Task.isCancelled else { return }
             guard bindSystemOutput() else { finished(true); return }
@@ -389,6 +396,10 @@ final class PlozziOSCarPlayVideoLivePlayer {
         // Leave the decoder muted, including after a retry or programme boundary.
         // Only the AVPlayer registered for system presentation may become audible.
         nowPlaying.bind(player: avPlayer)
+        if boundPlayer !== avPlayer {
+            boundPlayer = avPlayer
+            HandoffDiagnostics.emit("homeview LIVE_TV systemPlayerBound external=\(avPlayer.isExternalPlaybackActive)")
+        }
         avPlayer.volume = 1
         player?.beginWatching()
         return true
