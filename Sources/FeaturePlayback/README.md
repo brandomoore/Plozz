@@ -491,6 +491,11 @@ sampled color starts the same three-second fade-in as Live TV, with no dwell del
 later colors change without restarting it. Reduce Transparency disables the
 effect; Reduce Motion shows the sampled colors without animation.
 
+**Circadian Mode** sits beside Ambient Mode in the player's More menu. Its switch,
+warmth and dimness edit the active profile's Appearance settings, not a temporary
+filter for the current video. Enabling it follows the saved schedule; times,
+location and fade duration are configured in Settings.
+
 **Continue Watching** uses Home's visible row and profile-scoped artwork, label,
 and playback-detail preferences. Artwork + logo, thumbnails and portrait posters
 reuse Home's artwork renderer, including spoiler protection and fallback rules.

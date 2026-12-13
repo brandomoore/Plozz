@@ -15,12 +15,14 @@ public final class BorrowedTrailerPlayer: UIViewController {
 
     public init(
         player: AVPlayer, surface: UIView, title: String, // l10n:content - provider-supplied media title
-        playbackSettings: PlaybackSettingsModel? = nil, palette: ThemePalette = .dark,
+        playbackSettings: PlaybackSettingsModel? = nil, circadian: NightShiftSettingsModel? = nil,
+        palette: ThemePalette = .dark,
         onDismiss: @escaping () -> Void
     ) {
         let engine = BorrowedTrailerEngine(player: player, surface: surface)
         self.engine = engine
         let model = engine.controls
+        model.circadian = circadian
         let settings = playbackSettings?.settings ?? .default
         if let playbackSettings {
             model.videoZoom.bindAutoCropFraming(to: playbackSettings, platform: .television)

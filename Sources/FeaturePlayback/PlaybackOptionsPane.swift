@@ -10,6 +10,8 @@ struct PlaybackOptionsPane: View {
     static let versionSlot = 5
     static let multiviewSlot = 6
     static let ambientSlot = 7
+    static let circadianSlot = 8
+    static let circadianToggleSlot = 0
     static var customSlot: Int { modeSlot(.custom) }
 
     static func modeSlot(_ mode: PlayerVideoZoom.Mode) -> Int { 10 + mode.rawValue }
@@ -99,6 +101,10 @@ struct PlaybackOptionsPane: View {
             ))]
         }
         if screen == .upscaling || screen == .version { return [] }
+        if screen == .circadian {
+            guard model.engineCapabilities.contains(.videoZoom), let profile = model.circadian else { return [] }
+            return circadianRows(profile, model: model)
+        }
         if screen == .zoom {
             return [.init(slot: Self.customSlot, title: "Custom", kind: .number(
                 value: Text(Double(zoom.settings.customPercent) / 100, format: .percent.precision(.fractionLength(0))),
@@ -114,6 +120,12 @@ struct PlaybackOptionsPane: View {
             if let profile = zoom.profileSettings {
                 rows.append(.init(slot: Self.ambientSlot, title: "Ambient Mode", kind: .toggle(
                     isOn: profile.settings.ambientMode, flip: { profile.settings.ambientMode.toggle() }
+                )))
+            }
+            if let profile = model.circadian {
+                rows.append(.init(slot: circadianSlot, title: "Circadian Mode", kind: .submenu(
+                    summary: Text(profile.settings.isEnabled ? profile.settings.scheduleMode.displayName : "Off"),
+                    open: { openScreen(.circadian) }
                 )))
             }
         }
@@ -134,6 +146,33 @@ struct PlaybackOptionsPane: View {
             )))
         }
         return rows
+    }
+
+    private static func circadianRows(_ profile: NightShiftSettingsModel, model: PlayerControlsModel) -> [PlayerOptionsRowSpec] {
+        let enabled = PlayerOptionsRowSpec(slot: circadianToggleSlot, title: "Enabled", kind: .toggle(
+            isOn: profile.settings.isEnabled, flip: {
+                guard model.circadian === profile else { return }
+                profile.settings.isEnabled.toggle()
+            }
+        ))
+        guard profile.settings.isEnabled else { return [enabled] }
+
+        func choice<Value: Equatable>(
+            _ slot: Int, _ title: LocalizedStringResource, _ key: WritableKeyPath<NightShiftSettings, Value>,
+            _ choices: [Value], _ name: KeyPath<Value, LocalizedStringResource>
+        ) -> PlayerOptionsRowSpec {
+            func step(_ delta: Int) {
+                guard model.circadian === profile, profile.settings.isEnabled,
+                      let index = choices.firstIndex(of: profile.settings[keyPath: key]) else { return }
+                let next = min(choices.count - 1, max(0, index + delta))
+                if index != next { profile.settings[keyPath: key] = choices[next] }
+            }
+            return .init(slot: slot, title: title, kind: .choice(
+                value: Text(profile.settings[keyPath: key][keyPath: name]), prev: { step(-1) }, next: { step(1) }
+            ))
+        }
+        return [enabled, choice(1, "Warmth", \.warmth, NightShiftWarmth.allCases, \.displayName),
+                choice(2, "Darkness", \.dimness, NightShiftDimness.allCases, \.displayName)]
     }
 }
 #endif

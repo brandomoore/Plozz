@@ -218,6 +218,7 @@ struct PlayerOptionsPanel: View {
         case .speed:
             return .row(PlaybackOptionsPane.speedSlot)
         case .playback:
+            if playbackScreen == .circadian { return .row(PlaybackOptionsPane.circadianToggleSlot) }
             if playbackScreen == .version {
                 return .row(selectedRowIndex(for: .version, model: model))
             }
@@ -592,6 +593,7 @@ struct PlayerOptionsPanel: View {
             switch playbackScreen {
             case .options: return category.title
             case .zoom: return "Zoom Mode"
+            case .circadian: return "Circadian Mode"
             case .upscaling: return "Upscaling"
             case .version: return Category.version.title
             }
@@ -711,6 +713,7 @@ struct PlayerOptionsPanel: View {
         if screen == .options {
             switch previous {
             case .zoom: restoreFocus(.row(PlaybackOptionsPane.zoomSlot))
+            case .circadian: restoreFocus(.row(PlaybackOptionsPane.circadianSlot))
             case .upscaling: restoreFocus(.row(PlaybackOptionsPane.upscalingSlot))
             case .version: restoreFocus(.row(PlaybackOptionsPane.versionSlot))
             case .options: restoreFocus(preferredFocus)

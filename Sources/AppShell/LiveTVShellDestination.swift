@@ -55,6 +55,7 @@ struct LiveTVShellDestination: View {
 
     @Environment(ProfilesModel.self) private var profiles
     @Environment(PlaybackSettingsModel.self) private var playbackSettings: PlaybackSettingsModel?
+    @Environment(NightShiftSettingsModel.self) private var circadian: NightShiftSettingsModel?
     @Environment(LiveTVGuidePreparationModel.self) private var guidePreparation: LiveTVGuidePreparationModel?
     @Environment(LiveTVAlternateAddressesModel.self) private var liveTVAlternateAddresses: LiveTVAlternateAddressesModel?
     @Environment(NavigationStyleSettingsModel.self) private var navigationStyle: NavigationStyleSettingsModel?
@@ -117,6 +118,7 @@ struct LiveTVShellDestination: View {
             navigationContent
                 .environment(profiles)
                 .environment(playbackSettings)
+                .environment(circadian)
                 .environment(guidePreparation)
                 .environment(liveTVAlternateAddresses)
                 .environment(navigationStyle)

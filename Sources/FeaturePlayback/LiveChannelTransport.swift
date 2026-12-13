@@ -127,6 +127,7 @@ struct LiveChannelOverlay: View {
     /// Subtitles screen it shows, its remembered heights, the Menu press that
     /// steps it back, and the focus inside it.
     @State private var trackOptions = PlayerControlsModel(audioDelayRange: PlayerAudioSyncAdjustment.liveRange)
+    @Environment(NightShiftSettingsModel.self) private var circadian: NightShiftSettingsModel?
     @State private var subtitleScreen: PlayerControls.SubtitleScreen = .tracks
     @State private var playbackScreen: PlayerControls.PlaybackScreen = .options
     @State private var audioScreen: PlayerControls.AudioScreen = .options
@@ -219,6 +220,7 @@ struct LiveChannelOverlay: View {
         .animation(.easeInOut(duration: 0.2), value: openMenu)
         .animation(.easeInOut(duration: 0.3), value: styleEditing)
         .onChange(of: trackOptionsSource, initial: true) { _, source in syncTrackOptions(source) }
+        .onChange(of: circadian.map(ObjectIdentifier.init), initial: true) { trackOptions.circadian = circadian }
         .onChange(of: locale.identifier) { syncTrackOptions(trackOptionsSource) }
         .onChange(of: focus) { _, control in focusChanged(control) }
         .onChange(of: openMenu != nil || cardOpen || mobileOptionsBusy) { _, pinned in

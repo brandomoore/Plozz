@@ -2032,6 +2032,7 @@ struct MainTabView: View {
             behavior: subtitleBehaviorModel.settings,
             style: subtitleStyleModel.style,
             playbackSettingsModel: playbackModel,
+            circadian: nightShiftModel,
             playbackPreferences: PlaybackPreferencesStore(namespace: liveTVPreferencesNamespace),
             spoilerSettings: spoilerModel.settings,
             subtitlePolicy: subtitlePolicyModel.resolvedPolicy(behavior: subtitleBehaviorModel.settings),
@@ -2105,7 +2106,7 @@ struct MainTabView: View {
         .environment(\.heroTrailerPlayerFactory, HeroTrailerPlayerFactory { player, surface, title, dismiss in
             BorrowedTrailerPlayer(
                 player: player, surface: surface, title: title,
-                playbackSettings: playbackModel, palette: resolvedPalette, onDismiss: dismiss
+                playbackSettings: playbackModel, circadian: nightShiftModel, palette: resolvedPalette, onDismiss: dismiss
             )
         })
         .onChange(of: isLiveTVProfileAuthorized(), initial: true) { _, authorized in

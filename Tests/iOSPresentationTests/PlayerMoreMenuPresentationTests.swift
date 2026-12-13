@@ -149,6 +149,62 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         XCTAssertEqual(PlayerMenuLayout(size: CGSize(width: 507, height: 768)), .consolidated)
     }
 
+    func testCircadianMenuEditsAppearanceWithoutReplacingTheScheduleOrCrossingProfiles() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = NightShiftSettingsStore(defaults: defaults, namespace: "viewer")
+        let profile = NightShiftSettingsModel(store: store)
+        var expected = profile.settings
+        expected.scheduleMode = .manual
+        expected.manualOnMinutes = 21 * 60
+        expected.fadeMinutes = 35
+        profile.settings = expected
+        let model = controls()
+        var current = true
+        var actions = PlayerMoreMenuActions()
+        actions.isCurrent = { current }
+        func menu() throws -> UIMenu {
+            try submenu("Circadian Mode", in: PlayerMoreMenu.make(model: model, availability: .init(), actions: actions))
+        }
+        XCTAssertFalse(PlayerMoreMenu.sections(model, availability: .init()).contains(.circadian))
+        model.circadian = profile
+        XCTAssertFalse(PlayerMoreMenu.sections(model, availability: .init(video: false)).contains(.circadian))
+        let off = try menu()
+        XCTAssertEqual(off.children.map(\.title), ["Enabled"])
+        let toggle = try XCTUnwrap(off.children.first as? UIAction)
+        perform(toggle)
+        expected.isEnabled = true
+        XCTAssertEqual(store.load(), expected)
+
+        profile.settings.warmth = .light // Changed from Appearance while the player is present.
+        let on = try menu()
+        let warmth = try submenu("Warmth", in: on).children.compactMap { $0 as? UIAction }
+        XCTAssertEqual(warmth.filter { $0.state == .on }.map(\.title), ["Kinda Warm"])
+        let warm = try XCTUnwrap(warmth.first { $0.title == "Warm" })
+        perform(warm)
+        let dark = try XCTUnwrap(submenu("Dimness", in: on).children.first { $0.title == "Dark" } as? UIAction)
+        perform(dark)
+        expected.warmth = .warm
+        expected.dimness = .strong
+        XCTAssertEqual(store.load(), expected)
+        perform(toggle)
+        expected.isEnabled = false
+        XCTAssertEqual(store.load(), expected)
+        current = false
+        perform(toggle)
+        XCTAssertEqual(store.load(), expected)
+
+        current = true
+        let otherStore = NightShiftSettingsStore(defaults: defaults, namespace: "guest")
+        model.circadian = NightShiftSettingsModel(store: otherStore)
+        let guest = otherStore.load()
+        perform(toggle)
+        perform(dark)
+        XCTAssertEqual(store.load(), expected)
+        XCTAssertEqual(otherStore.load(), guest)
+    }
+
     func testCommandRowsHaveNeitherIconsNorSelectionAndCustomSpeedIsOutsidePresets() throws {
         let model = controls()
         model.playbackSpeed = 1.3

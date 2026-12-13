@@ -150,6 +150,40 @@ final class PlaybackOptionsHostedTests: XCTestCase {
         }
     }
 
+    func testCircadianSubmenuAdjustsTheProfileAndRestoresFocusToItsEntry() async throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = NightShiftSettingsStore(defaults: defaults, namespace: "viewer")
+        let profile = NightShiftSettingsModel(store: store)
+        profile.settings.isEnabled = true
+        profile.settings.warmth = .light
+        try await withPanel { probe, host, window in
+            let input = try XCTUnwrap(self.inputController(in: host))
+            probe.model.circadian = profile
+            probe.request(.row(PlaybackOptionsPane.circadianSlot))
+            try await self.waitUntil { probe.focus == .row(PlaybackOptionsPane.circadianSlot) }
+            input.beginPress(.right)
+            input.stopRepeating()
+            try await self.waitUntil {
+                probe.screen == .circadian && probe.focus == .row(PlaybackOptionsPane.circadianToggleSlot)
+            }
+            try await Task.sleep(for: .milliseconds(350))
+            try self.assertFocusedText("Enabled", in: window)
+            probe.request(.row(1))
+            try await self.waitUntil { probe.focus == .row(1) }
+            input.beginPress(.right)
+            input.stopRepeating()
+            try await self.waitUntil { store.load().warmth == .warm }
+            probe.backRequest += 1
+            try await self.waitUntil {
+                probe.screen == .options && probe.focus == .row(PlaybackOptionsPane.circadianSlot)
+            }
+            try await Task.sleep(for: .milliseconds(350))
+            try self.assertFocusedText("Circadian Mode", in: window)
+        }
+    }
+
     @MainActor @Observable
     final class Probe {
         let model = PlayerControlsModel()

@@ -228,7 +228,7 @@ struct PlayerControls: View {
     }
 
     enum PlaybackScreen: Equatable {
-        case options, zoom, upscaling, version
+        case options, zoom, circadian, upscaling, version
 
         var parent: Self { .options }
     }

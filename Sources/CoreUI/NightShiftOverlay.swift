@@ -244,6 +244,7 @@ extension View {
     /// Attaches the global Circadian Mode tint to the app's main window.
     public func installNightShiftOverlay(_ model: NightShiftSettingsModel) -> some View {
         background(NightShiftOverlayInstaller(model: model))
+            .environment(model)
     }
 }
 #endif
