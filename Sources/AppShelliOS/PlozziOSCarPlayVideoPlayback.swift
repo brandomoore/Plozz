@@ -122,7 +122,7 @@ final class PlozziOSCarPlayVideoPlayback {
         }
     }
 
-    func playLive(_ channel: PlozziOSCarPlayVideoLivePlayer, failure: @escaping @MainActor () -> Void) {
+    func playLive(_ channel: PlozziOSCarPlayVideoLivePlayer, failure: @escaping @MainActor (LocalizedStringResource) -> Void) {
         stop()
         let id = generation
         let previous = drain
@@ -130,10 +130,10 @@ final class PlozziOSCarPlayVideoPlayback {
         operation = Task { [weak self] in
             await previous?.value
             guard let self, self.generation == id, !Task.isCancelled else { return }
-            await channel.start { [weak self] failed in
-                guard let self, self.generation == id else { return }
+            await channel.start { [weak self, weak channel] failed in
+                guard let self, let channel, self.generation == id else { return }
                 self.stop()
-                if failed { failure() }
+                if failed { failure(channel.failureMessage) }
             }
         }
     }

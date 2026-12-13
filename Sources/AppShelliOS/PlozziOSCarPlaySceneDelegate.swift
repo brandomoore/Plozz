@@ -160,12 +160,12 @@ public final class PlozziOSCarPlaySceneDelegate: UIResponder, CPTemplateApplicat
         interface?.pushTemplate(template, animated: true, completion: Self.finished)
     }
 
-    func showFailure() {
+    func showFailure(_ message: LocalizedStringResource = "Couldn’t load this item.") {
         guard let interface, authorization != nil, interface.presentedTemplate == nil else { return }
         let dismiss = CPAlertAction(title: String(localized: "OK"), style: .default) { [weak self] _ in
             self?.interface?.dismissTemplate(animated: true, completion: Self.finished)
         }
-        interface.presentTemplate(CPAlertTemplate(titleVariants: [String(localized: "Couldn’t load this item.")],
+        interface.presentTemplate(CPAlertTemplate(titleVariants: [String(localized: message)],
                                                  actions: [dismiss]), animated: true, completion: Self.finished)
     }
 

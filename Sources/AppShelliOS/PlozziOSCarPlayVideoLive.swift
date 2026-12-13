@@ -59,7 +59,7 @@ extension PlozziOSCarPlayVideoBrowser {
                     guard catalog.validateScope(), catalog.allows(channel), catalog.network.allowsPlayback,
                           !catalog.guideOnly(channel) else { scene.showFailure(); return }
                     let live = PlozziOSCarPlayVideoLivePlayer(catalog: catalog, channel: channel)
-                    scene.videoPlayback.playLive(live) { [weak scene] in scene?.showFailure() }
+                    scene.videoPlayback.playLive(live) { [weak scene] message in scene?.showFailure(message) }
                 }
                 if catalog.guideOnly(channel) { row.isEnabled = false } else { configurePlayback(row) }
                 displayed.append((row, channel))
@@ -291,6 +291,7 @@ final class PlozziOSCarPlayVideoLivePlayer {
     private var stopped = false
     private var reportTail: Task<Void, Never>?
     private var finished: ((Bool) -> Void)?
+    private(set) var failureMessage = LiveChannelPlaybackFailure.initializationFailed.message
 
     init(catalog: CarPlayLiveCatalog, channel: LiveTVPrototypeChannel) {
         self.catalog = catalog
@@ -304,7 +305,9 @@ final class PlozziOSCarPlayVideoLivePlayer {
     func start(finished: @escaping (Bool) -> Void) async {
         self.finished = finished
         let app = catalog.browser.app
-        guard !LiveTVPlaybackIdentityHold.isHeld(profileID: catalog.profile), authorized else { finished(true); return }
+        guard authorized else { finished(true); return }
+        // The hold protects catalog identity across players; only the provider can decide tuner availability.
+        HandoffDiagnostics.emit("homeview LIVE_TV tuneBegin")
         hold.update(true)
         catalog.onPlayerInvalidated = { [weak self] in self?.finished?(false) }
         catalog.network.onPolicyChange = { [weak self] block in if block != nil { self?.finished?(true) } }
@@ -313,7 +316,17 @@ final class PlozziOSCarPlayVideoLivePlayer {
                                                isAuthorized: { [weak self] in self?.authorized == true },
                                                accept: { [weak self] in self?.authorized == true })
             guard !stopped, !Task.isCancelled else { return }
-            guard accepted, authorized, let prepared = lease.current else { finished(true); return }
+            guard accepted, authorized, let prepared = lease.current else {
+                failureMessage = (lease.failure ?? .preparationFailed).userDescription
+                HandoffDiagnostics.emit("homeview LIVE_TV preparationRejected")
+                finished(true)
+                return
+            }
+            try await Task.detached(priority: .userInitiated) {
+                try AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, policy: .longFormVideo)
+            }.value
+            guard !stopped, !Task.isCancelled else { return }
+            guard authorized else { finished(true); return }
             let namespace = app.profiles.activeNamespace
             let engine = try catalog.library.makeEngine(engine: PlozzigenVideoEngine(
                 networkFileResolver: app.mediaShareRuntime.networkFileResolver,
@@ -332,7 +345,11 @@ final class PlozziOSCarPlayVideoLivePlayer {
                 engine: engine, channelID: channel.id, input: prepared.input,
                 trackPreferences: catalog.library.trackPreferences, reportID: prepared.id,
                 update: { [weak self] update in self?.report(update, id: prepared.id) },
-                failed: { [weak self] _ in self?.finished?(true) })
+                failed: { [weak self] report in
+                    self?.failureMessage = report.message
+                    HandoffDiagnostics.emit("homeview LIVE_TV engineFailed")
+                    self?.finished?(true)
+                })
             self.player = player
             guard authorized else { finished(true); return }
             nowPlaying.activate(onCommand: { [weak self] in self?.perform($0) }, onResigned: { [weak self] in self?.finished?(false) })
@@ -352,6 +369,7 @@ final class PlozziOSCarPlayVideoLivePlayer {
     private func report(_ update: LiveTVPlaybackUpdate, id: UUID) {
         guard bindSystemOutput() else { finished?(true); return }
         if update.state == .started {
+            HandoffDiagnostics.emit("homeview LIVE_TV systemPlayerStarted")
             catalog.model.reloadPreferences()
             catalog.model.tune(channel.id)
             _ = catalog.model.recordWatched(channel.id)
