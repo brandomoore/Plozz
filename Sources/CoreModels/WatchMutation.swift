@@ -132,6 +132,33 @@ public struct WatchMutation: Codable, Hashable, Sendable, Identifiable {
     /// keyed by target id. Server clocks can run ahead of `capturedAt`.
     public var observedLastPlayedAt: [String: Date]
 
+    public struct PlaybackObservation: Equatable, Sendable {
+        let capturedAt: Date
+        let lastPlayedByTarget: [String: Date]
+
+        /// A server clock can be ahead of the device. Only playback beyond what
+        /// the user had already seen when choosing the action supersedes it.
+        public func includes(_ item: MediaItem) -> Bool {
+            let lastPlayed = item.lastPlayedAt ?? .distantPast
+            if lastPlayed <= capturedAt { return true }
+            if item.sources.isEmpty {
+                guard let account = item.sourceAccountID else { return false }
+                return lastPlayed <= (lastPlayedByTarget["\(account):\(item.id)"] ?? .distantPast)
+            }
+            var latest = capturedAt
+            for source in item.sources {
+                guard let date = source.lastPlayedAt else { continue }
+                guard date <= max(capturedAt, lastPlayedByTarget[source.id] ?? .distantPast) else { return false }
+                latest = max(latest, date)
+            }
+            return lastPlayed <= latest
+        }
+    }
+
+    public var playbackObservation: PlaybackObservation {
+        .init(capturedAt: capturedAt, lastPlayedByTarget: observedLastPlayedAt)
+    }
+
     /// Servers still needing this write. The reconciler removes a target as it
     /// succeeds, so a partial fan-out resumes exactly where it left off.
     public var targets: [WatchMutationTarget]

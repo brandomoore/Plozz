@@ -3055,7 +3055,7 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             guard !newest.isEmpty else { return nil }
             let best = HomeViewModel.scopeKeys(of: item).compactMap { newest[$0] }.max { $0.capturedAt < $1.capturedAt }
             guard let best, best.capturedAt >= (item.lastPlayedAt ?? .distantPast)
-                    || (best.clearResume && HomeViewModel.hasObservedPlayback(item, in: best)) else { return nil }
+                    || (best.clearResume && best.playbackObservation.includes(item)) else { return nil }
             return best
         }
 
@@ -3063,22 +3063,6 @@ public final class HomeViewModel: HomeContentSnapshotProviding {
             guard let intent = current(for: item) else { return false }
             return intent.clearResume && intent.played == nil
         }
-    }
-
-    private nonisolated static func hasObservedPlayback(_ item: MediaItem, in mutation: WatchMutation) -> Bool {
-        if item.sources.isEmpty {
-            guard let account = item.sourceAccountID,
-                  let observed = mutation.observedLastPlayedAt["\(account):\(item.id)"] else { return false }
-            return (item.lastPlayedAt ?? .distantPast) <= observed
-        }
-        var latestObserved = mutation.capturedAt
-        for source in item.sources {
-            guard let playedAt = source.lastPlayedAt else { continue }
-            let observed = mutation.observedLastPlayedAt["\(source.accountID):\(source.itemID)"] ?? mutation.capturedAt
-            guard playedAt <= max(mutation.capturedAt, observed) else { return false }
-            latestObserved = max(latestObserved, playedAt)
-        }
-        return (item.lastPlayedAt ?? .distantPast) <= latestObserved
     }
 
     /// Cards on screen that the fresh feed left out, kept only while a write for

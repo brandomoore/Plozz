@@ -395,7 +395,7 @@ public final class MediaItemActionCoordinator: MediaItemActionHandling {
         MediaItemMutation(
             itemIDs: ids,
             scopedItemIDs: scoped,
-            dismissesWatchHistory: true,
+            historyDismissal: mutation.playbackObservation,
             resumePosition: 0,
             playedPercentage: 0
         ).post()

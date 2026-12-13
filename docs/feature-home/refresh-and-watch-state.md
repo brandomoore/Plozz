@@ -138,7 +138,8 @@ account-scoped server writes are queued, including after relaunch.
 Queued resets retain the server playback timestamps already observed when the
 action was chosen, so a server clock ahead of the device cannot revive that same
 resume point. The same observed-time protection applies to watched and remove
-actions. Genuinely newer server playback still takes precedence in Home.
+actions. Genuinely newer server playback still takes precedence in Home and in
+an already-open Continue Watching or Next Up **See All** view.
 Other episodes are not reset; the provider's Next Up feed remains authoritative.
 Existing cross-server sync preferences apply. External tracker history is not deleted.
 

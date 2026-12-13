@@ -25,12 +25,39 @@ final class HomeRowBrowseTests: XCTestCase {
         let model = HomeRowBrowseModel(title: "History", snapshot: [next.taggingSource("a"), next.taggingSource("b")],
                                        preservesNextUpSuggestions: true)
         let targets: Set<String> = ["a:episode"]
-        await model.applyMutation(.init(itemIDs: ["episode"], scopedItemIDs: targets, dismissesWatchHistory: true, resumePosition: 0))
+        let dismissal = WatchMutation(capturedAt: .now, canonicalMediaID: "episode", clearResume: true,
+                                      targets: [.init(accountID: "a", itemID: "episode")])
+        await model.applyMutation(.init(itemIDs: ["episode"], scopedItemIDs: targets,
+                                        historyDismissal: dismissal.playbackObservation, resumePosition: 0))
         await model.load()
         await model.applyMutation(.init(itemIDs: ["episode"], scopedItemIDs: targets, favorite: true))
         XCTAssertEqual(model.items.map(\.sourceAccountID), ["b"])
         await model.applyMutation(.init(itemIDs: ["episode"], scopedItemIDs: targets, resumePosition: 120))
         XCTAssertEqual(model.items.map(\.sourceAccountID), ["a", "b"])
+    }
+
+    func testFreshHistorySnapshotRestoresPlaybackNewerThanDismissedServerPosition() async {
+        let actionDate = Date(timeIntervalSince1970: 1_000)
+        let observed = actionDate.addingTimeInterval(30)
+        var snapshot = MediaItem(id: "movie", title: "Movie", kind: .movie, resumePosition: 120).taggingSource("a")
+        snapshot.lastPlayedAt = observed
+        let model = HomeRowBrowseModel(title: "History", snapshot: [snapshot], snapshotProvider: { [snapshot] },
+                                       preservesNextUpSuggestions: true)
+        let removal = WatchMutation(capturedAt: actionDate, canonicalMediaID: "movie", clearResume: true,
+                                    targets: [.init(accountID: "a", itemID: "movie")],
+                                    observedLastPlayedAt: ["a:movie": observed])
+        let mutation = MediaItemMutation(itemIDs: ["movie"], scopedItemIDs: ["a:movie"],
+                                         historyDismissal: removal.playbackObservation, resumePosition: 0)
+        await model.applyMutation(.init(itemIDs: ["movie"], scopedItemIDs: ["a:movie"], resumePosition: 150))
+        await model.applyMutation(.init(itemIDs: ["movie"], scopedItemIDs: ["a:movie"], favorite: true))
+        await model.applyMutation(mutation)
+        await model.load()
+        XCTAssertTrue(model.items.isEmpty)
+        snapshot.lastPlayedAt = observed.addingTimeInterval(1)
+        snapshot.resumePosition = 240
+        await model.load()
+        XCTAssertEqual(model.items.map(\.resumePosition), [240])
+        XCTAssertEqual(model.items.first?.isFavorite, true)
     }
 
     func testCombinedHistoryBrowserKeepsUnstartedSuccessorAfterBriefPlay() async throws {

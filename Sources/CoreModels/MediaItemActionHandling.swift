@@ -223,7 +223,8 @@ public struct MediaItemMutation: Sendable, Equatable {
     /// episodes whose account-scoped `seasonID` matches. Never infer this from
     /// a bare ID, which could belong to a different media kind.
     public let cascadesToSeasonEpisodes: Bool
-    public let dismissesWatchHistory: Bool
+    public let historyDismissal: WatchMutation.PlaybackObservation?
+    public var dismissesWatchHistory: Bool { historyDismissal != nil }
     /// New watched/played state, or `nil` if this mutation doesn't change it.
     public let played: Bool?
     /// New watchlist/favourite state, or `nil` if this mutation doesn't change it.
@@ -264,7 +265,7 @@ public struct MediaItemMutation: Sendable, Equatable {
         itemIDs: Set<String>,
         scopedItemIDs: Set<String> = [],
         cascadesToSeasonEpisodes: Bool = false,
-        dismissesWatchHistory: Bool = false,
+        historyDismissal: WatchMutation.PlaybackObservation? = nil,
         played: Bool? = nil,
         favorite: Bool? = nil,
         resumePosition: TimeInterval? = nil,
@@ -277,7 +278,7 @@ public struct MediaItemMutation: Sendable, Equatable {
         self.itemIDs = itemIDs
         self.scopedItemIDs = scopedItemIDs
         self.cascadesToSeasonEpisodes = cascadesToSeasonEpisodes
-        self.dismissesWatchHistory = dismissesWatchHistory
+        self.historyDismissal = historyDismissal
         self.played = played
         self.favorite = favorite
         self.resumePosition = resumePosition
@@ -328,7 +329,7 @@ public struct MediaItemMutation: Sendable, Equatable {
         static let itemIDs = "itemIDs"
         static let scopedItemIDs = "scopedItemIDs"
         static let cascadesToSeasonEpisodes = "cascadesToSeasonEpisodes"
-        static let dismissesWatchHistory = "dismissesWatchHistory"
+        static let historyDismissal = "historyDismissal"
         static let played = "played"
         static let favorite = "favorite"
         static let resumePosition = "resumePosition"
@@ -487,7 +488,7 @@ public struct MediaItemMutation: Sendable, Equatable {
         var userInfo: [String: Any] = [Key.itemIDs: Array(itemIDs)]
         if !scopedItemIDs.isEmpty { userInfo[Key.scopedItemIDs] = Array(scopedItemIDs) }
         if cascadesToSeasonEpisodes { userInfo[Key.cascadesToSeasonEpisodes] = true }
-        if dismissesWatchHistory { userInfo[Key.dismissesWatchHistory] = true }
+        if let historyDismissal { userInfo[Key.historyDismissal] = historyDismissal }
         if let played { userInfo[Key.played] = played }
         if let favorite { userInfo[Key.favorite] = favorite }
         if let resumePosition { userInfo[Key.resumePosition] = resumePosition }
@@ -525,7 +526,7 @@ public struct MediaItemMutation: Sendable, Equatable {
             itemIDs: Set(ids),
             scopedItemIDs: scoped,
             cascadesToSeasonEpisodes: notification.userInfo?[Key.cascadesToSeasonEpisodes] as? Bool ?? false,
-            dismissesWatchHistory: notification.userInfo?[Key.dismissesWatchHistory] as? Bool ?? false,
+            historyDismissal: notification.userInfo?[Key.historyDismissal] as? WatchMutation.PlaybackObservation,
             played: played,
             favorite: favorite,
             resumePosition: resumePosition,
