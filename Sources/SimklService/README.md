@@ -16,7 +16,10 @@ earlier comparison. Cancellation and HTTP failures remain failures.
 requested comparison checks `/sync/activities`, then reads shows, movies and
 anime sequentially. Later comparisons check activity first and fetch only
 changed history categories, passing the previous snapshot's exact `all` value
-as `date_from`. Only a complete, validated read replaces the cache. This is not
+as `date_from`. An explicit null means that activity has never occurred; a
+missing required field is still an error. Without both an old and a new `all`
+timestamp the reader takes a full snapshot instead of reusing a cache or delta.
+Only a complete, validated read replaces the cache. This is not
 a background poller or a durable synchronization engine.
 
 Reads request `extended=full`, `include_all_episodes=original`,

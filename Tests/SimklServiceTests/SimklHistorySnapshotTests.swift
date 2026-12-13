@@ -81,6 +81,43 @@ final class SimklHistorySnapshotTests: XCTestCase {
         XCTAssertEqual(http.sentPaths.last, "/sync/activities")
     }
 
+    func testNeverActiveAccountReadsHistoryAndFirstChangeDoesNotUseANullWatermark() async throws {
+        let never = try activity().replacingOccurrences(of: "\"\(date)\"", with: "null")
+        let first = try activity(later, movieFields: ["completed": later])
+            .replacingOccurrences(of: "\"\(date)\"", with: "null")
+        let http = try http(activities: [never, never, first, first], movies: ["{}", #"{"movies":[\#(movie())]}"#])
+        let source = reader(http)
+        let initial = try await snapshot(source)
+        let changed = try await snapshot(source)
+        XCTAssertTrue(initial.observations.isEmpty)
+        XCTAssertEqual(changed.observations.map(\.recordID), ["movies/1"])
+        for path in ["/sync/all-items/shows", "/sync/all-items/movies", "/sync/all-items/anime", "/sync/playback"] {
+            XCTAssertEqual(http.sentPaths.filter { $0 == path }.count, 2)
+        }
+        XCTAssertFalse(http.sent.contains { $0.queryItems.contains { $0.name == "date_from" } })
+    }
+
+    func testNullIsNotAMissingOrMalformedActivityTimestamp() async throws {
+        let never = try activity().replacingOccurrences(of: "\"\(date)\"", with: "null")
+        for (section, field) in [(nil as String?, "all"), ("movies", "playback")] {
+            for replacement in [nil, "invalid"] as [String?] {
+                var json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(never.utf8)) as? [String: Any])
+                if let section {
+                    var fields = try XCTUnwrap(json[section] as? [String: Any])
+                    fields[field] = replacement
+                    json[section] = fields
+                } else {
+                    json[field] = replacement
+                }
+                let invalid = String(decoding: try JSONSerialization.data(withJSONObject: json), as: UTF8.self)
+                let http = try http(activities: [invalid])
+                do { _ = try await snapshot(reader(http)); XCTFail("Invalid activity must not become empty history") }
+                catch { XCTAssertTrue(error is TrackerHistoryError || error is DecodingError) }
+                XCTAssertEqual(http.sentPaths, ["/sync/activities"])
+            }
+        }
+    }
+
     func testDeltaMergesInsteadOfReplacingAndUsesSavedTimestampVerbatim() async throws {
         let changed = try activity(later, movieFields: ["completed": later])
         let http = try http(
