@@ -55,6 +55,7 @@ struct PlayerOptionsPanel: View {
     /// a later one within the same menu (tracks ↔ Style) animates.
     @State private var measuredFor: Category?
     @State private var syncControlHasReceivedFocus = false
+    @State private var returningToCircadianLocationRow = false
 
     init(
         category: Category, model: PlayerControlsModel, palette: ThemePalette,
@@ -129,6 +130,21 @@ struct PlayerOptionsPanel: View {
             }
             #endif
             .onChange(of: model.subtitleStyleAdjustable) { _, _ in reconcileSubtitleScreen() }
+            .onChange(of: focus) { _, slot in
+                if returningToCircadianLocationRow, playbackScreen == .circadian,
+                   slot == .row(PlaybackOptionsPane.circadianLocationSlot) {
+                    returningToCircadianLocationRow = false
+                }
+            }
+            .onChange(of: enabledCircadianSchedule) { _, mode in
+                guard category == .playback, mode != .solar else { return }
+                returningToCircadianLocationRow = false
+                if playbackScreen == .circadianLocation {
+                    openPlaybackScreen(.circadian)
+                } else if playbackScreen == .circadian, mode == nil {
+                    restoreFocus(.row(PlaybackOptionsPane.circadianOffSlot))
+                }
+            }
             .onChange(of: backRequest) { _, _ in
                 if category == .subtitles, subtitleScreen != .tracks {
                     openSubtitleScreen(subtitleScreen.parent)
@@ -218,7 +234,9 @@ struct PlayerOptionsPanel: View {
         case .speed:
             return .row(PlaybackOptionsPane.speedSlot)
         case .playback:
-            if playbackScreen == .circadian { return .row(PlaybackOptionsPane.circadianToggleSlot) }
+            if playbackScreen == .circadian {
+                return .row(model.circadian?.settings.isEnabled == true ? PlaybackOptionsPane.circadianOnSlot : PlaybackOptionsPane.circadianOffSlot)
+            }
             if playbackScreen == .circadianLocation {
                 return NightShiftRegion.sortedCatalog.firstIndex { $0.id == model.circadian?.region.id }.map { .row($0) }
             }
@@ -486,6 +504,7 @@ struct PlayerOptionsPanel: View {
                 model: model, zoom: videoZoom, palette: palette, actions: actions,
                 screen: playbackScreen, focus: $focus,
                 speedOnly: category == .speed, additionalRows: additionalPlaybackRows,
+                returningToLocation: returningToCircadianLocationRow,
                 openScreen: openPlaybackScreen
             )
         case .sync: SyncPaneView(model: model, actions: actions, focus: $focus)
@@ -521,7 +540,7 @@ struct PlayerOptionsPanel: View {
                 .focusEffectDisabled()
                 .focused($focus, equals: .subBack)
                 .accessibilityIdentifier("player-options-back")
-                .disabled(awaitingSyncControlFocus)
+                .disabled(awaitingSyncControlFocus || returningToCircadianLocationRow)
                 // Pull the chip past the header gutter so it hugs the panel's
                 // leading edge, concentric with the rounded corner.
                 .padding(.leading, -10)
@@ -713,8 +732,17 @@ struct PlayerOptionsPanel: View {
         .focused($focus, equals: .download)
     }
 
+    private var enabledCircadianSchedule: NightShiftScheduleMode? {
+        guard let settings = model.circadian?.settings, settings.isEnabled else { return nil }
+        return settings.scheduleMode
+    }
+
     private func openPlaybackScreen(_ screen: PlaybackScreen) {
         let previous = playbackScreen
+        // The city list has its own scroll host. Keep competing rows out of
+        // the return handoff until native focus lands on Location in the new host.
+        returningToCircadianLocationRow = screen == .circadian && previous == .circadianLocation
+            && enabledCircadianSchedule == .solar
         withAnimation(.easeInOut(duration: 0.28)) {
             playbackScreen = screen
         }
@@ -726,7 +754,7 @@ struct PlayerOptionsPanel: View {
             case .version: restoreFocus(.row(PlaybackOptionsPane.versionSlot))
             case .options: restoreFocus(preferredFocus)
             }
-        } else if screen == .circadian, previous == .circadianLocation {
+        } else if returningToCircadianLocationRow {
             restoreFocus(.row(PlaybackOptionsPane.circadianLocationSlot))
         } else {
             restoreFocus(preferredFocus)

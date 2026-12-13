@@ -3,7 +3,7 @@ import XCTest
 
 @MainActor
 final class PlayerLayoutInteractionTests: XCTestCase {
-    func testCircadianScheduleCanChangeFromThePlayerWhileDisabled() {
+    func testCircadianSelectionShowsSettingsOnlyWhenOnAndPreservesTheSchedule() {
         continueAfterFailure = false
         let app = XCUIApplication(bundleIdentifier: "com.thatcube.Plozz.PresentationHost")
         defer { app.terminate() }
@@ -27,21 +27,33 @@ final class PlayerLayoutInteractionTests: XCTestCase {
             more.tap()
             let circadian = row("Circadian Mode")
             XCTAssertTrue(circadian.waitForExistence(timeout: 5))
-            XCTAssertTrue(circadian.label.contains("Off"), circadian.label)
             circadian.tap()
         }
         openCircadian()
-        let turnOn = row("Turn On")
-        XCTAssertTrue(turnOn.waitForExistence(timeout: 5))
-        turnOn.tap()
-        let turnOff = row("Turn Off")
-        XCTAssertTrue(turnOff.waitForExistence(timeout: 5))
-        XCTAssertTrue(row("Warmth").exists)
-        turnOff.tap()
-        XCTAssertTrue(turnOn.waitForExistence(timeout: 5))
-        XCTAssertFalse(row("Warmth").exists)
+        let on = row("On")
+        let off = row("Off")
         let schedule = row("Schedule")
+        XCTAssertTrue(off.waitForExistence(timeout: 5))
+        XCTAssertLessThan(on.frame.midY, off.frame.midY)
+        XCTAssertFalse(schedule.exists)
+        XCTAssertFalse(row("Warmth").exists)
+        XCTAssertFalse(row("Dimness").exists)
+        captureSchedule("Circadian Off selections")
+        on.tap()
         XCTAssertTrue(schedule.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(schedule.frame.midY, off.frame.midY)
+        captureSchedule("Circadian On with settings")
+        let dimness = row("Dimness")
+        if !dimness.isHittable {
+            let origin = off.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.75))
+            origin.press(forDuration: 0.05, thenDragTo: origin.withOffset(.init(dx: 0, dy: -app.frame.height * 0.42)))
+        }
+        XCTAssertTrue(dimness.isHittable)
+        captureSchedule("Circadian settings list")
+        if !schedule.isHittable {
+            let origin = dimness.coordinate(withNormalizedOffset: .init(dx: 0.5, dy: 0.5))
+            origin.press(forDuration: 0.05, thenDragTo: origin.withOffset(.init(dx: 0, dy: app.frame.height * 0.3)))
+        }
         XCTAssertTrue(schedule.label.contains("Auto"), schedule.label)
         schedule.tap()
         XCTAssertTrue(row("Location").waitForExistence(timeout: 5), app.debugDescription)
@@ -76,11 +88,14 @@ final class PlayerLayoutInteractionTests: XCTestCase {
         captureSchedule("Updated manual schedule over video")
         app.coordinate(withNormalizedOffset: .init(dx: 0.05, dy: 0.5)).tap()
         openCircadian()
+        off.tap()
+        XCTAssertTrue(schedule.waitForNonExistence(timeout: 5))
+        on.tap()
         XCTAssertTrue(schedule.waitForExistence(timeout: 5))
         XCTAssertTrue(schedule.label.contains("Manual"), schedule.label)
         XCTAssertTrue(schedule.label.contains("8:30"), schedule.label)
         XCTAssertTrue(schedule.label.contains("6:01"), schedule.label)
-        captureSchedule("Saved manual schedule with Circadian off")
+        captureSchedule("Saved manual schedule after re-enabling Circadian")
     }
 
     func testContinueWatchingArtworkAndPaddingSelectTheCard() {

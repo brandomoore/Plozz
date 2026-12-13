@@ -11,7 +11,8 @@ struct PlaybackOptionsPane: View {
     static let multiviewSlot = 6
     static let ambientSlot = 7
     static let circadianSlot = 8
-    static let circadianToggleSlot = 0
+    static let circadianOnSlot = 0
+    static let circadianOffSlot = 7
     static let circadianScheduleSlot = 3
     static let circadianLocationSlot = 6
     static var customSlot: Int { modeSlot(.custom) }
@@ -27,6 +28,7 @@ struct PlaybackOptionsPane: View {
     @Environment(\.locale) private var locale
     var speedOnly = false
     var additionalRows: [PlayerOptionsRowSpec] = []
+    var returningToLocation = false
     let openScreen: (PlayerControls.PlaybackScreen) -> Void
 
     var body: some View {
@@ -40,11 +42,11 @@ struct PlaybackOptionsPane: View {
     @ViewBuilder
     private func content(rows: [PlayerOptionsRowSpec]) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            if screen == .circadianLocation, let profile = model.circadian {
+            if screen == .circadianLocation, let profile = model.circadian, profile.settings.isEnabled {
                 PlayerMenuRowStack(rows: NightShiftRegion.sortedCatalog.enumerated().map { index, region in
                     PlayerControls.TrackRow(id: index, header: nil, title: Text(verbatim: region.name), subtitle: nil,
                                             isSelected: profile.region == region, isToggle: false, action: {
-                        guard model.circadian === profile, profile.settings.scheduleMode == .solar else { return }
+                        guard model.circadian === profile, profile.settings.isEnabled, profile.settings.scheduleMode == .solar else { return }
                         profile.settings.regionID = region.id
                         openScreen(.circadian)
                     })
@@ -80,7 +82,11 @@ struct PlaybackOptionsPane: View {
                 }, palette: palette, focus: $focus)
             }
             ForEach(rows) { row in
+                if screen == .circadian, row.slot == Self.circadianScheduleSlot {
+                    Divider().padding(.horizontal, 16)
+                }
                 PlayerOptionsRow(row: row, palette: palette, focus: $focus)
+                    .disabled(returningToLocation && row.slot != Self.circadianLocationSlot)
             }
         }
         .padding(.horizontal, 14)
@@ -136,10 +142,9 @@ struct PlaybackOptionsPane: View {
                     isOn: profile.settings.ambientMode, flip: { profile.settings.ambientMode.toggle() }
                 )))
             }
-            if let profile = model.circadian {
+            if model.circadian != nil {
                 rows.append(.init(slot: circadianSlot, title: "Circadian Mode", kind: .submenu(
-                    summary: profile.settings.isEnabled ? Text("On") : Text("Off"),
-                    open: { openScreen(.circadian) }
+                    summary: Text(verbatim: ""), open: { openScreen(.circadian) }
                 )))
             }
         }
@@ -166,14 +171,17 @@ struct PlaybackOptionsPane: View {
         _ profile: NightShiftSettingsModel, model: PlayerControlsModel, locale: Locale,
         openScreen: @escaping (PlayerControls.PlaybackScreen) -> Void
     ) -> [PlayerOptionsRowSpec] {
-        let turnOn = !profile.settings.isEnabled
-        let power = PlayerOptionsRowSpec(slot: circadianToggleSlot, title: turnOn ? "Turn On" : "Turn Off", kind: .action {
-            guard model.circadian === profile else { return }
-            profile.settings.isEnabled = turnOn
-        })
+        var rows = [true, false].map { enabled in
+            PlayerOptionsRowSpec(slot: enabled ? circadianOnSlot : circadianOffSlot, title: enabled ? "On" : "Off", kind: .action {
+                guard model.circadian === profile else { return }
+                profile.settings.isEnabled = enabled
+            }, isSelected: profile.settings.isEnabled == enabled)
+        }
+        guard profile.settings.isEnabled else { return rows }
         let modes = NightShiftScheduleMode.allCases
         func stepSchedule(_ delta: Int) {
-            guard model.circadian === profile, let index = modes.firstIndex(of: profile.settings.scheduleMode) else { return }
+            guard model.circadian === profile, profile.settings.isEnabled,
+                  let index = modes.firstIndex(of: profile.settings.scheduleMode) else { return }
             profile.settings.scheduleMode = modes[(index + delta + modes.count) % modes.count]
         }
         let mode = profile.settings.scheduleMode
@@ -181,28 +189,29 @@ struct PlaybackOptionsPane: View {
             value: Text(mode == .solar ? profile.scheduleMenuLabel(locale: locale) : mode.displayName),
             prev: { stepSchedule(-1) }, next: { stepSchedule(1) }
         ))
-        var rows = [power, schedule]
+        rows.append(schedule)
         switch mode {
         case .alwaysOn:
             break
         case .solar:
             rows.append(.init(slot: circadianLocationSlot, title: "Location", kind: .submenu(
-                summary: Text(verbatim: profile.region.name), open: { openScreen(.circadianLocation) }
+                summary: Text(verbatim: profile.region.name), open: {
+                    guard model.circadian === profile, profile.settings.isEnabled, profile.settings.scheduleMode == .solar else { return }
+                    openScreen(.circadianLocation)
+                }
             )))
         case .manual:
             func clock(_ slot: Int, _ title: LocalizedStringResource, _ key: WritableKeyPath<NightShiftSettings, Int>) -> PlayerOptionsRowSpec {
                 .init(slot: slot, title: title, kind: .number(value: Text(verbatim: profile.clockLabel(
                     minutes: profile.settings[keyPath: key], locale: locale
                 )), step: { delta in
-                    guard model.circadian === profile, profile.settings.scheduleMode == .manual else { return }
+                    guard model.circadian === profile, profile.settings.isEnabled, profile.settings.scheduleMode == .manual else { return }
                     let base = NightShiftSettingsModel.nearestManualClockOption(to: profile.settings[keyPath: key])
                     profile.settings[keyPath: key] = (base + (delta * NightShiftSettingsModel.manualStepMinutes) % 1440 + 1440) % 1440
                 }))
             }
             rows += [clock(4, "Turns on", \.manualOnMinutes), clock(5, "Turns off", \.manualOffMinutes)]
         }
-        guard profile.settings.isEnabled else { return rows }
-
         func choice<Value: Equatable>(
             _ slot: Int, _ title: LocalizedStringResource, _ key: WritableKeyPath<NightShiftSettings, Value>,
             _ choices: [Value], _ name: KeyPath<Value, LocalizedStringResource>

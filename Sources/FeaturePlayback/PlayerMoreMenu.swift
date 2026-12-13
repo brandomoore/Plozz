@@ -345,10 +345,12 @@ public enum PlayerMoreMenu {
         _ profile: NightShiftSettingsModel, locale: Locale, localized: (LocalizedStringResource) -> String,
         isCurrent: @escaping () -> Bool
     ) -> UIMenu {
-        let turnOn = !profile.settings.isEnabled
-        let power = UIAction(title: localized(turnOn ? "Turn On" : "Turn Off"), attributes: .keepsMenuPresented) { _ in
-            guard isCurrent() else { return }
-            profile.settings.isEnabled = turnOn
+        let states = [true, false].map { enabled in
+            UIAction(title: localized(enabled ? "On" : "Off"), attributes: .keepsMenuPresented,
+                     state: profile.settings.isEnabled == enabled ? .on : .off) { _ in
+                guard isCurrent() else { return }
+                profile.settings.isEnabled = enabled
+            }
         }
         func choices<Value: Equatable>(
             _ title: LocalizedStringResource, _ key: WritableKeyPath<NightShiftSettings, Value>,
@@ -364,14 +366,17 @@ public enum PlayerMoreMenu {
             menu.subtitle = localized(selected[keyPath: name])
             return menu
         }
-        var items: [UIMenuElement] = [power, circadianSchedule(profile, locale: locale, localized: localized, isCurrent: isCurrent)]
+        var items = [UIMenu(options: [.displayInline, .singleSelection], children: states)]
         if profile.settings.isEnabled {
-            items.append(choices("Warmth", \.warmth, NightShiftWarmth.allCases, \.displayName))
-            items.append(choices("Dimness", \.dimness, NightShiftDimness.allCases, \.displayName))
+            items.append(UIMenu(options: .displayInline, children: [
+                circadianSchedule(profile, locale: locale, localized: localized, isCurrent: {
+                    isCurrent() && profile.settings.isEnabled
+                }),
+                choices("Warmth", \.warmth, NightShiftWarmth.allCases, \.displayName),
+                choices("Dimness", \.dimness, NightShiftDimness.allCases, \.displayName)
+            ]))
         }
-        let menu = UIMenu(title: localized(PlayerMenuSection.circadian.title), identifier: .init("player.circadian"), children: items)
-        menu.subtitle = localized(profile.settings.isEnabled ? "On" : "Off")
-        return menu
+        return UIMenu(title: localized(PlayerMenuSection.circadian.title), identifier: .init("player.circadian"), children: items)
     }
 
     private static func circadianSchedule(

@@ -169,10 +169,28 @@ final class PlaybackOptionsHostedTests: XCTestCase {
             try await self.waitUntil { probe.focus == .row(PlaybackOptionsPane.circadianSlot) }
             try pressRight()
             try await self.waitUntil {
-                probe.screen == .circadian && probe.focus == .row(PlaybackOptionsPane.circadianToggleSlot)
+                probe.screen == .circadian && probe.focus == .row(PlaybackOptionsPane.circadianOffSlot)
             }
             try await Task.sleep(for: .milliseconds(350))
-            try self.assertFocusedText("Turn On", in: window)
+            try self.assertFocusedText("Off", in: window)
+            self.attach(window, name: "Circadian Off selections")
+            @MainActor func rows() -> [PlayerOptionsRowSpec] {
+                PlaybackOptionsPane.rows(model: probe.model, zoom: probe.model.videoZoom, actions: .init(),
+                                         screen: .circadian, openScreen: { _ in })
+            }
+            let offRows = rows()
+            XCTAssertEqual(offRows.map(\.slot), [PlaybackOptionsPane.circadianOnSlot, PlaybackOptionsPane.circadianOffSlot])
+            XCTAssertEqual(offRows.filter(\.isSelected).map(\.slot), [PlaybackOptionsPane.circadianOffSlot])
+            let on = try XCTUnwrap(offRows.first)
+            guard case let .action(selectOn) = on.kind else { return XCTFail("Expected On selection") }
+            probe.request(.row(on.slot))
+            try await self.waitUntil { probe.focus == .row(on.slot) }
+            selectOn()
+            try await self.waitUntil { store.load().isEnabled }
+            XCTAssertEqual(rows().filter(\.isSelected).map(\.slot), [PlaybackOptionsPane.circadianOnSlot])
+            try await Task.sleep(for: .milliseconds(350))
+            try self.assertFocusedText("On", in: window)
+            self.attach(window, name: "Circadian On with settings")
             probe.request(.row(PlaybackOptionsPane.circadianLocationSlot))
             try await self.waitUntil { probe.focus == .row(PlaybackOptionsPane.circadianLocationSlot) }
             try pressRight()
@@ -180,6 +198,8 @@ final class PlaybackOptionsHostedTests: XCTestCase {
             try await self.waitUntil { probe.screen == .circadianLocation && probe.focus == .row(regionIndex) }
             probe.backRequest += 1
             try await self.waitUntil { probe.screen == .circadian && probe.focus == .row(PlaybackOptionsPane.circadianLocationSlot) }
+            try await Task.sleep(for: .milliseconds(350))
+            try self.assertFocusedText("Location", in: window)
             probe.request(.row(PlaybackOptionsPane.circadianScheduleSlot))
             try await self.waitUntil { probe.focus == .row(PlaybackOptionsPane.circadianScheduleSlot) }
             try pressRight()
@@ -189,16 +209,14 @@ final class PlaybackOptionsHostedTests: XCTestCase {
             try await self.waitUntil { probe.focus == .row(4) }
             try pressRight()
             try await self.waitUntil { store.load().manualOnMinutes == 15 }
-            XCTAssertFalse(store.load().isEnabled)
-            profile.settings.isEnabled = true
-            probe.request(.row(PlaybackOptionsPane.circadianToggleSlot))
-            try await self.waitUntil { probe.focus == .row(PlaybackOptionsPane.circadianToggleSlot) }
-            try await Task.sleep(for: .milliseconds(350))
-            try self.assertFocusedText("Turn Off", in: window)
             probe.request(.row(1))
             try await self.waitUntil { probe.focus == .row(1) }
             try pressRight()
             try await self.waitUntil { store.load().warmth == .warm }
+            profile.settings.isEnabled = false
+            try await self.waitUntil { probe.focus == .row(PlaybackOptionsPane.circadianOffSlot) }
+            XCTAssertEqual(rows().map(\.slot), offRows.map(\.slot))
+            XCTAssertEqual(store.load().manualOnMinutes, 15)
             probe.backRequest += 1
             try await self.waitUntil {
                 probe.screen == .options && probe.focus == .row(PlaybackOptionsPane.circadianSlot)

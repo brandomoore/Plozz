@@ -171,9 +171,19 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         model.circadian = profile
         XCTAssertFalse(PlayerMoreMenu.sections(model, availability: .init(video: false)).contains(.circadian))
         let off = try menu()
-        XCTAssertEqual(off.subtitle, "Off")
-        XCTAssertEqual(off.children.map(\.title), ["Turn On", "Schedule"])
-        let schedule = try submenu("Schedule", in: off)
+        XCTAssertNil(off.subtitle)
+        XCTAssertEqual(visible(off).map(\.title), ["On", "Off"])
+        let selection = try XCTUnwrap(off.children.first as? UIMenu)
+        XCTAssertTrue(selection.options.contains(.singleSelection))
+        let offActions = selection.children.compactMap { $0 as? UIAction }
+        XCTAssertEqual(offActions.filter { $0.state == .on }.map(\.title), ["Off"])
+        let turnOn = try XCTUnwrap(offActions.first { $0.title == "On" })
+        perform(turnOn)
+        expected.isEnabled = true
+        let enabled = try menu()
+        XCTAssertEqual(enabled.children.count, 2)
+        XCTAssertEqual(visible(enabled).map(\.title), ["On", "Off", "Schedule", "Warmth", "Dimness"])
+        let schedule = try submenu("Schedule", in: enabled)
         XCTAssertTrue(try XCTUnwrap(schedule.subtitle).contains(profile.clockLabel(minutes: expected.manualOnMinutes)))
         let start = try submenu("Turns on", in: schedule)
         let later = try XCTUnwrap(visible(start).compactMap { $0 as? UIAction }.last)
@@ -189,18 +199,11 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         perform(london)
         expected.regionID = "Europe/London"
         XCTAssertEqual(store.load(), expected)
-        let turnOn = try XCTUnwrap(off.children.first as? UIAction)
-        perform(turnOn)
-        perform(turnOn) // A previously displayed command must not turn the feature off.
-        expected.isEnabled = true
-        XCTAssertEqual(store.load(), expected)
-
         profile.settings.warmth = .light // Changed from Appearance while the player is present.
         let on = try menu()
-        XCTAssertEqual(on.subtitle, "On")
-        let turnOff = try XCTUnwrap(on.children.first as? UIAction)
-        XCTAssertEqual(turnOff.title, "Turn Off")
-        XCTAssertEqual(turnOff.state, .off, "A command should not have a checkmark.")
+        let onActions = visible(on).compactMap { $0 as? UIAction }
+        XCTAssertEqual(onActions.filter { $0.state == .on }.map(\.title), ["On"])
+        let turnOff = try XCTUnwrap(onActions.first { $0.title == "Off" })
         let warmth = try submenu("Warmth", in: on).children.compactMap { $0 as? UIAction }
         XCTAssertEqual(warmth.filter { $0.state == .on }.map(\.title), ["Kinda Warm"])
         let warm = try XCTUnwrap(warmth.first { $0.title == "Warm" })
@@ -212,6 +215,10 @@ final class PlayerMoreMenuPresentationTests: XCTestCase {
         XCTAssertEqual(store.load(), expected)
         perform(turnOff)
         expected.isEnabled = false
+        let manual = try XCTUnwrap(visible(schedule).first { $0.title == "Manual" } as? UIAction)
+        perform(manual) // A saved schedule action cannot edit hidden settings.
+        perform(warm)
+        XCTAssertEqual(try visible(menu()).map(\.title), ["On", "Off"])
         XCTAssertEqual(store.load(), expected)
         current = false
         perform(turnOn)
