@@ -497,7 +497,7 @@ public final class LiveTVPrototypeImportModel {
         return .unmatched
     }
 
-    enum ReloadResult: Equatable {
+    public enum ReloadResult: Equatable, Sendable {
         case completed, failed, cancelled
 
         func merging(_ other: Self) -> Self {
@@ -507,8 +507,9 @@ public final class LiveTVPrototypeImportModel {
         }
     }
 
-    public func reload(into model: LiveTVPrototypeModel, forceServerRefresh: Bool = true) async {
-        _ = await reload(into: model, forceServerRefresh: forceServerRefresh, sourceID: nil)
+    @discardableResult
+    public func reload(into model: LiveTVPrototypeModel, forceServerRefresh: Bool = true, warmServerGuides: Bool = true) async -> ReloadResult {
+        await reload(into: model, forceServerRefresh: forceServerRefresh, sourceID: nil, warmServerGuides: warmServerGuides)
     }
 
     public func reloadSource(_ sourceID: String, into model: LiveTVPrototypeModel) async throws {
@@ -524,7 +525,7 @@ public final class LiveTVPrototypeImportModel {
     }
 
     private func reload(
-        into model: LiveTVPrototypeModel, forceServerRefresh: Bool, sourceID: String?
+        into model: LiveTVPrototypeModel, forceServerRefresh: Bool, sourceID: String?, warmServerGuides: Bool = true
     ) async -> ReloadResult {
         publishedModel = model
         guard ensureCatalogAuthorization(into: model) else { return .cancelled }
@@ -548,7 +549,7 @@ public final class LiveTVPrototypeImportModel {
             ? await reloadPlaylists(into: model, sourceID: sourceID) : .completed
         guard request == reloadGeneration, !Task.isCancelled, ensureCatalogAuthorization(into: model) else { return .cancelled }
         let serverResult = sourceID == nil || configuration.servers.contains(where: { $0.id == sourceID })
-            ? await reloadServersResult(into: model, forceRefresh: forceServerRefresh, sourceID: sourceID)
+            ? await reloadServersResult(into: model, forceRefresh: forceServerRefresh, sourceID: sourceID, warmGuides: warmServerGuides)
             : .completed
         guard request == reloadGeneration, !Task.isCancelled else { return .cancelled }
         discardLastSeenRows(into: model)

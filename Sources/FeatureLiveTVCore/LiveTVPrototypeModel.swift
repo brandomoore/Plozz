@@ -1874,15 +1874,17 @@ public struct LiveTVCatalogActivation: Sendable {
     public let hasBeenActive: Bool
     public let preloadsCatalog: Bool
     public let isAuthorized: Bool
+    private let storageAvailable: Bool
 
-    public init(isActive: Bool, hasBeenActive: Bool, preloadsCatalog: Bool, isAuthorized: Bool) {
+    public init(isActive: Bool, hasBeenActive: Bool, preloadsCatalog: Bool, isAuthorized: Bool, storageAvailable: Bool = true) {
         self.isActive = isActive
         self.hasBeenActive = hasBeenActive
         self.preloadsCatalog = preloadsCatalog
         self.isAuthorized = isAuthorized
+        self.storageAvailable = storageAvailable
     }
 
-    public var loadsCatalog: Bool { isActive || (preloadsCatalog && !hasBeenActive) }
+    public var loadsCatalog: Bool { storageAvailable && (isActive || (preloadsCatalog && !hasBeenActive)) }
 
     public func taskID(reloadRequest: Int) -> Int {
         loadsCatalog && isAuthorized ? reloadRequest : -1

@@ -173,6 +173,32 @@ Run **Plozz** (tvOS) or **PlozziOS** (iOS/iPadOS) on an installed simulator.
 XcodeGen; never commit the generated project. Regenerate after source-file moves,
 additions, or removals.
 
+Apple HomeView uses the iPhone app's [CarPlay Audio scene](https://developer.apple.com/documentation/carplay/audio),
+not a separate app target. Signed builds require CarPlay Audio on the iOS App ID
+and in its provisioning profile. The iPhone app declares `LongFormVideo` as its
+initial AirPlay route-sharing policy so the system can route video before
+playback starts. HomeView movie playback also selects that policy when it
+activates the audio session, including after music playback. Side-by-side builds with a different bundle ID
+do not inherit the canonical app's entitlement. When testing the scene, exercise
+both a cold connection and a switch to a locked profile while browsing. Use a
+session that reports no video support to verify the library remains browsable.
+On iOS 26.4 and later, playable rows request system video presentation; the
+system decides whether to show video or fall back to Now Playing. Verify an
+actual picture on HomeView separately from library visibility. On Jellyfin and
+Emby, HomeView prefers the original file. For Matroska or an HEVC tag that
+needs repair, it requests a remux. Jellyfin negotiates HLS using its
+transcoding profile, but the playback URL must request both video and audio
+stream copy; an offer requiring a codec change is not used for repair. Verify that
+compatible MP4 files still direct play. After switching profiles, verify that
+HomeView Live TV shows the new profile's channels without waiting for program
+titles and that no channels from the previous profile remain selectable.
+Try a known-working channel with a phone guide preview already active. The
+preview must not veto a HomeView tune; provider tuner limits still apply.
+Also cold-launch the iPhone into an IPTV profile: an unchanged account refresh
+must not interrupt the first lineup load or an active channel stream. The guide
+should load when foreground storage becomes available, without a tab switch;
+an interrupted request is not evidence that the source has zero channels.
+
 Normal builds need no Java disc runtime. See
 [disc navigation](../docs/playback-engines.md#native-only-distribution-and-experimental-local-builds)
 for experimental local-only builds.

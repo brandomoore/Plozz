@@ -858,12 +858,10 @@ public final class AccountsProvidersModel {
             registry.updateServerAddresses(accountID: addressAccountID,
                                            alternatives: account.server.alternateConnectionURLs ?? [])
         } else {
-            // Silo locators own playback grants, and share views retain their
-            // provider for browsing and playback. Keep those providers alive
-            // while their full resolution context still matches.
+            // Silo grants, IPTV relays and active share views depend on provider identity.
             let retained = updated.compactMap { account -> ProviderResolutionContext? in
                 let isMediaShare = account.server.provider == .mediaShare
-                guard isMediaShare || account.server.provider == .silo, viewer == lastReloadedViewer,
+                guard [.mediaShare, .silo, .iptv].contains(account.server.provider), viewer == lastReloadedViewer,
                       localProviders == nil, !accountSelectionIsUnavailable,
                       activeAccountIDs.contains(account.id), selectedIDs.contains(account.id),
                       // Guest shares expose a confirmed, empty credential.

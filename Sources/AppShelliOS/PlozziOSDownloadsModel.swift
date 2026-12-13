@@ -63,6 +63,13 @@ final class PlozziOSDownloadsModel {
         return records.filter {
             recordIsAuthorized($0) && $0.status == .completed && resolver.localPlaybackURL(for: $0) != nil
         }
+
+    }
+
+    func isPlayableRecord(_ key: String) -> Bool {
+        guard let record = recordsByKey[key], recordIsAuthorized(record), record.status == .completed,
+              let storage, let registry else { return false }
+        return RegistryOfflinePlaybackResolver(registry: registry, storage: storage).localPlaybackURL(for: record) != nil
     }
 
     func offlineWatchlistItem(_ item: MediaItem) -> MediaItem? {

@@ -5,6 +5,64 @@ import XCTest
 @testable import ProviderJellyfin
 
 final class JellyfinPlaybackNegotiationTests: XCTestCase {
+    func testCopyOfferDiagnosesMissingAudioSeparatelyFromIncompatibleVideoAndDisabledCopy() throws {
+        let response = try JSONDecoder().decode(PlaybackInfoResponse.self, from: Data(decision(session: "fixture").utf8))
+        let original = try XCTUnwrap(response.MediaSources.first)
+        let audio = MediaTrack(id: 1, kind: .audio, displayTitle: "AAC", codec: "aac")
+        for (query, expected): (String, CopyOfferRejection) in [
+            ("VideoCodec=hevc", .noAudioOffer),
+            ("VideoCodec=h264&AudioCodec=aac", .incompatibleVideo),
+            ("VideoCodec=hevc&AudioCodec=aac&AllowVideoStreamCopy=false", .videoCopyDisabled)
+        ] {
+            let offer = try mediaSource(url: "/master.m3u8?\(query)")
+            XCTAssertThrowsError(try offer.copyOnlyHLSURL(original: original, audio: audio)) {
+                XCTAssertEqual($0 as? CopyOfferRejection, expected)
+            }
+        }
+    }
+
+    func testHomeViewRequestsCopyOnlyRepairWithoutForcingAnEncode() async throws {
+        for (container, tag, external, offeredCopy, expectsRemux) in [
+            ("mkv", "hvc1", true, true, true), ("mov", "hev1", true, true, true),
+            ("mp4", "hvc1", true, true, false), ("mp4", "hev1", false, true, false),
+            ("mkv", "hvc1", true, false, false)
+        ] {
+            let original = """
+            {"PlaySessionId":"direct","MediaSources":[{"Id":"version","Container":"\(container)",
+             "SupportsDirectPlay":true,"MediaStreams":[{"Type":"Video","Index":0,"Codec":"hevc","CodecTag":"\(tag)"},
+             {"Type":"Audio","Index":1,"Codec":"aac","IsDefault":true}]}]}
+            """
+            let rendition = """
+            {"PlaySessionId":"rendition","MediaSources":[{"Id":"version","Container":"mp4",
+             "SupportsDirectStream":false,"TranscodingUrl":"/Videos/movie/master.m3u8?VideoCodec=\(offeredCopy ? "hevc,h264" : "h264")&AudioCodec=aac&MediaSourceId=version&SubtitleMethod=Encode&SubtitleStreamIndex=3&alwaysBurnInSubtitleWhenTranscoding=true"}]}
+            """
+            let http = fixtureHTTP(decisions: [original, rendition])
+            var options = StreamingPlaybackOptions(quality: .original)
+            options.usesSystemVideoPresentation = external
+            let result = try await provider(.jellyfin, http: http, hybrid: true).playbackInfo(
+                for: "movie", mediaSourceID: "version", forceTranscode: false, streaming: options)
+            XCTAssertEqual(result.deliveryMode, expectsRemux ? .remux : .directPlay)
+            let requestedRepair = http.sentPaths.filter { $0.hasSuffix("/PlaybackInfo") }.count == 2
+            XCTAssertEqual(requestedRepair, external && (container == "mkv" || tag == "hev1"))
+            if requestedRepair {
+                let data = try XCTUnwrap(http.sentBodies["/Items/movie/PlaybackInfo"])
+                let body = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+                XCTAssertEqual(body["EnableTranscoding"] as? Bool, true)
+                XCTAssertEqual(body["EnableDirectStream"] as? Bool, true)
+                XCTAssertEqual(releasedSessions(http), [expectsRemux ? "direct" : "rendition"])
+                if expectsRemux {
+                    guard case .authenticatedHTTP(let locator) = result.playbackSource else { return XCTFail("Missing HLS resource") }
+                    for key in ["VideoCodec", "AudioCodec"] {
+                        XCTAssertEqual(locator.resource.queryItems.filter { $0.name == key }.map(\.value), ["copy"])
+                    }
+                    XCTAssertEqual(locator.resource.queryItems.filter { $0.name == "SubtitleMethod" }.map(\.value), ["External"])
+                    XCTAssertEqual(locator.resource.queryItems.filter { $0.name == "SubtitleStreamIndex" }.map(\.value), ["-1"])
+                    XCTAssertFalse(locator.resource.queryItems.contains { $0.name == "alwaysBurnInSubtitleWhenTranscoding" })
+                }
+            }
+        }
+    }
+
     func testPlaybackRuntimeUsesSelectedSourceInsteadOfTitleOrOtherVersions() async throws {
         for kind in [ProviderKind.emby, .jellyfin] {
             for forceTranscode in [false, true] {

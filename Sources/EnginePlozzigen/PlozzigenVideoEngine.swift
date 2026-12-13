@@ -501,6 +501,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     private let authenticatedHTTPResolver: (any AuthenticatedHTTPResourceResolving)?
     private let readAheadPreference: @MainActor () -> PlaybackReadAhead
     private let liveBufferPreference: @MainActor () -> LivePlaybackBuffer
+    private let usesSystemLiveVideoPresentation: Bool
     private let losslessAudioPreference: @MainActor () -> Bool
     private let videoUpscalingPreference: @MainActor () -> VideoUpscaling
     private let boostState: PlaybackVolumeBoost
@@ -553,6 +554,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
     public init(
         networkFileResolver: (any MediaTransportNetworkFileResolving)? = nil,
         authenticatedHTTPResolver: (any AuthenticatedHTTPResourceResolving)? = nil,
+        usesSystemLiveVideoPresentation: Bool = false,
         readAheadPreference: @escaping @MainActor () -> PlaybackReadAhead = { .default },
         liveBufferPreference: @escaping @MainActor () -> LivePlaybackBuffer = { .default },
         losslessAudioPreference: @escaping @MainActor () -> Bool = { LosslessAudioSettingsStore().load() },
@@ -569,9 +571,13 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         self.authenticatedHTTPResolver = authenticatedHTTPResolver
         self.readAheadPreference = readAheadPreference
         self.liveBufferPreference = liveBufferPreference
+        self.usesSystemLiveVideoPresentation = usesSystemLiveVideoPresentation
         self.losslessAudioPreference = losslessAudioPreference
         self.videoUpscalingPreference = videoUpscalingPreference
         self.boostState = PlaybackVolumeBoost(preferences: playbackPreferences)
+        #if os(iOS)
+        if usesSystemLiveVideoPresentation { engine.setAirPlayReceiverShowsVideo(true) }
+        #endif
         #if canImport(UIKit)
         let surface = AetherPlayerView()
         engine.bind(view: surface)
@@ -1481,6 +1487,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         return Self.liveLoadOptions(
             httpHeaders: httpHeaders, url: url, sourceFormat: sourceFormat,
             localRewind: localRewind, preparesRewind: preparesRewind, ingestHLS: ingestHLS,
+            usesSystemLiveVideoPresentation: usesSystemLiveVideoPresentation,
             buffer: buffer, losslessAudioEnabled: losslessAudioPreference(),
             videoUpscaling: videoUpscalingPreference(), outputPolicy: outputPolicy
         )
@@ -1490,6 +1497,7 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         httpHeaders: [String: String], url: URL? = nil,
         sourceFormat: PlozzigenLiveSourceProbe.Format? = nil,
         localRewind: Bool = false, preparesRewind: Bool = false, ingestHLS: Bool = false,
+        usesSystemLiveVideoPresentation: Bool = false,
         buffer: LivePlaybackBuffer = .default,
         losslessAudioEnabled: Bool = LosslessAudioSettingsStore.defaultEnabled,
         videoUpscaling: VideoUpscaling = .default, outputPolicy: LiveChannelOutputPolicy = .init()
@@ -1500,6 +1508,10 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
         let usesRewindIngest = ingestHLS && (localRewind || preparesRewind)
         // A bypass does not spool. Keep the duration in its options so an engine-initiated
         // reroute onto ingest still honors the watched pane's policy.
+        // A wireless receiver fetches a bypass URL itself. Ingest phone-owned IPTV
+        // relays locally so only the engine's receiver-facing media playlist travels.
+        let receiverNeedsRelay = usesSystemLiveVideoPresentation && url.flatMap { PlaybackDeliveryFailure.state(for: $0) } != nil
+        let fastRelayJoin = receiverNeedsRelay && buffer == .automatic && outputPolicy.allowsFastJoin
         var options = LoadOptions(
             httpHeaders: httpHeaders,
             audioBridgeMode: losslessAudioEnabled ? .lossless : .surroundCompat,
@@ -1507,9 +1519,9 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
             dvrWindowSeconds: localRewind ? LiveChannelRewindPolicy.maximumLocalSeconds : nil,
             // Raw live sources have no existing HLS window to fill the initial
             // holdback; long GOPs can otherwise outlast AVPlayer's playlist timeout.
-            liveJoinProfile: format == .transportStream || usesRewindIngest ? .fastZap : .standard,
+            liveJoinProfile: format == .transportStream || usesRewindIngest || fastRelayJoin ? .fastZap : .standard,
             liveEdgeCushionSeconds: buffer.seconds,
-            nativeRemoteHLS: format == .hls && !usesRewindIngest,
+            nativeRemoteHLS: format == .hls && !receiverNeedsRelay && !usesRewindIngest,
             nativeRemoteHLSIngestFallback: true
         )
         options.progressiveSegmentDelivery = false
@@ -1539,7 +1551,8 @@ public final class PlozzigenVideoEngine: VideoEngine, LiveChannelEngine {
                 promotionWindowSeconds: armOnSelect ? LiveChannelRewindPolicy.maximumLocalSeconds : nil)
         }
         applyLiveOutputPolicy(outputPolicy, to: &options)
-        applyVideoUpscaling(PlaybackVideoUpscaling(videoUpscaling), to: &options)
+        // Upscaling draws on the phone's software surface, not the receiver's AVPlayer.
+        applyVideoUpscaling(PlaybackVideoUpscaling(usesSystemLiveVideoPresentation ? .off : videoUpscaling), to: &options)
         return options
     }
 

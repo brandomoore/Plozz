@@ -1861,17 +1861,41 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
         // Native-only hosts still need container repair for DoVi MKV / hev1.
         // Aether owns that repair locally; overriding its direct-play decision
         // needlessly introduces another server negotiation and encoding session.
-        if !hybridEngineEnabled, streaming == nil, !forceTranscode,
-           Self.shouldRequestDoViRemux(source) || Self.shouldRequestHvc1Remux(source) {
+        let legacyRepair = !hybridEngineEnabled && streaming == nil
+            && (Self.shouldRequestDoViRemux(source) || Self.shouldRequestHvc1Remux(source))
+        let container = source.Container?.lowercased() ?? ""
+        let externalRepair = streaming?.usesSystemVideoPresentation == true && !mustConvert
+            && source.TranscodingUrl == nil && source.SupportsDirectStream != false
+            && streaming?.subtitleTrack?.isBitmapSubtitle != true
+            && (container.contains("matroska") || container.contains("mkv") || Self.shouldRequestHvc1Remux(source))
+        if !forceTranscode, legacyRepair || externalRepair {
             let selectedSourceID = source.Id ?? mediaSourceID
-            if let remuxInfo = try? await client.playbackInfo(
-                userID: session.userID,
-                itemID: itemID,
-                mediaSourceID: selectedSourceID,
-                mode: .remux
-            ) {
+            do {
+                let remuxInfo = try await client.playbackInfo(
+                    userID: session.userID, itemID: itemID, mediaSourceID: selectedSourceID,
+                    mode: .remux, streaming: externalRepair ? streaming : nil
+                )
+                var candidate = Self.selectSource(selectedSourceID, for: itemID, in: remuxInfo.MediaSources)
+                var rejection: String?
+                // Jellyfin can advertise HLS through TranscodingUrl while setting
+                // SupportsDirectStream to false for its separate HTTP direct-stream path.
+                if remuxInfo.streamingError != nil {
+                    rejection = "serverRejected"
+                } else if candidate == nil || candidate?.Id != source.Id {
+                    rejection = "sourceMismatch"
+                } else if externalRepair, kind == .jellyfin, let offer = candidate {
+                    do {
+                        candidate?.TranscodingUrl = try offer.copyOnlyHLSURL(original: originalSource, audio: streaming?.audioTrack)
+                    } catch {
+                        rejection = error.rawValue
+                        candidate = nil
+                    }
+                } else if externalRepair, candidate?.SupportsDirectStream != true {
+                    rejection = "directStreamUnavailable"
+                    candidate = nil
+                }
                 if remuxInfo.streamingError == nil,
-                   let remuxSource = Self.selectSource(selectedSourceID, for: itemID, in: remuxInfo.MediaSources),
+                   let remuxSource = candidate,
                    remuxSource.Id == source.Id, remuxSource.TranscodingUrl != nil {
                     if let previousSession = pendingSessionID, previousSession != remuxInfo.PlaySessionId {
                         await releaseStreamingEncoding(previousSession)
@@ -1883,6 +1907,11 @@ public struct JellyfinProvider: DownloadVersionBatchProviding, LibraryCatalogCan
                 } else if let rejectedSession = remuxInfo.PlaySessionId, rejectedSession != pendingSessionID {
                     await releaseStreamingEncoding(rejectedSession)
                 }
+                if externalRepair {
+                    HandoffDiagnostics.emit("homeview COPY_REPAIR accepted=\(didRemux) reason=\(rejection ?? (didRemux ? "accepted" : "missingURL"))")
+                }
+            } catch {
+                if externalRepair { HandoffDiagnostics.emit("homeview COPY_REPAIR negotiationFailed=true") }
             }
             try Task.checkCancellation()
         }

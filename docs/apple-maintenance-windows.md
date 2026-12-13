@@ -7,13 +7,17 @@ enable global cleanup.
 
 ## Compatibility and rollout
 
-Build clients use the unchanged v1 namespace and lease protocol from commit
-`b1d24c0def3e980a9487d9042420a149298db867`. Vendor these four paths byte-for-byte,
-preserving relative layout:
+The v1 namespace and record format originate at
+`b1d24c0def3e980a9487d9042420a149298db867` (the protocol base commit).
+The bundle with batched finalization is pinned at
+`9c9f47f87e01fc57832cb5ed1af707b93ebe6b4d`. Older worktrees still start a
+waiter per release until updated. To qualify as a wrapped root under the updated
+maintenance policy, vendor these four paths byte-for-byte from the bundle
+commit, preserving relative layout:
 
 | File | SHA-256 |
 | --- | --- |
-| `tools/lib/apple_build_lease.py` | `56a54b71f9a642ddd5e10a51128bc59610cbe6e3f9600cc7f6799c3b196bdca2` |
+| `tools/lib/apple_build_lease.py` | `6f4703a926be73af93cb3b25e7cd9684d492598757b8ce2352451206734b0cc1` |
 | `tools/lib/apple-build-lease.sh` | `bcb0a687d32ffa740953a687c812515d2516bd0ba90ea824c01c21fc6303c705` |
 | `tools/lib/apple_build_lease.rb` | `c7726eaf3470da9dacbacbdf65d86ce353770f47da15882624be4455b7008372` |
 | `tools/with-apple-build-lease.sh` | `dc3d932b08b8056704bd37920694952effca451abb155cce1cf8e356752f1b99` |
